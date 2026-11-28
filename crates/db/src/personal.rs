@@ -1,4 +1,4 @@
-//! An account's personal lists: hidden emotes, hidden creators and favourite emotes. See
+//! An account's personal lists: hidden emotes and hidden creators. See
 //! `20261208000920_personal_lists.sql`. Every query takes the account it is about; nothing here
 //! reads another account's list.
 
@@ -8,12 +8,11 @@ use uuid::Uuid;
 
 use crate::error::DbResult;
 
-/// One of the three lists.
+/// One of the two lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum List {
     HiddenEmotes,
     HiddenCreators,
-    Favourites,
 }
 
 impl List {
@@ -21,13 +20,12 @@ impl List {
         match self {
             Self::HiddenEmotes => "hidden_emotes",
             Self::HiddenCreators => "hidden_creators",
-            Self::Favourites => "favourite_emotes",
         }
     }
 
     fn column(self) -> &'static str {
         match self {
-            Self::HiddenEmotes | Self::Favourites => "emote_id",
+            Self::HiddenEmotes => "emote_id",
             Self::HiddenCreators => "creator_id",
         }
     }

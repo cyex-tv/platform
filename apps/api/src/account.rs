@@ -273,7 +273,8 @@ pub(crate) async fn notify(
 
 /// Format name and version of the export, so tools can tell what they read.
 pub const EXPORT_FORMAT: &str = "cyex.tv account export";
-pub const EXPORT_VERSION: u32 = 1;
+/// 2: `favourite_emotes` is gone (favourites were removed).
+pub const EXPORT_VERSION: u32 = 2;
 
 fn to_json<T: serde::Serialize>(value: &T) -> ApiResult<Value> {
     serde_json::to_value(value).map_err(|err| {
@@ -285,7 +286,7 @@ fn to_json<T: serde::Serialize>(value: &T) -> ApiResult<Value> {
 /// Everything about the caller's account, as one JSON document: the account, identities,
 /// sessions (no tokens), channels, emotes in every state with their tags, sets with their emotes
 /// and editors, account editors both ways, cosmetics owned and shown, roles, reports filed,
-/// notifications, shop orders (bought and received), redeemed codes, hidden and favourite lists
+/// notifications, shop orders (bought and received), redeemed codes, hidden lists
 /// and the account's own preferences (notification kinds off, pop-ups off, collection shown).
 /// Website only
 /// (`website_only` with an app token). 5 an hour. Audited (`account.exported`, no content).
@@ -453,7 +454,6 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
             "hidden_creators",
             cyex_tv_db::personal::List::HiddenCreators,
         ),
-        ("favourite_emotes", cyex_tv_db::personal::List::Favourites),
     ] {
         let entries: Vec<Value> = cyex_tv_db::personal::all(&mut conn, list, account_id)
             .await
@@ -508,7 +508,6 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "code_redemptions": redemptions_out,
         "hidden_emotes": lists["hidden_emotes"],
         "hidden_creators": lists["hidden_creators"],
-        "favourite_emotes": lists["favourite_emotes"],
         "preferences": {
             "notifications_off": prefs.notify_off,
             "popups_off": prefs.toast_off,

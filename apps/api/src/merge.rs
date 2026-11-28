@@ -5,7 +5,7 @@
 //! - **What moves:** every set membership of the source (channel, personal, global, any set)
 //!   names the target, keeping its name and zero-width flag; a set that holds both keeps the
 //!   target's membership and drops the source's (listed in the answer as a collapse).
-//!   Favourites and "Hide for me" move too. Name, tags and files are the target's.
+//!   "Hide for me" moves too. Name, tags and files are the target's.
 //! - **The source** is retired: deleted, `merged_into` the target. Its ID answers the target
 //!   (REST `301`, GraphQL `mergedInto`); it is gone from search and can't be added anywhere.
 //! - **The target** must be approved and not deleted (`merge_target_unavailable`); a target that

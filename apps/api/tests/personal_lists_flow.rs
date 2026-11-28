@@ -329,7 +329,7 @@ async fn lists_are_private_to_their_account() {
     let mut conn = w.db.conn().await;
     cyex_tv_db::privacy::erase(&mut conn, alice).await.unwrap();
     drop(conn);
-    for table in ["hidden_emotes", "hidden_creators", "favourite_emotes"] {
+    for table in ["hidden_emotes", "hidden_creators"] {
         let n: i64 = sqlx::query_scalar(&format!(
             "SELECT count(*) FROM {table} WHERE account_id = $1"
         ))

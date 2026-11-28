@@ -245,8 +245,7 @@ impl AccountSessionMutation {
     /// A copy of everything about your account, as JSON text (`format`, `version`, `account`,
     /// `identities`, `sessions`, `channels`, `emotes`, `sets`, `set_editors`, `account_editors`,
     /// `editor_of`, `cosmetics`, `roles`, `reports_filed`, `notifications`, `orders`,
-    /// `hidden_emotes`, `hidden_creators`, `favourite_emotes`). Website
-    /// only (`website_only` with an app token). 5 an hour (`rate_limited`). Audited.
+    /// `hidden_emotes`, `hidden_creators`). Website only (`website_only` with an app token). 5 an hour (`rate_limited`). Audited.
     async fn export_my_data(&self, ctx: &Context<'_>) -> Result<String> {
         let caller = caller(ctx)?;
         account::export(state(ctx), caller).await.map_err(api_error)
