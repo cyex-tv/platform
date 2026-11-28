@@ -105,15 +105,12 @@ type Documents = {
     "\n  query MyEmotes($page: Int, $perPage: Int) {\n    myEmotes(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.MyEmotesDocument,
     "\n  mutation UpdateEmote($id: String!, $input: UpdateEmoteInput!) {\n    updateEmote(id: $id, input: $input) {\n      ...EmoteFields\n    }\n  }\n": typeof types.UpdateEmoteDocument,
     "\n  mutation DeleteEmote($id: String!) {\n    deleteEmote(id: $id)\n  }\n": typeof types.DeleteEmoteDocument,
-    "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n    favouriteEmoteIds\n  }\n": typeof types.PersonalListsDocument,
+    "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n": typeof types.PersonalListsDocument,
     "\n  query HiddenLists {\n    hiddenEmotes {\n      emoteId\n      hiddenAt\n      emote {\n        ...EmoteFields\n      }\n    }\n    hiddenCreators {\n      accountId\n      hiddenAt\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.HiddenListsDocument,
-    "\n  query MyFavourites($query: String, $page: Int, $perPage: Int) {\n    myFavourites(query: $query, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.MyFavouritesDocument,
     "\n  mutation HideEmote($id: String!) {\n    hideEmote(id: $id)\n  }\n": typeof types.HideEmoteDocument,
     "\n  mutation UnhideEmote($id: String!) {\n    unhideEmote(id: $id)\n  }\n": typeof types.UnhideEmoteDocument,
     "\n  mutation HideCreator($accountId: String!) {\n    hideCreator(accountId: $accountId)\n  }\n": typeof types.HideCreatorDocument,
     "\n  mutation UnhideCreator($accountId: String!) {\n    unhideCreator(accountId: $accountId)\n  }\n": typeof types.UnhideCreatorDocument,
-    "\n  mutation FavouriteEmote($id: String!) {\n    favouriteEmote(id: $id)\n  }\n": typeof types.FavouriteEmoteDocument,
-    "\n  mutation UnfavouriteEmote($id: String!) {\n    unfavouriteEmote(id: $id)\n  }\n": typeof types.UnfavouriteEmoteDocument,
     "\n  query AccountRoles($accountId: String!) {\n    accountRoles(accountId: $accountId) {\n      id\n      name\n      position\n      color\n    }\n  }\n": typeof types.AccountRolesDocument,
     "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n    }\n  }\n": typeof types.AccountEditorsDocument,
     "\n  query EditorOf {\n    editorOf {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n      allSets\n    }\n  }\n": typeof types.EditorOfDocument,
@@ -304,15 +301,12 @@ const documents: Documents = {
     "\n  query MyEmotes($page: Int, $perPage: Int) {\n    myEmotes(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": types.MyEmotesDocument,
     "\n  mutation UpdateEmote($id: String!, $input: UpdateEmoteInput!) {\n    updateEmote(id: $id, input: $input) {\n      ...EmoteFields\n    }\n  }\n": types.UpdateEmoteDocument,
     "\n  mutation DeleteEmote($id: String!) {\n    deleteEmote(id: $id)\n  }\n": types.DeleteEmoteDocument,
-    "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n    favouriteEmoteIds\n  }\n": types.PersonalListsDocument,
+    "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n": types.PersonalListsDocument,
     "\n  query HiddenLists {\n    hiddenEmotes {\n      emoteId\n      hiddenAt\n      emote {\n        ...EmoteFields\n      }\n    }\n    hiddenCreators {\n      accountId\n      hiddenAt\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.HiddenListsDocument,
-    "\n  query MyFavourites($query: String, $page: Int, $perPage: Int) {\n    myFavourites(query: $query, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": types.MyFavouritesDocument,
     "\n  mutation HideEmote($id: String!) {\n    hideEmote(id: $id)\n  }\n": types.HideEmoteDocument,
     "\n  mutation UnhideEmote($id: String!) {\n    unhideEmote(id: $id)\n  }\n": types.UnhideEmoteDocument,
     "\n  mutation HideCreator($accountId: String!) {\n    hideCreator(accountId: $accountId)\n  }\n": types.HideCreatorDocument,
     "\n  mutation UnhideCreator($accountId: String!) {\n    unhideCreator(accountId: $accountId)\n  }\n": types.UnhideCreatorDocument,
-    "\n  mutation FavouriteEmote($id: String!) {\n    favouriteEmote(id: $id)\n  }\n": types.FavouriteEmoteDocument,
-    "\n  mutation UnfavouriteEmote($id: String!) {\n    unfavouriteEmote(id: $id)\n  }\n": types.UnfavouriteEmoteDocument,
     "\n  query AccountRoles($accountId: String!) {\n    accountRoles(accountId: $accountId) {\n      id\n      name\n      position\n      color\n    }\n  }\n": types.AccountRolesDocument,
     "\n  query AccountEditors($accountId: String) {\n    accountEditors(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n    }\n  }\n": types.AccountEditorsDocument,
     "\n  query EditorOf {\n    editorOf {\n      account {\n        id\n        displayName\n        avatar\n      }\n      permissions\n      allSets\n    }\n  }\n": types.EditorOfDocument,
@@ -776,15 +770,11 @@ export function graphql(source: "\n  mutation DeleteEmote($id: String!) {\n    d
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n    favouriteEmoteIds\n  }\n"): typeof import('./graphql').PersonalListsDocument;
+export function graphql(source: "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n"): typeof import('./graphql').PersonalListsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query HiddenLists {\n    hiddenEmotes {\n      emoteId\n      hiddenAt\n      emote {\n        ...EmoteFields\n      }\n    }\n    hiddenCreators {\n      accountId\n      hiddenAt\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n"): typeof import('./graphql').HiddenListsDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  query MyFavourites($query: String, $page: Int, $perPage: Int) {\n    myFavourites(query: $query, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n"): typeof import('./graphql').MyFavouritesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -801,14 +791,6 @@ export function graphql(source: "\n  mutation HideCreator($accountId: String!) {
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation UnhideCreator($accountId: String!) {\n    unhideCreator(accountId: $accountId)\n  }\n"): typeof import('./graphql').UnhideCreatorDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation FavouriteEmote($id: String!) {\n    favouriteEmote(id: $id)\n  }\n"): typeof import('./graphql').FavouriteEmoteDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation UnfavouriteEmote($id: String!) {\n    unfavouriteEmote(id: $id)\n  }\n"): typeof import('./graphql').UnfavouriteEmoteDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

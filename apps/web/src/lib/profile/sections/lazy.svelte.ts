@@ -9,7 +9,6 @@ const loaders = {
   overview: () => import('./Overview.svelte'),
   active: () => import('./ActiveEmotes.svelte'),
   sets: () => import('./SetCards.svelte'),
-  favourites: () => import('./Favourites.svelte'),
   picker: () => import('./CosmeticsPicker.svelte'),
   shown: () => import('./ShownCosmetics.svelte'),
   account: () => import('./AccountSection.svelte'),
@@ -59,7 +58,6 @@ export function lazyKeyFor(section: SectionKey, view: { mine: boolean; canProfil
     case 'overview': return 'overview';
     case 'active': return 'active';
     case 'sets': return 'sets';
-    case 'favourites': return 'favourites';
     case 'cosmetics': return view.canProfile ? 'picker' : 'shown';
     case 'account': return view.mine && view.signedIn ? 'account' : fallback(view);
     case 'editors': return view.mine ? 'editors' : fallback(view);
@@ -74,10 +72,10 @@ function fallback(view: { mine: boolean; manage: boolean }): LazyKey | null {
 }
 
 const CANDIDATES: Record<string, LazyKey[]> = {
-  overview: ['overview'], active: ['active'], sets: ['sets'], favourites: ['favourites'], cosmetics: ['shown', 'picker'],
+  overview: ['overview'], active: ['active'], sets: ['sets'], cosmetics: ['shown', 'picker'],
   account: ['account'], editors: ['editors'], notifications: ['notifications', 'notificationsPanel'], activity: ['activity'],
 };
-const PUBLIC = new Set(['sets', 'cosmetics', 'activity', 'favourites']);
+const PUBLIC = new Set(['sets', 'cosmetics', 'activity']);
 
 /** Fetches what the address's ?s= may show: on the server only the public sections (the owner's are the browser's). */
 export function preloadFor(section: string | null, server: boolean): Promise<unknown> {

@@ -4,9 +4,8 @@
 //   chat) and Activity (public, ADR 0016, when the API has it).
 // Sections that are not for everyone stay openable by address but live off the rail:
 //   - Overview (?s=overview), the owner's dashboard: the account menu opens it, and the band has a
-//     Dashboard button. It links on to Active emotes, Favourites and Channels.
+//     Dashboard button. It links on to Active emotes and Channels.
 //   - Active emotes (?s=active): the owner and editors of the account.
-//   - Favourites (?s=favourites): the owner alone (private; nobody else, editors neither).
 //   - Account (?s=account: display name, connections, sign out everywhere, your data, deleting the
 //     account) and Editors (?s=editors: your editors and the accounts you edit), owner rule
 //     2026/11/22: they moved here from Settings. Owner-only tabs after the public ones
@@ -22,7 +21,7 @@
 import type { EditorPermission } from '$lib/gql/graphql';
 import type { RailGroup, RailItem } from '$lib/shell/rail';
 
-export const SECTIONS = ['overview', 'uploads', 'active', 'sets', 'favourites', 'cosmetics', 'activity', 'notifications', 'account', 'editors'] as const;
+export const SECTIONS = ['overview', 'uploads', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'account', 'editors'] as const;
 export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
 export const OWNER_SECTIONS = ['notifications', 'account', 'editors'] as const satisfies readonly SectionKey[];
@@ -55,7 +54,6 @@ export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   if (manages(r)) out.push('active');
   out.push('uploads');
   out.push('sets');
-  if (r.mine) out.push('favourites');
   out.push('cosmetics');
   if (activity) out.push('activity');
   if (r.mine) out.push(...OWNER_SECTIONS);
@@ -71,7 +69,6 @@ export function sectionFrom(search: URLSearchParams, allowed: readonly SectionKe
 /** Which rail row a /me page belongs to. */
 export function railKeyForPath(path: string): RailKey {
   if (path.startsWith('/me/sets')) return 'sets';
-  if (path.startsWith('/me/favourites')) return 'favourites';
   if (path === '/me' || path.startsWith('/me/emotes') || path.startsWith('/me/upload')) return 'uploads';
   if (path.startsWith('/me/channels')) return 'channels';
   if (path.startsWith('/me/cosmetics')) return 'cosmetics';
@@ -86,7 +83,6 @@ const LABEL: Record<SectionKey, string> = {
   active: 'Active emotes',
   uploads: 'Uploaded emotes',
   sets: 'Emote sets',
-  favourites: 'Favourites',
   cosmetics: 'Cosmetics',
   activity: 'Activity',
   notifications: 'Notifications',
@@ -98,7 +94,6 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
   active: 'zap',
   uploads: 'upload',
   sets: 'folder',
-  favourites: 'heart',
   cosmetics: 'brush',
   activity: 'activity',
   notifications: 'bell',
@@ -114,17 +109,15 @@ export function profileRail(accountId: string, current: RailKey, activity: boole
 }
 
 /**
- * The pages that have no row in the profile rail (the /me pages Upload, Channels
- * and Favourites, and the off-rail sections Overview, Active emotes and
- * Favourites), as the extra tab the phone strip shows while you are on one, so the strip always
+ * The pages that have no row in the profile rail (the /me pages Upload and Channels, and the
+ * off-rail sections Overview and Active emotes), as the extra tab the phone strip shows while you are on one, so the strip always
  * says where you are. Null on every other page.
  */
 export function stripExtra(path: string, section?: SectionKey | null): RailItem | null {
   const at = (base: string) => path === base || path.startsWith(`${base}/`);
   if (at('/me/upload')) return { href: '/me/upload', label: 'Upload', icon: 'upload', current: true };
   if (at('/me/channels')) return { href: '/me/channels', label: 'Channels', icon: 'tv', current: true };
-  if (at('/me/favourites')) return { href: '/me/favourites', label: 'Favourites', icon: 'heart', current: true };
-  if (path.startsWith('/users/') && (section === 'overview' || section === 'active' || section === 'favourites'))
+  if (path.startsWith('/users/') && (section === 'overview' || section === 'active'))
     return { href: `${path}?s=${section}`, label: LABEL[section], icon: ICON[section], current: true };
   return null;
 }
@@ -143,7 +136,7 @@ export function ownerTabs(accountId: string, r: Relation, current: SectionKey | 
 
 /**
  * The profile's tab row: the owner's Overview first (always), the public rows, then the off-row
- * section you are on (Active emotes, Favourites), then the owner's own tabs. Exactly one tab is current.
+ * section you are on (Active emotes), then the owner's own tabs. Exactly one tab is current.
  */
 export function profileTabs(accountId: string, r: Relation, section: SectionKey, path: string, activity: boolean): RailItem[] {
   // Overview is the owner's own dashboard: a tab of its own, first, wherever they came from.

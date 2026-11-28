@@ -1370,21 +1370,12 @@ export type DeleteEmoteMutation = { deleteEmote: boolean };
 export type PersonalListsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type PersonalListsQuery = { favouriteEmoteIds: Array<string>, hiddenEmotes: Array<{ emoteId: string }>, hiddenCreators: Array<{ accountId: string }> };
+export type PersonalListsQuery = { hiddenEmotes: Array<{ emoteId: string }>, hiddenCreators: Array<{ accountId: string }> };
 
 export type HiddenListsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
 export type HiddenListsQuery = { hiddenEmotes: Array<{ emoteId: string, hiddenAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }>, hiddenCreators: Array<{ accountId: string, hiddenAt: string, account: { id: string, displayName: string, avatar: string | null } | null }> };
-
-export type MyFavouritesQueryVariables = Exact<{
-  query?: string | null | undefined;
-  page?: number | null | undefined;
-  perPage?: number | null | undefined;
-}>;
-
-
-export type MyFavouritesQuery = { myFavourites: { total: number, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
 
 export type HideEmoteMutationVariables = Exact<{
   id: string;
@@ -1413,20 +1404,6 @@ export type UnhideCreatorMutationVariables = Exact<{
 
 
 export type UnhideCreatorMutation = { unhideCreator: boolean };
-
-export type FavouriteEmoteMutationVariables = Exact<{
-  id: string;
-}>;
-
-
-export type FavouriteEmoteMutation = { favouriteEmote: boolean };
-
-export type UnfavouriteEmoteMutationVariables = Exact<{
-  id: string;
-}>;
-
-
-export type UnfavouriteEmoteMutation = { unfavouriteEmote: boolean };
 
 export type AccountRolesQueryVariables = Exact<{
   accountId: string;
@@ -4448,7 +4425,6 @@ export const PersonalListsDocument = new TypedDocumentString(`
   hiddenCreators {
     accountId
   }
-  favouriteEmoteIds
 }
     `) as unknown as TypedDocumentString<PersonalListsQuery, PersonalListsQueryVariables>;
 export const HiddenListsDocument = new TypedDocumentString(`
@@ -4505,50 +4481,6 @@ export const HiddenListsDocument = new TypedDocumentString(`
     isStatic
   }
 }`) as unknown as TypedDocumentString<HiddenListsQuery, HiddenListsQueryVariables>;
-export const MyFavouritesDocument = new TypedDocumentString(`
-    query MyFavourites($query: String, $page: Int, $perPage: Int) {
-  myFavourites(query: $query, page: $page, perPage: $perPage) {
-    total
-    items {
-      ...EmoteFields
-    }
-  }
-}
-    fragment EmoteFields on Emote {
-  id
-  name
-  state
-  processing
-  animated
-  tags
-  host
-  createdAt
-  channelCount
-  visibility
-  approvals {
-    publicListing
-    personalUse
-  }
-  flags {
-    zeroWidth
-    private
-    wide
-  }
-  owner {
-    id
-    displayName
-    avatar
-  }
-  files {
-    name
-    format
-    scale
-    width
-    height
-    size
-    isStatic
-  }
-}`) as unknown as TypedDocumentString<MyFavouritesQuery, MyFavouritesQueryVariables>;
 export const HideEmoteDocument = new TypedDocumentString(`
     mutation HideEmote($id: String!) {
   hideEmote(id: $id)
@@ -4569,16 +4501,6 @@ export const UnhideCreatorDocument = new TypedDocumentString(`
   unhideCreator(accountId: $accountId)
 }
     `) as unknown as TypedDocumentString<UnhideCreatorMutation, UnhideCreatorMutationVariables>;
-export const FavouriteEmoteDocument = new TypedDocumentString(`
-    mutation FavouriteEmote($id: String!) {
-  favouriteEmote(id: $id)
-}
-    `) as unknown as TypedDocumentString<FavouriteEmoteMutation, FavouriteEmoteMutationVariables>;
-export const UnfavouriteEmoteDocument = new TypedDocumentString(`
-    mutation UnfavouriteEmote($id: String!) {
-  unfavouriteEmote(id: $id)
-}
-    `) as unknown as TypedDocumentString<UnfavouriteEmoteMutation, UnfavouriteEmoteMutationVariables>;
 export const AccountRolesDocument = new TypedDocumentString(`
     query AccountRoles($accountId: String!) {
   accountRoles(accountId: $accountId) {

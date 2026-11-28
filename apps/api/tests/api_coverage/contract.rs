@@ -1161,17 +1161,14 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(os, "Unlink", json!({ "platform": "KICK" })).await;
     c.op(os, "PendingDeletion", json!({})).await;
 
-    // Personal lists: hide for me and favourites, as the tile menu, the emote page, Settings →
-    // Hidden, the Favourites tab and the searches send them.
-    c.op(os, "FavouriteEmote", json!({ "id": e2 })).await;
+    // Personal lists: hide for me, as the tile menu, the emote page and Settings → Hidden send them.
     c.op(os, "HideEmote", json!({ "id": e_report })).await;
     c.op(os, "HideCreator", json!({ "accountId": t.tid() }))
         .await;
     let data = c.op(os, "PersonalLists", json!({})).await;
     let t_public = c.w.db.public(t.id).await;
     c.check(
-        data["favouriteEmoteIds"][0] == json!(e2)
-            && data["hiddenEmotes"][0]["emoteId"] == json!(e_report)
+        data["hiddenEmotes"][0]["emoteId"] == json!(e_report)
             && data["hiddenCreators"][0]["accountId"] == json!(t_public),
         format!("PersonalLists: {data}"),
     );
@@ -1180,17 +1177,9 @@ async fn every_site_operation_runs_against_the_real_api() {
         data["hiddenEmotes"][0]["emote"]["name"] == "covBad",
         format!("HiddenLists: {data}"),
     );
-    let data = c
-        .op(os, "MyFavourites", json!({ "query": "kek", "perPage": 5 }))
-        .await;
-    c.check(
-        data["myFavourites"]["total"] == 1,
-        format!("MyFavourites: {data}"),
-    );
     c.op(os, "UnhideCreator", json!({ "accountId": t.tid() }))
         .await;
     c.op(os, "UnhideEmote", json!({ "id": e_report })).await;
-    c.op(os, "UnfavouriteEmote", json!({ "id": e2 })).await;
 
     // Merging (ADR 0040; the site owner holds emotes.merge): the preview, then the merge.
     let data = c

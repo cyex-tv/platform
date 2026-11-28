@@ -1,7 +1,7 @@
 // GraphQL operations: personal. Types come from `npm run codegen` (src/lib/gql).
 import { graphql } from '../gql';
 
-// Personal lists: "Hide for me" (by emote or creator) and favourites. Private to you; the site
+// Personal lists: "Hide for me" (by emote or creator). Private to you; the site
 // filters the public reads with them on its side.
 export const PERSONAL_LISTS = graphql(`
   query PersonalLists {
@@ -11,7 +11,6 @@ export const PERSONAL_LISTS = graphql(`
     hiddenCreators {
       accountId
     }
-    favouriteEmoteIds
   }
 `);
 
@@ -31,17 +30,6 @@ export const HIDDEN_LISTS = graphql(`
         id
         displayName
         avatar
-      }
-    }
-  }
-`);
-
-export const MY_FAVOURITES = graphql(`
-  query MyFavourites($query: String, $page: Int, $perPage: Int) {
-    myFavourites(query: $query, page: $page, perPage: $perPage) {
-      total
-      items {
-        ...EmoteFields
       }
     }
   }
@@ -71,14 +59,3 @@ export const UNHIDE_CREATOR = graphql(`
   }
 `);
 
-export const FAVOURITE_EMOTE = graphql(`
-  mutation FavouriteEmote($id: String!) {
-    favouriteEmote(id: $id)
-  }
-`);
-
-export const UNFAVOURITE_EMOTE = graphql(`
-  mutation UnfavouriteEmote($id: String!) {
-    unfavouriteEmote(id: $id)
-  }
-`);

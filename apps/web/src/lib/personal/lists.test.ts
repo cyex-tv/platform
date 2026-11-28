@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { favouritesFirst, withoutHidden } from './lists.svelte';
+import { withoutHidden } from './lists.svelte';
 
 const e = (id: string, owner?: string) => ({ id, owner: owner ? { id: owner } : null });
 
@@ -16,15 +16,5 @@ describe('hide for me', () => {
   });
   it('keeps emotes whose creator is unknown or gone', () => {
     expect(withoutHidden([{ id: 'a' }, { id: 'b', owner: {} }], new Set(), new Set(['x'])).map((x) => x.id)).toEqual(['a', 'b']);
-  });
-});
-
-describe('favourites first', () => {
-  it('puts favourites first, each emote once, cut at the most', () => {
-    const favs = [e('f1'), e('b')];
-    const rest = [e('a'), e('b'), e('c'), e('d')];
-    expect(favouritesFirst(favs, rest, 4).map((x) => x.id)).toEqual(['f1', 'b', 'a', 'c']);
-    expect(favouritesFirst([], rest, 2).map((x) => x.id)).toEqual(['a', 'b']);
-    expect(favouritesFirst(favs, [], Infinity).map((x) => x.id)).toEqual(['f1', 'b']);
   });
 });

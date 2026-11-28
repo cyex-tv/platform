@@ -1,11 +1,10 @@
-// Your personal lists: emotes and creators you hid from your own view ("Hide for me"), and your
-// favourite emotes. They are private, so the API keeps the public reads the same for everyone
-// (and cacheable) and the site filters with these lists here: browse, search, trending and the
-// header search drop what you hid; hearts and the favourites-first searches read the favourites.
+// Your personal lists: emotes and creators you hid from your own view ("Hide for me"). They are
+// private, so the API keeps the public reads the same for everyone (and cacheable) and the site
+// filters with these lists here: browse, search, trending and the header search drop what you hid.
 // Loaded once per account; every change is applied at once and put back if the API refuses it.
 import { SvelteSet } from 'svelte/reactivity';
 import { gql } from '$lib/api';
-import { FAVOURITE_EMOTE, HIDE_CREATOR, HIDE_EMOTE, PERSONAL_LISTS, UNFAVOURITE_EMOTE, UNHIDE_CREATOR, UNHIDE_EMOTE } from '$lib/queries';
+import { HIDE_CREATOR, HIDE_EMOTE, PERSONAL_LISTS, UNHIDE_CREATOR, UNHIDE_EMOTE } from '$lib/queries';
 import { session } from '$lib/tool/session.svelte';
 
 /** What a filter needs from an emote: its id and, when known, its creator's. */
@@ -17,16 +16,9 @@ export function withoutHidden<T extends Hideable>(list: readonly T[], emotes: Re
   return list.filter((e) => !emotes.has(e.id) && !(e.owner?.id && creators.has(e.owner.id)));
 }
 
-/** Favourites first (in their own order), then the rest without them. Pure, so it is tested. */
-export function favouritesFirst<T extends { id: string }>(favourites: readonly T[], rest: readonly T[], max: number): T[] {
-  const seen = new Set(favourites.map((e) => e.id));
-  return [...favourites, ...rest.filter((e) => !seen.has(e.id))].slice(0, max);
-}
-
 class Personal {
   readonly hiddenEmotes = new SvelteSet<string>();
   readonly hiddenCreators = new SvelteSet<string>();
-  readonly favourites = new SvelteSet<string>();
   /** The lists for the signed-in account have arrived. */
   loaded = $state(false);
   #for = '';
@@ -39,7 +31,6 @@ class Personal {
       this.#for = me;
       this.hiddenEmotes.clear();
       this.hiddenCreators.clear();
-      this.favourites.clear();
       this.loaded = false;
       this.#loading = null;
     }
@@ -55,10 +46,9 @@ class Personal {
       if (session.me?.id !== me) return;
       replace(this.hiddenEmotes, r.hiddenEmotes.map((h) => h.emoteId));
       replace(this.hiddenCreators, r.hiddenCreators.map((h) => h.accountId));
-      replace(this.favourites, r.favouriteEmoteIds);
       this.loaded = true;
     } catch {
-      // Nothing hidden and no hearts until the next page view: the site still works.
+      // Nothing hidden until the next page view: the site still works.
     } finally {
       this.#loading = null;
     }
@@ -84,12 +74,6 @@ class Personal {
   }
   unhideCreator(accountId: string) {
     return flip(this.hiddenCreators, accountId, false, () => gql(UNHIDE_CREATOR, { accountId }));
-  }
-  favourite(id: string) {
-    return flip(this.favourites, id, true, () => gql(FAVOURITE_EMOTE, { id }));
-  }
-  unfavourite(id: string) {
-    return flip(this.favourites, id, false, () => gql(UNFAVOURITE_EMOTE, { id }));
   }
 }
 
