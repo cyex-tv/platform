@@ -7,9 +7,24 @@
 
 FROM rust:1-bookworm AS build
 WORKDIR /src
+# Only what the Rust build reads, so a change to the website, docs or CI doesn't rebuild it.
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY apps/api apps/api
+COPY apps/events apps/events
+COPY apps/worker apps/worker
+COPY crates crates
+# Builds on the production host share its cores with the live services: BUILD_JOBS caps the
+# compiler (empty = every core, as in CI; not CARGO_BUILD_JOBS, which cargo reads itself and
+# rejects when empty). The registry and target/ are BuildKit cache mounts that outlive the build,
+# so a deploy recompiles only the crates that changed, not every dependency.
 # A C compiler is already here (libwebp for the worker is built from source).
-COPY . .
-RUN cargo build --release --locked \
+ARG BUILD_JOBS=
+# The commit GET /v1/meta shows (apps/api/build.rs); .git isn't in the build context.
+ARG CYEX_TV_BUILD_SHA=
+RUN --mount=type=cache,id=cyextv-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=cyextv-cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=cyextv-target,target=/src/target,sharing=locked \
+    cargo build --release --locked ${BUILD_JOBS:+--jobs "$BUILD_JOBS"} \
         --bin cyex-tv-api --bin cyex-tv-events --bin cyex-tv-worker \
     && mkdir /out \
     && cp target/release/cyex-tv-api target/release/cyex-tv-events target/release/cyex-tv-worker /out/
