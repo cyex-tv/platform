@@ -33,6 +33,16 @@ export function formatsAt(files: DownloadFile[], still: boolean, scale: number):
   return [...new Set(f)].sort((a, b) => rank(a) - rank(b));
 }
 
+/** Every format the kind has at some size, in the same order (the first step of the download menu). */
+export function formatsOf(files: DownloadFile[], still: boolean): string[] {
+  return [...new Set(sizes(files, still).flatMap((s) => formatsAt(files, still, s)))].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The sizes a format comes in for the kind, smallest first (the second step). */
+export function sizesIn(files: DownloadFile[], still: boolean, format: string): number[] {
+  return sizes(files, still).filter((scale) => pick(files, { scale, format, still }));
+}
+
 /** The file a choice is saved from, or null when the emote doesn't have it. For GIF that is the WebP it is made from. */
 export function pick(files: DownloadFile[], c: Choice): DownloadFile | null {
   const format = c.format === 'GIF' ? 'WEBP' : c.format;
