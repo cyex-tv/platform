@@ -646,7 +646,8 @@ async fn the_export_is_yours_complete_limited_and_audited() {
         .unwrap_or_else(|| panic!("{r}"));
     let doc: Value = serde_json::from_str(text).unwrap();
     assert_eq!(doc["format"], "cyex.tv account export");
-    assert_eq!(doc["version"], 1);
+    assert_eq!(doc["version"], 2);
+    assert!(doc.get("favourite_emotes").is_none(), "{doc}");
     assert_eq!(doc["account"]["id"], w.db.public(alice.id).await.as_str());
     assert_eq!(doc["identities"][0]["login"], alice.login.as_str());
     assert_eq!(

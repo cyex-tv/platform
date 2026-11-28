@@ -661,7 +661,7 @@ pub async fn merge_plan(
 /// 3. Every other membership of the source names the target instead, keeping its name and
 ///    zero-width flag: one statement, logged by the trigger as the source `removed` and the
 ///    target `added` in each set, one version per set.
-/// 4. Favourites and "Hide for me" of the source move to the target (once per account).
+/// 4. "Hide for me" of the source moves to the target (once per account).
 /// 5. Emotes merged into the source earlier now point at the target (chains stay one step).
 /// 6. The source is retired: deleted, `merged_into` the target.
 /// 7. Both emotes' channel counts are recounted.
@@ -702,21 +702,19 @@ pub async fn merge(
         .fetch_all(&mut *tx)
         .await?;
         moved.sort_by_key(|m| m.set_id);
-        for table in ["favourite_emotes", "hidden_emotes"] {
-            sqlx::query(&format!(
-                "INSERT INTO {table} (account_id, emote_id, created_at)
-                 SELECT account_id, $2, created_at FROM {table} WHERE emote_id = $1
-                 ON CONFLICT DO NOTHING"
-            ))
+        sqlx::query(
+            "INSERT INTO hidden_emotes (account_id, emote_id, created_at)
+             SELECT account_id, $2, created_at FROM hidden_emotes WHERE emote_id = $1
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(source)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM hidden_emotes WHERE emote_id = $1")
             .bind(source)
-            .bind(target)
             .execute(&mut *tx)
             .await?;
-            sqlx::query(&format!("DELETE FROM {table} WHERE emote_id = $1"))
-                .bind(source)
-                .execute(&mut *tx)
-                .await?;
-        }
         sqlx::query("UPDATE emotes SET merged_into = $2 WHERE merged_into = $1")
             .bind(source)
             .bind(target)

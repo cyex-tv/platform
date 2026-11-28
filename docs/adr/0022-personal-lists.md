@@ -1,6 +1,6 @@
 # 0022: Personal lists ("Hide for me" and favourites)
 
-Status: accepted (2026-11-20); favourites removed (2026-11-28)
+Status: accepted (2026-11-20); favourites removed and their table dropped (2026-11-28)
 
 ## Context
 
@@ -31,6 +31,6 @@ keep a short list of emotes they like. Both lists are about one viewer and must 
 ## Update 2026-11-28: favourites removed
 
 The website dropped favourites (#220), and the API followed: `myFavourites`, `favouriteEmoteIds`,
-`favouriteEmote` and `unfavouriteEmote` are gone. The `favourite_emotes` table stays for now, so
-rows already saved are still in the account export, still erased with the account and still moved
-by an emote merge. Dropping the table is a separate migration.
+`favouriteEmote` and `unfavouriteEmote` are gone. Then `20261231000501_drop_favourites.sql`
+dropped the `favourite_emotes` table and its rows; the account export (now version 2) no longer
+has `favourite_emotes`, and erasing an account or merging an emote no longer touches it.
