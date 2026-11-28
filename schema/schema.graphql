@@ -2367,15 +2367,6 @@ type Mutation {
 	"""
 	unhideCreator(accountId: String!): Boolean!
 	"""
-	Add an emote to your favourites. True when newly added. `not_found` for an emote you can't
-	see, `limit_reached` at 1000 favourites.
-	"""
-	favouriteEmote(id: String!): Boolean!
-	"""
-	Take an emote off your favourites. False when it wasn't one.
-	"""
-	unfavouriteEmote(id: String!): Boolean!
-	"""
 	Sign out one of your sessions, the current one too (then the cookie is cleared). False
 	when you have none with that ID.
 	"""
@@ -3212,15 +3203,6 @@ type Query {
 	Only you can read it.
 	"""
 	hiddenCreators: [HiddenCreator!]!
-	"""
-	Your favourite emotes, the latest added first. `query` keeps the ones whose name holds it
-	(any case). `perPage` is 1 to 100, default 50. Only you can read it.
-	"""
-	myFavourites(query: String, page: Int, perPage: Int): EmotePage!
-	"""
-	The IDs of all your favourite emotes (up to 1000), the latest first: for marking them.
-	"""
-	favouriteEmoteIds: [String!]!
 	"""
 	A set's editors. For its owner, its editors and `sets.edit_any`.
 	"""

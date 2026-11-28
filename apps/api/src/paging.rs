@@ -96,7 +96,6 @@ pub enum Paged {
     MyOrders,
     Orders,
     CodeBatches,
-    MyFavourites,
     CosmeticEntitlements,
     /// The channels using an emote (`emoteChannels`).
     EmoteChannels,
@@ -211,7 +210,6 @@ mod tests {
             ("myOrders", Paged::MyOrders, "perPage"),
             ("orders", Paged::Orders, "perPage"),
             ("codeBatches", Paged::CodeBatches, "perPage"),
-            ("myFavourites", Paged::MyFavourites, "perPage"),
             (
                 "cosmeticEntitlements",
                 Paged::CosmeticEntitlements,

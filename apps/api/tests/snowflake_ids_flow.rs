@@ -478,7 +478,7 @@ async fn every_mutation_family_takes_the_old_ulid() {
         .await;
     ok(&r);
 
-    // Emotes: update (a rename goes back to review), favourite another (listed back by
+    // Emotes: update (a rename goes back to review), hide another (listed back by
     // Snowflake), hide their creator.
     let r = w
         .gql(
@@ -492,14 +492,20 @@ async fn every_mutation_family_takes_the_old_ulid() {
     let r = w
         .gql(
             Some(&bob),
-            "mutation($id: String!) { favouriteEmote(id: $id) }",
+            "mutation($id: String!) { hideEmote(id: $id) }",
             json!({ "id": other.ulid }),
         )
         .await;
     ok(&r);
-    let r = w.gql(Some(&bob), "{ favouriteEmoteIds }", json!({})).await;
+    let r = w
+        .gql(Some(&bob), "{ hiddenEmotes { emoteId } }", json!({}))
+        .await;
     ok(&r);
-    assert_eq!(r["data"]["favouriteEmoteIds"], json!([other.public]), "{r}");
+    assert_eq!(
+        r["data"]["hiddenEmotes"][0]["emoteId"],
+        other.public.as_str(),
+        "{r}"
+    );
     let r = w
         .gql(
             Some(&bob),

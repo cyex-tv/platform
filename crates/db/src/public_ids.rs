@@ -388,7 +388,7 @@ mod tests {
         let mut value = json!({
             "data": {
                 "emote": { "id": e, "name": e, "owner": { "id": a }, "badgeId": b },
-                "favouriteEmoteIds": [e, b],
+                "emoteIds": [e, b],
                 "audit": [{ "targetId": e, "before": format!(r#"{{"owner_id":"{a}","note":"{a}"}}"#), "after": "not json" }],
                 "count": 3,
             }
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(d["emote"]["name"], json!(e), "names are never touched");
         assert_eq!(d["emote"]["owner"]["id"], "22");
         assert_eq!(d["emote"]["badgeId"], json!(b));
-        assert_eq!(d["favouriteEmoteIds"], json!(["11", b]));
+        assert_eq!(d["emoteIds"], json!(["11", b]));
         assert_eq!(d["audit"][0]["targetId"], "11");
         let before: Value =
             serde_json::from_str(d["audit"][0]["before"].as_str().unwrap()).unwrap();

@@ -3194,7 +3194,7 @@
             "code": "limit_reached",
             "group": "Sets",
             "meaning": "A personal list limit is reached.",
-            "when": "Hidden or favourite lists are full."
+            "when": "Hidden lists are full."
           },
           {
             "code": "already_editor",
