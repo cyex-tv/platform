@@ -9,15 +9,17 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /repo/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,id=cyextv-npm,target=/root/.npm npm ci --no-audit --no-fund
+# Panchang (landing headlines) is fetched here, not stored in the repo: see scripts/fetch-fonts.mjs.
+# Before the app's sources, so the download stays cached and a deploy doesn't fetch it again.
+COPY apps/web/scripts/fetch-fonts.mjs scripts/fetch-fonts.mjs
+RUN npm run fonts
 # The API docs page is built from these two files (they sit two levels above the app).
 COPY openapi /repo/openapi
 COPY schema /repo/schema
 COPY apps/web ./
 ARG PUBLIC_API_URL=
 ARG PUBLIC_CDN_URL=
-# Panchang (landing headlines) is fetched here, not stored in the repo: see scripts/fetch-fonts.mjs.
-RUN npm run fonts
 RUN npm run build
 
 FROM node:22-bookworm-slim AS web
