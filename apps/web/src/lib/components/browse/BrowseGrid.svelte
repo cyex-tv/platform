@@ -9,8 +9,9 @@
   //     toggles the focused tile (Shift+Space a range, the same way).
   //   - Mouse or pen: press and drag draws a rectangle, file-manager style: started on a picked
   //     tile it unpicks every tile it touches, otherwise it picks them; with Ctrl/⌘ it flips
-  //     each one. From an empty spot it also turns Select mode on. It scrolls the window near
-  //     its edges; Esc mid-drag puts the picks back as they were before it.
+  //     each one. From an empty spot (a gap, a row's end) the first tile it touches decides, as
+  //     if it had started there; outside Select mode it also turns Select mode on. It scrolls
+  //     the window near its edges; Esc mid-drag puts the picks back as they were before it.
   //   - Touch: long-press turns Select mode on with that tile; in Select mode it picks or (on a
   //     picked tile) unpicks it. Dragging on without lifting goes on the same way.
   //   - Signed in, a + on every tile adds it to the target set in place (Undo in the toast; a
@@ -118,7 +119,8 @@
     dragging: boolean;
     /** The picks when the press began: every move recomputes from them, and Esc puts them back. */
     base: S.Selection;
-    mode: S.DragMode;
+    /** Null until a drag from an empty spot touches its first tile. */
+    mode: S.DragMode | null;
     /** This drag turned Select mode on (so Esc turns it off again). */
     started: boolean;
     boxes: (S.Box & { id: string })[];
@@ -141,7 +143,9 @@
     if (press.boxes.length !== order.length) press.boxes = measure(); // more pages came in
     const r = S.rect(press.start, pagePoint(press.client));
     band = r;
-    onstep(S.drag(press.base, S.hitTest(r, press.boxes), press.mode));
+    const hits = S.hitTest(r, press.boxes);
+    press.mode ??= hits.length ? S.dragMode(press.base, hits[0]) : null;
+    onstep(S.drag(press.base, hits, press.mode ?? 'add'));
   }
 
   function loop() {
@@ -183,7 +187,8 @@
     if (!selecting && li) return;
     const client = { x: ev.clientX, y: ev.clientY };
     const base = selecting ? sel : S.EMPTY;
-    const mode = S.dragMode(base, li?.dataset.id ?? null, ev.ctrlKey || ev.metaKey);
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    const mode = li || ctrl ? S.dragMode(base, li?.dataset.id ?? null, ctrl) : null;
     press = { start: pagePoint(client), client, dragging: false, base, mode, started: false, boxes: [] };
     listen(true);
   }
