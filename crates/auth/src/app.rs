@@ -116,8 +116,6 @@ pub const APP_QUERIES: &[&str] = &[
     "myCosmetics",
     "hiddenEmotes",
     "hiddenCreators",
-    "myFavourites",
-    "favouriteEmoteIds",
 ];
 
 /// Whether an app session of `client_id` may run the query `field`. `__typename` and the other

@@ -1,6 +1,5 @@
 //! Personal lists: "Hide for me" (`hideEmote`, `hideCreator`, their undo, `hiddenEmotes`,
-//! `hiddenCreators`) and favourites (`favouriteEmote`, `unfavouriteEmote`, `myFavourites`,
-//! `favouriteEmoteIds`): who may, what may be listed, the caps, the rate, and that nobody else
+//! `hiddenCreators`): who may, what may be listed, the caps, the rate, and that nobody else
 //! can read or change someone's list. Through the real router against a real Postgres; runs when
 //! `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips otherwise.
 
@@ -30,15 +29,9 @@ const HIDE: &str = "mutation($id: String!) { hideEmote(id: $id) }";
 const UNHIDE: &str = "mutation($id: String!) { unhideEmote(id: $id) }";
 const HIDE_CREATOR: &str = "mutation($id: String!) { hideCreator(accountId: $id) }";
 const UNHIDE_CREATOR: &str = "mutation($id: String!) { unhideCreator(accountId: $id) }";
-const FAV: &str = "mutation($id: String!) { favouriteEmote(id: $id) }";
-const UNFAV: &str = "mutation($id: String!) { unfavouriteEmote(id: $id) }";
 const HIDDEN: &str = "{
     hiddenEmotes { emoteId hiddenAt emote { id name } }
     hiddenCreators { accountId hiddenAt account { id displayName } }
-}";
-const FAVS: &str = "query($q: String, $page: Int, $perPage: Int) {
-    myFavourites(query: $q, page: $page, perPage: $perPage) { total items { id name } }
-    favouriteEmoteIds
 }";
 
 struct World {
@@ -254,117 +247,18 @@ async fn only_emotes_you_can_see_can_be_listed() {
     let pending = w.emote(maker, "NotYet", EmoteState::Pending).await;
     let rejected = w.emote(maker, "Nope", EmoteState::Rejected).await;
     let mine = w.emote(me, "MinePending", EmoteState::Pending).await;
-    for q in [HIDE, FAV] {
-        for id in [
-            pending.as_str(),
-            rejected.as_str(),
-            "nope",
-            &ids::to_text(ids::new_id()),
-        ] {
-            let r = w.gql(Some(&t), q, json!({ "id": id })).await;
-            assert_eq!(code(&r), "not_found", "{q} {id}: {r}");
-        }
-        // Your own emote, even pending, is yours to see.
-        assert!(w.gql(Some(&t), q, json!({ "id": mine })).await["errors"].is_null());
+    let q = HIDE;
+    for id in [
+        pending.as_str(),
+        rejected.as_str(),
+        "nope",
+        &ids::to_text(ids::new_id()),
+    ] {
+        let r = w.gql(Some(&t), q, json!({ "id": id })).await;
+        assert_eq!(code(&r), "not_found", "{q} {id}: {r}");
     }
-    w.db.close().await;
-}
-
-#[tokio::test]
-async fn favourites_page_filter_and_ids() {
-    let Some(w) = World::new(Rates::default()).await else {
-        return;
-    };
-    let me = w.account("1", "viewer").await;
-    let maker = w.account("2", "maker").await;
-    let t = w.token(me).await;
-    let mut all = Vec::new();
-    for name in ["FavOne", "FavTwo", "OtherThree"] {
-        let id = w.emote(maker, name, EmoteState::Approved).await;
-        assert_eq!(
-            ok(&w.gql(Some(&t), FAV, json!({ "id": id })).await)["favouriteEmote"],
-            true
-        );
-        all.push(id);
-    }
-    assert_eq!(
-        ok(&w.gql(Some(&t), FAV, json!({ "id": all[0] })).await)["favouriteEmote"],
-        false
-    );
-
-    let r = w.gql(Some(&t), FAVS, json!({})).await;
-    let d = ok(&r);
-    assert_eq!(d["myFavourites"]["total"], 3);
-    let order: Vec<&str> = d["myFavourites"]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(order, ["OtherThree", "FavTwo", "FavOne"]);
-    let ids_out: Vec<&str> = d["favouriteEmoteIds"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect();
-    assert_eq!(ids_out, [all[2].as_str(), all[1].as_str(), all[0].as_str()]);
-
-    // The name filter (any case) and paging.
-    let r = w.gql(Some(&t), FAVS, json!({ "q": "fav" })).await;
-    assert_eq!(ok(&r)["myFavourites"]["total"], 2);
-    let r = w
-        .gql(Some(&t), FAVS, json!({ "page": 2, "perPage": 2 }))
-        .await;
-    assert_eq!(ok(&r)["myFavourites"]["items"][0]["name"], "FavOne");
-    // `%` means itself.
-    let r = w.gql(Some(&t), FAVS, json!({ "q": "%" })).await;
-    assert_eq!(ok(&r)["myFavourites"]["total"], 0);
-
-    // Unfavourite.
-    let r = w.gql(Some(&t), UNFAV, json!({ "id": all[1] })).await;
-    assert_eq!(ok(&r)["unfavouriteEmote"], true);
-    let r = w.gql(Some(&t), UNFAV, json!({ "id": all[1] })).await;
-    assert_eq!(ok(&r)["unfavouriteEmote"], false);
-    let r = w.gql(Some(&t), FAVS, json!({})).await;
-    assert_eq!(ok(&r)["myFavourites"]["total"], 2);
-    w.db.close().await;
-}
-
-#[tokio::test]
-async fn favourites_total_matches_visible_items() {
-    let Some(w) = World::new(Rates::default()).await else {
-        return;
-    };
-    let me = w.account("1", "viewer").await;
-    let maker = w.account("2", "maker").await;
-    let t = w.token(me).await;
-    let mut ids_made = Vec::new();
-    for i in 0..4 {
-        let id = w
-            .emote(maker, &format!("Fav{i}"), EmoteState::Approved)
-            .await;
-        w.gql(Some(&t), FAV, json!({ "id": id })).await;
-        ids_made.push(id);
-    }
-    // One is taken down after it was favourited: it is neither listed nor counted.
-    sqlx::query("UPDATE emotes SET state = 'taken_down' WHERE id = $1")
-        .bind(w.db.row(&ids_made[1]).await)
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
-    let r = w
-        .gql(Some(&t), FAVS, json!({ "page": 1, "perPage": 2 }))
-        .await;
-    let d = ok(&r);
-    assert_eq!(d["myFavourites"]["total"], 3);
-    assert_eq!(d["myFavourites"]["items"].as_array().unwrap().len(), 2);
-    let r = w
-        .gql(Some(&t), FAVS, json!({ "page": 2, "perPage": 2 }))
-        .await;
-    let d = ok(&r);
-    assert_eq!(d["myFavourites"]["total"], 3);
-    assert_eq!(d["myFavourites"]["items"].as_array().unwrap().len(), 1);
+    // Your own emote, even pending, is yours to see.
+    assert!(w.gql(Some(&t), q, json!({ "id": mine })).await["errors"].is_null());
     w.db.close().await;
 }
 
@@ -380,7 +274,6 @@ async fn lists_are_private_to_their_account() {
     let tb = w.token(bob).await;
     let e = w.emote(maker, "Secret", EmoteState::Approved).await;
     ok(&w.gql(Some(&ta), HIDE, json!({ "id": e })).await);
-    ok(&w.gql(Some(&ta), FAV, json!({ "id": e })).await);
     ok(&w
         .gql(
             Some(&ta),
@@ -396,8 +289,6 @@ async fn lists_are_private_to_their_account() {
         ok(&r)["hiddenCreators"].as_array().unwrap().is_empty(),
         "{r}"
     );
-    let r = w.gql(Some(&tb), FAVS, json!({})).await;
-    assert_eq!(ok(&r)["myFavourites"]["total"], 0);
     let r = w
         .gql(
             Some(&tb),
@@ -409,21 +300,16 @@ async fn lists_are_private_to_their_account() {
     // Bob's undo touches only his list: Alice's entry stays.
     let r = w.gql(Some(&tb), UNHIDE, json!({ "id": e })).await;
     assert_eq!(ok(&r)["unhideEmote"], false);
-    let r = w.gql(Some(&tb), UNFAV, json!({ "id": e })).await;
-    assert_eq!(ok(&r)["unfavouriteEmote"], false);
     let r = w.gql(Some(&ta), HIDDEN, json!({})).await;
     assert_eq!(ok(&r)["hiddenEmotes"].as_array().unwrap().len(), 1);
 
     // Signed out: every field answers signed_out.
     for (q, v) in [
         (HIDDEN, json!({})),
-        (FAVS, json!({})),
         (HIDE, json!({ "id": e })),
         (UNHIDE, json!({ "id": e })),
         (HIDE_CREATOR, json!({ "id": ids::to_text(maker) })),
         (UNHIDE_CREATOR, json!({ "id": ids::to_text(maker) })),
-        (FAV, json!({ "id": e })),
-        (UNFAV, json!({ "id": e })),
     ] {
         let r = w.gql(None, q, v).await;
         assert_eq!(code(&r), "signed_out", "{q}: {r}");
@@ -464,32 +350,28 @@ async fn lists_stop_at_their_caps() {
     let me = w.account("1", "viewer").await;
     let maker = w.account("2", "maker").await;
     let t = w.token(me).await;
-    // 1000 emotes, hidden and favourited straight in the database.
+    // 1000 emotes, hidden straight in the database.
     w.sql(
         "INSERT INTO emotes (id, owner_account_id, name, state)
          SELECT gen_random_uuid(), $1, 'Bulk' || n, 'approved' FROM generate_series(1, 1000) n",
         maker,
     )
     .await;
-    for table in ["hidden_emotes", "favourite_emotes"] {
-        sqlx::query(&format!(
-            "INSERT INTO {table} (account_id, emote_id)
-             SELECT $1, id FROM emotes WHERE owner_account_id = $2"
-        ))
-        .bind(me)
-        .bind(maker)
-        .execute(&w.db.pool)
-        .await
-        .unwrap();
-    }
+    sqlx::query(
+        "INSERT INTO hidden_emotes (account_id, emote_id)
+         SELECT $1, id FROM emotes WHERE owner_account_id = $2",
+    )
+    .bind(me)
+    .bind(maker)
+    .execute(&w.db.pool)
+    .await
+    .unwrap();
     let extra = w.emote(maker, "OneTooMany", EmoteState::Approved).await;
-    for q in [HIDE, FAV] {
-        let r = w.gql(Some(&t), q, json!({ "id": extra })).await;
-        assert_eq!(code(&r), "limit_reached", "{q}: {r}");
-        let ext = &r["errors"][0]["extensions"];
-        assert_eq!(ext["limit"], ext["current"], "{r}");
-        assert!(ext["limit"].as_u64().is_some_and(|n| n > 0), "{r}");
-    }
+    let r = w.gql(Some(&t), HIDE, json!({ "id": extra })).await;
+    assert_eq!(code(&r), "limit_reached", "{r}");
+    let ext = &r["errors"][0]["extensions"];
+    assert_eq!(ext["limit"], ext["current"], "{r}");
+    assert!(ext["limit"].as_u64().is_some_and(|n| n > 0), "{r}");
     // One already listed still answers false at the cap, without an error.
     let listed: Uuid = sqlx::query_scalar("SELECT emote_id FROM hidden_emotes LIMIT 1")
         .fetch_one(&w.db.pool)
@@ -543,8 +425,8 @@ async fn list_changes_are_rate_limited_per_account() {
     let e = w.emote(b, "Rated", EmoteState::Approved).await;
     ok(&w.gql(Some(&ta), HIDE, json!({ "id": e })).await);
     ok(&w.gql(Some(&ta), UNHIDE, json!({ "id": e })).await);
-    let r = w.gql(Some(&ta), FAV, json!({ "id": e })).await;
+    let r = w.gql(Some(&ta), HIDE, json!({ "id": e })).await;
     assert_eq!(code(&r), "rate_limited", "{r}");
-    ok(&w.gql(Some(&tb), FAV, json!({ "id": e })).await);
+    ok(&w.gql(Some(&tb), HIDE, json!({ "id": e })).await);
     w.db.close().await;
 }

@@ -67,12 +67,7 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
         "webhooks a channel can have, or webhooks asking for cosmetics events",
         "",
     ),
-    l(
-        "limit_reached",
-        409,
-        "hidden emotes, hidden creators or favourites",
-        "",
-    ),
+    l("limit_reached", 409, "hidden emotes or hidden creators", ""),
     l(
         "capacity_over_limit",
         400,

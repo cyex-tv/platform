@@ -540,7 +540,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Sets",
         "limit_reached",
         "A personal list limit is reached.",
-        "Hidden or favourite lists are full.",
+        "Hidden lists are full.",
     ),
     e(
         "Editors",

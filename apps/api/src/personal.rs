@@ -1,31 +1,28 @@
-//! Personal lists: "Hide for me" (by emote or by creator) and favourite emotes.
+//! Personal lists: "Hide for me" (by emote or by creator).
 //!
 //! Private to the caller: no field takes an account argument, so nobody reads or changes someone
 //! else's list (IDOR). The public reads (search, trending, sets, the header search) stay the same
 //! for everyone and stay cacheable; the website takes the caller's list and filters with it.
 //!
-//! Caps: 1000 hidden emotes, 200 hidden creators, 1000 favourites (`limit_reached`). Changes count
-//! against a per-account rate (`rate_limited`). Hiding or favouriting needs an emote the caller may
-//! see (`not_found` otherwise); a creator must be a live account other than the caller.
+//! Caps: 1000 hidden emotes, 200 hidden creators (`limit_reached`). Changes count against a
+//! per-account rate (`rate_limited`). Hiding needs an emote the caller may see (`not_found` otherwise); a creator must be a live account other than the caller.
 
 use cyex_tv_auth::Caller;
 use cyex_tv_db::personal::{self, Added, List};
 use cyex_tv_db::{ids, reads};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{AccountSummary, EmotePage, EmoteState, HiddenCreator, HiddenEmote};
+use cyex_tv_shared::model::{AccountSummary, EmoteState, HiddenCreator, HiddenEmote};
 use sqlx::Connection;
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::errors::{bad, conn, db_error, limited_as, not_found, parse_id, sqlx_error};
 use crate::limits::AccountLimit;
-use crate::paging::Paged;
 use crate::state::AppState;
 use crate::views;
 
 pub const HIDDEN_EMOTES_MAX: i64 = 1_000;
 pub const HIDDEN_CREATORS_MAX: i64 = 200;
-pub const FAVOURITES_MAX: i64 = 1_000;
 
 fn limit_reached(message: &str, cap: i64) -> ApiError {
     let cap = cap.unsigned_abs();
@@ -187,65 +184,4 @@ pub async fn hidden_creators(state: &AppState, caller: &Caller) -> ApiResult<Vec
             hidden_at: views::time(e.created_at),
         })
         .collect())
-}
-
-// Favourites
-
-/// Mark an emote as a favourite. True when newly added.
-pub async fn favourite_emote(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
-    take_rate(state, caller)?;
-    let id = visible_emote(state, caller, id).await?;
-    add(
-        state,
-        caller,
-        List::Favourites,
-        id,
-        FAVOURITES_MAX,
-        "You have 1.000 favourites, the most there can be. Remove some first.",
-    )
-    .await
-}
-
-pub async fn unfavourite_emote(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
-    remove(state, caller, List::Favourites, id).await
-}
-
-/// The IDs of all your favourites, the latest first.
-pub async fn favourite_ids(state: &AppState, caller: &Caller) -> ApiResult<Vec<String>> {
-    let mut conn = conn(state).await?;
-    Ok(
-        personal::all(&mut conn, List::Favourites, caller.account_id)
-            .await
-            .map_err(db_error)?
-            .into_iter()
-            .map(|e| ids::to_text(e.id))
-            .collect(),
-    )
-}
-
-/// A page of your favourites, the latest first; `query` keeps names holding it.
-pub async fn my_favourites(
-    state: &AppState,
-    caller: &Caller,
-    query: Option<&str>,
-    page: Option<u32>,
-    per_page: Option<u32>,
-) -> ApiResult<EmotePage> {
-    let paged = Paged::MyFavourites.paging(page, per_page);
-    let mut conn = conn(state).await?;
-    let (wanted, total) = personal::favourites_page(
-        &mut conn,
-        caller.account_id,
-        query,
-        paged.limit,
-        paged.offset,
-    )
-    .await
-    .map_err(db_error)?;
-    let mut found = emote_views(&mut conn, state, caller, &wanted).await?;
-    Ok(EmotePage {
-        items: wanted.iter().filter_map(|id| found.remove(id)).collect(),
-        total: u64::try_from(total).unwrap_or(0),
-        next: None,
-    })
 }

@@ -308,7 +308,7 @@ export const guides: Guide[] = [
       p('`page` and `perPage` still work as they always did. With a cursor there is no deepest page; numbered pages stop at page 1.000.'),
       p('One rule sets the page size of every list, GraphQL or REST: `perPage` (`per_page` over REST, `limit` for the activity feeds and the audit log) is 1 to 100, and 50 when you leave it out. More than the maximum is cut to it, and 0 is 1. Five lists always had other numbers and keep them, so nothing you read changed. Each field says its own numbers in its description.'),
       table(
-        ['Every other list', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, `accountEmotes`, `reviewQueue`, `reportQueue`, `myFavourites`, `myOrders`, `orders`, `codeBatches`, `cosmeticEntitlements` and `auditLog`.'],
+        ['Every other list', '`perPage` 1 to 100, default 50: `searchEmotes`, `myEmotes`, `accountEmotes`, `reviewQueue`, `reportQueue`, `myOrders`, `orders`, `codeBatches`, `cosmeticEntitlements` and `auditLog`.'],
         ['`searchAccounts`', '`perPage` 1 to 50, default 20.'],
         ['`setEmotes`, `GET /v1/sets/{id}/emotes`', '`perPage` 1 to 200, default 120: chat clients read whole sets.'],
         ['`accountActivity`, `emoteActivity` and their `…Page` forms', '`limit` 1 to 100, default 30.'],

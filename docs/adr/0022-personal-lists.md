@@ -1,6 +1,6 @@
 # 0022: Personal lists ("Hide for me" and favourites)
 
-Status: accepted (2026-11-20)
+Status: accepted (2026-11-20); favourites removed (2026-11-28)
 
 ## Context
 
@@ -27,3 +27,10 @@ keep a short list of emotes they like. Both lists are about one viewer and must 
 - The lists are in the data export and are erased with the account.
 - The browser extension has no cyex.tv sign-in yet, so it keeps its own device-only hidden list.
   Syncing waits for an extension sign-in path.
+
+## Update 2026-11-28: favourites removed
+
+The website dropped favourites (#220), and the API followed: `myFavourites`, `favouriteEmoteIds`,
+`favouriteEmote` and `unfavouriteEmote` are gone. The `favourite_emotes` table stays for now, so
+rows already saved are still in the account export, still erased with the account and still moved
+by an emote merge. Dropping the table is a separate migration.

@@ -74,7 +74,7 @@ pub struct Rates {
     pub console_tokens: Rate,
     /// `transferEmote`, per account, refused tries included (ADR 0014).
     pub emote_transfers: Rate,
-    /// Hiding, unhiding, favouriting and unfavouriting, per account.
+    /// Hiding and unhiding, per account.
     pub personal_lists: Rate,
     /// Your own settings (notification preferences, the public collection).
     pub prefs: Rate,

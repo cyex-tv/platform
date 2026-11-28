@@ -79,29 +79,6 @@ impl PersonalQuery {
             .await
             .map_err(api_error)
     }
-
-    /// Your favourite emotes, the latest added first. `query` keeps the ones whose name holds it
-    /// (any case). `perPage` is 1 to 100, default 50. Only you can read it.
-    async fn my_favourites(
-        &self,
-        ctx: &Context<'_>,
-        query: Option<String>,
-        page: Option<u32>,
-        per_page: Option<u32>,
-    ) -> Result<EmotePage> {
-        let caller = caller(ctx)?;
-        personal::my_favourites(state(ctx), caller, query.as_deref(), page, per_page)
-            .await
-            .map_err(api_error)
-    }
-
-    /// The IDs of all your favourite emotes (up to 1000), the latest first: for marking them.
-    async fn favourite_emote_ids(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
-        let caller = caller(ctx)?;
-        personal::favourite_ids(state(ctx), caller)
-            .await
-            .map_err(api_error)
-    }
 }
 
 #[derive(Default)]
@@ -152,23 +129,6 @@ impl PersonalMutation {
     async fn unhide_creator(&self, ctx: &Context<'_>, account_id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         personal::unhide_creator(state(ctx), caller, &account_id)
-            .await
-            .map_err(api_error)
-    }
-
-    /// Add an emote to your favourites. True when newly added. `not_found` for an emote you can't
-    /// see, `limit_reached` at 1000 favourites.
-    async fn favourite_emote(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
-        let caller = caller(ctx)?;
-        personal::favourite_emote(state(ctx), caller, &id)
-            .await
-            .map_err(api_error)
-    }
-
-    /// Take an emote off your favourites. False when it wasn't one.
-    async fn unfavourite_emote(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
-        let caller = caller(ctx)?;
-        personal::unfavourite_emote(state(ctx), caller, &id)
             .await
             .map_err(api_error)
     }

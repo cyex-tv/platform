@@ -2188,7 +2188,7 @@ pub struct CallbackQuery {
     pub error: Option<String>,
 }
 
-// Personal lists ("Hide for me" and favourites)
+// Personal lists ("Hide for me")
 
 /// An emote you hid from your own view. `emote` is null once the emote is gone or you may no
 /// longer see it; unhiding it by `emoteId` still works.
