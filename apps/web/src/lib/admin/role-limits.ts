@@ -17,7 +17,7 @@ export const LIMIT_INFO: Record<string, LimitInfo> = {
   editors: { label: 'Editor changes', hint: 'Adding, changing and removing the editors of your account.' },
   cosmetics: { label: 'Cosmetics changes', hint: 'Picking badges and paints, and staff changes to cosmetics, the shop and codes.' },
   set_clones: { label: 'Set copies', hint: 'Copying a whole emote set at once.' },
-  personal_lists: { label: 'Hides and favourites', hint: 'Hiding, unhiding, favouriting and unfavouriting emotes and creators.' },
+  personal_lists: { label: 'Hides', hint: 'Hiding and unhiding emotes and creators.' },
   emote_transfers: { label: 'Emote transfers', hint: 'Giving emotes to another account, refused tries included.' },
   prefs: { label: 'Settings changes', hint: 'Changes to your own settings, such as notifications.' },
   checkout: { label: 'Checkouts', hint: 'Starting a checkout in the shop.' },

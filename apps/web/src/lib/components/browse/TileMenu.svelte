@@ -3,8 +3,8 @@
   // emote or for the picked ones (right-click a picked tile in Select mode):
   //   Add to / Remove from the target set; "Add to…", a second page listing every other set you
   //   can edit (grouped like the rail, a filter past 8 sets, each with how full it is); Remove
-  //   from each other set that holds the emote; Open, Open in new tab, Copy link; Favourite, Hide
-  //   for me and Hide everything by the creator (signed in, one emote); Select.
+  //   from each other set that holds the emote; Open, Open in new tab, Copy link; Hide for me and
+  //   Hide everything by the creator (signed in, one emote); Select.
   // Placed at the pointer (or under the ⋯), kept 8px inside the window, in the top layer so
   // nothing clips it. ↑ ↓ Home End move; → or Enter opens "Add to…", ← or Escape comes back from
   // it; Escape, a click outside, scrolling or Tab close the menu, and focus goes back to the tile.
@@ -60,7 +60,6 @@
     personal.ensure();
   });
 
-  const fav = $derived(!!one && personal.favourites.has(one.id));
   const creatorId = $derived(one?.owner?.id ?? '');
   const creatorName = $derived(clean(one?.owner?.displayName ?? ''));
   const mine = $derived(!!creatorId && creatorId === session.me?.id);
@@ -75,25 +74,6 @@
   function takeOut(s: TargetSet, which: string[]) {
     onclose(true);
     void store.take(s, which);
-  }
-
-  async function toggleFavourite() {
-    if (!one) return;
-    const id = one.id;
-    const name = clean(one.name);
-    const was = fav;
-    onclose(true);
-    try {
-      if (was) {
-        await personal.unfavourite(id);
-        notify(`Removed ${name} from your favourites.`);
-      } else {
-        await personal.favourite(id);
-        notify(`Added ${name} to your favourites.`);
-      }
-    } catch (e) {
-      notify(listError(e), true);
-    }
   }
 
   async function hide(creator: boolean) {
@@ -301,9 +281,6 @@
     {/if}
     <button role="menuitem" class="item" type="button" tabindex="-1" onclick={copyLinks}><Icon name="link" size={14} /><span>{one ? 'Copy link' : 'Copy links'}</span></button>
     {#if session.me && one}
-      <button role="menuitem" class="item" class:fav type="button" tabindex="-1" onclick={toggleFavourite}>
-        <Icon name="heart" size={14} /><span>{fav ? 'Remove from favourites' : 'Favourite'}</span>
-      </button>
       <hr />
       <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => hide(false)}><Icon name="eye-off" size={14} /><span>Hide for me</span></button>
       {#if creatorId && !mine}
@@ -334,7 +311,6 @@
   .item[aria-disabled='true'] { color: var(--muted); cursor: default; }
   .danger { color: var(--red); }
   .danger :global(svg) { color: var(--red); }
-  .fav :global(svg) { color: var(--accent-text); fill: currentColor; }
   .back { color: var(--muted); font-weight: 600; }
   hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
 

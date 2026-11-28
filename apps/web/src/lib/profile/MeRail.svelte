@@ -1,6 +1,6 @@
 <script lang="ts">
   // The rail of your area (redesign round 2, the Workspace): flush with the window's left edge,
-  // your places with their counts (your emotes, favourites, channels, unread notifications,
+  // your places with their counts (your emotes, channels, unread notifications,
   // upload), then your sets with how full each is (the browse rail's meters, LIVE for the one a
   // channel shows) and the sets you edit for others, grouped by whose they are. Settings at the
   // foot. Under 900px it is SideRail's tab strip: your places, plus the set you are on.
@@ -9,7 +9,6 @@
   import { count as fmt, clean } from '$lib/format';
   import { inbox, refreshCount } from '$lib/account/inbox.svelte';
   import { target as setStore } from '$lib/components/browse/target.svelte';
-  import { personal } from '$lib/personal/lists.svelte';
   import SideRail from '$lib/shell/SideRail.svelte';
   import type { RailGroup, RailItem } from '$lib/shell/rail';
   import { session } from '$lib/tool/session.svelte';
@@ -21,7 +20,6 @@
   $effect(() => {
     if (!me) return;
     setStore.ensure();
-    personal.ensure();
     if (!inbox.known) void refreshCount().catch(() => {});
   });
 
@@ -34,7 +32,6 @@
     return [
       { href: sectionHref(me.id, 'overview'), label: 'Dashboard', icon: 'gauge' },
       { href: sectionHref(me.id, 'uploads'), label: 'Your emotes', icon: 'smile', current: at('/me/emotes') },
-      { href: sectionHref(me.id, 'favourites'), label: 'Favourites', icon: 'heart', count: personal.loaded ? personal.favourites.size : undefined, current: at('/me/favourites') },
       { href: '/me/channels', label: 'Channels', icon: 'tv', current: at('/me/channels') },
       { href: notificationsHref(me.id), label: 'Notifications', icon: 'bell', count: inbox.known && inbox.count > 0 ? inbox.count : undefined },
       { href: '/me/upload', label: 'Upload', icon: 'upload', current: at('/me/upload') },

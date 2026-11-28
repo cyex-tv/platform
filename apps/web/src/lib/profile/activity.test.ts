@@ -60,23 +60,21 @@ describe('profile rows', () => {
     expect(profileRail('a1', 'uploads', true).flatMap((g) => g.items).some((r) => r.label === 'Collection')).toBe(false);
   });
   it('lets the owner open every section, activity only when the API has it', () => {
-    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'uploads', 'sets', 'favourites', 'cosmetics', 'notifications', 'account', 'editors']);
+    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'uploads', 'sets', 'cosmetics', 'notifications', 'account', 'editors']);
     expect(sectionsFor(mine, true)).toContain('activity');
   });
-  it('gives the owner alone Favourites and Overview (private, never in the rail)', () => {
-    for (const r of [NOBODY, editor, profiler]) {
-      expect(sectionsFor(r, true)).not.toContain('favourites');
-      expect(sectionsFor(r, true)).not.toContain('overview');
-    }
+  it('gives the owner alone Overview (private, never in the rail), and nobody Favourites', () => {
+    for (const r of [NOBODY, editor, profiler]) expect(sectionsFor(r, true)).not.toContain('overview');
+    for (const r of [NOBODY, editor, profiler, mine]) expect(sectionsFor(r, true)).not.toContain('favourites');
     expect(sectionHref('a1', 'overview')).toBe('/users/a1?s=overview');
-    expect(railKeyForPath('/me/favourites')).toBe('favourites');
+    expect(railKeyForPath('/me/favourites')).toBeNull();
   });
   it('the rail is the same public rows for every viewer: uploads, sets, cosmetics, activity', () => {
     const rows = profileRail('a1', null, true).flatMap((g) => g.items);
     expect(rows.map((r) => r.label)).toEqual(['Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity']);
     expect(rows.map((r) => r.href)).toEqual(['/users/a1', '/users/a1?s=sets', '/users/a1?s=cosmetics', '/users/a1?s=activity']);
     expect(RAIL_SECTIONS.every((k) => sectionsFor(NOBODY, true).includes(k))).toBe(true);
-    // Nothing that only the owner may open: no /me page, no Overview, Active emotes, Favourites or Channels.
+    // Nothing that only the owner may open: no /me page, no Overview, Active emotes or Channels.
     expect(rows.some((r) => r.href.startsWith('/me'))).toBe(false);
     expect(profileRail('a1', null, false).flatMap((g) => g.items).map((r) => r.label)).toEqual(['Uploaded emotes', 'Emote sets', 'Cosmetics']);
   });
@@ -106,7 +104,7 @@ describe('profile rows', () => {
 });
 
 describe('the phone strip on pages without a rail row', () => {
-  it('names Upload, Notifications, Channels, Favourites, and the owner-only sections', () => {
+  it('names Upload, Notifications, Channels and the owner-only sections', () => {
     expect(stripExtra('/me/upload')?.label).toBe('Upload');
     // Notifications is a profile tab now (/me/notifications redirects there).
     expect(stripExtra('/me/notifications')).toBeNull();
@@ -114,7 +112,7 @@ describe('the phone strip on pages without a rail row', () => {
     expect(stripExtra('/me/account')).toBeNull();
     expect(stripExtra('/me/editors')).toBeNull();
     expect(stripExtra('/me/channels')?.label).toBe('Channels');
-    expect(stripExtra('/me/favourites')?.label).toBe('Favourites');
+    expect(stripExtra('/me/favourites')).toBeNull();
     expect(stripExtra('/users/a1', 'overview')).toMatchObject({ label: 'Overview', href: '/users/a1?s=overview', current: true });
     expect(stripExtra('/users/a1', 'active')?.label).toBe('Active emotes');
     expect(stripExtra('/users/a1', 'sets')).toBeNull();
@@ -170,6 +168,6 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
       expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1?s=overview', icon: 'gauge' });
     expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity', 'Notifications', 'Account', 'Editors']);
     // The off-row sections still show while you are on them, after the public tabs.
-    expect(profileTabs('a1', mine, 'favourites', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity', 'Favourites', 'Notifications', 'Account', 'Editors']);
+    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity', 'Active emotes', 'Notifications', 'Account', 'Editors']);
   });
 });
