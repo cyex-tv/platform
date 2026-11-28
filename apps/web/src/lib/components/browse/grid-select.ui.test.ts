@@ -122,6 +122,27 @@ describe('drag-select', () => {
     pointer(window, 'pointerup', { x: 150, y: 140 });
   });
 
+  it('a drag from a gap takes its mode from the first tile it touches: picked unpicks, unpicked picks', async () => {
+    render(SelectGridHarness, { items, picked: ['e0', 'e1', 'e2'] });
+    const area = document.querySelector('.pick-area')!;
+    // From the gap between e0 and e1, left over e0 (picked), then on over e3 too.
+    pointer(area, 'pointerdown', { x: 105, y: 150 });
+    pointer(window, 'pointermove', { x: 50, y: 150 });
+    await Promise.resolve();
+    expect(picks()).toEqual(['e1', 'e2']);
+    pointer(window, 'pointermove', { x: 50, y: 250 });
+    pointer(window, 'pointerup', { x: 50, y: 250 });
+    await Promise.resolve();
+    expect(picks()).toEqual(['e1', 'e2']);
+    // From the gap between e3 and e4 (both unpicked), right over e4 and up over e1: picks both.
+    pointer(area, 'pointerdown', { x: 105, y: 260 });
+    pointer(window, 'pointermove', { x: 150, y: 260 });
+    pointer(window, 'pointermove', { x: 150, y: 150 });
+    pointer(window, 'pointerup', { x: 150, y: 150 });
+    await Promise.resolve();
+    expect(picks()).toEqual(['e1', 'e2', 'e4']);
+  });
+
   it('keeps the cap and says so', async () => {
     const many = Array.from({ length: 98 }, (_, i) => `x${i}`);
     render(SelectGridHarness, { items, picked: many });

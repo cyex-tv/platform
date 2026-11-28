@@ -63,9 +63,10 @@ export function all(sel: Selection, order: readonly string[], cap = CAP): Step {
 
 /**
  * What the drag rectangle does to the tiles it covers, file-manager style:
- *   - `add`: picks them (a drag that starts on an empty spot or an unpicked tile);
+ *   - `add`: picks them (a drag that starts on an unpicked tile);
  *   - `remove`: unpicks them (a drag that starts on a picked tile, or a long-press on one);
  *   - `toggle`: flips each one (Ctrl/⌘ held when the drag starts).
+ * From an empty spot the first tile the rectangle touches counts as the start tile.
  */
 export type DragMode = 'add' | 'remove' | 'toggle';
 
