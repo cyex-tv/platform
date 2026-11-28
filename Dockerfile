@@ -18,6 +18,8 @@ COPY crates crates
 # outlive the build, so a deploy recompiles only the crates that changed, not every dependency.
 # A C compiler is already here (libwebp for the worker is built from source).
 ARG CARGO_BUILD_JOBS=
+# The commit GET /v1/meta shows (apps/api/build.rs); .git isn't in the build context.
+ARG CYEX_TV_BUILD_SHA=
 RUN --mount=type=cache,id=cyextv-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cyextv-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=cyextv-target,target=/src/target,sharing=locked \
