@@ -1,67 +1,77 @@
 <script lang="ts">
-  // Download an emote's picture: a popover (a bottom sheet on phones) with the choices the emote's
-  // file list has (format, still or moving for animated emotes, size 1x to 4x) and one button.
-  // Format is GIF, WebP or AVIF; the CDN has no GIF, so a GIF is made in this browser from the
-  // WebP of the chosen size (see `makeGif`), with 1-bit transparency. No sign-in. The chosen option is bold with an accent check, never a filled box. Files come from
-  // the CDN, so they are fetched and saved from a Blob (see `save`). `variant="bar"` is the phone's
-  // action bar: just the icon. `bare` drops the popover and shows only the choices (inside another
-  // menu, e.g. the emote page's More menu); `ondone` runs once the file is saved.
+  // Download an emote's picture: an icon button beside More that opens a popover (a bottom sheet on
+  // phones) in two steps. First the format (GIF, WebP or AVIF, as the emote's files allow; animated
+  // emotes also choose Animated or Still frame there), then the size (1x to 4x, with its pixels and
+  // file size): choosing a size saves the file. The CDN has no GIF, so a GIF is made in this browser
+  // from the WebP of that size (see `makeGif`), with 1-bit transparency. No sign-in. Files come from
+  // the CDN, so they are fetched and saved from a Blob (see `save`).
   import Icon from '$lib/components/Icon.svelte';
   import Popover from '$lib/components/Popover.svelte';
-  import { bytes, fileName, fileUrl, formatsAt, hasBoth, makeGif, pick, save, saveBlob, settle, sizes, type Choice } from './download';
-  import { onDestroy } from 'svelte';
+  import { bytes, fileName, fileUrl, formatsOf, hasBoth, makeGif, pick, save, saveBlob, sizesIn } from './download';
+  import { onDestroy, tick } from 'svelte';
   import type { PageEmote } from './emote-page';
 
-  type Props = { emote: Pick<PageEmote, 'host' | 'animated' | 'files'> & { name: string }; variant?: 'head' | 'bar'; bare?: boolean; ondone?: () => void };
-  let { emote, variant = 'head', bare = false, ondone }: Props = $props();
+  type Props = { emote: Pick<PageEmote, 'host' | 'animated' | 'files'> & { name: string }; variant?: 'head' | 'bar' };
+  let { emote, variant = 'head' }: Props = $props();
 
   const id = $props.id();
   const both = $derived(hasBoth(emote.files));
   let open = $state(false);
-  let saying = $state<'' | 'saving' | 'making' | 'saved' | 'opened'>('');
+  let step = $state<'format' | 'size'>('format');
+  let still = $state(false);
+  let format = $state('WEBP');
+  // The size being saved or made, and how it went.
+  let busy = $state<number | null>(null);
+  let saying = $state<'' | 'saved' | 'opened'>('');
   let failed = $state(false);
   let working: AbortController | null = null;
+  let sizesEl = $state<HTMLElement>();
+  let formatsEl = $state<HTMLElement>();
 
-  // svelte-ignore state_referenced_locally
-  let choice = $state<Choice>(settle(emote.files, { still: false, scale: 4, format: 'WEBP' }));
-  const file = $derived(pick(emote.files, choice));
-  const scales = $derived(sizes(emote.files, choice.still));
-  const fmts = $derived(formatsAt(emote.files, choice.still, choice.scale));
-  const dims = (scale: number) => {
-    const f = emote.files.find((x) => x.scale === scale && x.isStatic === (both ? choice.still : x.isStatic));
-    return f ? `${f.width} × ${f.height}` : '';
-  };
+  const fmts = $derived(formatsOf(emote.files, still));
+  const scales = $derived(sizesIn(emote.files, still, format));
+  const fileAt = (scale: number) => pick(emote.files, { scale, format, still });
   const label = (f: string) => (f === 'WEBP' ? 'WebP' : f === 'AVIF' ? 'AVIF' : f);
+  const hint = (f: string) => (f === 'GIF' ? 'Made in your browser' : f === 'AVIF' ? 'Smallest file' : 'Works everywhere');
 
-  function set(next: Partial<Choice>) {
-    stop();
-    choice = settle(emote.files, { ...choice, ...next });
-    saying = '';
-    failed = false;
-  }
-
-  /** Stops a GIF still being made (the menu closed or the emote changed). */
+  /** Stops a GIF still being made (the menu closed or the step changed). */
   function stop() {
     working?.abort();
     working = null;
+    busy = null;
   }
   onDestroy(stop);
 
-  function finish(ok: boolean) {
-    saying = ok ? 'saved' : 'opened';
-    if (ok)
-      setTimeout(() => {
-        open = false;
-        ondone?.();
-      }, 500);
+  async function choose(f: string) {
+    format = f;
+    step = 'size';
+    failed = false;
+    saying = '';
+    await tick();
+    sizesEl?.querySelector<HTMLButtonElement>('button.opt')?.focus();
+  }
+  async function back() {
+    stop();
+    step = 'format';
+    failed = false;
+    saying = '';
+    await tick();
+    formatsEl?.querySelector<HTMLButtonElement>(`button.opt[data-format="${format}"]`)?.focus();
   }
 
-  async function go() {
-    if (!file || saying === 'saving' || saying === 'making') return;
-    const name = fileName(emote.name, file, emote.animated, choice.format);
+  function finish(ok: boolean) {
+    saying = ok ? 'saved' : 'opened';
+    if (ok) setTimeout(() => (open = false), 500);
+  }
+
+  async function go(scale: number) {
+    const file = fileAt(scale);
+    if (!file || busy !== null) return;
+    const name = fileName(emote.name, file, emote.animated, format);
     failed = false;
-    if (choice.format === 'GIF') {
-      saying = 'making';
+    saying = '';
+    busy = scale;
+    if (format === 'GIF') {
       const ctl = (working = new AbortController());
       try {
         const blob = await makeGif(fileUrl(emote.host, file), ctl.signal);
@@ -69,113 +79,108 @@
         saveBlob(blob, name);
         finish(true);
       } catch {
-        if (ctl.signal.aborted) return;
-        saying = '';
-        failed = true;
+        if (!ctl.signal.aborted) failed = true;
       } finally {
-        if (working === ctl) working = null;
+        if (working === ctl) {
+          working = null;
+          busy = null;
+        }
       }
       return;
     }
-    saying = 'saving';
-    finish(await save(fileUrl(emote.host, file), name));
+    const ok = await save(fileUrl(emote.host, file), name);
+    busy = null;
+    finish(ok);
   }
 
+  // Each opening starts at the first step.
   $effect(() => {
-    if (!open && !bare) {
+    if (!open) {
       stop();
+      step = 'format';
       saying = '';
       failed = false;
     }
   });
 </script>
 
-{#if bare}
-  {@render body()}
-{:else}
-  <Popover label="Download emote" bind:open sheet width="300px" align={variant === 'head' ? 'end' : 'start'}>
-    {#snippet trigger(props)}
-      {#if variant === 'bar'}
-        <button class="btn btn-s icon-only" type="button" aria-label="Download" {...props}><Icon name="download" /></button>
-      {:else}
-        <button class="btn btn-s" type="button" {...props}><Icon name="download" />Download</button>
-      {/if}
-    {/snippet}
-    {@render body()}
-  </Popover>
-{/if}
-
-{#snippet body()}
+<Popover label="Download emote" bind:open sheet width="280px" align="end">
+  {#snippet trigger(props)}
+    <button class="btn btn-s dl-btn" class:bar={variant === 'bar'} type="button" aria-label="Download" title="Download" {...props}><Icon name="download" /></button>
+  {/snippet}
   <div class="dl">
-    {#if fmts.length > 1}
-      <fieldset>
-        <legend class="fine">Format</legend>
+    {#if step === 'format'}
+      {#if both}
+        <div class="seg" role="radiogroup" aria-label="Type">
+          {#each [{ v: false, l: 'Animated' }, { v: true, l: 'Still frame' }] as o (o.l)}
+            <label class:on={still === o.v}>
+              <input type="radio" name="{id}-kind" checked={still === o.v} onchange={() => (still = o.v)} />{o.l}
+            </label>
+          {/each}
+        </div>
+      {/if}
+      <p class="fine head">Format</p>
+      <ul bind:this={formatsEl}>
         {#each fmts as f (f)}
-          <label class="opt" class:on={choice.format === f}>
-            <input type="radio" name="{id}-format" checked={choice.format === f} onchange={() => set({ format: f })} />
-            <span class="ck" aria-hidden="true">{#if choice.format === f}<Icon name="check" size={16} />{/if}</span>
-            <span class="t">{label(f)}</span>
-          </label>
+          <li>
+            <button type="button" class="opt" data-format={f} onclick={() => choose(f)}>
+              <span class="t">{label(f)}</span><span class="d fine">{hint(f)}</span><Icon name="chevron-right" size={16} />
+            </button>
+          </li>
         {/each}
-        {#if choice.format === 'GIF'}<p class="fine note">Made in your browser from the WebP. GIF has no soft edges.</p>{/if}
-      </fieldset>
-    {/if}
-
-    {#if both}
-      <fieldset>
-        <legend class="fine">Type</legend>
-        {#each [{ v: false, l: 'Animated' }, { v: true, l: 'Still frame' }] as o (o.l)}
-          <label class="opt" class:on={choice.still === o.v}>
-            <input type="radio" name="{id}-kind" checked={choice.still === o.v} onchange={() => set({ still: o.v })} />
-            <span class="ck" aria-hidden="true">{#if choice.still === o.v}<Icon name="check" size={16} />{/if}</span>
-            <span class="t">{o.l}</span>
-          </label>
+      </ul>
+    {:else}
+      <button type="button" class="back" onclick={back}><Icon name="chevron-left" size={16} />{label(format)}{#if both}<span class="fine kind">{still ? 'Still frame' : 'Animated'}</span>{/if}</button>
+      <p class="fine head">Size</p>
+      <ul bind:this={sizesEl}>
+        {#each scales as s (s)}
+          {@const f = fileAt(s)}
+          <li>
+            <button type="button" class="opt" aria-disabled={busy !== null} onclick={() => go(s)}>
+              <span class="t">{s}x</span>
+              <span class="d fine">{busy === s ? (format === 'GIF' ? 'Making GIF…' : 'Saving…') : f ? `${f.width} × ${f.height}${format !== 'GIF' && bytes(f.size) ? ` · ${bytes(f.size)}` : ''}` : ''}</span>
+              <Icon name="download" size={16} />
+            </button>
+          </li>
         {/each}
-      </fieldset>
-    {/if}
-
-    <fieldset>
-      <legend class="fine">Size</legend>
-      {#each scales as s (s)}
-        <label class="opt" class:on={choice.scale === s}>
-          <input type="radio" name="{id}-size" checked={choice.scale === s} onchange={() => set({ scale: s })} />
-          <span class="ck" aria-hidden="true">{#if choice.scale === s}<Icon name="check" size={16} />{/if}</span>
-          <span class="t">{s}x</span>
-          <span class="d fine">{dims(s)}</span>
-        </label>
-      {/each}
-    </fieldset>
-
-    <button class="btn btn-primary btn-s go" type="button" onclick={go} disabled={!file || saying === 'saving' || saying === 'making'}>
-      <Icon name="download" />{saying === 'making' ? 'Making GIF…' : saying === 'saving' ? 'Saving…' : 'Download'}{#if file && choice.format !== 'GIF' && saying !== 'saving' && bytes(file.size)}<span class="sz">{bytes(file.size)}</span>{/if}
-    </button>
-    {#if failed}
-      <p class="fine say err" role="alert">Couldn’t make the GIF here. Try WebP.</p>
-    {/if}
-    {#if saying === 'saved' || saying === 'opened'}
-      <p class="fine say">{saying === 'saved' ? 'Saved.' : 'Opened in a new tab: save it from there.'}</p>
+      </ul>
+      {#if format === 'GIF'}<p class="fine note">Made in your browser from the WebP. GIF has no soft edges.</p>{/if}
+      {#if failed}<p class="fine say err" role="alert">Couldn’t make the GIF here. Try WebP.</p>{/if}
+      {#if saying}<p class="fine say">{saying === 'saved' ? 'Saved.' : 'Opened in a new tab: save it from there.'}</p>{/if}
     {/if}
     <span class="sr-only" role="status">{saying === 'saved' ? 'Saved' : saying === 'opened' ? 'Opened in a new tab' : ''}</span>
   </div>
-{/snippet}
+</Popover>
 
 <style>
-  .dl { display: grid; gap: 10px; }
-  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 2px; }
-  legend { padding: 4px 10px 2px; color: var(--dim); }
-  .opt { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: var(--radius-btn);
-    color: var(--muted); font-size: var(--t-ui); cursor: pointer; touch-action: manipulation; transition: background-color var(--dur-color); }
-  .opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-  .opt.on { color: var(--text); font-weight: 600; }
-  .ck { flex: none; width: 16px; display: grid; place-items: center; color: var(--accent); }
-  .d { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; font-weight: 400; }
-  .opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .go { width: 100%; }
-  .sz { color: inherit; opacity: .75; font-weight: 400; margin-left: 4px; font-variant-numeric: tabular-nums; }
-  .note { margin: 0; padding: 2px 10px 0; color: var(--dim); }
+  p { margin: 0; }
+  .dl { display: grid; gap: 4px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .head { padding: 4px 10px 2px; color: var(--dim); }
+  .opt, .back { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px;
+    border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; font-size: var(--t-ui);
+    text-align: left; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+    transition: background-color var(--dur-color), transform var(--dur-press) ease-out; }
+  .opt .t { font-weight: 600; }
+  .opt .d { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .opt :global(.icon), .back :global(.icon) { flex: none; color: var(--muted); }
+  .opt[aria-disabled='true'] { cursor: progress; }
+  .back { gap: 6px; padding-left: 4px; font-weight: 600; }
+  .kind { margin-left: auto; color: var(--dim); font-weight: 400; }
+  .opt:active:not([aria-disabled='true']), .back:active { transform: scale(var(--press)); }
+  .opt:focus-visible, .back:focus-visible { outline-offset: -2px; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; margin-bottom: 4px; border: 1px solid var(--border); border-radius: var(--radius-btn); }
+  .seg label { position: relative; display: grid; place-items: center; min-height: 32px; border-radius: var(--radius-btn); color: var(--muted);
+    font-size: var(--t-ui); cursor: pointer; transition: background-color var(--dur-color); }
+  .seg label.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+  .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .seg label:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
+  .note { padding: 4px 10px 0; color: var(--dim); }
   .err { color: var(--text); }
-  .say { margin: 0; text-align: center; color: var(--muted); }
-  .icon-only { width: 44px; height: 44px; padding: 0; }
+  .say { padding: 4px 10px 0; text-align: center; color: var(--muted); }
+  .dl-btn { width: 34px; padding: 0; justify-content: center; }
+  .dl-btn.bar { width: 44px; height: 44px; }
   @media (pointer: fine) { .opt { min-height: 34px; } }
-  @media (hover: hover) and (pointer: fine) { .opt:hover { background: var(--surface-2); } }
+  @media (hover: hover) and (pointer: fine) { .opt:hover:not([aria-disabled='true']), .back:hover { background: var(--surface-2); } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .opt, :global(html:not([data-motion='full'])) .back { transition: background-color var(--dur-color); } }
 </style>

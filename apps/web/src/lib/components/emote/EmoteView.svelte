@@ -85,6 +85,9 @@
   const canEdit = $derived(!!session.me && (emoteCan(grants, e.owner?.id, session.me.id, 'EMOTE_MANAGE') || can('emotes.edit_any')));
   // The pop-up is for who may change the emote and for staff who review or transfer it.
   const canOpenEdit = $derived(canEdit || can('emotes.review') || can('emotes.review_personal') || can('emotes.transfer'));
+  // Delete, in the More menu: the owner, editors with Manage, and staff with emotes.delete_any (the
+  // API checks again). Afterwards the page goes back to where the reader came from.
+  const canDelete = $derived(!!session.me && (emoteCan(grants, e.owner?.id, session.me.id, 'EMOTE_MANAGE') || can('emotes.delete_any')));
   // Where an owner deletes a broken emote (the editor page keeps Delete).
   const editHref = $derived(canEdit ? `/me/emotes/${encodeURIComponent(e.id)}` : null);
   let editDialog = $state<EditEmoteDialog>();
@@ -238,7 +241,7 @@
       </header>
 
       <div class="head-actions">
-        <EmoteActions emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={public_} reportable={canReport(e, session.me?.id)} owner={e.owner} />
+        <EmoteActions emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={public_} reportable={canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
       </div>
 
       <dl class="facts">
@@ -300,7 +303,7 @@
   {#if canOpenEdit}<EditEmoteDialog bind:this={editDialog} emote={e} {canEdit} />{/if}
 
   <div class="bar" use:bottomBar>
-    <EmoteActions emoteId={e.id} {name} {viewer} variant="bar" picture={e} {onedit} {approvals} addable={public_} reportable={canReport(e, session.me?.id)} owner={e.owner} />
+    <EmoteActions emoteId={e.id} {name} {viewer} variant="bar" picture={e} {onedit} {approvals} addable={public_} reportable={canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
   </div>
 </div>
 

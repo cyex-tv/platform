@@ -2,13 +2,17 @@
   // An emote's actions, kept together: Add to set (the sets on your own channels first, marked "On
   // your channel"), Edit for the owner and for staff (`onedit` opens the edit pop-up; a personal
   // set is disabled, with the reason, until the emote is approved for personal use), and a More menu with Copy link, Hide for me and
-  // Hide everything by the creator (signed in; Show again once hidden), Download and Report (the
-  // last two open in the same panel).
+  // Hide everything by the creator (signed in; Show again once hidden), Report (opens in the same
+  // panel), Merge for staff and Delete emote for who may delete it (click twice). Download is its own
+  // icon button beside More.
   // Signed out, "Add to set" becomes "Sign in to add". `variant="bar"` is the phone's fixed bar
   // (44px targets, Add to set takes the width, Edit and More shrink to icons). Pass the page's
   // `viewer` so every copy of the actions shares one sign-in check.
   import { onMount, tick } from 'svelte';
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import { gql } from '$lib/api';
+  import { DELETE_EMOTE } from '$lib/queries';
   import { clean, iso } from '$lib/format';
   import { useCopied } from '$lib/clipboard.svelte';
   import Icon from './Icon.svelte';
@@ -45,8 +49,12 @@
     owner?: { id: string; displayName: string } | null;
     /** The emote page's path, when the actions sit elsewhere (the profile's emote panel): Copy link copies it. */
     path?: string;
+    /** Whether the viewer may delete the emote: its owner, an editor with Manage, or `emotes.delete_any` (the API checks again). */
+    deletable?: boolean;
+    /** Where to go once the emote is deleted. */
+    afterDelete?: string;
   };
-  let { emoteId, name, viewer: given, variant = 'head', picture, onedit = null, approvals = null, addable = true, reportable = true, owner = null, path }: Props = $props();
+  let { emoteId, name, viewer: given, variant = 'head', picture, onedit = null, approvals = null, addable = true, reportable = true, owner = null, path, deletable = false, afterDelete = '/' }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   const viewer = given ?? new Viewer(emoteId);
@@ -54,7 +62,7 @@
 
   let addOpen = $state(false);
   let moreOpen = $state(false);
-  let mode = $state<'menu' | 'download' | 'report'>('menu');
+  let mode = $state<'menu' | 'report'>('menu');
   const linkCopy = useCopied();
   const shown = $derived(clean(name));
   const canMerge = $derived(can('emotes.merge'));
@@ -90,7 +98,36 @@
       notify(listError(e), true);
     }
   }
-  const moreWidth = $derived(mode === 'report' ? '340px' : mode === 'download' ? '300px' : signedIn && canHideCreator ? '280px' : canMerge ? '260px' : '220px');
+  // Delete arms on the first click ("Click again to delete") and deletes on the second within 3 s.
+  let armed = $state(false);
+  let deleting = $state(false);
+  let disarm: ReturnType<typeof setTimeout> | undefined;
+  async function remove() {
+    if (deleting) return;
+    if (!armed) {
+      armed = true;
+      clearTimeout(disarm);
+      disarm = setTimeout(() => (armed = false), 3000);
+      return;
+    }
+    clearTimeout(disarm);
+    armed = false;
+    deleting = true;
+    try {
+      await gql(DELETE_EMOTE, { id: emoteId });
+      moreOpen = false;
+      notify(`${shown} deleted.`);
+      await goto(afterDelete, { replaceState: true });
+    } catch (e) {
+      notify(listError(e), true);
+    } finally {
+      deleting = false;
+    }
+  }
+  $effect(() => {
+    if (!moreOpen) armed = false;
+  });
+  const moreWidth = $derived(mode === 'report' ? '340px' : signedIn && canHideCreator ? '280px' : canMerge ? '260px' : '220px');
 </script>
 
 <div class="actions-row {variant}">
@@ -147,7 +184,8 @@
     <button class="btn btn-s edit" type="button" aria-label={variant === 'bar' ? 'Edit emote' : undefined} onclick={onedit}><Icon name="pencil" /><span class="word">Edit emote</span></button>
   {/if}
 
-  <span class="sr-only" role="status">{said}</span>
+  {#if canDownload && picture}<EmoteDownload emote={{ ...picture, name }} {variant} />{/if}
+  <span class="sr-only" role="status">{said}{armed ? ' Click again to delete' : ''}</span>
   <Popover label="More actions" bind:open={moreOpen} align="end" width={moreWidth} sheet onclose={() => (mode = 'menu')}>
     {#snippet trigger(props)}
       <button class="btn btn-s more" type="button" aria-label={variant === 'bar' ? 'More actions' : undefined} {...props}>
@@ -184,19 +222,20 @@
             </li>
           {/if}
         {/if}
-        {#if canDownload}
-          <li><button type="button" class="item" onclick={() => (mode = 'download')}><Icon name="download" />Download…</button></li>
-        {/if}
         {#if reportable}
           <li><button type="button" class="item" onclick={() => (mode = 'report')}><Icon name="flag" />Report…</button></li>
         {/if}
         {#if canMerge}
           <li><button type="button" class="item" onclick={openMerge}><Icon name="arrow-right" /><span class="lbl">Merge into another emote…</span></button></li>
         {/if}
+        {#if deletable}
+          <li>
+            <button type="button" class="item danger" class:armed aria-disabled={deleting} onclick={remove} onblur={() => (armed = false)}>
+              <Icon name="trash" />{deleting ? 'Deleting…' : armed ? 'Click again to delete' : 'Delete emote'}
+            </button>
+          </li>
+        {/if}
       </ul>
-    {:else if mode === 'download' && picture}
-      <button type="button" class="back" onclick={() => (mode = 'menu')}><Icon name="chevron-left" size={16} />Download</button>
-      <EmoteDownload emote={{ ...picture, name }} bare ondone={() => (moreOpen = false)} />
     {:else}
       <ReportForm {viewer} {name} oncancel={() => (moreOpen = false)} />
     {/if}
@@ -231,6 +270,9 @@
   .set { min-height: 44px; padding-block: 4px; }
   .item :global(.icon) { color: var(--muted); }
   .item :global(.swap) { color: var(--muted); }
+  .item.danger, .item.danger :global(.icon) { color: var(--red); }
+  .item.danger.armed { background: var(--danger-solid); color: #fff; }
+  .item.danger.armed :global(.icon) { color: inherit; }
   .back { gap: 6px; margin-bottom: 4px; padding-left: 4px; font-weight: 600; }
   .back :global(.icon) { color: var(--muted); }
   .set:active:not([aria-disabled='true']), .item:active, .back:active { transform: scale(var(--press)); }
