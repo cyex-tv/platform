@@ -5,7 +5,8 @@
   // short heading and a sentence or two. No emotes here: browsing them is one click away.
   // Nothing loads before first paint that the page doesn't need.
   // The app is full width (2026/11/22); this page is read, not operated, so its hero and zig-zag
-  // keep a 1480px column, centred, as cyex-web lays out landing pages. The hero fills the first
+  // keep a 1480px column, centred, as cyex-web lays out landing pages. Behind the hero, across the
+  // whole window, pieces of the logo float in 3D at different depths (HeroField). The hero fills the first
   // screen (a cue at its foot points down), so the rest only shows once you scroll. Scrolling here
   // is smoothed with Lenis (this page only: the docs, emote and profile pages keep the browser's
   // own, snappier scroll), and not at all under reduced motion.
@@ -13,6 +14,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import ExtensionMenu from '$lib/home/ExtensionMenu.svelte';
+  import HeroField from '$lib/home/HeroField.svelte';
   import LogoHero from '$lib/home/LogoHero.svelte';
   import ShowcaseArt from '$lib/home/ShowcaseArt.svelte';
   import { reveal } from '$lib/home/reveal';
@@ -47,6 +49,7 @@
 <ColumnLayout top>
 <div class="landing">
   <section class="hero" aria-labelledby="hero-title">
+    <div class="field"><HeroField /></div>
     <div class="copy">
       <h1 id="hero-title">Emotes for every chat</h1>
       <p class="hero-lead">Upload your own, add them to your channel’s set, and use them in Twitch and Kick chat.</p>
@@ -55,16 +58,7 @@
         <a class="btn" href="#start">Get the extension</a>
       </div>
     </div>
-    <div class="art">
-      <LogoHero />
-      <!-- Around the logo, three small cards in the site's own UI language hint at what it does:
-           a name in a paint with a badge, an emote going into a set, and the two platforms. They
-           are decoration (the copy says it all), so they're hidden from screen readers, float
-           slowly, stand still under reduced motion, and only show where there's room beside the copy. -->
-      <div class="float name" aria-hidden="true"><span class="badge"></span><span class="painted">lumen_fox</span></div>
-      <div class="float added" aria-hidden="true"><span class="ok"><Icon name="check" size={14} /></span>Added to your set</div>
-      <div class="float platforms" aria-hidden="true"><Icon name="twitch" size={15} /><Icon name="kick" size={15} /><span>Twitch · Kick</span></div>
-    </div>
+    <div class="art"><LogoHero /></div>
     <a class="cue" href="#start" aria-label="Where to start"><Icon name="chevron-down" size={20} /></a>
   </section>
 
@@ -146,27 +140,14 @@
   .actions .btn { height: 44px; }
   /* The logo carries the page's one glow, so the call to action stays flat. */
   .flat, .flat:hover { box-shadow: none; }
-  .art { position: relative; width: 100%; justify-self: end; }
-  /* The cards around the logo: small floating UI pieces (popover surface, hairline, pop shadow). */
-  .float { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px;
-    border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--elevated); box-shadow: var(--shadow-pop);
-    font-size: var(--t-ui); font-weight: 600; color: var(--text); white-space: nowrap; pointer-events: none;
-    animation: drift 7s var(--ease) infinite alternate; }
-  .name { top: 10%; left: -4%; }
-  .added { right: -2%; bottom: 20%; animation-delay: -2.4s; animation-duration: 8s; }
-  .platforms { left: 4%; bottom: 6%; gap: 6px; color: var(--muted); animation-delay: -4.6s; animation-duration: 9s; }
-  .platforms :global(svg:nth-of-type(1)) { color: var(--twitch); }
-  .platforms :global(svg:nth-of-type(2)) { color: var(--kick); }
-  .platforms span { margin-left: 2px; }
-  .badge { width: 18px; height: 18px; border-radius: 3px; background: linear-gradient(135deg, var(--cyan), var(--purple)); }
-  .painted { background: linear-gradient(90deg, var(--cyan), var(--purple)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .ok { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--green); color: var(--bg); }
-  @keyframes drift { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
-  @media (prefers-reduced-motion: reduce) { .float { animation: none; } }
-  :global(html[data-motion='reduce']) .float { animation: none; }
-  @media (forced-colors: active) { .painted { color: CanvasText; background: none; } }
-  /* Only where the logo has room beside the copy. */
-  @media (max-width: 1099.98px) { .float { display: none; } }
+  .art { position: relative; z-index: 1; width: 100%; justify-self: end; }
+  .copy { position: relative; z-index: 1; }
+  /* The 3D backdrop (HeroField): the hero's full height across the whole window, behind the copy
+     and the logo. The page clips it at the window's edges so it never adds a sideways scroll. */
+  .field { position: absolute; top: 0; bottom: 0; left: 50%; width: 100vw; translate: -50% 0; pointer-events: none; }
+  :global(main:has(.landing)) { overflow-x: clip; }
+  /* Phones: the copy fills the width, so there's no dead space to fill; the backdrop stays off. */
+  @media (max-width: 719.98px) { .field { display: none; } }
   @media (min-width: 1440px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 660px); } }
   @media (max-width: 1099.98px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 24px 32px; } }
   @media (max-width: 719.98px) {
