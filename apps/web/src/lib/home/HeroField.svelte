@@ -8,9 +8,25 @@
   import { onMount } from 'svelte';
   import { capable, motionReduced, readEnv } from './capable';
   import { settled } from './settle';
-  import type { Field } from './hero-field';
+  import type { Box, Field } from './hero-field';
+
+  /** What the pieces stay off: the elements on top of the field (the copy, the logo), each with how
+   * much of its box to leave out at the sides (the logo's square box is wider than the logo). */
+  type Avoid = { el: HTMLElement | undefined; shrink?: number };
+  let { avoid = [] }: { avoid?: Avoid[] } = $props();
 
   let host: HTMLDivElement;
+  // Their boxes, padded a little, relative to the field.
+  const boxes = (): Box[] => {
+    const o = host.getBoundingClientRect();
+    return avoid.flatMap(({ el, shrink = 0 }) => {
+      if (!el) return [];
+      const r = el.getBoundingClientRect();
+      const dx = r.width * shrink - 16;
+      const dy = r.height * shrink - 16;
+      return [{ left: r.left - o.left + dx, top: r.top - o.top + dy, right: r.right - o.left - dx, bottom: r.bottom - o.top - dy }];
+    });
+  };
   let live = $state(false);
 
   onMount(() => {
@@ -43,6 +59,7 @@
         host.append(canvas);
         field = mountField(canvas, host, {
           still: motionReduced(),
+          avoid: boxes,
           onReady: () => (live = true),
           onFail: () => {
             failed = true;

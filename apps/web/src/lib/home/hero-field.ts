@@ -7,8 +7,8 @@
 // ones. It stays background: small, dim, and drawn at part strength (HeroField). Like the logo, it
 // never follows the pointer.
 //
-// Where they go is fixed (FIELD), in the hero's own proportions: around the edges and the gaps,
-// never behind the headline or the logo. Loaded on its own after the page settles, on capable
+// Where they go is fixed (FIELD, seeded), spread over the whole hero; the ones that would land on
+// the headline or the logo at the window's size are hidden, so wide screens fill up beside them. Loaded on its own after the page settles, on capable
 // devices only (HeroField.svelte); under reduced motion it draws one still frame. It draws only
 // while the hero is on screen and the tab is visible, and gives everything back on dispose.
 import {
@@ -38,29 +38,54 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { BARS } from './logo';
 
 export type Field = { dispose(): void };
-type Options = { onReady: () => void; onFail: () => void; still?: boolean };
+/** Boxes on the page (relative to the field) that no near piece may sit over: the copy and the logo. */
+type Options = { onReady: () => void; onFail: () => void; still?: boolean; avoid?: () => Box[] };
+export type Box = { left: number; top: number; right: number; bottom: number };
 
 type Kind = 'bar' | 'lit';
 /** One piece: where it sits (x, y from -1 to 1 across the hero at its depth), how deep (z, 0 is
  * the logo's plane, negative is further), its size, and the turn it starts at. */
 export type Piece = { kind: Kind; x: number; y: number; z: number; size: number; turn: [number, number, number] };
 
-// Around the copy (left half, middle band) and the logo (right of centre): the corners, the top and
-// bottom edges, the gutter between them, and a few far back behind everything.
-export const FIELD: readonly Piece[] = [
-  { kind: 'bar', x: -0.88, y: 0.7, z: -18, size: 0.27, turn: [0.5, -0.6, 0.3] },
-  { kind: 'bar', x: -0.5, y: 0.86, z: -8, size: 0.19, turn: [0.2, 0.8, -0.4] },
-  { kind: 'lit', x: -0.66, y: -0.78, z: -10, size: 0.22, turn: [0.6, 0.5, -0.25] },
-  { kind: 'bar', x: -0.95, y: -0.25, z: -30, size: 0.27, turn: [-0.3, 0.4, 0.9] },
-  { kind: 'bar', x: -0.18, y: 0.84, z: -36, size: 0.3, turn: [0.9, 0.3, -0.2] },
-  { kind: 'bar', x: 0.03, y: -0.66, z: -2, size: 0.14, turn: [0.4, -0.5, 0.6] },
-  { kind: 'bar', x: -0.24, y: -0.9, z: -22, size: 0.24, turn: [-0.5, -0.7, 0.2] },
-  { kind: 'bar', x: 0.9, y: 0.8, z: -14, size: 0.22, turn: [0.3, 0.2, -0.8] },
-  { kind: 'bar', x: 0.93, y: -0.6, z: -6, size: 0.26, turn: [0.4, -0.9, -0.35] },
-  { kind: 'lit', x: 0.3, y: 0.88, z: -44, size: 0.3, turn: [0.7, -0.3, 0.15] },
-  { kind: 'bar', x: 0.64, y: -0.88, z: -16, size: 0.18, turn: [-0.6, 0.3, 0.4] },
-  { kind: 'bar', x: 0.04, y: 0.32, z: -70, size: 0.32, turn: [0.3, 0.6, 0.1] },
-];
+/** A small seeded random (mulberry32): the same field on every visit. */
+function seeded(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export const PIECES = 40;
+/**
+ * The field: PIECES spread evenly over the hero (a jittered grid, so no clumps and no holes), at
+ * depths from just in front of the logo to far back, sizes from small to about twice that (spread
+ * evenly on a log scale), every seventh one lit. Pieces that would land on the copy or the logo at
+ * the window's size are hidden at run time (hiddenBy).
+ */
+export const FIELD: readonly Piece[] = (() => {
+  const rand = seeded(20261129);
+  const cols = 8;
+  const rows = PIECES / cols;
+  const out: Piece[] = [];
+  for (let i = 0; i < PIECES; i++) {
+    const c = i % cols;
+    const r = Math.floor(i / cols);
+    const x = -1 + ((c + 0.15 + rand() * 0.7) * 2) / cols;
+    const y = -1 + ((r + 0.15 + rand() * 0.7) * 2) / rows;
+    const z = 2 - rand() ** 1.4 * 64;
+    const size = 0.14 * 2.4 ** rand();
+    const turn: [number, number, number] = [rand() * 3 - 1.5, rand() * 3 - 1.5, rand() * 3 - 1.5];
+    out.push({ kind: i % 7 === 3 ? 'lit' : 'bar', x, y, z, size, turn });
+  }
+  return out;
+})();
+
+/** Whether a piece drawn at (cx, cy) with this reach (px) would cover one of the boxes. */
+export function hiddenBy(cx: number, cy: number, reach: number, boxes: readonly Box[]): boolean {
+  return boxes.some((b) => cx + reach > b.left && cx - reach < b.right && cy + reach > b.top && cy - reach < b.bottom);
+}
 
 const FOV = 30;
 const CAM_Z = 60;
@@ -90,7 +115,7 @@ function haze(n = 64): DataTexture {
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const isLight = () => document.documentElement.dataset.theme === 'light';
 
-export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onReady, onFail, still = false }: Options): Field {
+export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onReady, onFail, still = false, avoid }: Options): Field {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = SRGBColorSpace;
@@ -186,11 +211,17 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   let h = 0;
   function place() {
     const half = Math.tan(((FOV / 2) * Math.PI) / 180);
+    const boxes = avoid?.() ?? [];
     for (const { piece, group } of pieces) {
       const hh = half * (CAM_Z - piece.z);
       const hw = hh * (w / h);
       group.userData.base = { x: piece.x * hw, y: piece.y * hh };
       group.position.set(piece.x * hw, piece.y * hh, piece.z);
+      // Its reach on screen: half its longest side at its size and depth, plus room for its float.
+      const reach = ((9 * piece.size) / hh) * (h / 2) + 12;
+      const cx = ((piece.x + 1) / 2) * w;
+      const cy = ((1 - piece.y) / 2) * h;
+      group.visible = !hiddenBy(cx, cy, reach, boxes);
     }
   }
   function resize() {

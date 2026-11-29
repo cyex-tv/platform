@@ -22,6 +22,10 @@
   import { still } from '$lib/motion';
   import 'lenis/dist/lenis.css';
 
+  // The field's pieces stay off the copy and the logo (HeroField).
+  let copyEl = $state<HTMLElement>();
+  let artEl = $state<HTMLElement>();
+
   onMount(() => {
     refreshDeck();
     if (still()) return;
@@ -49,8 +53,8 @@
 <ColumnLayout top>
 <div class="landing">
   <section class="hero" aria-labelledby="hero-title">
-    <div class="field"><HeroField /></div>
-    <div class="copy">
+    <div class="field"><HeroField avoid={[{ el: copyEl }, { el: artEl, shrink: 0.14 }]} /></div>
+    <div class="copy" bind:this={copyEl}>
       <h1 id="hero-title">Emotes for every chat</h1>
       <p class="hero-lead">Upload your own, add them to your channel’s set, and use them in Twitch and Kick chat.</p>
       <div class="actions">
@@ -58,7 +62,7 @@
         <a class="btn" href="#start">Get the extension</a>
       </div>
     </div>
-    <div class="art"><LogoHero /></div>
+    <div class="art" bind:this={artEl}><LogoHero /></div>
     <a class="cue" href="#start" aria-label="Where to start"><Icon name="chevron-down" size={20} /></a>
   </section>
 
