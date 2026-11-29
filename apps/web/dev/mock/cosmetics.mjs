@@ -287,11 +287,12 @@ export function cosmeticsAnswer(q, v, session, admin) {
       case 'grantCosmetic': {
         const { accountId, kind, cosmeticId, reason } = input;
         if (!publicAccount(accountId) || !(kind === 'BADGE' ? BADGES : PAINTS).some((c) => c.id === cosmeticId)) return err('Not found.', 'not_found');
-        if (typeof reason !== 'string' || !reason.trim()) return err('Give a reason of 1 to 500 characters.', 'bad_reason');
+        const why = typeof reason === 'string' ? reason.trim() : '';
+        if (why.length > 500) return err('Enter a reason between 1 and 500 characters.', 'bad_reason');
         const owned = (C_OWNED[accountId] ??= { BADGE: [], PAINT: [] });
         if (owned[kind].includes(cosmeticId)) return err('They own that already.', 'already_owned');
         owned[kind].push(cosmeticId);
-        const g = { accountId, kind, cosmeticId, source: 'GRANT', reason: reason.trim(), grantedBy: ME_SUMMARY, grantedAt: new Date().toISOString() };
+        const g = { accountId, kind, cosmeticId, source: 'GRANT', reason: why || null, grantedBy: ME_SUMMARY, grantedAt: new Date().toISOString() };
         C_GRANTS.unshift(g);
         return { data: { grantCosmetic: entitlementOut(g) } };
       }

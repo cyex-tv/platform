@@ -3,6 +3,7 @@ import { ME_ID, ME_SUMMARY, OTHERS } from '../config.mjs';
 import { IDENTITIES } from '../account.mjs';
 import { rolesOf } from '../roles.mjs';
 import { AUDIT, HOLD_FIELD, RESTRICTIONS, STATUS, statusOf } from '../admin.mjs';
+import { BADGES, C_GRANTS, PAINTS } from '../cosmetics.mjs';
 import { STAFF_NOTES, graphOf } from '../entitlements.mjs';
 import { publicAccount } from '../directory.mjs';
 import { err } from '../sets.mjs';
@@ -71,7 +72,12 @@ export function signedInAdmin(op, body, v, ADMIN) {
     case 'AccountSubscriptions':
       return { data: { accountSubscriptions: [] } };
     case 'EntitlementGraph':
-      return { data: { entitlementGraph: graphOf(v.accountId) } };
+      // The staff-given badges and paints are the cosmetics grants the mock keeps (grant and revoke change them).
+      const given = C_GRANTS.filter((g) => g.accountId === v.accountId).map((g) => ({ kind: g.kind, itemId: g.cosmeticId,
+        itemName: (g.kind === 'BADGE' ? BADGES : PAINTS).find((c) => c.id === g.cosmeticId)?.name ?? g.cosmeticId, accountId: g.accountId, source: 'STAFF',
+        reason: g.reason, grantedBy: g.grantedBy?.id ?? null, grantedAt: g.grantedAt, orderId: null, orderName: null, orderStatus: null, codeBatchId: null,
+        codeBatchName: null, revokedAt: null, revokedBy: null, revokeReason: null, active: true }));
+      return { data: { entitlementGraph: [...given, ...graphOf(v.accountId).filter((g) => g.kind === 'ROLE' || g.source !== 'STAFF')] } };
     case 'EntitlementHolders': {
       // Catalog items stand in for the made-up ones: odd ones held now by most, even ones taken back from some.
       // The catalogue's paints stand in for a monthly one too, so their holders graph fans out.

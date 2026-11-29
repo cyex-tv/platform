@@ -104,6 +104,11 @@ const GRANT: &str = "mutation($a: String!, $k: CosmeticKind!, $c: String!, $r: S
         account { id } kind cosmeticId source reason grantedBy { id }
     }
 }";
+const GRANT_PLAIN: &str = "mutation($a: String!, $k: CosmeticKind!, $c: String!, $r: String) {
+    grantCosmetic(input: { accountId: $a, kind: $k, cosmeticId: $c, reason: $r }) {
+        account { id } kind cosmeticId source reason
+    }
+}";
 const REVOKE: &str = "mutation($a: String!, $k: CosmeticKind!, $c: String!) {
     revokeCosmetic(accountId: $a, kind: $k, cosmeticId: $c, reason: \"test\")
 }";
@@ -874,6 +879,62 @@ async fn permissions_are_checked() {
     // The owner holds both.
     let badge = w.badge(&owner, "Owner").await;
     assert!(w.grant(&owner, &nobody, "BADGE", &badge).await["errors"].is_null());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_grant_needs_no_reason_and_its_notification_says_none() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("21").await;
+    let other = w.user("22").await;
+    let badge = w.badge(&owner, "Plain").await;
+    let paint = w.paint(&owner, "Plain paint").await;
+
+    // Left out, null and blank all mean no reason.
+    let r = w
+        .gql(
+            Some(&owner),
+            GRANT_PLAIN,
+            json!({ "a": fan.tid(), "k": "BADGE", "c": badge }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(r["data"]["grantCosmetic"]["reason"], Value::Null);
+    let r = w
+        .gql(
+            Some(&owner),
+            GRANT_PLAIN,
+            json!({ "a": fan.tid(), "k": "PAINT", "c": paint, "r": "   " }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(r["data"]["grantCosmetic"]["reason"], Value::Null);
+    let r = w
+        .gql(
+            Some(&owner),
+            GRANT_PLAIN,
+            json!({ "a": other.tid(), "k": "BADGE", "c": badge, "r": null }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // The notifications carry no reason at all; one given still shows.
+    let mut conn = w.db.conn().await;
+    let notes = cyex_tv_db::notifications::all_for(&mut conn, fan.id)
+        .await
+        .unwrap();
+    drop(conn);
+    let granted: Vec<_> = notes
+        .iter()
+        .filter(|n| n.kind == "cosmetic.granted")
+        .collect();
+    assert_eq!(granted.len(), 2);
+    for n in granted {
+        assert!(n.payload.get("reason").is_none(), "{}", n.payload);
+    }
     w.db.close().await;
 }
 

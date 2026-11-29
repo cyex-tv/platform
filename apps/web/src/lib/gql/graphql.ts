@@ -361,8 +361,8 @@ export type GrantCosmeticInput = {
   accountId: string;
   cosmeticId: string;
   kind: CosmeticKind;
-  /** Why, for the audit log. 1 to 500 characters. */
-  reason: string;
+  /** Why, for the audit log. Optional; up to 500 characters. Blank counts as none. */
+  reason?: string | null | undefined;
 };
 
 /** What an entitlement is of. */

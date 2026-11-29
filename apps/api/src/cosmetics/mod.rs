@@ -110,6 +110,14 @@ pub fn reason(raw: &str) -> ApiResult<String> {
     Ok(r.to_owned())
 }
 
+/// An optional grant or revoke reason: blank or absent is `None`, else as `reason`.
+pub fn optional_reason(raw: Option<&str>) -> ApiResult<Option<String>> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(reason)
+        .transpose()
+}
+
 /// `#RRGGBB` or `#RRGGBBAA`, stored upper case.
 pub fn color(raw: &str) -> ApiResult<String> {
     let c = raw.trim();
@@ -1322,13 +1330,13 @@ async fn entitlement_views(
         .collect())
 }
 
-/// Gives an account a badge or paint, with a reason. Needs `cosmetics.grant`.
+/// Gives an account a badge or paint, with an optional reason. Needs `cosmetics.grant`.
 pub async fn grant(
     state: &AppState,
     caller: &Caller,
     input: &GrantCosmetic,
 ) -> ApiResult<Entitlement> {
-    let why = reason(&input.reason)?;
+    let why = optional_reason(input.reason.as_deref())?;
     let account = parse_id(&input.account_id)?;
     let cosmetic = parse_id(&input.cosmetic_id)?;
     let mut conn = errors::conn(state).await?;
@@ -1348,7 +1356,7 @@ pub async fn grant(
         account,
         cosmetic,
         "grant",
-        Some(&why),
+        why.as_deref(),
         Some(caller.account_id),
     )
     .await
@@ -1364,11 +1372,17 @@ pub async fn grant(
         caller.account_id,
         Audit::new("cosmetic.granted", "account", &ids::to_text(account)).change(
             None,
-            Some(json!({
-                "kind": input.kind.as_str(),
-                "cosmetic_id": ids::to_text(cosmetic),
-                "reason": why,
-            })),
+            Some(match &why {
+                Some(why) => json!({
+                    "kind": input.kind.as_str(),
+                    "cosmetic_id": ids::to_text(cosmetic),
+                    "reason": why,
+                }),
+                None => json!({
+                    "kind": input.kind.as_str(),
+                    "cosmetic_id": ids::to_text(cosmetic),
+                }),
+            }),
         ),
     )
     .await?;
@@ -1381,18 +1395,16 @@ pub async fn grant(
         .ok_or_else(ApiError::internal)?;
     announce_release(&mut tx, &state.cdn_url, input.kind, cosmetic, true).await?;
     let name = cosmetic_display_name(&mut tx, input.kind, cosmetic).await?;
-    crate::account::notify(
-        &mut tx,
-        account,
-        "cosmetic.granted",
-        &json!({
-            "kind": input.kind.as_str(),
-            "cosmetic_id": ids::to_text(cosmetic),
-            "name": name,
-            "reason": why,
-        }),
-    )
-    .await?;
+    // No reason, no `reason` key: the notification then says nothing about one.
+    let mut note = json!({
+        "kind": input.kind.as_str(),
+        "cosmetic_id": ids::to_text(cosmetic),
+        "name": name,
+    });
+    if let Some(why) = &why {
+        note["reason"] = json!(why);
+    }
+    crate::account::notify(&mut tx, account, "cosmetic.granted", &note).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(out)
 }
@@ -1409,11 +1421,7 @@ pub async fn revoke(
 ) -> ApiResult<bool> {
     let account = parse_id(account_id)?;
     let cosmetic = parse_id(cosmetic_id)?;
-    let why = why
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(reason)
-        .transpose()?;
+    let why = optional_reason(why)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
     rate_limited(state, caller)?;
@@ -1444,18 +1452,15 @@ pub async fn revoke(
     )
     .await?;
     let name = cosmetic_display_name(&mut tx, kind, cosmetic).await?;
-    crate::account::notify(
-        &mut tx,
-        account,
-        "cosmetic.revoked",
-        &json!({
-            "kind": kind.as_str(),
-            "cosmetic_id": ids::to_text(cosmetic),
-            "name": name,
-            "reason": why,
-        }),
-    )
-    .await?;
+    let mut note = json!({
+        "kind": kind.as_str(),
+        "cosmetic_id": ids::to_text(cosmetic),
+        "name": name,
+    });
+    if let Some(why) = &why {
+        note["reason"] = json!(why);
+    }
+    crate::account::notify(&mut tx, account, "cosmetic.revoked", &note).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(true)
 }
@@ -1572,6 +1577,16 @@ mod tests {
         assert_eq!(reason("line one\nline two").unwrap(), "line one\nline two");
         assert_eq!(reason("").unwrap_err().code, "bad_reason");
         assert_eq!(reason("a\u{2066}b").unwrap_err().code, "bad_reason");
+        assert_eq!(optional_reason(None).unwrap(), None);
+        assert_eq!(optional_reason(Some("  \n ")).unwrap(), None);
+        assert_eq!(
+            optional_reason(Some(" why ")).unwrap().as_deref(),
+            Some("why")
+        );
+        assert_eq!(
+            optional_reason(Some(&"r".repeat(501))).unwrap_err().code,
+            "bad_reason"
+        );
     }
 
     #[test]

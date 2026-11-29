@@ -190,7 +190,7 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
-    /// Give an account a badge or paint, with a reason. Needs `cosmetics.grant`. Audited.
+    /// Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
     async fn grant_cosmetic(&self, ctx: &Context<'_>, input: GrantCosmetic) -> Result<Entitlement> {
         let caller = caller(ctx)?;
         cosmetics::grant(state(ctx), caller, &input)

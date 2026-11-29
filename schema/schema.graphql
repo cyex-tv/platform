@@ -1767,9 +1767,9 @@ input GrantCosmeticInput {
 	kind: CosmeticKind!
 	cosmeticId: String!
 	"""
-	Why, for the audit log. 1 to 500 characters.
+	Why, for the audit log. Optional; up to 500 characters. Blank counts as none.
 	"""
-	reason: String!
+	reason: String
 }
 
 """
@@ -2133,7 +2133,7 @@ type Mutation {
 	"""
 	deletePaint(id: String!): Boolean!
 	"""
-	Give an account a badge or paint, with a reason. Needs `cosmetics.grant`. Audited.
+	Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
 	"""
 	grantCosmetic(input: GrantCosmeticInput!): Entitlement!
 	"""
