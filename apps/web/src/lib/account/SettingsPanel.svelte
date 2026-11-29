@@ -13,6 +13,10 @@
 
   type About = { title: string; text: string; links?: { href: string; label: string; hint?: string }[] };
   const ABOUT: Record<string, About> = {
+    overview: {
+      title: 'Overview',
+      text: 'Your settings at a glance. Each card opens its tab.',
+    },
     appearance: {
       title: 'Appearance',
       text: 'Theme and motion settings for this device. Saved per browser.',
@@ -35,7 +39,7 @@
   };
   const key = $derived.by(() => {
     const m = page.url.pathname.match(/^\/me\/settings\/([a-z]+)/);
-    return m && ABOUT[m[1]] ? m[1] : 'appearance';
+    return m && ABOUT[m[1]] ? m[1] : 'overview';
   });
   const about = $derived(key === 'notifications' ? { ...ABOUT[key], links: [{ href: notificationsHref(session.me?.id), label: 'Your notifications', hint: 'Your notification history' }] } : ABOUT[key]);
   const me = $derived(session.me);

@@ -1,0 +1,32 @@
+// Staff on someone else's profile → Editors: read-only (names, no controls) without
+// editors.manage_any; with it, the manage panel (add, edit, remove).
+import { render, screen } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import StaffEditors from './sections/StaffEditors.svelte';
+
+vi.mock('$env/dynamic/public', () => ({ env: {} }));
+const editors = [{ id: 'E1', displayName: 'helper_one', avatar: null }];
+vi.mock('$lib/api', async (orig) => ({
+  ...(await orig<typeof import('$lib/api')>()),
+  onSignedOut: () => () => {},
+  gql: vi.fn((doc: unknown) => {
+    const text = String(doc);
+    if (text.includes('accountEditors')) return Promise.resolve({ accountEditors: [{ account: { id: 'E1', displayName: 'helper_one', avatar: null }, permissions: ['EMOTES'] }] });
+    return Promise.resolve({ accountProfile: { account: { id: 'A1', displayName: 'quietoak', avatar: null }, identities: [], roles: [], activeSets: [], editors, createdAt: '2026-11-08T10:00:00.000Z' } });
+  }),
+}));
+
+describe('staff Editors tab', () => {
+  it('is read-only without the manage permission', async () => {
+    render(StaffEditors, { accountId: 'A1', name: 'quietoak', canManage: false });
+    expect(await screen.findByText('helper_one')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText(/look but not change/)).toBeTruthy();
+  });
+  it('shows the manage controls with it', async () => {
+    render(StaffEditors, { accountId: 'A1', name: 'quietoak', canManage: true });
+    expect(await screen.findByText('helper_one')).toBeTruthy();
+    expect(screen.getAllByRole('button').length).toBeGreaterThan(0);
+  });
+});

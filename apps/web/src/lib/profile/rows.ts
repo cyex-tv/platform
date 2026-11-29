@@ -1,7 +1,7 @@
 // The profile's sections and its rail. The rail is public: every viewer (signed out, an editor,
 // the owner) gets the same rows, and each opens something anyone may see (owner rule, 2026/11/20):
-//   Uploaded emotes, Emote sets (the listed ones, ADR 0017), Cosmetics (what the account shows in
-//   chat) and Activity (public, ADR 0016, when the API has it).
+//   Cosmetics (what the account shows in chat), Uploaded emotes, Emote sets (the listed ones, ADR
+//   0017) and Activity (public, ADR 0016, when the API has it), in that order.
 // Sections that are not for everyone stay openable by address but live off the rail:
 //   - Overview (?s=overview), the owner's dashboard: the account menu opens it, and it is the
 //     owner's first tab. It links on to Active emotes and Channels.
@@ -24,19 +24,31 @@ import type { RailGroup, RailItem } from '$lib/shell/rail';
 export const SECTIONS = ['overview', 'uploads', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'account', 'editors'] as const;
 export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
-export const OWNER_SECTIONS = ['notifications', 'account', 'editors'] as const satisfies readonly SectionKey[];
+export const OWNER_SECTIONS = ['account', 'editors', 'notifications'] as const satisfies readonly SectionKey[];
 /** The sections in the rail, for everyone. */
-export const RAIL_SECTIONS = ['uploads', 'sets', 'cosmetics', 'activity'] as const satisfies readonly SectionKey[];
+export const RAIL_SECTIONS = ['cosmetics', 'uploads', 'sets', 'activity'] as const satisfies readonly SectionKey[];
 /** A profile section, or a /me page that sits in the profile's rail. */
 export type RailKey = SectionKey | 'channels' | null;
 
 /** What the viewer may do on the account: everything when it is theirs. */
-export type Relation = { mine: boolean; perms: ReadonlySet<EditorPermission> };
+export type Relation = {
+  mine: boolean;
+  perms: ReadonlySet<EditorPermission>;
+  /**
+   * Staff looking at someone else's account: `view` (users.view) opens that account's Overview and Editors;
+   * `editors` (editors.manage_any) lets them change its editors. Never set on your own account.
+   */
+  staff?: { view: boolean; editors: boolean };
+};
 
 export const NOBODY: Relation = { mine: false, perms: new Set() };
 
 /** Whether the viewer manages the account at all (owner or any editor permission). */
 export const manages = (r: Relation) => r.mine || r.perms.size > 0;
+/** Staff who may see this (someone else's) account's Overview. */
+export const staffView = (r: Relation) => !r.mine && !!r.staff?.view;
+/** Staff who may open this (someone else's) account's Editors: to read them, or with `editors` to change them. */
+export const staffEditors = (r: Relation) => !r.mine && !!(r.staff?.view || r.staff?.editors);
 export const canProfile = (r: Relation) => r.mine || r.perms.has('PROFILE');
 export const canEditors = (r: Relation) => r.mine || r.perms.has('EDITORS');
 export const canSets = (r: Relation) => r.mine || r.perms.has('SETS');
@@ -50,13 +62,14 @@ export function sectionHref(accountId: string, key: SectionKey): string {
 /** The sections this viewer may open on this account (the rail lists the public ones only). */
 export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   const out: SectionKey[] = [];
-  if (r.mine) out.push('overview');
+  if (r.mine || staffView(r)) out.push('overview');
   if (manages(r)) out.push('active');
+  out.push('cosmetics');
   out.push('uploads');
   out.push('sets');
-  out.push('cosmetics');
-  if (activity) out.push('activity');
   if (r.mine) out.push(...OWNER_SECTIONS);
+  else if (staffEditors(r)) out.push('editors');
+  if (activity) out.push('activity');
   return out;
 }
 
@@ -101,11 +114,11 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
   editors: 'users',
 };
 
-/** The profile's rail: the same public rows for every viewer, emotes first, the current one marked. */
+/** The profile's rail: the same public rows for every viewer (Cosmetics, Uploaded emotes, Emote sets, Activity), the current one marked. */
 export function profileRail(accountId: string, current: RailKey, activity: boolean): RailGroup[] {
   const item = (k: SectionKey): RailItem => ({ href: sectionHref(accountId, k), label: LABEL[k], icon: ICON[k], current: current === k });
-  const more: SectionKey[] = activity ? ['cosmetics', 'activity'] : ['cosmetics'];
-  return [{ items: (['uploads', 'sets'] as const).map(item) }, { items: more.map(item) }];
+  const keys: SectionKey[] = activity ? ['cosmetics', 'uploads', 'sets', 'activity'] : ['cosmetics', 'uploads', 'sets'];
+  return [{ items: keys.map(item) }];
 }
 
 /**
@@ -128,23 +141,33 @@ export function stripTabs(groups: RailGroup[], extra: RailItem | null): RailItem
   return extra ? [...flat.map((i) => ({ ...i, current: false })), extra] : flat;
 }
 
-/** The owner's tabs (Notifications, Account, Editors) on their own profile; none for anyone else. */
+/** The owner's tabs (Account, Editors, Notifications) on their own profile; none for anyone else. */
 export function ownerTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
   if (!r.mine) return [];
   return OWNER_SECTIONS.map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], icon: ICON[k], current: current === k }));
 }
 
+/** Staff viewing someone else: their Editors tab (after the public ones, as it is the owner's), none for anyone else. */
+export function staffTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
+  if (!staffEditors(r)) return [];
+  return [{ href: sectionHref(accountId, 'editors'), label: LABEL.editors, icon: ICON.editors, current: current === 'editors' }];
+}
+
 /**
- * The profile's tab row: the owner's Overview first (always), the public rows, then the off-row
- * section you are on (Active emotes), then the owner's own tabs. Exactly one tab is current.
+ * The profile's tab row, in this order: the owner's Overview, Cosmetics, Uploaded emotes, Emote
+ * sets, the off-row section you are on (Active emotes), the owner's Account, Editors and
+ * Notifications, then Activity last. Everyone else gets the public rows in that same order.
+ * Exactly one tab is current.
  */
 export function profileTabs(accountId: string, r: Relation, section: SectionKey, path: string, activity: boolean): RailItem[] {
   // Overview is the owner's own dashboard: a tab of its own, first, wherever they came from.
-  const overview: RailItem[] = r.mine ? [{ href: sectionHref(accountId, 'overview'), label: LABEL.overview, icon: ICON.overview, current: section === 'overview' }] : [];
+  const overview: RailItem[] = r.mine || staffView(r) ? [{ href: sectionHref(accountId, 'overview'), label: LABEL.overview, icon: ICON.overview, current: section === 'overview' }] : [];
   const extra = stripExtra(path, section === 'overview' ? null : section);
-  const own = ownerTabs(accountId, r, section);
+  const own = [...ownerTabs(accountId, r, section), ...staffTabs(accountId, r, section)];
   const rest = stripTabs(profileRail(accountId, section, activity), extra);
-  return [...overview, ...rest, ...own];
+  // Activity is the last tab, after the owner's own.
+  const last = rest.filter((t) => t.href === sectionHref(accountId, 'activity'));
+  return [...overview, ...rest.filter((t) => !last.includes(t)), ...own, ...last];
 }
 
 /** Your notifications: the owner-only tab on your profile (the old /me/notifications opens it). */
