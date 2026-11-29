@@ -4,7 +4,7 @@
 // in their satin and two lit in the accent like the logo's middle bar. Far ones fade into
 // the page (fog in the page's own colour), so the field reads as depth, not clutter. Each turns and
 // floats slowly on its own; scrolling moves the camera a little, so near pieces pass faster than far
-// ones. It stays background: small, dim, and drawn at part strength (HeroField). Like the logo, it
+// ones. It stays background through its size, depth and fog, while drawn as crisply as the logo. Like the logo, it
 // never follows the pointer.
 //
 // Where they go is fixed (FIELD, seeded), spread over the whole hero; the ones that would land on
@@ -117,7 +117,8 @@ const isLight = () => document.documentElement.dataset.theme === 'light';
 
 export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onReady, onFail, still = false, avoid }: Options): Field {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+  // As sharp as the logo: the screen's own pixel density, up to 2.
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = AgXToneMapping;
   renderer.setClearColor(0x000000, 0);
@@ -186,7 +187,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   function paint() {
     const light = isLight();
     ink.color.set(css('--mark-ink') || (light ? '#15171c' : '#e8e8ea'));
-    ink.envMapIntensity = light ? 0.6 : 0.32;
+    ink.envMapIntensity = light ? 0.7 : 0.5;
     const accent = new Color(css('--accent') || '#145aff');
     lit.color.copy(accent);
     lit.emissive.copy(accent);
@@ -196,7 +197,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
     glow.blending = light ? NormalBlending : AdditiveBlending;
     glow.needsUpdate = true;
     (scene.fog as Fog).color.set(css('--bg') || (light ? '#ffffff' : '#08090c'));
-    key.intensity = light ? 1 : 0.9;
+    key.intensity = light ? 1.1 : 1.2;
     ambient.intensity = light ? 0.58 : 0.24;
   }
   paint();

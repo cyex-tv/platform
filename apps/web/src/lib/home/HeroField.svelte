@@ -100,6 +100,5 @@
 <style>
   .hero-field { position: absolute; inset: 0; pointer-events: none; contain: strict; }
   .hero-field :global(canvas) { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .8s var(--ease); }
-  /* Part strength: it belongs to the background, under the logo and the copy. */
-  .live :global(canvas) { opacity: .85; }
+  .live :global(canvas) { opacity: 1; }
 </style>
