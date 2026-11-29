@@ -64,18 +64,16 @@ describe('the role editor sends allows, denies and invisible', () => {
     expect(input.invisible).toBe(false);
   });
 
-  it('the Invisible switch sends invisible: true and turns show-on-profile off', async () => {
+  it('a new role shows on profiles; the Visibility choice sends public and invisible together', async () => {
     const user = userEvent.setup();
     render(Page);
     await screen.findByRole('list', { name: 'Roles' });
     await user.click(screen.getByRole('button', { name: /New role/ }));
     const dialog = await screen.findByRole('dialog', { name: 'New role' });
     await user.type(within(dialog).getByLabelText('Name'), 'Quiet');
-    const shown = within(dialog).getByRole('checkbox', { name: /Shown on profiles/ }) as HTMLInputElement;
-    await user.click(shown);
-    expect(shown.disabled).toBe(false);
-    await user.click(within(dialog).getByRole('switch', { name: /Invisible/ }));
-    expect(shown.disabled).toBe(true);
+    const vis = within(dialog).getByRole('group', { name: 'Visibility' });
+    expect((within(vis).getByRole('radio', { name: /On profiles/ }) as HTMLInputElement).checked).toBe(true);
+    await user.click(within(vis).getByRole('radio', { name: /Invisible/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('CreateRole')).toBeTruthy());
     expect(sent('CreateRole').input).toMatchObject({ invisible: true, public: false });

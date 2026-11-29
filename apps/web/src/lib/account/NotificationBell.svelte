@@ -48,7 +48,7 @@
   }
 </script>
 
-<Popover label="Notifications" align="end" width="380px" sheet stable bind:open>
+<Popover label="Notifications" align="end" width="380px" tallest={400} sheet stable bind:open>
   {#snippet trigger(props)}
     <button
       class="bell"
