@@ -1,6 +1,7 @@
 // The hero's backdrop: pieces of the logo scattered through the space around the copy and the 3D
-// logo, at different depths: solid rounded bars, long like the mark's bars or short, in the unlit
-// bars' satin, and two lit in the accent like the logo's middle bar. Far ones fade into
+// logo, at different depths: the mark's bars as solid pieces, in the logo's own proportions (the
+// filled cyex mark: 15 by 6, the lit one 18 by 6, 4.2 deep, the same rounded edge), the unlit ones
+// in their satin and two lit in the accent like the logo's middle bar. Far ones fade into
 // the page (fog in the page's own colour), so the field reads as depth, not clutter. Each turns and
 // floats slowly on its own; scrolling moves the camera a little, so near pieces pass faster than far
 // ones. It stays background: small, dim, and drawn at part strength (HeroField). Like the logo, it
@@ -34,11 +35,12 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { BARS, DEPTH } from './logo';
 
 export type Field = { dispose(): void };
 type Options = { onReady: () => void; onFail: () => void; still?: boolean };
 
-type Kind = 'long' | 'short' | 'lit';
+type Kind = 'bar' | 'lit';
 /** One piece: where it sits (x, y from -1 to 1 across the hero at its depth), how deep (z, 0 is
  * the logo's plane, negative is further), its size, and the turn it starts at. */
 export type Piece = { kind: Kind; x: number; y: number; z: number; size: number; turn: [number, number, number] };
@@ -46,23 +48,23 @@ export type Piece = { kind: Kind; x: number; y: number; z: number; size: number;
 // Around the copy (left half, middle band) and the logo (right of centre): the corners, the top and
 // bottom edges, the gutter between them, and a few far back behind everything.
 export const FIELD: readonly Piece[] = [
-  { kind: 'long', x: -0.88, y: 0.7, z: -18, size: 0.43, turn: [0.5, -0.6, 0.3] },
-  { kind: 'short', x: -0.5, y: 0.86, z: -8, size: 0.3, turn: [0.2, 0.8, -0.4] },
-  { kind: 'lit', x: -0.66, y: -0.78, z: -10, size: 0.36, turn: [0.6, 0.5, -0.25] },
-  { kind: 'short', x: -0.95, y: -0.25, z: -30, size: 0.43, turn: [-0.3, 0.4, 0.9] },
-  { kind: 'long', x: -0.18, y: 0.84, z: -36, size: 0.48, turn: [0.9, 0.3, -0.2] },
-  { kind: 'short', x: 0.03, y: -0.66, z: -2, size: 0.23, turn: [0.4, -0.5, 0.6] },
-  { kind: 'long', x: -0.24, y: -0.9, z: -22, size: 0.38, turn: [-0.5, -0.7, 0.2] },
-  { kind: 'short', x: 0.9, y: 0.8, z: -14, size: 0.35, turn: [0.3, 0.2, -0.8] },
-  { kind: 'long', x: 0.93, y: -0.6, z: -6, size: 0.42, turn: [0.4, -0.9, -0.35] },
-  { kind: 'lit', x: 0.3, y: 0.88, z: -44, size: 0.48, turn: [0.7, -0.3, 0.15] },
-  { kind: 'short', x: 0.64, y: -0.88, z: -16, size: 0.29, turn: [-0.6, 0.3, 0.4] },
-  { kind: 'long', x: 0.04, y: 0.32, z: -70, size: 0.51, turn: [0.3, 0.6, 0.1] },
+  { kind: 'bar', x: -0.88, y: 0.7, z: -18, size: 0.27, turn: [0.5, -0.6, 0.3] },
+  { kind: 'bar', x: -0.5, y: 0.86, z: -8, size: 0.19, turn: [0.2, 0.8, -0.4] },
+  { kind: 'lit', x: -0.66, y: -0.78, z: -10, size: 0.22, turn: [0.6, 0.5, -0.25] },
+  { kind: 'bar', x: -0.95, y: -0.25, z: -30, size: 0.27, turn: [-0.3, 0.4, 0.9] },
+  { kind: 'bar', x: -0.18, y: 0.84, z: -36, size: 0.3, turn: [0.9, 0.3, -0.2] },
+  { kind: 'bar', x: 0.03, y: -0.66, z: -2, size: 0.14, turn: [0.4, -0.5, 0.6] },
+  { kind: 'bar', x: -0.24, y: -0.9, z: -22, size: 0.24, turn: [-0.5, -0.7, 0.2] },
+  { kind: 'bar', x: 0.9, y: 0.8, z: -14, size: 0.22, turn: [0.3, 0.2, -0.8] },
+  { kind: 'bar', x: 0.93, y: -0.6, z: -6, size: 0.26, turn: [0.4, -0.9, -0.35] },
+  { kind: 'lit', x: 0.3, y: 0.88, z: -44, size: 0.3, turn: [0.7, -0.3, 0.15] },
+  { kind: 'bar', x: 0.64, y: -0.88, z: -16, size: 0.18, turn: [-0.6, 0.3, 0.4] },
+  { kind: 'bar', x: 0.04, y: 0.32, z: -70, size: 0.32, turn: [0.3, 0.6, 0.1] },
 ];
 
 const FOV = 30;
 const CAM_Z = 60;
-const RADIUS = 0.4;
+const RADIUS = 0.46; // the logo's bevel
 const SEGMENTS = 3;
 
 /** One piece: a solid rounded bar, one body with true normals all round (an extruded frame showed a
@@ -123,18 +125,20 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   rim.position.set(40, -20, -30);
   scene.add(ambient, key, rim);
 
-  const longG = geo(bar(16, 3.2, 3.2));
-  const shortG = geo(bar(8, 3, 3));
-  const rodG = geo(bar(14, 2.2, 2.2));
+  // The logo's bars (logo.ts): the unlit ones and the lit middle one, as deep as the logo's.
+  const inkBar = BARS.find((b) => !b.lit)!;
+  const litBar = BARS.find((b) => b.lit)!;
+  const barG = geo(bar(inkBar.w, inkBar.h, DEPTH));
+  const litG = geo(bar(litBar.w, litBar.h, DEPTH));
 
   type Live = { piece: Piece; group: Group; spin: [number, number, number]; phase: number };
   const pieces: Live[] = FIELD.map((p, i) => {
     const group = new Group();
-    const mesh = new Mesh(p.kind === 'short' ? shortG : p.kind === 'lit' ? rodG : longG, p.kind === 'lit' ? lit : ink);
+    const mesh = new Mesh(p.kind === 'lit' ? litG : barG, p.kind === 'lit' ? lit : ink);
     group.add(mesh);
     if (p.kind === 'lit') {
       const s = new Sprite(glow);
-      s.scale.set(30, 14, 1);
+      s.scale.set(34, 18, 1);
       s.position.z = -3;
       group.add(s);
     }

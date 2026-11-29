@@ -68,7 +68,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { BARS, CENTER, GRID, STROKE, type Bar } from './logo';
+import { BARS, CENTER, DEPTH, GRID, STROKE, type Bar } from './logo';
 import { cavityGlsl } from './logo-ao';
 import { look, loopPath, halfSize, segmentsFor, shellLimit } from './logo-glow';
 import { REST, pose, strike, type Pose } from './logo-motion';
@@ -87,7 +87,7 @@ type Options = {
   still?: boolean;
 };
 
-export const DEPTH = 4.2; // how deep each frame is, in grid units (a bar is 6 tall)
+export { DEPTH };
 const BEVEL = 0.46; // the rounded edge: big and finely divided, so it catches a line of light
 const BEVEL_STEPS = 8;
 const CORE_INSET = 0.2; // the rod's core sits this far inside its clear sleeve
