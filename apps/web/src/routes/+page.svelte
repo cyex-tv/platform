@@ -5,7 +5,8 @@
   // short heading and a sentence or two. No emotes here: browsing them is one click away.
   // Nothing loads before first paint that the page doesn't need.
   // The app is full width (2026/11/22); this page is read, not operated, so its hero and zig-zag
-  // keep a 1480px column, centred, as cyex-web lays out landing pages. The hero fills the first
+  // keep a 1480px column, centred, as cyex-web lays out landing pages. Behind the hero, across the
+  // whole window, pieces of the logo float in 3D at different depths (HeroField). The hero fills the first
   // screen (a cue at its foot points down), so the rest only shows once you scroll. Scrolling here
   // is smoothed with Lenis (this page only: the docs, emote and profile pages keep the browser's
   // own, snappier scroll), and not at all under reduced motion.
@@ -13,12 +14,17 @@
   import Icon from '$lib/components/Icon.svelte';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import ExtensionMenu from '$lib/home/ExtensionMenu.svelte';
+  import HeroField from '$lib/home/HeroField.svelte';
   import LogoHero from '$lib/home/LogoHero.svelte';
   import ShowcaseArt from '$lib/home/ShowcaseArt.svelte';
   import { reveal } from '$lib/home/reveal';
   import { deck, refreshDeck } from '$lib/home/deck.svelte';
   import { still } from '$lib/motion';
   import 'lenis/dist/lenis.css';
+
+  // The field's pieces stay off the copy and the logo (HeroField).
+  let copyEl = $state<HTMLElement>();
+  let artEl = $state<HTMLElement>();
 
   onMount(() => {
     refreshDeck();
@@ -47,7 +53,8 @@
 <ColumnLayout top>
 <div class="landing">
   <section class="hero" aria-labelledby="hero-title">
-    <div class="copy">
+    <div class="field"><HeroField avoid={[{ el: copyEl }, { el: artEl, shrink: 0.14 }]} /></div>
+    <div class="copy" bind:this={copyEl}>
       <h1 id="hero-title">Emotes for every chat</h1>
       <p class="hero-lead">Upload your own, add them to your channel’s set, and use them in Twitch and Kick chat.</p>
       <div class="actions">
@@ -55,7 +62,7 @@
         <a class="btn" href="#start">Get the extension</a>
       </div>
     </div>
-    <div class="art"><LogoHero /></div>
+    <div class="art" bind:this={artEl}><LogoHero /></div>
     <a class="cue" href="#start" aria-label="Where to start"><Icon name="chevron-down" size={20} /></a>
   </section>
 
@@ -121,7 +128,7 @@
   .hero h1, .block-title, .show h3 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; word-spacing: .12em; }
   .landing { max-width: 1480px; margin-inline: auto; }
   /* Hero: copy beside the logo, straight on the page (the logo above the copy on phones). */
-  .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-content: center; align-items: center; gap: 24px 48px;
+  .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 580px); align-content: center; align-items: center; gap: 24px 64px;
     min-height: calc(100svh - var(--top-h) - var(--rail-gap)); padding-block: 48px 96px; }
   /* The way down: centred at the hero's foot, a slow nudge while it waits (none under reduced motion). */
   .cue { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; display: grid; place-items: center; width: 44px; height: 44px;
@@ -131,13 +138,21 @@
   @keyframes cue { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(6px); } }
   @media (prefers-reduced-motion: reduce) { .cue { animation: none; } }
   :global(html[data-motion='reduce']) .cue { animation: none; }
-  .hero h1 { font-size: clamp(30px, 4vw, 60px); line-height: 1.12; max-width: 12ch; }
-  .hero-lead { margin: 16px 0 0; font-size: var(--t-lead); line-height: 1.5; color: var(--muted); max-width: 42ch; }
+  .hero h1 { font-size: clamp(30px, 4.6vw, 76px); line-height: 1.1; max-width: 12ch; }
+  .hero-lead { margin: 20px 0 0; font-size: clamp(18px, 1.35vw, 22px); line-height: 1.5; color: var(--muted); max-width: 42ch; }
   .actions { margin-top: 28px; }
   .actions .btn { height: 44px; }
   /* The logo carries the page's one glow, so the call to action stays flat. */
   .flat, .flat:hover { box-shadow: none; }
-  .art { width: 100%; justify-self: end; }
+  .art { position: relative; z-index: 1; width: 100%; justify-self: end; }
+  .copy { position: relative; z-index: 1; }
+  /* The 3D backdrop (HeroField): the hero's full height across the whole window, behind the copy
+     and the logo. The page clips it at the window's edges so it never adds a sideways scroll. */
+  .field { position: absolute; top: 0; bottom: 0; left: 50%; width: 100vw; translate: -50% 0; pointer-events: none; }
+  :global(main:has(.landing)) { overflow-x: clip; }
+  /* Phones: the copy fills the width, so there's no dead space to fill; the backdrop stays off. */
+  @media (max-width: 719.98px) { .field { display: none; } }
+  @media (min-width: 1600px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 660px); } }
   @media (max-width: 1099.98px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 24px 32px; } }
   @media (max-width: 719.98px) {
     .hero { grid-template-columns: minmax(0, 1fr); }

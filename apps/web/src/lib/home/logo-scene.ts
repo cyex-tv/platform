@@ -36,7 +36,6 @@ import {
   SrcAlphaFactor,
   DataTexture,
   DirectionalLight,
-  ExtrudeGeometry,
   FrontSide,
   Group,
   HalfFloatType,
@@ -46,7 +45,6 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   OrthographicCamera,
-  Path,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
@@ -54,7 +52,6 @@ import {
   RepeatWrapping,
   Scene,
   ShaderMaterial,
-  Shape,
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
@@ -69,6 +66,9 @@ import {
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { BARS, CENTER, GRID, STROKE, type Bar } from './logo';
+import { DEPTH, frame } from './logo-frame';
+
+export { DEPTH };
 import { cavityGlsl } from './logo-ao';
 import { look, loopPath, halfSize, segmentsFor, shellLimit } from './logo-glow';
 import { REST, pose, strike, type Pose } from './logo-motion';
@@ -87,30 +87,11 @@ type Options = {
   still?: boolean;
 };
 
-export const DEPTH = 4.2; // how deep each frame is, in grid units (a bar is 6 tall)
-const BEVEL = 0.46; // the rounded edge: big and finely divided, so it catches a line of light
-const BEVEL_STEPS = 8;
 const CORE_INSET = 0.2; // the rod's core sits this far inside its clear sleeve
 const FOV = 36;
 const FIT = GRID * 1.14; // the view holds this many units, so the turned logo and its glow fit
 const GRAIN = 128; // texture size of the bars' grain, and how many grid units one tile covers
 const GRAIN_TILE = 5;
-
-/** One open bar: a rectangle with a rectangular hole, extruded with a rounded bevel, centred on its own middle; `inset` shrinks it all round. */
-function frame(b: Bar, inset = 0): ExtrudeGeometry {
-  // The bevel grows the outline, so the shape is drawn that much smaller to keep the footprint.
-  const bevel = BEVEL - inset * 0.5;
-  const w = b.w / 2 - inset - bevel;
-  const h = b.h / 2 - inset - bevel;
-  const iw = b.w / 2 - STROKE + inset + bevel;
-  const ih = b.h / 2 - STROKE + inset + bevel;
-  const outer = new Shape().moveTo(-w, -h).lineTo(w, -h).lineTo(w, h).lineTo(-w, h).lineTo(-w, -h);
-  outer.holes.push(new Path().moveTo(-iw, -ih).lineTo(-iw, ih).lineTo(iw, ih).lineTo(iw, -ih).lineTo(-iw, -ih));
-  const body = DEPTH - inset * 2 - bevel * 2;
-  const geo = new ExtrudeGeometry(outer, { depth: body, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.92, bevelSegments: BEVEL_STEPS, curveSegments: 1 });
-  geo.translate(0, 0, -body / 2);
-  return geo;
-}
 
 /** A soft round falloff (close to a gaussian), white with the light in its alpha: the haze. */
 function softDot(n = 64): DataTexture {
