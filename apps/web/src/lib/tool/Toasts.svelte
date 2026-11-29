@@ -98,7 +98,7 @@
     font-size: .85rem; line-height: 1.45; }
   /* The Undo countdown: a hairline along the bottom that runs down over the wait. It follows the
      clock, so it is not held by the pointer. Under reduced motion it ends at once and is gone. */
-  .line { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: 0 50%;
+  .line { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--primary); transform-origin: 0 50%;
     animation: undo-line linear forwards; }
   @keyframes undo-line { to { transform: scaleX(0); } }
   .toast.error { border-left-color: var(--red, var(--text)); }

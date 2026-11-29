@@ -279,7 +279,7 @@
   .tb:active:not(:disabled) { transform: scale(var(--press)); }
   .tb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border); background: var(--elevated);
-    font-size: var(--t-fine); color: var(--muted); box-shadow: inset 3px 0 0 var(--accent); }
+    font-size: var(--t-fine); color: var(--muted); box-shadow: inset 3px 0 0 var(--primary); }
   .note span { flex: 1; min-width: 0; }
   .x { width: 28px; height: 28px; }
   .ed:not(:has(.note)) { grid-template-rows: auto minmax(0, 1fr); }
@@ -317,7 +317,7 @@
   .start .ui-error { margin: 0; }
   .reading { display: grid; justify-items: center; gap: 12px; min-width: min(320px, 90%); }
   .bar { display: block; width: min(280px, 100%); height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
-  .bar span { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transition: transform var(--fast) linear; }
+  .bar span { display: block; height: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .bar span { transition: none; } }
   .overlay { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
   .overlay .reading { padding: 20px 24px; background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--radius-card); box-shadow: var(--shadow-dialog); color: var(--text); }

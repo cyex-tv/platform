@@ -350,7 +350,7 @@
   .speedbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 4px 8px; border-bottom: 1px solid var(--border); }
   .spd { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 340px; max-width: 480px; }
   .spd .ui-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  .slider { flex: 1; min-width: 80px; accent-color: var(--accent); }
+  .slider { flex: 1; min-width: 80px; accent-color: var(--primary); }
   .pctbox { position: relative; display: inline-flex; align-items: center; }
   .pctbox .num { width: 70px; padding-right: 22px; }
   .pctbox .unit { position: absolute; right: 8px; pointer-events: none; }
@@ -364,15 +364,15 @@
     border-radius: var(--radius-btn); cursor: pointer; user-select: none; -webkit-user-select: none; }
   .th { width: 56px; height: 40px; border-radius: 2px; background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 10px 10px; box-shadow: 0 0 0 1px var(--border); }
   .item.pick .th { box-shadow: 0 0 0 2px var(--accent-border); }
-  .item.cur .th { box-shadow: 0 0 0 2px var(--accent); }
+  .item.cur .th { box-shadow: 0 0 0 2px var(--primary); }
   .meta { display: flex; gap: 6px; font-size: 11px; line-height: 14px; color: var(--dim); }
   .item.cur .meta { color: var(--text); font-weight: 600; }
   .d { color: var(--dim); font-weight: 400; }
-  .drop { position: absolute; top: 4px; bottom: 4px; width: 3px; background: var(--accent); border-radius: 2px; }
+  .drop { position: absolute; top: 4px; bottom: 4px; width: 3px; background: var(--primary); border-radius: 2px; }
   @media (hover: hover) and (pointer: fine) {
     .tb:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
     .item:hover .th { box-shadow: 0 0 0 1px var(--border-strong); }
-    .item.cur:hover .th { box-shadow: 0 0 0 2px var(--accent); }
+    .item.cur:hover .th { box-shadow: 0 0 0 2px var(--primary); }
   }
   @media (pointer: coarse) { .tb { width: 40px; height: 40px; } .num { height: 40px; font-size: 16px; } }
 </style>

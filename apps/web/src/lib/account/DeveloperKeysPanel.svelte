@@ -120,7 +120,7 @@
   .key { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
   .prefix { font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
   .use { display: inline-flex; align-items: flex-end; gap: 1px; width: 90px; height: 24px; flex: none; }
-  .bar { flex: 1 1 0; min-width: 2px; background: var(--accent); border-radius: 1px 1px 0 0; }
+  .bar { flex: 1 1 0; min-width: 2px; background: var(--primary); border-radius: 1px 1px 0 0; }
   .bar.zero { background: var(--border-strong); }
   .use-line { margin: 0; padding: 0 0 8px; font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--border); }
   .empty { margin: 0; padding: 10px 0; font-size: var(--t-small); color: var(--muted); border-bottom: 1px solid var(--border); }

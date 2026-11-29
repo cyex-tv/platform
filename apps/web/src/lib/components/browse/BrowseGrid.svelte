@@ -478,12 +478,12 @@
     .add.on:hover { border-color: var(--red); color: var(--red); }
   }
   @media (pointer: coarse) { .add::after { content: ''; position: absolute; inset: -7px; } }
-  :global(.drag-ghost) { position: fixed; top: -100px; left: 0; padding: 6px 10px; border-radius: var(--radius-btn); background: var(--accent);
-    color: var(--accent-ink); font: 600 13px/1.2 var(--font, inherit); }
+  :global(.drag-ghost) { position: fixed; top: -100px; left: 0; padding: 6px 10px; border-radius: var(--radius-btn); background: var(--primary);
+    color: var(--primary-ink); font: 600 13px/1.2 var(--font, inherit); }
 
   /* The drag rectangle: a hairline in the accent over a faint tint of it. */
   .band { position: absolute; z-index: 2; pointer-events: none; border: 1px solid var(--accent-border); border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--accent) 8%, transparent); }
+    background: color-mix(in srgb, var(--primary) 8%, transparent); }
 
   .grid.sheet { gap: 0; }
   @media (max-width: 639.98px) { .grid { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } .grid.sheet { gap: 0; } }

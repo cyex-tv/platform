@@ -48,7 +48,7 @@
 
 /* Slider + number. */
 .ps-slider { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: 10px; }
-.ps-slider input[type='range'] { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); background: none; cursor: pointer; }
+.ps-slider input[type='range'] { width: 100%; height: 28px; margin: 0; accent-color: var(--primary); background: none; cursor: pointer; }
 .ps-num { width: 84px; min-height: 32px; padding: 4px 8px; font: inherit; font-size: var(--t-small); text-align: right; font-variant-numeric: tabular-nums;
   color: var(--text); background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius-btn); }
 .ps-num:focus-visible, .ps-hex:focus-visible, .ps-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -64,7 +64,7 @@
 .ps-hex { width: 108px; min-height: 32px; padding: 4px 8px; font-family: var(--font-mono); font-size: var(--t-small); text-transform: uppercase;
   color: var(--text); background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius-btn); }
 .ps-alpha { display: flex; align-items: center; gap: 6px; flex: 1 1 160px; min-width: 140px; }
-.ps-alpha input[type='range'] { flex: 1; min-width: 0; height: 28px; margin: 0; accent-color: var(--accent); }
+.ps-alpha input[type='range'] { flex: 1; min-width: 0; height: 28px; margin: 0; accent-color: var(--primary); }
 .ps-alpha output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: var(--text-sub); }
 .ps-text { width: 100%; min-height: 32px; padding: 4px 10px; font: inherit; font-size: var(--t-small); color: var(--text);
   background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius-btn); }
@@ -146,7 +146,7 @@
 .ps-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 24px; font-size: var(--text-sub); color: var(--muted); }
 .ps-status.bad { color: var(--red); }
 .ps-progress { flex: 1 1 120px; height: 4px; max-width: 220px; background: var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
-.ps-progress > span { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: 0 50%; transition: transform var(--fast) linear; }
+.ps-progress > span { display: block; height: 100%; width: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
 .ps-issues { margin: 0; padding-left: 18px; color: var(--red); font-size: var(--text-sub); display: grid; gap: 2px; }
 .ps-code { margin: 0; padding: 12px; max-height: 280px; overflow: auto; font: 13px/1.6 var(--font-mono); background: var(--elevated-2); border-radius: var(--radius); white-space: pre; color: var(--text); }
 textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 14px; resize: vertical; }

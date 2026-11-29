@@ -201,7 +201,7 @@
   .group legend { padding: 0; margin-bottom: 2px; }
   .perm { position: relative; font-size: var(--t-small); }
   .perm label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
-  .perm input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .perm input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
   .perm input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .perm .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .perm.on .name { font-weight: 600; }

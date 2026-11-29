@@ -490,9 +490,9 @@
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent); transition: background-color var(--fast) var(--ease); }
   .track::before { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text);
     transition: translate var(--fast) var(--ease), background-color var(--fast); }
-  .track::after { content: ''; position: absolute; top: 6px; left: 9px; width: 2px; height: 8px; border-radius: 1px; background: var(--accent-ink); opacity: 0; }
-  .on .track { background: var(--accent); box-shadow: none; }
-  .on .track::before { translate: 16px 0; background: var(--accent-ink); }
+  .track::after { content: ''; position: absolute; top: 6px; left: 9px; width: 2px; height: 8px; border-radius: 1px; background: var(--primary-ink); opacity: 0; }
+  .on .track { background: var(--primary); box-shadow: none; }
+  .on .track::before { translate: 16px 0; background: var(--primary-ink); }
   .on .track::after { opacity: 1; }
   .switch:has(input:focus-visible) .track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 

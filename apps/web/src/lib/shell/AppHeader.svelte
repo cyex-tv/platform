@@ -169,7 +169,8 @@
   .search { display: flex; flex: 1 1 420px; min-width: 180px; max-width: 420px; margin-left: auto; }
   .phone-search { display: none; }
 
-  .end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; }
+  /* One 8px step between the tools (16px between the search and them, the bar's gap). */
+  .end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; }
   /* Flat in the bar, by design: the primary button's glow (app.css, cyex-web allows it on a page's
      one main action) would spill over the header's hairline and the page under it. */
   .hb { height: 40px; padding: 0 14px; gap: 8px; font-size: var(--t-nav); box-shadow: none; }
@@ -180,7 +181,7 @@
   .hb-hold { width: 84px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius-btn); }
   /* Signed in last time on this device (app.html's hint): the hold is Upload's size and keeps the
      bell's place too, so the bar doesn't move when the session arrives. */
-  :global(html[data-signed]) .hb-hold { width: 100px; margin-right: 46px; }
+  :global(html[data-signed]) .hb-hold { width: 100px; margin-right: 48px; }
   .bell-hold { display: none; width: 40px; height: 40px; }
   :global(html[data-signed]) .bell-hold { display: block; }
 

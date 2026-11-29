@@ -389,7 +389,7 @@
   .cap .owner, :global(.facts) .owner { justify-content: flex-end; min-height: 0; font-weight: 600; }
   .cap { display: grid; justify-items: end; gap: 6px; }
   .bar { display: block; width: 120px; height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
-  .fill { display: block; height: 100%; background: var(--accent); }
+  .fill { display: block; height: 100%; background: var(--primary); }
   .fill.full { background: var(--yellow); }
   @media (forced-colors: active) { .fill { background: Highlight; } }
   .eds { list-style: none; margin: 0; padding: 0; display: grid; }

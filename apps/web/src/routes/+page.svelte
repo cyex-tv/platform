@@ -5,7 +5,10 @@
   // short heading and a sentence or two. No emotes here: browsing them is one click away.
   // Nothing loads before first paint that the page doesn't need.
   // The app is full width (2026/11/22); this page is read, not operated, so its hero and zig-zag
-  // keep a 1480px column, centred, as cyex-web lays out landing pages.
+  // keep a 1480px column, centred, as cyex-web lays out landing pages. The hero fills the first
+  // screen (a cue at its foot points down), so the rest only shows once you scroll. Scrolling here
+  // is smoothed with Lenis (this page only: the docs, emote and profile pages keep the browser's
+  // own, snappier scroll), and not at all under reduced motion.
   import { onMount } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
@@ -14,9 +17,24 @@
   import ShowcaseArt from '$lib/home/ShowcaseArt.svelte';
   import { reveal } from '$lib/home/reveal';
   import { deck, refreshDeck } from '$lib/home/deck.svelte';
+  import { still } from '$lib/motion';
+  import 'lenis/dist/lenis.css';
 
   onMount(() => {
     refreshDeck();
+    if (still()) return;
+    let lenis: { destroy(): void } | null = null;
+    let gone = false;
+    import('lenis').then(({ default: Lenis }) => {
+      if (gone) return;
+      // In-page links (the hero's Get the extension, the cue) land under the stuck header and bar.
+      const top = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 56;
+      lenis = new Lenis({ autoRaf: true, lerp: 0.12, anchors: { offset: -(top() + 20) } });
+    });
+    return () => {
+      gone = true;
+      lenis?.destroy();
+    };
   });
 </script>
 
@@ -38,6 +56,7 @@
       </div>
     </div>
     <div class="art"><LogoHero /></div>
+    <a class="cue" href="#start" aria-label="Where to start"><Icon name="chevron-down" size={20} /></a>
   </section>
 
   <section class="block" id="start" aria-labelledby="start-title">
@@ -102,16 +121,24 @@
   .hero h1, .block-title, .show h3 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; word-spacing: .12em; }
   .landing { max-width: 1480px; margin-inline: auto; }
   /* Hero: copy beside the logo, straight on the page (the logo above the copy on phones). */
-  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); align-items: center; gap: 24px 48px;
-    padding-block: clamp(16px, 3vw, 48px); }
-  .hero h1 { font-size: clamp(27px, 3.46vw, 49px); line-height: 1.12; max-width: 12ch; }
+  .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-content: center; align-items: center; gap: 24px 48px;
+    min-height: calc(100svh - var(--top-h) - var(--rail-gap)); padding-block: 48px 96px; }
+  /* The way down: centred at the hero's foot, a slow nudge while it waits (none under reduced motion). */
+  .cue { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; display: grid; place-items: center; width: 44px; height: 44px;
+    border-radius: 50%; color: var(--dim); transition: color var(--fast); animation: cue 2.4s var(--ease) infinite; }
+  .cue:active { opacity: .6; }
+  @media (hover: hover) and (pointer: fine) { .cue:hover { color: var(--text); } }
+  @keyframes cue { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { .cue { animation: none; } }
+  :global(html[data-motion='reduce']) .cue { animation: none; }
+  .hero h1 { font-size: clamp(30px, 4vw, 60px); line-height: 1.12; max-width: 12ch; }
   .hero-lead { margin: 16px 0 0; font-size: var(--t-lead); line-height: 1.5; color: var(--muted); max-width: 42ch; }
   .actions { margin-top: 28px; }
   .actions .btn { height: 44px; }
   /* The logo carries the page's one glow, so the call to action stays flat. */
   .flat, .flat:hover { box-shadow: none; }
   .art { width: 100%; justify-self: end; }
-  @media (max-width: 1099.98px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 24px 32px; } }
+  @media (max-width: 1099.98px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 24px 32px; } }
   @media (max-width: 719.98px) {
     .hero { grid-template-columns: minmax(0, 1fr); }
     .art { order: -1; justify-self: center; max-width: 240px; }

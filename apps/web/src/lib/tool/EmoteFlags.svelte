@@ -32,7 +32,7 @@
 <style>
   .checks { display: grid; gap: 2px; }
   .check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 6px 0; cursor: pointer; }
-  .check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); cursor: inherit; }
+  .check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); cursor: inherit; }
   .check input:disabled { cursor: default; }
   .check > span { display: grid; gap: 1px; min-width: 0; }
   .check strong { font-size: var(--t-ui, 14px); font-weight: 600; color: var(--text); }

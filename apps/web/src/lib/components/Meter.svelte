@@ -16,7 +16,7 @@
 
 <style>
   .meter { display: block; width: 100%; height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
-  i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--base, .2s) var(--ease); }
+  i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width var(--base, .2s) var(--ease); }
   .near i { background: var(--yellow); }
   .full i { background: var(--red); }
   @media (forced-colors: active) { i { background: Highlight; } }
