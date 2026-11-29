@@ -84,7 +84,7 @@
   // A section only the owner or an editor has, asked for before the session is known: wait for it.
   const waiting = $derived(!!asked && asked !== section && (!session.known || (!!session.me && !granted)));
 
-  const TITLE: Record<SectionKey, string> = { overview: 'Overview', uploads: 'Uploaded emotes', active: 'Active emotes', sets: 'Emote sets', cosmetics: 'Cosmetics', activity: 'Activity', notifications: 'Notifications', account: 'Account', editors: 'Editors' };
+  const TITLE: Record<SectionKey, string> = { overview: 'Overview', uploads: 'Uploaded emotes', standing: 'Upload standing', active: 'Active emotes', sets: 'Emote sets', cosmetics: 'Cosmetics', activity: 'Activity', notifications: 'Notifications', account: 'Account', editors: 'Editors' };
 
   // The section tabs: the profile's public rows, the off-row section you are on, and the owner's own tabs.
   const tabList = $derived(
@@ -242,6 +242,8 @@
       {:else if lazyKey && !Lazy}
         <State kind="loading" title="Loading…" />
       {:else if Lazy && lazyKey === 'overview'}
+        {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
+      {:else if Lazy && lazyKey === 'standing'}
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
       {:else if Lazy && lazyKey === 'active'}
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}

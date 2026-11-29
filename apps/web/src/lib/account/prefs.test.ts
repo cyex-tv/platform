@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterChips, groupOf, groupPrefs, kindInfo, KIND_GROUPS, RETIRED_KINDS } from './prefs';
+import { filterChips, groupChange, groupOf, groupPrefs, groupState, kindInfo, KIND_GROUPS, RETIRED_KINDS } from './prefs';
 
 const pref = (kind: string, required = false) => ({ kind, notify: true, toast: true, required });
 
@@ -39,5 +39,32 @@ describe('notification kinds in words', () => {
     ]);
     expect(groupOf('editor.added')).toBe('editors');
     expect(filterChips([])).toEqual([{ id: 'all', label: 'All', count: 0 }]);
+  });
+});
+
+describe('a category switch', () => {
+  const p = (kind: string, notify: boolean, toast: boolean, required = false) => ({ kind, notify, toast, required });
+  it('is on, off or mixed by the switches it can change', () => {
+    expect(groupState([p('a', true, true), p('b', true, true)], 'notify')).toBe('on');
+    expect(groupState([p('a', false, true), p('b', false, true)], 'notify')).toBe('off');
+    expect(groupState([p('a', true, true), p('b', false, true)], 'notify')).toBe('mixed');
+    // An always-on kind isn't counted for Notify; Pop up counts only kinds that notify.
+    expect(groupState([p('a', true, true, true), p('b', false, true)], 'notify')).toBe('off');
+    expect(groupState([p('a', true, true, true)], 'notify')).toBe('none');
+    expect(groupState([p('a', true, false), p('b', false, true)], 'toast')).toBe('off');
+    expect(groupState([p('a', false, true)], 'toast')).toBe('none');
+  });
+  it('turns a mixed or off category all on, an on one all off, sending only what changes', () => {
+    expect(groupChange([p('a', true, true), p('b', false, false)], 'notify')).toEqual([{ kind: 'b', notify: true, toast: false }]);
+    expect(groupChange([p('a', true, true), p('b', true, false), p('c', true, true, true)], 'notify')).toEqual([
+      { kind: 'a', notify: false, toast: true },
+      { kind: 'b', notify: false, toast: false },
+    ]);
+    expect(groupChange([p('a', true, false), p('b', false, false)], 'toast')).toEqual([{ kind: 'a', notify: true, toast: true }]);
+    expect(groupChange([p('a', true, true), p('b', true, true)], 'toast')).toEqual([
+      { kind: 'a', notify: true, toast: false },
+      { kind: 'b', notify: true, toast: false },
+    ]);
+    expect(groupChange([p('a', true, true, true)], 'notify')).toEqual([]);
   });
 });

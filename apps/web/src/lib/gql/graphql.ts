@@ -392,6 +392,19 @@ export type ImageFormat =
   | 'AVIF'
   | 'WEBP';
 
+/** What changed an account's uploader karma (ADR 0041, amendment 1). */
+export type KarmaEventKind =
+  /** A reviewer approved one of its uploads for public listing. */
+  | 'APPROVED'
+  /** 30 days passed without a reviewer-approved upload. */
+  | 'DECAY'
+  /** Staff denied an upload's public listing, rejected it, or unlisted it. */
+  | 'DENIED'
+  /** Staff deleted or took down an upload. */
+  | 'REMOVED'
+  /** Staff reset the standing. */
+  | 'RESET';
+
 /** Which part of the site a limit covers, for grouping them on the role page. */
 export type LimitGroup =
   /** Writes to your account: editors, cosmetics, sets, lists, settings, the shop, your data. */
@@ -1652,6 +1665,23 @@ export type ResetAccountKarmaMutationVariables = Exact<{
 
 export type ResetAccountKarmaMutation = { resetAccountKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null } };
 
+export type KarmaHistoryFieldsFragment = { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> };
+
+export type MyKarmaHistoryQueryVariables = Exact<{
+  first?: number | null | undefined;
+}>;
+
+
+export type MyKarmaHistoryQuery = { myKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null }, myKarmaHistory: { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> } };
+
+export type AccountKarmaHistoryQueryVariables = Exact<{
+  accountId: string;
+  first?: number | null | undefined;
+}>;
+
+
+export type AccountKarmaHistoryQuery = { accountKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null }, accountKarmaHistory: { events: Array<{ at: string, kind: KarmaEventKind, delta: number, pointsAfter: number, streakAfter: number, emoteId: string | null, emoteName: string | null, derived: boolean }>, series: Array<{ at: string, points: number }> } };
+
 export type KarmaFieldsFragment = { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null };
 
 export type RoleFieldsFragment = { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean };
@@ -2300,6 +2330,24 @@ export const ReportFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"ReportFields"}) as unknown as TypedDocumentString<ReportFieldsFragment, unknown>;
+export const KarmaHistoryFieldsFragmentDoc = new TypedDocumentString(`
+    fragment KarmaHistoryFields on KarmaHistory {
+  events {
+    at
+    kind
+    delta
+    pointsAfter
+    streakAfter
+    emoteId
+    emoteName
+    derived
+  }
+  series {
+    at
+    points
+  }
+}
+    `, {"fragmentName":"KarmaHistoryFields"}) as unknown as TypedDocumentString<KarmaHistoryFieldsFragment, unknown>;
 export const KarmaFieldsFragmentDoc = new TypedDocumentString(`
     fragment KarmaFields on UploaderKarma {
   points
@@ -5219,6 +5267,76 @@ export const ResetAccountKarmaDocument = new TypedDocumentString(`
   lastApprovedAt
   nextDecayAt
 }`) as unknown as TypedDocumentString<ResetAccountKarmaMutation, ResetAccountKarmaMutationVariables>;
+export const MyKarmaHistoryDocument = new TypedDocumentString(`
+    query MyKarmaHistory($first: Int) {
+  myKarma {
+    ...KarmaFields
+  }
+  myKarmaHistory(first: $first) {
+    ...KarmaHistoryFields
+  }
+}
+    fragment KarmaHistoryFields on KarmaHistory {
+  events {
+    at
+    kind
+    delta
+    pointsAfter
+    streakAfter
+    emoteId
+    emoteName
+    derived
+  }
+  series {
+    at
+    points
+  }
+}
+fragment KarmaFields on UploaderKarma {
+  points
+  streak
+  nextApprovalAdds
+  threshold
+  floor
+  instantApproval
+  lastApprovedAt
+  nextDecayAt
+}`) as unknown as TypedDocumentString<MyKarmaHistoryQuery, MyKarmaHistoryQueryVariables>;
+export const AccountKarmaHistoryDocument = new TypedDocumentString(`
+    query AccountKarmaHistory($accountId: String!, $first: Int) {
+  accountKarma(accountId: $accountId) {
+    ...KarmaFields
+  }
+  accountKarmaHistory(accountId: $accountId, first: $first) {
+    ...KarmaHistoryFields
+  }
+}
+    fragment KarmaHistoryFields on KarmaHistory {
+  events {
+    at
+    kind
+    delta
+    pointsAfter
+    streakAfter
+    emoteId
+    emoteName
+    derived
+  }
+  series {
+    at
+    points
+  }
+}
+fragment KarmaFields on UploaderKarma {
+  points
+  streak
+  nextApprovalAdds
+  threshold
+  floor
+  instantApproval
+  lastApprovedAt
+  nextDecayAt
+}`) as unknown as TypedDocumentString<AccountKarmaHistoryQuery, AccountKarmaHistoryQueryVariables>;
 export const RolesDocument = new TypedDocumentString(`
     query Roles {
   roles {

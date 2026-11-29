@@ -143,6 +143,9 @@ type Documents = {
     "\n  query MyKarma {\n    myKarma {\n      ...KarmaFields\n    }\n  }\n": typeof types.MyKarmaDocument,
     "\n  query AccountKarma($accountId: String!) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": typeof types.AccountKarmaDocument,
     "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": typeof types.ResetAccountKarmaDocument,
+    "\n  fragment KarmaHistoryFields on KarmaHistory {\n    events {\n      at\n      kind\n      delta\n      pointsAfter\n      streakAfter\n      emoteId\n      emoteName\n      derived\n    }\n    series {\n      at\n      points\n    }\n  }\n": typeof types.KarmaHistoryFieldsFragmentDoc,
+    "\n  query MyKarmaHistory($first: Int) {\n    myKarma {\n      ...KarmaFields\n    }\n    myKarmaHistory(first: $first) {\n      ...KarmaHistoryFields\n    }\n  }\n": typeof types.MyKarmaHistoryDocument,
+    "\n  query AccountKarmaHistory($accountId: String!, $first: Int) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n    accountKarmaHistory(accountId: $accountId, first: $first) {\n      ...KarmaHistoryFields\n    }\n  }\n": typeof types.AccountKarmaHistoryDocument,
     "\n  fragment KarmaFields on UploaderKarma {\n    points\n    streak\n    nextApprovalAdds\n    threshold\n    floor\n    instantApproval\n    lastApprovedAt\n    nextDecayAt\n  }\n": typeof types.KarmaFieldsFragmentDoc,
     "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    editable\n    assignable\n  }\n": typeof types.RoleFieldsFragmentDoc,
     "\n  query Roles {\n    roles {\n      ...RoleFields\n    }\n    permissions\n  }\n": typeof types.RolesDocument,
@@ -345,6 +348,9 @@ const documents: Documents = {
     "\n  query MyKarma {\n    myKarma {\n      ...KarmaFields\n    }\n  }\n": types.MyKarmaDocument,
     "\n  query AccountKarma($accountId: String!) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": types.AccountKarmaDocument,
     "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": types.ResetAccountKarmaDocument,
+    "\n  fragment KarmaHistoryFields on KarmaHistory {\n    events {\n      at\n      kind\n      delta\n      pointsAfter\n      streakAfter\n      emoteId\n      emoteName\n      derived\n    }\n    series {\n      at\n      points\n    }\n  }\n": types.KarmaHistoryFieldsFragmentDoc,
+    "\n  query MyKarmaHistory($first: Int) {\n    myKarma {\n      ...KarmaFields\n    }\n    myKarmaHistory(first: $first) {\n      ...KarmaHistoryFields\n    }\n  }\n": types.MyKarmaHistoryDocument,
+    "\n  query AccountKarmaHistory($accountId: String!, $first: Int) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n    accountKarmaHistory(accountId: $accountId, first: $first) {\n      ...KarmaHistoryFields\n    }\n  }\n": types.AccountKarmaHistoryDocument,
     "\n  fragment KarmaFields on UploaderKarma {\n    points\n    streak\n    nextApprovalAdds\n    threshold\n    floor\n    instantApproval\n    lastApprovedAt\n    nextDecayAt\n  }\n": types.KarmaFieldsFragmentDoc,
     "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    editable\n    assignable\n  }\n": types.RoleFieldsFragmentDoc,
     "\n  query Roles {\n    roles {\n      ...RoleFields\n    }\n    permissions\n  }\n": types.RolesDocument,
@@ -931,6 +937,18 @@ export function graphql(source: "\n  query AccountKarma($accountId: String!) {\n
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n"): typeof import('./graphql').ResetAccountKarmaDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment KarmaHistoryFields on KarmaHistory {\n    events {\n      at\n      kind\n      delta\n      pointsAfter\n      streakAfter\n      emoteId\n      emoteName\n      derived\n    }\n    series {\n      at\n      points\n    }\n  }\n"): typeof import('./graphql').KarmaHistoryFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyKarmaHistory($first: Int) {\n    myKarma {\n      ...KarmaFields\n    }\n    myKarmaHistory(first: $first) {\n      ...KarmaHistoryFields\n    }\n  }\n"): typeof import('./graphql').MyKarmaHistoryDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountKarmaHistory($accountId: String!, $first: Int) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n    accountKarmaHistory(accountId: $accountId, first: $first) {\n      ...KarmaHistoryFields\n    }\n  }\n"): typeof import('./graphql').AccountKarmaHistoryDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

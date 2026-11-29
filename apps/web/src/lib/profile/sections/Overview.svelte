@@ -51,6 +51,7 @@
   // A channel's set by name: from the sets, else (staff) from the profile's active sets.
   let setNames = $state<Record<string, string>>({});
   const setName = (id: string | null | undefined) => library.data?.sets.find((s) => s.id === id)?.name ?? (id ? setNames[id] : null) ?? null;
+  const plural = (n: number, word: string) => `${count(n)} ${n === 1 ? word : `${word}s`}`;
   const latestNotes = $derived((inbox.items ?? []).slice(0, 4));
 
   function load<T>(t: Tile<T>, p: Promise<T>) {
@@ -109,7 +110,7 @@
 </PageHead>
 
 {#snippet stat(label: string, value: number | null | undefined, href: string, failed = false)}
-  <li><a {href}><span class="st-l">{label}</span><span class="st-n ui-mono">{#if value != null}{count(value)}{:else if failed}–{:else}<span class="st-sk ui-skeleton" aria-hidden="true"></span><span class="sr-only">Loading</span>{/if}</span></a></li>
+  <li><a {href}><span class="st-l">{label}</span><span class="st-n">{#if value != null}{count(value)}{:else if failed}–{:else}<span class="st-sk ui-skeleton" aria-hidden="true"></span><span class="sr-only">Loading</span>{/if}</span></a></li>
 {/snippet}
 
 <div class="stats-box"><ul class="stats" aria-label="Stats">
@@ -122,7 +123,7 @@
     {@render stat('Paints owned', owned.data?.paints, sectionHref(accountId, 'cosmetics'), owned.failed)}
   {:else}
     {@render stat('Activity', activity.data?.length, sectionHref(accountId, 'activity'), activity.failed)}
-    {@render stat('Karma', karma.data?.points, '#ov-ka', karma.failed)}
+    {@render stat('Karma', karma.data?.points, sectionHref(accountId, 'standing'), karma.failed)}
   {/if}
 </ul></div>
 
@@ -165,7 +166,7 @@
     </Section>
 
     <Section title="Upload standing" count={karma.data?.instantApproval ? 'Instant approval' : undefined} id="ov-ka">
-      {#if karma.data}<KarmaStanding karma={karma.data} />
+      {#if karma.data}<KarmaStanding karma={karma.data} own={mine} breakdown={sectionHref(accountId, 'standing')} />
       {:else}{@render waiting(karma)}{/if}
     </Section>
 
@@ -206,7 +207,7 @@
         <FactRows items={[
           { label: 'Paint', key: 'paint' },
           { label: 'Badge', value: look.badge ? clean(look.badge.name) : 'None' },
-          ...(owned.data ? [{ label: 'Owned', value: `${count(owned.data.paints)} paints, ${count(owned.data.badges)} badges`, mono: true }] : []),
+          ...(owned.data ? [{ label: 'Owned', value: `${plural(owned.data.paints, 'paint')}, ${plural(owned.data.badges, 'badge')}`, mono: false }] : []),
         ]}>
           {#snippet value(k)}{#if k === 'paint'}{#if look.paint}<PaintedName name={look.paint.name} paint={look.paint} />{:else}None{/if}{/if}{/snippet}
         </FactRows>
@@ -264,5 +265,10 @@
   .line.short { width: 40%; }
   .notes { border-top: 1px solid var(--border); }
   .feed :global(.feed) { border-top: 0; }
+  /* One look for every key/value row here: labels muted and regular, values sans at 600 with
+     tabular numbers (mono stays for IDs and dates, which set it themselves). */
+  .tiles :global(dt) { font-weight: 400; color: var(--muted); }
+  .tiles :global(dd) { font-family: var(--font-ui, var(--font)); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tiles :global(dd .ui-mono), .tiles :global(dd .mono) { font-family: var(--font-mono); }
   .feed :global(.item:last-child) { border-bottom: 0; }
 </style>

@@ -93,6 +93,34 @@ export function groupPrefs(prefs: readonly Pref[]): { id: string; label: string;
   return out;
 }
 
+/** A category's switch for one column: every switch in it on, off, some of each, or none to change. */
+export type GroupState = 'on' | 'off' | 'mixed' | 'none';
+export type PrefColumn = 'notify' | 'toast';
+
+/** The switches of a category one column can change: Notify skips the always-on kinds, Pop up those that don't notify. */
+function changeable(items: readonly Pref[], what: PrefColumn): Pref[] {
+  return items.filter((p) => (what === 'notify' ? !p.required : p.notify));
+}
+
+/** Where a category's switch for `what` stands. */
+export function groupState(items: readonly Pref[], what: PrefColumn): GroupState {
+  const list = changeable(items, what);
+  if (!list.length) return 'none';
+  const on = list.filter((p) => p[what]).length;
+  return on === list.length ? 'on' : on === 0 ? 'off' : 'mixed';
+}
+
+/**
+ * What turning a category's switch for `what` sends, in one request: on unless it is all on
+ * (so a mixed category turns all on), and only the kinds that change.
+ */
+export function groupChange(items: readonly Pref[], what: PrefColumn): { kind: string; notify: boolean; toast: boolean }[] {
+  const want = groupState(items, what) !== 'on';
+  return changeable(items, what)
+    .filter((p) => p[what] !== want)
+    .map((p) => ({ kind: p.kind, notify: what === 'notify' ? want : p.notify, toast: what === 'toast' ? want : p.toast }));
+}
+
 /** The filter chips for a list: All, then each group that has notifications, with its count. */
 export function filterChips(kinds: readonly string[]): { id: string; label: string; count: number }[] {
   const counts = new Map<string, number>();

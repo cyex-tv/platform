@@ -21,7 +21,7 @@
 import type { EditorPermission } from '$lib/gql/graphql';
 import type { RailGroup, RailItem } from '$lib/shell/rail';
 
-export const SECTIONS = ['overview', 'uploads', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'account', 'editors'] as const;
+export const SECTIONS = ['overview', 'uploads', 'standing', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'account', 'editors'] as const;
 export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
 export const OWNER_SECTIONS = ['account', 'editors', 'notifications'] as const satisfies readonly SectionKey[];
@@ -38,7 +38,7 @@ export type Relation = {
    * Staff looking at someone else's account: `view` (users.view) opens that account's Overview and Editors;
    * `editors` (editors.manage_any) lets them change its editors. Never set on your own account.
    */
-  staff?: { view: boolean; editors: boolean };
+  staff?: { view: boolean; editors: boolean; karma?: boolean };
 };
 
 export const NOBODY: Relation = { mine: false, perms: new Set() };
@@ -47,6 +47,8 @@ export const NOBODY: Relation = { mine: false, perms: new Set() };
 export const manages = (r: Relation) => r.mine || r.perms.size > 0;
 /** Staff who may see this (someone else's) account's Overview. */
 export const staffView = (r: Relation) => !r.mine && !!r.staff?.view;
+/** Staff who may read this (someone else's) account's upload standing (users.view, users.restrict or users.restrict_uploads). */
+export const staffKarma = (r: Relation) => !r.mine && !!(r.staff?.karma ?? r.staff?.view);
 /** Staff who may open this (someone else's) account's Editors: to read them, or with `editors` to change them. */
 export const staffEditors = (r: Relation) => !r.mine && !!(r.staff?.view || r.staff?.editors);
 export const canProfile = (r: Relation) => r.mine || r.perms.has('PROFILE');
@@ -66,6 +68,7 @@ export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   if (manages(r)) out.push('active');
   out.push('cosmetics');
   out.push('uploads');
+  if (r.mine || staffKarma(r)) out.push('standing');
   out.push('sets');
   if (r.mine) out.push(...OWNER_SECTIONS);
   else if (staffEditors(r)) out.push('editors');
@@ -95,6 +98,7 @@ const LABEL: Record<SectionKey, string> = {
   overview: 'Overview',
   active: 'Active emotes',
   uploads: 'Uploaded emotes',
+  standing: 'Upload standing',
   sets: 'Emote sets',
   cosmetics: 'Cosmetics',
   activity: 'Activity',
@@ -106,6 +110,7 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
   overview: 'gauge',
   active: 'zap',
   uploads: 'upload',
+  standing: 'trending',
   sets: 'folder',
   cosmetics: 'brush',
   activity: 'activity',
@@ -154,8 +159,8 @@ export function staffTabs(accountId: string, r: Relation, current: SectionKey | 
 }
 
 /**
- * The profile's tab row, in this order: the owner's Overview, Cosmetics, Uploaded emotes, Emote
- * sets, the off-row section you are on (Active emotes), the owner's Account, Editors and
+ * The profile's tab row, in this order: the owner's Overview, Cosmetics, Uploaded emotes, Upload
+ * standing (the owner and staff who read karma), Emote sets, the off-row section you are on (Active emotes), the owner's Account, Editors and
  * Notifications, then Activity last. Everyone else gets the public rows in that same order.
  * Exactly one tab is current.
  */
@@ -165,9 +170,13 @@ export function profileTabs(accountId: string, r: Relation, section: SectionKey,
   const extra = stripExtra(path, section === 'overview' ? null : section);
   const own = [...ownerTabs(accountId, r, section), ...staffTabs(accountId, r, section)];
   const rest = stripTabs(profileRail(accountId, section, activity), extra);
+  // Upload standing (the owner's, and staff who read karma) right after Uploaded emotes.
+  const standing: RailItem[] = r.mine || staffKarma(r) ? [{ href: sectionHref(accountId, 'standing'), label: LABEL.standing, icon: ICON.standing, current: section === 'standing' }] : [];
+  const at = rest.findIndex((t) => t.href === sectionHref(accountId, 'uploads')) + 1;
+  const row = [...rest.slice(0, at), ...standing, ...rest.slice(at)];
   // Activity is the last tab, after the owner's own.
-  const last = rest.filter((t) => t.href === sectionHref(accountId, 'activity'));
-  return [...overview, ...rest.filter((t) => !last.includes(t)), ...own, ...last];
+  const last = row.filter((t) => t.href === sectionHref(accountId, 'activity'));
+  return [...overview, ...row.filter((t) => !last.includes(t)), ...own, ...last];
 }
 
 /** Your notifications: the owner-only tab on your profile (the old /me/notifications opens it). */

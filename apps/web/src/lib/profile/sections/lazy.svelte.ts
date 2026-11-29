@@ -7,6 +7,7 @@ import type { SectionKey } from '../rows';
 
 const loaders = {
   overview: () => import('./Overview.svelte'),
+  standing: () => import('./StandingSection.svelte'),
   active: () => import('./ActiveEmotes.svelte'),
   sets: () => import('./SetCards.svelte'),
   picker: () => import('./CosmeticsPicker.svelte'),
@@ -57,6 +58,7 @@ export function loadSection(key: LazyKey): Promise<void> {
 export function lazyKeyFor(section: SectionKey, view: { mine: boolean; canProfile: boolean; manage: boolean; signedIn: boolean; staff?: boolean }): LazyKey | null {
   switch (section) {
     case 'overview': return 'overview';
+    case 'standing': return 'standing';
     case 'active': return 'active';
     case 'sets': return 'sets';
     case 'cosmetics': return view.canProfile ? 'picker' : 'shown';
@@ -73,7 +75,7 @@ function fallback(view: { mine: boolean; manage: boolean }): LazyKey | null {
 }
 
 const CANDIDATES: Record<string, LazyKey[]> = {
-  overview: ['overview'], active: ['active'], sets: ['sets'], cosmetics: ['shown', 'picker'],
+  overview: ['overview'], standing: ['standing'], active: ['active'], sets: ['sets'], cosmetics: ['shown', 'picker'],
   account: ['account'], editors: ['editors', 'staffEditors'], notifications: ['notifications', 'notificationsPanel'], activity: ['activity'],
 };
 const PUBLIC = new Set(['sets', 'cosmetics', 'activity']);

@@ -51,8 +51,9 @@ export function relationTo(accountId: string, me: Me | null, grants: readonly Gr
   if (me.id === accountId) return { mine: true, perms: new Set<EditorPermission>(['EMOTES', 'SETS', 'EDITORS', 'PROFILE']) };
   const g = grants?.find((x) => x.account.id === accountId);
   const has = (p: string) => me.permissions.includes(p);
-  const staff = { view: has('users.view'), editors: has('editors.manage_any') };
-  return { mine: false, perms: new Set(g ? effective(g) : []), ...(staff.view || staff.editors ? { staff } : {}) };
+  const karma = has('users.view') || has('users.restrict') || has('users.restrict_uploads');
+  const staff = { view: has('users.view'), editors: has('editors.manage_any'), ...(karma ? { karma } : {}) };
+  return { mine: false, perms: new Set(g ? effective(g) : []), ...(staff.view || staff.editors || karma ? { staff } : {}) };
 }
 
 /** An account's roles: yours, or anyone's for staff with users.view or roles.manage. Highest first; [] when not allowed. */
