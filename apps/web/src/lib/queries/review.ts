@@ -24,14 +24,16 @@ export const ADMIN_COUNTS = graphql(`
 `);
 
 export const REVIEW_QUEUE = graphql(`
-  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter) {
-    reviewQueue(page: $page, perPage: $perPage, filter: $filter) {
+  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter, $order: ReviewQueueOrder) {
+    reviewQueue(page: $page, perPage: $perPage, filter: $filter, order: $order) {
       total
       counts {
+        pending
         public
         limited
         personal
       }
+      subscriberIds
       items {
         ...EmoteFields
       }
@@ -96,5 +98,43 @@ export const REJECT = graphql(`
       id
       state
     }
+  }
+`);
+
+// Uploader karma (ADR 0041): your own standing, and staff reading and resetting an account's.
+export const MY_KARMA = graphql(`
+  query MyKarma {
+    myKarma {
+      ...KarmaFields
+    }
+  }
+`);
+
+export const ACCOUNT_KARMA = graphql(`
+  query AccountKarma($accountId: String!) {
+    accountKarma(accountId: $accountId) {
+      ...KarmaFields
+    }
+  }
+`);
+
+export const RESET_ACCOUNT_KARMA = graphql(`
+  mutation ResetAccountKarma($accountId: String!) {
+    resetAccountKarma(accountId: $accountId) {
+      ...KarmaFields
+    }
+  }
+`);
+
+export const KARMA_FIELDS = graphql(`
+  fragment KarmaFields on UploaderKarma {
+    points
+    streak
+    nextApprovalAdds
+    threshold
+    floor
+    instantApproval
+    lastApprovedAt
+    nextDecayAt
   }
 `);

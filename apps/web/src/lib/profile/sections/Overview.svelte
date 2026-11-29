@@ -4,7 +4,8 @@
   // emotes, Channels and Notifications. The crucial
   // things at a glance, each tile a short list that links on to the detailed tab. Channels and the
   // set each shows, notifications, your latest uploads with their state, the latest activity,
-  // editors (names), cosmetics (what you show, how many you own) and your sets. Every tile loads on
+  // editors (names), cosmetics (what you show, how many you own), your sets, and your upload
+  // standing (karma, ADR 0041: points, streak, the way to instant approval). Every tile loads on
   // its own and fails on its own (one tile's error never empties the page).
   // Laid out as a dashboard for the full-width site (2026/11/22): a strip of numbers on top (each a
   // link to its tab), then the tiles in balanced columns (CSS columns: as many 360px columns as
@@ -20,8 +21,9 @@
   import NotificationRow from '$lib/account/NotificationRow.svelte';
   import { ready, src } from '$lib/emote';
   import { clean, count, dateTime } from '$lib/format';
-  import type { MyEmotesQuery } from '$lib/gql/graphql';
-  import { MY_EMOTES } from '$lib/queries';
+  import type { KarmaFieldsFragment, MyEmotesQuery } from '$lib/gql/graphql';
+  import { MY_EMOTES, MY_KARMA } from '$lib/queries';
+  import KarmaStanding from '../KarmaStanding.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
   import { loadActivity, type ActivityItem } from '../activity';
@@ -39,6 +41,7 @@
   let activity = $state<Tile<ActivityItem[]>>(tile());
   let editors = $state<Tile<Editor[]>>(tile());
   let owned = $state<Tile<{ badges: number; paints: number }>>(tile());
+  let karma = $state<Tile<KarmaFieldsFragment>>(tile());
 
   const look = $derived(looks[accountId] ?? NO_LOOK);
   const setName = (id: string | null | undefined) => library.data?.sets.find((s) => s.id === id)?.name ?? null;
@@ -57,6 +60,7 @@
     load(activity, loadActivity(accountId, null, fetch, {}).then((p) => p.items.slice(0, 5)));
     load(editors, editorsOf(accountId, true));
     load(owned, loadOwned(accountId, true).then((o) => ({ badges: o.badges.length, paints: o.paints.length })));
+    load(karma, gql(MY_KARMA, {}).then((r) => r.myKarma));
     if (!inbox.items && !inbox.loading) loadInbox();
   });
 </script>
@@ -123,6 +127,11 @@
           </ul>
         {:else}<p class="ui-hint pad">No uploads yet. <a href="/me/upload">Upload your first emote</a>.</p>{/if}
       {:else}{@render waiting(uploads)}{/if}
+    </Section>
+
+    <Section title="Upload standing" count={karma.data?.instantApproval ? 'Instant approval' : undefined} id="ov-ka">
+      {#if karma.data}<KarmaStanding karma={karma.data} />
+      {:else}{@render waiting(karma)}{/if}
     </Section>
 
     <Section title="Editors" count={editors.data ? count(editors.data.length) : undefined} id="ov-ed">

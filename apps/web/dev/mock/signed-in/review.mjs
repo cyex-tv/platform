@@ -1,7 +1,7 @@
 // Mock API: signed in/review. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OWNERS } from '../config.mjs';
 import { GLOBAL } from '../set-data.mjs';
-import { CLOSED_REPORTS, FILE_EMOTES, NSFW_REFUSAL, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, setReviewReasons } from '../review.mjs';
+import { CLOSED_REPORTS, FILE_EMOTES, KARMA, NSFW_REFUSAL, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, setReviewReasons } from '../review.mjs';
 import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
@@ -167,6 +167,16 @@ export function signedInReview(op, body, v, ADMIN) {
     }
     case 'ReportQueue':
       return { data: { reportQueue: { total: REPORTS.length, items: REPORTS } } };
+    // Uploader karma (ADR 0041): the mock account's own, and staff reading and resetting anyone's.
+    case 'MyKarma':
+      return { data: { myKarma: karmaOf(ME_ID) } };
+    case 'AccountKarma':
+      if (!ADMIN && v.accountId !== ME_ID) return err('Requires users.view, users.restrict, or users.restrict_uploads.', 'forbidden');
+      return { data: { accountKarma: karmaOf(v.accountId) } };
+    case 'ResetAccountKarma':
+      if (!ADMIN) return err('Requires users.restrict or users.restrict_uploads.', 'forbidden');
+      KARMA.set(v.accountId, { points: 0, streak: 0, lastApprovedAt: null });
+      return { data: { resetAccountKarma: karmaOf(v.accountId) } };
     case 'AccountReports': {
       if (!ADMIN) return err('Requires emotes.review or emotes.takedown.', 'forbidden');
       const all = [...REPORTS, ...CLOSED_REPORTS];

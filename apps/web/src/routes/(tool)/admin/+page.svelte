@@ -105,7 +105,7 @@
   type Quick = { href: string; label: string; icon: import('$lib/components/Icon.svelte').IconName };
   const quick = $derived.by<Quick[]>(() => {
     const q: Quick[] = [];
-    if (review) q.push({ href: '/admin/review', label: 'Review oldest upload', icon: 'inbox' });
+    if (review) q.push({ href: '/admin/review', label: 'Review newest upload', icon: 'inbox' });
     if (reports) q.push({ href: '/admin/reports', label: 'Review reports', icon: 'flag' });
     if (can('site.announce')) q.push({ href: '/admin/announcements', label: 'Post announcement', icon: 'message-square' });
     if (can('cosmetics.grant') || can('roles.assign')) q.push({ href: '/admin/grants', label: 'Bulk grant', icon: 'user-plus' });
