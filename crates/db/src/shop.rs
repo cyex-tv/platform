@@ -455,6 +455,7 @@ pub async fn revoke_order(
         .bind(cosmetic)
         .execute(&mut *conn)
         .await?;
+        crate::cosmetics::clear_selection_if_unowned(&mut *conn, kind, account, cosmetic).await?;
         out.push((kind, account, cosmetic));
     }
     Ok(out)

@@ -2426,6 +2426,8 @@ pub enum GrantSource {
     Default,
     /// The owners' top role, from the owner list.
     Owner,
+    /// The account's "all cosmetics" flag: every badge and paint, computed, not stored per item.
+    AllCosmetics,
 }
 
 /// One badge, paint or role an account holds or held, and where it came from: one edge of the
@@ -2458,6 +2460,20 @@ pub struct EntitlementGrant {
     pub revoke_reason: Option<String>,
     /// Held now.
     pub active: bool,
+}
+
+/// An account's "all cosmetics" flag (staff-set): while on, it is entitled to every badge and
+/// paint, including ones made later. Anything it holds through another source stays when the
+/// flag goes off.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct AllCosmetics {
+    pub account_id: String,
+    pub enabled: bool,
+    /// When it was turned on; empty while off.
+    pub since: Option<String>,
+    /// The staff account that turned it on.
+    pub by: Option<String>,
 }
 
 #[cfg(test)]

@@ -441,6 +441,24 @@ type AdminAccount {
 }
 
 """
+An account's "all cosmetics" flag (staff-set): while on, it is entitled to every badge and
+paint, including ones made later. Anything it holds through another source stays when the
+flag goes off.
+"""
+type AllCosmetics {
+	accountId: String!
+	enabled: Boolean!
+	"""
+	When it was turned on; empty while off.
+	"""
+	since: String
+	"""
+	The staff account that turned it on.
+	"""
+	by: String
+}
+
+"""
 One line staff put under the header for everyone.
 """
 type Announcement {
@@ -1767,9 +1785,9 @@ input GrantCosmeticInput {
 	kind: CosmeticKind!
 	cosmeticId: String!
 	"""
-	Why, for the audit log. 1 to 500 characters.
+	Why, for the audit log. Optional; up to 500 characters. Blank counts as none.
 	"""
-	reason: String!
+	reason: String
 }
 
 """
@@ -1809,6 +1827,10 @@ enum GrantSource {
 	The owners' top role, from the owner list.
 	"""
 	OWNER
+	"""
+	The account's "all cosmetics" flag: every badge and paint, computed, not stored per item.
+	"""
+	ALL_COSMETICS
 }
 
 """
@@ -2133,9 +2155,17 @@ type Mutation {
 	"""
 	deletePaint(id: String!): Boolean!
 	"""
-	Give an account a badge or paint, with a reason. Needs `cosmetics.grant`. Audited.
+	Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
 	"""
 	grantCosmetic(input: GrantCosmeticInput!): Entitlement!
+	"""
+	Turn an account's "all cosmetics" on or off. While on, the account is entitled to every
+	badge and paint, including ones made later (a computed source, no rows copied). Turning
+	it off takes back only that: anything it holds through a grant, purchase, code or event
+	stays, and a badge or paint it showed but no longer owns is unequipped. Needs
+	`cosmetics.grant`. Audited.
+	"""
+	setAllCosmetics(accountId: String!, enabled: Boolean!): AllCosmetics!
 	"""
 	Take a badge or paint away; if they showed it, it stops. False when they didn't own it.
 	Needs `cosmetics.grant`. Audited.
@@ -3515,6 +3545,11 @@ type Query {
 	`shop.orders`.
 	"""
 	accountSubscriptions(accountId: String!): [AccountSubscription!]!
+	"""
+	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant` or
+	`entitlements.view`.
+	"""
+	accountAllCosmetics(accountId: String!): AllCosmetics!
 	"""
 	The entitlement graph of an account: every badge, paint and role it holds or held, where
 	each came from (staff, an order, a redeem code, an event, the User role, the owner list),

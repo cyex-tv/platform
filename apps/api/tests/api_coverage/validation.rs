@@ -177,9 +177,9 @@ async fn bad_inputs_answer_their_rule() {
             "bad_time",
         ),
         (
-            "grantCosmetic: empty reason",
-            "mutation($a: String!, $c: String!) { grantCosmetic(input: { accountId: $a, kind: BADGE, cosmeticId: $c, reason: \"\" }) { cosmeticId } }",
-            json!({ "a": f.tid(), "c": badge }),
+            "grantCosmetic: reason too long",
+            "mutation($a: String!, $c: String!, $r: String!) { grantCosmetic(input: { accountId: $a, kind: BADGE, cosmeticId: $c, reason: $r }) { cosmeticId } }",
+            json!({ "a": f.tid(), "c": badge, "r": "r".repeat(501) }),
             "bad_reason",
         ),
         (

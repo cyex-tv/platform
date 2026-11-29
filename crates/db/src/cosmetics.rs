@@ -434,18 +434,65 @@ pub async fn revoke(
     cosmetic: Uuid,
 ) -> DbResult<Option<EntitlementRow>> {
     let (table, column) = table(kind);
-    Ok(sqlx::query_as(&format!(
+    let removed = sqlx::query_as(&format!(
         "DELETE FROM {table} WHERE account_id = $1 AND {column} = $2
          RETURNING account_id, {column} AS cosmetic_id, source, reason, granted_by, granted_at"
     ))
     .bind(account)
     .bind(cosmetic)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if removed.is_some() {
+        clear_selection_if_unowned(conn, kind, account, cosmetic).await?;
+    }
+    Ok(removed)
+}
+
+/// Clears the account's selection of a cosmetic it no longer owns (call after taking a row away).
+/// Still owned through "all cosmetics" keeps it.
+pub async fn clear_selection_if_unowned(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    account: Uuid,
+    cosmetic: Uuid,
+) -> DbResult<()> {
+    let (_, column) = table(kind);
+    sqlx::query(&format!(
+        "UPDATE cosmetic_selections SET {column} = NULL, updated_at = now()
+         WHERE account_id = $1 AND {column} = $2
+           AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = $1 AND a.all_cosmetics_at IS NOT NULL)"
+    ))
+    .bind(account)
+    .bind(cosmetic)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The cosmetics of a kind an account owns, from every source: held rows (oldest grant first),
+/// then, with "all cosmetics" on, the rest of the catalogue.
+pub async fn owned(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    account: Uuid,
+) -> DbResult<Vec<Uuid>> {
+    let (table, column) = table(kind);
+    let parent = parent(kind);
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT c.id FROM {parent} c
+         LEFT JOIN {table} e ON e.{column} = c.id AND e.account_id = $1
+         WHERE e.{column} IS NOT NULL
+            OR EXISTS (SELECT 1 FROM accounts a WHERE a.id = $1 AND a.all_cosmetics_at IS NOT NULL)
+         ORDER BY e.granted_at NULLS LAST, c.id"
+    ))
+    .bind(account)
+    .fetch_all(conn)
     .await?)
 }
 
-/// The cosmetics of a kind an account owns, oldest grant first.
-pub async fn owned(
+/// The cosmetics of a kind an account holds as rows (a grant, a purchase, a code, an event),
+/// leaving out what "all cosmetics" adds.
+pub async fn owned_rows(
     conn: &mut PgConnection,
     kind: CosmeticKind,
     account: Uuid,
@@ -459,6 +506,7 @@ pub async fn owned(
     .await?)
 }
 
+/// Whether the account owns the cosmetic through any source.
 pub async fn owns(
     conn: &mut PgConnection,
     kind: CosmeticKind,
@@ -466,12 +514,99 @@ pub async fn owns(
     cosmetic: Uuid,
 ) -> DbResult<bool> {
     let (table, column) = table(kind);
+    let parent = parent(kind);
     Ok(sqlx::query_scalar(&format!(
-        "SELECT EXISTS (SELECT 1 FROM {table} WHERE account_id = $1 AND {column} = $2)"
+        "SELECT EXISTS (SELECT 1 FROM {parent} c WHERE c.id = $2
+            AND (EXISTS (SELECT 1 FROM {table} WHERE account_id = $1 AND {column} = $2)
+                 OR EXISTS (SELECT 1 FROM accounts a WHERE a.id = $1 AND a.all_cosmetics_at IS NOT NULL)))"
     ))
     .bind(account)
     .bind(cosmetic)
     .fetch_one(conn)
+    .await?)
+}
+
+fn parent(kind: CosmeticKind) -> &'static str {
+    match kind {
+        CosmeticKind::Badge => "badges",
+        CosmeticKind::Paint => "paints",
+    }
+}
+
+/// An account's "all cosmetics" flag: when it was set and by whom, `None` when it is off.
+pub async fn all_cosmetics(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<Option<(DateTime<Utc>, Option<Uuid>)>> {
+    let row: Option<(Option<DateTime<Utc>>, Option<Uuid>)> =
+        sqlx::query_as("SELECT all_cosmetics_at, all_cosmetics_by FROM accounts WHERE id = $1")
+            .bind(account)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.and_then(|(at, by)| at.map(|at| (at, by))))
+}
+
+/// Turns "all cosmetics" on or off. False when it already was so. Turning it off clears a
+/// selection of anything the account doesn't also hold as a row: equipped items it loses are
+/// unequipped (the badge or paint shows as none), everything else stays.
+pub async fn set_all_cosmetics(
+    conn: &mut PgConnection,
+    account: Uuid,
+    on: bool,
+    by: Uuid,
+) -> DbResult<bool> {
+    let done = if on {
+        sqlx::query(
+            "UPDATE accounts SET all_cosmetics_at = now(), all_cosmetics_by = $2
+             WHERE id = $1 AND all_cosmetics_at IS NULL",
+        )
+        .bind(account)
+        .bind(by)
+        .execute(&mut *conn)
+        .await?
+    } else {
+        sqlx::query(
+            "UPDATE accounts SET all_cosmetics_at = NULL, all_cosmetics_by = NULL
+             WHERE id = $1 AND all_cosmetics_at IS NOT NULL",
+        )
+        .bind(account)
+        .execute(&mut *conn)
+        .await?
+    };
+    if done.rows_affected() == 0 {
+        return Ok(false);
+    }
+    if !on {
+        sqlx::query(
+            "UPDATE cosmetic_selections s SET
+                 badge_id = CASE WHEN EXISTS (SELECT 1 FROM badge_entitlements e
+                                              WHERE e.account_id = s.account_id AND e.badge_id = s.badge_id)
+                                 THEN s.badge_id END,
+                 paint_id = CASE WHEN EXISTS (SELECT 1 FROM paint_entitlements e
+                                              WHERE e.account_id = s.account_id AND e.paint_id = s.paint_id)
+                                 THEN s.paint_id END,
+                 updated_at = now()
+             WHERE s.account_id = $1",
+        )
+        .bind(account)
+        .execute(conn)
+        .await?;
+    }
+    Ok(true)
+}
+
+/// The accounts with "all cosmetics" on, newest first, at most `limit`.
+pub async fn all_cosmetics_accounts(
+    conn: &mut PgConnection,
+    limit: i64,
+) -> DbResult<Vec<(Uuid, DateTime<Utc>, Option<Uuid>)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, all_cosmetics_at, all_cosmetics_by FROM accounts
+         WHERE all_cosmetics_at IS NOT NULL AND deleted_at IS NULL
+         ORDER BY all_cosmetics_at DESC, id LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(conn)
     .await?)
 }
 
@@ -530,6 +665,13 @@ pub async fn select(
     badge: Option<Uuid>,
     paint: Option<Uuid>,
 ) -> DbResult<()> {
+    for (kind, id) in [(CosmeticKind::Badge, badge), (CosmeticKind::Paint, paint)] {
+        if let Some(id) = id
+            && !owns(&mut *conn, kind, account, id).await?
+        {
+            return Err(DbError::NotOwned);
+        }
+    }
     sqlx::query(
         "INSERT INTO cosmetic_selections (account_id, badge_id, paint_id)
          VALUES ($1, $2, $3)

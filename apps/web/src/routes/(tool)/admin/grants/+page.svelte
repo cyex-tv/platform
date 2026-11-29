@@ -3,7 +3,7 @@
   // commas; `twitch:name` or `kick:name` when a login is on both), Check matches them to accounts
   // (accountsByLogin) and says which didn't match and why; Give then sends the existing grant or
   // assign call for each matched account, one after another (each audited as a single grant is),
-  // and every row ends with what happened to it. Cosmetics need cosmetics.grant and a reason;
+  // and every row ends with what happened to it. Cosmetics need cosmetics.grant (the reason is optional);
   // roles need roles.assign or roles.manage, and only roles you may give are offered. The form is
   // flat rows on the left; the inspector on the right sums up who will get it and how it went.
   import { fetchWith, gql } from '$lib/api';
@@ -69,7 +69,7 @@
   const stale = $derived(rows !== null && checkedText !== text);
   const matched = $derived(rows?.filter((r) => r.account && !r.result) ?? []);
   const unmatched = $derived(rows?.filter((r) => !r.account).length ?? 0);
-  const needsReason = $derived(what !== 'ROLE');
+  const hasReason = $derived(what !== 'ROLE');
   const itemName = $derived(choices.find((c) => c.id === item)?.name ?? '');
   const doneCount = $derived(rows?.filter((r) => r.result?.ok).length ?? 0);
   const failCount = $derived(rows?.filter((r) => r.result && !r.result.ok).length ?? 0);
@@ -89,14 +89,14 @@
   }
 
   async function give() {
-    if (!rows || running || !item || (needsReason && !reason.trim())) return;
+    if (!rows || running || !item) return;
     const todo = matched;
     running = { done: 0, total: todo.length };
     let ok = 0;
     for (const [i, r] of todo.entries()) {
       try {
         if (what === 'ROLE') await gql(ASSIGN_ROLE, { accountId: r.account!.id, roleId: item });
-        else await gql(GRANT_COSMETIC, { input: { accountId: r.account!.id, kind: what as CosmeticKind, cosmeticId: item, reason: reason.trim() } });
+        else await gql(GRANT_COSMETIC, { input: { accountId: r.account!.id, kind: what as CosmeticKind, cosmeticId: item, reason: reason.trim() || null } });
         r.result = { ok: true, text: what === 'ROLE' ? 'Role assigned' : 'Granted' };
         ok++;
       } catch (e) {
@@ -161,9 +161,9 @@
             {/if}
           </span>
         </label>
-        {#if needsReason}
+        {#if hasReason}
           <label class="adm-lv">
-            <span class="l">Reason<small>Kept in the audit log</small></span>
+            <span class="l">Reason<small>Optional, kept in the audit log</small></span>
             <span class="v"><input class="ui-input" type="text" bind:value={reason} maxlength="500" placeholder="Event prize, November" disabled={!!running} /></span>
           </label>
         {/if}
@@ -249,7 +249,7 @@
         {/if}
         <div class="adm-acts">
           <button class="ui-btn primary" type="button" onclick={give}
-            disabled={!rows || !!running || stale || !matched.length || !item || (needsReason && !reason.trim())}>
+            disabled={!rows || !!running || stale || !matched.length || !item}>
             Grant to {count(matched.length)}
           </button>
         </div>
