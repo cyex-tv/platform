@@ -1993,6 +1993,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("identities", "account_id", "deleted"),
         ("sessions", "account_id", "deleted"),
         ("api_keys", "account_id", "deleted"),
+        ("uploader_karma", "account_id", "deleted"),
         (
             "direct_uploads",
             "account_id",
