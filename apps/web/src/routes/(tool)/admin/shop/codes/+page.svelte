@@ -278,9 +278,9 @@
             <h3 class="adm-label">Details</h3>
             <dl class="adm-kv">
               <dt>Grants</dt><dd class="txt">{gives(b)}</dd>
-              <dt>Expires</dt><dd>{b.expiresAt ? dateTime(b.expiresAt) : 'Never'}</dd>
-              {#if b.disabledAt}<dt>Disabled</dt><dd>{dateTime(b.disabledAt)}</dd>{/if}
-              <dt>Created</dt><dd>{dateTime(b.createdAt)}</dd>
+              <dt>Expires</dt><dd class="mono">{b.expiresAt ? dateTime(b.expiresAt) : 'Never'}</dd>
+              {#if b.disabledAt}<dt>Disabled</dt><dd class="mono">{dateTime(b.disabledAt)}</dd>{/if}
+              <dt>Created</dt><dd class="mono">{dateTime(b.createdAt)}</dd>
               {#if b.createdBy}<dt>Created by</dt><dd class="txt"><bdi>{clean(b.createdBy.displayName)}</bdi></dd>{/if}
               <dt>ID</dt><dd class="mono">{b.id}</dd>
             </dl>

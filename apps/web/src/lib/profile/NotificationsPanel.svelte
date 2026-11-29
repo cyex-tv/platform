@@ -29,8 +29,8 @@
 {:else}
   <PanelBlock title="Summary">
     <FactRows items={[
-      { label: 'Unread', value: inbox.items ? count(inbox.count) : '–', mono: true },
-      { label: 'Total', value: inbox.items ? count(all.length) : '–', mono: true },
+      { label: 'Unread', value: inbox.items ? count(inbox.count) : '–' },
+      { label: 'Total', value: inbox.items ? count(all.length) : '–' },
       { label: 'Oldest', value: oldest ? date(oldest) : '–', mono: true },
     ]} />
     <p class="pb-hint">cyex.tv keeps your latest 100 notifications. Select one to read it in full.</p>

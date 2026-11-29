@@ -253,9 +253,9 @@
             {/if}
             <dl class="adm-facts">
               <div><dt>Status</dt><dd>{STATE_LABEL[e.state]}</dd></div>
-              <div><dt>Open reports</dt><dd class="n">{count(g.reports.length)}</dd></div>
-              <div><dt>Channels</dt><dd class="n">{count(e.channelCount)}</dd></div>
-              <div><dt>Added</dt><dd class="n">{date(e.createdAt)}</dd></div>
+              <div><dt>Open reports</dt><dd>{count(g.reports.length)}</dd></div>
+              <div><dt>Channels</dt><dd>{count(e.channelCount)}</dd></div>
+              <div><dt>Added</dt><dd class="mono">{date(e.createdAt)}</dd></div>
               <div><dt>Emote</dt><dd><a href="/me/emotes/{encodeURIComponent(e.id)}">Open</a></dd></div>
             </dl>
           {/if}

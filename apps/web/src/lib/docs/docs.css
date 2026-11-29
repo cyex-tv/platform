@@ -332,11 +332,11 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs-body:focus { outline: none; }
 
 /* ---------- The right panel (help, changelog, guidelines) ---------- */
-/* The Inspector's panel, built in the content slot: the page and a 320px panel on its own ground, flush
+/* The Inspector's panel, built in the content slot: the page and a panel (--aside-w) on its own ground, flush
    under the header, full height, sticky, running on to the window's edge. Below 1100px it drops under the
    text as flat hairline-separated blocks. */
-.docs .docs-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
-.docs .docs-split > .docs-body { padding-right: 32px; }
+.docs .docs-split { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside-w); align-items: start; }
+.docs .docs-split > .docs-body { padding-right: var(--aside-gap); }
 .docs .dp-panel {
   position: sticky; top: var(--docs-top); height: calc(100svh - var(--docs-top)); overflow-y: auto; overscroll-behavior: contain;
   margin: calc(-1 * var(--rail-gap)) calc(-1 * var(--page-pad)) 0 0; border-left: 1px solid var(--border); background: var(--surface);
@@ -356,8 +356,8 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .dp-row > span:first-child { min-width: 0; line-height: 1.35; padding-block: 8px; }
 .docs .dp-row svg { width: 10px; height: 10px; flex: none; color: var(--dim); }
 .docs .dp-fact dt { color: var(--muted); flex: none; }
-.docs .dp-fact dd { margin: 0; font-weight: 700; text-align: right; min-width: 0; overflow-wrap: anywhere; }
-.docs .dp-fact .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.docs .dp-fact dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.docs .dp-fact .mono { font-family: var(--font-mono); } /* ids and dates only */
 .docs .dp-facts { margin: 0; }
 .docs .dp-fact a { color: var(--accent-text); text-decoration: none; font-weight: 600; }
 .docs .dp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); margin-right: 8px; flex: none; }

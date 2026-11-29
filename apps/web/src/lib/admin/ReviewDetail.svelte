@@ -180,7 +180,7 @@
             <h2 id="rd-name" class="adm-name"><bdi>{clean(e.name)}</bdi></h2>
             <p class="who"><Icon name="user" size={14} /> <AccountLink id={e.owner?.id} name={e.owner?.displayName} /></p>
             <dl class="adm-kv">
-              <dt>Uploaded</dt><dd>{dateTime(e.createdAt)}</dd>
+              <dt>Uploaded</dt><dd class="mono">{dateTime(e.createdAt)}</dd>
               <dt>Public listing</dt><dd><span class="ui-chip {e.approvals?.publicListing === 'APPROVED' ? 'approved' : e.approvals?.publicListing === 'DENIED' ? 'rejected' : ''}">{label(e.approvals?.publicListing)}</span></dd>
               <dt>Personal use</dt><dd><span class="ui-chip {e.approvals?.personalUse === 'APPROVED' ? 'approved' : e.approvals?.personalUse === 'DENIED' ? 'rejected' : ''}">{label(e.approvals?.personalUse)}</span></dd>
               <dt>State</dt><dd><span class="ui-chip {e.state.toLowerCase()}">{e.state === 'TAKEN_DOWN' ? 'Taken down' : e.state.charAt(0) + e.state.slice(1).toLowerCase()}</span></dd>

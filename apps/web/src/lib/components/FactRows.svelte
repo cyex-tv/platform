@@ -1,8 +1,8 @@
 <script lang="ts">
   // The inspector's facts (redesign round 2): label left, value right, a hairline under each row,
-  // numbers in mono. A row can carry a meter under its value (capacity), a link, an avatar, a
+  // values in one weight (numbers tabular, sans). A row can carry a meter under its value (capacity), a link, an avatar, a
   // tone, or your own markup through the `value` snippet (for rows with a `key`).
-  //   <FactRows items={[{ label: 'Emotes', value: '24 / 1.000', mono: true, meter: { used: 24, capacity: 1000 } }, { label: 'Owner', key: 'owner' }]}>
+  //   <FactRows items={[{ label: 'Emotes', value: '24 / 1.000', meter: { used: 24, capacity: 1000 } }, { label: 'Owner', key: 'owner' }]}>
   //     {#snippet value(key)}{#if key === 'owner'}…{/if}{/snippet}
   //   </FactRows>
   import type { Snippet } from 'svelte';
@@ -12,7 +12,7 @@
   type Fact = {
     label: string;
     value?: string | number;
-    /** Mono, tabular (counts, dates, ids). On by default for numbers. */
+    /** Mono: ids and dates only (the design system). Counts and words stay sans. */
     mono?: boolean;
     href?: string;
     /** An avatar before the value (a person). */
@@ -30,7 +30,7 @@
   {#each items as f, i (i)}
     <div class="fr">
       <dt>{f.label}</dt>
-      <dd class="{f.tone ?? ''}" class:mono={f.mono ?? typeof f.value === 'number'}>
+      <dd class="{f.tone ?? ''}" class:mono={f.mono}>
         {#if f.key && custom}{@render custom(f.key)}
         {:else}
           {#if f.avatar}<Avatar src={f.avatar.src} name={f.avatar.name} size={20} />{/if}
@@ -50,11 +50,12 @@
   dt { margin: 0; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
   dd { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; min-width: 0; margin: 0; text-align: right;
     font-size: var(--t-small); font-weight: 600; overflow-wrap: anywhere; }
-  dd.mono { font-family: var(--font-mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+  dd { font-variant-numeric: tabular-nums; }
+  dd.mono { font-family: var(--font-mono); } /* ids and dates only; counts stay sans, tabular */
   dd.ok { color: var(--green); }
   dd.warn { color: var(--yellow); }
   dd.bad { color: var(--red); }
-  dd.muted { color: var(--muted); font-weight: 500; }
+  dd.muted { color: var(--muted); }
   dd bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .m { flex-basis: 100%; display: flex; justify-content: flex-end; }
   .m :global(.meter) { width: 120px; }
