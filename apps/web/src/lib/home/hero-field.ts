@@ -42,10 +42,10 @@ export type Field = { dispose(): void };
 type Options = { onReady: () => void; onFail: () => void; still?: boolean; avoid?: () => Box[] };
 export type Box = { left: number; top: number; right: number; bottom: number };
 
-type Kind = 'bar' | 'lit';
 /** One piece: where it sits (x, y from -1 to 1 across the hero at its depth), how deep (z, 0 is
- * the logo's plane, negative is further), its size, and the turn it starts at. */
-export type Piece = { kind: Kind; x: number; y: number; z: number; size: number; turn: [number, number, number] };
+ * the logo's plane, negative is further), its size, and the turn it starts at. Which ones are lit
+ * is chosen on screen (spread). */
+export type Piece = { x: number; y: number; z: number; size: number; turn: [number, number, number] };
 
 /** A small seeded random (mulberry32): the same field on every visit. */
 function seeded(seed: number) {
@@ -61,8 +61,8 @@ export const PIECES = 40;
 /**
  * The field: PIECES spread evenly over the hero (a jittered grid, so no clumps and no holes), at
  * depths from just in front of the logo to far back, sizes from small to about twice that (spread
- * evenly on a log scale), every seventh one lit. Pieces that would land on the copy or the logo at
- * the window's size are hidden at run time (hiddenBy).
+ * evenly on a log scale). Pieces that would land on the copy or the logo at the window's size are
+ * hidden at run time (hiddenBy), and the lit ones are picked from the rest, spread apart (spread).
  */
 export const FIELD: readonly Piece[] = (() => {
   const rand = seeded(20261129);
@@ -77,10 +77,31 @@ export const FIELD: readonly Piece[] = (() => {
     const z = 2 - rand() ** 1.4 * 64;
     const size = 0.14 * 2.4 ** rand();
     const turn: [number, number, number] = [rand() * 3 - 1.5, rand() * 3 - 1.5, rand() * 3 - 1.5];
-    out.push({ kind: i % 7 === 3 ? 'lit' : 'bar', x, y, z, size, turn });
+    out.push({ x, y, z, size, turn });
   }
   return out;
 })();
+
+/**
+ * Which of these points (on screen) to light: `k` of them, each as far as it can be from the ones
+ * already picked (farthest-point sampling), starting from the first, so the lit pieces spread over
+ * the whole hero whatever is hidden. Returns their indexes.
+ */
+export function spread(points: readonly { x: number; y: number }[], k: number): number[] {
+  if (!points.length || k <= 0) return [];
+  const picked = [0];
+  const near = points.map((p) => Math.hypot(p.x - points[0].x, p.y - points[0].y));
+  while (picked.length < Math.min(k, points.length)) {
+    let best = -1;
+    for (let i = 0; i < points.length; i++) if (!picked.includes(i) && (best < 0 || near[i] > near[best])) best = i;
+    picked.push(best);
+    for (let i = 0; i < points.length; i++) near[i] = Math.min(near[i], Math.hypot(points[i].x - points[best].x, points[i].y - points[best].y));
+  }
+  return picked;
+}
+
+/** How many of the near shown pieces are lit: about one in four, at least four. */
+export const litCount = (shown: number) => Math.min(shown, Math.max(4, Math.round(shown / 4)));
 
 /** Whether a piece drawn at (cx, cy) with this reach (px) would cover one of the boxes. */
 export function hiddenBy(cx: number, cy: number, reach: number, boxes: readonly Box[]): boolean {
@@ -161,25 +182,26 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   // Each piece: a holder that floats (and carries the lit ones' glow, which never turns: a flat
   // image turning with the bar would cut through its faces and show a line), and inside it the bar,
   // which turns.
-  type Live = { piece: Piece; group: Group; body: Group; spin: [number, number, number]; phase: number };
+  type Live = { piece: Piece; group: Group; body: Group; mesh: Mesh; halo: Sprite; spin: [number, number, number]; phase: number };
   const pieces: Live[] = FIELD.map((p, i) => {
     const group = new Group();
     const body = new Group();
-    body.add(new Mesh(p.kind === 'lit' ? litG : barG, p.kind === 'lit' ? lit : ink));
+    const mesh = new Mesh(barG, ink);
+    body.add(mesh);
     body.rotation.set(...p.turn);
     group.add(body);
-    if (p.kind === 'lit') {
-      const s = new Sprite(glow);
-      s.scale.set(34, 22, 1);
-      // Further back than the bar reaches at any turn (half its diagonal is under 10).
-      s.position.z = -11;
-      group.add(s);
-    }
+    // The glow, shown when the piece is lit.
+    const halo = new Sprite(glow);
+    halo.scale.set(34, 22, 1);
+    // Further back than the bar reaches at any turn (half its diagonal is under 10).
+    halo.position.z = -11;
+    halo.visible = false;
+    group.add(halo);
     group.scale.setScalar(p.size);
     scene.add(group);
     // Each its own slow turn (a few degrees a second) and float.
     const sign = i % 2 ? -1 : 1;
-    return { piece: p, group, body, spin: [0.05 * sign, 0.08 * -sign, 0.03 * sign], phase: i * 1.7 };
+    return { piece: p, group, body, mesh, halo, spin: [0.05 * sign, 0.08 * -sign, 0.03 * sign], phase: i * 1.7 };
   });
 
   // The theme's colours: the unlit bars in the mark's ink, the lit ones in the accent, and the fog
@@ -223,6 +245,17 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
       const cx = ((piece.x + 1) / 2) * w;
       const cy = ((1 - piece.y) / 2) * h;
       group.visible = !hiddenBy(cx, cy, reach, boxes);
+      group.userData.screen = { x: cx, y: cy };
+    }
+    // Light a few of the shown ones, spread over the hero: the lit bar's shape, the accent, a glow.
+    // Only near enough ones (far ones sink into the fog, and a lit one there reads as a dark smudge).
+    const shown = pieces.filter((l) => l.group.visible && l.piece.z > -34);
+    const lights = new Set(spread(shown.map((l) => l.group.userData.screen as { x: number; y: number }), litCount(shown.length)).map((i) => shown[i]));
+    for (const l of pieces) {
+      const on = lights.has(l);
+      l.mesh.geometry = on ? litG : barG;
+      l.mesh.material = on ? lit : ink;
+      l.halo.visible = on;
     }
   }
   function resize() {

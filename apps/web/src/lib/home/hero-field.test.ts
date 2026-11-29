@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIELD, PIECES, hiddenBy } from './hero-field';
+import { FIELD, PIECES, hiddenBy, litCount, spread } from './hero-field';
 
 describe('the hero backdrop', () => {
   it('is the same seeded field every time, every piece inside the hero', () => {
@@ -20,12 +20,27 @@ describe('the hero backdrop', () => {
     }
   });
 
-  it('varies in size (the largest over twice the smallest) and lights a few, never most', () => {
+  it('varies in size (the largest over twice the smallest)', () => {
     const sizes = FIELD.map((p) => p.size);
     expect(Math.max(...sizes) / Math.min(...sizes)).toBeGreaterThan(2);
-    const lit = FIELD.filter((p) => p.kind === 'lit').length;
-    expect(lit).toBeGreaterThanOrEqual(3);
-    expect(lit).toBeLessThanOrEqual(PIECES / 5);
+  });
+
+  it('lights pieces spread apart: one in each corner of a grid before any two side by side', () => {
+    // A 5 by 5 grid of points with the corners at the far ends.
+    const pts = Array.from({ length: 25 }, (_, i) => ({ x: (i % 5) * 100, y: Math.floor(i / 5) * 100 }));
+    const lit = spread(pts, 4).map((i) => pts[i]);
+    expect(lit).toEqual(expect.arrayContaining([{ x: 0, y: 0 }, { x: 400, y: 400 }, { x: 400, y: 0 }, { x: 0, y: 400 }]));
+    const five = spread(pts, 5).map((i) => pts[i]);
+    expect(five[4]).toEqual({ x: 200, y: 200 });
+    expect(spread([], 3)).toEqual([]);
+    expect(spread(pts, 0)).toEqual([]);
+  });
+
+  it('lights about one in four of the near shown pieces, at least four', () => {
+    expect(litCount(24)).toBe(6);
+    expect(litCount(20)).toBe(5);
+    expect(litCount(10)).toBe(4);
+    expect(litCount(2)).toBe(2);
   });
 
   it('hides a piece whose reach touches the copy or the logo, and only those', () => {
