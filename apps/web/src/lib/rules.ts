@@ -12,7 +12,7 @@ const UPLOAD_EXTENSIONS = /\.(png|apng|gif|webp|jpe?g)$/i;
 /** What the file picker offers. */
 export const UPLOAD_ACCEPT = [...UPLOAD_TYPES, '.png', '.apng', '.gif', '.webp', '.jpg', '.jpeg'].join(',');
 /** The formats in words, for hints and errors. */
-export const UPLOAD_FORMATS = 'PNG, APNG, GIF, WebP or JPEG';
+export const UPLOAD_FORMATS = 'PNG, APNG, GIF, WebP, or JPEG';
 
 /** Tags per emote, and characters per tag, as the API allows. */
 export const TAG_MAX = 10;
@@ -22,9 +22,9 @@ export const TAG_LENGTH = 32;
 export function nameProblem(raw: string): string | null {
   const name = raw.trim();
   const length = [...name].length;
-  if (length === 0) return 'Give it a name.';
-  if (length > 100) return 'At most 100 characters.';
-  if (/[\s\p{Cc}]/u.test(name)) return 'No spaces in names.';
+  if (length === 0) return 'Enter a name.';
+  if (length > 100) return 'Up to 100 characters.';
+  if (/[\s\p{Cc}]/u.test(name)) return 'Names can’t contain spaces.';
   return null;
 }
 
@@ -56,9 +56,9 @@ export function parseTags(raw: string): string[] {
 
 /** The tags' problem, or null: at most 10, each 1 to 32 letters, digits, marks, - or _. */
 export function tagsProblem(tags: string[]): string | null {
-  if (tags.length > TAG_MAX) return `At most ${TAG_MAX} tags.`;
+  if (tags.length > TAG_MAX) return `Up to ${TAG_MAX} tags.`;
   const bad = tags.find((t) => [...t].length > TAG_LENGTH || !TAG_CHARS.test(t));
-  return bad ? `“${bad}” isn’t a tag: 1 to 32 letters, digits, - or _.` : null;
+  return bad ? `“${bad}” isn’t a valid tag. Use 1 to 32 letters, numbers, hyphens, or underscores.` : null;
 }
 
 /** A file's problem for upload, or null: PNG, APNG, GIF, WebP or JPEG, at most 8 MB. */
@@ -66,10 +66,10 @@ export function fileProblem(file: Pick<File, 'type' | 'size'> & { name?: string 
   const known = UPLOAD_TYPES.includes(file.type) || (!file.type && !!file.name && UPLOAD_EXTENSIONS.test(file.name));
   if (!known) {
     // AVIF is a format people have, so say it by name and what to do instead.
-    if (file.type === 'image/avif' || (!file.type && !!file.name && /\.avif$/i.test(file.name))) return 'AVIF isn’t accepted yet. Save it as PNG, WebP or JPEG.';
+    if (file.type === 'image/avif' || (!file.type && !!file.name && /\.avif$/i.test(file.name))) return 'AVIF isn’t supported yet. Save it as PNG, WebP, or JPEG.';
     return `${UPLOAD_FORMATS} only.`;
   }
-  if (file.size > maxBytes) return `${sizeOver(file.size, maxBytes)}; at most ${megabytes(maxBytes)} MB.`;
+  if (file.size > maxBytes) return `${sizeOver(file.size, maxBytes)}. Limit is ${megabytes(maxBytes)} MB.`;
   return null;
 }
 
@@ -79,7 +79,7 @@ export function fileProblem(file: Pick<File, 'type' | 'size'> & { name?: string 
  */
 function sizeOver(size: number, cap: number): string {
   const rounded = Math.round((size / (1024 * 1024)) * 10) / 10;
-  return rounded <= cap / (1024 * 1024) ? `It’s just over ${megabytes(cap)} MB` : `It’s ${rounded.toFixed(1).replace('.', ',')} MB`;
+  return rounded <= cap / (1024 * 1024) ? `File is just over ${megabytes(cap)} MB` : `File is ${rounded.toFixed(1).replace('.', ',')} MB`;
 }
 
 /** A byte cap in megabytes, without a trailing zero (8, 12,5). */
@@ -116,19 +116,19 @@ export function sameFile(a: Pick<File, 'name' | 'size' | 'lastModified'>, b: Pic
 export function uploadProblem(code: string, message: string): string {
   switch (code) {
     case 'blocked':
-      return 'This image was taken down before (or is too close to one that was), so it can’t be uploaded again.';
+      return 'This picture was previously removed, or closely matches one that was, and can’t be uploaded again.';
     case 'too_large':
-      return 'Too big: at most 8 MB, 1000 × 1000 px and 1000 frames.';
+      return 'File is too large. Limits are 8 MB, 1.000 × 1.000 px, and 1.000 frames.';
     case 'unsupported_format':
-      return `Not a format cyex.tv takes: ${UPLOAD_FORMATS}.`;
+      return `Unsupported format. Use ${UPLOAD_FORMATS}.`;
     case 'invalid_image':
-      return 'The file doesn’t open as an image; it may be damaged. Save it again and retry.';
+      return 'Couldn’t read this file. It may be corrupted; try saving it again.';
     case 'rate_limited':
-      return 'That’s 20 uploads in the last hour, the most there can be. The rest can go in an hour.';
+      return 'You’ve reached the limit of 20 uploads per hour. Try again in an hour.';
     case 'restricted':
-      return 'Your account can’t upload right now. Your notifications say why.';
+      return 'Your account can’t upload right now. Check your notifications for details.';
     case 'signed_out':
-      return 'You were signed out. Sign in again, then upload.';
+      return 'You’re signed out. Sign in to upload.';
     case 'bad_name':
     case 'bad_tag':
     case 'too_many_tags':
@@ -138,8 +138,8 @@ export function uploadProblem(code: string, message: string): string {
     case 'offline':
       return unreachableMessage();
     case 'unavailable':
-      return 'Uploads are paused for a moment. Try again in a minute.';
+      return 'Uploads are temporarily paused. Try again in a minute.';
     default:
-      return message || 'The upload didn’t go through.';
+      return message || 'Upload failed.';
   }
 }

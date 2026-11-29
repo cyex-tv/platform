@@ -63,7 +63,7 @@ export function emoteMeta(e: EmoteLike): Meta {
   const name = clean(e.name);
   const kind = `${e.animated ? 'Animated' : 'Still'}${e.flags.zeroWidth ? ' zero-width' : ''} emote`;
   const by = e.owner ? ` by ${clean(e.owner.displayName)}` : '';
-  const used = e.channelCount ? ` In ${many(e.channelCount, 'channel')}.` : '';
+  const used = e.channelCount ? ` Used in ${many(e.channelCount, 'channel')}.` : '';
   const pic = still(e);
   const hidden = e.state !== 'APPROVED' || e.flags.private || (e.visibility != null && e.visibility !== 'PUBLIC');
   return {
@@ -100,7 +100,7 @@ export function setMeta(s: SetLike): Meta {
     .filter((p): p is MetaImage => !!p)
     .slice(0, SET_IMAGES);
   const first = s.emotes.slice(0, 3).map((m) => clean(m.name));
-  const sample = first.length ? ` With ${first.join(', ')}${used > first.length ? ' and more' : ''}.` : '';
+  const sample = first.length ? ` Includes ${first.join(', ')}${used > first.length ? ' and more' : ''}.` : '';
   return {
     title: name,
     description: `Emote set${by}, ${count(used)} of ${count(s.capacity)} slots used.${sample}`,
@@ -150,8 +150,8 @@ export function channelMeta(c: ChannelLike, set: { name: string; emotes: unknown
   const who = clean(c.account.displayName);
   const platform = PLATFORM[c.platform] ?? c.platform;
   const what = set
-    ? `${many(set.emotes.length, 'emote')} in ${who}’s ${platform} chat, from the set ${clean(set.name)}.`
-    : `${who} hasn’t picked a set for their ${platform} chat yet.`;
+    ? `${many(set.emotes.length, 'emote')} in ${who}’s ${platform} chat, from “${clean(set.name)}”.`
+    : `${who} hasn’t picked an emote set for their ${platform} chat yet.`;
   const avatar = c.account.avatar ? [{ url: c.account.avatar, alt: who }] : [];
   return {
     title: `${who} on ${platform}`,

@@ -14,7 +14,7 @@ export async function leave() {
   try {
     await signOut();
   } catch {
-    notify('Signing out didn’t work. Try again in a moment.', true);
+    notify('Couldn’t sign out. Try again in a moment.', true);
     return;
   }
   await leftSession();

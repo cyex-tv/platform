@@ -142,11 +142,11 @@
         <div class="sets">
           <p class="sr-only" role="status">{addSaid}</p>
           {#if viewer.who === 'loading'}
-            <p class="note fine">Checking your sets…</p>
+            <p class="note fine">Loading your sets…</p>
           {:else if viewer.who === 'none'}
             <p class="note fine">{unreachableMessage()}</p>
           {:else if viewer.own.length === 0}
-            <p class="note fine">You have no sets yet. <a class="link" href="/me/sets">Make one</a></p>
+            <p class="note fine">You don’t have any sets yet. <a class="link" href="/me/sets">Create one</a></p>
           {:else}
             <p class="note fine">Add <bdi>{shown}</bdi> to</p>
             <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -203,19 +203,19 @@
         {#if signedIn}
           <li>
             {#if hidden}
-              <button type="button" class="item" onclick={() => run(() => personal.unhideEmote(emoteId), `${shown} shows for you again.`)}><Icon name="eye" />Show again for me</button>
+              <button type="button" class="item" onclick={() => run(() => personal.unhideEmote(emoteId), `${shown} is visible again.`)}><Icon name="eye" />Show for me</button>
             {:else}
-              <button type="button" class="item" onclick={() => run(() => personal.hideEmote(emoteId), `Hid ${shown} for you. Undo it here or in Settings.`)}><Icon name="eye-off" />Hide for me</button>
+              <button type="button" class="item" onclick={() => run(() => personal.hideEmote(emoteId), `Hid ${shown}. Undo it here or in Settings.`)}><Icon name="eye-off" />Hide for me</button>
             {/if}
           </li>
           {#if canHideCreator && owner}
             <li>
               {#if creatorHidden}
-                <button type="button" class="item" onclick={() => run(() => personal.unhideCreator(owner.id), `${creatorName}’s emotes show for you again.`)}>
+                <button type="button" class="item" onclick={() => run(() => personal.unhideCreator(owner.id), `${creatorName}’s emotes are visible again.`)}>
                   <Icon name="user-plus" /><span class="lbl">Show everything by <bdi>{creatorName}</bdi></span>
                 </button>
               {:else}
-                <button type="button" class="item" onclick={() => run(() => personal.hideCreator(owner.id), `Hid everything by ${creatorName} for you.`)}>
+                <button type="button" class="item" onclick={() => run(() => personal.hideCreator(owner.id), `Hid all emotes by ${creatorName}.`)}>
                   <Icon name="user-x" /><span class="lbl">Hide everything by <bdi>{creatorName}</bdi></span>
                 </button>
               {/if}
@@ -223,10 +223,10 @@
           {/if}
         {/if}
         {#if reportable}
-          <li><button type="button" class="item" onclick={() => (mode = 'report')}><Icon name="flag" />Report…</button></li>
+          <li><button type="button" class="item" onclick={() => (mode = 'report')}><Icon name="flag" />Report</button></li>
         {/if}
         {#if canMerge}
-          <li><button type="button" class="item" onclick={openMerge}><Icon name="arrow-right" /><span class="lbl">Merge into another emote…</span></button></li>
+          <li><button type="button" class="item" onclick={openMerge}><Icon name="arrow-right" /><span class="lbl">Merge into another emote</span></button></li>
         {/if}
         {#if deletable}
           <li>

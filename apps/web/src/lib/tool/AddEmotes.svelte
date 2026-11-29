@@ -46,7 +46,7 @@
   /** The emote whose name is taken here, being added under another name. */
   let renaming = $state<string | null>(null);
   let alias = $state('');
-  const aliasProblem = $derived(nameProblem(alias) ?? (names.has(alias.trim()) ? 'Another emote here has that name.' : null));
+  const aliasProblem = $derived(nameProblem(alias) ?? (names.has(alias.trim()) ? 'Another emote in this set already has that name.' : null));
 
   function askName(e: EmoteFieldsFragment) {
     if (renaming === e.id) {
@@ -90,7 +90,7 @@
     } catch (err) {
       if (mine !== token) return;
       results = null;
-      problem = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'Searching didn’t work. Check your connection and try again.';
+      problem = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'Check your connection and try again.';
     } finally {
       if (mine === token) searching = false;
     }
@@ -112,7 +112,7 @@
       after = r.searchEmotes.next ?? null;
     } catch (err) {
       if (mine !== token) return;
-      moreProblem = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'That page didn’t load. Try again.';
+      moreProblem = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'Couldn’t load more.';
     } finally {
       if (mine === token) moreBusy = false;
     }
@@ -147,12 +147,12 @@
   <h2 class="lbl"><label for="add-find">Add emotes</label></h2>
   <form class="find" role="search" onsubmit={search}>
     <div class="field">
-      <input id="add-find" class="ui-input" type="search" bind:this={findEl} bind:value={query} placeholder="Search emotes by name or tag"
+      <input id="add-find" class="ui-input" type="search" bind:this={findEl} bind:value={query} placeholder="Search emotes by name or tag…"
         autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="add-hint" />
       <button class="ui-btn secondary" type="submit" disabled={searching}><Icon name="search" size={15} />{searching ? 'Searching…' : 'Search'}</button>
     </div>
-    <p class="ui-hint" id="add-hint">Press Enter to search. Your own uploads come first{personal ? '' : ', pending ones too'}.</p>
-    {#if full}<p class="ui-error">This set is full. Remove something first.</p>{/if}
+    <p class="ui-hint" id="add-hint">Press Enter to search. Your uploads appear first{personal ? '' : ', including pending ones'}.</p>
+    {#if full}<p class="ui-error">This set is full. Remove an emote to add more.</p>{/if}
   </form>
   {#if problem}
     <State bare kind="error" title="Couldn’t search">
@@ -160,7 +160,7 @@
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={() => search()}>Try again</button>{/snippet}
     </State>
   {:else if results && results.length === 0}
-    <State bare title="Nothing found">No emotes match {searched}. Try another name or tag.</State>
+    <State bare title="Nothing found">No emotes match “{searched}”. Try another name or tag.</State>
   {:else if results}
     <ul class="ui-list results" bind:this={listEl} aria-label="Emotes found for {searched}">
       {#each results as e (e.id)}
@@ -180,7 +180,7 @@
             <button class="ui-btn small add ghost" type="button" disabled aria-label="Add {iso(e.name)}: {block}" title={block}>Add</button>
           {:else if clash}
             <button class="ui-btn small add secondary" type="button" disabled={full || busy === e.id} aria-expanded={renaming === e.id}
-              aria-label="Name taken: add {iso(e.name)} under another name" onclick={() => askName(e)}>Add as…</button>
+              aria-label="Name taken. Add {iso(e.name)} under another name" onclick={() => askName(e)}>Add as…</button>
           {:else}
             <button class="ui-btn small add {inSet ? 'ghost' : 'secondary'}" type="button" disabled={inSet || full || busy === e.id}
               aria-label="{inSet ? 'Added' : 'Add'} {iso(e.name)}" onclick={() => add(e)}>
@@ -189,7 +189,7 @@
           {/if}
           {#if clash && renaming === e.id}
             <form class="alias" onsubmit={(ev) => { ev.preventDefault(); if (!aliasProblem) add(e, alias.trim()); }}>
-              <p class="ui-hint">Another emote in this set is called <bdi>{iso(e.name)}</bdi>. Add this one as:</p>
+              <p class="ui-hint">Another emote in this set is already named <bdi>{iso(e.name)}</bdi>. Add this one as:</p>
               <div class="alias-row">
                 <input class="ui-input" bind:value={alias} maxlength="100" spellcheck="false" aria-label="Name in this set"
                   aria-invalid={aliasProblem ? 'true' : undefined} />

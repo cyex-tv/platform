@@ -54,7 +54,7 @@
       <header class="docs-title">
         <div>
           <h1>Changelog</h1>
-          <p>What changed on cyex.tv, newest first. Ideas or problems? Tell us in the <a href="https://github.com/cyex-tv/platform/issues">issue tracker</a>.</p>
+          <p>Recent updates to cyex.tv, newest first. Have an idea or found a bug? Share it in the <a href="https://github.com/cyex-tv/platform/issues">issue tracker</a>.</p>
         </div>
       </header>
 
@@ -75,7 +75,7 @@
 
     <aside class="dp-panel" aria-label="Changelog panel">
       <section class="dp-sec" aria-labelledby="cp-numbers">
-        <h2 class="dp-label" id="cp-numbers">In numbers</h2>
+        <h2 class="dp-label" id="cp-numbers">Summary</h2>
         <dl class="dp-facts">
           <div class="dp-fact"><dt>Entries</dt><dd class="mono">{ENTRIES.length}</dd></div>
           <div class="dp-fact"><dt>Days</dt><dd class="mono">{days.length}</dd></div>

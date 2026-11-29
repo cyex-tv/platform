@@ -5,9 +5,9 @@ import type { RestrictionKind } from '$lib/gql/graphql';
 export type HoldKind = `${RestrictionKind}`;
 
 export const HOLDS: { kind: HoldKind; label: string; stopped: string; hint: string; permission: string }[] = [
-  { kind: 'UPLOADS', label: 'Uploads', stopped: 'Uploads stopped', hint: 'They can still sign in and use sets.', permission: 'users.restrict_uploads' },
-  { kind: 'TICKETS', label: 'Reports and tickets', stopped: 'Reports stopped', hint: 'They can’t report emotes or open tickets.', permission: 'users.restrict_tickets' },
-  { kind: 'ACCOUNT', label: 'Whole account', stopped: 'Blocked', hint: 'Signs them out everywhere and refuses sign-in.', permission: 'users.block' },
+  { kind: 'UPLOADS', label: 'Uploads', stopped: 'Uploads restricted', hint: 'Can still sign in and manage emote sets.', permission: 'users.restrict_uploads' },
+  { kind: 'TICKETS', label: 'Reports and tickets', stopped: 'Reports restricted', hint: 'Can’t report emotes or open tickets.', permission: 'users.restrict_tickets' },
+  { kind: 'ACCOUNT', label: 'Whole account', stopped: 'Blocked', hint: 'Signs the user out everywhere and blocks sign-in.', permission: 'users.block' },
 ];
 
 export type Duration = '1h' | '1d' | '7d' | '30d' | 'custom' | 'permanent';
@@ -17,8 +17,8 @@ export const DURATIONS: { value: Duration; label: string }[] = [
   { value: '1d', label: '1 day' },
   { value: '7d', label: '7 days' },
   { value: '30d', label: '30 days' },
-  { value: 'custom', label: 'Until…' },
-  { value: 'permanent', label: 'For good' },
+  { value: 'custom', label: 'Custom' },
+  { value: 'permanent', label: 'Permanent' },
 ];
 
 const HOUR = 3_600_000;
@@ -34,9 +34,9 @@ export function endFor(d: Duration, now: Date, custom = ''): string | null {
   const span = SPANS[d];
   if (span) return new Date(now.getTime() + span).toISOString();
   const at = custom ? new Date(custom) : null;
-  if (!at || Number.isNaN(at.getTime())) throw new Error('Pick the day and time it ends.');
-  if (at.getTime() <= now.getTime()) throw new Error('The end has to be in the future.');
-  if (at.getTime() > now.getTime() + 3650 * 24 * HOUR) throw new Error('At most ten years. Pick “For good” instead.');
+  if (!at || Number.isNaN(at.getTime())) throw new Error('Choose an end date and time.');
+  if (at.getTime() <= now.getTime()) throw new Error('End time must be in the future.');
+  if (at.getTime() > now.getTime() + 3650 * 24 * HOUR) throw new Error('Restrictions can last up to 10 years. Choose “Permanent” instead.');
   return at.toISOString();
 }
 

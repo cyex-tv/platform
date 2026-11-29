@@ -83,7 +83,7 @@
     if (!g || g.kind === 'ROLE') return;
     try {
       await gql(REVOKE_COSMETIC, { accountId: g.accountId, kind: g.kind, cosmeticId: g.itemId, reason: reason || null });
-      notify(`${iso(current?.name ?? g.itemName)} taken away.`);
+      notify(`Revoked ${iso(current?.name ?? g.itemName)}.`);
       await H.reload();
     } catch (err) {
       fail(err);
@@ -112,11 +112,11 @@
   <Bar title="Owners" count={allowed && C.data ? `${count(list.length)} ${kind}${list.length === 1 ? '' : 's'}` : null}>
     {#snippet tools()}
       {#if allowed}
-        <Segmented label="Kind" size="s" compact options={KINDS} value={kind} onchange={(v) => { filter = ''; go({ kind: v === 'badge' ? '' : v, item: '' }); }} />
+        <Segmented label="Type" size="s" compact options={KINDS} value={kind} onchange={(v) => { filter = ''; go({ kind: v === 'badge' ? '' : v, item: '' }); }} />
         <label class="adm-find find">
           <Icon name="search" size={15} />
           <span class="sr-only">Search {kind}s</span>
-          <input class="ui-input" type="search" bind:value={filter} placeholder="Search {kind}s" autocomplete="off" spellcheck="false" />
+          <input class="ui-input" type="search" bind:value={filter} placeholder="Search {kind}s…" autocomplete="off" spellcheck="false" />
         </label>
         {#if itemId}<label class="which">
           <span class="sr-only">Which {kind}</span>
@@ -126,7 +126,7 @@
           </select>
         </label>{/if}
         <div class="who">
-          <UserFilter label="An account: everything it owns" hideLabel placeholder="Account: everything it owns" width="240px" value=""
+          <UserFilter label="Find an account’s entitlements" hideLabel placeholder="Find an account…" width="240px" value=""
             onchange={openAccount} top={(signal) => topHolders(signal, fetchWith)} topLabel="Hold the most" ids={pastedAccount} />
         </div>
       {/if}
@@ -134,7 +134,7 @@
   </Bar>
 
   {#if !allowed}
-    <State level={2} title="No access here.">This needs See where things came from (entitlements.view) or Give cosmetics.</State>
+    <State level={2} title="You don’t have access.">Requires “View entitlements” (entitlements.view) or “Grant cosmetics”.</State>
   {:else}
 
     {#if !itemId}
@@ -155,7 +155,7 @@
         </ul>
       {/if}
     {:else}
-      <LoadGate source={H} label="Looking up holders…">
+      <LoadGate source={H} label="Loading holders…">
         {#snippet children(grants)}
           {#if grants}
             <HoldersTable {grants} itemName={current?.name ?? itemId} onrevoke={mayRevoke && kind !== 'role' ? (g) => { target = g; dialog?.open(); } : undefined} />
@@ -167,7 +167,7 @@
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Owners</span></div>
-    <p class="none">Pick a {kind} to see who holds it, how they got it and since when.</p>
+    <p class="none">Select a {kind} to see its holders, how they received it, and when.</p>
   {/snippet}
 
   {#snippet panel()}
@@ -184,16 +184,16 @@
           </h2>
         </section>
         <section class="adm-sec">
-          <h3 class="adm-label">Facts</h3>
+          <h3 class="adm-label">Details</h3>
           <dl class="adm-kv">
-            <dt>Held now</dt><dd>{H.data ? count(H.data.filter((g) => g.active).length) : '…'}</dd>
-            <dt>Ever</dt><dd>{H.data ? count(H.data.length) : '…'}</dd>
+            <dt>Active</dt><dd>{H.data ? count(H.data.filter((g) => g.active).length) : '…'}</dd>
+            <dt>All time</dt><dd>{H.data ? count(H.data.length) : '…'}</dd>
             <dt>ID</dt><dd class="mono">{itemId}</dd>
           </dl>
         </section>
         <section class="adm-sec">
           <div class="adm-acts row">
-            <a class="ui-btn secondary small" href="/admin/entitlements?{kind}={encodeURIComponent(itemId)}"><Icon name="network" size={14} />As a graph</a>
+            <a class="ui-btn secondary small" href="/admin/entitlements?{kind}={encodeURIComponent(itemId)}"><Icon name="network" size={14} />View in graph</a>
           </div>
         </section>
       </div>
@@ -201,7 +201,7 @@
   {/snippet}
 </Split>
 
-<ReasonDialog bind:this={dialog} title="Take it away?" hint="If they show it, it stops at once. The reason goes in the audit log." action="Revoke" danger optional onsubmit={revoke} />
+<ReasonDialog bind:this={dialog} title="Revoke cosmetic?" hint="If equipped, it’s removed immediately. The reason is recorded in the audit log." action="Revoke" danger optional onsubmit={revoke} />
 
 <style>
   :global(.adm-shell .adm-toolbar) .find { flex: 1 1 140px; max-width: 200px; }

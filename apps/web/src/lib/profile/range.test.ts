@@ -37,7 +37,7 @@ describe('activity date range', () => {
     expect(readDay('2026-11-02', now)).toEqual({ day: '2026-11-02' });
     expect(readDay('', now)).toEqual({ day: null });
     expect(readDay('2026/11/21', now)).toEqual({ problem: expect.stringMatching(/future/) });
-    expect(readDay('2026/02/30', now)).toEqual({ problem: expect.stringMatching(/isn’t a date/) });
+    expect(readDay('2026/02/30', now)).toEqual({ problem: expect.stringMatching(/valid date/) });
     expect(readDay('25.12.2026', now)).toEqual({ problem: expect.stringMatching(/2026\/11\/19/) });
   });
 

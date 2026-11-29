@@ -18,11 +18,11 @@ export function signedInEditors(op, body, v, ADMIN) {
     case 'AccountEditors': {
       if (!v.accountId || v.accountId === ME_ID) return { data: { accountEditors: ACCOUNT_EDITORS } };
       if (ADMIN) return { data: { accountEditors: (STAFF_EDITORS[v.accountId] ??= []) } }; // editors.manage_any
-      if (!flagsOn(v.accountId).includes('EDITORS')) return err('This needs the editors permission on that account.', 'forbidden');
+      if (!flagsOn(v.accountId).includes('EDITORS')) return err('Requires the editors permission on that account.', 'forbidden');
       return { data: { accountEditors: [] } };
     }
     case 'AccountRoles': {
-      if (v.accountId !== ME_ID && !ADMIN) return err('This needs users.view.', 'forbidden');
+      if (v.accountId !== ME_ID && !ADMIN) return err('Requires users.view.', 'forbidden');
       // The signed-in admin is the owner: the top role (only they see it) and what they were given.
       if (v.accountId === ME_ID && !ADMIN) return { data: { accountRoles: [] } };
       return { data: { accountRoles: rolesOf(v.accountId) } };

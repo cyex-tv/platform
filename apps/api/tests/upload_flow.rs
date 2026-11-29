@@ -584,10 +584,7 @@ async fn bad_files_are_refused() {
         assert_eq!(r.body["error"], code, "{case}");
         if case == "oversized" {
             // Said plainly, with the limit in it.
-            assert_eq!(
-                r.body["message"],
-                "The file is over 8 MB, the most an upload can be.",
-            );
+            assert_eq!(r.body["message"], "File exceeds the 8 MB upload limit.",);
             // And the numbers: the cap, and what was sent.
             assert_eq!(r.body["details"]["limit"], 8 * 1024 * 1024, "{:?}", r.body);
             assert!(
@@ -600,7 +597,7 @@ async fn bad_files_are_refused() {
             // The decoder's own words stay in the logs.
             assert_eq!(
                 r.body["message"],
-                "That file isn't a valid image. Try a PNG, GIF, WebP or JPEG that opens elsewhere.",
+                "This file isn't a valid image. Try a PNG, APNG, GIF, WebP, or JPEG that opens normally.",
                 "{case}"
             );
         }
@@ -798,10 +795,7 @@ async fn files_up_to_8_mb_and_jpeg_are_taken() {
     let r = w.upload(&alice, "overEight", &over).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{:?}", r.body);
     assert_eq!(r.body["error"], "too_large");
-    assert_eq!(
-        r.body["message"],
-        "The file is over 8 MB, the most an upload can be."
-    );
+    assert_eq!(r.body["message"], "File exceeds the 8 MB upload limit.");
 
     // JPEG: a still emote, stored as image/jpeg, transcoded like any other.
     let file = jpeg(96, 64, 84);

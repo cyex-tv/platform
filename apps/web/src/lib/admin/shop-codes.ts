@@ -8,11 +8,11 @@ type Batch = {
   disabledAt?: string | null;
 };
 
-export type BatchState = 'Active' | 'Turned off' | 'Expired';
+export type BatchState = 'Active' | 'Disabled' | 'Expired';
 
-/** A batch's state: turned off wins over expired. */
+/** A batch's state: disabled wins over expired. */
 export function batchState(b: Pick<Batch, 'expiresAt' | 'disabledAt'>, now = Date.now()): BatchState {
-  if (b.disabledAt) return 'Turned off';
+  if (b.disabledAt) return 'Disabled';
   if (b.expiresAt && Date.parse(b.expiresAt) <= now) return 'Expired';
   return 'Active';
 }

@@ -13,7 +13,7 @@
     <div class="op-head">
       <span class="method m-{op.method.toLowerCase()}">{op.method}</span>
       <h3 class="op-title">{op.title}</h3>
-      {#if op.signedIn}<span class="auth-chip neutral" title="Needs a session">Signed in</span>{/if}
+      {#if op.signedIn}<span class="auth-chip neutral" title="Requires a session">Signed in</span>{/if}
     </div>
     <div class="op-path"><span class="op-host">{base}</span>{op.path}</div>
     {#if op.summaryRest.length || op.description.length}

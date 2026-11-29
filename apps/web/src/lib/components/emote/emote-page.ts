@@ -53,7 +53,7 @@ export function backTarget(from: URL | null | undefined, here: string): { href: 
     if (p === '/search') return { href, label: from.searchParams.get('q') ? 'Back to results' : 'Back to emotes', back: true };
     if (p.startsWith('/users/')) return { href, label: 'Back to creator', back: true };
     if (p.startsWith('/channels/')) return { href, label: 'Back to channel', back: true };
-    if (p === '/') return { href, label: 'Back to the front page', back: true };
+    if (p === '/') return { href, label: 'Back to home', back: true };
   }
   return { href: '/search', label: 'All emotes', back: false };
 }
@@ -80,11 +80,11 @@ export type Flag = { key: 'animated' | 'zero-width' | 'wide' | 'unlisted' | 'pri
 export function flagsOf(e: PageEmote): Flag[] {
   const out: Flag[] = [];
   if (e.animated) out.push({ key: 'animated', label: 'Animated', icon: 'play', tip: 'Moves in chat' });
-  if (e.flags.zeroWidth) out.push({ key: 'zero-width', label: 'Zero-width', icon: 'layers', tip: 'Sits on top of the emote before it' });
-  if (e.flags.wide || isWide(e)) out.push({ key: 'wide', label: 'Wide', icon: 'wide', tip: 'At least 1,75 times as wide as it is tall' });
+  if (e.flags.zeroWidth) out.push({ key: 'zero-width', label: 'Zero-width', icon: 'layers', tip: 'Overlays the previous emote in chat' });
+  if (e.flags.wide || isWide(e)) out.push({ key: 'wide', label: 'Wide', icon: 'wide', tip: 'At least 1,75 times as wide as tall' });
   const vis = visibilityOf(e);
-  if (vis === 'UNLISTED') out.push({ key: 'unlisted', label: 'Unlisted', icon: 'link', tip: 'A moderator took it off the listings: only people with the link find it' });
-  else if (vis === 'PRIVATE') out.push({ key: 'private', label: 'Private', icon: 'shield', tip: 'Only for its creator’s own channel: nobody else can add it to sets' });
+  if (vis === 'UNLISTED') out.push({ key: 'unlisted', label: 'Unlisted', icon: 'link', tip: 'Unlisted by a moderator. Only people with the link can open it.' });
+  else if (vis === 'PRIVATE') out.push({ key: 'private', label: 'Private', icon: 'shield', tip: 'Only for the creator’s channel. Nobody else can add it to sets.' });
   return out;
 }
 
@@ -134,32 +134,32 @@ export function chatLines(e: PageEmote, pool: SetEmote[]): ChatLine[] {
 export function trust(state: EmoteState, processingFailed = false): { status: string; line: string; tone: 'ok' | 'wait' | 'off' } {
   // An upload that couldn't be processed never reaches review: it says failed, not waiting.
   if (processingFailed && state === 'PENDING') {
-    return { status: 'Failed', tone: 'off', line: 'The image couldn’t be processed, so it never goes to review. Delete it and upload it again.' };
+    return { status: 'Failed', tone: 'off', line: 'This file couldn’t be processed, so it wasn’t sent for review. Delete it and try uploading again.' };
   }
   switch (state) {
     case 'APPROVED':
       return {
         status: 'Approved',
         tone: 'ok',
-        line: 'A moderator checked it before it went public. If it breaks the rules, report it and a moderator looks again.',
+        line: 'Approved by a moderator. If it breaks the guidelines, report it for another review.',
       };
     case 'PENDING':
       return {
         status: 'Waiting for review',
         tone: 'wait',
-        line: 'A moderator checks every emote before it shows up in search or chat. Until then only you and moderators can open this page.',
+        line: 'A moderator reviews every emote before it appears in search or chat. Until then, only you and moderators can open this page.',
       };
     case 'REJECTED':
       return {
         status: 'Not approved',
         tone: 'off',
-        line: 'A moderator didn’t approve it, so it isn’t public and can’t be added to sets. Your notifications say why.',
+        line: 'This emote wasn’t approved, so it isn’t public and can’t be added to sets. Check your notifications for details.',
       };
     case 'TAKEN_DOWN':
       return {
         status: 'Taken down',
         tone: 'off',
-        line: 'A moderator took it down. It no longer shows up in search, in sets or in chat.',
+        line: 'A moderator took this emote down. It no longer appears in search, sets, or chat.',
       };
   }
 }

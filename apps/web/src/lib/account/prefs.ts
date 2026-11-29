@@ -15,27 +15,27 @@ export const KIND_GROUPS: KindGroup[] = [
     kinds: [
       k('emote.approved', 'Approved', 'An emote you uploaded passed review.'),
       k('emote.failed', 'Failed', 'An emote you uploaded couldn’t be processed.'),
-      k('emote.rejected', 'Rejected', 'An emote you uploaded didn’t pass review, with the reason.'),
-      k('emote.taken_down', 'Taken down', 'Staff removed one of your emotes everywhere. Always on.'),
+      k('emote.rejected', 'Rejected', 'An emote you uploaded didn’t pass review, including the reason.'),
+      k('emote.taken_down', 'Taken down', 'Staff removed one of your emotes from cyex.tv. Always on.'),
       k('emote.merged', 'Merged', 'Your emote was merged into another, or another was merged into yours.'),
     ],
   },
   {
     id: 'transfers',
-    label: 'Hand-overs',
+    label: 'Transfers',
     kinds: [
-      k('emote.transfer_requested', 'Requests', 'Someone asked to give your emote away. Retired: only an emote’s owner gives it away now.'),
-      k('emote.transferred', 'Done', 'An emote moved to you or away from you.'),
-      k('emote.transfer_declined', 'Declined', 'A hand-over you asked for was declined. Retired with requests.'),
-      k('emote.transfer_cancelled', 'Withdrawn', 'A hand-over request you made or got was withdrawn.'),
+      k('emote.transfer_requested', 'Requests', 'Someone requested to transfer your emote. Retired; only cyex.tv staff can transfer emotes.'),
+      k('emote.transferred', 'Completed', 'An emote was transferred to or from your account.'),
+      k('emote.transfer_declined', 'Declined', 'A transfer request you sent was declined. Retired.'),
+      k('emote.transfer_cancelled', 'Withdrawn', 'A transfer request you sent or received was withdrawn.'),
     ],
   },
   {
     id: 'editors',
     label: 'Editors',
     kinds: [
-      k('editor.added', 'Added', 'You became an editor, or someone became yours.'),
-      k('editor.changed', 'Changed', 'What an editor may do changed.'),
+      k('editor.added', 'Added', 'You were added as an editor, or someone was added as yours.'),
+      k('editor.changed', 'Updated', 'An editor’s permissions were updated.'),
       k('editor.removed', 'Removed', 'An editor was removed.'),
     ],
   },
@@ -43,8 +43,8 @@ export const KIND_GROUPS: KindGroup[] = [
     id: 'cosmetics',
     label: 'Cosmetics',
     kinds: [
-      k('cosmetic.granted', 'New badge or paint', 'You got a badge or a paint: bought, from a code or from staff.'),
-      k('cosmetic.revoked', 'Taken away', 'A badge or a paint was taken away, for example after a refund.'),
+      k('cosmetic.granted', 'New badge or paint', 'You received a badge or paint from a purchase, code, or staff.'),
+      k('cosmetic.revoked', 'Removed', 'A badge or paint was removed from your account, such as after a refund.'),
     ],
   },
   {
@@ -56,7 +56,7 @@ export const KIND_GROUPS: KindGroup[] = [
 
 /**
  * Kinds nothing sends any more: editors can't ask for a transfer (ADR 0014, amendment
- * 2026/11/22). Old ones still read as words and filter under Hand-overs; Settings has no switch
+ * 2026/11/22). Old ones still read as words and filter under Transfers; Settings has no switch
  * for them.
  */
 export const RETIRED_KINDS: ReadonlySet<string> = new Set(['emote.transfer_requested', 'emote.transfer_declined']);

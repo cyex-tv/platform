@@ -58,9 +58,9 @@ describe('audit helpers', () => {
     expect(rangeProblem('', '')).toBeNull();
     expect(rangeProblem('2026-11-01', '2026-11-20')).toBeNull();
     expect(rangeProblem('2026-11-20', '2026-11-20')).toBeNull();
-    expect(rangeProblem('2026-11-21', '2026-11-20')).toMatch(/after To/);
-    expect(rangeProblem('2026-02-30', '')).toMatch(/From date/);
-    expect(rangeProblem('', '2026-02-30')).toMatch(/To date/);
+    expect(rangeProblem('2026-11-21', '2026-11-20')).toMatch(/on or before/);
+    expect(rangeProblem('2026-02-30', '')).toMatch(/“From” date/);
+    expect(rangeProblem('', '2026-02-30')).toMatch(/“To” date/);
   });
 
   it('recognises an account id', () => {

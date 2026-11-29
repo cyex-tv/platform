@@ -98,17 +98,17 @@ impl utoipa::Modify for ErrorCodes {
     components(schemas(cyex_tv_shared::upload::UploadResult)),
     info(
         title = "cyex.tv REST API",
-        description = "The REST part of the cyex.tv API: sign-in, uploads and the cacheable reads chat clients poll. Everything else is GraphQL at /v1/gql.",
+        description = "REST endpoints for the cyex.tv API: sign-in, uploads, and cacheable reads for chat clients. Everything else is served via GraphQL at /v1/gql.",
         license(name = "AGPL-3.0-only")
     ),
     servers((url = "https://api.cyex.tv", description = "Production")),
     tags(
         (name = "system", description = "Health checks."),
-        (name = "auth", description = "Signing in with Twitch or Kick, and app sign-in for desktop apps (authorization code with PKCE and a loopback redirect, ADR 0021)."),
-        (name = "emotes", description = "Uploading emotes."),
+        (name = "auth", description = "Sign-in with Twitch or Kick, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."),
+        (name = "emotes", description = "Emote uploads."),
         (name = "cosmetics", description = "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."),
-        (name = "shop", description = "The cosmetics shop (ADR 0016): Paddle's webhook. Items, checkout, orders and codes are GraphQL."),
-        (name = "reads", description = "Public, cacheable reads for chat clients. Every answer carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the allowance is full again); a `429` also has `Retry-After`. Bots can send a developer API key as `Authorization: Bearer cyex_live_...` (made on your cyex.tv profile, ADR 0033): it reads the same data under a limit of its own, which the headers then describe.")
+        (name = "shop", description = "Cosmetics shop webhook for Paddle (ADR 0016). Items, checkout, orders, and codes are handled via GraphQL."),
+        (name = "reads", description = "Public, cacheable reads for chat clients. Every response includes `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` (seconds until the allowance is full again); `429` responses also include `Retry-After`. Bots can send a developer API key via `Authorization: Bearer cyex_live_...` (created on your cyex.tv profile, ADR 0033) to read the same data under a separate limit, which the headers then describe.")
     )
 )]
 pub struct ApiDoc;

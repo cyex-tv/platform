@@ -41,7 +41,7 @@
     gql(SEARCH_BY_OWNER, { owner: id, perPage: PER_PAGE, sort: s === 'new' ? 'NEW' : 'TOP', after: from }).then(
       (r) => r.searchEmotes,
     );
-  const message = (e: unknown) => (e instanceof ApiError ? e.message : 'That didn’t load. Try again.');
+  const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Couldn’t load uploads. Try again.');
 
   async function loadMore() {
     if (loading || !after) return;
@@ -95,7 +95,7 @@
     <label class="find">
       <span class="sr-only">Filter uploads</span>
       <Icon name="search" size={16} />
-      <input class="input" type="search" placeholder="Filter uploads" bind:value={filter} autocomplete="off" />
+      <input class="input" type="search" placeholder="Filter uploads…" bind:value={filter} autocomplete="off" />
     </label>
     <Segmented
       label="Sort uploads"
@@ -105,10 +105,10 @@
     />
   </div>
   {#if items.length === 0}
-    <State title="No public emotes yet."><bdi>{name}</bdi> hasn't published an emote that is ready to show.</State>
+    <State title="No public emotes yet."><bdi>{name}</bdi> hasn’t published any public emotes yet.</State>
   {:else if shown.length === 0}
     <State title="Nothing matches “{filter.trim()}”.">
-      Nothing loaded so far matches{#if more}; load more to look further{/if}.
+      No loaded emotes match{#if more}; load more to search further{/if}.
       {#snippet actions()}
         <button class="btn btn-s" type="button" onclick={() => (filter = '')}>Clear filter</button>
       {/snippet}

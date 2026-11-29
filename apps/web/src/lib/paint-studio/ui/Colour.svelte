@@ -23,7 +23,7 @@
   <div class="ps-colour" role="group" aria-labelledby="{uid}-l">
     <span class="ps-swatch">
       <span style:background={value}></span>
-      <input type="color" aria-label="{label}: pick a colour" value={opaque(value)} oninput={(e) => onchange(withAlpha(e.currentTarget.value, alpha ? a : 1))} />
+      <input type="color" aria-label="{label}: pick a color" value={opaque(value)} oninput={(e) => onchange(withAlpha(e.currentTarget.value, alpha ? a : 1))} />
     </span>
     <input
       class="ps-hex"
@@ -50,5 +50,5 @@
       </span>
     {/if}
   </div>
-  {#if bad}<p class="ps-msg" id="{uid}-e">Use a hex colour like #FF7A45 or #FF7A4580.</p>{:else if error}<p class="ps-msg" id="{uid}-e">{error}</p>{/if}
+  {#if bad}<p class="ps-msg" id="{uid}-e">Use a hex color like #FF7A45 or #FF7A4580.</p>{:else if error}<p class="ps-msg" id="{uid}-e">{error}</p>{/if}
 </div>

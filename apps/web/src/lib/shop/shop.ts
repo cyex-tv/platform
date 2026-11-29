@@ -49,18 +49,18 @@ const SERVER = COPY.server.title;
 /** What each error of the shop's operations says. Anything else falls back to the API's own sentence. */
 const SHOP: Record<string, string> = {
   signed_out: 'Sign in to buy.',
-  forbidden: 'Your account can’t do that.',
-  item_unavailable: 'That item isn’t on sale right now.',
-  sold_out: 'That item just sold out.',
-  already_owned: 'You own everything in it already. You can still give it to someone.',
-  recipient_not_found: 'No cyex.tv account has that login on that platform. They need to have signed in to cyex.tv once.',
-  checkout_unavailable: 'Buying isn’t available yet. Try again later.',
-  payment_provider_error: 'The payment provider didn’t answer as expected. Nothing was charged. Try again in a moment.',
-  checkout_busy: 'A checkout for this is still starting. Try again in a minute.',
-  checkout_failed: 'The checkout couldn’t be started. Nothing was charged. Try again in a moment.',
-  unknown_client: 'This browser isn’t one cyex.tv can sell to. Reload the page and try again.',
-  rate_limited: 'That’s a lot of tries. Wait a while, then try again.',
-  not_found: 'That doesn’t exist any more.',
+  forbidden: 'You don’t have permission to do that.',
+  item_unavailable: 'This item isn’t available for purchase.',
+  sold_out: 'This item just sold out.',
+  already_owned: 'You already own this item, but you can still buy it as a gift.',
+  recipient_not_found: 'No cyex.tv account has that login on that platform. The recipient must have signed in to cyex.tv at least once.',
+  checkout_unavailable: 'Purchases aren’t available right now. Try again later.',
+  payment_provider_error: 'The payment provider returned an unexpected response. Nothing was charged. Try again in a moment.',
+  checkout_busy: 'Checkout is still starting. Try again in a moment.',
+  checkout_failed: 'Couldn’t start checkout. Nothing was charged. Try again in a moment.',
+  unknown_client: 'Couldn’t verify this connection. Reload the page and try again.',
+  rate_limited: 'Too many attempts. Wait a moment and try again.',
+  not_found: 'That doesn’t exist anymore.',
 };
 
 /** The sentence for an error from startCheckout (and the other shop reads). `gift` tunes already_owned. */
@@ -69,20 +69,20 @@ export function shopMessage(err: unknown, gift = false): string {
   if (err.code === 'offline') return unreachableMessage();
   // A call that ran out of time may still have been done: never promise "nothing was charged". Trying
   // again is safe: the retry sends the same idempotency key, so a checkout that started answers again.
-  if (err.code === 'timeout') return 'cyex.tv didn’t answer in time. Try again: if the checkout started, you’ll get the same one, not a second.';
+  if (err.code === 'timeout') return 'The request timed out. Try again; if checkout already started, it will resume without creating a duplicate.';
   if (err.code === 'idempotency_in_progress') return 'Your checkout is still starting. Try again in a moment.';
-  if (err.code === 'already_owned' && gift) return 'They own everything in it already.';
+  if (err.code === 'already_owned' && gift) return 'The recipient already owns everything in this item.';
   return SHOP[err.code] ?? err.message;
 }
 
 const REDEEM: Record<string, string> = {
-  bad_code: 'That code doesn’t work. Check it for typos.',
-  code_disabled: 'That code was turned off.',
-  code_expired: 'That code has expired.',
-  already_redeemed: 'You used that code already.',
-  code_used_up: 'That code has been used up.',
+  bad_code: 'That code isn’t valid. Check for typos and try again.',
+  code_disabled: 'This code has been disabled.',
+  code_expired: 'This code has expired.',
+  already_redeemed: 'You’ve already redeemed this code.',
+  code_used_up: 'This code has reached its redemption limit.',
   signed_out: 'Sign in to redeem a code.',
-  rate_limited: 'That’s a lot of tries. Wait a while, then try again.',
+  rate_limited: 'Too many attempts. Wait a moment and try again.',
 };
 
 /** Minutes out of the API's "Try again in 7 min." for a lockout, or null. */
@@ -97,38 +97,38 @@ export function redeemMessage(err: unknown): string {
   if (err.code === 'locked_out') {
     const n = lockoutMinutes(err.message);
     return n === null
-      ? 'Too many wrong codes. Try again in a while.'
-      : `Too many wrong codes. You can try again in ${count(n)} ${n === 1 ? 'minute' : 'minutes'}.`;
+      ? 'Too many invalid codes. Try again later.'
+      : `Too many invalid codes. Try again in ${count(n)} ${n === 1 ? 'minute' : 'minutes'}.`;
   }
   if (err.code === 'offline') return unreachableMessage();
   // The retry sends the same idempotency key: a redeem that went through isn’t done twice.
-  if (err.code === 'timeout') return 'cyex.tv didn’t answer in time. Try again: a code that went through isn’t used twice.';
+  if (err.code === 'timeout') return 'The request timed out. Try again; a code won’t be redeemed twice.';
   if (err.code === 'idempotency_in_progress') return 'That code is still being checked. Try again in a moment.';
   return REDEEM[err.code] ?? err.message;
 }
 
 const STAFF: Record<string, string> = {
   not_refundable: 'Only paid orders can be refunded, and only once.',
-  already_refunded: 'That order was refunded already.',
-  refund_in_progress: 'A refund for that order is already in progress. If it is still stuck, it can be tried again after 10 minutes.',
-  refund_unavailable: 'Refunds are off: Paddle isn’t set up on this server.',
-  refund_failed: 'The payment provider refused the refund. Nothing changed here. Try again, or refund it in Paddle.',
-  bad_reason: 'Give a reason of 1 to 500 characters.',
-  bad_name: 'Names are 1 to 64 characters.',
-  bad_description: 'The description is up to 500 characters.',
-  bad_price: 'The price is 0 to 1.000,00.',
+  already_refunded: 'This order has already been refunded.',
+  refund_in_progress: 'A refund is already in progress for this order. If it remains stuck, you can try again after 10 minutes.',
+  refund_unavailable: 'Refunds are unavailable; Paddle isn’t configured on this server.',
+  refund_failed: 'The payment provider declined the refund. Nothing was changed. Try again, or process it directly in Paddle.',
+  bad_reason: 'Enter a reason between 1 and 500 characters.',
+  bad_name: 'Names must be 1 to 64 characters.',
+  bad_description: 'Description must be 500 characters or fewer.',
+  bad_price: 'Price must be between 0 and 1.000,00.',
   bad_currency: 'Use a three-letter currency code like EUR.',
   bad_price_id: 'Use a Paddle price ID like pri_01abc.',
-  bad_time: 'Times need a date and time, and the sale has to end after it starts.',
-  bad_stock: 'The stock is 1 or more, or empty for no limit.',
-  bad_cosmetics: 'Pick 1 to 10 badges and paints in all.',
-  forbidden: 'Your account can’t do that.',
-  rate_limited: 'That’s a lot of changes. Wait a while, then try again.',
+  bad_time: 'Enter valid start and end times. The sale end time must be after the start time.',
+  bad_stock: 'Stock must be 1 or more, or left blank for unlimited.',
+  bad_cosmetics: 'Select 1 to 10 badges and paints in total.',
+  forbidden: 'You don’t have permission to do that.',
+  rate_limited: 'Too many changes. Wait a moment and try again.',
 };
 
 /** The sentence for a failed staff write (items, refunds, code batches). */
 export function staffMessage(err: unknown): string {
-  if (!(err instanceof ApiError)) return 'That didn’t work. Nothing was changed.';
+  if (!(err instanceof ApiError)) return 'Something went wrong. Nothing was changed.';
   return STAFF[err.code] ?? err.message;
 }
 
@@ -169,7 +169,7 @@ export type OrderStatus = 'PENDING' | 'PAID' | 'REFUNDED' | 'FAILED';
 export function orderStatusText(status: OrderStatus): string {
   switch (status) {
     case 'PENDING':
-      return 'Waiting for payment';
+      return 'Pending';
     case 'PAID':
       return 'Paid';
     case 'REFUNDED':
@@ -208,7 +208,7 @@ export const ITEM_STATE_TEXT: Record<ItemState, string> = {
   scheduled: 'Scheduled',
   ended: 'Ended',
   sold_out: 'Sold out',
-  on_sale: 'On sale',
+  on_sale: 'Available',
 };
 
 /** `12 left`, `Sold out`, or null without a limit. */
@@ -217,10 +217,10 @@ export function stockText(i: Pick<Timed, 'stockLeft'>): string | null {
   return i.stockLeft === 0 ? 'Sold out' : `${count(i.stockLeft)} left`;
 }
 
-/** `On sale until 2026/12/01`, or null without an end. */
+/** `Available until 2026/12/01`, or null without an end. */
 export function saleEndText(i: Pick<Timed, 'activeTo'>, now = Date.now()): string | null {
   if (!i.activeTo) return null;
-  return Date.parse(i.activeTo) <= now ? `Ended ${date(i.activeTo)}` : `On sale until ${date(i.activeTo)}`;
+  return Date.parse(i.activeTo) <= now ? `Ended ${date(i.activeTo)}` : `Available until ${date(i.activeTo)}`;
 }
 
 /** What an item holds, for its card and panel: `1 badge and 2 paints`, `3 paints`, `Nothing yet`. */

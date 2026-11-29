@@ -60,7 +60,7 @@ describe('the entitlement graph page', () => {
     expect(desc.textContent).toContain('10 nodes and 9 links.');
     const panel = await screen.findByRole('complementary', { name: 'Paint' });
     expect(within(panel).getByRole('heading', { name: 'Frost jan' })).toBeTruthy();
-    expect(within(panel).getByText('Bought')).toBeTruthy();
+    expect(within(panel).getByText('Purchased')).toBeTruthy();
     expect(within(panel).getByRole('link', { name: /Who holds it/ }).getAttribute('href')).toBe('/admin/entitlements?paint=M1');
   });
 
@@ -69,7 +69,7 @@ describe('the entitlement graph page', () => {
     answer();
     const user = userEvent.setup();
     render(Page);
-    const legend = await screen.findByRole('list', { name: /Kinds/ });
+    const legend = await screen.findByRole('list', { name: /Types/ });
     const paint = within(legend).getByRole('button', { name: /Paint\s*2/ });
     expect(paint.getAttribute('aria-pressed')).toBe('true');
     await user.click(paint);

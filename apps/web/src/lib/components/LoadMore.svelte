@@ -30,7 +30,7 @@
       </button>
     {/if}
   {:else if total > 0}
-    <p class="muted fine">That’s all {count(total)}.</p>
+    <p class="muted fine">Showing all {count(total)}.</p>
   {/if}
 </div>
 

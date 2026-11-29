@@ -61,7 +61,7 @@
 
 <svelte:head>
   <title>Help - cyex.tv</title>
-  <meta name="description" content="Short answers about cyex.tv: the extension, uploading, sets and channels, editors, cosmetics, your account and takedowns." />
+  <meta name="description" content="Answers about cyex.tv: the browser extension, uploading, sets and channels, editors, cosmetics, your account, and takedowns." />
   <meta property="og:title" content="Help" />
 </svelte:head>
 
@@ -75,7 +75,7 @@
     <aside class="docs-nav" aria-label="Help index">
       <div class="nav-search" class:has-value={!!query}>
         <svg class="nav-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
-        <input bind:this={field} bind:value={query} onkeydown={onkey} type="search" enterkeyhint="search" placeholder="Search help" aria-label="Search help"
+        <input bind:this={field} bind:value={query} onkeydown={onkey} type="search" enterkeyhint="search" placeholder="Search help…" aria-label="Search help"
           aria-controls="help-answers" autocomplete="off" autocapitalize="off" spellcheck="false" data-page-search />
         <button type="button" class="input-clear" aria-label="Clear" onclick={clear}><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8" /></svg></button>
       </div>
@@ -127,7 +127,7 @@
         </State>
       {/if}
 
-      <p class="docs-end">Takedowns and legal requests: abuse@cyex.tv. Building on cyex.tv? See <a href="/developers">Developers</a>.</p>
+      <p class="docs-end">Takedowns and legal requests: <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>. Building on cyex.tv? See <a href="/developers">Developers</a>.</p>
     </div>
 
     <aside class="dp-panel" aria-label="Help panel">
@@ -142,6 +142,15 @@
         <h2 class="dp-label" id="hp-popular">Popular</h2>
         <ul class="dp-rows">
           {#each POPULAR as q (q.id)}<li><a class="dp-row" href="#{q.id}"><span>{q.q}</span>{@render chev()}</a></li>{/each}
+        </ul>
+      </section>
+      <section class="dp-sec" aria-labelledby="hp-policies">
+        <h2 class="dp-label" id="hp-policies">Policies</h2>
+        <ul class="dp-rows">
+          <li><a class="dp-row" href="/guidelines"><span>Emote guidelines</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/terms"><span>Terms of service</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/privacy"><span>Privacy policy</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/takedowns"><span>Takedowns</span>{@render chev()}</a></li>
         </ul>
       </section>
       <section class="dp-sec" aria-labelledby="hp-contact">

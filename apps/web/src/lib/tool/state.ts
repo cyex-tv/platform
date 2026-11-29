@@ -9,8 +9,8 @@ export const STATE_LABEL: Record<EmoteState, string> = {
 };
 
 export const STATE_HINT: Record<EmoteState, string> = {
-  PENDING: 'Waiting for a moderator. You can already use it in your own sets.',
-  APPROVED: 'Approved: it works wherever it’s in a set. Its visibility says who can find it.',
-  REJECTED: 'A moderator turned it down. Only you can see it.',
+  PENDING: 'Waiting for moderator review. You can already use it in your own sets.',
+  APPROVED: 'Active in any set that includes it. Visibility controls who can find it.',
+  REJECTED: 'Not approved by a moderator. Only visible to you.',
   TAKEN_DOWN: 'Removed everywhere after a report.',
 };

@@ -37,7 +37,7 @@
 />
 
 <Dialog bind:this={dialog} title="Leave without saving?" titleId="leave-title" describedby="leave-body">
-  <p id="leave-body" class="ui-hint">Leaving loses {what}.</p>
+  <p id="leave-body" class="ui-hint">If you leave now, you’ll lose {what}.</p>
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Stay</button>
     <button class="ui-btn danger" type="button" onclick={leave}>Leave</button>

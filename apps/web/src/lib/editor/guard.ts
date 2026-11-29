@@ -13,13 +13,13 @@ export const MAX_FILE_BYTES = 512 * 1024 * 1024;
 export const MAX_SIDE = 16_384;
 
 export function assertFileSize(bytes: number) {
-  if (bytes > MAX_FILE_BYTES) throw new Failure('That file is over 512 MB, too big for the editor to open. Trim or compress it first.');
+  if (bytes > MAX_FILE_BYTES) throw new Failure('This file exceeds 512 MB and is too large to open. Trim or compress it first.');
 }
 
 /** Refuses a canvas that is empty, too wide or tall, or has more pixels than one budget. */
 export function assertCanvasSize(w: number, h: number, maxPixels: number) {
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) throw new Failure('That file’s picture has no size.');
-  if (w > MAX_SIDE || h > MAX_SIDE || w * h > maxPixels) throw new Failure('That picture is too large for the editor to open. Shrink it first.');
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) throw new Failure('This picture has invalid dimensions.');
+  if (w > MAX_SIDE || h > MAX_SIDE || w * h > maxPixels) throw new Failure('This picture is too large to open. Shrink it first.');
 }
 
 /**
@@ -29,7 +29,7 @@ export function assertCanvasSize(w: number, h: number, maxPixels: number) {
  */
 export function assertDecodable(w: number, h: number, frames: number, b: Budget) {
   assertCanvasSize(w, h, b.pixels);
-  if (frames > b.frames * 10) throw new Failure('That file has too many frames for the editor to open.');
+  if (frames > b.frames * 10) throw new Failure('This file has too many frames to open.');
 }
 
 /** A GIF's logical screen size from its first 10 bytes, before the file is parsed. */
@@ -50,7 +50,7 @@ export function readGif(buf: ArrayBuffer, b: Budget): { gif: ParsedGif; frames: 
   const gif = parseGIF(buf);
   const frames = gif.frames.filter((f): f is GifFrame => 'image' in f && !!f.image);
   const { width, height } = gif.lsd;
-  if (!frames.length || !width || !height) throw new Failure('That GIF has no pictures in it.');
+  if (!frames.length || !width || !height) throw new Failure('This GIF contains no frames.');
   assertDecodable(width, height, frames.length, b);
   for (const f of frames.slice(0, b.frames)) assertCanvasSize(f.image.descriptor.width, f.image.descriptor.height, b.pixels);
   return { gif, frames, width, height };

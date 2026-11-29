@@ -20,7 +20,7 @@
     pictureError = null;
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      pictureError = 'Choose a picture file (PNG, JPEG, GIF or WebP).';
+      pictureError = 'Choose a picture file (PNG, JPEG, GIF, or WebP).';
       return;
     }
     try {
@@ -71,9 +71,9 @@
 {:else if def.t === 'image'}
   <div class="ps-field">
     <label for="{uid}-f">{def.l}</label>
-    {#if value}<div class="ps-imgbox"><img src={String(value)} alt="Chosen for this layer" /></div>{/if}
+    {#if value}<div class="ps-imgbox"><img src={String(value)} alt="Selected for this layer" /></div>{/if}
     <input id="{uid}-f" type="file" accept="image/png,image/jpeg,image/gif,image/webp" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickPicture(f); }} />
-    {#if pictureError}<p class="ps-msg" role="alert">{pictureError}</p>{:else}<p class="ps-hint">Large pictures are scaled to 512 px. The picture stays in this paint.</p>{/if}
+    {#if pictureError}<p class="ps-msg" role="alert">{pictureError}</p>{:else}<p class="ps-hint">Large pictures are scaled down to 512 px and embedded in this paint.</p>{/if}
   </div>
 {:else if def.t === 'stops'}
   <Stops label={def.l} stops={toHexStops(value as EngineStop[])} min={1} max={24} onchange={(s) => onchange(fromHexStops(s))} />
@@ -84,17 +84,17 @@
     {#each pal.colors as c, i (i)}
       <div class="ps-rowcard">
         <div class="ps-rowhead">
-          <strong>Colour {i + 1}</strong>
-          <button type="button" class="ui-icon" aria-label="Remove colour {i + 1}" title="Remove" disabled={pal.colors.length <= 1} onclick={() => setPal({ colors: pal.colors.filter((_, j) => j !== i) })}><Glyph name="trash" /></button>
+          <strong>Color {i + 1}</strong>
+          <button type="button" class="ui-icon" aria-label="Remove color {i + 1}" title="Remove" disabled={pal.colors.length <= 1} onclick={() => setPal({ colors: pal.colors.filter((_, j) => j !== i) })}><Glyph name="trash" /></button>
         </div>
-        <Colour label="Colour {i + 1}" hideLabel value={withAlpha(c.c, c.a ?? 1)} onchange={(h) => setColour(i, { c: opaque(h).toLowerCase(), a: round4(alphaOf(h)) })} />
-        <Slider label="Strength" min={0} max={4} step={0.05} value={c.w} hint="Its share of the colours" onchange={(w) => setColour(i, { w })} />
+        <Colour label="Color {i + 1}" hideLabel value={withAlpha(c.c, c.a ?? 1)} onchange={(h) => setColour(i, { c: opaque(h).toLowerCase(), a: round4(alphaOf(h)) })} />
+        <Slider label="Strength" min={0} max={4} step={0.05} value={c.w} hint="Weight in the color mix" onchange={(w) => setColour(i, { w })} />
       </div>
     {/each}
     <div class="ui-actions">
-      <button type="button" class="ui-btn secondary small" disabled={pal.colors.length >= 24} onclick={() => setPal({ colors: [...pal.colors, { ...pal.colors[pal.colors.length - 1] }] })}><Glyph name="plus" /> Add colour</button>
+      <button type="button" class="ui-btn secondary small" disabled={pal.colors.length >= 24} onclick={() => setPal({ colors: [...pal.colors, { ...pal.colors[pal.colors.length - 1] }] })}><Glyph name="plus" /> Add color</button>
     </div>
-    <Slider label="Smoothness" min={0} max={1} step={0.01} value={pal.blend} hint="0 gives hard bands, 1 smooth blends" onchange={(blend) => setPal({ blend })} />
-    <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" checked={pal.loop} onchange={(e) => setPal({ loop: e.currentTarget.checked })} /> Loop the last colour back into the first</label>
+    <Slider label="Smoothness" min={0} max={1} step={0.01} value={pal.blend} hint="0 for hard bands, 1 for smooth blends" onchange={(blend) => setPal({ blend })} />
+    <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" checked={pal.loop} onchange={(e) => setPal({ loop: e.currentTarget.checked })} /> Loop last color back into the first</label>
   </div>
 {/if}

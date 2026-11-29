@@ -67,7 +67,7 @@
     const row = target;
     try {
       const r = await gql(REFUND_ORDER, { id: row.id, reason });
-      notify(`${iso(row.itemName)} refunded. The cosmetics were taken back.`);
+      notify(`${iso(row.itemName)} refunded. Cosmetics revoked.`);
       L.set(L.data ? { ...L.data, items: L.data.items.map((o) => (o.id === r.refundOrder.id ? r.refundOrder : o)) } : null);
       loadShopCounts();
     } catch (e) {
@@ -83,7 +83,7 @@
   const STATES: { value: Status | ''; label: string }[] = [
     { value: '', label: 'All' },
     { value: 'PAID', label: 'Paid' },
-    { value: 'PENDING', label: 'Waiting' },
+    { value: 'PENDING', label: 'Pending' },
     { value: 'REFUNDED', label: 'Refunded' },
     { value: 'FAILED', label: 'Not completed' },
   ];
@@ -125,7 +125,7 @@
   <Split label="Order" open={!!picked} onclose={() => pick(null)}>
     <Bar title="Orders" count={L.data ? `${count(L.data.total)} ${L.data.total === 1 ? 'order' : 'orders'}` : null}>
       {#snippet tools()}
-        <Segmented label="State" size="s" options={STATES} value={status} onchange={(v) => go({ status: v })} />
+        <Segmented label="Status" size="s" options={STATES} value={status} onchange={(v) => go({ status: v })} />
         <label class="tb">
           <span class="sr-only">Item</span>
           <select class="ui-input" value={itemId} onchange={(e) => go({ item: e.currentTarget.value })}>
@@ -143,7 +143,7 @@
       {#snippet children(r)}
         {#if !r.items.length}
           <State title={filtered ? 'No orders match.' : 'No orders yet.'}>
-            {filtered ? 'Try another state, item or account.' : 'Orders show up here when someone starts a checkout.'}
+            {filtered ? 'Try another status, item, or account.' : 'Orders appear here once someone starts checkout.'}
             {#snippet actions()}{#if pageNo > 1}<button class="ui-btn secondary" type="button" onclick={() => go({ page: 1 })}>First page</button>{/if}{/snippet}
           </State>
         {:else}
@@ -151,7 +151,7 @@
           <div class="tablebox">
           <table class="adm-table stack">
             <thead>
-              <tr><th class="when">When</th><th class="buyer">Buyer</th><th>Item</th><th class="num" style="width:76px">Amount</th><th style="width:88px">State</th><th class="sec" style="width:96px">Gift</th></tr>
+              <tr><th class="when">When</th><th class="buyer">Buyer</th><th>Item</th><th class="num" style="width:76px">Amount</th><th style="width:88px">Status</th><th class="sec" style="width:96px">Gift</th></tr>
             </thead>
             <tbody bind:this={body} use:gridKeys={'tr[data-item]'}>
               {#each r.items as o, n (o.id)}
@@ -181,7 +181,7 @@
 
     {#snippet empty()}
       <div class="adm-ip-head"><span class="adm-label">Order</span></div>
-      <p class="none">Pick an order to see who paid, who got it, and refund it.</p>
+      <p class="none">Select an order to view payment details and the recipient, or to refund it.</p>
     {/snippet}
 
     {#snippet panel()}
@@ -196,25 +196,25 @@
             <h2 class="adm-name"><bdi>{clean(o.itemName)}</bdi></h2>
             <p class="adm-flags"><span class:ok={o.status === 'PAID'} class:warn={o.status === 'FAILED'}>{orderStatusText(o.status as OrderStatus)}</span><span class="adm-num">{amount(o)}</span></p>
             {#if o.refundRejectedAt}
-              <p class="flag" role="note"><Icon name="flag" size={14} />Paddle rejected this refund on {dateTime(o.refundRejectedAt)}; the cosmetics stay revoked. Look at it in Paddle.</p>
+              <p class="flag" role="note"><Icon name="flag" size={14} />Paddle rejected this refund on {dateTime(o.refundRejectedAt)}. The cosmetics remain revoked; check the transaction in Paddle.</p>
             {/if}
           </section>
           <section class="adm-sec">
             <h3 class="adm-label">People</h3>
             <dl class="adm-kv">
               <dt>Buyer</dt>
-              <dd class="txt">{#if o.buyer}<button class="link" type="button" title="Show this account's orders" onclick={() => byAccount(o.buyer!)}><bdi>{clean(o.buyer.displayName)}</bdi></button>{:else}{gone}{/if}</dd>
-              <dt>Got it</dt>
-              <dd class="txt">{#if o.recipient}<button class="link" type="button" title="Show this account's orders" onclick={() => byAccount(o.recipient!)}><bdi>{clean(o.recipient.displayName)}</bdi></button>{:else}{gone}{/if}{#if o.gift}{" "}(gift){/if}</dd>
+              <dd class="txt">{#if o.buyer}<button class="link" type="button" title="Show this account’s orders" onclick={() => byAccount(o.buyer!)}><bdi>{clean(o.buyer.displayName)}</bdi></button>{:else}{gone}{/if}</dd>
+              <dt>Recipient</dt>
+              <dd class="txt">{#if o.recipient}<button class="link" type="button" title="Show this account’s orders" onclick={() => byAccount(o.recipient!)}><bdi>{clean(o.recipient.displayName)}</bdi></button>{:else}{gone}{/if}{#if o.gift}{" "}(gift){/if}</dd>
             </dl>
           </section>
           <section class="adm-sec">
             <h3 class="adm-label">Payment</h3>
             <dl class="adm-kv">
-              <dt>Price when started</dt><dd>{price(o.amountCents, o.currency)}</dd>
-              {#if o.paidTotalCents != null}<dt>Paid, tax included</dt><dd>{price(o.paidTotalCents, o.paidCurrency ?? o.currency)}</dd>{/if}
-              {#if o.providerTransactionId}<dt>Paddle</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
-              <dt>Order</dt><dd class="mono">{o.id}</dd>
+              <dt>Price at checkout</dt><dd>{price(o.amountCents, o.currency)}</dd>
+              {#if o.paidTotalCents != null}<dt>Paid (tax included)</dt><dd>{price(o.paidTotalCents, o.paidCurrency ?? o.currency)}</dd>{/if}
+              {#if o.providerTransactionId}<dt>Paddle transaction</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
+              <dt>Order ID</dt><dd class="mono">{o.id}</dd>
             </dl>
           </section>
           <section class="adm-sec">
@@ -235,9 +235,9 @@
           {#if o.status === 'PAID'}
             <section class="adm-sec">
               <div class="adm-acts">
-                <button class="ui-btn danger small" type="button" onclick={() => { target = o; refund.open(); }}>Refund…</button>
+                <button class="ui-btn danger small" type="button" onclick={() => { target = o; refund.open(); }}>Refund</button>
               </div>
-              <p class="ui-hint">Refunds the full amount in Paddle and takes the cosmetics back.</p>
+              <p class="ui-hint">Refunds the full amount in Paddle and revokes the cosmetics.</p>
             </section>
           {/if}
         </div>
@@ -245,7 +245,7 @@
     {/snippet}
   </Split>
 
-  <ReasonDialog bind:this={refund} title={target ? `Refund ${iso(target.itemName)}` : 'Refund'} hint="Staff only. The buyer is not shown it. 1 to 500 characters." action="Refund" danger max={500} describe={staffMessage} onsubmit={doRefund} />
+  <ReasonDialog bind:this={refund} title={target ? `Refund ${iso(target.itemName)}` : 'Refund'} hint="Staff only. Hidden from the buyer. 1 to 500 characters." action="Refund" danger max={500} describe={staffMessage} onsubmit={doRefund} />
 </Gate>
 
 <style>

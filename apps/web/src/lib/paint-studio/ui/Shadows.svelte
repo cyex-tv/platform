@@ -25,7 +25,7 @@
     <span class="ps-count" class:ps-count-bad={shadows.length > LIMITS.shadowsMax}>{shadows.length} of {LIMITS.shadowsMax}</span>
   </div>
   {#if general}<p class="ps-msg" role="alert">{general}</p>{/if}
-  {#if !shadows.length}<p class="ps-hint">No shadows. Each one is drawn under the name, in order.</p>{/if}
+  {#if !shadows.length}<p class="ps-hint">No shadows yet. Shadows are drawn under the name in order.</p>{/if}
   {#each shadows as s, i (i)}
     <div class="ps-rowcard">
       <div class="ps-rowhead">
@@ -35,9 +35,9 @@
         <button type="button" class="ui-icon" aria-label="Remove shadow {i + 1}" title="Remove" onclick={() => onchange(shadows.filter((_, j) => j !== i))}><Glyph name="trash" /></button>
       </div>
       {#if rowIssue(i)}<p class="ps-msg">{rowIssue(i)}</p>{/if}
-      <Colour label="Shadow {i + 1} colour" hideLabel value={s.color} onchange={(c) => set(i, { color: c })} />
-      <Slider label="Across" unit="px" min={-LIMITS.offsetMax} max={LIMITS.offsetMax} step={0.5} value={s.x} onchange={(v) => set(i, { x: v })} />
-      <Slider label="Down" unit="px" min={-LIMITS.offsetMax} max={LIMITS.offsetMax} step={0.5} value={s.y} onchange={(v) => set(i, { y: v })} />
+      <Colour label="Shadow {i + 1} color" hideLabel value={s.color} onchange={(c) => set(i, { color: c })} />
+      <Slider label="X offset" unit="px" min={-LIMITS.offsetMax} max={LIMITS.offsetMax} step={0.5} value={s.x} onchange={(v) => set(i, { x: v })} />
+      <Slider label="Y offset" unit="px" min={-LIMITS.offsetMax} max={LIMITS.offsetMax} step={0.5} value={s.y} onchange={(v) => set(i, { y: v })} />
       <Slider label="Blur" unit="px" min={0} max={LIMITS.radiusMax} step={0.5} value={s.radius} onchange={(v) => set(i, { radius: v })} />
     </div>
   {/each}

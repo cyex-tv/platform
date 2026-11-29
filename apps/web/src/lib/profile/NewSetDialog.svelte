@@ -19,7 +19,7 @@
   let failure = $state('');
   let creating = $state(false);
   let tried = $state(false);
-  const nameError = $derived(tried && !name.trim() ? 'Give it a name.' : failure || null);
+  const nameError = $derived(tried && !name.trim() ? 'Enter a name.' : failure || null);
 
   function pickKind(k: SetKind) {
     kind = k;
@@ -49,7 +49,7 @@
       await goto(`/me/sets/${r.createSet.id}`);
     } catch (err) {
       // In the dialog, where it is seen (a toast would sit behind it).
-      failure = err instanceof ApiError && err.message ? err.message : 'That didn’t work. Try again.';
+      failure = err instanceof ApiError && err.message ? err.message : 'Couldn’t create the set. Try again.';
     } finally {
       creating = false;
     }
@@ -63,8 +63,8 @@
     {#if nameError}<span class="ui-error" id="new-set-err" role="alert">{nameError}</span>{/if}
   </label>
   <div class="ui-field">
-    <span class="ui-label" id="kind-label">Kind</span>
-    <Segmented label="Kind" options={[{ value: 'CHANNEL', label: 'Channel', icon: 'tv' }, { value: 'PERSONAL', label: 'Personal', icon: 'user', disabled: hasPersonal }]} value={kind} onchange={pickKind} />
+    <span class="ui-label" id="kind-label">Type</span>
+    <Segmented label="Type" options={[{ value: 'CHANNEL', label: 'Channel', icon: 'tv' }, { value: 'PERSONAL', label: 'Personal', icon: 'user', disabled: hasPersonal }]} value={kind} onchange={pickKind} />
     <span class="ui-hint">
       {#if hasPersonal}{mine ? 'You have' : 'This account has'} a personal set already; there’s one per account.{:else if kind === 'PERSONAL'}Approved emotes only, shown wherever {mine ? 'you chat' : 'they chat'}.{:else}For a channel’s chat. Pick it as the active set in Channels.{/if}
     </span>

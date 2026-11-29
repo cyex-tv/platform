@@ -62,11 +62,11 @@ describe('profile About panel', () => {
     render(ProfileAbout, { accountId: 'A1', profile, uploads: 1234 });
     const dl = document.querySelector('dl.kv')!;
     const pairs = [...dl.querySelectorAll('dt')].map((dt) => `${dt.textContent}=${dt.nextElementSibling?.textContent}`);
-    expect(pairs).toEqual(['Public uploads=1.234', 'Channels showing a set=2', 'Connections=2', 'Editors=23', 'Member since=2026/11/08']);
+    expect(pairs).toEqual(['Public uploads=1.234', 'Channels with an active set=2', 'Connections=2', 'Editors=23', 'Member since=2026/11/08']);
   });
 
   it('says so when nobody else edits', () => {
     render(ProfileAbout, { accountId: 'A1', profile: { ...profile, editors: [] } as PublicProfile, uploads: 0 });
-    expect(screen.getByText('Nobody else edits this channel.')).toBeTruthy();
+    expect(screen.getByText('No editors yet.')).toBeTruthy();
   });
 });

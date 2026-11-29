@@ -10,9 +10,9 @@ describe('the upload quota line', () => {
   });
 
   it('at the cap it is full and says so, for you or the account you upload for', () => {
-    expect(quotaView(q(20))?.refusal).toBe('You have 20 emotes waiting for review. Upload more once some are reviewed.');
+    expect(quotaView(q(20))?.refusal).toBe('You have 20 emotes waiting for review. You can upload more once some are reviewed.');
     expect(quotaView(q(20))?.full).toBe(true);
-    expect(quotaView(q(1, 1), true)?.refusal).toBe('That account has 1 emote waiting for review. Upload more once some are reviewed.');
+    expect(quotaView(q(1, 1), true)?.refusal).toBe('That account has 1 emote waiting for review. You can upload more once some are reviewed.');
     // A role lowered the cap below what already waits.
     expect(quotaView(q(30, 25))).toMatchObject({ full: true, room: 0 });
   });

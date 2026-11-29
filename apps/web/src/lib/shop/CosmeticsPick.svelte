@@ -35,7 +35,7 @@
   <label class="find">
     <span class="sr-only">Search badges and paints</span>
     <Icon name="search" size={15} />
-    <input class="ui-input" type="search" placeholder="Search" bind:value={find} autocomplete="off" />
+    <input class="ui-input" type="search" placeholder="Search…" bind:value={find} autocomplete="off" />
   </label>
   <div class="cols">
     <div class="col">
@@ -50,7 +50,7 @@
             </label>
           </li>
         {:else}
-          <li class="none">{badges.length ? 'No badge matches.' : 'No badges yet.'}</li>
+          <li class="none">{badges.length ? 'No matching badges.' : 'No badges yet.'}</li>
         {/each}
       </ul>
     </div>
@@ -66,7 +66,7 @@
             </label>
           </li>
         {:else}
-          <li class="none">{paints.length ? 'No paint matches.' : 'No paints yet.'}</li>
+          <li class="none">{paints.length ? 'No matching paints.' : 'No paints yet.'}</li>
         {/each}
       </ul>
     </div>

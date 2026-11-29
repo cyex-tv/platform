@@ -76,7 +76,7 @@
         status = 'invalid';
         return;
       }
-      problem = err instanceof ApiError && err.code === 'offline' ? err.message : 'That didn’t go through. Try again in a moment.';
+      problem = err instanceof ApiError && err.code === 'offline' ? err.message : 'Couldn’t complete authorization. Try again.';
       return;
     }
     allowed = allow;
@@ -91,7 +91,7 @@
       await signOut();
     } catch {
       busy = null;
-      problem = 'Signing out didn’t work. Try again in a moment.';
+      problem = 'Couldn’t sign out. Try again.';
       return;
     }
     forgetMe();
@@ -109,19 +109,19 @@
 <ColumnLayout top>
   <div class="center">
     {#if status === 'loading'}
-      <div class="wide"><State kind="loading" title="Loading" /></div>
+      <div class="wide"><State kind="loading" title="Loading…" /></div>
     {:else if status === 'failed'}
       <div class="wide">
-        <State kind="error" title="This page didn’t load" level={1}>
-          Nothing was allowed. Try again in a moment.
+        <State kind="error" title="Couldn’t load this page" level={1}>
+          No access was granted. Try again in a moment.
           {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={load}>Try again</button>{/snippet}
         </State>
       </div>
     {:else if status === 'invalid' || !request || !client}
       <div class="wide">
-        <State kind="error" title="This sign-in link doesn’t work" level={1}>
-          It’s incomplete or not from an app cyex.tv knows. Start signing in again from the app.
-          {#snippet actions()}<a class="ui-btn secondary" href="/">Go to the front page</a>{/snippet}
+        <State kind="error" title="This sign-in link isn’t valid" level={1}>
+          The link is incomplete or from an unrecognized app. Try signing in again from the app.
+          {#snippet actions()}<a class="ui-btn secondary" href="/">Back to home</a>{/snippet}
         </State>
       </div>
     {:else}
@@ -144,16 +144,16 @@
         </ul>
 
         {#if status === 'signin'}
-          <p class="lead">Sign in with the account you use on cyex.tv. You come back here afterwards.</p>
+          <p class="lead">Sign in with your cyex.tv account. You’ll return here automatically.</p>
           <div class="choices">
             <a class="btn btn-s big" href={signInUrl('twitch', here)}>Continue with Twitch</a>
             <a class="btn btn-s big" href={signInUrl('kick', here)}>Continue with Kick</a>
           </div>
         {:else if status === 'done'}
           <p class="lead done" role="status">
-            {allowed ? `Done. Go back to ${client.name}; it finishes signing in by itself.` : `Not allowed. ${client.name} wasn’t given access.`}
+            {allowed ? `All set. Return to ${client.name} to finish signing in.` : `Access denied. ${client.name} wasn’t granted access.`}
           </p>
-          <p class="fine note">If nothing happens, close this tab and start again from the app.</p>
+          <p class="fine note">If nothing happens, close this tab and try again from the app.</p>
         {:else if me}
           <div class="account">
             <Avatar src={who?.avatar ?? null} {name} size={32} />
@@ -175,7 +175,7 @@
             </button>
           </div>
           <p class="fine note">
-            It can’t upload, delete or change your account. Sign it out any time with
+            This app can’t upload emotes, or change or delete your account. You can revoke access anytime under
             <a href="/me/account">Your profile → Account → Sign out everywhere</a>.
           </p>
         {/if}

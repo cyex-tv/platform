@@ -21,9 +21,9 @@
   const TEXT_MAX = 200;
   const KINDS = (['INFO', 'MAINTENANCE', 'CAMPAIGN'] as const).map((k) => ({ value: k, label: KIND[k].label, icon: KIND[k].icon }));
   const HINT: Record<AnnouncementKind, string> = {
-    INFO: 'News or a tip: something new on cyex.tv.',
-    MAINTENANCE: 'Downtime, or something that doesn’t work right now.',
-    CAMPAIGN: 'An event or a sale. Add an emote or a badge to show beside the line.',
+    INFO: 'News, tips, or product updates.',
+    MAINTENANCE: 'Planned downtime or active service issues.',
+    CAMPAIGN: 'Events or sales. Optionally add an emote or badge beside the message.',
   };
 
   // The form starts from the row once; the page keys this component on the row's id.
@@ -42,15 +42,15 @@
   let form: HTMLFormElement;
 
   const errors = $derived({
-    text: tried && (!text.trim() || [...text.trim()].length > TEXT_MAX) ? `Write one line of 1 to ${TEXT_MAX} characters.` : null,
-    link: tried && linkUrl.trim() && !safeLink(linkUrl) ? 'Use https:// or a path on cyex.tv, like /shop.' : null,
+    text: tried && (!text.trim() || [...text.trim()].length > TEXT_MAX) ? `Enter 1 to ${TEXT_MAX} characters.` : null,
+    link: tried && linkUrl.trim() && !safeLink(linkUrl) ? 'Use an https:// URL or a cyex.tv path like /shop.' : null,
     label: tried && linkLabel.trim() && !linkUrl.trim() ? 'Add a link for these words, or leave them empty.' : null,
-    emote: tried && emote.trim() && !emoteIdFrom(emote) ? 'Paste an emote’s link or ID.' : null,
+    emote: tried && emote.trim() && !emoteIdFrom(emote) ? 'Enter a valid emote link or ID.' : null,
     ends:
       tried && ends && Date.parse(ends) <= Date.now()
-        ? 'Pick a time in the future, or leave it empty.'
+        ? 'Choose a future time, or leave empty.'
         : tried && ends && starts && Date.parse(ends) <= Date.parse(starts)
-          ? 'The end comes after the start.'
+          ? 'End time must be after the start time.'
           : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
@@ -98,10 +98,10 @@
     <AnnouncementPreview {kind} {text} href={safeLink(linkUrl)} {linkLabel} emote={emotePic} emoteSet={!!emote.trim()} badge={emote.trim() ? null : badge} />
   </section>
   <section class="adm-sec">
-    <h3 class="adm-label">Line</h3>
+    <h3 class="adm-label">Message</h3>
     <div class="adm-lv">
-      <span class="l">Kind</span>
-      <div class="v"><Segmented label="Kind" options={KINDS} value={kind} onchange={(v) => (kind = v)} size="s" /><span class="ui-hint">{HINT[kind]}</span></div>
+      <span class="l">Type</span>
+      <div class="v"><Segmented label="Type" options={KINDS} value={kind} onchange={(v) => (kind = v)} size="s" /><span class="ui-hint">{HINT[kind]}</span></div>
     </div>
     <label class="adm-lv">
       <span class="l">Text<small><span class="adm-num">{[...text.trim()].length}</span> of {TEXT_MAX}</small></span>
@@ -126,7 +126,7 @@
     </label>
   </section>
   <section class="adm-sec">
-    <h3 class="adm-label">Beside the line</h3>
+    <h3 class="adm-label">Emote or badge</h3>
     <label class="adm-lv">
       <span class="l">Emote<small>Link or ID, approved only</small></span>
       <div class="v">
@@ -145,7 +145,7 @@
     </label>
   </section>
   <section class="adm-sec">
-    <h3 class="adm-label">Window</h3>
+    <h3 class="adm-label">Schedule</h3>
     <label class="adm-lv">
       <span class="l">Starts<small>Empty: when saved</small></span>
       <div class="v"><input class="ui-input" type="datetime-local" bind:value={starts} /></div>
@@ -161,7 +161,7 @@
   <section class="adm-sec">
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <div class="adm-acts row">
-      <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : row ? 'Save changes' : 'Put it up'}</button>
+      <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : row ? 'Save' : 'Publish'}</button>
     </div>
   </section>
 </form>

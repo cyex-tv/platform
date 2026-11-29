@@ -87,7 +87,7 @@
     if (busy) return;
     error = '';
     if (!reason.trim()) {
-      error = 'Give a reason. Staff see it in the history; the account doesn’t.';
+      error = 'Enter a reason. Visible to staff only.';
       return;
     }
     let ends: string | null;
@@ -100,7 +100,7 @@
     busy = true;
     try {
       status = (await gql(PLACE_RESTRICTION, { accountId, input: { kind, until: ends, reason: reason.trim() } })).placeRestriction;
-      notify(`${label(kind)}: restricted ${ends ? `until ${dateTime(ends)}` : 'for good'}.`);
+      notify(`${label(kind)} restricted ${ends ? `until ${dateTime(ends)}` : 'permanently'}.`);
       dialog.close();
       loadHistory();
     } catch (err) {
@@ -115,7 +115,7 @@
     busy = true;
     try {
       status = (await gql(LIFT_RESTRICTION, { accountId, kind: k })).liftRestriction;
-      notify(`${label(k)}: lifted.`);
+      notify(`Restriction lifted: ${label(k)}.`);
       loadHistory();
     } catch (err) {
       fail(err);
@@ -136,12 +136,12 @@
       <span class="l">
         <strong class:hot={active}>{h.label}</strong>
         <small class:hot={active}>
-          {#if !active}{h.hint}{:else if end}{h.stopped} until <span class="ui-num">{dateTime(end)}</span>{:else}{h.stopped} for good{/if}
+          {#if !active}{h.hint}{:else if end}{h.stopped} until <span class="ui-num">{dateTime(end)}</span>{:else}{h.stopped} permanently{/if}
         </small>
       </span>
       <div class="v end">
         {#if mayChange && active}
-          <button class="ui-btn ghost small" type="button" disabled={busy} onclick={() => open(h.kind)}>Change</button>
+          <button class="ui-btn ghost small" type="button" disabled={busy} onclick={() => open(h.kind)}>Edit</button>
         {/if}
         <input class="ui-switch" type="checkbox" role="switch" aria-label={h.label} checked={active} disabled={!mayChange || busy}
           onchange={(e) => { e.currentTarget.checked = active; if (active) lift(h.kind); else open(h.kind); }} />
@@ -152,7 +152,7 @@
 
   <h3 class="box-sub">History</h3>
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load history">
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={loadHistory}>Try again</button>{/snippet}
     </State>
   {:else if !history}
@@ -170,8 +170,8 @@
           </span>
           <span class="meta ui-hint">
             <span class="ui-num">{dateTime(r.createdAt)}</span> by <AccountLink id={r.createdBy} />
-            � {r.endsAt ? `until ${dateTime(r.endsAt)}` : 'for good'}
-            {#if !r.active}� {ended(r)}{#if r.liftedBy}{' '}by <AccountLink id={r.liftedBy} />{/if}{/if}
+            · {r.endsAt ? `until ${dateTime(r.endsAt)}` : 'permanently'}
+            {#if !r.active}· {ended(r)}{#if r.liftedBy}{' '}by <AccountLink id={r.liftedBy} />{/if}{/if}
           </span>
         </li>
       {/each}
@@ -183,10 +183,10 @@
 <Dialog bind:this={dialog} class="restrict" titleId="rd-title" onsubmit={place}>
   {#snippet heading()}Restrict: {label(kind)}{/snippet}
   <div class="ui-field">
-    <span class="ui-label" aria-hidden="true">How long</span>
+    <span class="ui-label" aria-hidden="true">Duration</span>
     <!-- Six choices don't fit a phone's row: a menu there, the switch on wider screens. -->
-    <div class="len wide-only"><Segmented label="How long" size="s" options={DURATIONS} value={length} onchange={(v) => (length = v)} /></div>
-    <select class="ui-input narrow-only" aria-label="How long" bind:value={length}>
+    <div class="len wide-only"><Segmented label="Duration" size="s" options={DURATIONS} value={length} onchange={(v) => (length = v)} /></div>
+    <select class="ui-input narrow-only" aria-label="Duration" bind:value={length}>
       {#each DURATIONS as d (d.value)}<option value={d.value}>{d.label}</option>{/each}
     </select>
     {#if length === 'custom'}
@@ -199,7 +199,7 @@
   <label class="ui-field">
     <span class="ui-label">Reason</span>
     <textarea class="ui-input" rows="3" maxlength="500" bind:value={reason} aria-describedby="rd-reason-hint"></textarea>
-    <span class="ui-hint" id="rd-reason-hint">Staff see it in the history; the account doesn’t.{#if kind === 'ACCOUNT'} Blocking signs them out everywhere.{/if}</span>
+    <span class="ui-hint" id="rd-reason-hint">Visible to staff only.{#if kind === 'ACCOUNT'} Blocking signs them out everywhere.{/if}</span>
   </label>
   {#if error}<p class="ui-error" role="alert">{error}</p>{/if}
   {#snippet footer()}

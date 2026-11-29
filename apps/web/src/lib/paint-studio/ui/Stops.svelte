@@ -7,7 +7,7 @@
   import Slider from './Slider.svelte';
 
   type Props = { stops: Stop[]; onchange: (s: Stop[]) => void; issues?: Issue[]; min?: number; max?: number; label?: string };
-  let { stops, onchange, issues = [], min = LIMITS.stopsMin, max = LIMITS.stopsMax, label = 'Colour stops' }: Props = $props();
+  let { stops, onchange, issues = [], min = LIMITS.stopsMin, max = LIMITS.stopsMax, label = 'Color stops' }: Props = $props();
 
   const ramp = $derived(`linear-gradient(90deg, ${stops.map((s) => `${s.color} ${s.at * 100}%`).join(', ')})`);
   const general = $derived(issues.find((i) => i.index == null)?.message ?? null);
@@ -54,7 +54,7 @@
           <strong>Stop {i + 1}</strong>
           <button type="button" class="ui-icon" aria-label="Remove stop {i + 1}" title="Remove stop {i + 1}" disabled={stops.length <= min} onclick={() => remove(i)}><Glyph name="trash" /></button>
         </div>
-        <Colour label="Stop {i + 1} colour" hideLabel value={s.color} onchange={(c) => set(i, { color: c })} error={rowIssue(i)} />
+        <Colour label="Stop {i + 1} color" hideLabel value={s.color} onchange={(c) => set(i, { color: c })} error={rowIssue(i)} />
         <Slider label="Position" unit="%" min={0} max={100} step={0.1} value={round4(s.at * 100)} onchange={(v) => set(i, { at: round4(v / 100) })} />
       </div>
     {/each}
@@ -64,5 +64,5 @@
     <button type="button" class="ui-btn ghost small" onclick={reverse} disabled={stops.length < 2}>Reverse</button>
     <button type="button" class="ui-btn ghost small" onclick={spread} disabled={stops.length < 2}>Space evenly</button>
   </div>
-  {#if stops.length >= max}<p class="ps-hint">That’s the most stops a paint can have.</p>{/if}
+  {#if stops.length >= max}<p class="ps-hint">Maximum number of stops reached.</p>{/if}
 </div>

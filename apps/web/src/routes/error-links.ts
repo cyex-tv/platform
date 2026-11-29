@@ -6,16 +6,16 @@
 export type Way = { href: string; label: string; icon: 'search' | 'shop' | 'help' | 'changelog' };
 
 const SEARCH: Way = { href: '/search', label: 'Browse emotes', icon: 'search' };
-const SHOP: Way = { href: '/shop', label: 'The shop', icon: 'shop' };
+const SHOP: Way = { href: '/shop', label: 'Shop', icon: 'shop' };
 const HELP: Way = { href: '/help', label: 'Help', icon: 'help' };
-const NEW: Way = { href: '/changelog', label: 'What changed lately', icon: 'changelog' };
+const NEW: Way = { href: '/changelog', label: 'Changelog', icon: 'changelog' };
 
 /** The places to offer on an error page for this path, the closest first. */
 export function elsewhere(pathname: string): Way[] {
   const p = pathname.toLowerCase();
   const first = /^\/(shop|redeem)\b/.test(p)
     ? SHOP
-    : /^\/(help|guidelines|developers|changelog|download)\b/.test(p)
+    : /^\/(help|guidelines|developers|changelog|download|terms|privacy|takedowns)\b/.test(p)
       ? HELP
       : SEARCH;
   return [first, ...[SEARCH, SHOP, HELP, NEW].filter((w) => w !== first)];

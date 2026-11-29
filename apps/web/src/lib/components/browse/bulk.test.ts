@@ -15,10 +15,10 @@ describe('plan', () => {
 describe('summary', () => {
   it('says what happened in one short paragraph', () => {
     expect(summary('Main', { added: 8, already: 1, overflow: 2, taken: 0, failed: 0 })).toBe(
-      'Added 8 to Main. 1 was already there. 2 didn’t fit: the set is full.',
+      'Added 8 to Main. 1 was already in the set. 2 didn’t fit because the set is full.',
     );
     expect(summary('Main', { added: 0, already: 0, overflow: 0, taken: 1, failed: 2 })).toBe(
-      'Nothing was added to Main. 1 has a name the set already uses. 2 couldn’t be added.',
+      'Nothing was added to Main. 1 has a name already used in this set. 2 couldn’t be added.',
     );
   });
 });

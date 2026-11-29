@@ -7,7 +7,7 @@
   onMount(syncTheme);
 </script>
 
-<button class="theme" type="button" onclick={toggleTheme} aria-label={theme.light ? 'Switch to dark' : 'Switch to light'}>
+<button class="theme" type="button" onclick={toggleTheme} aria-label={theme.light ? 'Switch to dark theme' : 'Switch to light theme'}>
   {#if theme.light}
     <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
       <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />

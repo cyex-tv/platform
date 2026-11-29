@@ -201,9 +201,7 @@ pub async fn revoke_all_sessions(state: &AppState, caller: &Caller) -> ApiResult
 /// Website only (`website_only` with an app token).
 pub async fn revoke_other_sessions(state: &AppState, caller: &Caller) -> ApiResult<u64> {
     if caller.via != Via::Cookie {
-        return Err(website_only(
-            "Sign out other sessions on cyex.tv, signed in there.",
-        ));
+        return Err(website_only("Use cyex.tv to sign out your other sessions."));
     }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     sessions::delete_for_account(&mut conn, caller.account_id, Some(&caller.token_hash))
@@ -239,7 +237,7 @@ pub async fn mark_read(
     if raw.len() > MARK_READ_MAX {
         return Err(ApiError::limit(
             "too_many",
-            "Mark at most 100 notifications at once.",
+            "You can mark up to 100 notifications at once.",
             MARK_READ_MAX as u64,
             cyex_tv_shared::limit_errors::n(raw.len()),
         ));
@@ -292,9 +290,7 @@ fn to_json<T: serde::Serialize>(value: &T) -> ApiResult<Value> {
 /// (`website_only` with an app token). 5 an hour. Audited (`account.exported`, no content).
 pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
     if caller.via != Via::Cookie {
-        return Err(website_only(
-            "Download your data on cyex.tv, signed in there.",
-        ));
+        return Err(website_only("Use cyex.tv to download your data."));
     }
     state
         .limits
@@ -304,10 +300,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
             Some(caller.account_id),
         )
         .map_err(|wait| {
-            rate_limited_in(
-                "You asked for a copy of your data a few times already. Try again in an hour.",
-                wait,
-            )
+            rate_limited_in("Too many data export requests. Try again in an hour.", wait)
         })?;
     let account_id = caller.account_id;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
@@ -594,7 +587,7 @@ pub async fn delete_account(
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "website_only",
-            "Delete your account on cyex.tv, signed in there.",
+            "Use cyex.tv to delete your account.",
         ));
     }
     if caller.owner {
@@ -611,7 +604,7 @@ pub async fn delete_account(
         .check(&ids::to_text(caller.account_id))
         .map_err(|wait| {
             rate_limited_in(
-                "That's a lot of tries to delete the account. Try again in an hour.",
+                "Too many account deletion attempts. Try again in an hour.",
                 wait,
             )
         })?;
@@ -644,7 +637,7 @@ pub async fn delete_account(
     if !confirms(confirm, &logins) {
         return Err(bad(
             "confirm_mismatch",
-            "Type one of your Twitch or Kick logins to confirm.",
+            "Enter one of your Twitch or Kick logins to confirm.",
         ));
     }
     let erase_after = Utc::now() + chrono::Duration::days(privacy::UNDO_DAYS);
@@ -714,7 +707,7 @@ pub async fn restore_account(state: &AppState, pending: &Caller) -> ApiResult<()
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "website_only",
-            "Restore your account on cyex.tv, signed in there.",
+            "Use cyex.tv to restore your account.",
         ));
     }
     let account_id = pending.account_id;
@@ -727,7 +720,7 @@ pub async fn restore_account(state: &AppState, pending: &Caller) -> ApiResult<()
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "nothing_to_restore",
-            "There's no deleted account to restore here.",
+            "There's no deleted account to restore.",
         ));
     }
     record_audit(

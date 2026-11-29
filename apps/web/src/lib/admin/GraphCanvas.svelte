@@ -566,7 +566,7 @@
   const focusNode = $derived(focusId ? graph.byId.get(focusId) ?? null : null);
   const announce = $derived(
     focused && focusNode
-      ? `${NODE_LABEL[focusNode.kind]}: ${labelOf(focusNode) || 'unnamed'}${focusNode.root ? '' : focusNode.active ? ', held now' : ', taken away'}, ${graph.edges.filter((e) => e.source === focusNode.id || e.target === focusNode.id).length} links${focusNode.id === selected ? ', picked' : ''}`
+      ? `${NODE_LABEL[focusNode.kind]}: ${labelOf(focusNode) || 'unnamed'}${focusNode.root ? '' : focusNode.active ? ', active' : ', revoked'}, ${graph.edges.filter((e) => e.source === focusNode.id || e.target === focusNode.id).length} links${focusNode.id === selected ? ', selected' : ''}`
       : '',
   );
 
@@ -668,7 +668,7 @@
       ondblclick={ondblclick}
     ></canvas>
   </div>
-  <p id="graph-desc" class="sr-only">{description} Arrow keys move between nodes, Enter picks one, Escape clears the pick, plus and minus zoom, 0 fits the graph.</p>
+  <p id="graph-desc" class="sr-only">{description} Use arrow keys to move between nodes, Enter to select, Escape to clear selection, plus and minus to zoom, and 0 to fit the graph.</p>
   <p class="sr-only" aria-live="polite">{announce}</p>
 </div>
 

@@ -86,10 +86,10 @@
 {:else if !pages.has(at)}
   <State kind="loading" title="Loading activity…" />
 {:else if !rows.length}
-  <State title="No activity yet.">Sets adding, renaming or removing this emote show up here.</State>
+  <State title="No activity yet.">Activity appears here when sets add, rename, or remove this emote.</State>
 {:else}
   <div class:busy><EmoteActivityRows items={rows} {name} /></div>
-  {#if failed !== null}<p class="fine err" role="alert">That page didn’t load. <button class="link" type="button" onclick={() => failed !== null && go(failed)}>Try again</button></p>{/if}
+  {#if failed !== null}<p class="fine err" role="alert">Couldn’t load this page. <button class="link" type="button" onclick={() => failed !== null && go(failed)}>Try again</button></p>{/if}
 {/if}
 
 <style>

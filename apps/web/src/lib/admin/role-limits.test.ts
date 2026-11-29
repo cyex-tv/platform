@@ -18,8 +18,8 @@ describe('role limits', () => {
     expect(valueProblem('  ')).toBeNull();
     expect(valueProblem('25')).toBeNull();
     expect(valueProblem('1000000')).toBeNull();
-    expect(valueProblem('0')).toMatch(/^1 to/);
-    expect(valueProblem('1000001')).toMatch(/^1 to/);
+    expect(valueProblem('0')).toMatch(/^Must be between 1 and/);
+    expect(valueProblem('1000001')).toMatch(/^Must be between 1 and/);
     expect(valueProblem('2.5')).toMatch(/whole number/);
     expect(valueProblem('-3')).toMatch(/whole number/);
     expect(valueProblem('lots')).toMatch(/whole number/);
@@ -36,19 +36,19 @@ describe('role limits', () => {
   });
 
   it('says what a limit allows in words', () => {
-    expect(per(60)).toBe('a minute');
-    expect(per(3600)).toBe('an hour');
+    expect(per(60)).toBe('per minute');
+    expect(per(3600)).toBe('per hour');
     expect(per(30)).toBe('per 30 seconds');
     expect(per(null)).toBeNull();
-    expect(amount(l('gql_account', 'REQUESTS'), 600)).toBe('600 a minute');
-    expect(amount(l('checkout', 'ACCOUNT', null, 3600), 1200)).toBe('1.200 an hour');
+    expect(amount(l('gql_account', 'REQUESTS'), 600)).toBe('600 per minute');
+    expect(amount(l('checkout', 'ACCOUNT', null, 3600), 1200)).toBe('1.200 per hour');
     expect(amount(l('pending_emotes', 'UPLOADS', null, null), 20)).toBe('20 at once');
     expect(amount(l('badge_max_side', 'MEDIA', null, null), 4096)).toBe('4.096 px');
     expect(amount(l('paint_max_bytes', 'MEDIA', null, null), 8 * 1024 * 1024)).toBe('8 MB');
     expect(amount(l('paint_max_bytes', 'MEDIA', null, null), 2.5 * 1024 * 1024)).toBe('2,5 MB');
     // Emote rules are fixed for everyone: no emote limit is described here.
     expect(Object.keys(LIMIT_INFO).filter((k) => k.startsWith('emote_max_'))).toEqual([]);
-    expect(info('pending_emotes').label).toBe('Waiting for review');
+    expect(info('pending_emotes').label).toBe('Pending review');
     expect(info('some_new_limit').label).toBe('some new limit');
   });
 
@@ -58,12 +58,12 @@ describe('role limits', () => {
     expect(valueProblem('2,5', bytes)).toBeNull();
     expect(valueProblem('2.5', bytes)).toBeNull();
     expect(valueProblem('16', bytes)).toBeNull();
-    expect(valueProblem('17', bytes)).toBe('0,01 to 16.');
-    expect(valueProblem('lots', bytes)).toMatch(/number of MB/);
+    expect(valueProblem('17', bytes)).toBe('Must be between 0,01 and 16.');
+    expect(valueProblem('lots', bytes)).toMatch(/value in MB/);
     const side = { key: 'badge_max_side', max: 1000 };
     expect(valueProblem('1000', side)).toBeNull();
-    expect(valueProblem('1001', side)).toBe('1 to 1.000.');
-    expect(valueProblem('0', side)).toBe('1 to 1.000.');
+    expect(valueProblem('1001', side)).toBe('Must be between 1 and 1.000.');
+    expect(valueProblem('0', side)).toBe('Must be between 1 and 1.000.');
     const refs = [bytes, side];
     const before = toValues([l('badge_max_bytes', 'MEDIA', 12 * 1024 * 1024, null), l('badge_max_side', 'MEDIA')]);
     expect(before).toEqual({ badge_max_bytes: '12', badge_max_side: '' });

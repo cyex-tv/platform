@@ -141,7 +141,7 @@
       cursor = got.next;
     } catch (e) {
       if (mine !== round) return;
-      problem = e instanceof Error ? e.message : 'That didn’t load.';
+      problem = e instanceof Error ? e.message : 'Couldn’t load activity. Try again.';
     } finally {
       if (mine === round) {
         busy = false;
@@ -160,7 +160,7 @@
   });
 </script>
 
-<PageHead title="Activity" line={full ? 'Changes to the sets, emotes, cosmetics and editors, newest first.' : 'The latest 100 changes to the sets, emotes, cosmetics and editors, newest first.'} />
+<PageHead title="Activity" line={full ? 'Recent changes to sets, emotes, cosmetics, and editors.' : 'Latest 100 changes to sets, emotes, cosmetics, and editors.'} />
 
 <div class="bar ui-compact" role="group" aria-label="Filter activity">
   <div class="groups" class:fade-start={fadeStart} class:fade-end={fadeEnd} bind:this={strip}><Segmented label="Show" size="s" options={GROUPS} value={group} onchange={(v) => set({ k: v === 'all' ? null : v })} /></div>
@@ -171,7 +171,7 @@
   </div>
 </div>
 {#if editorsFailed}
-  <RetryNote onretry={loadEditors}>Couldn’t load the editors to pick under “By”.</RetryNote>
+  <RetryNote onretry={loadEditors}>Couldn’t load editors for the “By” filter.</RetryNote>
 {/if}
 
 {#if first}
@@ -181,16 +181,16 @@
 {:else if !items.length}
   {#if filtered}
     <State title="Nothing matches.">
-      {full ? 'Nothing like that happened then. Try another date range, or show everything.' : 'Nothing like that in the latest 100 changes. Show everything instead.'}
+      {full ? 'No activity in this date range. Try another range, or show everything.' : 'No matching activity in the latest 100 changes. Show everything instead.'}
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={reset}>Show everything</button>{/snippet}
     </State>
   {:else}
-    <State title="Nothing yet.">Changes to the sets, emotes, cosmetics and editors show up here.</State>
+    <State title="No activity yet.">Changes to sets, emotes, cosmetics, and editors appear here.</State>
   {/if}
 {:else}
   <ActivityRows items={shown} {catalog} subject={accountId} />
   <div class="foot">
-    {#if capped}<p class="ui-hint end">That’s the latest 100. Older changes aren’t listed.</p>
+    {#if capped}<p class="ui-hint end">Showing the latest 100 changes. Older changes aren’t shown.</p>
     {:else}<LoadMore hasMore={more} {busy} error={problem} total={shown.length} onmore={() => next()} />{/if}
   </div>
 {/if}

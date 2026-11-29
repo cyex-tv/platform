@@ -110,7 +110,7 @@ pub async fn hide_emote(state: &AppState, caller: &Caller, id: &str) -> ApiResul
         List::HiddenEmotes,
         id,
         HIDDEN_EMOTES_MAX,
-        "You've hidden 1.000 emotes, the most there can be. Unhide some first.",
+        "You've reached the limit of 1.000 hidden emotes. Unhide some first.",
     )
     .await
 }
@@ -135,7 +135,7 @@ pub async fn hide_creator(state: &AppState, caller: &Caller, account_id: &str) -
         List::HiddenCreators,
         id,
         HIDDEN_CREATORS_MAX,
-        "You've hidden 200 creators, the most there can be. Unhide some first.",
+        "You've reached the limit of 200 hidden creators. Unhide some first.",
     )
     .await
 }

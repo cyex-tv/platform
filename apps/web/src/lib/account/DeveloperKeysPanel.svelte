@@ -44,7 +44,7 @@
     return gate.run(async () => {
       problem = '';
       if (!name.trim()) {
-        problem = 'Give the key a name, such as the bot that uses it.';
+        problem = 'Enter a name for the key, such as the bot using it.';
         return;
       }
       try {
@@ -64,7 +64,7 @@
     try {
       await gql(REVOKE_API_KEY, { id: k.id });
       keys = (keys ?? []).filter((x) => x.id !== k.id);
-      notify(`Revoked ${k.name}. It stops working at once.`);
+      notify(`Revoked ${k.name}. It’s no longer valid.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -75,7 +75,7 @@
   const peak = (k: Key) => Math.max(1, ...usageBars(k.usage).map((b) => b.requests));
 </script>
 
-<Section title="Developers" id="developers-h" count={keys ? `${count(keys.length)}/${MAX_KEYS}` : undefined} lead="API keys: read-only keys for bots and tools: send one as Authorization: Bearer <key>. They read public data at a higher rate than signed-out requests, never act as you, and keep working when you sign out. Revoke a key you no longer use.">
+<Section title="Developers" id="developers-h" count={keys ? `${count(keys.length)}/${MAX_KEYS}` : undefined} lead="Read-only API keys for bots and tools, sent as Authorization: Bearer <key>. Keys get higher rate limits for public data, can’t act as your account, and stay active when you sign out. Revoke any key you no longer need.">
   {#if keys === null}
     <div class="skel" aria-hidden="true"></div>
   {:else}
@@ -84,7 +84,7 @@
       {@const top = peak(k)}
       <Row label={k.name} hint={keyHint(k)}>
         <div class="key">
-          <code class="ui-mono prefix" title="The start of the key">{k.prefix}…</code>
+          <code class="ui-mono prefix" title="Key prefix">{k.prefix}…</code>
           <span class="use" role="img" aria-label={usageLine(k.usage)} title={usageLine(k.usage)}>
             {#each bars as b (b.day)}<span class="bar" style:height="{Math.max(b.requests ? 12 : 4, Math.round((b.requests / top) * 100))}%" class:zero={!b.requests}></span>{/each}
           </span>
@@ -93,11 +93,11 @@
       </Row>
       <p class="use-line ui-mono">{usageLine(k.usage)}</p>
     {:else}
-      <p class="empty">No keys yet. Make one for each bot or tool, so you can revoke it alone.</p>
+      <p class="empty">No API keys yet. Create a separate key for each bot or tool so you can revoke them individually.</p>
     {/each}
     {#if made}
       <div class="made" role="status">
-        <p>Copy your new key now. It isn't shown again.</p>
+        <p>Copy your new key now; it won’t be shown again.</p>
         <div class="tok">
           <input class="ui-input ui-mono" type="text" readonly aria-label="New API key" value={made} onfocus={(e) => e.currentTarget.select()} />
           <button class="ui-btn secondary small" type="button" onclick={() => copied.copy(made)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
@@ -108,9 +108,9 @@
     <form class="new" onsubmit={create}>
       <label class="sr" for="key-name">Key name</label>
       <input id="key-name" class="ui-input" type="text" maxlength="64" placeholder="Key name, such as my-chat-bot" bind:value={name} disabled={full} />
-      <button class="ui-btn secondary small" type="submit" disabled={gate.busy || full}>Make key</button>
+      <button class="ui-btn secondary small" type="submit" disabled={gate.busy || full}>Create key</button>
     </form>
-    {#if full}<p class="hint">You have {MAX_KEYS} keys, the most you may. Revoke one to make another.</p>{/if}
+    {#if full}<p class="hint">You’ve reached the limit of {MAX_KEYS} keys. Revoke one to create another.</p>{/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <p class="hint"><a href="/developers#api-keys">How API keys work</a></p>
   {/if}

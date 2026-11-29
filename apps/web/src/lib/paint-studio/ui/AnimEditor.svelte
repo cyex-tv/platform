@@ -128,7 +128,7 @@
           {#each presetNames.filter((p) => !p.scene) as p (p.i)}<option value={p.i}>{p.name}</option>{/each}
         </optgroup>
       </select>
-      <p class="ps-hint">A preset replaces the layers and effects. Every animation loops without a seam.</p>
+      <p class="ps-hint">Choosing a preset replaces your current layers and effects. Every animation loops cleanly.</p>
     </div>
     <div class="ps-row">
       <div class="ps-field" style:flex="1 1 200px">
@@ -139,7 +139,7 @@
         </select>
       </div>
       <div class="ps-field" style:flex="1 1 120px">
-        <label for="ps-fps">Frames a second</label>
+        <label for="ps-fps">Frames per second</label>
         <select id="ps-fps" class="ui-input" value={String(doc.fps)} onchange={(e) => (doc.fps = Number(e.currentTarget.value))}>
           {#each FPS as f (f)}<option value={String(f)}>{f}</option>{/each}
         </select>
@@ -175,7 +175,7 @@
         {/each}
       </ul>
     {:else}
-      <div class="ps-body"><p class="ps-hint">{kind === 'layer' ? 'No layers yet. Add one, or start from a preset.' : 'No effects. They change everything under them, in order.'}</p></div>
+      <div class="ps-body"><p class="ps-hint">{kind === 'layer' ? 'No layers yet. Add one, or start from a preset.' : 'No effects yet. Effects apply to everything below them, in order.'}</p></div>
     {/if}
   </section>
 {/each}
@@ -215,17 +215,17 @@
       {/each}
       {#if layer && !PL.LAYERS[layer.type]?.draw}
         <div class="ps-group">
-          <h3 class="ui-label">Move and place</h3>
+          <h3 class="ui-label">Transform</h3>
           <Slider label="Scale" min={0.1} max={6} step={0.05} value={layer.xf.scale} onchange={(v) => (layer.xf.scale = v)} />
           <Slider label="Rotate" unit="°" min={-180} max={180} step={1} value={layer.xf.rotate} onchange={(v) => (layer.xf.rotate = v)} />
-          <Slider label="Scroll across" min={-8} max={8} step={1} value={layer.xf.sx} hint="Whole trips per loop, so it stays seamless" onchange={(v) => (layer.xf.sx = v)} />
-          <Slider label="Scroll down" min={-8} max={8} step={1} value={layer.xf.sy} onchange={(v) => (layer.xf.sy = v)} />
+          <Slider label="Scroll horizontally" min={-8} max={8} step={1} value={layer.xf.sx} hint="Whole cycles per loop so the animation loops cleanly" onchange={(v) => (layer.xf.sx = v)} />
+          <Slider label="Scroll vertically" min={-8} max={8} step={1} value={layer.xf.sy} onchange={(v) => (layer.xf.sy = v)} />
           <Slider label="Spin" min={-8} max={8} step={1} value={layer.xf.spin} hint="Turns per loop" onchange={(v) => (layer.xf.spin = v)} />
         </div>
       {/if}
       {#if layer}
         <div class="ps-group">
-          <h3 class="ui-label">Colour</h3>
+          <h3 class="ui-label">Color</h3>
           <Slider label="Hue" unit="°" min={-180} max={180} step={1} value={layer.tweak.hue} onchange={(v) => (layer.tweak.hue = v)} />
           <Slider label="Saturation" min={0} max={2} step={0.01} value={layer.tweak.sat} onchange={(v) => (layer.tweak.sat = v)} />
           <Slider label="Brightness" min={-0.5} max={0.5} step={0.01} value={layer.tweak.bright} onchange={(v) => (layer.tweak.bright = v)} />

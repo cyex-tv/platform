@@ -62,7 +62,7 @@
 </script>
 
 {#snippet waiting(t: { failed: boolean })}
-  {#if t.failed}<p class="ui-hint pad">That didn’t load. Open the tab to try again.</p>
+  {#if t.failed}<p class="ui-hint pad">Couldn’t load this section. Open the tab to try again.</p>
   {:else}<div class="pad" aria-busy="true"><span class="line ui-skeleton"></span><span class="line short ui-skeleton"></span></div>{/if}
 {/snippet}
 
@@ -78,7 +78,7 @@
   <li><a {href}><span class="st-l">{label}</span><span class="st-n ui-mono">{#if value != null}{count(value)}{:else if failed}–{:else}<span class="st-sk ui-skeleton" aria-hidden="true"></span><span class="sr-only">Loading</span>{/if}</span></a></li>
 {/snippet}
 
-<div class="stats-box"><ul class="stats" aria-label="In numbers">
+<div class="stats-box"><ul class="stats" aria-label="Stats">
   {@render stat('Uploads', uploads.data?.total, sectionHref(accountId, 'uploads'), uploads.failed)}
   {@render stat('Channels', library.data?.channels.length, '/me/channels', library.failed)}
   {@render stat('Emote sets', library.data?.sets.length, sectionHref(accountId, 'sets'), library.failed)}
@@ -102,7 +102,7 @@
               </li>
             {/each}
           </ul>
-        {:else}<p class="ui-hint pad">No channels yet. Link Twitch or Kick under Account to add yours.</p>{/if}
+        {:else}<p class="ui-hint pad">No channels yet. Connect Twitch or Kick in Account settings.</p>{/if}
       {:else}{@render waiting(library)}{/if}
     </Section>
 
@@ -134,7 +134,7 @@
               <li><a class="nm" href="/users/{encodeURIComponent(ed.account.id)}"><PaintedName name={ed.account.displayName} paint={looks[ed.account.id]?.paint} badge={looks[ed.account.id]?.badge} /></a></li>
             {/each}
           </ul>
-        {:else}<p class="ui-hint pad">Nobody yet. Editors can manage your sets and emotes for you.</p>{/if}
+        {:else}<p class="ui-hint pad">No editors yet. Editors can manage your sets and emotes for you.</p>{/if}
       {:else}{@render waiting(editors)}{/if}
     </Section>
     <Section title="Notifications" count={inbox.count ? `${count(inbox.count)} unread` : undefined} id="ov-no">
@@ -142,7 +142,7 @@
       {#if inbox.items}
         {#if latestNotes.length}
           <ul class="notes">{#each latestNotes as n (n.id)}<li><NotificationRow note={n} variant="dense" /></li>{/each}</ul>
-        {:else}<p class="ui-hint pad">Nothing new. Reviews, editor changes and cosmetics you get show up here.</p>{/if}
+        {:else}<p class="ui-hint pad">No new notifications. Review updates, editor changes, and cosmetics appear here.</p>{/if}
       {:else}{@render waiting({ failed: !!inbox.error })}{/if}
     </Section>
 
@@ -150,7 +150,7 @@
       {#snippet actions()}{@render more(sectionHref(accountId, 'activity'), 'See all')}{/snippet}
       {#if activity.data}
         {#if activity.data.length}<div class="feed"><ActivityRows items={activity.data} subject={accountId} /></div>
-        {:else}<p class="ui-hint pad">Nothing yet. Changes to your sets, emotes, cosmetics and editors show up here.</p>{/if}
+        {:else}<p class="ui-hint pad">No activity yet. Changes to your sets, emotes, cosmetics, and editors appear here.</p>{/if}
       {:else}{@render waiting(activity)}{/if}
     </Section>
 

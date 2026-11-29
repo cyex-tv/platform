@@ -97,7 +97,7 @@
       const role = allRoles.find((r) => r.id === pick);
       if (role) roles = [...roles, role];
       pick = assignable[0]?.id ?? '';
-      notify(`${role ? iso(role.name) : 'Role'} given.`);
+      notify(`${role ? iso(role.name) : 'Role'} assigned.`);
     } catch (e) {
       fail(e);
     }
@@ -110,7 +110,7 @@
       await gql(UNASSIGN_ROLE, { accountId: id, roleId: role.id });
       roles = roles.filter((r) => r.id !== role.id);
       pick = assignable[0]?.id ?? '';
-      notify(`${iso(role.name)} taken away.`);
+      notify(`${iso(role.name)} removed.`);
     } catch (e) {
       fail(e);
     }
@@ -140,11 +140,11 @@
 
 <svelte:head><title>{L.data?.account?.displayName ?? 'Account'} - Admin - cyex.tv</title></svelte:head>
 
-<LoadGate source={L} label="Loading the account…">
+<LoadGate source={L} label="Loading account…">
 {#snippet children(loaded)}
 {@const account = loaded.account}
 {#if !account}
-  <State level={1} title="No such account.">It may have been deleted, or the link is wrong.
+  <State level={1} title="Account not found.">It may have been deleted, or the link may be invalid.
     {#snippet actions()}<a class="ui-btn secondary" href="/admin/users">Back to users</a>{/snippet}
   </State>
 {:else}
@@ -158,15 +158,15 @@
           <h2 class="adm-name"><PaintedName name={account.displayName} paint={look.paint} badge={look.badge} badgeSize={20} /></h2>
           <ul class="adm-flags">
             {#if status?.blocked}<li class="warn"><Icon name="ban" size={13} />Blocked</li>{:else}
-              {#if status?.uploadsBlocked}<li class="warn"><Icon name="upload" size={13} />Uploads stopped</li>{/if}
-              {#if status?.ticketsBlocked}<li class="warn"><Icon name="flag" size={13} />Reports stopped</li>{/if}
+              {#if status?.uploadsBlocked}<li class="warn"><Icon name="upload" size={13} />Uploads restricted</li>{/if}
+              {#if status?.ticketsBlocked}<li class="warn"><Icon name="flag" size={13} />Reports restricted</li>{/if}
               {#if status && !status.uploadsBlocked && !status.ticketsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
             {/if}
             {#each roles as r (r.id)}<li class="on"><Icon name="shield" size={13} /><Name value={r.name} /></li>{/each}
           </ul>
         </section>
         <section class="adm-sec">
-          <h3 class="adm-label">Facts</h3>
+          <h3 class="adm-label">Details</h3>
           <dl class="adm-kv">
             {#if account.createdAt}<dt>Joined</dt><dd>{date(account.createdAt)}</dd>{/if}
             {#each account.identities as i (i.platform + i.platformUserId)}
@@ -215,19 +215,19 @@
             {#each roles as r (r.id)}
               <div class="adm-lv rl">
                 <span class="l"><strong class="rn"><Name value={r.name} /></strong><small>{#if r.invisible}<Icon name="eye-off" size={12} />{'Invisible · '}{/if}{r.builtIn === 'ROOT' ? 'Every permission' : r.permissions.map(permissionLabel).join(', ') || 'No permissions'}{#if r.denies.length}{' · '}<span class="dn">Denies {r.denies.map(permissionLabel).join(', ')}</span>{/if}</small></span>
-                <div class="v">{#if manageRoles && r.assignable}<button class="ui-btn ghost small" type="button" onclick={() => unassign(r)}>Take away</button>{/if}</div>
+                <div class="v">{#if manageRoles && r.assignable}<button class="ui-btn ghost small" type="button" onclick={() => unassign(r)}>Remove</button>{/if}</div>
               </div>
             {:else}
-              <p class="box-none">No roles.</p>
+              <p class="box-none">No roles assigned.</p>
             {/each}
             {#if manageRoles && assignable.length}
               <div class="adm-lv rl">
-                <span class="l">Give a role</span>
+                <span class="l">Assign role</span>
                 <div class="v give">
-                  <select class="ui-input" bind:value={pick} aria-label="Role to give">
+                  <select class="ui-input" bind:value={pick} aria-label="Role to assign">
                     {#each assignable as r}<option value={r.id}>{iso(r.name)}</option>{/each}
                   </select>
-                  <button class="ui-btn secondary small" type="button" onclick={assign}>Give role</button>
+                  <button class="ui-btn secondary small" type="button" onclick={assign}>Assign role</button>
                 </div>
               </div>
             {/if}

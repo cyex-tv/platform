@@ -79,7 +79,7 @@ pub fn media_error(err: MediaError) -> ApiError {
 
 /// What a client hears about a file that doesn't decode.
 pub const INVALID_IMAGE: &str =
-    "That file isn't a valid image. Try a PNG, GIF, WebP or JPEG that opens elsewhere.";
+    "This file isn't a valid image. Try a PNG, APNG, GIF, WebP, or JPEG that opens normally.";
 
 /// An emote file over 8 MB: refused while it is read, before any of it is decoded.
 pub fn too_large() -> ApiError {
@@ -145,7 +145,7 @@ pub fn unlisted_staff_only() -> ApiError {
     ApiError::new(
         StatusCode::BAD_REQUEST,
         "bad_visibility",
-        "You can't choose listed or unlisted: every emote is unlisted until a moderator approves its public listing. You can make it private.",
+        "You can't set an emote to listed or unlisted. Emotes stay unlisted until a moderator approves them for public listing, though you can make them private.",
     )
 }
 
@@ -210,9 +210,9 @@ async fn hourly_limit(
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",
             if mine_over || owner == caller.account_id {
-                "That's a lot of uploads. Try again in an hour."
+                "Too many uploads. Try again in an hour."
             } else {
-                "That account has had a lot of uploads this hour. Try again later."
+                "That account has reached its hourly upload limit. Try again later."
             },
         )
         .retry_after(3600));
@@ -231,10 +231,12 @@ pub fn too_many_pending(max: u32, for_someone: bool) -> ApiError {
         "too_many_pending",
         if for_someone {
             format!(
-                "That account has {waiting} waiting for review. Upload more once some are reviewed."
+                "That account already has {waiting} pending review. Wait until some are reviewed before uploading more."
             )
         } else {
-            format!("You have {waiting} waiting for review. Upload more once some are reviewed.")
+            format!(
+                "You already have {waiting} pending review. Wait until some are reviewed before uploading more."
+            )
         },
         max,
         max,
@@ -283,7 +285,7 @@ pub async fn quota(
         .await?
     {
         return Err(forbidden(
-            "You can see another account's uploads only as its editor with the upload permission on every set.",
+            "To view another account's uploads, you must be an editor with the upload permission on all sets.",
         ));
     }
     let limits = state.limits.load(&state.db, owner).await;
@@ -340,7 +342,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         .await?
     {
         return Err(forbidden(
-            "You can upload for another account only as its editor with the upload permission on every set.",
+            "To upload for another account, you must be an editor with the upload permission on all sets.",
         ));
     }
     let account = accounts::get(&mut conn, caller.account_id)
@@ -383,7 +385,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "restricted",
-            "That account can't upload right now, so nobody can upload for it.",
+            "That account can't upload right now, so editors can't upload for it either.",
         ));
     }
     let allowed = Allowed {
@@ -601,12 +603,12 @@ mod tests {
         assert_eq!(err.status, StatusCode::CONFLICT);
         assert_eq!(
             err.message,
-            "You have 20 emotes waiting for review. Upload more once some are reviewed."
+            "You already have 20 emotes pending review. Wait until some are reviewed before uploading more."
         );
         assert!(
             too_many_pending(1, true)
                 .message
-                .starts_with("That account has 1 emote waiting")
+                .starts_with("That account already has 1 emote pending")
         );
     }
 
@@ -646,13 +648,10 @@ mod tests {
             StatusCode::UNSUPPORTED_MEDIA_TYPE
         );
         assert_eq!(too_large().status, StatusCode::PAYLOAD_TOO_LARGE);
-        assert_eq!(
-            too_large().message,
-            "The file is over 8 MB, the most an upload can be."
-        );
+        assert_eq!(too_large().message, "File exceeds the 8 MB upload limit.");
         assert_eq!(
             too_large_for(&Limits::default()).message,
-            "The file is over 5 MB, the most an upload can be."
+            "File exceeds the 5 MB upload limit."
         );
         assert_eq!(
             media_error(MediaError::Invalid("x".into())).code,

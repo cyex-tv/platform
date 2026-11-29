@@ -60,14 +60,17 @@ pub fn clean_tags(raw: &[String]) -> ApiResult<Vec<String>> {
         let tag = text::normalize_tag(tag);
         let len = tag.chars().count();
         if len == 0 || len > MAX_TAG_LEN || !tag.chars().all(text::is_tag_char) {
-            return Err(bad("bad_tag", "Tags are 1 to 32 letters, digits, - or _."));
+            return Err(bad(
+                "bad_tag",
+                "Tags must be 1 to 32 characters using letters, digits, -, or _.",
+            ));
         }
         out.insert(tag);
     }
     if out.len() > MAX_TAGS {
         return Err(ApiError::limit(
             "too_many_tags",
-            "At most 10 tags.",
+            "An emote can have up to 10 tags.",
             MAX_TAGS as u64,
             cyex_tv_shared::limit_errors::n(out.len()),
         ));
@@ -81,7 +84,7 @@ fn reason(raw: &str) -> ApiResult<String> {
     if len == 0 || len > MAX_REASON_LEN || text::has_unsafe(text, true) {
         return Err(bad(
             "bad_reason",
-            "Give a reason of 1 to 500 characters; the uploader sees it.",
+            "Enter a reason between 1 and 500 characters. The uploader will see it.",
         ));
     }
     Ok(text.to_owned())
@@ -184,7 +187,7 @@ pub(crate) async fn not_restricted(
 
 pub(crate) const YOU_RESTRICTED: &str = "Your account can't change emotes right now.";
 pub(crate) const OWNER_RESTRICTED: &str =
-    "That account can't change emotes right now, so nobody can change them for it.";
+    "That account can't change emotes right now, so editors can't change them for it either.";
 
 // Reads
 
@@ -501,7 +504,10 @@ impl QueueRead {
             .as_deref()
             .is_some_and(|s| s.chars().count() > MAX_QUEUE_SEARCH || text::has_unsafe(s, false))
         {
-            return Err(bad("bad_search", "Search for at most 100 characters."));
+            return Err(bad(
+                "bad_search",
+                "Search queries can be up to 100 characters.",
+            ));
         }
         let resolved = tab == ReviewTab::Resolved;
         let sort = f.sort.unwrap_or(if resolved {
@@ -563,7 +569,7 @@ pub async fn account_emotes(
         .await?
     {
         return Err(forbidden(
-            "This needs users.view or emotes.review, or the account's emote manage permission.",
+            "Requires users.view, emotes.review, or the account's emote management permission.",
         ));
     }
     let paged = Paged::ModerationQueue.paging(page, per_page);
@@ -676,7 +682,7 @@ pub async fn requeue_batch(
                     &ApiError::new(
                         StatusCode::CONFLICT,
                         "not_pending",
-                        "Only pending emotes go back in the queue.",
+                        "Only pending emotes can be returned to the queue.",
                     ),
                 ));
             }
@@ -702,11 +708,11 @@ pub(crate) fn batch_ids(raw: &[String]) -> ApiResult<Vec<(String, Option<Uuid>)>
         .collect();
     if list.is_empty() || list.len() > BATCH_MAX {
         return Err(if list.is_empty() {
-            bad("bad_batch", "Pick 1 to 100 at a time.")
+            bad("bad_batch", "Select 1 to 100 items at a time.")
         } else {
             ApiError::limit(
                 "bad_batch",
-                "Pick 1 to 100 at a time.",
+                "Select 1 to 100 items at a time.",
                 BATCH_MAX as u64,
                 cyex_tv_shared::limit_errors::n(list.len()),
             )
@@ -922,7 +928,7 @@ async fn approvals_in(
     let not_pending = |msg: &str| ApiError::new(StatusCode::CONFLICT, "not_pending", msg);
     if !matches!(before.state, EmoteState::Pending | EmoteState::Approved) {
         return Err(not_pending(
-            "This emote was rejected or taken down; its approvals can't change.",
+            "This emote was rejected or taken down, so its approvals can't be changed.",
         ));
     }
     let listing_pending = before.state == EmoteState::Pending;
@@ -943,7 +949,7 @@ async fn approvals_in(
     if listing.is_none() && personal.is_none() {
         if v.only_pending {
             return Err(not_pending(
-                "Someone already decided this: nothing on it is pending any more.",
+                "This emote has already been reviewed and has nothing left pending.",
             ));
         }
         // Asked for what it already is: nothing to write.
@@ -1031,7 +1037,7 @@ fn note_body(raw: &str) -> ApiResult<String> {
     let body = raw.trim();
     let len = body.chars().count();
     if len == 0 || len > MAX_NOTE_LEN || text::has_unsafe(body, true) {
-        return Err(bad("bad_note", "Notes are 1 to 2000 characters."));
+        return Err(bad("bad_note", "Notes must be 1 to 2.000 characters."));
     }
     Ok(body.to_owned())
 }
@@ -1174,7 +1180,7 @@ pub async fn update(
         && !edit_any
         && editor_of_owner(&mut tx, caller, before.owner, EditorPermission::EmoteManage).await?;
     if !owner && !edit_any && !editor {
-        return Err(forbidden("Only the emote's owner can change it."));
+        return Err(forbidden("Only the emote's owner can edit it."));
     }
     if owner || editor {
         not_restricted(&mut tx, caller.account_id, YOU_RESTRICTED).await?;
@@ -1315,7 +1321,7 @@ pub async fn set_flags(
     )
     .await?
     {
-        return Err(forbidden("This needs emotes.flags."));
+        return Err(forbidden("Requires emotes.flags."));
     }
     if input.nsfw == Some(true) {
         return Err(crate::upload::nsfw_not_allowed());

@@ -68,13 +68,13 @@ function finish(order: OrderFieldsFragment) {
     flow.phase = 'paid';
     flow.error = null;
     // Finished while the shop page was left (a slow confirmation): say so where they are.
-    if (typeof location !== 'undefined' && !location.pathname.startsWith('/shop')) notify(`${order.itemName} is yours. Find it in Cosmetics.`);
+    if (typeof location !== 'undefined' && !location.pathname.startsWith('/shop')) notify(`${order.itemName} has been added to your Cosmetics.`);
   } else {
     flow.phase = 'failed';
     flow.error =
       order.status === 'REFUNDED'
-        ? 'This order was refunded, so the cosmetics were taken back.'
-        : 'The payment wasn’t completed, so nothing was charged. You can try again.';
+        ? 'This order was refunded, and the cosmetics were removed from your account.'
+        : 'Payment wasn’t completed, so nothing was charged. You can try again.';
   }
 }
 
@@ -141,7 +141,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
         flow.phase = 'cancelled';
       } else if (e.name === 'checkout.error') {
         flow.phase = 'failed';
-        flow.error = 'The payment window ran into a problem. Nothing was charged. Try again in a moment.';
+        flow.error = 'Something went wrong with the checkout window. Nothing was charged. Try again in a moment.';
         stop();
       }
     };
@@ -157,7 +157,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
           if (hosted) window.location.assign(hosted);
           else {
             flow.phase = 'failed';
-            flow.error = 'The payment window couldn’t load. Check that nothing blocks cdn.paddle.com, then try again.';
+            flow.error = 'Couldn’t load the checkout window. Make sure cdn.paddle.com isn’t blocked, then try again.';
             stop();
           }
         });
@@ -168,7 +168,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
     } else if (unsafe) {
       // A payment page we don't recognise is never opened.
       flow.phase = 'failed';
-      flow.error = 'The payment page couldn’t be opened safely. Nothing was charged. Try again in a moment.';
+      flow.error = 'Couldn’t open the payment page securely. Nothing was charged. Try again in a moment.';
     } else if (hosted) {
       flow.phase = 'confirming';
       window.location.assign(hosted);

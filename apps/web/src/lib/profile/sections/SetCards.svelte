@@ -71,18 +71,18 @@
   }
 </script>
 
-<LoadGate source={L} label="Loading the sets…">
+<LoadGate source={L} label="Loading sets…">
   {#snippet children(lib)}
     <PageHead title="Emote sets" line={managed
-      ? `${count(lib.cards.length)} ${lib.cards.length === 1 ? 'set' : 'sets'}. A channel shows one set; a personal set goes with ${mine ? 'you' : 'them'} to every channel that allows it.`
-      : `${count(lib.cards.length)} ${lib.cards.length === 1 ? 'set' : 'sets'} anyone can open.`}>
+      ? `${count(lib.cards.length)} ${lib.cards.length === 1 ? 'set' : 'sets'}. Each channel shows one active set; a personal set follows ${mine ? 'you' : 'them'} to every channel that allows it.`
+      : `${count(lib.cards.length)} public ${lib.cards.length === 1 ? 'set' : 'sets'}.`}>
       {#snippet actions()}
         {#if canCreate}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
       {/snippet}
     </PageHead>
     {#if !lib.cards.length}
       <State title="No sets yet">
-        {#if managed}Make one for {mine ? 'your' : 'the'} channel, then pick it in Channels.{:else}<bdi>{name || 'This account'}</bdi> hasn’t listed a set.{/if}
+        {#if managed}Create a set for {mine ? 'your' : 'the'} channel, then set it active in Channels.{:else}<bdi>{name || 'This account'}</bdi> doesn’t have any public sets yet.{/if}
         {#snippet actions()}
           {#if canCreate}<button class="btn btn-s btn-primary" type="button" onclick={() => dlg?.open()}><Icon name="plus" size={15} />New set</button>{/if}
         {/snippet}
@@ -95,13 +95,13 @@
           <label class="find">
             <span class="sr-only">Filter sets by name</span>
             <Icon name="search" size={15} />
-            <input class="input" type="search" placeholder="Filter sets" autocomplete="off" bind:value={find} oninput={() => (steps = 1)} />
+            <input class="input" type="search" placeholder="Filter sets…" autocomplete="off" bind:value={find} oninput={() => (steps = 1)} />
           </label>
           {#if find.trim()}<span class="ui-hint ui-num" aria-live="polite">{count(matching.length)} of {count(lib.cards.length)}</span>{/if}
         </div>
       {/if}
       {#if !matching.length}
-        <State bare title="No set matches “{find.trim()}”." />
+        <State bare title="No sets match “{find.trim()}”." />
       {/if}
       <ul class="cards contact-sheet">
         {#each visible as s (s.id)}

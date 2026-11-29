@@ -39,20 +39,20 @@
       return;
     }
     dialog.close();
-    notify('Your account is hidden. Sign in within 30 days to undo it.');
+    notify('Account scheduled for deletion. Sign in within 30 days to restore it.');
     await leftSession();
     busy = false;
   }
 </script>
 
 <Section title="Delete account" tone="danger" id="delete-h">
-  <Row label="Delete account" hint="Your account is hidden at once and deleted for good after 30 days. Sign in before then to undo it. After that, your emotes, sets, channels, cosmetics and notifications are gone; approved emotes that other people have in their sets stay, shown as made by “Deleted user”.">
-    <button class="ui-btn danger small" type="button" onclick={open}>Delete account…</button>
+  <Row label="Delete account" hint="Your account will be hidden immediately and permanently deleted after 30 days. Sign in before then to restore it. Once deleted, your emotes, sets, channels, cosmetics, and notifications are removed; approved emotes used in other people’s sets remain, credited to “Deleted user”.">
+    <button class="ui-btn danger small" type="button" onclick={open}>Delete account</button>
   </Row>
 </Section>
 
 <Dialog bind:this={dialog} title="Delete your account?" titleId="delete-title" describedby="delete-desc" onsubmit={submit}>
-  <p id="delete-desc" class="ui-hint">Your account is hidden at once and deleted for good after 30 days. Sign in before then to undo it. To confirm, type one of your logins{#if logins.length}: <bdi class="ui-mono">{logins.join(', ')}</bdi>{/if}.</p>
+  <p id="delete-desc" class="ui-hint">Your account will be hidden immediately and permanently deleted after 30 days. Sign in before then to restore it. To confirm, type one of your logins{#if logins.length}: <bdi class="ui-mono">{logins.join(', ')}</bdi>{/if}.</p>
   <label class="ui-field">
     <span class="ui-label">Login</span>
     <input

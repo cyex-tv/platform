@@ -140,7 +140,7 @@
   }
 
   const files = $derived(emote ? sizes(emote.files) : []);
-  const label = (v?: string) => (v ? (APPROVAL_LABEL[v] ?? v) : 'Waiting');
+  const label = (v?: string) => (v ? (APPROVAL_LABEL[v] ?? v) : 'Pending');
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -169,7 +169,7 @@
             {/each}
           </div>
         {:else}
-          <State bare kind="loading" title="Files not made yet" />
+          <State bare kind="loading" title="Processing files…" />
         {/if}
       </section>
 
@@ -205,7 +205,7 @@
             {:else if dupes === null}
               <p class="ui-hint" aria-busy="true">Checking…</p>
             {:else if dupes.length === 0}
-              <p class="ui-hint">None: no other emote has this file or a close name.</p>
+              <p class="ui-hint">No matching files or similar names found.</p>
             {:else}
               <ul class="strip">
                 {#each dupes as d (d.emote.id)}
@@ -239,7 +239,7 @@
             <div class="pane">
               <div hidden={tab !== 'activity'}>
                 {#if historyProblem}
-                  <State bare kind="error" title="That didn’t load">
+                  <State bare kind="error" title="Couldn’t load activity">
                     {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={() => loadHistory(e.id)}>Try again</button>{/snippet}
                   </State>
                 {:else if !history}
@@ -269,7 +269,7 @@
                   load={async () => (await gql(EMOTE_NOTES, { emoteId: e.id })).emoteNotes}
                   add={async (body) => (await gql(ADD_EMOTE_NOTE, { emoteId: e.id, body })).addEmoteNote}
                   remove={(id) => gql(DELETE_EMOTE_NOTE, { id })}
-                  placeholder="A note for other reviewers: why you held it, what to compare it with."
+                  placeholder="Note for other reviewers: hold reason, comparisons, or context."
                   oncount={(n) => (noteCount = n)}
                 />
               </div>

@@ -31,7 +31,7 @@ export function signedInReview(op, body, v, ADMIN) {
         },
       };
     case 'ReviewQueue':
-      if (!ADMIN) return err('This needs emotes.review.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.review.', 'forbidden');
       return reviewQueueAnswer(v);
     case 'Approve':
     case 'Reject': {
@@ -44,7 +44,7 @@ export function signedInReview(op, body, v, ADMIN) {
       return { data: { [op === 'Approve' ? 'approveEmote' : 'rejectEmote']: { id: e.id, state: e.state, visibility: e.visibility } } };
     }
     case 'ReviewEmotes': {
-      if (!ADMIN) return err('This needs emotes.review.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.review.', 'forbidden');
       const ids = batchIds(v.ids);
       if (!ids.length || ids.length > 100) return err('Pick 1 to 100 at a time.', 'bad_batch');
       const reason = (v.reason ?? '').trim();
@@ -75,7 +75,7 @@ export function signedInReview(op, body, v, ADMIN) {
       return { data: { reviewApprovals: out } };
     }
     case 'RequeueEmotes': {
-      if (!ADMIN) return err('This needs emotes.review.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.review.', 'forbidden');
       const ids = batchIds(v.ids);
       if (!ids.length || ids.length > 100) return err('Pick 1 to 100 at a time.', 'bad_batch');
       const done = [], failed = [];
@@ -94,7 +94,7 @@ export function signedInReview(op, body, v, ADMIN) {
     }
     case 'SetEmoteFlags': {
       // The mock admin holds emotes.flags (and emotes.edit_any).
-      if (!ADMIN) return err('This needs emotes.flags.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.flags.', 'forbidden');
       const e = anyEmote(v.id) ?? PENDING.find((x) => x.id === v.id) ?? RESOLVED.find((x) => x.id === v.id);
       if (!e) return err('Not found.', 'not_found');
       if (v.input.nsfw === true) return err(NSFW_REFUSAL, 'nsfw_not_allowed');
@@ -113,16 +113,16 @@ export function signedInReview(op, body, v, ADMIN) {
       return { data: { setEmoteFlags: e } };
     }
     case 'EmoteDuplicates': {
-      if (!ADMIN) return err('This needs emotes.review.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.review.', 'forbidden');
       const list = duplicatesOf(v.emoteId);
       if (!list) return err('Not found.', 'not_found');
       return { data: { emoteDuplicates: list } };
     }
     case 'ReviewReasons':
-      if (!ADMIN) return err('This needs emotes.review or review.settings.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.review or review.settings.', 'forbidden');
       return { data: { reviewReasons: REVIEW_REASONS } };
     case 'SetReviewReasons': {
-      if (!ADMIN) return err('This needs review.settings.', 'forbidden');
+      if (!ADMIN) return err('Requires review.settings.', 'forbidden');
       const out = [];
       for (const r of v.reasons ?? []) {
         const t = String(r).trim();
@@ -139,7 +139,7 @@ export function signedInReview(op, body, v, ADMIN) {
       return { data: { emotesWithSameFile: list.slice(0, 3) } };
     }
     case 'AccountsByLogin': {
-      if (!ADMIN) return err('This needs cosmetics.grant, roles.assign, roles.manage or users.view.', 'forbidden');
+      if (!ADMIN) return err('Requires cosmetics.grant, roles.assign, roles.manage or users.view.', 'forbidden');
       const seen = new Set();
       const key = (l) => l.replace(/^@/, '').toLowerCase();
       const logins = (v.logins ?? []).map((l) => String(l).trim()).filter((l) => l && !seen.has(key(l)) && seen.add(key(l)));
@@ -153,7 +153,7 @@ export function signedInReview(op, body, v, ADMIN) {
       }) } };
     }
     case 'DismissReports': {
-      if (!ADMIN) return err('This needs emotes.review, emotes.takedown or reports.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.review, emotes.takedown or reports.manage.', 'forbidden');
       const ids = batchIds(v.ids);
       if (!ids.length || ids.length > 100) return err('Pick 1 to 100 at a time.', 'bad_batch');
       const done = [], failed = [];
@@ -168,7 +168,7 @@ export function signedInReview(op, body, v, ADMIN) {
     case 'ReportQueue':
       return { data: { reportQueue: { total: REPORTS.length, items: REPORTS } } };
     case 'AccountReports': {
-      if (!ADMIN) return err('This needs emotes.review or emotes.takedown.', 'forbidden');
+      if (!ADMIN) return err('Requires emotes.review or emotes.takedown.', 'forbidden');
       const all = [...REPORTS, ...CLOSED_REPORTS];
       return { data: { accountReports: { about: all.filter((r) => r.emote?.owner?.id === v.accountId), by: all.filter((r) => r.reporterId === v.accountId) } } };
     }

@@ -9,7 +9,7 @@ const PLATFORMS: Record<string, Platform> = { twitch: 'TWITCH', kick: 'KICK' };
 
 export const load: PageLoad = async ({ fetch, params, url }) => {
   const platform = PLATFORMS[params.platform.toLowerCase()];
-  if (!platform) error(404, 'cyex.tv has Twitch and Kick channels.');
+  if (!platform) error(404, 'cyex.tv only supports Twitch and Kick channels.');
   // Logins are case-insensitive: one address per channel.
   const key = params.platform.toLowerCase();
   const login = params.login.toLowerCase();
@@ -18,7 +18,7 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
   }
   try {
     const { channelByLogin } = await gql(CHANNEL, { platform, login: params.login }, fetch);
-    if (!channelByLogin) error(404, `${params.login} isn't on cyex.tv yet.`);
+    if (!channelByLogin) error(404, `${params.login} isn’t on cyex.tv yet.`);
     const set = channelByLogin.activeSetId
       ? (await gql(PUBLIC_SET, { id: channelByLogin.activeSetId }, fetch)).set
       : null;

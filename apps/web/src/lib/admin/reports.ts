@@ -56,7 +56,7 @@ export function sizesOf<E extends Sized>(e: E): E['files'] {
 export function flagWords(e: { animated: boolean; flags: { zeroWidth: boolean; private: boolean; wide: boolean } }): string[] {
   const out: string[] = [];
   if (e.animated) out.push('Animated');
-  if (e.flags.zeroWidth) out.push('Zero width');
+  if (e.flags.zeroWidth) out.push('Zero-width');
   if (e.flags.wide) out.push('Wide');
   if (e.flags.private) out.push('Private');
   return out;

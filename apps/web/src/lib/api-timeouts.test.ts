@@ -117,7 +117,7 @@ describe('uploadEmote never hangs', () => {
     await vi.advanceTimersByTimeAsync(2);
     const e = (await p) as ApiError;
     expect(e.code).toBe('stalled');
-    expect(e.message).toMatch(/^The upload stalled/);
+    expect(e.message).toMatch(/^Upload stalled/);
     expect(FakeXhr.last.aborted).toBe(true);
   });
 

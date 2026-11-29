@@ -380,9 +380,9 @@
         {/if}
         {#each rows as p, i (p.account.id)}{@render personRow(p, i)}{/each}
         {#if !searchable(q)}
-          <p class="line">Type at least two letters.</p>
+          <p class="line">Type at least 2 characters.</p>
         {:else if shownFor === q && !searching && failed}
-          <p class="line">The search isn’t available right now.</p>
+          <p class="line">Search isn’t available right now.</p>
         {:else if shownFor === q && !searching && !rows.length && !pastedId}
           <p class="line">No one matches “<bdi>{q}</bdi>”.</p>
         {:else if !rows.length && searching}
@@ -394,7 +394,7 @@
         {#if top && counted === null && !topFailed}
           <p class="line">Loading…</p>
         {:else if !rows.length}
-          <p class="line">{topFailed ? 'Couldn’t load who is most active. Type a name or login.' : 'Nobody yet. Type a name or login.'}</p>
+          <p class="line">{topFailed ? 'Couldn’t load suggestions. Type a name or login.' : 'No suggestions yet. Type a name or login.'}</p>
         {/if}
       {/if}
     </div>

@@ -31,7 +31,7 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="copy">
       <h1 id="hero-title">Emotes for every chat</h1>
-      <p class="hero-lead">Upload your own, put them in your channel's set, and chat sees them on Twitch and Kick.</p>
+      <p class="hero-lead">Upload your own, add them to your channel’s set, and use them in Twitch and Kick chat.</p>
       <div class="actions">
         <a class="btn btn-primary flat" href="/search">Explore emotes <span class="arrow"><Icon name="arrow-right" /></span></a>
         <a class="btn" href="#start">Get the extension</a>
@@ -47,10 +47,10 @@
         <div class="mount"><ShowcaseArt kind="extension" /></div>
         <div class="text">
           <h3>Browser extension</h3>
-          <p>Adds cyex.tv emotes, badges and name paints to Twitch and Kick chat on the web. Install it once and every channel's set shows up as you chat.</p>
+          <p>Adds cyex.tv emotes, badges, and name paints to Twitch and Kick chat in your browser. Install it once and every channel’s set appears as you chat.</p>
           <div class="foot">
             <ExtensionMenu />
-            <p class="fine">Chrome, Edge, Firefox, Opera and Brave · In early testing</p>
+            <p class="fine">Chrome, Edge, Firefox, Opera, and Brave · Early testing</p>
           </div>
         </div>
       </li>
@@ -58,7 +58,7 @@
         <div class="mount"><ShowcaseArt kind="deck" /></div>
         <div class="text">
           <h3>cyex deck</h3>
-          <p>A light Twitch app for Windows from the cyex family. cyex.tv emotes come to it in an update, with nothing to set up.</p>
+          <p>A lightweight Windows app for Twitch. Built-in cyex.tv emote support is coming in an update, with no setup needed.</p>
           <div class="foot">
             <a class="btn btn-s" href={deck.url}><Icon name="download" size={16} />Download for Windows</a>
             <p class="fine">Version {deck.version}{deck.prerelease ? ' · Pre-release' : ''} · <a class="quiet" href="https://cyex.app/deck">About cyex deck</a></p>
@@ -69,7 +69,7 @@
         <div class="mount"><ShowcaseArt kind="api" /></div>
         <div class="text">
           <h3>Open API</h3>
-          <p>GraphQL and REST for bots, overlays and chat clients. Public data needs no key, so your first request is a copy and paste away.</p>
+          <p>GraphQL and REST for bots, overlays, and chat clients. Public data needs no key, so you can make your first request right away.</p>
           <div class="foot">
             <a class="btn btn-s" href="/developers">Read the guide <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
             <p class="fine"><a class="quiet" href="/developers/reference">API reference</a></p>

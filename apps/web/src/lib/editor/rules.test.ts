@@ -15,7 +15,7 @@ describe('upload rules', () => {
   it('lists the five rules and hides the pixel budget while it passes', () => {
     const all = checkRules(ok, EDITOR_LIMITS);
     expect(all.map((r) => r.id)).toContain('pixels'); // still checked
-    expect(visibleRules(all).map((r) => r.label)).toEqual(['Size', 'Shape', 'Frames', 'Frame rate', 'File size']);
+    expect(visibleRules(all).map((r) => r.label)).toEqual(['Size', 'Aspect ratio', 'Frames', 'Frame rate', 'File size']);
     // ... and shown if it ever fails, so a blocked upload is never unexplained.
     const over = checkRules({ ...ok, width: 1000, height: 1000, frames: 101 }, EDITOR_LIMITS);
     expect(visibleRules(over).map((r) => r.id)).toContain('pixels');
@@ -76,7 +76,7 @@ describe('the shape rule: between 1:3 tall and 4:1 wide', () => {
     expect(shape(10, 1000).state).toBe('fail');
   });
   it('fails wider than 4:1 and says why', () => {
-    expect(shape(401, 100)).toMatchObject({ state: 'fail', fix: 'aspect', limit: 'too wide: at most 4:1' });
+    expect(shape(401, 100)).toMatchObject({ state: 'fail', fix: 'aspect', limit: 'too wide (max 4:1)' });
   });
   it('shapeOk and ratioText agree with the rule', () => {
     expect(shapeOk(100, 300, EDITOR_LIMITS)).toBe(true);

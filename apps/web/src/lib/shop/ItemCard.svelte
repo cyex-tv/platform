@@ -48,7 +48,7 @@
       {#if item.owned}<span class="own"><Icon name="check" size={12} stroke={2.6} />Owned</span>
       {:else if soldOut}<span class="mono">Sold out</span>
       {:else if stock}<span class="mono" class:low={(item.stockLeft ?? 99) <= 10}>{stock}</span>
-      {:else}<span class="mono">On sale</span>{/if}
+      {:else}<span class="mono">Available</span>{/if}
       {#if ends}<span class="mono">{ends}</span>{/if}
     </span>
   </a>

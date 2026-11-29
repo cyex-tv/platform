@@ -67,7 +67,7 @@
           >
         {/if}
       </p>
-      <button class="close" type="button" aria-label="Close the announcement" title="Close" onclick={() => banner.close(a.id)}><Icon name="x" size={14} /></button>
+      <button class="close" type="button" aria-label="Dismiss announcement" title="Dismiss" onclick={() => banner.close(a.id)}><Icon name="x" size={14} /></button>
     </div>
   </aside>
 {/if}

@@ -96,7 +96,7 @@ export function pictureHint(kind: CosmeticUploadKind, rules: PictureRules = PICT
     kind === 'badge'
       ? `Square, at least ${rules.badge.minSide} × ${rules.badge.minSide} px.`
       : `At least ${rules.paint.minHeight} px tall, up to ${rules.paint.maxAspect}:1.`;
-  return `${shape} PNG, JPEG, GIF or WebP, up to ${r.maxBytes / 1024 / 1024} MB; animated up to ${r.maxFrames} frames and ${r.maxDurationMs / 1000} seconds.`;
+  return `${shape} PNG, JPEG, GIF, or WebP up to ${r.maxBytes / 1024 / 1024} MB (animated: up to ${r.maxFrames} frames and ${r.maxDurationMs / 1000} seconds).`;
 }
 
 /** The `accept` list for a picture input of `kind`. */
@@ -108,10 +108,10 @@ const mb = (n: number) => (n / 1024 / 1024).toFixed(1).replace('.', ',');
 export function checkFile(file: Pick<File, 'type' | 'size'>, kind: CosmeticUploadKind, all: PictureRules = PICTURE_RULES): string | null {
   const rules = all[kind];
   if (!(rules.types as readonly string[]).includes(file.type))
-    return 'Choose a PNG, JPEG, GIF or WebP file.';
+    return 'Use a PNG, JPEG, GIF, or WebP file.';
   const most = rules.maxBytes / 1024 / 1024;
   if (file.size > rules.maxBytes)
-    return `${kind === 'badge' ? 'Badge pictures' : 'Paint pictures'} are at most ${most} MB (this one is ${mb(file.size)} MB).`;
+    return `${kind === 'badge' ? 'Badge pictures' : 'Paint pictures'} must be ${most} MB or smaller (this file is ${mb(file.size)} MB).`;
   return null;
 }
 
@@ -120,17 +120,17 @@ export function checkSize(kind: CosmeticUploadKind, width: number, height: numbe
   if (kind === 'badge') {
     const r = all.badge;
     if (!(width === height && width >= r.minSide))
-      return `Badge pictures are square and at least ${r.minSide} × ${r.minSide} px (this one is ${width} × ${height} px).`;
+      return `Badge pictures must be square and at least ${r.minSide} × ${r.minSide} px (this one is ${width} × ${height} px).`;
     if (width > r.maxSide)
-      return `Badge pictures are at most ${r.maxSide} × ${r.maxSide} px (this one is ${width} × ${height} px). The largest size made is 512 px.`;
+      return `Badge pictures can’t exceed ${r.maxSide} × ${r.maxSide} px (this one is ${width} × ${height} px). Largest output size is 512 px.`;
     return null;
   }
   const r = all.paint;
-  if (height < r.minHeight) return `Paint pictures are at least ${r.minHeight} px tall (this one is ${height} px).`;
+  if (height < r.minHeight) return `Paint pictures must be at least ${r.minHeight} px tall (this one is ${height} px).`;
   if (width > height * r.maxAspect)
-    return `Paint pictures are at most ${r.maxAspect} times as wide as they are tall, ${r.maxAspect}:1 (this one is ${width} × ${height} px).`;
+    return `Paint pictures can’t exceed ${/^(8|11|18)/.test(String(r.maxAspect)) ? 'an' : 'a'} ${r.maxAspect}:1 aspect ratio (this one is ${width} × ${height} px).`;
   if (width > r.maxSide || height > r.maxSide)
-    return `Paint pictures are at most ${r.maxSide} px a side (this one is ${width} × ${height} px). The largest size made is 512 px tall.`;
+    return `Paint pictures can’t exceed ${r.maxSide} px on either side (this one is ${width} × ${height} px). Largest output height is 512 px.`;
   return null;
 }
 
@@ -235,11 +235,11 @@ export function checkAnimation(kind: CosmeticUploadKind, anim: Animation | null,
   if (!anim) return null;
   const r = all[kind];
   const what = kind === 'badge' ? 'badges' : 'paints';
-  if (anim.frames > r.maxFrames) return `Animated ${what} have at most ${r.maxFrames} frames (this one has ${anim.frames}).`;
+  if (anim.frames > r.maxFrames) return `Animated ${what} can’t exceed ${r.maxFrames} frames (this one has ${anim.frames}).`;
   if (anim.durationMs > r.maxDurationMs)
-    return `Animated ${what} run at most ${r.maxDurationMs / 1000} seconds (this one runs ${(anim.durationMs / 1000).toFixed(1).replace('.', ',')} s).`;
+    return `Animated ${what} can’t exceed ${r.maxDurationMs / 1000} seconds (this one is ${(anim.durationMs / 1000).toFixed(1).replace('.', ',')} s).`;
   if (width * height * anim.frames > r.maxTotalPixels)
-    return `This animation is too big to process: width × height × frames is over ${r.maxTotalPixels / 1_000_000} MP. Use fewer frames or a smaller picture (${kind === 'badge' ? '512 × 512 px' : '512 px tall'} is the largest size made).`;
+    return `This animation is too large to process (width × height × frames exceeds ${r.maxTotalPixels / 1_000_000} MP). Use fewer frames or a smaller picture (largest output is ${kind === 'badge' ? '512 × 512 px' : '512 px tall'}).`;
   return null;
 }
 
@@ -258,15 +258,15 @@ export async function waitReady<T extends { ready: boolean }>(
   const until = Date.now() + (opts.timeoutMs ?? 120_000);
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (;;) {
-    if (opts.signal?.aborted) throw new ApiError('Stopped.', 'aborted');
+    if (opts.signal?.aborted) throw new ApiError('Canceled.', 'aborted');
     try {
       const img = await read();
-      if (!img) throw new ApiError('The uploaded picture is gone. Try again.', 'not_found');
+      if (!img) throw new ApiError('The uploaded picture couldn’t be found. Try uploading it again.', 'not_found');
       if (img.ready) return img;
     } catch (e) {
       if (e instanceof ApiError && FINAL.has(e.code)) throw e;
     }
-    if (Date.now() >= until) throw new ApiError('The picture is taking long to process. Try again in a minute.', 'image_not_ready');
+    if (Date.now() >= until) throw new ApiError('Processing is taking longer than expected. Try again in a minute.', 'image_not_ready');
     await sleep(every);
   }
 }

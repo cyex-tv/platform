@@ -42,7 +42,7 @@ function getWorker(): Worker {
     const w = worker;
     worker = null;
     w?.terminate();
-    for (const [id, h] of handlers) h({ type: 'error', id, code: 'failed', message: 'The editor’s worker stopped. Try again.' });
+    for (const [id, h] of handlers) h({ type: 'error', id, code: 'failed', message: 'The editor stopped unexpectedly. Try again.' });
   };
   return worker;
 }
@@ -72,7 +72,7 @@ export async function importFile(file: File, budget: Budget, progress: (p: Impor
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   if (signal.aborted) throw new Cancelled();
   const kind = sniff(head);
-  if (kind === 'unknown') throw new Error('That file isn’t a picture or video the editor can open.');
+  if (kind === 'unknown') throw new Error('This file isn’t a supported picture or video format.');
   if (kind === 'webm') return videoFrames(file, kind, budget, progress, signal);
   try {
     return await viaWorker(file, budget, progress, signal);
@@ -113,7 +113,7 @@ function viaWorker(file: File, budget: Budget, progress: (p: ImportProgress) => 
         progress({ done: m.index + 1, total: info?.reading ?? m.index + 1, kind: info?.kind ?? null });
       } else if (m.type === 'done') {
         stop();
-        if (!info || !bitmaps.length) return reject(new Error('That file has no pictures in it.'));
+        if (!info || !bitmaps.length) return reject(new Error('This file contains no frames.'));
         const n = bitmaps.length;
         // A video's delays come from its frames' times; a picture's are its own.
         const d = m.times ? delaysFromTimes(stamps.length === n ? stamps : m.times.slice(0, n), m.end ?? 0) : delays.map((x) => shownDelay(x, n));
@@ -139,7 +139,7 @@ const once = (el: EventTarget, ok: string, signal: AbortSignal) =>
     };
     const fail = () => {
       el.removeEventListener(ok, done);
-      reject(new Error('This browser can’t play that video. Try an MP4 (H.264).'));
+      reject(new Error('Your browser can’t play this video. Try an MP4 (H.264) file.'));
     };
     el.addEventListener(ok, done, { once: true });
     el.addEventListener('error', fail, { once: true });
@@ -197,7 +197,7 @@ async function videoFrames(file: File, kind: MediaKind, budget: Budget, progress
       v.currentTime = 0;
       await once(v, 'seeked', signal);
     }
-    if (!Number.isFinite(duration) || duration <= 0 || !v.videoWidth) throw new Error('That video has no pictures in it.');
+    if (!Number.isFinite(duration) || duration <= 0 || !v.videoWidth) throw new Error('This video contains no frames.');
     const fps = await frameRate(v, signal);
     const all = Math.max(1, Math.round(duration * fps));
     const fit = importScale(v.videoWidth, v.videoHeight, all, budget);

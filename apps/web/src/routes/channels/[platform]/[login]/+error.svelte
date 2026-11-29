@@ -27,8 +27,8 @@
   {#if missing && known}
     <State level={1} role="status">
       {#snippet heading()}<bdi>{login}</bdi> isn’t on cyex.tv yet.{/snippet}
-      Nobody has set up a {platform} channel called <bdi>{login}</bdi> here. A channel shows up once its owner signs in
-      with {platform} and picks an emote set. Check the spelling, or look for another channel.
+      There’s no {platform} channel named <bdi>{login}</bdi> on cyex.tv. Channels appear once their owner signs in
+      with {platform} and picks an emote set.
       {#snippet actions()}
         <button class="btn btn-s btn-primary" type="button" onclick={() => focusSearch(login)}>Search people</button>
         <a class="btn btn-s" href="/search">Browse emotes</a>

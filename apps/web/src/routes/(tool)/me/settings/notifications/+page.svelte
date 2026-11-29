@@ -29,7 +29,7 @@
   }
 </script>
 
-<svelte:head><title>Notifications - Settings - cyex.tv</title></svelte:head>
+<svelte:head><title>Notifications - cyex.tv</title></svelte:head>
 
 <div class="narrow">
   <PageHead title="Notifications" line="What cyex.tv tells you about, and what pops up while you’re here. Saved to your account." />
@@ -78,7 +78,7 @@
         {/each}
       </Section>
     {/each}
-    <p class="foot">Turned off, a kind isn’t kept at all: it won’t be in the bell or on your notifications page later either.</p>
+    <p class="foot">When a notification type is turned off, those events aren’t saved and won’t appear in your notifications.</p>
   {/if}
 </div>
 

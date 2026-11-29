@@ -246,8 +246,8 @@ export type EditorPermission =
   /** See, rename, retag and delete the owner's emotes. */
   | 'EMOTE_MANAGE'
   /**
-   * Retired (ADR 0014, amendment 2026/11/22): only an emote's owner gives it away, and nobody
-   * can ask for someone else's emote to be transferred. Kept so clients that send it still
+   * Retired (ADR 0014, amendment 2026/11/22; ADR 0039): only cyex.tv staff transfer emote
+   * ownership, and nobody can ask for someone else's emote to be transferred. Kept so clients that send it still
    * parse; it is never granted, never listed and grants nothing (stored grants ignore it).
    */
   | 'EMOTE_TRANSFER'

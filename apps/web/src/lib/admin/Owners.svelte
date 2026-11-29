@@ -32,7 +32,7 @@
       pageNo = p;
       onchange?.(total);
     } catch (e) {
-      problem = e instanceof Error ? e.message : 'That didn’t load.';
+      problem = e instanceof Error ? e.message : 'Couldn’t load owners.';
     } finally {
       busy = false;
     }
@@ -47,7 +47,7 @@
     if (!r) return;
     try {
       await gql(REVOKE_COSMETIC, { accountId: r.account.id, kind, cosmeticId, reason: reason || null });
-      notify(`${iso(name)} taken from ${iso(r.account.displayName)}.`);
+      notify(`Revoked ${iso(name)} from ${iso(r.account.displayName)}.`);
       await load(rows.length === 1 && pageNo > 1 ? pageNo - 1 : pageNo);
     } catch (e) {
       fail(e);
@@ -61,7 +61,7 @@
   {#if problem}
     <p class="ui-hint pad" role="alert">{problem} <button class="ui-btn ghost small" type="button" onclick={() => load()}>Try again</button></p>
   {:else if !rows.length}
-    <p class="ui-hint pad">{busy ? 'Loading…' : 'Nobody owns it yet.'}</p>
+    <p class="ui-hint pad">{busy ? 'Loading…' : 'No owners yet.'}</p>
   {:else}
     <ul class="ui-list">
       {#each rows as r (r.account.id)}
@@ -85,7 +85,7 @@
   {/if}
 </div>
 
-<ReasonDialog bind:this={dlg} title="Revoke {iso(name)}?" hint="If they show it, it stops at once. The reason goes in the audit log." action="Revoke" danger optional onsubmit={revoke} />
+<ReasonDialog bind:this={dlg} title="Revoke {iso(name)}?" hint="If equipped, it’s removed immediately. The reason is recorded in the audit log." action="Revoke" danger optional onsubmit={revoke} />
 
 <style>
   .what { display: grid; flex: 1; min-width: 0; }

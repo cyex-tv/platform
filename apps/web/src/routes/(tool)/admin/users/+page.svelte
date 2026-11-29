@@ -65,9 +65,9 @@
       <label class="adm-find grow">
         <Icon name="search" size={15} />
         <span class="sr-only">{platform === 'NAME' ? 'Name or login' : 'Login or account ID'}</span>
-        <input class="ui-input" bind:value={login} onkeydown={down} placeholder={platform === 'NAME' ? 'Name or login' : 'Login or account ID'} autocomplete="off" spellcheck="false" maxlength="100" />
+        <input class="ui-input" bind:value={login} onkeydown={down} placeholder={platform === 'NAME' ? 'Name or login…' : 'Login or account ID…'} autocomplete="off" spellcheck="false" maxlength="100" />
       </label>
-      <button class="ui-btn primary small" type="submit" disabled={!login.trim()}>Find</button>
+      <button class="ui-btn primary small" type="submit" disabled={!login.trim()}>Search</button>
     </form>
   {/snippet}
 </Bar>
@@ -75,10 +75,10 @@
 {#if page.url.searchParams.has('name')}
   {#if nameQuery}{#key nameQuery}<AccountSearch query={nameQuery} ontotal={(n) => (total = n)} />{/key}{/if}
 {:else if page.url.searchParams.get('login')}
-<LoadGate source={L} label="Looking them up…">
+<LoadGate source={L} label="Looking up account…">
 {#snippet children(result)}
 {#if !result.found}
-  <State title="Nobody found.">No one with that login has signed in to cyex.tv.</State>
+  <State title="No account found.">No account with that login has signed in to cyex.tv.</State>
 {:else}
   {@const f = result.found}
   <AccountList items={[{ account: f.account, identities: [{ platform: f.platform, login: f.login }] }]} />

@@ -11,8 +11,8 @@ describe('set capacity', () => {
     expect(capacityProblem('1', user)).toBeNull();
     expect(capacityProblem('1000', user)).toBeNull();
     expect(capacityProblem('1.000', user)).toBeNull();
-    expect(capacityProblem('0', user)).toBe('At least 1.');
-    expect(capacityProblem('1001', user)).toBe('Up to 1.000.');
+    expect(capacityProblem('0', user)).toBe('Must be at least 1.');
+    expect(capacityProblem('1001', user)).toBe('Must be 1.000 or fewer.');
     expect(capacityProblem('', user)).toMatch(/number/);
     expect(capacityProblem('12a', user)).toMatch(/whole number/);
     expect(capacityProblem('-5', user)).toMatch(/whole number/);
@@ -20,13 +20,13 @@ describe('set capacity', () => {
 
   it('a role limit raises it, staff go to a million', () => {
     expect(capacityProblem('2500', subscriber)).toBeNull();
-    expect(capacityProblem('2501', subscriber)).toBe('Up to 2.500.');
+    expect(capacityProblem('2501', subscriber)).toBe('Must be 2.500 or fewer.');
     expect(capacityProblem('1000000', staff)).toBeNull();
-    expect(capacityProblem('1000001', staff)).toBe('Up to 1.000.000.');
+    expect(capacityProblem('1000001', staff)).toBe('Must be 1.000.000 or fewer.');
   });
 
   it('never goes below what the set holds', () => {
-    expect(capacityProblem('23', holding)).toMatch(/holds 24 emotes/);
+    expect(capacityProblem('23', holding)).toMatch(/This set has 24 emotes/);
     expect(capacityProblem('24', holding)).toBeNull();
   });
 
@@ -39,7 +39,7 @@ describe('set capacity', () => {
   it('says the range under the field', () => {
     expect(rangeHint(user)).toBe('1 to 1.000 slots.');
     expect(rangeHint(holding)).toBe('24 to 1.000 slots: it holds 24.');
-    expect(rangeHint(staff)).toBe('1 to 1.000.000 slots. Above 1.000 only as staff.');
+    expect(rangeHint(staff)).toBe('1 to 1.000.000 slots. Staff override: above the owner limit of 1.000.');
   });
 });
 
@@ -57,7 +57,7 @@ describe('personal set slots', () => {
     expect(slotsNote({ used: 1, capacity: 10, override: null, offered: true })).toBeNull();
   });
   it('says when staff set the number, and when the set is over its limit', () => {
-    expect(slotsNote({ used: 1, capacity: 7, override: 7 })).toBe('Staff set this number.');
-    expect(slotsNote({ used: 5, capacity: 3, override: null })).toContain('Nothing is removed');
+    expect(slotsNote({ used: 1, capacity: 7, override: 7 })).toBe('Custom limit set by staff.');
+    expect(slotsNote({ used: 5, capacity: 3, override: null })).toContain('Existing emotes stay');
   });
 });

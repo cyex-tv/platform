@@ -22,8 +22,8 @@
   let { emote, onsaved, id = 'approvals' }: Props = $props();
 
   const PARTS = [
-    { key: 'listing' as const, label: 'Public listing', field: 'publicListing' as const, perm: 'emotes.review', hint: 'Found in search and browse, and on its creator’s page.' },
-    { key: 'personal' as const, label: 'Personal use', field: 'personalUse' as const, perm: 'emotes.review_personal', hint: 'May be a personal emote, shown in chat everywhere its owner talks.' },
+    { key: 'listing' as const, label: 'Public listing', field: 'publicListing' as const, perm: 'emotes.review', hint: 'Shown in search, browse, and on the creator’s page.' },
+    { key: 'personal' as const, label: 'Personal use', field: 'personalUse' as const, perm: 'emotes.review_personal', hint: 'Can be a personal emote, shown wherever its owner chats.' },
   ];
 
   // What the API last said (the emote given, then each save's answer).
@@ -46,7 +46,7 @@
     try {
       const out = (await gql(REVIEW_APPROVALS, { ids: [emote.id], input: { ...approvalsInput(d, why), onlyPending: false }, idempotencyKey: crypto.randomUUID() })).reviewApprovals;
       if (out.failed.length) {
-        problem = out.failed[0].message || 'That didn’t go through.';
+        problem = out.failed[0].message || 'Couldn’t save approvals. Try again.';
         return;
       }
       const next = { ...now };
@@ -55,10 +55,10 @@
       now = next;
       denying = null;
       reason = '';
-      notify(`Approvals of ${clean(emote.name)} saved. Its owner is told.`, false);
+      notify(`Saved approvals for ${clean(emote.name)}. The owner has been notified.`, false);
       onsaved?.(next);
     } catch (err) {
-      problem = err instanceof Error && err.message ? err.message : 'That didn’t save.';
+      problem = err instanceof Error && err.message ? err.message : 'Couldn’t save approvals. Try again.';
     } finally {
       saving = false;
     }
@@ -85,20 +85,20 @@
         {#if !locked && can(p.perm)}
           <div class="acts">
             {#if value !== 'APPROVED'}<button class="ui-btn secondary small" type="button" disabled={saving} onclick={() => approve(p.key)}>Approve</button>{/if}
-            {#if value !== 'DENIED'}<button class="ui-btn secondary small" type="button" disabled={saving} aria-expanded={denying === p.key} aria-controls="{id}-deny" onclick={() => ((denying = denying === p.key ? null : p.key), (reason = ''))}>Deny…</button>{/if}
+            {#if value !== 'DENIED'}<button class="ui-btn secondary small" type="button" disabled={saving} aria-expanded={denying === p.key} aria-controls="{id}-deny" onclick={() => ((denying = denying === p.key ? null : p.key), (reason = ''))}>Deny</button>{/if}
           </div>
         {/if}
       </li>
     {/each}
   </ul>
   {#if locked}
-    <p class="ui-hint">A rejected or taken-down emote can’t be reviewed again.</p>
+    <p class="ui-hint">Rejected or taken-down emotes can’t be reviewed again.</p>
   {/if}
   {#if denying}
     <form class="deny" id="{id}-deny" onsubmit={deny}>
       <label class="ui-field">
         <span class="ui-label">Why {denying === 'listing' ? 'it isn’t listed' : 'it isn’t a personal emote'}</span>
-        <textarea class="ui-input" rows="2" maxlength="500" bind:value={reason} disabled={saving} required placeholder="The owner sees this. Be short and concrete."></textarea>
+        <textarea class="ui-input" rows="2" maxlength="500" bind:value={reason} disabled={saving} required placeholder="Shown to the owner. Keep it brief and specific."></textarea>
       </label>
       <div class="ui-actions">
         <button class="ui-btn danger small" type="submit" disabled={saving || !reason.trim()}>{saving ? 'Saving…' : denying === 'listing' ? 'Deny public listing' : 'Deny personal use'}</button>

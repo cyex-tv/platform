@@ -78,7 +78,7 @@
 
     <section>
       <Eyebrow lit="middle">Tag field</Eyebrow>
-      <div class="tagdemo"><TagInput tags={tagList} onchange={(t) => (tagList = t)} label="Tags" showLabel max={5} hint="Enter adds a tag, Backspace takes the last one off. Up to 5." /></div>
+      <div class="tagdemo"><TagInput tags={tagList} onchange={(t) => (tagList = t)} label="Tags" showLabel max={5} hint="Press Enter to add a tag and Backspace to remove the last one. Up to 5." /></div>
     </section>
 
     <section>
@@ -109,7 +109,7 @@
 </div>
 
 <BottomSheet bind:open={sheet} label="A bottom sheet">
-  <p>Drag the handle down, tap outside or press Escape to close.</p>
+  <p>Drag the handle down, tap outside, or press Escape to close.</p>
   {#snippet footer()}
     <button class="btn" type="button" onclick={() => (sheet = false)}>Cancel</button>
     <button class="btn btn-primary" type="button" onclick={() => (sheet = false)}>Done</button>

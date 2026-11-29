@@ -87,7 +87,10 @@ pub fn hash(normalized: &str) -> [u8; 32] {
 pub fn prefix(raw: &str) -> ApiResult<String> {
     let p = raw.trim().to_ascii_uppercase();
     if p.is_empty() || p.len() > PREFIX_MAX || !p.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(bad("bad_prefix", "Prefixes are 1 to 12 letters or digits."));
+        return Err(bad(
+            "bad_prefix",
+            "Prefixes must be 1 to 12 letters or digits.",
+        ));
     }
     Ok(p)
 }
@@ -96,7 +99,7 @@ pub fn batch_name(raw: &str) -> ApiResult<String> {
     let n = raw.trim();
     let len = n.chars().count();
     if len == 0 || len > 64 || text::has_unsafe(n, false) {
-        return Err(bad("bad_name", "Names are 1 to 64 characters."));
+        return Err(bad("bad_name", "Names must be 1 to 64 characters."));
     }
     Ok(n.to_owned())
 }
@@ -182,7 +185,7 @@ pub async fn create_batch(
     }
     let expires_at = timestamp(input.expires_at.as_deref())?;
     if expires_at.is_some_and(|t| t <= Utc::now()) {
-        return Err(bad("bad_time", "The expiry has to be in the future."));
+        return Err(bad("bad_time", "Expiration time must be in the future."));
     }
     let item_id = input
         .item_id
@@ -202,7 +205,7 @@ pub async fn create_batch(
             .map_err(db_error)?
             .is_some_and(|i| i.deleted_at.is_none())
     {
-        return Err(bad("bad_item", "No shop item with that ID."));
+        return Err(bad("bad_item", "No shop item found with that ID."));
     }
     check_exist(&mut tx, &direct).await?;
     let mut seen = HashSet::new();
@@ -301,7 +304,7 @@ pub async fn batches(
 // Redeeming
 
 fn wrong_code() -> ApiError {
-    bad("bad_code", "That code doesn't work.")
+    bad("bad_code", "That code isn't valid.")
 }
 
 fn locked_out(wait: std::time::Duration) -> ApiError {
@@ -309,7 +312,7 @@ fn locked_out(wait: std::time::Duration) -> ApiError {
     ApiError::new(
         StatusCode::TOO_MANY_REQUESTS,
         "locked_out",
-        format!("Too many wrong codes. Try again in {minutes} min."),
+        format!("Too many invalid codes. Try again in {minutes} min."),
     )
     .retry_after(wait.as_secs().max(1))
 }
@@ -318,7 +321,7 @@ fn unknown_client() -> ApiError {
     ApiError::new(
         StatusCode::FORBIDDEN,
         "unknown_client",
-        "This request can't redeem codes: where it came from isn't known.",
+        "Can't redeem codes from an unrecognized request source.",
     )
 }
 
@@ -366,7 +369,7 @@ pub async fn redeem(
         .map_err(db_error)?
         .ok_or_else(failed)?;
     if batch.disabled_at.is_some() {
-        return Err(conflict("code_disabled", "That code was turned off."));
+        return Err(conflict("code_disabled", "That code has been disabled."));
     }
     if batch.expires_at.is_some_and(|t| t <= Utc::now()) {
         return Err(conflict("code_expired", "That code has expired."));
@@ -375,10 +378,16 @@ pub async fn redeem(
         .await
         .map_err(db_error)?
     {
-        return Err(conflict("already_redeemed", "You used that code already."));
+        return Err(conflict(
+            "already_redeemed",
+            "You've already redeemed that code.",
+        ));
     }
     if code.uses >= batch.uses_per_code {
-        return Err(conflict("code_used_up", "That code has been used up."));
+        return Err(conflict(
+            "code_used_up",
+            "That code has reached its redemption limit.",
+        ));
     }
     let mut gives = db::batch_bundles(&mut tx, &[batch.id])
         .await
@@ -406,7 +415,7 @@ pub async fn redeem(
     if owned.len() == gives.len() {
         return Err(conflict(
             "already_owned",
-            "You own everything this code gives.",
+            "You already own everything in this code.",
         ));
     }
     let reason = format!("Code from {}", batch.name);

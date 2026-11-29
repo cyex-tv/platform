@@ -25,7 +25,7 @@ function topPeople(ids, v) {
 }
 export function topPeopleAnswer(q, v, session, admin) {
   const has = (name) => new RegExp(`\\b${name}\\b`).test(q);
-  const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`This needs ${perm}.`, 'forbidden'));
+  const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   const data = {};
   if (has('activityTopActors')) {
     const a = (v.accountId ?? '').trim(), e = (v.emoteId ?? '').trim();

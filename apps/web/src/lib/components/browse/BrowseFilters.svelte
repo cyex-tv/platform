@@ -26,9 +26,9 @@
     { value: 'still', label: 'Still' },
   ];
   const flags: { key: Flag; label: string; icon: IconName; hint: string }[] = [
-    { key: 'zeroWidth', label: 'Zero-width', icon: 'layers', hint: 'Drawn over the emote before it' },
-    { key: 'wide', label: 'Wide', icon: 'wide', hint: 'About twice as wide as tall or more' },
-    { key: 'personal', label: 'Approved for personal use', icon: 'user', hint: 'Moderators approved it as a personal emote' },
+    { key: 'zeroWidth', label: 'Zero-width', icon: 'layers', hint: 'Overlays the previous emote in chat' },
+    { key: 'wide', label: 'Wide', icon: 'wide', hint: 'At least 1,75 times as wide as tall' },
+    { key: 'personal', label: 'Approved for personal use', icon: 'user', hint: 'Approved by moderators for personal sets' },
   ];
 
   type Section = 'search' | 'match' | 'type' | 'flags' | 'tags';
@@ -102,8 +102,8 @@
     <TagInput
       tags={view.tags}
       onchange={(t) => onchange({ tags: t })}
-      label="Tags the emotes must have"
-      placeholder="Type a tag, press Enter"
+      label="Required tags"
+      placeholder="Type a tag and press Enter…"
       max={MAX_TAGS}
       clean={cleanTag}
     />

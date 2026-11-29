@@ -7,10 +7,10 @@ export const BROWSE_KEYS: ShortcutGroup = {
   id: 'browse',
   title: 'Emotes',
   items: [
-    { keys: ['Tab'], label: 'Move from emote to emote' },
-    { keys: ['Shift+F10', 'Menu'], label: 'Open the focused emote’s menu: add, copy, select' },
+    { keys: ['Tab'], label: 'Move between emotes' },
+    { keys: ['Shift+F10', 'Menu'], label: 'Open the focused emote’s menu' },
     { keys: ['↓', '↑'], label: 'Move through an open menu' },
-    { keys: ['→', '←'], label: 'Open “Add to…” in the menu, and come back' },
+    { keys: ['→', '←'], label: 'Open or close the “Add to…” submenu' },
   ],
 };
 
@@ -18,9 +18,9 @@ export const SELECT_KEYS: ShortcutGroup = {
   id: 'select',
   title: 'Select mode',
   items: [
-    { keys: ['Space'], label: 'Pick or unpick the focused emote' },
-    { keys: ['Shift+Space'], label: 'Pick everything from the last pick to here, or unpick it all if this one is picked' },
-    { keys: ['Mod+A'], label: `Pick every emote shown, up to ${CAP}` },
-    { keys: ['Esc'], label: 'Clear the picks, then leave Select mode' },
+    { keys: ['Space'], label: 'Select or deselect the focused emote' },
+    { keys: ['Shift+Space'], label: 'Select or deselect a range from the last selected emote' },
+    { keys: ['Mod+A'], label: `Select every emote shown, up to ${CAP}` },
+    { keys: ['Esc'], label: 'Clear selection, then exit Select mode' },
   ],
 };

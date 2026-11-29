@@ -37,7 +37,7 @@ export async function runJob(PL: Engine, job: JobIn, post: (m: JobOut) => void, 
         blob = await PL.Encode.encodeWebp(frames, { delayMs, quality: 0.9 });
       } catch (e) {
         if ((e as Error)?.message === 'webp-unsupported') {
-          post({ type: 'error', id, message: 'This browser can’t make WebP files. Choose APNG or GIF.', code: 'webp-unsupported' });
+          post({ type: 'error', id, message: 'Your browser doesn’t support WebP export. Choose APNG or GIF.', code: 'webp-unsupported' });
           return;
         }
         throw e;

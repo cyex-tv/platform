@@ -51,7 +51,7 @@ fn off() -> ApiError {
     ApiError::new(
         StatusCode::NOT_IMPLEMENTED,
         "direct_upload_off",
-        "Direct uploads aren't available here. Send the picture to POST /v1/cosmetics/images.",
+        "Direct uploads aren't enabled on this server. Upload to POST /v1/cosmetics/images instead.",
     )
 }
 
@@ -65,7 +65,7 @@ pub fn check_declared(content_type: &str, size: u64, max_bytes: usize) -> ApiRes
         return Err(ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "unsupported_format",
-            "Upload PNG, APNG, GIF, WebP or JPEG (content_type image/png, image/gif, image/webp or image/jpeg).",
+            "Upload PNG, APNG, GIF, WebP, or JPEG (content_type image/png, image/gif, image/webp, or image/jpeg).",
         ));
     }
     if size == 0 {
@@ -109,7 +109,7 @@ pub async fn presign(
         return Err(ApiError::limit(
             "too_many_uploads",
             format!(
-                "You have {MAX_OPEN} direct uploads open. Finalize them, or wait an hour for them to expire."
+                "You already have {MAX_OPEN} open direct uploads. Finalize them or wait an hour for them to expire."
             ),
             MAX_OPEN,
             u64::try_from(open).unwrap_or(u64::MAX),
@@ -167,14 +167,14 @@ pub async fn finalize(
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "already_finalized",
-            "This upload was already finalized.",
+            "This upload has already been finalized.",
         ));
     }
     if upload.expires_at <= Utc::now() {
         return Err(ApiError::new(
             StatusCode::GONE,
             "upload_expired",
-            "This upload has expired. Ask for a new upload URL.",
+            "This upload has expired. Request a new upload URL.",
         ));
     }
     drop(conn);
@@ -205,7 +205,7 @@ pub async fn finalize(
             StatusCode::UNPROCESSABLE_ENTITY,
             "size_mismatch",
             format!(
-                "The upload is {} bytes, not the {declared} declared. Ask for a new upload URL.",
+                "Uploaded file is {} bytes, which doesn't match the declared {declared} bytes. Request a new upload URL.",
                 object.bytes.len()
             ),
         ));
@@ -231,7 +231,7 @@ pub async fn finalize(
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "already_finalized",
-            "This upload was already finalized.",
+            "This upload has already been finalized.",
         ));
     }
     // The picture keeps its own copy under `originals/`; the staging object isn't needed.

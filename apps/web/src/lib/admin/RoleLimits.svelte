@@ -63,7 +63,7 @@
             </div>
             {#if problem}<span class="ui-error" id="{idPrefix}-{l.key}-err">{problem}</span>{/if}
             <span class="tip" role="tooltip" id="{idPrefix}-{l.key}-tip">
-              {what.hint} Default: {amount(l, l.default)}. Empty keeps it; {info(l.key).unit === 'MB' ? '0,01' : '1'} to {numberText(l.key, l.max)} replaces it.
+              {what.hint} Default: {amount(l, l.default)}. Leave empty to keep the default, or enter {info(l.key).unit === 'MB' ? '0,01' : '1'} to {numberText(l.key, l.max)} to override.
             </span>
           </li>
         {/each}

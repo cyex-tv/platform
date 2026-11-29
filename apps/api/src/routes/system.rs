@@ -35,7 +35,7 @@ async fn health() -> Json<Health> {
     path = "/health/ready",
     tag = "system",
     responses(
-        (status = 200, description = "Ready to serve.", body = Health),
+        (status = 200, description = "Service is ready.", body = Health),
         (status = 503, description = "The database isn't reachable.", body = ErrorBody)
     )
 )]
@@ -56,7 +56,7 @@ async fn ready(State(state): State<AppState>) -> ApiResult<Json<Health>> {
     get,
     path = "/v1/meta",
     tag = "system",
-    responses((status = 200, description = "Version, build, limits link and deprecations.", body = crate::meta::ApiMeta))
+    responses((status = 200, description = "Version, build, limits link, and deprecations.", body = crate::meta::ApiMeta))
 )]
 async fn get_meta() -> (
     [(axum::http::HeaderName, &'static str); 1],

@@ -27,9 +27,9 @@ use crate::state::AppState;
 use crate::views;
 
 /// What anyone without `emotes.transfer` hears from `transferEmote` (ADR 0039).
-pub const STAFF_ONLY: &str = "Only cyex.tv staff can change who owns an emote. Ownership can't be requested or given away; contact support if an emote should move.";
+pub const STAFF_ONLY: &str = "Only cyex.tv staff can transfer emote ownership. Contact support if an emote needs to be moved.";
 /// What the retired request mutations answer (ADR 0039).
-pub const REQUESTS_RETIRED: &str = "Transfer requests are gone: ownership can't be requested. Only staff can move an emote to another account.";
+pub const REQUESTS_RETIRED: &str = "Transfer requests have been retired. Only cyex.tv staff can transfer an emote to another account.";
 
 fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
     limited_as(
@@ -37,7 +37,7 @@ fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
         AccountLimit::EmoteTransfers,
         &ids::to_text(caller.account_id),
         caller.account_id,
-        "That's a lot of transfers. Try again in a while.",
+        "Too many transfers. Try again in a while.",
     )
 }
 
@@ -109,7 +109,7 @@ async fn payload(
 /// The receiver must be a live account that may hold emotes: not deleted, blocked or restricted.
 async fn receiver_checks(conn: &mut PgConnection, from: Uuid, to: Uuid) -> ApiResult<()> {
     if to == from {
-        return Err(bad("same_owner", "That account owns it already."));
+        return Err(bad("same_owner", "That account already owns this emote."));
     }
     let receiver = accounts::get(conn, to)
         .await
@@ -117,7 +117,7 @@ async fn receiver_checks(conn: &mut PgConnection, from: Uuid, to: Uuid) -> ApiRe
         .filter(|a| a.deleted_at.is_none() && a.blocked_at.is_none())
         .ok_or_else(not_found)?;
     if receiver.restricted_at.is_some() {
-        return Err(restricted("That account can't take emotes right now."));
+        return Err(restricted("That account can't receive emotes right now."));
     }
     Ok(())
 }

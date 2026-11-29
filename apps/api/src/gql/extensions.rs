@@ -50,7 +50,7 @@ impl async_graphql::extensions::Extension for AppScopes {
         if refused {
             return Err(coded(
                 "insufficient_scope",
-                "This app may not do that. Use cyex.tv for it.",
+                "This app doesn't have permission for this action. Use cyex.tv instead.",
             )
             .into_server_error(async_graphql::Pos::default()));
         }

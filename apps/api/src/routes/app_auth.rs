@@ -90,7 +90,7 @@ fn see_other(location: &str) -> ApiResult<Response> {
     tag = "auth",
     params(AuthorizeQuery),
     responses(
-        (status = 303, description = "To the consent page on cyex.tv, or back to `redirect_uri` with `error=invalid_request`."),
+        (status = 303, description = "Redirect to the consent page on cyex.tv, or back to `redirect_uri` with `error=invalid_request`."),
         (status = 400, description = "`unknown_client` or `bad_redirect_uri`.", body = ErrorBody),
         (status = 429, description = "`rate_limited`.", body = ErrorBody)
     )
@@ -131,7 +131,7 @@ pub struct AppScopeInfo {
     tag = "auth",
     params(("client_id" = String, Path, description = "`cyex-deck`.")),
     responses(
-        (status = 200, description = "The app.", body = AppClientInfo),
+        (status = 200, description = "App details.", body = AppClientInfo),
         (status = 404, description = "`unknown_client`.", body = ErrorBody)
     )
 )]
@@ -187,7 +187,7 @@ pub struct ConsentAnswer {
     tag = "auth",
     request_body = ConsentBody,
     responses(
-        (status = 200, description = "Where to send the browser.", body = ConsentAnswer),
+        (status = 200, description = "Redirect location for the browser.", body = ConsentAnswer),
         (status = 400, description = "`unknown_client` or `bad_redirect_uri`.", body = ErrorBody),
         (status = 401, description = "`signed_out`: no site session.", body = ErrorBody),
         (status = 403, description = "`bad_origin`.", body = ErrorBody)
@@ -362,7 +362,7 @@ pub struct RevokeForm {
     tag = "auth",
     request_body(content = RevokeForm, content_type = "application/x-www-form-urlencoded"),
     responses(
-        (status = 200, description = "Signed out (or nothing to sign out)."),
+        (status = 200, description = "Signed out (or already signed out)."),
         (status = 400, description = "`invalid_request`: no form.", body = OAuthErrorBody)
     )
 )]

@@ -159,7 +159,7 @@ describe('/users/[id]', () => {
     gql.mockRejectedValue(new ApiError('Down.', 'server'));
     expect(await call(await page(), { params: { id: 'U1' } })).toMatchObject({ id: 'U1', profile: null, items: [], error: 'Down.' });
     gql.mockRejectedValue(new Error('x'));
-    expect((await call(await page(), { params: { id: 'U1' } })).error).toBe('This page can’t load right now.');
+    expect((await call(await page(), { params: { id: 'U1' } })).error).toBe('Couldn’t load this page.');
   });
 });
 

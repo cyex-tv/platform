@@ -68,14 +68,14 @@
   const cents = $derived(centsFrom(priceText));
   const stockN = $derived(stock.trim() === '' ? null : /^\d{1,9}$/.test(stock.trim()) ? Number(stock.trim()) : NaN);
   const errors = $derived({
-    name: tried && (!name.trim() || name.trim().length > 64) ? 'Give it a name of 1 to 64 characters.' : null,
+    name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
     price: tried && (cents === null || cents > 100000) ? 'Enter a price from 0 to 1.000,00, like 4,99.' : null,
-    currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Use a three-letter currency code like EUR.' : null,
-    priceId: tried && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Use the Paddle price ID, like pri_01abc. Without one nobody can buy it.' : null,
-    cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Pick 1 to 10 badges and paints.' : null,
-    window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'The sale has to end after it starts.' : null,
-    stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Use 1 or more, or leave it empty for no limit.' : null,
-    sort: tried && !/^-?\d{1,9}$/.test(sort.trim()) ? 'Use a whole number. Lower comes first.' : null,
+    currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Enter a three-letter currency code like EUR.' : null,
+    priceId: tried && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID (e.g. pri_01abc). Required for checkout.' : null,
+    cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
+    window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
+    stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
+    sort: tried && !/^-?\d{1,9}$/.test(sort.trim()) ? 'Enter a whole number. Lower numbers appear first.' : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
@@ -141,7 +141,7 @@
     busy = true;
     try {
       await gql(DELETE_SHOP_ITEM, { id: item.id });
-      notify(`${iso(item.name)} deleted. Its orders stay.`);
+      notify(`${iso(item.name)} deleted. Existing orders are kept.`);
       await L.reload();
       loadShopCounts();
     } catch (e) {
@@ -174,7 +174,7 @@
     [i.badges.length ? plural(i.badges.length, 'badge', 'badges') : '', i.paints.length ? plural(i.paints.length, 'paint', 'paints') : '']
       .filter(Boolean)
       .join(' and ');
-  const stockOf = (i: ShopItemFieldsFragment) => (i.stockLimit != null ? `${count(i.stockLeft ?? 0)} of ${count(i.stockLimit)}` : 'No limit');
+  const stockOf = (i: ShopItemFieldsFragment) => (i.stockLimit != null ? `${count(i.stockLeft ?? 0)} of ${count(i.stockLimit)}` : 'Unlimited');
   const sold = (i: ShopItemFieldsFragment) => (i.stockLimit != null ? count(i.stockLimit - (i.stockLeft ?? 0)) : 'n/a');
 </script>
 
@@ -192,7 +192,7 @@
       <label class="adm-find grow">
         <Icon name="search" size={15} />
         <span class="sr-only">Filter items</span>
-        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name" autocomplete="off" spellcheck="false" maxlength="64" />
+        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name…" autocomplete="off" spellcheck="false" maxlength="64" />
       </label>
       {#if L.data && query.trim()}<span class="ui-hint adm-num">{count(shown(L.data.items).length)} of {count(L.data.items.length)}</span>{/if}
     {/snippet}
@@ -202,12 +202,12 @@
     {#snippet children(d)}
       {@const rows = shown(d.items)}
       {#if !d.items.length}
-        <State title="Nothing for sale yet.">
-          Make the first item: pick its badges and paints, set a price and paste the Paddle price ID.
+        <State title="No shop items yet.">
+          Create your first item by selecting cosmetics, setting a price, and adding its Paddle price ID.
           {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => edit(null, d.catalog)}>New item</button>{/snippet}
         </State>
       {:else if !rows.length}
-        <State title="Nothing matches.">No item has that name.</State>
+        <State title="Nothing matches.">No items match that name.</State>
       {:else}
         <ul class="adm-sheet tiles" style="--cell: 170px" bind:this={body} use:gridKeys aria-label="Shop items">
           {#each rows as i, n (i.id)}
@@ -236,7 +236,7 @@
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Item</span></div>
-    <p class="none">Pick an item to see its price, sale window and contents.</p>
+    <p class="none">Select an item to view its price, sale window, and contents.</p>
   {/snippet}
 
   {#snippet panel()}
@@ -253,11 +253,11 @@
           {#if i.description}<p class="desc"><bdi>{clean(i.description)}</bdi></p>{/if}
         </section>
         <section class="adm-sec">
-          <h3 class="adm-label">Facts</h3>
+          <h3 class="adm-label">Details</h3>
           <dl class="adm-kv">
-            <dt>State</dt><dd class="txt">{ITEM_STATE_TEXT[st]}</dd>
+            <dt>Status</dt><dd class="txt">{ITEM_STATE_TEXT[st]}</dd>
             <dt>Price</dt><dd>{price(i.priceCents, i.currency)}</dd>
-            <dt>Window</dt><dd>{i.activeFrom || i.activeTo ? `${i.activeFrom ? dateTime(i.activeFrom) : 'Now'} to ${i.activeTo ? dateTime(i.activeTo) : 'no end'}` : 'Always'}</dd>
+            <dt>Sale window</dt><dd>{i.activeFrom || i.activeTo ? `${i.activeFrom ? dateTime(i.activeFrom) : 'Now'} to ${i.activeTo ? dateTime(i.activeTo) : 'no end'}` : 'Always'}</dd>
             <dt>Stock</dt><dd>{stockOf(i)}{i.stockLimit != null ? ' left' : ''}</dd>
             <dt>Sold</dt><dd>{sold(i)}</dd>
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
@@ -280,7 +280,7 @@
             {/if}
             <a class="ui-btn ghost small" href="/shop?item={encodeURIComponent(i.id)}">View in shop</a>
             {#if st !== 'deleted'}
-              <Confirm small label="Delete" confirm="Click again to delete it" {busy} onconfirm={() => remove(i)} />
+              <Confirm small label="Delete" confirm="Click again to delete" {busy} onconfirm={() => remove(i)} />
             {/if}
           </div>
         </section>
@@ -323,11 +323,11 @@
   <h3 class="adm-label sect">Availability</h3>
   <div>
     <label class="adm-lv">
-      <span class="l">On sale from<small>Empty: now</small></span>
+      <span class="l">Available from<small>Empty: now</small></span>
       <span class="v"><input class="ui-input" type="datetime-local" bind:value={from} /></span>
     </label>
     <label class="adm-lv">
-      <span class="l">On sale until<small>Empty: no end</small></span>
+      <span class="l">Available until<small>Empty: no end</small></span>
       <span class="v"><input class="ui-input" type="datetime-local" bind:value={to} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error">{errors.window}</span>{/if}</span>
     </label>
     <label class="adm-lv">
@@ -339,14 +339,14 @@
       <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={sort} aria-invalid={errors.sort ? 'true' : undefined} />{#if errors.sort}<span class="ui-error">{errors.sort}</span>{/if}</span>
     </label>
     <label class="adm-lv">
-      <span class="l">Listed in the shop</span>
+      <span class="l">Listed in shop</span>
       <span class="v"><input type="checkbox" bind:checked={visible} /></span>
     </label>
   </div>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Make item'}</button>
+    <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Create item'}</button>
   {/snippet}
 </Dialog>
 </Gate>

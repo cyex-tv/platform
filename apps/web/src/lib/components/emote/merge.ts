@@ -28,16 +28,16 @@ export function mergeTarget(text: string): string | null {
 export const mergedPath = (target: string, search = ''): string => `/emotes/${encodeURIComponent(target)}${search}`;
 
 const WORDS: Record<string, string> = {
-  merge_into_self: 'That is this emote. Pick a different one to merge into.',
-  merge_target_unavailable: 'That emote can’t take it: it is deleted, waiting for review, rejected or taken down. Pick an approved emote.',
-  already_merged: 'This emote was merged into another already, so it can’t be merged again.',
-  not_found: 'No emote with that link or ID.',
-  forbidden: 'Merging emotes needs the emotes.merge permission.',
+  merge_into_self: 'You can’t merge an emote into itself. Pick a different emote.',
+  merge_target_unavailable: 'You can’t merge into that emote because it isn’t approved. Pick an approved emote instead.',
+  already_merged: 'This emote has already been merged and can’t be merged again.',
+  not_found: 'No emote found with that link or ID.',
+  forbidden: 'You need the emotes.merge permission to merge emotes.',
 };
 
 /** What a refusal means, in plain words; the server's own message for any other code. */
 export function mergeProblem(code: string | undefined, fallback: string): string {
-  return (code && WORDS[code]) || fallback || 'That didn’t work.';
+  return (code && WORDS[code]) || fallback || 'Couldn’t merge the emotes. Try again.';
 }
 
 /** "Merged Pogg into Pog: 12 sets moved, 1 already had it." */

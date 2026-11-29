@@ -43,7 +43,7 @@
     load();
   });
 
-  const STATE: Record<string, string> = { PAST: 'Ended', CURRENT: 'Current', FUTURE: 'Starts later' };
+  const STATE: Record<string, string> = { PAST: 'Ended', CURRENT: 'Active', FUTURE: 'Scheduled' };
   const spent = $derived(
     (orders?.items ?? []).filter((o) => o.status === 'PAID' && o.buyer?.id === accountId).reduce((n, o) => n + (o.paidTotalCents ?? o.amountCents), 0),
   );
@@ -55,7 +55,7 @@
     <a class="ui-btn ghost small" href="/admin/shop/orders?account={encodeURIComponent(accountId)}">All orders<Icon name="arrow-right" size={14} /></a>
   {/snippet}
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load billing">
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
     </State>
   {:else if !orders || !subs}
@@ -63,10 +63,10 @@
   {:else}
     <h3 class="box-sub">Subscriptions</h3>
     {#if subs.length === 0}
-      <p class="box-none">No subscriptions. cyex.tv doesn’t sell any yet.</p>
+      <p class="box-none">No subscriptions. cyex.tv doesn’t offer any yet.</p>
     {:else}
       <table class="adm-table stack">
-        <thead><tr><th>Plan</th><th>From</th><th>To</th><th>Source</th><th>State</th></tr></thead>
+        <thead><tr><th>Plan</th><th>From</th><th>To</th><th>Source</th><th>Status</th></tr></thead>
         <tbody>
           {#each subs as s (s.id)}
             <tr>
@@ -82,7 +82,7 @@
     {/if}
     <h3 class="box-sub">
       Orders
-      {#if orders.total}<span class="sum"><span class="ui-num">{count(orders.total)}</span> in all{#if spent}{' · paid '}<span class="ui-num">{price(spent, currency)}</span> in these{/if}</span>{/if}
+      {#if orders.total}<span class="sum"><span class="ui-num">{count(orders.total)}</span> total{#if spent}{' · paid '}<span class="ui-num">{price(spent, currency)}</span> in these{/if}</span>{/if}
     </h3>
     {#if orders.items.length === 0}
       <p class="box-none">No orders.</p>

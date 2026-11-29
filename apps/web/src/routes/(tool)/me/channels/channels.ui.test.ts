@@ -35,12 +35,12 @@ describe('channels page frame', () => {
     session.me = { id: 'ME', identities: [{ displayName: 'ana', platform: 'TWITCH' }], permissions: [] } as unknown as typeof session.me;
     gql.mockImplementation(async () => ({ myChannels: [channel], mySets: [], editorOf: [], editorChannels: [], editorSets: [], profile: null }));
     render(Page);
-    const rail = (await screen.findAllByRole('navigation', { name: 'Your area' }))[0];
+    const rail = (await screen.findAllByRole('navigation', { name: 'Your account' }))[0];
     const current = rail.querySelector('[aria-current="page"]');
     expect(current?.textContent).toContain('Channels');
     expect(rail.querySelector('a[href="/users/ME?s=overview"]')).toBeTruthy();
     const panel = screen.getByRole('complementary', { name: 'About your channels' });
-    expect(panel.textContent).toContain('Chat shows');
+    expect(panel.textContent).toContain('Active sets');
     session.me = null;
   });
 });

@@ -111,10 +111,10 @@
         try {
           await gql(UPDATE_CHANNEL, { platform: a.platform as 'TWITCH' | 'KICK', id: a.platformChannelId, input: { activeSetId: set.id } });
           known.clear();
-          notify(`${platformName(a.platform)} ${a.login} now shows ${iso(set.name)}.`);
+          notify(`${iso(set.name)} is now the active set for ${a.login} on ${platformName(a.platform)}.`);
           onchanged?.({ kind: 'active', id: set.id });
         } catch (err) {
-          notify(err instanceof ApiError && err.message ? err.message : 'That didn’t work. Try again.', true);
+          notify(err instanceof ApiError && err.message ? err.message : 'Couldn’t update the active set. Try again.', true);
         }
         return;
       case 'capacity':
@@ -147,7 +147,7 @@
       if (!r.setCapacityRange) cap.error = 'You can’t change this set’s capacity.';
       else cap.range = r.setCapacityRange;
     } catch (err) {
-      if (cap?.set.id === set.id) cap.error = err instanceof ApiError && err.message ? err.message : 'Couldn’t load the allowed range. Try again.';
+      if (cap?.set.id === set.id) cap.error = err instanceof ApiError && err.message ? err.message : 'Couldn’t load capacity limits. Try again.';
     }
   }
   function capacitySaved(n: number) {
@@ -180,10 +180,10 @@
     } catch (err) {
       removeError =
         err instanceof ApiError && err.code === 'set_in_use'
-          ? 'A channel shows this set. Set another one active on it first.'
+          ? 'This set is active on a channel. Switch that channel to another set before deleting this one.'
           : err instanceof ApiError && err.message
             ? err.message
-            : 'That didn’t work. Try again.';
+            : 'Couldn’t delete the set. Try again.';
     } finally {
       removeBusy = false;
     }
@@ -202,11 +202,11 @@
         <h2 id="cap-title">Capacity of <bdi>{clean(cap.set.name)}</bdi></h2>
         <button class="ui-icon close" type="button" aria-label="Close" onclick={() => capDialog?.close()}><Icon name="x" size={18} /></button>
       </div>
-      <p class="ui-hint lead">How many emotes the set can hold.</p>
+      <p class="ui-hint lead">Maximum number of emotes this set can hold.</p>
       {#if cap.error}
         <p class="ui-error" role="alert">{cap.error}</p>
       {:else if !cap.range}
-        <div class="ph ui-skeleton" aria-busy="true" aria-label="Loading the allowed range"></div>
+        <div class="ph ui-skeleton" aria-busy="true" aria-label="Loading capacity limits"></div>
       {:else}
         <CapacityForm compact setId={cap.set.id} capacity={cap.capacity} range={cap.range} onsaved={capacitySaved} oncancel={() => capDialog?.close()} />
       {/if}
@@ -219,7 +219,7 @@
     <form method="dialog" onsubmit={(e) => { e.preventDefault(); void confirmRemove(); }}>
       <div class="body">
         <h2 id="del-title">Delete <bdi>{clean(removing.set.name)}</bdi>?</h2>
-        <p class="ui-hint">The emotes stay; only this set goes. This can’t be undone.</p>
+        <p class="ui-hint">The emotes themselves won’t be deleted, only this set. This can’t be undone.</p>
         {#if removeError}<p class="ui-error" role="alert">{removeError}</p>{/if}
       </div>
       <footer>

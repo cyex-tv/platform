@@ -26,7 +26,7 @@
       await tick();
       thanks?.focus();
     } catch (err) {
-      error = err instanceof Error ? err.message : 'That didn’t work.';
+      error = err instanceof Error ? err.message : 'Couldn’t send the report. Try again.';
     } finally {
       busy = false;
     }
@@ -34,16 +34,16 @@
 </script>
 
 <div class="report">
-  <p class="sr-only" role="status">{viewer.reported ? 'Thanks, it’s reported.' : ''}</p>
+  <p class="sr-only" role="status">{viewer.reported ? 'Report sent.' : ''}</p>
   {#if viewer.reported}
-    <p class="head" tabindex="-1" bind:this={thanks}>Thanks, it’s reported.</p>
-    <p class="fine">A moderator reads every report. If <bdi>{name}</bdi> breaks the rules, it comes down.</p>
+    <p class="head" tabindex="-1" bind:this={thanks}>Report sent.</p>
+    <p class="fine">A moderator will review this report and remove <bdi>{name}</bdi> if it breaks the guidelines.</p>
   {:else if viewer.who === 'out'}
-    <p class="head">Sign in to report it.</p>
-    <p class="fine">Reports come from signed-in accounts, so moderators can ask about them.</p>
+    <p class="head">Sign in to report this emote.</p>
+    <p class="fine">You need to be signed in so moderators can follow up if needed.</p>
     <a class="btn btn-s" href="/signin?back={encodeURIComponent(page.url.pathname)}">Sign in</a>
   {:else if viewer.who === 'none'}
-    <p class="fine">{unreachableMessage()} Reports can’t be sent until it does.</p>
+    <p class="fine">{unreachableMessage()} Reports can’t be sent right now.</p>
   {:else}
     <form onsubmit={send}>
       <label class="head" for="{id}-reason">What’s wrong with <bdi>{name}</bdi>?</label>
@@ -54,11 +54,11 @@
         bind:value={reason}
         maxlength="500"
         rows="3"
-        placeholder="It copies someone else’s art, it’s hateful, …"
+        placeholder="Describe the issue, such as stolen art or hate speech…"
         disabled={viewer.who === 'loading'}
         {@attach (el) => el.focus({ preventScroll: true })}
       ></textarea>
-      <p class="fine" id="{id}-hint">A moderator reads it. The creator doesn’t see who sent it.{#if !reason.trim()} Write a few words to send it.{/if}</p>
+      <p class="fine" id="{id}-hint">Moderators review every report. The creator won’t see who reported it.{#if !reason.trim()} Add a short description before sending.{/if}</p>
       <div class="row">
         <button class="btn btn-s" type="submit" disabled={busy || !reason.trim()}>{busy ? 'Sending…' : 'Send report'}</button>
         {#if oncancel}<button class="btn btn-s btn-ghost" type="button" onclick={oncancel}>Cancel</button>{/if}

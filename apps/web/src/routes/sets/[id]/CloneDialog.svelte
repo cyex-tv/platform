@@ -21,7 +21,7 @@
   let busy = $state(false);
   let tried = $state(false);
   let failure = $state('');
-  const nameError = $derived(tried && !name.trim() ? 'Give it a name.' : failure);
+  const nameError = $derived(tried && !name.trim() ? 'Enter a name.' : failure);
 
   export function open() {
     name = clean(source).slice(0, 100);
@@ -46,7 +46,7 @@
       notify(cloneOutcome(cloneSet.copied, cloneSet.skipped));
       await goto(`/me/sets/${cloneSet.set.id}`);
     } catch (err) {
-      failure = err instanceof ApiError ? cloneError(err.code, err.message) : 'That didn’t work. Try again.';
+      failure = err instanceof ApiError ? cloneError(err.code, err.message) : 'Couldn’t clone the set. Try again.';
     } finally {
       busy = false;
     }
@@ -55,16 +55,16 @@
 
 <Dialog bind:this={dialog} title="Clone to my sets" titleId="clone-set-title" onsubmit={clone}>
   <label class="ui-field">
-    <span class="ui-label">Name of your copy</span>
+    <span class="ui-label">Set name</span>
     <input class="ui-input" bind:value={name} maxlength="100" autocomplete="off"
       aria-invalid={nameError ? 'true' : undefined} aria-describedby="clone-set-hint{nameError ? ' clone-set-err' : ''}" />
     {#if nameError}<span class="ui-error" id="clone-set-err" role="alert">{nameError}</span>{/if}
     <span class="ui-hint" id="clone-set-hint">
-      Emotes that aren’t approved yet, and other people’s private emotes, stay out.
+      Pending emotes and other people’s private emotes won’t be included.
     </span>
   </label>
   {#snippet footer()}
     <button class="btn btn-s" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="btn btn-s btn-primary" type="submit" disabled={busy}>{busy ? 'Copying…' : 'Clone'}</button>
+    <button class="btn btn-s btn-primary" type="submit" disabled={busy}>{busy ? 'Cloning…' : 'Clone'}</button>
   {/snippet}
 </Dialog>

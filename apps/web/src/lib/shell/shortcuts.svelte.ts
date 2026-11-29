@@ -17,9 +17,9 @@ export const GLOBAL: ShortcutGroup = {
   id: 'global',
   title: 'Everywhere',
   items: [
-    { keys: ['/'], label: 'Search emotes (or this page’s own search)' },
+    { keys: ['/'], label: 'Focus search' },
     { keys: ['?'], label: 'Show keyboard shortcuts' },
-    { keys: ['Esc'], label: 'Close a menu, dialog or search' },
+    { keys: ['Esc'], label: 'Close menu, dialog, or search' },
   ],
 };
 
@@ -28,9 +28,9 @@ export const HEADER_SEARCH: ShortcutGroup = {
   id: 'header-search',
   title: 'Search field',
   items: [
-    { keys: ['↓', '↑'], label: 'Move through the results' },
-    { keys: ['Enter'], label: 'Open the result, or search for what you typed' },
-    { keys: ['Esc'], label: 'Close the results, then clear the field' },
+    { keys: ['↓', '↑'], label: 'Move through results' },
+    { keys: ['Enter'], label: 'Open selected result, or search' },
+    { keys: ['Esc'], label: 'Close results, then clear search' },
   ],
 };
 

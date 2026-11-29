@@ -622,7 +622,7 @@ fn run(
         {
             if s.step.required {
                 return Err(MediaError::TooLarge(format!(
-                    "The animation is {} KB at {} px once converted, over the {} KB a chat                      size can be. Use fewer frames, fewer colours or a simpler picture.",
+                    "The animation is {} KB at {} px once converted, over the {} KB a chat size can be. Use fewer frames, fewer colors or a simpler picture.",
                     kb(bytes.len()),
                     s.step.size.1,
                     kb(cap)

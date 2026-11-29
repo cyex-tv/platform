@@ -58,7 +58,7 @@
     {#snippet children(r)}
       {@const rows = appendUnique(r.items, more)}
       {#if !rows.length}
-        <State bare title="No orders yet.">What you buy or are given in the shop is listed here.</State>
+        <State bare title="No orders yet">Your shop purchases and gifts will appear here.</State>
       {:else}
         <ul class="orders" aria-label="Orders">
           {#each rows as o (o.id)}

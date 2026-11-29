@@ -124,7 +124,7 @@
   <form onsubmit={submit} novalidate>
     <div class="head">
       {#if who}<Avatar src={who.avatar} name={who.displayName} size={28} tone="tool" />{/if}
-      <h2 id="ed-title">{#if who}What <bdi>{clean(who.displayName)}</bdi> can do{/if}</h2>
+      <h2 id="ed-title">{#if who}Permissions for <bdi>{clean(who.displayName)}</bdi>{/if}</h2>
       <button class="ui-icon close" type="button" aria-label="Close" disabled={busy} onclick={() => dialog.close()}><Icon name="x" size={18} /></button>
     </div>
     <div class="body">
@@ -159,7 +159,7 @@
             {/each}
             {#if g.note}<p class="ui-hint note">{g.note}</p>{/if}
             {#if g.needsAllSets && !scope.all && g.items.some((p) => picked.includes(p.key))}
-              <p class="ui-hint note warn">Work only with All sets.</p>
+              <p class="ui-hint note warn">Requires “All sets” access.</p>
             {/if}
           </fieldset>
         {/each}
@@ -167,8 +167,8 @@
 
       {#if !picked.length || !scopeOk || problem}
         <div class="status">
-          {#if !picked.length}<p class="ui-hint">Pick at least one{mode === 'edit' ? ', or remove them instead' : ''}.</p>{/if}
-          {#if !scopeOk}<p class="ui-hint">Pick at least one set.</p>{/if}
+          {#if !picked.length}<p class="ui-hint">Select at least one permission{mode === 'edit' ? ', or remove this editor' : ''}.</p>{/if}
+          {#if !scopeOk}<p class="ui-hint">Select at least one set.</p>{/if}
           {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
         </div>
       {/if}

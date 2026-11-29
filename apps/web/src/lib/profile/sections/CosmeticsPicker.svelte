@@ -64,13 +64,13 @@
   <label class="find">
     <span class="sr-only">Search {label}</span>
     <Icon name="search" size={15} />
-    <input class="input" type="search" placeholder="Search" {value} oninput={(e) => set(e.currentTarget.value)} autocomplete="off" />
+    <input class="input" type="search" placeholder="Search…" {value} oninput={(e) => set(e.currentTarget.value)} autocomplete="off" />
   </label>
 {/snippet}
 
-<PageHead title="Cosmetics" line={mine ? 'The badge and paint you show next to your name in Twitch and Kick chat, for everyone with cyex.tv.' : `What ${iso(clean(name))} shows in chat. You edit their profile.`}>
+<PageHead title="Cosmetics" line={mine ? 'Choose the badge and name paint shown in Twitch and Kick chat for everyone using cyex.tv.' : `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.`}>
   {#snippet actions()}
-    {#if mine}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Get more in the shop</a>{/if}
+    {#if mine}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
   {/snippet}
 </PageHead>
 
@@ -88,7 +88,7 @@
         {/if}
       </header>
       {#if !owned.badges.length}
-        <State bare title="No badges yet.">{#if mine}Find them in <a href="/shop">the shop</a>, or redeem a <a href="/redeem">code</a>.{:else}They’re granted by the cyex.tv team for now.{/if}</State>
+        <State bare title="No badges yet.">{#if mine}Get badges in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Badges are currently granted by the cyex.tv team.{/if}</State>
       {:else}
         <div class="opts" role="radiogroup" aria-labelledby="badge-h" aria-busy={saving}>
           {#if !badgeFind.trim()}
@@ -122,7 +122,7 @@
         {/if}
       </header>
       {#if !owned.paints.length}
-        <State bare title="No paints yet.">{#if mine}Find them in <a href="/shop">the shop</a>, or redeem a <a href="/redeem">code</a>.{:else}They’re granted by the cyex.tv team for now.{/if}</State>
+        <State bare title="No paints yet.">{#if mine}Get paints in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Paints are currently granted by the cyex.tv team.{/if}</State>
       {:else}
         <div class="opts" role="radiogroup" aria-labelledby="paint-h" aria-busy={saving}>
           {#if !paintFind.trim()}

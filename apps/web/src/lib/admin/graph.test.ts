@@ -59,7 +59,7 @@ describe('owners lookup', () => {
   });
   it('sorts by name, how and when it ended', () => {
     expect(holderRows(rows, { show: 'ever', sort: 'account', desc: false, nameOf }).map((r) => r.accountId)).toEqual(['A2', 'A3', 'A1']);
-    expect(holderRows(rows, { show: 'ever', sort: 'how', desc: false }).map((r) => r.accountId)).toEqual(['A2', 'A1', 'A3']);
+    expect(holderRows(rows, { show: 'ever', sort: 'how', desc: false }).map((r) => r.accountId)).toEqual(['A1', 'A3', 'A2']); // by the label shown: Granted by staff, then Purchased
     // Still held sorts after ended ones going up, and first going down.
     expect(holderRows(rows, { show: 'ever', sort: 'ended', desc: false }).map((r) => r.accountId)[0]).toBe('A3');
     expect(holderRows(rows, { show: 'ever', sort: 'ended', desc: true }).map((r) => r.accountId).at(-1)).toBe('A3');
@@ -69,11 +69,11 @@ describe('owners lookup', () => {
     expect(holderRows(rows, { show: 'ever', sort: 'given', desc: true, search: 'a1', nameOf }).map((r) => r.accountId)).toEqual(['A1']);
   });
   it('writes CSV that spreadsheets read safely', () => {
-    expect(how(rows[1])).toBe('Bought · Gift');
+    expect(how(rows[1])).toBe('Purchased · Gift');
     const csv = holdersCsv([g({ accountId: 'A9', reason: '=HYPERLINK("x"), ok', grantedAt: '2026-11-10T00:00:00Z' })], () => 'Ann, "the" mod');
     expect(csv.charCodeAt(0)).toBe(0xfeff); // so Excel reads it as UTF-8
     const [head, line] = csv.slice(1).trim().split('\r\n');
     expect(head.split(',')[0]).toBe('account_id');
-    expect(line).toBe('A9,"Ann, ""the"" mod",yes,Given by staff,,2026-11-10T00:00:00Z,"\'=HYPERLINK(""x""), ok",,,');
+    expect(line).toBe('A9,"Ann, ""the"" mod",yes,Granted by staff,,2026-11-10T00:00:00Z,"\'=HYPERLINK(""x""), ok",,,');
   });
 });

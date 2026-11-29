@@ -32,25 +32,25 @@ export function cloneOutcome(copied: number, skipped: number): string {
   const c = `${count(copied)} ${copied === 1 ? 'emote' : 'emotes'} copied.`;
   if (skipped <= 0) return c;
   // A full set (1000) is the one reason that shows in the numbers; otherwise it was approval or privacy.
-  return `${c} ${count(skipped)} left out: ${copied >= 1000 ? 'the set is full.' : 'not approved yet, or private to someone else.'}`;
+  return `${c} ${count(skipped)} left out: ${copied >= 1000 ? 'the set is full.' : 'pending approval or private.'}`;
 }
 
 /** The sentence for a failed clone, from the API's error code. */
 export function cloneError(code: string | undefined, fallback: string): string {
   switch (code) {
     case 'signed_out':
-      return 'Sign in to copy this set.';
+      return 'Sign in to clone this set.';
     case 'not_found':
-      return 'This set is gone, or it is private now.';
+      return 'This set has been deleted or made private.';
     case 'rate_limited':
-      return 'That’s a lot of copied sets. Try again in a while.';
+      return 'You’ve cloned too many sets recently. Try again later.';
     case 'bad_name':
-      return 'Set names are 1 to 100 characters.';
+      return 'Set names must be 1 to 100 characters.';
     case 'forbidden':
-      return 'This account can’t make sets.';
+      return 'This account can’t create sets.';
     case 'offline':
       return fallback;
     default:
-      return fallback || 'That didn’t work. Try again.';
+      return fallback || 'Couldn’t clone the set. Try again.';
   }
 }

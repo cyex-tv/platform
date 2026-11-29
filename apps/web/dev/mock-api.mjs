@@ -272,7 +272,7 @@ createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/v1/cosmetics/images/uploads') {
     const body = await read(req);
     if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in to upload.' });
-    if (!admin) return json(res, 403, { error: 'forbidden', message: 'This needs cosmetics.manage.' });
+    if (!admin) return json(res, 403, { error: 'forbidden', message: 'Requires cosmetics.manage.' });
     if (process.env.MOCK_DIRECT_UPLOADS === '0')
       return json(res, 501, { error: 'direct_upload_off', message: 'Direct uploads aren’t available here. Send the picture to POST /v1/cosmetics/images.' });
     let input;
@@ -303,7 +303,7 @@ createServer(async (req, res) => {
   if (req.method === 'POST' && fin) {
     await read(req);
     if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in to upload.' });
-    if (!admin) return json(res, 403, { error: 'forbidden', message: 'This needs cosmetics.manage.' });
+    if (!admin) return json(res, 403, { error: 'forbidden', message: 'Requires cosmetics.manage.' });
     const up = DIRECT.get(fin[1]);
     if (!up) return json(res, 404, { error: 'not_found', message: 'Not found.' });
     if (up.done) return json(res, 409, { error: 'already_finalized', message: 'This upload was already finalized.' });
@@ -314,7 +314,7 @@ createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/v1/cosmetics/images') {
     const body = await read(req);
     if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in to upload.' });
-    if (!admin) return json(res, 403, { error: 'forbidden', message: 'This needs cosmetics.manage.' });
+    if (!admin) return json(res, 403, { error: 'forbidden', message: 'Requires cosmetics.manage.' });
     const parts = multipart(body, req.headers['content-type']);
     if (!parts) return json(res, 400, { error: 'bad_form', message: 'The form couldn’t be read.' });
     const kind = parts.kind?.data.toString('utf8').trim();

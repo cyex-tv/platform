@@ -88,13 +88,15 @@ impl RuleError {
     pub fn message(&self) -> &'static str {
         match self {
             Self::Escalation => "You can only grant permissions you hold.",
-            Self::NotBelowYou => "You can only manage roles below your own highest role.",
+            Self::NotBelowYou => "You can only manage roles below your highest role.",
             Self::OwnerProtected => "The owner's roles can't be changed by others.",
             Self::LastManager => {
-                "This would leave nobody but the owner able to manage roles. Give roles.manage to someone else first."
+                "This would leave only the owner able to manage roles. Grant roles.manage to someone else first."
             }
-            Self::OwnRole => "You can't edit a role you hold. Someone above you has to.",
-            Self::BuiltIn => "This is a built-in role; it can't be changed this way.",
+            Self::OwnRole => {
+                "You can't edit a role you hold. Someone with a higher role must edit it."
+            }
+            Self::BuiltIn => "Built-in roles can't be edited this way.",
         }
     }
 }

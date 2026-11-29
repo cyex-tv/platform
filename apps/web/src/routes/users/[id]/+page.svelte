@@ -197,7 +197,7 @@
 {/snippet}
 
 <svelte:head>
-  <title>{data.creator ? `${section === 'uploads' ? name : `${TITLE[section]} · ${name}`} - cyex.tv` : data.error ? problemTitle('server') : 'Nothing here - cyex.tv'}</title>
+  <title>{data.creator ? `${section === 'uploads' ? name : `${TITLE[section]} · ${name}`} - cyex.tv` : data.error ? problemTitle('server') : 'Profile not found - cyex.tv'}</title>
 </svelte:head>
 
 {#if data.error}
@@ -209,9 +209,8 @@
 {:else if !data.creator}
   <ColumnLayout>
     <div class="pad">
-      <State level={1} role="status" title="No profile here.">
-        There is no account at this address, or its owner has deleted it. Check the link, or look through what
-        everyone has made.
+      <State level={1} role="status" title="Profile not found.">
+        This account doesn’t exist or has been deleted. Check the link, or browse emotes instead.
         {#snippet actions()}
           <a class="btn btn-s btn-primary" href="/search">Browse emotes</a>
         {/snippet}
@@ -223,7 +222,7 @@
   {@const showing = !!pickedId && wide && section !== 'notifications'}
   <InspectorLayout
     title={notes ? 'Notification' : showing ? 'Selected emote' : 'About'}
-    label={notes ? 'About your notifications' : showing ? 'Selected emote' : `About ${name}`}
+    label={notes ? 'Notification details' : showing ? 'Selected emote' : `About ${name}`}
     fold={!showing}
     headPad={false}
     testid="profile-panel"
@@ -232,7 +231,7 @@
       <ProfileHeader {account} {relation} profile={data.profile} seed={data.look} {actions} facts={false} flat />
     {/snippet}
     {#snippet tabs()}
-      <LinkTabs label="{name}'s profile" items={tabList} />
+      <LinkTabs label="{name}’s profile" items={tabList} />
     {/snippet}
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

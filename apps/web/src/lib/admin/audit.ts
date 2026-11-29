@@ -92,9 +92,9 @@ export function dayAfter(day: string): string | null {
 
 /** What is wrong with the day filter, in a sentence, or null: a day that doesn't exist, or From after To. */
 export function rangeProblem(from: string, to: string): string | null {
-  if (from && !dayStart(from)) return 'The From date doesn’t exist.';
-  if (to && !dayStart(to)) return 'The To date doesn’t exist.';
-  if (from && to && from > to) return 'From is after To, so nothing can match.';
+  if (from && !dayStart(from)) return 'The “From” date isn’t valid.';
+  if (to && !dayStart(to)) return 'The “To” date isn’t valid.';
+  if (from && to && from > to) return 'The “From” date must be on or before the “To” date.';
   return null;
 }
 

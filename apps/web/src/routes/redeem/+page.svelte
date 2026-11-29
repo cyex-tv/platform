@@ -57,7 +57,7 @@
     problem = null;
     result = null;
     if (!ready) {
-      problem = normalised ? 'That’s too short to be a code. Check it for typos.' : 'Enter your code first.';
+      problem = normalised ? 'That code is too short. Check for typos and try again.' : 'Enter a code.';
       input?.focus();
       return;
     }
@@ -88,19 +88,19 @@
 {#snippet facts()}
   <PanelBlock title="About codes">
     <dl class="kv">
-      <dt>Letters</dt><dd>Any case</dd>
-      <dt>Spaces, dashes</dt><dd>Ignored</dd>
-      <dt>Goes to</dt><dd><bdi>{me ? clean(me.identities[0]?.displayName) || 'Your account' : 'Your account'}</bdi></dd>
-      <dt>Wrong tries</dt><dd>Lock it for a while</dd>
+      <dt>Letter case</dt><dd>Not case-sensitive</dd>
+      <dt>Spaces and dashes</dt><dd>Ignored</dd>
+      <dt>Account</dt><dd><bdi>{me ? clean(me.identities[0]?.displayName) || 'Your account' : 'Your account'}</bdi></dd>
+      <dt>Failed attempts</dt><dd>Temporarily locked</dd>
       <dt>Status</dt><dd class="mono">{locked ? `Locked ${Math.max(1, Math.ceil((lockedUntil - now) / 60_000))} min` : 'Ready'}</dd>
     </dl>
   </PanelBlock>
   <PanelBlock title="More">
     <LinkRows
       items={[
-        { href: '/shop', label: 'The shop', icon: 'shopping-bag' },
+        { href: '/shop', label: 'Shop', icon: 'shopping-bag' },
         ...(me ? [{ href: sectionHref(me.id, 'cosmetics'), label: 'Your cosmetics', icon: 'sparkles' as const }] : []),
-        { href: '/help#what-are-cosmetics', label: 'What badges and paints are', icon: 'scroll' },
+        { href: '/help#what-are-cosmetics', label: 'About badges and paints', icon: 'scroll' },
       ]}
     />
   </PanelBlock>
@@ -111,7 +111,7 @@
     <header class="page-head head">
       <div>
         <h1 class="page-title">Redeem a code</h1>
-        <p class="line">A code from a stream, a giveaway or a friend. Capital letters, spaces and dashes don’t matter.</p>
+        <p class="line">Enter a code from a stream, giveaway, or friend. Case, spaces, and dashes don’t matter.</p>
       </div>
       <a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Shop</a>
     </header>
@@ -123,7 +123,7 @@
       <div class="row skeleton" aria-busy="true" aria-label="Loading…"><span class="bar s"></span><span class="bar"></span><span class="bar b"></span></div>
     {:else if !me}
       <div class="row signin">
-        <p class="sub">Codes are added to your account, so sign in first.</p>
+        <p class="sub">Sign in to redeem a code to your account.</p>
         <a class="btn btn-s btn-primary" href="/signin?back={encodeURIComponent('/redeem')}">Sign in</a>
       </div>
     {:else}
@@ -134,7 +134,7 @@
             spellcheck="false" maxlength="80" placeholder="ABCD-1234-EFGH" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
           <button class="btn btn-s btn-primary" type="submit" disabled={busy || locked}>{busy ? 'Checking…' : 'Redeem'}</button>
         </div>
-        {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">What it holds is added to {clean(me.identities[0]?.displayName) || 'your account'} at once.</p>{/if}
+        {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">Items will be added to {clean(me.identities[0]?.displayName) || 'your account'} immediately.</p>{/if}
       </form>
     {/if}
   </section>
@@ -143,7 +143,7 @@
     <section class="sec result" aria-labelledby="gave-h" role="status">
       {#if gave}
         <h2 class="label" id="gave-h"><Icon name="check" size={13} stroke={2.4} />Added to your account<span class="n">{gave}</span></h2>
-        <p class="sub"><bdi>{clean(result.name)}</bdi> gave you {gave === 1 ? 'this' : 'these'}:</p>
+        <p class="sub"><bdi>{clean(result.name)}</bdi> unlocked {gave === 1 ? 'this item' : 'these items'}:</p>
         <ul class="rows">
           {#each result.badges as b (b.id)}
             <li><span class="sizes"><span class="px"><BadgeIcon badge={b} size={18} /></span><span class="px"><BadgeIcon badge={b} size={36} label /></span></span><span class="nm"><bdi>{clean(b.name)}</bdi></span><span class="kind">Badge</span></li>
@@ -154,8 +154,8 @@
         </ul>
         <div class="actions"><a class="btn btn-s btn-primary" href={sectionHref(me.id, 'cosmetics')}>Equip {gave === 1 ? 'it' : 'them'} in Cosmetics</a></div>
       {:else}
-        <h2 class="label" id="gave-h">You have all of it already</h2>
-        <p class="sub">That code worked, but <bdi>{clean(result.name)}</bdi> only holds things you already own.</p>
+        <h2 class="label" id="gave-h">Already owned</h2>
+        <p class="sub">That code is valid, but you already own everything in <bdi>{clean(result.name)}</bdi>.</p>
       {/if}
     </section>
   {/if}

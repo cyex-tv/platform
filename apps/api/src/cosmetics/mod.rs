@@ -72,7 +72,7 @@ fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
         AccountLimit::Cosmetics,
         &ids::to_text(caller.account_id),
         caller.account_id,
-        "That's a lot of cosmetics changes. Try again in a while.",
+        "Too many cosmetics changes. Try again in a while.",
     )
 }
 
@@ -83,7 +83,7 @@ pub fn clean_cosmetic_name(raw: &str) -> ApiResult<String> {
     let name = raw.trim();
     let len = name.chars().count();
     if len == 0 || len > NAME_MAX || text::has_unsafe(name, false) {
-        return Err(bad("bad_name", "Names are 1 to 32 characters."));
+        return Err(bad("bad_name", "Names must be 1 to 32 characters."));
     }
     Ok(name.to_owned())
 }
@@ -92,7 +92,7 @@ pub fn tooltip(raw: &str) -> ApiResult<String> {
     let tip = raw.trim();
     let len = tip.chars().count();
     if len == 0 || len > TOOLTIP_MAX || text::has_unsafe(tip, false) {
-        return Err(bad("bad_tooltip", "Tooltips are 1 to 64 characters."));
+        return Err(bad("bad_tooltip", "Tooltips must be 1 to 64 characters."));
     }
     Ok(tip.to_owned())
 }
@@ -102,7 +102,10 @@ pub fn reason(raw: &str) -> ApiResult<String> {
     let r = raw.trim();
     let len = r.chars().count();
     if len == 0 || len > REASON_MAX || text::has_unsafe(r, true) {
-        return Err(bad("bad_reason", "Give a reason of 1 to 500 characters."));
+        return Err(bad(
+            "bad_reason",
+            "Enter a reason between 1 and 500 characters.",
+        ));
     }
     Ok(r.to_owned())
 }
@@ -114,7 +117,7 @@ pub fn color(raw: &str) -> ApiResult<String> {
     if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(bad(
             "bad_color",
-            format!("{c:?} is not a colour. Use #RRGGBB or #RRGGBBAA."),
+            format!("{c:?} is not a color. Use #RRGGBB or #RRGGBBAA."),
         ));
     }
     Ok(format!("#{}", hex.to_ascii_uppercase()))
@@ -122,7 +125,7 @@ pub fn color(raw: &str) -> ApiResult<String> {
 
 pub fn stops(raw: &[PaintStop]) -> ApiResult<Vec<PaintStop>> {
     if raw.len() < STOPS_MIN || raw.len() > STOPS_MAX {
-        return Err(bad("bad_stops", "Gradients take 2 to 10 stops."));
+        return Err(bad("bad_stops", "Gradients must have 2 to 10 stops."));
     }
     let mut last = 0.0_f64;
     let mut out = Vec::with_capacity(raw.len());
@@ -130,7 +133,7 @@ pub fn stops(raw: &[PaintStop]) -> ApiResult<Vec<PaintStop>> {
         if !stop.at.is_finite() || !(0.0..=1.0).contains(&stop.at) || stop.at < last {
             return Err(bad(
                 "bad_stops",
-                "Stops go from 0 to 1, each at or after the one before.",
+                "Gradient stops must be between 0 and 1, in non-decreasing order.",
             ));
         }
         last = stop.at;
@@ -144,7 +147,7 @@ pub fn stops(raw: &[PaintStop]) -> ApiResult<Vec<PaintStop>> {
 
 pub fn shadows(raw: &[PaintShadow]) -> ApiResult<Vec<PaintShadow>> {
     if raw.len() > SHADOWS_MAX {
-        return Err(bad("bad_shadows", "At most 4 shadows."));
+        return Err(bad("bad_shadows", "A paint can have up to 4 shadows."));
     }
     raw.iter()
         .map(|s| {
@@ -156,7 +159,7 @@ pub fn shadows(raw: &[PaintShadow]) -> ApiResult<Vec<PaintShadow>> {
             {
                 return Err(bad(
                     "bad_shadows",
-                    "Shadow offsets are -16 to 16 px, the radius 0 to 16 px.",
+                    "Shadow offsets must be -16 to 16 px, and radius 0 to 16 px.",
                 ));
             }
             Ok(PaintShadow {
@@ -187,7 +190,7 @@ pub fn paint_input(input: &PaintInput) -> ApiResult<CheckedPaint> {
     let name = clean_cosmetic_name(&input.name)?;
     let angle = input.angle.unwrap_or(90);
     if angle > 360 {
-        return Err(bad("bad_angle", "The angle is 0 to 360 degrees."));
+        return Err(bad("bad_angle", "Angle must be between 0 and 360 degrees."));
     }
     let fallback = match input.color.as_deref().map(str::trim) {
         None | Some("") => None,
@@ -201,7 +204,7 @@ pub fn paint_input(input: &PaintInput) -> ApiResult<CheckedPaint> {
     let (stops, image_id) = match input.kind {
         PaintKind::LinearGradient | PaintKind::RadialGradient => {
             if image.is_some() {
-                return Err(bad("bad_image", "Only IMAGE paints take an image."));
+                return Err(bad("bad_image", "Only IMAGE paints accept an image."));
             }
             (stops(&input.stops)?, None)
         }
@@ -278,14 +281,14 @@ pub fn check_dimensions(kind: CosmeticKind, width: u32, height: u32) -> ApiResul
     let (ok, message) = match kind {
         CosmeticKind::Badge => (
             width == height && width >= BADGE_MIN_SIDE,
-            "Badge pictures are square and at least 72×72 px.",
+            "Badge pictures must be square and at least 72×72 px.",
         ),
         CosmeticKind::Paint if height < PAINT_MIN_HEIGHT => {
-            (false, "Paint pictures are at least 64 px tall.")
+            (false, "Paint pictures must be at least 64 px tall.")
         }
         CosmeticKind::Paint => (
             u64::from(width) <= u64::from(height) * u64::from(PAINT_MAX_ASPECT),
-            "Paint pictures are at most 8 times as wide as they are tall (8:1).",
+            "Paint pictures can be at most 8 times as wide as they are tall (8:1).",
         ),
     };
     if ok {
@@ -303,7 +306,7 @@ pub fn user_ids(raw: &[String]) -> ApiResult<Vec<String>> {
     if raw.len() > LOOKUP_LIMIT {
         return Err(ApiError::limit(
             "too_many",
-            "Look up at most 100 users at once.",
+            "You can request up to 100 users at once.",
             LOOKUP_LIMIT as u64,
             cyex_tv_shared::limit_errors::n(raw.len()),
         ));
@@ -603,7 +606,7 @@ pub async fn account_cosmetics(
     if raw_ids.len() > 100 {
         return Err(ApiError::limit(
             "too_many",
-            "Look up at most 100 accounts at once.",
+            "You can request up to 100 accounts at once.",
             100u32,
             cyex_tv_shared::limit_errors::n(raw_ids.len()),
         ));
@@ -694,7 +697,7 @@ async fn subject(conn: &mut PgConnection, caller: &Caller, raw: Option<&str>) ->
         return Ok(owner);
     }
     Err(forbidden(
-        "Only the account and its editors with the profile permission can do this.",
+        "Only the account owner and editors with the profile permission can do this.",
     ))
 }
 
@@ -774,7 +777,7 @@ pub async fn select(
         {
             return Err(conflict(
                 "not_owned",
-                "You can only show cosmetics the account owns.",
+                "You can only use cosmetics the account owns.",
             ));
         }
     }
@@ -994,7 +997,9 @@ pub async fn remake_image(state: &AppState, caller: &Caller, id: &str) -> ApiRes
     require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
     rate_limited(state, caller)?;
     let Some(store) = state.store.clone() else {
-        return Err(ApiError::unavailable("Pictures can't be made right now."));
+        return Err(ApiError::unavailable(
+            "Pictures can't be processed right now.",
+        ));
     };
     let image = match ids::from_text(id.trim()) {
         Some(id) => db::get_image(&mut conn, id).await.map_err(db_error)?,
@@ -1003,12 +1008,12 @@ pub async fn remake_image(state: &AppState, caller: &Caller, id: &str) -> ApiRes
     .ok_or_else(not_found)?;
     let original = store.exists(&image.storage_key).await.map_err(|err| {
         tracing::error!(error = %err, "checking a cosmetic original in storage failed");
-        ApiError::unavailable("Pictures can't be made right now.")
+        ApiError::unavailable("Pictures can't be processed right now.")
     })?;
     if !original {
         return Err(conflict(
             "original_missing",
-            "This picture's original is gone from storage. Upload the picture again to make it.",
+            "The original file for this picture is missing from storage. Upload it again to reprocess it.",
         ));
     }
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
@@ -1050,7 +1055,7 @@ async fn ready_image(conn: &mut PgConnection, kind: CosmeticKind, id: Uuid) -> A
         .ok_or_else(|| {
             bad(
                 "bad_image",
-                format!("No {} picture with that ID.", kind.as_str()),
+                format!("No {} picture found with that ID.", kind.as_str()),
             )
         })?;
     if !files_of(&image.variants)
@@ -1059,7 +1064,7 @@ async fn ready_image(conn: &mut PgConnection, kind: CosmeticKind, id: Uuid) -> A
     {
         return Err(conflict(
             "image_not_ready",
-            "That picture's files are still being made. Try again in a moment.",
+            "This picture is still processing. Try again in a moment.",
         ));
     }
     Ok(())
@@ -1349,7 +1354,10 @@ pub async fn grant(
     .await
     .map_err(db_error)?;
     if !new {
-        return Err(conflict("already_owned", "They own that already."));
+        return Err(conflict(
+            "already_owned",
+            "That account already owns this cosmetic.",
+        ));
     }
     record_audit(
         &mut tx,

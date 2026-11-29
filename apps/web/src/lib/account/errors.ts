@@ -2,12 +2,12 @@
 import { ApiError } from '$lib/api';
 
 const DELETE: Record<string, string> = {
-  confirm_mismatch: 'That isn’t one of your logins. Type your Twitch or Kick login exactly.',
+  confirm_mismatch: 'That doesn’t match any of your logins. Enter your Twitch or Kick login exactly.',
   website_only: 'Delete your account from the website, not from the app.',
-  owner_protected: 'This account can’t be deleted because it is protected as an owner account. Another owner has to hand it over first.',
-  restricted: 'This account is restricted, so it can’t be deleted right now. Contact support if you need it gone.',
-  rate_limited: 'Too many tries. Wait a moment, then try again.',
-  signed_out: 'You’re signed out already.',
+  owner_protected: 'This account is protected as an owner account and can’t be deleted.',
+  restricted: 'This account is restricted and can’t be deleted right now. Contact support for help.',
+  rate_limited: 'Too many attempts. Wait a moment and try again.',
+  signed_out: 'You’re already signed out.',
 };
 
 export function deleteMessage(err: unknown): string {
@@ -17,17 +17,17 @@ export function deleteMessage(err: unknown): string {
 
 export function exportMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'rate_limited') return 'You’ve asked for a copy a few times already. You can ask again in about an hour.';
+    if (err.code === 'rate_limited') return 'You’ve reached the export limit for now. Try again in about an hour.';
     return err.message;
   }
-  return 'The export didn’t work. Try again in a moment.';
+  return 'Couldn’t export your data. Try again in a moment.';
 }
 
 const UNLINK: Record<string, string> = {
-  restricted: 'Your account is restricted, so you can’t disconnect a sign-in right now.',
-  last_identity: 'This is your only connection. Link another platform first, then you can disconnect this one.',
-  not_found: 'That platform isn’t connected any more.',
-  rate_limited: 'Too many tries. Wait a moment, then try again.',
+  restricted: 'Your account is restricted, so you can’t disconnect a platform right now.',
+  last_identity: 'This is your only connected platform. Connect another platform before disconnecting this one.',
+  not_found: 'That platform isn’t connected anymore.',
+  rate_limited: 'Too many attempts. Wait a moment and try again.',
 };
 
 /** The sentence for a failed unlink of a linked Twitch or Kick sign-in. */

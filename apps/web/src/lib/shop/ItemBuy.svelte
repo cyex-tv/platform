@@ -45,7 +45,7 @@
   let root = $state<HTMLFormElement>();
 
   const cleanLogin = $derived(login.trim().replace(/^@/, ''));
-  const loginError = $derived(mode === 'gift' && tried && !cleanLogin ? 'Enter the Twitch or Kick login of who gets it.' : null);
+  const loginError = $derived(mode === 'gift' && tried && !cleanLogin ? 'Enter the recipient’s Twitch or Kick login.' : null);
   const st = $derived(itemState(item));
   const staff = $derived(can('shop.manage'));
   const holds = $derived(contentsText(item));
@@ -106,7 +106,7 @@
 
     {#if st !== 'on_sale' || !item.available}
       <p class="note" role="status">
-        {#if staff && (st === 'hidden' || st === 'deleted')}{ITEM_STATE_TEXT[st]}: only staff can open this.{:else if st === 'sold_out'}This item is sold out.{:else if st === 'scheduled'}This item isn’t on sale yet.{:else if st === 'ended'}This sale has ended.{:else}This item isn’t on sale right now.{/if}
+        {#if staff && (st === 'hidden' || st === 'deleted')}{ITEM_STATE_TEXT[st]}: visible to staff only.{:else if st === 'sold_out'}This item is sold out.{:else if st === 'scheduled'}This item isn’t available yet.{:else if st === 'ended'}This sale has ended.{:else}This item isn’t available right now.{/if}
       </p>
     {/if}
 
@@ -116,37 +116,37 @@
     </section>
 
     <section class="block" aria-labelledby="{uid}-facts">
-      <h3 class="label" id="{uid}-facts">Facts</h3>
+      <h3 class="label" id="{uid}-facts">Details</h3>
       <dl class="kv">
-        <dt>Kind</dt><dd>{kind}</dd>
-        <dt>Holds</dt><dd>{holds}</dd>
+        <dt>Type</dt><dd>{kind}</dd>
+        <dt>Includes</dt><dd>{holds}</dd>
         <dt>Price</dt><dd class="mono">{price(item.priceCents, item.currency)}</dd>
         {#if stock}<dt>Stock</dt><dd class="mono">{stock}</dd>{/if}
         {#if ends}<dt>Sale</dt><dd class="mono">{ends}</dd>{/if}
         <dt>Shown in</dt><dd>Twitch and Kick chat</dd>
-        {#if item.owned}<dt>You</dt><dd class="own"><Icon name="check" size={13} stroke={2.4} />Own everything in it</dd>{/if}
+        {#if item.owned}<dt>Status</dt><dd class="own"><Icon name="check" size={13} stroke={2.4} />Already owned</dd>{/if}
       </dl>
     </section>
 
     {#if signedIn && item.available}
       <section class="block who" aria-labelledby="{uid}-who">
-        <h3 class="label" id="{uid}-who">Who gets it</h3>
-        <Segmented label="Who gets it" options={[{ value: 'me', label: 'For me' }, { value: 'gift', label: 'Gift to someone' }]} value={mode} onchange={pick} />
+        <h3 class="label" id="{uid}-who">Purchase for</h3>
+        <Segmented label="Purchase for" options={[{ value: 'me', label: 'Myself' }, { value: 'gift', label: 'Someone else' }]} value={mode} onchange={pick} />
         {#if mode === 'me' && item.owned}
-          <p class="ui-hint">You own all of it already. You can still give it to someone.</p>
+          <p class="ui-hint">You already own this item, but you can still buy it as a gift.</p>
         {/if}
         {#if mode === 'gift'}
           <div class="gift">
             <div class="row">
               <span class="rl">Platform</span>
-              <Segmented label="Their platform" size="s" options={[{ value: 'TWITCH', label: 'Twitch', icon: 'twitch' }, { value: 'KICK', label: 'Kick', icon: 'kick' }]} value={platform} onchange={(v) => (platform = v)} />
+              <Segmented label="Recipient’s platform" size="s" options={[{ value: 'TWITCH', label: 'Twitch', icon: 'twitch' }, { value: 'KICK', label: 'Kick', icon: 'kick' }]} value={platform} onchange={(v) => (platform = v)} />
             </div>
             <label class="row field">
-              <span class="rl">Their login</span>
+              <span class="rl">Recipient’s login</span>
               <input class="ui-input" bind:this={loginInput} bind:value={login} maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"
                 placeholder="For example quietoak" aria-invalid={loginError ? 'true' : undefined} aria-describedby={loginError ? `${uid}-err` : `${uid}-hint`} />
             </label>
-            {#if loginError}<span class="ui-error" id="{uid}-err">{loginError}</span>{:else}<span class="ui-hint" id="{uid}-hint">They need to have signed in to cyex.tv once.</span>{/if}
+            {#if loginError}<span class="ui-error" id="{uid}-err">{loginError}</span>{:else}<span class="ui-hint" id="{uid}-hint">The recipient must have signed in to cyex.tv at least once.</span>{/if}
           </div>
         {/if}
       </section>

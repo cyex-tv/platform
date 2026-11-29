@@ -25,9 +25,9 @@
     <div class="look">
       {#if full && p && looks.length > 1}<span class="cap"><bdi>{clean(p.name)}</bdi></span>{/if}
       <div class="frame">
-        <Sample {name} paint={p} {badge} theme="dark" tag="Dark" label="{p ? clean(p.name) : 'Your name'} on the dark chat ground" />
-        <Sample {name} paint={p} {badge} theme="light" tag="Light" label="{p ? clean(p.name) : 'Your name'} on the light chat ground" />
-        <div class="line"><Sample {name} paint={p} {badge} line label="Your name in a chat line" /></div>
+        <Sample {name} paint={p} {badge} theme="dark" tag="Dark" label="{p ? clean(p.name) : 'Your name'} on a dark background" />
+        <Sample {name} paint={p} {badge} theme="light" tag="Light" label="{p ? clean(p.name) : 'Your name'} on a light background" />
+        <div class="line"><Sample {name} paint={p} {badge} line label="Preview in a chat message" /></div>
       </div>
     </div>
   {/each}
@@ -38,7 +38,7 @@
       {#each badges as b (b.id)}
         <div class="badge">
           <p class="bn"><bdi>{clean(b.name)}</bdi>{#if b.tooltip && b.tooltip !== b.name}<span class="sub"><bdi>{clean(b.tooltip)}</bdi></span>{/if}</p>
-          <ul class="strip" aria-label="{clean(b.name)} at every size">
+          <ul class="strip" aria-label="{clean(b.name)} in all sizes">
             {#each SIZES as s (s.x)}
               <li><span class="px"><BadgeIcon badge={b} size={s.px} label={s.x === 1} /></span><span class="x">{s.x}x</span><span class="dm">{s.px}×{s.px}</span></li>
             {/each}

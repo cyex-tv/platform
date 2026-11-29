@@ -181,12 +181,12 @@ class Target {
     const label = setLabel(set);
     const fresh = emotes.filter((e) => !set.held.has(e.id));
     if (!fresh.length) {
-      notify(emotes.length === 1 ? `${clean(emotes[0].name)} is already in ${label}.` : `They’re all in ${label} already.`);
+      notify(emotes.length === 1 ? `${clean(emotes[0].name)} is already in ${label}.` : `All selected emotes are already in ${label}.`);
       return [];
     }
     const room = free(set);
     if (room === 0) {
-      notify(`${label} is full (${set.held.size}/${set.capacity}). Remove an emote from it first.`, true);
+      notify(`${label} is full (${set.held.size}/${set.capacity}). Remove an emote first.`, true);
       return [];
     }
     const added: string[] = [];
@@ -218,8 +218,8 @@ class Target {
     else if (overflow && !added.length) text = `${label} is full.`;
     else text = one ? message || `Couldn’t add ${one}.` : `Nothing was added to ${label}.`;
     const extra = [
-      !one && taken ? `${taken} ${taken === 1 ? 'has a name' : 'have names'} the set already uses.` : '',
-      overflow && added.length ? `${overflow} didn’t fit: the set is full.` : '',
+      !one && taken ? `${taken} ${taken === 1 ? 'has a name' : 'have names'} already used in this set.` : '',
+      overflow && added.length ? `${overflow} didn’t fit because the set is full.` : '',
       !one && failed ? `${failed} couldn’t be added.` : '',
     ].filter(Boolean);
     const all = [text, ...extra].join(' ');
@@ -242,7 +242,7 @@ class Target {
         await this.remove(id, set);
         out.push(id);
       } catch (err) {
-        failed = err instanceof Error ? err.message : 'That didn’t work.';
+        failed = err instanceof Error ? err.message : 'Couldn’t remove the emote. Try again.';
       }
     }
     if (out.length) {

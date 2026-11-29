@@ -84,7 +84,7 @@ pub(crate) async fn actor(conn: &mut PgConnection, caller: &Caller) -> ApiResult
 async fn require(conn: &mut PgConnection, caller: &Caller, permission: &str) -> ApiResult<Actor> {
     let actor = actor(conn, caller).await?;
     if !actor.holds(permission) {
-        return Err(forbidden(&format!("This needs {permission}.")));
+        return Err(forbidden(&format!("Requires {permission}.")));
     }
     Ok(actor)
 }
@@ -93,7 +93,7 @@ async fn require(conn: &mut PgConnection, caller: &Caller, permission: &str) -> 
 async fn assigner(conn: &mut PgConnection, caller: &Caller) -> ApiResult<Actor> {
     let actor = actor(conn, caller).await?;
     if !actor.holds(permissions::ROLES_MANAGE) && !actor.holds(permissions::ROLES_ASSIGN) {
-        return Err(forbidden("This needs roles.manage or roles.assign."));
+        return Err(forbidden("Requires roles.manage or roles.assign."));
     }
     Ok(actor)
 }
@@ -113,7 +113,7 @@ fn position(p: i32) -> ApiResult<i32> {
         return Err(bad(
             "bad_position",
             format!(
-                "Positions are 1 to {}: above the User role, below the top role.",
+                "Position must be 1 to {}: above the User role, below the top role.",
                 roles::ROOT_POSITION - 1
             ),
         ));
@@ -174,7 +174,7 @@ fn role_name(raw: &str) -> ApiResult<String> {
     let name = raw.trim();
     let len = name.chars().count();
     if len == 0 || len > 64 || text::has_unsafe(name, false) {
-        return Err(bad("bad_name", "Role names are 1 to 64 characters."));
+        return Err(bad("bad_name", "Role names must be 1 to 64 characters."));
     }
     Ok(name.to_owned())
 }
@@ -184,7 +184,7 @@ fn description(raw: &str) -> ApiResult<Option<String>> {
     if text.chars().count() > 500 || text::has_unsafe(text, true) {
         return Err(bad(
             "bad_description",
-            "Descriptions are at most 500 characters.",
+            "Descriptions can be up to 500 characters.",
         ));
     }
     Ok((!text.is_empty()).then(|| text.to_owned()))
@@ -198,7 +198,7 @@ fn colour(raw: &str) -> ApiResult<String> {
     }
     Err(bad(
         "bad_color",
-        "A role colour is a hex colour like #3b82f6.",
+        "A role color is a hex color like #3b82f6.",
     ))
 }
 
@@ -370,7 +370,7 @@ pub async fn account_roles(
         && !actor.holds(permissions::USERS_VIEW)
     {
         return Err(forbidden(
-            "This needs roles.manage, roles.assign or users.view.",
+            "Requires roles.manage, roles.assign, or users.view.",
         ));
     }
     let mut out = Vec::new();
@@ -417,7 +417,7 @@ pub async fn account_permissions(
         && !actor.holds(permissions::USERS_VIEW)
     {
         return Err(forbidden(
-            "This needs roles.manage, roles.assign or users.view.",
+            "Requires roles.manage, roles.assign, or users.view.",
         ));
     }
     accounts::get(&mut conn, account_id)
@@ -755,7 +755,7 @@ pub async fn update(
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
                 "owner_only",
-                "Only the owner can give the User role a staff permission: every account holds it.",
+                "Only the owner can grant staff permissions to the User role, since every account holds it.",
             ));
         }
     }
@@ -1065,7 +1065,7 @@ pub async fn set_limits(
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "built_in_role",
-            "Everyone holds the User role, so its limits are the defaults the API starts with.",
+            "The User role uses the default API limits and can't be overridden.",
         ));
     }
     let before = overrides_from_json(&roles::limits(&mut tx, id).await.map_err(db_error)?);

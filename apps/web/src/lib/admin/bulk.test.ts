@@ -17,7 +17,7 @@ describe('batch summaries', () => {
     expect(batchSummary({ done: [], failed: [{ id: 'r', code: 'not_open', message: '' }] }, 'dismissed', ['report', 'reports'])).toBe(
       'Nothing dismissed. 1 was already closed.',
     );
-    expect(batchSummary({ done: ['a'], failed: [{ id: 'q', code: 'odd', message: '' }] }, 'approved')).toBe('1 upload approved. 1 didn’t go through.');
+    expect(batchSummary({ done: ['a'], failed: [{ id: 'q', code: 'odd', message: '' }] }, 'approved')).toBe('1 upload approved. 1 failed.');
   });
 });
 
@@ -33,9 +33,9 @@ describe('pasted logins', () => {
     expect(r.extra).toBe(5);
   });
   it('says why a login has no account', () => {
-    expect(loginProblem('not_found')).toBe('No account with that login');
+    expect(loginProblem('not_found')).toBe('No account found for that login');
     expect(loginProblem('ambiguous')).toMatch(/twitch:name/);
-    expect(loginProblem('bad_login')).toBe('Not a login');
+    expect(loginProblem('bad_login')).toBe('Invalid login');
     expect(loginProblem(null)).toBe('');
   });
 });

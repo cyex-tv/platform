@@ -75,7 +75,7 @@
 
 <dialog class="ui-dialog ps-dialog ps-lib" bind:this={dialog} aria-labelledby="ps-lib-h" onclose={() => (stop(), onclose())}>
   <header>
-    <h2 id="ps-lib-h">{kind === 'effect' ? 'Add an effect' : 'Add a layer'}</h2>
+    <h2 id="ps-lib-h">{kind === 'effect' ? 'Add effect' : 'Add layer'}</h2>
     <button type="button" class="ui-icon" aria-label="Close" title="Close" onclick={() => dialog.close()}><Glyph name="x" /></button>
   </header>
   <div class="ps-lib-body">

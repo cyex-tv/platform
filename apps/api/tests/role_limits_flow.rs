@@ -342,7 +342,7 @@ async fn twenty_waiting_emotes_refuse_the_next_upload() {
     assert_eq!(r.body["details"]["current"], 20, "{:?}", r.body);
     assert_eq!(
         r.body["message"],
-        "You have 20 emotes waiting for review. Upload more once some are reviewed."
+        "You already have 20 emotes pending review. Wait until some are reviewed before uploading more."
     );
     assert_eq!(
         w.count("SELECT count(*) FROM emotes WHERE name = 'oneMore'")
@@ -447,7 +447,7 @@ async fn uploading_for_someone_counts_against_the_owner() {
     assert_eq!(r.body["error"], "too_many_pending");
     assert_eq!(
         r.body["message"],
-        "That account has 20 emotes waiting for review. Upload more once some are reviewed."
+        "That account already has 20 emotes pending review. Wait until some are reviewed before uploading more."
     );
     // Bob's own uploads have their own count.
     let r = w.upload(&bob, "bobsOwn", 22, None).await;
@@ -523,7 +523,7 @@ async fn a_role_raises_and_lowers_limits_for_whoever_holds_it() {
     assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
     assert_eq!(
         r.body["message"],
-        "You have 2 emotes waiting for review. Upload more once some are reviewed."
+        "You already have 2 emotes pending review. Wait until some are reviewed before uploading more."
     );
     w.assign(&owner, &carol, &partners).await;
     let r = w.upload(&carol, "both", 34, None).await;

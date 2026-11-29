@@ -20,50 +20,50 @@
 </script>
 
 {#if flow.phase === 'paying'}
-  <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Waiting for your payment">
-    Pay in the window that opened. This page updates as soon as it’s done.
+  <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Waiting for payment…">
+    Complete your payment in the checkout window. This page will update automatically.
     {#snippet actions()}<button class="btn btn-s" type="button" onclick={dismiss}>Stop waiting</button>{/snippet}
   </State></div>
 {:else if flow.phase === 'confirming'}
-  <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Confirming your payment">
-    This usually takes a few seconds. You don’t need to do anything.
+  <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Confirming your payment…">
+    This usually takes a few seconds.
   </State></div>
 {:else if flow.phase === 'slow'}
-  <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Still confirming">
-    Confirming is taking longer than usual. You can leave this page: <bdi>{item}</bdi> shows up in {gift ? 'their' : 'your'} Cosmetics and in your orders as soon as the payment is confirmed.
-    {#snippet actions()}<button class="btn btn-s" type="button" onclick={dismiss}>Hide this</button>{/snippet}
+  <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Still confirming…">
+    Confirmation is taking longer than usual. You can safely leave this page; <bdi>{item}</bdi> will appear in {gift ? 'their' : 'your'} Cosmetics and your orders once confirmed.
+    {#snippet actions()}<button class="btn btn-s" type="button" onclick={dismiss}>Dismiss</button>{/snippet}
   </State></div>
 {:else if flow.phase === 'stalled'}
-  <div class="status"><h2 class="label">Payment</h2><State bare title="We stopped checking">
-    We haven’t heard back about this payment. If you paid, <bdi>{item}</bdi> shows up in {gift ? 'their' : 'your'} Cosmetics and in your orders as soon as it’s confirmed. Nothing is lost.
+  <div class="status"><h2 class="label">Payment</h2><State bare title="Payment not confirmed yet">
+    We haven’t received confirmation yet. If your payment went through, <bdi>{item}</bdi> will appear in {gift ? 'their' : 'your'} Cosmetics and your orders automatically.
     {#snippet actions()}
       <button class="btn btn-s btn-primary" type="button" onclick={checkAgain}>Check again</button>
-      <button class="btn btn-s" type="button" onclick={dismiss}>Hide this</button>
+      <button class="btn btn-s" type="button" onclick={dismiss}>Dismiss</button>
     {/snippet}
   </State></div>
 {:else if flow.phase === 'cancelled'}
-  <div class="status"><h2 class="label">Payment</h2><State bare title="The payment window was closed">
-    Nothing was charged. Your item is held for you for a little while.
+  <div class="status"><h2 class="label">Payment</h2><State bare title="Checkout closed">
+    Nothing was charged. You can reopen checkout to finish your purchase.
     {#snippet actions()}
-      <button class="btn btn-s btn-primary" type="button" onclick={again}>Open it again</button>
-      <button class="btn btn-s" type="button" onclick={dismiss}>Not now</button>
+      <button class="btn btn-s btn-primary" type="button" onclick={again}>Reopen checkout</button>
+      <button class="btn btn-s" type="button" onclick={dismiss}>Dismiss</button>
     {/snippet}
   </State></div>
 {:else if flow.phase === 'paid'}
-  <div class="status"><h2 class="label">Payment</h2><State bare title={gift ? 'Your gift is on its way' : 'It’s yours'}>
+  <div class="status"><h2 class="label">Payment</h2><State bare title={gift ? 'Gift sent' : 'Purchase complete'}>
     {#if gift}
-      <bdi>{item}</bdi> now belongs to <bdi>{to || 'them'}</bdi>. They can equip it from their Cosmetics.
+      <bdi>{item}</bdi> has been sent to <bdi>{to || 'them'}</bdi>. They can equip it in Cosmetics.
     {:else}
-      <bdi>{item}</bdi> is in your Cosmetics now. Pick it there to wear it in chat.
+      <bdi>{item}</bdi> has been added to your Cosmetics. Equip it there to use it in chat.
     {/if}
     {#snippet actions()}
-      {#if !gift && session.me}<a class="btn btn-s btn-primary" href={sectionHref(session.me.id, 'cosmetics')}>Equip it in Cosmetics</a>{/if}
-      <button class="btn btn-s" type="button" onclick={dismiss}>Keep shopping</button>
+      {#if !gift && session.me}<a class="btn btn-s btn-primary" href={sectionHref(session.me.id, 'cosmetics')}>Equip in Cosmetics</a>{/if}
+      <button class="btn btn-s" type="button" onclick={dismiss}>Continue shopping</button>
     {/snippet}
   </State></div>
 {:else if flow.phase === 'failed'}
   <div class="status"><h2 class="label">Payment</h2>
-    <Problem cause="payment" body={flow.error ?? undefined} onretry={flow.purchase ? retry : undefined} home={{ href: '/shop', label: 'Back to the shop' }} onhome={dismiss} />
+    <Problem cause="payment" body={flow.error ?? undefined} onretry={flow.purchase ? retry : undefined} home={{ href: '/shop', label: 'Back to shop' }} onhome={dismiss} />
   </div>
 {/if}
 

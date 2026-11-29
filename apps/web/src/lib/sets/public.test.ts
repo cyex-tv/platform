@@ -40,7 +40,7 @@ describe('cloneOutcome', () => {
   it('says how many were left out', () => expect(cloneOutcome(1200, 3)).toContain('3 left out'));
   it('names the one reason that fits, not all of them', () => {
     expect(cloneOutcome(1000, 20)).toContain('20 left out: the set is full.');
-    expect(cloneOutcome(18, 2)).toBe('18 emotes copied. 2 left out: not approved yet, or private to someone else.');
+    expect(cloneOutcome(18, 2)).toBe('18 emotes copied. 2 left out: pending approval or private.');
     expect(cloneOutcome(18, 2)).not.toContain('size');
   });
 });
@@ -49,10 +49,10 @@ describe('cloneError', () => {
   it('has words for the API codes', () => {
     expect(cloneError('rate_limited', '')).toContain('Try again');
     expect(cloneError('bad_name', '')).toContain('1 to 100');
-    expect(cloneError('not_found', '')).toContain('gone');
+    expect(cloneError('not_found', '')).toContain('deleted');
   });
   it('falls back to the API’s own message', () => {
     expect(cloneError('weird', 'Server says no.')).toBe('Server says no.');
-    expect(cloneError(undefined, '')).toBe('That didn’t work. Try again.');
+    expect(cloneError(undefined, '')).toBe('Couldn’t clone the set. Try again.');
   });
 });

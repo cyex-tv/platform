@@ -20,7 +20,7 @@
   const who = $derived(iso(clean(name)));
 </script>
 
-<PageHead title="Cosmetics" line={`What ${who} shows next to their name in Twitch and Kick chat, for everyone with cyex.tv.`} />
+<PageHead title="Cosmetics" line={`The badge and paint ${who} shows in Twitch and Kick chat for everyone using cyex.tv.`} />
 
 <div class="shown">
   <section class="panel" aria-labelledby="sc-paint">

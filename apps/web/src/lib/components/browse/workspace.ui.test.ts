@@ -148,7 +148,7 @@ describe('set rail', () => {
     expect(rows().map((r) => r.dataset.set)).toEqual(['S0']);
     await user.clear(find);
     await user.type(find, 'zzz');
-    expect(screen.getByText('No sets match')).toBeTruthy();
+    expect(screen.getByText('No matching sets.')).toBeTruthy();
     await user.clear(find);
     await user.type(find, 'hype{Enter}');
     expect(target.current?.name).toBe('Hype');
@@ -328,7 +328,7 @@ describe('the tray', () => {
   it('folds to a strip and opens again', async () => {
     const user = userEvent.setup();
     await workspace();
-    await user.click(screen.getByRole('button', { name: 'Hide the set' }));
+    await user.click(screen.getByRole('button', { name: 'Hide set' }));
     expect(screen.queryByRole('list', { name: 'Emotes in Main' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Show Main' }));
     expect(screen.getByText(/free slots/)).toBeTruthy();

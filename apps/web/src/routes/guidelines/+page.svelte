@@ -1,8 +1,8 @@
 <script lang="ts">
-  // /guidelines: what may be uploaded to cyex.tv, in our own words. The upload form links here
+  // /guidelines: what may be uploaded to cyex.tv, in plain language. The upload form links here
   // (in a new tab) and asks you to accept it. Each rule has an anchor, so a moderator's note or a
-  // help answer can point at one (/guidelines#nsfw). A reading page on the cyex docs layout, like
-  // /help and /changelog: the rules listed in the index on the left, which follows the reader.
+  // help answer can point at one (/guidelines#nsfw). Uses the cyex docs layout like /help, /terms,
+  // and /privacy: the rules are listed in the index on the left and follow the reader.
   import '$lib/docs/docs.css';
   import { onMount } from 'svelte';
   import { initDocs } from '$lib/docs/behaviour';
@@ -12,66 +12,67 @@
   const RULES: Rule[] = [
     {
       id: 'yours',
-      title: 'Upload what you made or may use',
+      title: 'Only upload work you have permission to use',
       body: [
-        'Draw it yourself, have it made for you, or use art whose owner lets you. Don’t upload other people’s emotes, art or channel graphics as your own.',
-        'Logos, characters and screenshots from games, shows and brands belong to someone. A small edit of a well-known picture is usually fine; a straight copy of an artist’s work is not.',
-        'If something you own was uploaded without asking, see Takedowns in the footer.',
+        'Draw it yourself, commission it, or upload artwork with the creator’s permission. Don’t re-upload another artist’s emotes, subscriber badges, or channel graphics without asking.',
+        'Game screenshots, show frames, and brand logos belong to their rights holders. A small edit of a well-known picture is usually fine unless a rights holder asks for removal; direct copies of an independent artist’s work are not.',
+        'If something you created was uploaded without your permission, email abuse@cyex.tv and we’ll take it down.',
       ],
     },
     {
       id: 'hate',
-      title: 'No hate or harassment',
+      title: 'No hate speech or harassment',
       body: [
-        'Nothing that attacks people for who they are: race, ethnicity, religion, gender, sexual orientation, disability, age or nationality. That includes slurs, hate symbols and “jokes” built on them, even spelled cleverly or hidden in a frame.',
-        'No emotes made to mock, threaten or pile on a real person, a streamer or a chatter.',
+        'Don’t upload emotes that attack or demean people based on race, ethnicity, religion, gender, sexual orientation, disability, age, or nationality. This includes slurs, hate symbols, and coded dog whistles, even if misspelled, stylized, or hidden in a single frame.',
+        'Don’t upload emotes intended to mock, threaten, dox, or incite harassment against a real person, streamer, or chatter.',
       ],
     },
     {
       id: 'nsfw',
-      title: 'No NSFW content',
+      title: 'No NSFW or graphic content',
       body: [
-        'Every emote on cyex.tv is meant for any stream, so there is no NSFW flag. Sexual or suggestive emotes, nudity, sex acts and gore aren’t allowed, and a moderator removes them.',
-        'Nothing sexual involving minors or anyone who looks like one, ever; we report it.',
-        'Twitch’s and Kick’s own rules apply in their chats too.',
+        'Every emote on cyex.tv is meant to be safe for any stream, so there is no NSFW flag. Nudity, sexually explicit or suggestive content, fetish imagery, and gore aren’t allowed and will be removed.',
+        'Sexualized content involving minors, or anyone depicted as a minor, is strictly prohibited, removed immediately, and reported to the relevant authorities.',
+        'Twitch’s and Kick’s own community guidelines also apply in their chats.',
       ],
     },
     {
       id: 'private-info',
       title: 'No personal information',
       body: [
-        'No names, addresses, phone numbers, faces of private people, screenshots of private messages or anything else that identifies someone who didn’t agree to it.',
+        'Don’t upload real names, addresses, phone numbers, photos of private individuals, screenshots of private messages, or anything else that identifies someone without their consent.',
       ],
     },
     {
       id: 'impersonation',
-      title: 'Don’t pretend to be someone else',
+      title: 'No impersonation or misleading badges',
       body: [
-        'No emotes that pass as cyex.tv, Twitch, Kick, a moderator or another streamer’s official emotes or badges. Fan art of a streamer is fine when it’s clearly fan art.',
+        'Don’t upload emotes designed to pass as official cyex.tv, Twitch, Kick, moderator, staff, or another streamer’s badges or system notices. Fan art of a streamer is welcome when it’s clearly fan art.',
       ],
     },
     {
       id: 'harm',
-      title: 'Nothing illegal or dangerous',
+      title: 'No illegal, dangerous, or seizure-inducing content',
       body: [
-        'No self-harm, drugs being taken, weapons aimed at the viewer, scams, ads or links hidden in the picture.',
-        'No flashing that could trigger seizures: fast full-screen flashes between bright and dark colours, more than three a second.',
+        'Don’t upload depictions of self-harm, suicide, illegal drug use, graphic violence, weapons aimed at the viewer, scams, ads, QR codes, or hidden links.',
+        'Don’t upload flashing animations that could trigger photosensitive seizures. Avoid rapid high-contrast flashes across the frame (more than three per second).',
       ],
     },
     {
       id: 'readable',
-      title: 'Make it work in chat',
+      title: 'Keep it readable at chat size',
       body: [
-        'Chat shows emotes 28 px tall. Check the preview: if it turns into a blur at 1x, crop it closer or simplify it.',
-        'Square works best; wide is fine. Very tall pictures end up tiny. Trim empty borders and keep the background transparent where you can.',
-        'Zero-width emotes are drawn over the emote before them, so they need a transparent background and should fit over a square emote.',
+        'Chat renders emotes at 28 px tall. Check the 1× preview before uploading: if fine detail or tiny text turns into a blur, crop closer or simplify it.',
+        'Square and wide emotes (up to 4:1) work best; tall emotes scale down poorly. Trim empty padding and use a transparent background whenever possible.',
+        'Zero-width emotes layer over the previous emote, so they must have a transparent background and shouldn’t be solid blocks that cover or break chat lines.',
       ],
     },
     {
       id: 'names',
-      title: 'Names and tags that say what it is',
+      title: 'Use accurate names, tags, and avoid duplicates',
       body: [
-        'The name is what people type in chat; keep it short and free of slurs. Tags help people find it: describe what’s in the picture, not what’s popular. No tag spam.',
+        'The name is what chatters type, so keep it short, readable, and free of slurs. Use tags that describe what’s actually in the emote rather than unrelated trending keywords.',
+        'Check search before uploading. Duplicate uploads may be rejected or merged into the existing emote so channels keep one canonical version.',
       ],
     },
   ];
@@ -82,7 +83,7 @@
 
 <svelte:head>
   <title>Emote guidelines - cyex.tv</title>
-  <meta name="description" content="What you may upload to cyex.tv: your own work, nothing hateful, no NSFW content, no personal information, and emotes that read at chat size." />
+  <meta name="description" content="What you can upload to cyex.tv: original or permitted art, no hate or harassment, no NSFW content, no personal info, and emotes that read cleanly in chat." />
   <meta property="og:title" content="Emote guidelines" />
 </svelte:head>
 
@@ -104,9 +105,9 @@
             {/each}
           </div>
           <div class="nav-group">
-            <div class="nav-group-title"><span class="group-name">After</span><span class="count" aria-hidden="true">2</span></div>
+            <div class="nav-group-title"><span class="group-name">Review &amp; enforcement</span><span class="count" aria-hidden="true">2</span></div>
             <a class="nav-item" href="#review"><span class="nav-label">How review works</span></a>
-            <a class="nav-item" href="#after"><span class="nav-label">When something breaks these</span></a>
+            <a class="nav-item" href="#after"><span class="nav-label">Rule violations</span></a>
           </div>
         </nav>
       </details>
@@ -118,7 +119,7 @@
       <header class="docs-title">
         <div>
           <h1>Emote guidelines</h1>
-          <p>What you can upload to cyex.tv. Every new emote is checked by a moderator before it is listed; these are the things they look for.</p>
+          <p>What’s allowed on cyex.tv. Moderators review every upload against these rules before it’s listed publicly or approved for personal sets.</p>
         </div>
       </header>
 
@@ -132,18 +133,18 @@
 
       <section class="guide rule" id="review" aria-labelledby="review-title">
         <h2 id="review-title">How review works</h2>
-        <p>Every upload is unlisted and goes to review. A moderator decides two things on their own: whether the emote may be listed publicly (search, browse and your profile), and whether it may be used as a personal emote, shown in chat everywhere you talk. You can get one and not the other, and each decision comes with a reason when it is a no.</p>
-        <p>An emote that isn’t listed can still be opened by its link and used in channel sets. Only emotes approved for personal use can go in a personal set. Ownership can’t be requested, and you can’t give an emote away yourself; if one should move to another account, contact support and staff will move it.</p>
+        <p>Every new upload starts unlisted and enters the review queue. Moderators make two separate decisions: whether the emote may be listed publicly (in search, browse, and on your profile) and whether it may be used as a personal emote across channels. Because personal emotes appear in other streamers’ chats, they’re held to a stricter readability and safety bar. An emote can pass one check without the other, and denials include a reason in your notifications.</p>
+        <p>Unlisted emotes still work via direct link and in channel sets, while only emotes approved for personal use can go in a personal set. Ownership transfers are handled by staff only; if an emote needs to move to another account, contact support.</p>
       </section>
 
       <section class="guide rule after" id="after" aria-labelledby="after-title">
-        <h2 id="after-title">When something breaks these</h2>
-        <p>A moderator rejects the upload or takes the emote down, and you get a notification saying why. Emotes already in channels stop showing there.</p>
-        <p>Uploading again what was taken down, or breaking the rules again and again, can stop your account from uploading. You can report an emote from its page.</p>
-        <p>These guidelines may change as cyex.tv grows; the version here is the one that counts.</p>
+        <h2 id="after-title">Rule violations</h2>
+        <p>If an upload breaks these guidelines, a moderator will reject it or take the emote down, and you’ll receive a notification explaining why. Taken-down emotes stop showing in chat, their files are deleted, and their hashes are blocklisted from re-upload.</p>
+        <p>Re-uploading removed emotes, dodging bans, or repeatedly breaking the rules can restrict your account from uploading or using cyex.tv. You can report any emote from its page.</p>
+        <p>These guidelines apply alongside our <a href="/terms">Terms of service</a> and may be updated as cyex.tv evolves. The version on this page is the one that counts.</p>
       </section>
 
-      <p class="docs-end">Questions about a rule? See <a href="/help">Help</a>. Something of yours uploaded without asking? Write to abuse@cyex.tv.</p>
+      <p class="docs-end">Questions about a rule? See <a href="/help">Help</a>. Need to report copyright or privacy abuse? Email <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>.</p>
     </div>
 
     <aside class="dp-panel" aria-label="Guidelines panel">
@@ -152,17 +153,19 @@
         <dl class="dp-facts">
           <div class="dp-fact"><dt>Rules</dt><dd class="mono">{RULES.length}</dd></div>
           <div class="dp-fact"><dt>NSFW</dt><dd>Not allowed</dd></div>
-          <div class="dp-fact"><dt>Checked by</dt><dd>A moderator</dd></div>
-          <div class="dp-fact"><dt>Starts as</dt><dd>Unlisted</dd></div>
+          <div class="dp-fact"><dt>Reviewed by</dt><dd>Moderators</dd></div>
+          <div class="dp-fact"><dt>Default status</dt><dd>Unlisted</dd></div>
           <div class="dp-fact"><dt>Takedowns</dt><dd><a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a></dd></div>
         </dl>
       </section>
       <section class="dp-sec" aria-labelledby="gp-more">
-        <h2 class="dp-label" id="gp-more">More</h2>
+        <h2 class="dp-label" id="gp-more">Related</h2>
         <ul class="dp-rows">
-          <li><a class="dp-row" href="/upload"><span>Upload</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/upload"><span>Upload an emote</span>{@render chev()}</a></li>
           <li><a class="dp-row" href="/help"><span>Help</span>{@render chev()}</a></li>
-          <li><a class="dp-row" href="mailto:abuse@cyex.tv"><span>Takedowns</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/terms"><span>Terms of service</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/privacy"><span>Privacy policy</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/takedowns"><span>Takedowns</span>{@render chev()}</a></li>
         </ul>
       </section>
     </aside>

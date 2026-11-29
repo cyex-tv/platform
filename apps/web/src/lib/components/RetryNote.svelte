@@ -7,7 +7,7 @@
 
 <p class="ui-hint note" role="status">
   {@render children()}
-  <button type="button" onclick={onretry}>Retry</button>
+  <button type="button" onclick={onretry}>Try again</button>
 </p>
 
 <style>

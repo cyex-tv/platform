@@ -43,7 +43,7 @@
 
 <Box title="Effective permissions" count={rows ? `${count(granted)} of ${count(rows.length)} granted` : null}>
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load permissions">
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
     </State>
   {:else if !rows}

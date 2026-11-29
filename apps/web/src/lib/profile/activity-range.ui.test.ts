@@ -53,7 +53,7 @@ describe('profile Activity for a visitor', () => {
       if (!more) break;
       await user.click(more);
     }
-    await vi.waitFor(() => expect(screen.getByText(/latest 100\. Older changes/)).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText(/latest 100 changes\. Older changes/)).toBeTruthy());
     expect(screen.queryByRole('button', { name: /show more|load more/i })).toBeNull();
     expect(document.querySelectorAll('ol.feed > li.item').length).toBe(100);
     expect(feedCalls().length).toBe(4); // 30 + 30 + 30 + 10 shown of the fourth

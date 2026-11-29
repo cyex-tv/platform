@@ -60,7 +60,7 @@
 {#if failed !== null}
   <Problem cause="server" onretry={() => failed !== null && go(failed)} home={{ href: '/search', label: 'Browse emotes' }} />
 {:else if rows.length === 0}
-  <p class="empty">No channel has it in its set yet.</p>
+  <p class="empty">No channels are using this emote yet.</p>
 {:else}
   <ul class:busy>
     {#each rows as c (c.platform + c.login)}

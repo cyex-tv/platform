@@ -39,13 +39,13 @@
   const itemHref = (g: Grant) =>
     g.kind === 'ROLE' ? `/admin/entitlements?role=${encodeURIComponent(g.itemId)}` : `/admin/entitlements?${g.kind.toLowerCase()}=${encodeURIComponent(g.itemId)}`;
   const first = $derived(picked !== null && shown.includes(grants[picked]) ? picked : at(shown[0]));
-  const when = (g: Grant) => (g.grantedAt ? date(g.grantedAt) : g.source === 'DEFAULT' || g.source === 'OWNER' ? 'Always' : 'Before the log');
+  const when = (g: Grant) => (g.grantedAt ? date(g.grantedAt) : g.source === 'DEFAULT' || g.source === 'OWNER' ? 'Always' : 'Before audit log');
 </script>
 
 {#if shown.length === 0}
-  <State bare title={show === 'held' ? 'Nothing held now.' : 'Nothing given yet.'} />
+  <State bare title={show === 'held' ? 'No active entitlements.' : 'No entitlements yet.'} />
 {:else if view === 'tree'}
-  <div class="tree" aria-label="How each was given" use:gridKeys={'button[data-item]'}>
+  <div class="tree" aria-label="Entitlement tree" use:gridKeys={'button[data-item]'}>
     <p class="root"><strong><bdi>{root}</bdi></strong></p>
     {#each groups as b (b.key)}
       <section class="grp">
@@ -63,7 +63,7 @@
                 <span class="what">
                   {#if by === 'source'}<bdi>{g.itemName || 'Deleted'}</bdi>{:else}<span>{SOURCE[g.source]}{#if g.orderName} · {g.orderName}{/if}{#if g.codeBatchName} · {g.codeBatchName}{/if}</span>{/if}
                 </span>
-                {#if !g.active}<span class="adm-flags"><span class="warn">Taken away</span></span>{/if}
+                {#if !g.active}<span class="adm-flags"><span class="warn">Revoked</span></span>{/if}
                 <span class="dt adm-num">{g.revokedAt ? date(g.revokedAt) : when(g)}</span>
               </button>
             </li>
@@ -74,16 +74,16 @@
   </div>
 {:else}
   <table class="adm-table stack">
-    <thead><tr><th>What</th><th>{by === 'account' ? 'Holder' : 'Source'}</th><th>Given</th><th>By</th><th>Taken away</th></tr></thead>
+    <thead><tr><th>Item</th><th>{by === 'account' ? 'Holder' : 'Source'}</th><th>Granted</th><th>By</th><th>Revoked</th></tr></thead>
     <tbody>
       {#each shown as g (at(g))}
         <tr class:gone={!g.active} data-row aria-selected={picked === at(g)} tabindex={at(g) === first ? 0 : -1} onclick={() => onpick?.(at(g))}
           onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onpick?.(at(g)); } }}>
-          <td class="pk" data-l="What"><span class="lead"><span class="ui-hint">{KIND_LABEL[g.kind]}</span> <bdi>{g.itemName || 'Deleted'}</bdi></span></td>
+          <td class="pk" data-l="Item"><span class="lead"><span class="ui-hint">{KIND_LABEL[g.kind]}</span> <bdi>{g.itemName || 'Deleted'}</bdi></span></td>
           <td data-l={by === 'account' ? 'Holder' : 'Source'}>{#if by === 'account'}<AccountLink id={g.accountId} />{:else}{SOURCE[g.source]}{#if g.orderName} · {g.orderName}{/if}{#if g.codeBatchName} · {g.codeBatchName}{/if}{/if}</td>
-          <td class="dim mono" data-l="Given">{g.grantedAt ? date(g.grantedAt) : '-'}</td>
+          <td class="dim mono" data-l="Granted">{g.grantedAt ? date(g.grantedAt) : '-'}</td>
           <td data-l="By">{#if g.grantedBy}<AccountLink id={g.grantedBy} />{:else}-{/if}</td>
-          <td class="mono" data-l="Taken away">{g.revokedAt ? date(g.revokedAt) : '-'}</td>
+          <td class="mono" data-l="Revoked">{g.revokedAt ? date(g.revokedAt) : '-'}</td>
         </tr>
       {/each}
     </tbody>

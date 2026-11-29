@@ -17,11 +17,11 @@ group('history lines', () => {
   });
   it('keeps reasons and notes as the detail', () => {
     expect(describe(entry('emote.rejected', {}, { reason: 'Blurry' }))).toEqual({ text: 'Rejected', detail: 'Blurry' });
-    expect(describe(entry('emote.note_added', null, { body: 'Hi' }))).toEqual({ text: 'Added a note', detail: 'Hi' });
-    expect(describe(entry('emote.note_deleted', { body: 'Old' }))).toEqual({ text: 'Deleted a note', detail: 'Old' });
+    expect(describe(entry('emote.note_added', null, { body: 'Hi' }))).toEqual({ text: 'Added note', detail: 'Hi' });
+    expect(describe(entry('emote.note_deleted', { body: 'Old' }))).toEqual({ text: 'Deleted note', detail: 'Old' });
   });
   it('names what an edit changed', () => {
-    expect(describe(entry('emote.updated', { tags: [] }, { tags: ['cat', 'wave'] }))).toEqual({ text: 'Set the tags', detail: 'cat, wave' });
+    expect(describe(entry('emote.updated', { tags: [] }, { tags: ['cat', 'wave'] }))).toEqual({ text: 'Updated tags', detail: 'cat, wave' });
     expect(describe(entry('emote.updated', { name: 'a' }, { name: 'b' })).text).toBe('Renamed to b');
     expect(describe(entry('emote.updated', { nsfw: false, private: false }, { nsfw: true, private: true })).text).toBe('Changed NSFW, private');
     expect(describe(entry('emote.updated', { nsfw: true }, { nsfw: true })).text).toBe('Edited');
@@ -68,7 +68,7 @@ group('approveFailure', () => {
     expect(approveFailure(new Error('Not allowed.'), 'Wave')).toBe('Wave wasn’t approved. Not allowed.');
   });
   it('says a timeout may have gone through', () => {
-    expect(approveFailure(Object.assign(new Error('x'), { code: 'timeout' }), 'Wave')).toMatch(/Wave may have been approved: check the queue before trying again/);
+    expect(approveFailure(Object.assign(new Error('x'), { code: 'timeout' }), 'Wave')).toMatch(/Wave may have been approved; check the queue before trying again/);
   });
 });
 
@@ -133,7 +133,7 @@ group('describe (moderator flags and requeue, ADR 0024)', () => {
     expect(describe(entry('emote.flags_changed', was, { ...was, nsfw: true, zero_width: true })).text).toBe('Flags: marked it NSFW, made it zero-width');
   });
   it('says an undone approval went back last', () => {
-    expect(describe(entry('emote.requeued', null, null)).text).toBe('Approval undone: back at the end of the queue');
+    expect(describe(entry('emote.requeued', null, null)).text).toBe('Approval undone; returned to the end of the queue');
   });
 });
 
@@ -148,7 +148,7 @@ group('approvals history lines (ADR 0039)', () => {
     expect(describe(e('emote.approvals_changed', was, { ...was, personal_use: 'denied', reason: 'Too big' })).text).toBe('Personal use denied: Too big');
     expect(describe(e('emote.approvals_changed', { public_listing: 'approved', personal_use: 'denied' }, { public_listing: 'denied', personal_use: 'denied', reason: 'Spam' })).text).toBe('Public listing denied: Spam');
     expect(describe(e('emote.approvals_changed', was, { public_listing: 'denied', personal_use: 'denied', reason: 'No' })).text).toBe('Public listing denied, personal use denied: No');
-    expect(describe(e('emote.approvals_changed', null, null)).text).toBe('Changed the approvals');
+    expect(describe(e('emote.approvals_changed', null, null)).text).toBe('Updated approvals');
   });
   it('reads the first verdict (emote.approved) with its approvals, and old rows as before', () => {
     expect(describe(e('emote.approved', {}, { state: 'approved', public_listing: 'approved', personal_use: 'approved' })).text).toBe('Approved for public listing and personal use');

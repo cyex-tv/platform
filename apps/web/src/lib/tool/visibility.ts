@@ -14,15 +14,15 @@ export const VISIBILITY_OPTIONS: { value: EmoteVisibility; label: string; icon: 
  * is public by default. Unlisted is for moderators only, and NSFW emotes aren't allowed.
  */
 export const FLAG_HINT = {
-  overlaying: 'Drawn over the emote before it (zero-width), like a hat or rain.',
-  private: 'Only for your own channel: nobody else can find it or add it to their sets.',
+  overlaying: 'Overlays the previous emote (zero-width), like a hat or rain.',
+  private: 'Only for your own channel. Nobody else can find it or add it to theirs.',
 } as const;
 
 /** The same states as staff see them on someone else's emote (the Emote flags panel, ADR 0024). */
 export const STAFF_VISIBILITY_HINT: Record<EmoteVisibility, string> = {
-  PUBLIC: 'Listed: search, browse and the creator’s page show it.',
-  UNLISTED: 'Off the listings: anyone with the link can still open it and add it to their sets.',
-  PRIVATE: 'Only its owner (and editors they allow) can add it to sets. It still shows in chat where it is already in a set.',
+  PUBLIC: 'Shown in search, browse, and on the creator’s page.',
+  UNLISTED: 'Hidden from search and browse. Anyone with the link can still view it and add it to their sets.',
+  PRIVATE: 'Only the owner and their editors can add it to sets. It still appears in chat for sets that already include it.',
 };
 
 /** The visibility of an emote as the API answers it; older answers only carry `flags.private`. */

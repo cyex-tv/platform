@@ -51,24 +51,24 @@ type Entry = (
 const DEPRECATIONS: &[Entry] = &[
     (
         ULID_ID_INPUT,
-        "An account, emote or set ID given as a ULID (26 characters) in an input: a GraphQL argument or variable, a REST path or an upload's owner_id.",
+        "Account, emote, or set IDs passed as a 26-character ULID in a GraphQL argument or variable, REST path, or upload owner_id.",
         "2026-11-26",
         "2027-06-01",
-        "Send the Snowflake (a decimal string) that every answer already carries (ADR 0027).",
+        "Pass the Snowflake ID (decimal string) returned in all API responses (ADR 0027).",
     ),
     (
         FILE_SCALE_NON_EMOTE,
-        "The `scale` of a badge or paint picture file. It is 1, 2 or 4 for the chat sizes but 7, 14 and 28 for the larger badge sizes (128, 256 and 512 px), which is no scale of anything. Emote files keep `scale` (1 to 4) and are not affected.",
+        "The `scale` field on badge and paint picture files. It uses 1, 2, or 4 for chat sizes and 7, 14, or 28 for larger badge sizes (128, 256, and 512 px), which don't reflect a real scale factor. Emote files keep `scale` (1 to 4) and aren't affected.",
         "2026-11-26",
         "2027-11-26",
-        "Read the file's `width` (and `height`): it is the contract for every file. `scale` stays in v1 and is only dropped for badge and paint files in v2.",
+        "Read the file's `width` (and `height`) instead. `scale` remains in v1 and will be removed for badge and paint files in v2.",
     ),
     (
         EMOTE_TRANSFER_REQUESTS,
-        "Emote transfer requests: the `emoteTransferRequests` query (always empty) and the `acceptEmoteTransfer`, `declineEmoteTransfer` and `cancelEmoteTransfer` mutations (always `410 transfer_requests_retired`). Ownership can't be requested any more.",
+        "Emote transfer requests: the `emoteTransferRequests` query (always empty) and the `acceptEmoteTransfer`, `declineEmoteTransfer`, and `cancelEmoteTransfer` mutations (always `410 transfer_requests_retired`). Ownership can't be requested anymore.",
         "2026-11-27",
         "2027-06-01",
-        "None: staff with `emotes.transfer` move an emote directly with `transferEmote` (ADR 0039). Past transfers stay in the audit log.",
+        "None. Staff with `emotes.transfer` transfer emotes directly via `transferEmote` (ADR 0039). Past transfers remain in the audit log.",
     ),
 ];
 

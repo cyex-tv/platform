@@ -102,7 +102,7 @@ describe('the role editor sends allows, denies and invisible', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: /Edit .*User/ });
     expect(within(dialog).queryByRole('radio', { name: 'Deny' })).toBeNull();
-    expect(within(dialog).getByText(/Deny isn’t offered here/)).toBeTruthy();
+    expect(within(dialog).getByText(/Deny isn’t available here/)).toBeTruthy();
   });
 });
 
@@ -116,7 +116,7 @@ describe('the role editor sets the colour', () => {
     await user.type(within(dialog).getByLabelText('Name'), 'Tinted');
     expect(within(dialog).getByText(/Optional/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Blue' }));
-    expect((within(dialog).getByLabelText('Hex colour') as HTMLInputElement).value).toBe('#3b82f6');
+    expect((within(dialog).getByLabelText('Hex color') as HTMLInputElement).value).toBe('#3b82f6');
     expect(within(dialog).getByText(/Readable on both themes/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('CreateRole')).toBeTruthy());
@@ -130,12 +130,12 @@ describe('the role editor sets the colour', () => {
     await user.click(screen.getByRole('button', { name: /New role/ }));
     const dialog = await screen.findByRole('dialog', { name: 'New role' });
     await user.type(within(dialog).getByLabelText('Name'), 'Pale');
-    const hex = within(dialog).getByLabelText('Hex colour');
+    const hex = within(dialog).getByLabelText('Hex color');
     await user.type(hex, 'FFFFFF');
-    expect(within(dialog).getByText(/Hard to see on the light theme/)).toBeTruthy();
+    expect(within(dialog).getByText(/Low contrast on light theme/)).toBeTruthy();
     await user.clear(hex);
     await user.type(hex, '#12');
-    expect(within(dialog).getByText('Use a hex colour like #3b82f6.')).toBeTruthy();
+    expect(within(dialog).getByText('Use a hex color like #3b82f6.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(sent('CreateRole')).toBeUndefined();
   });
@@ -146,7 +146,7 @@ describe('the role editor sets the colour', () => {
     render(Page);
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: /Edit .*Moderator/ });
-    expect((within(dialog).getByLabelText('Hex colour') as HTMLInputElement).value).toBe('#3b82f6');
+    expect((within(dialog).getByLabelText('Hex color') as HTMLInputElement).value).toBe('#3b82f6');
     await user.click(within(dialog).getByRole('button', { name: 'Clear' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('UpdateRole')).toBeTruthy());

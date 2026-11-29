@@ -73,7 +73,7 @@
   {#if shown}
     <div class="body">
       <h2 id="codes-title">{count(shown.codes.length)} {shown.codes.length === 1 ? 'code' : 'codes'} for <bdi>{clean(shown.name)}</bdi></h2>
-      <p class="warn" role="alert"><strong>You won’t see these again.</strong> cyex.tv keeps only a scrambled copy of each code. Copy or download them now, before you close this.</p>
+      <p class="warn" role="alert"><strong>You won’t be able to view these codes again.</strong> Copy or download them before closing this window.</p>
       <label class="ui-field">
         <span class="ui-label">Codes</span>
         <textarea class="ui-input mono codes" bind:this={codesBox} readonly rows="10" wrap="off" onfocus={(e) => e.currentTarget.select()} value={shown.codes.join('\n')}></textarea>

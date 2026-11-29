@@ -48,7 +48,7 @@
   <AdminShell groups={adminRail} me={session.me?.id}>
     <div class="ui-page adm-page" class:pending={!session.me}>
       {#if !session.me}
-        <PageTitle title="Loading - cyex.tv" />
+        <PageTitle title="Loading… - cyex.tv" />
         <State kind="loading" title="Loading your account…" />
       {:else}
         {@render children()}
@@ -56,8 +56,8 @@
     </div>
   </AdminShell>
 {:else}
-  <State level={1} role="status" title="No access here.">
-    Your account has no moderation or admin permissions.
+  <State level={1} role="status" title="You don’t have access.">
+    Your account doesn’t have moderation or admin permissions.
     {#snippet actions()}<a class="ui-btn secondary" href="/me">Back to your emotes</a>{/snippet}
   </State>
 {/if}

@@ -95,7 +95,7 @@
         const img = (await gql(COSMETIC_IMAGE, { id })).cosmeticImage;
         return img && { ...img, ready: img.ready && !lacksPaintSizes(img.files.map((f) => f.name)) };
       });
-      notify(`${iso(p.name)} has every size now.`);
+      notify(`Generated all sizes for ${iso(p.name)}.`);
       await L.reload();
     } catch (e) {
       fail(e);
@@ -132,7 +132,7 @@
       <label class="adm-find grow">
         <Icon name="search" size={15} />
         <span class="sr-only">Filter paints</span>
-        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name" autocomplete="off" spellcheck="false" maxlength="64" />
+        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name…" autocomplete="off" spellcheck="false" maxlength="64" />
       </label>
       {#if L.data && query.trim()}<span class="ui-hint adm-num">{count(shown.length)} of {count(L.data.length)}</span>{/if}
     {/snippet}
@@ -142,11 +142,11 @@
     {#snippet children(paints)}
       {#if !paints.length}
         <State title="No paints yet.">
-          Make the first one in the paint studio.
+          Create your first paint in the paint studio.
           {#snippet actions()}{#if manage}<a class="ui-btn primary" href="/admin/cosmetics/paints/studio">New paint</a>{/if}{/snippet}
         </State>
       {:else if !shown.length}
-        <State title="Nothing matches.">No paint has that name.</State>
+        <State title="Nothing matches.">No paints match that name.</State>
       {:else}
         <ul class="adm-sheet tiles" style="--cell: 200px" bind:this={grid} use:gridKeys aria-label="Paints">
           {#each shown as p, i (p.id)}
@@ -171,7 +171,7 @@
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Paint</span></div>
-    <p class="none">Pick a paint to see it large, give it, or change it.</p>
+    <p class="none">Select a paint to preview it, grant it, or edit it.</p>
   {/snippet}
 
   {#snippet panel()}
@@ -191,9 +191,9 @@
           <h2 class="adm-name"><bdi>{clean(p.name)}</bdi></h2>
         </section>
         <section class="adm-sec">
-          <h3 class="adm-label">Facts</h3>
+          <h3 class="adm-label">Details</h3>
           <dl class="adm-kv">
-            <dt>Kind</dt><dd class="txt">{kindLabel(p)}</dd>
+            <dt>Type</dt><dd class="txt">{kindLabel(p)}</dd>
             {#if p.kind === 'LINEAR_GRADIENT'}<dt>Angle</dt><dd>{p.angle}°</dd>{/if}
             <dt>Repeat</dt><dd class="txt">{p.repeat ? 'Yes' : 'No'}</dd>
             <dt>Shadows</dt><dd class="txt">{shadowsLabel(p)}</dd>
@@ -206,11 +206,11 @@
             <div class="adm-acts row">
               <a class="ui-btn secondary small" href="/admin/cosmetics/paints/{encodeURIComponent(p.id)}/studio"><Icon name="pencil" size={14} />Edit</a>
               {#if lacks(p)}
-                <button class="ui-btn secondary small" type="button" disabled={remaking[p.id]} title="Made before the 512 px size: make it from the stored original" onclick={() => remake(p)}>
-                  {#if remaking[p.id]}<span class="ui-spinner" aria-hidden="true"></span>Making sizes…{:else}<Icon name="refresh" size={14} />Make larger sizes{/if}
+                <button class="ui-btn secondary small" type="button" disabled={remaking[p.id]} title="Created before the 512 px size existed; generate it from the stored original." onclick={() => remake(p)}>
+                  {#if remaking[p.id]}<span class="ui-spinner" aria-hidden="true"></span>Generating sizes…{:else}<Icon name="refresh" size={14} />Generate larger sizes{/if}
                 </button>
               {/if}
-              <Confirm small label="Delete" confirm={owners[p.id] ? `Click again: ${count(owners[p.id])} ${owners[p.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete it for everyone'} {busy} onconfirm={() => remove(p)} />
+              <Confirm small label="Delete" confirm={owners[p.id] ? `Click again: ${count(owners[p.id])} ${owners[p.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete for everyone'} {busy} onconfirm={() => remove(p)} />
             </div>
           </section>
         {/if}
@@ -218,7 +218,7 @@
           <section class="adm-sec">
             <div class="sec-head">
               <h3 class="adm-label">Owners</h3>
-              <button class="ui-btn secondary small" type="button" onclick={() => { giving = p; dlg?.open({ id: p.id, name: p.name }); }}><Icon name="user-plus" size={14} />Give</button>
+              <button class="ui-btn secondary small" type="button" onclick={() => { giving = p; dlg?.open({ id: p.id, name: p.name }); }}><Icon name="user-plus" size={14} />Grant</button>
             </div>
             {#key p.id}
               <div class="owners"><Owners bind:this={ownerList} kind="PAINT" cosmeticId={p.id} name={clean(p.name)} onchange={(n) => (owners[p.id] = n)} /></div>

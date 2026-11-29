@@ -120,7 +120,7 @@
       bad ??
       (dims
         ? (checkSize(kind, dims.width, dims.height, rules) ?? checkAnimation(kind, anim, dims.width, dims.height, rules))
-        : 'That file isn’t a picture this browser can open. Try another one.');
+        : 'This browser can’t read that file as a picture. Try another file.');
     if (why) {
       setLocal(null);
       phase = 'failed';
@@ -140,7 +140,7 @@
     } catch (err) {
       if (signal.aborted) return;
       phase = 'failed';
-      problem = err instanceof Error ? err.message : 'The upload didn’t work. Try again.';
+      problem = err instanceof Error ? err.message : 'Couldn’t upload picture. Try again.';
     }
   }
 
@@ -181,7 +181,7 @@
       {#if phase === 'uploading' || phase === 'making'}<span class="ui-spinner"></span>{/if}
     </span>
     <label class="ui-btn secondary">
-      {shown || local ? 'Replace picture' : 'Choose a picture'}
+      {shown || local ? 'Replace picture' : 'Choose picture'}
       <input class="file" type="file" accept={pictureAccept(kind)} onchange={picked} />
     </label>
     <span class="ui-hint" role="status">
@@ -189,7 +189,7 @@
     </span>
   </div>
   {#if problem}<span class="ui-error" role="alert">{problem}</span>
-  {:else if remote && refused === remote}<span class="ui-error" role="alert">The picture is made, but {cdnHost} won’t send it, so it shows nowhere yet. If every picture does this, the CDN’s firewall rule is blocking /cosmetics/.</span>{/if}
+  {:else if remote && refused === remote}<span class="ui-error" role="alert">The picture was processed, but {cdnHost} refused to serve it, so it won’t display yet. If this affects all uploads, check whether the CDN firewall is blocking /cosmetics/.</span>{/if}
 </div>
 
 <style>

@@ -192,7 +192,7 @@ impl EmoteRules {
 /// What a client hears about a file over `limits.max_bytes`.
 pub fn too_large_message(limits: &Limits) -> String {
     format!(
-        "The file is over {} MB, the most an upload can be.",
+        "File exceeds the {} MB upload limit.",
         limits.max_bytes / (1024 * 1024)
     )
 }
@@ -271,14 +271,14 @@ fn check_side(width: u32, height: u32, limits: &Limits) -> Result<(), MediaError
         && u64::from(width) > u64::from(height) * u64::from(aspect)
     {
         return Err(MediaError::BadShape(format!(
-            "Emotes can be at most {aspect} times as wide as tall ({aspect}:1). This one is {width}×{height} px."
+            "Emotes can be at most {aspect} times as wide as they are tall ({aspect}:1). This file is {width}×{height} px."
         )));
     }
     if let Some(tall) = limits.max_tall
         && u64::from(height) > u64::from(width) * u64::from(tall)
     {
         return Err(MediaError::BadShape(format!(
-            "Emotes can be at most {tall} times as tall as wide (1:{tall}). This one is {width}×{height} px."
+            "Emotes can be at most {tall} times as tall as they are wide (1:{tall}). This file is {width}×{height} px."
         )));
     }
     Ok(())
@@ -324,13 +324,13 @@ fn walk<'a>(
         count += 1;
         if count > limits.max_frames {
             return Err(MediaError::TooLarge(format!(
-                "The animation has more than {} frames, the most it can have.",
+                "Animation exceeds the limit of {} frames.",
                 limits.max_frames
             )));
         }
         if u64::from(count) * per_frame > limits.max_total_pixels {
             return Err(MediaError::TooLarge(format!(
-                "The animation is too big to process: width × height × frames is over {} MP.",
+                "Animation is too large to process: total pixels (width × height × frames) exceed {} MP.",
                 limits.max_total_pixels / 1_000_000
             )));
         }
@@ -339,7 +339,7 @@ fn walk<'a>(
         duration += u64::from(shown_ms(delay));
         if duration > limits.max_duration_ms {
             return Err(MediaError::TooLarge(format!(
-                "The animation runs longer than {} seconds, the most it can.",
+                "Animation exceeds the maximum duration of {} seconds.",
                 limits.max_duration_ms / 1000
             )));
         }
@@ -372,7 +372,7 @@ pub fn decode_frames(
         return Err(MediaError::TooLarge(too_large_message(limits)));
     }
     let format = sniff(bytes).ok_or(MediaError::Unsupported(
-        "Upload PNG, APNG, GIF, WebP or JPEG. SVG and video aren't supported.",
+        "Upload PNG, APNG, GIF, WebP, or JPEG. SVG and video aren't supported.",
     ))?;
     let canvas = |width, height| Canvas {
         format,

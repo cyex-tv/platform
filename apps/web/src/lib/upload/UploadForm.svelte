@@ -134,13 +134,13 @@
       if (picked?.url === p.url) {
         picked.width = bmp.width;
         picked.height = bmp.height;
-        if (bmp.width > caps.maxSide || bmp.height > caps.maxSide) picked.sizeError = `It’s ${bmp.width} × ${bmp.height} px; at most ${caps.maxSide} × ${caps.maxSide}.`;
-        else if (bmp.width > bmp.height * caps.maxAspect) picked.sizeError = `It’s ${bmp.width} × ${bmp.height} px; emotes are at most ${caps.maxAspect} times as wide as tall (${caps.maxAspect}:1).`;
-        else if (bmp.height > bmp.width * caps.maxTall) picked.sizeError = `It’s ${bmp.width} × ${bmp.height} px; emotes are at most ${caps.maxTall} times as tall as wide (1:${caps.maxTall}). Open it in the editor to crop or stretch it.`;
+        if (bmp.width > caps.maxSide || bmp.height > caps.maxSide) picked.sizeError = `This picture is ${bmp.width} × ${bmp.height} px. The most allowed is ${caps.maxSide} × ${caps.maxSide} px.`;
+        else if (bmp.width > bmp.height * caps.maxAspect) picked.sizeError = `This picture is ${bmp.width} × ${bmp.height} px. Emotes can be at most ${caps.maxAspect} times as wide as tall (${caps.maxAspect}:1).`;
+        else if (bmp.height > bmp.width * caps.maxTall) picked.sizeError = `This picture is ${bmp.width} × ${bmp.height} px. Emotes can be at most ${caps.maxTall} times as tall as wide (1:${caps.maxTall}).`;
       }
       bmp.close();
     } catch {
-      if (picked?.url === p.url) picked.sizeError = 'That file doesn’t open as an image.';
+      if (picked?.url === p.url) picked.sizeError = 'Couldn’t read that file as a picture.';
     }
   }
 
@@ -155,7 +155,7 @@
   export function add(list: FileList | File[] | null | undefined) {
     if (!list?.length || busy) return;
     const file = list[0];
-    note = list.length > 1 ? `One image at a time: ${file.name} is in, the other ${list.length === 2 ? 'one was' : `${list.length - 1} were`} left out.` : null;
+    note = list.length > 1 ? `Only one image at a time. Loaded ${file.name}; the other ${list.length === 2 ? 'one was' : `${list.length - 1} were`} skipped.` : null;
     if (picked) URL.revokeObjectURL(picked.url);
     const next: Picked = { file, url: URL.createObjectURL(file), width: 0, height: 0, sizeError: null, same: [] };
     picked = next;
@@ -238,7 +238,7 @@
       await goto(href);
     } catch (err) {
       if (!(err instanceof ApiError && err.code === 'aborted')) {
-        error = err instanceof ApiError ? uploadProblem(err.code, err.message) : 'The upload didn’t go through.';
+        error = err instanceof ApiError ? uploadProblem(err.code, err.message) : 'Couldn’t upload the emote. Try again.';
         if (err instanceof ApiError && err.code === 'too_many_pending') loadQuota();
       }
     } finally {
@@ -249,7 +249,7 @@
 </script>
 
 <!-- Closing or reloading the tab loses the image; the dialog keeps it while you browse. -->
-<LeaveGuard dirty={busy || !!picked} inApp={false} what={busy ? 'the upload in progress' : 'the image waiting to upload'} />
+<LeaveGuard dirty={busy || !!picked} inApp={false} what={busy ? 'the upload in progress' : 'the image you selected'} />
 
 <form class="up" id="upload-{uid}" onsubmit={submit} novalidate>
     <div class="fields">
@@ -259,7 +259,7 @@
         <select id="upload-as-{uid}" class="ui-input" value={owner?.id} onchange={(e) => (as = e.currentTarget.value)} disabled={busy} aria-describedby="as-hint-{uid}">
           {#each targets as t (t.id)}<option value={t.id}>{t.self ? `${clean(t.displayName)} (you)` : clean(t.displayName)}</option>{/each}
         </select>
-        {#if forOther}<span class="ui-hint" id="as-hint-{uid}">{clean(owner!.displayName)} owns it; it counts toward both your hourly limits.</span>
+        {#if forOther}<span class="ui-hint" id="as-hint-{uid}">{clean(owner!.displayName)} will own this emote, and it counts toward both of your hourly upload limits.</span>
         {:else}<span class="sr-only" id="as-hint-{uid}">You own what you upload.</span>{/if}
       </div>
     {/if}
@@ -272,17 +272,17 @@
       <input bind:this={nameInput} id="upload-name-{uid}" class="ui-input" bind:value={name} maxlength="100" autocomplete="off" spellcheck="false" placeholder="catJAM"
         disabled={busy} aria-invalid={nameError ? 'true' : undefined} aria-describedby="name-hint-{uid}" />
       {#if nameError}<span class="ui-error" id="name-hint-{uid}">{nameError}</span>
-      {:else}<span class="ui-hint" id="name-hint-{uid}">What people type in chat, no spaces.</span>{/if}
+      {:else}<span class="ui-hint" id="name-hint-{uid}">What people type in chat (no spaces).</span>{/if}
     </div>
 
     <div class="ui-field">
       <TagInput label="Tags" showLabel {tags} onchange={(t) => (tags = t)} max={TAG_MAX} clean={cleanTag} placeholder="cat, dance"
-        hint="Enter or a comma adds a tag, up to {TAG_MAX}. They help people find it." disabled={busy} id="upload-tags-{uid}" />
+        hint="Press Enter or comma to add up to {TAG_MAX} tags. Tags help people find your emote." disabled={busy} id="upload-tags-{uid}" />
       {#if tagError}<span class="ui-error">{tagError}</span>{/if}
     </div>
 
     <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility disabled={busy} />
-    <p class="ui-hint review-note" data-testid="review-note">Every upload is unlisted and goes to review. Moderators approve its public listing and its personal use separately.</p>
+    <p class="ui-hint review-note" data-testid="review-note">New uploads start unlisted and go to review. Moderators approve public listing and personal use separately.</p>
 
     {#if room}
       <p class="quota" class:full={room.full} role="status" id="quota-{uid}">
@@ -297,7 +297,7 @@
           aria-invalid={tried && !accepted && picked ? 'true' : undefined} aria-describedby={tried && !accepted && picked ? `accept-note-${uid}` : undefined} />
         <span>I accept the <a href="/guidelines" target="_blank" rel="noopener">rules and guidelines</a><span class="sr-only"> (opens in a new tab)</span></span>
       </label>
-      {#if tried && !accepted && picked}<p class="ui-error note" id="accept-note-{uid}">Tick the box to upload.</p>{/if}
+      {#if tried && !accepted && picked}<p class="ui-error note" id="accept-note-{uid}">Accept the rules and guidelines to upload.</p>{/if}
       {#if error}<p class="ui-error note" role="alert">{error}</p>{/if}
       <div class="actions">
         {#if busy}
@@ -329,7 +329,7 @@
           {:else if fileError}
             <p class="ui-error" role="alert">{fileError} {onedit ? 'Open it in the editor to fix it, or pick another file.' : 'Pick another image.'}</p>
           {:else}
-            <p class="ui-hint">Reading the image…</p>
+            <p class="ui-hint">Reading image…</p>
           {/if}
         </div>
         <p class="meta ui-mono" title={picked.file.name}><bdi>{picked.file.name}</bdi> · {bytes(picked.file.size)}{#if picked.width}{' · '}{picked.width} × {picked.height}{/if}</p>

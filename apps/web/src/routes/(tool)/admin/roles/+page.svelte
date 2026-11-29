@@ -63,11 +63,11 @@
   let limitsFor = 0;
   const MAX_POS = 999_999;
   const userRole = $derived(editing?.builtIn === 'USER');
-  const nameError = $derived(tried && !name.trim() ? 'Give it a name.' : null);
+  const nameError = $derived(tried && !name.trim() ? 'Enter a name.' : null);
   const posOk = $derived(userRole || (Number.isInteger(position) && position >= 1 && position <= MAX_POS));
-  const posError = $derived(tried && !posOk ? `Position 1 to ${count(MAX_POS)}.` : null);
+  const posError = $derived(tried && !posOk ? `Enter a position from 1 to ${count(MAX_POS)}.` : null);
   const colorValue = $derived(normalize(colorText));
-  const colorError = $derived(colorText.trim() && !colorValue ? 'Use a hex colour like #3b82f6.' : null);
+  const colorError = $derived(colorText.trim() && !colorValue ? 'Use a hex color like #3b82f6.' : null);
   const limitsOk = $derived((limits ?? []).every((l) => !valueProblem(limitValues[l.key], l)));
 
   const mine = $derived(new Set(session.me?.permissions ?? []));
@@ -80,10 +80,10 @@
   const load = () => L.reload();
 
   function why(r: RoleFieldsFragment): string {
-    if (r.builtIn === 'ROOT') return 'The top role holds every permission and can’t be changed.';
-    if (held.has(r.id)) return 'You hold this role, so someone above you has to change it.';
-    if (!manager) return 'Editing roles needs Make and edit roles.';
-    return 'Only roles below your own highest one can be changed.';
+    if (r.builtIn === 'ROOT') return 'The top role has all permissions and can’t be edited.';
+    if (held.has(r.id)) return 'You hold this role; a higher-ranked staff member must edit it.';
+    if (!manager) return 'Requires the “Manage roles” permission.';
+    return 'You can only edit roles ranked below your highest role.';
   }
 
   function open(role: RoleFieldsFragment | null) {
@@ -160,7 +160,7 @@
   // "Emotes 3/3 · Users 1/3": the groups a role touches, instead of a wall of names.
   const summary = (keys: string[]) => summarize(keys, groupsFor(permissions));
 
-  const BUILT_IN: Record<string, string> = { ROOT: 'Top role', ADMIN: 'Built in', USER: 'Everyone' };
+  const BUILT_IN: Record<string, string> = { ROOT: 'Top role', ADMIN: 'Built-in', USER: 'Everyone' };
 
   // The picked role lives in the address (?role=<id>). Its limits and holders load for the panel.
   const pickedId = $derived(page.url.searchParams.get('role'));
@@ -236,7 +236,7 @@
       <label class="adm-find grow">
         <Icon name="search" size={15} />
         <span class="sr-only">Filter roles</span>
-        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name" autocomplete="off" spellcheck="false" maxlength="50" />
+        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name…" autocomplete="off" spellcheck="false" maxlength="50" />
       </label>
       {#if roles && query.trim()}<span class="ui-hint adm-num">{count(visible.length)} of {count(roles.length)}</span>{/if}
     {/snippet}
@@ -247,7 +247,7 @@
       {#if !roles || roles.length === 0}
         <State title="No roles yet." />
       {:else if !visible.length}
-        <State title="Nothing matches.">No role has that name.</State>
+        <State title="Nothing matches.">No roles match that name.</State>
       {:else}
         <div class="rhead" aria-hidden="true"><span class="p">Position</span><span>Role</span><span>Flags</span><span class="m">Members</span></div>
         <ul class="adm-rows" bind:this={grid} use:gridKeys aria-label="Roles">
@@ -256,7 +256,7 @@
               <button class="rrow" type="button" data-item={r.id} aria-current={r.id === pickedId ? 'true' : undefined}
                 tabindex={(cur && visible.some((x) => x.id === pickedId) ? r.id === pickedId : i === 0) ? 0 : -1} onclick={() => pick(r.id)}>
                 <span class="pos adm-num" title="Position">{count(r.position)}</span>
-                <span class="nm"><Icon name="check" size={14} /><bdi><Name value={r.name} /></bdi>{#if dot(r.color)}<i class="cdot" style:background={dot(r.color)} title="Role colour {r.color}"></i>{/if}</span>
+                <span class="nm"><Icon name="check" size={14} /><bdi><Name value={r.name} /></bdi>{#if dot(r.color)}<i class="cdot" style:background={dot(r.color)} title="Role color {r.color}"></i>{/if}</span>
                 <span class="adm-flags">
                   {#if r.builtIn}<span>{BUILT_IN[r.builtIn]}</span>{/if}
                   {#if held.has(r.id) || r.builtIn === 'ROOT'}<span class="on">Yours</span>{/if}
@@ -274,7 +274,7 @@
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Role</span></div>
-    <p class="none">Pick a role to see what it allows, its limits and who holds it.</p>
+    <p class="none">Select a role to view its permissions, limits, and members.</p>
   {/snippet}
 
   {#snippet panel()}
@@ -286,7 +286,7 @@
       </div>
       <div class="adm-ip-body">
         <section class="adm-sec">
-          <h2 class="adm-name"><bdi><Name value={r.name} /></bdi>{#if dot(r.color)}<i class="cdot" style:background={dot(r.color)} title="Role colour {r.color}"></i>{/if}</h2>
+          <h2 class="adm-name"><bdi><Name value={r.name} /></bdi>{#if dot(r.color)}<i class="cdot" style:background={dot(r.color)} title="Role color {r.color}"></i>{/if}</h2>
           <ul class="adm-flags">
             {#if r.builtIn}<li>{BUILT_IN[r.builtIn]}</li>{/if}
             {#if held.has(r.id) || r.builtIn === 'ROOT'}<li class="on">Yours</li>{/if}
@@ -296,15 +296,15 @@
           {#if r.description}<p class="desc"><Name value={r.description} /></p>{/if}
           <dl class="adm-kv">
             <dt>Position</dt><dd>{count(r.position)}</dd>
-            {#if r.color}<dt>Colour</dt><dd class="ui-mono">{r.color}</dd>{/if}
+            {#if r.color}<dt>Color</dt><dd class="ui-mono">{r.color}</dd>{/if}
           </dl>
         </section>
         <section class="adm-sec">
           <h3 class="adm-label">Allows<span class="n">{r.builtIn === 'ROOT' ? 'All' : `${count(r.permissions.length)} of ${count(permissions.length)}`}</span></h3>
           {#if r.builtIn === 'ROOT'}
-            <p class="desc">Every permission, including ones added later.</p>
+            <p class="desc">All permissions, including future ones.</p>
           {:else if !allowGroups.length}
-            <p class="desc">Nothing allowed.</p>
+            <p class="desc">No permissions allowed.</p>
           {:else}
             <dl class="adm-kv perms">
               {#each allowGroups as g (g.label)}
@@ -318,7 +318,7 @@
           <section class="adm-sec">
             <h3 class="adm-label deny">Denies<span class="n">{count(r.denies.length)}</span></h3>
             {#if !denyGroups.length}
-              <p class="desc">Nothing denied.</p>
+              <p class="desc">No permissions denied.</p>
             {:else}
               <dl class="adm-kv perms deny">
                 {#each denyGroups as g (g.label)}
@@ -326,14 +326,14 @@
                   <dd class="txt">{g.names}</dd>
                 {/each}
               </dl>
-              <p class="desc">A deny beats an allow from any role under this one.</p>
+              <p class="desc">Denied permissions override allows from lower-ranked roles.</p>
             {/if}
           </section>
         {/if}
         {#if r.builtIn === 'USER'}
           <section class="adm-sec">
             <h3 class="adm-label">Limits</h3>
-            <p class="desc">Everyone gets the default limits.</p>
+            <p class="desc">Default limits apply to everyone.</p>
           </section>
         {:else if manager}
           <section class="adm-sec">
@@ -343,7 +343,7 @@
             {:else if !panelLimits}
               <p class="desc">Loading…</p>
             {:else if !set.length}
-              <p class="desc">None set: the defaults apply.</p>
+              <p class="desc">No custom limits set; defaults apply.</p>
             {:else}
               <dl class="adm-kv">
                 {#each set as l (l.key)}<dt>{info(l.key).label}</dt><dd>{amount(l, l.value ?? 0)}</dd>{/each}
@@ -379,7 +379,7 @@
 </Split>
 
 <Dialog bind:this={dialog} wide class="role-dialog" title={editing ? `Edit ${iso(editing.name)}` : 'New role'} titleId="role-title" onsubmit={save}>
-  {#if userRole}<p class="ui-hint">Every account has this role, so what you give it, everyone gets. It always sits at position 0.</p>{/if}
+  {#if userRole}<p class="ui-hint">Every account holds this role, so permissions set here apply to everyone. Its position is fixed at 0.</p>{/if}
   <section class="grp">
     <h3 class="adm-label">Basics</h3>
     <div class="two">
@@ -400,19 +400,19 @@
       <input class="ui-input" bind:value={description} maxlength="200" />
     </label>
     <div class="ui-field" role="group" aria-labelledby="role-color-label">
-      <span class="ui-label" id="role-color-label">Colour</span>
+      <span class="ui-label" id="role-color-label">Color</span>
       <div class="cpick">
-        <ul class="swatches" aria-label="Preset colours">
+        <ul class="swatches" aria-label="Preset colors">
           {#each PRESETS as c (c.hex)}
             <li><button class="swatch" type="button" style:background={c.hex} aria-label={c.name} aria-pressed={colorValue === c.hex} title={c.name} onclick={() => (colorText = c.hex)}></button></li>
           {/each}
         </ul>
-        <input class="ui-input ui-mono hex" bind:value={colorText} placeholder="#3b82f6" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex colour"
+        <input class="ui-input ui-mono hex" bind:value={colorText} placeholder="#3b82f6" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex color"
           aria-invalid={colorError ? 'true' : undefined} aria-describedby="role-color-hint" />
         {#if colorText}<button class="ui-btn secondary small" type="button" onclick={() => (colorText = '')}>Clear</button>{/if}
         <span class="chip" aria-label="Preview"><i class="cdot" style:background={colorValue ?? 'transparent'} class:none={!colorValue}></i><bdi>{name.trim() || 'Role'}</bdi></span>
       </div>
-      <span class={colorError ? 'ui-error' : 'ui-hint'} id="role-color-hint">{colorError ?? (colorValue ? colorHint(colorValue) : 'Optional. The ring round the profile picture uses the colour of the person’s highest role that has one.')}</span>
+      <span class={colorError ? 'ui-error' : 'ui-hint'} id="role-color-hint">{colorError ?? (colorValue ? colorHint(colorValue) : 'Optional. The ring around the profile picture uses the color of the person’s highest role that has one.')}</span>
     </div>
     {#if !userRole}
       <label class="ui-check" class:dim={invisible}>
@@ -431,23 +431,23 @@
     <div role="group" aria-labelledby="perm-label">
       <PermissionPicker available={permissions} bind:allows bind:denies canChange={canChange} noDeny={userRole} />
     </div>
-    <span class="ui-hint">Allow or Deny decides it for everyone who holds this role; Inherit leaves it to the roles below. A person’s highest role with an Allow or Deny wins, so a Deny here beats an Allow from a lower role. Hover or focus a permission to see what it does.</span>
-    {#if userRole}<span class="ui-hint">Deny isn’t offered here: the User role is last, so a Deny on it would never win.</span>{/if}
+    <span class="ui-hint">Allow or Deny sets a permission for this role; Inherit defers to lower roles. A user’s highest role with Allow or Deny wins, so Deny overrides Allow from lower roles. Hover or focus a permission for details.</span>
+    {#if userRole}<span class="ui-hint">Deny isn’t available here because the User role is lowest and can’t override higher roles.</span>{/if}
   </section>
   {#if manager}
     <section class="grp">
       <h3 class="adm-label" id="limits-label">Limits</h3>
       {#if userRole}
-        <span class="ui-hint">Everyone gets the default limits. Give a role its own to raise or lower them for the people who hold it.</span>
+        <span class="ui-hint">Default limits apply to everyone. Set custom limits on a role to raise or lower them for its members.</span>
       {:else if limitsFailed}
-        <span class="ui-hint">Couldn’t load this role’s limits. The rest of the role still saves; try again to change them.</span>
+        <span class="ui-hint">Couldn’t load this role’s limits. The rest of the role still saves; try again to edit them.</span>
       {:else if !limits}
         <span class="ui-hint">Loading limits…</span>
       {:else}
         <div role="group" aria-labelledby="limits-label">
           <RoleLimits {limits} bind:values={limitValues} {tried} />
         </div>
-        <span class="ui-hint">Empty keeps the default, shown in grey. Someone with several roles gets the highest of their roles’ limits.</span>
+        <span class="ui-hint">Leave empty to keep the default (shown in gray). Accounts with several roles get the highest limit among them.</span>
       {/if}
     </section>
   {/if}

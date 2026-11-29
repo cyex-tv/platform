@@ -44,7 +44,7 @@ describe('set page', () => {
     const panel = screen.getByRole('complementary', { name: 'About Main' });
     expect(within(panel).getByRole('heading', { name: 'Actions' })).toBeTruthy();
     expect(within(panel).getAllByRole('link', { name: 'Sign in to clone' }).length).toBe(1);
-    expect(within(panel).getByRole('heading', { name: 'Facts' })).toBeTruthy();
+    expect(within(panel).getByRole('heading', { name: 'Details' })).toBeTruthy();
     expect(within(panel).getByText('Channel set')).toBeTruthy();
     expect(within(panel).queryByText('Listed')).toBeNull();
     expect(within(panel).getByRole('meter', { name: 'How full' })).toBeTruthy();

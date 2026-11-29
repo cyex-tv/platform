@@ -42,12 +42,12 @@
     {#each payload.types as t (t.id)}<GqlTypeView {t} {known} />{/each}
   {/if}
 {:else if failed}
-  <State kind="error" title="This section did not load." bare>
-    {#snippet children()}Check the connection and try again.{/snippet}
-    {#snippet actions()}<button type="button" class="ui-btn" onclick={load}>Retry</button>{/snippet}
+  <State kind="error" title="Couldn’t load this section." bare>
+    {#snippet children()}Check your connection and try again.{/snippet}
+    {#snippet actions()}<button type="button" class="ui-btn" onclick={load}>Try again</button>{/snippet}
   </State>
 {:else}
-  <div class="wait"><State kind="loading" title="Loading" bare /></div>
+  <div class="wait"><State kind="loading" title="Loading…" bare /></div>
 {/if}
 
 <style>

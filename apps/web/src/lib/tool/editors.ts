@@ -16,37 +16,37 @@ export const GROUPS: PermissionGroup[] = [
   {
     label: 'Emote sets',
     items: [
-      { key: 'EMOTES', label: 'Edit set emotes', line: 'Add, remove and rename emotes in sets.' },
-      { key: 'SETS', label: 'Create and manage sets', line: 'Make, rename, delete, resize sets; pick the active one.' },
+      { key: 'EMOTES', label: 'Edit set emotes', line: 'Add, remove, and rename emotes in sets.' },
+      { key: 'SETS', label: 'Create and manage sets', line: 'Create, rename, delete, and resize sets, and choose the active set.' },
     ],
   },
   {
     label: 'Emotes',
     needsAllSets: true,
     items: [
-      { key: 'EMOTE_UPLOAD', label: 'Upload', line: 'Upload emotes the account owns.' },
-      { key: 'EMOTE_MANAGE', label: 'Manage', line: 'Rename, retag, hide and delete its emotes.' },
+      { key: 'EMOTE_UPLOAD', label: 'Upload', line: 'Upload emotes to this account.' },
+      { key: 'EMOTE_MANAGE', label: 'Manage', line: 'Rename, retag, hide, and delete this account’s emotes.' },
     ],
   },
   {
     label: 'Profile',
-    items: [{ key: 'PROFILE', label: 'Cosmetics and profile', line: 'Pick the badge and paint it shows.' }],
+    items: [{ key: 'PROFILE', label: 'Cosmetics and profile', line: 'Choose the account’s active badge and paint.' }],
   },
   {
     label: 'Channels',
-    items: [{ key: 'CHANNELS', label: 'Channel settings', line: 'Channel settings, such as personal emotes.' }],
+    items: [{ key: 'CHANNELS', label: 'Channel settings', line: 'Manage channel settings, such as personal emotes.' }],
   },
   {
     label: 'Billing and subscription',
-    note: 'Saved now; used once subscriptions arrive.',
+    note: 'Saved now and applied once subscriptions launch.',
     items: [
-      { key: 'BILLING_PAYMENT', label: 'Manage payment', line: 'Change payment methods.', reserved: true },
-      { key: 'BILLING_SUBSCRIPTION', label: 'Manage subscription', line: 'Start, change or cancel it.', reserved: true },
+      { key: 'BILLING_PAYMENT', label: 'Manage payment methods', line: 'Update payment methods.', reserved: true },
+      { key: 'BILLING_SUBSCRIPTION', label: 'Manage subscription', line: 'Start, change, or cancel the subscription.', reserved: true },
     ],
   },
   {
     label: 'Editors',
-    items: [{ key: 'EDITORS', label: 'Manage editors', line: 'Add and remove editors, up to their own.' }],
+    items: [{ key: 'EDITORS', label: 'Manage editors', line: 'Add and remove editors within their own permissions.' }],
   },
 ];
 
@@ -65,8 +65,8 @@ const SHORT: Record<Exclude<EditorPermission, 'EMOTE_TRANSFER'>, string> = {
   CHANNELS: 'change channel settings',
   EMOTE_UPLOAD: 'upload emotes',
   EMOTE_MANAGE: 'manage emotes',
-  PROFILE: 'change the profile',
-  BILLING_PAYMENT: 'manage payment',
+  PROFILE: 'edit the profile',
+  BILLING_PAYMENT: 'manage payment methods',
   BILLING_SUBSCRIPTION: 'manage the subscription',
   EDITORS: 'manage editors',
 };

@@ -132,8 +132,8 @@
 <div class="insp" data-inspector>
   <div class="adm-ip-head">
     <span class="adm-label">Upload <span class="adm-num place" aria-live="polite">{count(place)} / {count(total)}</span></span>
-    <IconButton label="Open the uploader’s account" icon="circle-user" size="s" tip="bottom-end" href={e.owner ? `/admin/users/${encodeURIComponent(e.owner.id)}` : undefined} disabled={!e.owner} />
-    <IconButton label="Open the emote page" icon="arrow-up-right" size="s" tip="bottom-end" href="/emotes/{encodeURIComponent(e.id)}" />
+    <IconButton label="Open uploader’s account" icon="circle-user" size="s" tip="bottom-end" href={e.owner ? `/admin/users/${encodeURIComponent(e.owner.id)}` : undefined} disabled={!e.owner} />
+    <IconButton label="Open emote page" icon="arrow-up-right" size="s" tip="bottom-end" href="/emotes/{encodeURIComponent(e.id)}" />
   </div>
 
   <div class="adm-ip-body">
@@ -152,7 +152,7 @@
             class="inline" src={src(e, 1)} alt={clean(e.name)} height="28" style:aspect-ratio="{chatFile.width} / {chatFile.height}" /><span>again please</span></p>
         {/if}
       {:else}
-        <div class="sizes wait"><State bare kind="loading" title="Files not made yet" /></div>
+        <div class="sizes wait"><State bare kind="loading" title="Processing files…" /></div>
       {/if}
     </section>
 
@@ -179,8 +179,8 @@
       {/if}
       <dl class="adm-facts">
         <div><dt>State</dt><dd class:ok={e.state === 'APPROVED'} class:bad={e.state === 'REJECTED' || e.state === 'TAKEN_DOWN'}>{STATE_LABEL[e.state]}</dd></div>
-        <div><dt>Public listing</dt><dd class:ok={e.approvals?.publicListing === 'APPROVED'} class:bad={e.approvals?.publicListing === 'DENIED'}>{e.approvals ? (APPROVAL_LABEL[e.approvals.publicListing] ?? e.approvals.publicListing) : 'Waiting'}</dd></div>
-        <div><dt>Personal use</dt><dd class:ok={e.approvals?.personalUse === 'APPROVED'} class:bad={e.approvals?.personalUse === 'DENIED'}>{e.approvals ? (APPROVAL_LABEL[e.approvals.personalUse] ?? e.approvals.personalUse) : 'Waiting'}</dd></div>
+        <div><dt>Public listing</dt><dd class:ok={e.approvals?.publicListing === 'APPROVED'} class:bad={e.approvals?.publicListing === 'DENIED'}>{e.approvals ? (APPROVAL_LABEL[e.approvals.publicListing] ?? e.approvals.publicListing) : 'Pending'}</dd></div>
+        <div><dt>Personal use</dt><dd class:ok={e.approvals?.personalUse === 'APPROVED'} class:bad={e.approvals?.personalUse === 'DENIED'}>{e.approvals ? (APPROVAL_LABEL[e.approvals.personalUse] ?? e.approvals.personalUse) : 'Pending'}</dd></div>
         <div><dt>Private</dt><dd>{e.flags.private ? 'Yes' : 'No'}</dd></div>
         <div><dt>Uploaded</dt><dd class="n">{date(e.createdAt)}</dd></div>
         <div class="id"><dt>ID</dt><dd class="n"><span class="idv">{e.id}</span><IconButton label={idCopy.copied ? 'Copied' : 'Copy ID'} icon={idCopy.copied ? 'check' : 'copy'} size="s" onclick={() => idCopy.copy(e.id)} /></dd></div>
@@ -188,15 +188,15 @@
     </section>
 
     <section class="adm-sec" aria-labelledby="ri-up">
-      <h3 id="ri-up" class="adm-label">Uploader’s history{#if earlier}<span class="n">{count(Math.max(0, earlier.total - (earlier.items.some((x) => x.id === e.id) ? 1 : 0)))} earlier</span>{/if}</h3>
+      <h3 id="ri-up" class="adm-label">Uploader history{#if earlier}<span class="n">{count(Math.max(0, earlier.total - (earlier.items.some((x) => x.id === e.id) ? 1 : 0)))} earlier</span>{/if}</h3>
       {#if !e.owner}
         <p class="hint">No uploader on record.</p>
       {:else if earlierProblem}
-        <p class="hint">Couldn’t load their uploads. <button class="retry" type="button" onclick={() => e.owner && loadEarlier(e.owner.id, seq)}>Try again</button></p>
+        <p class="hint">Couldn’t load uploader history. <button class="retry" type="button" onclick={() => e.owner && loadEarlier(e.owner.id, seq)}>Try again</button></p>
       {:else if !earlier}
         <p class="hint" aria-busy="true">Loading…</p>
       {:else if !others.length}
-        <p class="hint">This is their first upload.</p>
+        <p class="hint">First upload.</p>
       {:else}
         <ul class="adm-flags tally">
           <li class="ok"><span class="adm-num">{count(tally.APPROVED)}</span> approved</li>
@@ -230,7 +230,7 @@
       {:else if dupes === null}
         <p class="hint" aria-busy="true">Checking…</p>
       {:else if dupes.length === 0}
-        <p class="hint">None: no other emote has this file or a close name.</p>
+        <p class="hint">No matching files or similar names found.</p>
       {:else}
         <ul class="adm-strip" aria-label="Possible duplicates">
           {#each dupes as d (d.emote.id)}
@@ -259,7 +259,7 @@
       <div class="pane">
         <div hidden={tab !== 'activity'}>
           {#if historyProblem}
-            <State bare kind="error" title="That didn’t load">
+            <State bare kind="error" title="Couldn’t load activity">
               {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={() => loadHistory(e.id, seq)}>Try again</button>{/snippet}
             </State>
           {:else if !history}
@@ -286,7 +286,7 @@
             load={async () => (await gql(EMOTE_NOTES, { emoteId: e.id })).emoteNotes}
             add={async (body) => (await gql(ADD_EMOTE_NOTE, { emoteId: e.id, body })).addEmoteNote}
             remove={(id) => gql(DELETE_EMOTE_NOTE, { id })}
-            placeholder="A note for other reviewers: why you held it, what to compare it with."
+            placeholder="Note for other reviewers: hold reason, comparisons, or context."
             oncount={(n) => (noteCount = n)}
           />
         </div>

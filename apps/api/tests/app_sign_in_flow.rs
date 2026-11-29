@@ -393,7 +393,7 @@ async fn the_whole_flow_gives_an_app_session_listed_in_sessions() {
         a.body["scopes"][0]["description"],
         "Manage emotes in sets you can edit"
     );
-    assert_eq!(a.body["scopes"][1]["description"], "Pick your cosmetics");
+    assert_eq!(a.body["scopes"][1]["description"], "Choose your cosmetics");
     let a = w
         .send(
             Request::get("/v1/auth/app/clients/nope")

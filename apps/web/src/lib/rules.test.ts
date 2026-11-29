@@ -5,9 +5,9 @@ import { addTags } from './components/tag-input';
 describe('rules', () => {
   it('checks names like the API', () => {
     expect(nameProblem('catJAM')).toBeNull();
-    expect(nameProblem('  ')).toBe('Give it a name.');
-    expect(nameProblem('two words')).toBe('No spaces in names.');
-    expect(nameProblem('x'.repeat(101))).toBe('At most 100 characters.');
+    expect(nameProblem('  ')).toBe('Enter a name.');
+    expect(nameProblem('two words')).toBe('Names can’t contain spaces.');
+    expect(nameProblem('x'.repeat(101))).toBe('Up to 100 characters.');
     expect(nameProblem('ぽ'.repeat(100))).toBeNull();
   });
 
@@ -21,23 +21,23 @@ describe('rules', () => {
   it('parses and checks tags', () => {
     expect(parseTags(' Pog, funny ,,cat,pog ')).toEqual(['pog', 'funny', 'cat']);
     expect(tagsProblem(['ok', 'fine-tag', 'snake_case'])).toBeNull();
-    expect(tagsProblem(['no spaces'])).toContain('isn’t a tag');
-    expect(tagsProblem(Array.from({ length: 11 }, (_, i) => `t${i}`))).toBe('At most 10 tags.');
+    expect(tagsProblem(['no spaces'])).toContain('isn’t a valid tag');
+    expect(tagsProblem(Array.from({ length: 11 }, (_, i) => `t${i}`))).toBe('Up to 10 tags.');
   });
 
   it('checks files: the types the API decodes, up to 8 MB', () => {
     for (const type of ['image/png', 'image/apng', 'image/gif', 'image/webp', 'image/jpeg']) expect(fileProblem({ type, size: 1000 })).toBeNull();
-    expect(fileProblem({ type: 'image/avif', size: 1000 })).toBe('AVIF isn’t accepted yet. Save it as PNG, WebP or JPEG.');
+    expect(fileProblem({ type: 'image/avif', size: 1000 })).toBe('AVIF isn’t supported yet. Save it as PNG, WebP, or JPEG.');
     expect(fileProblem({ type: '', size: 1000, name: 'x.AVIF' })).toMatch(/^AVIF/);
-    expect(fileProblem({ type: 'image/svg+xml', size: 1000 })).toBe('PNG, APNG, GIF, WebP or JPEG only.');
+    expect(fileProblem({ type: 'image/svg+xml', size: 1000 })).toBe('PNG, APNG, GIF, WebP, or JPEG only.');
     expect(fileProblem({ type: 'image/gif', size: 6 * 1024 * 1024 })).toBeNull();
     expect(fileProblem({ type: 'image/gif', size: MAX_UPLOAD_BYTES })).toBeNull();
-    expect(fileProblem({ type: 'image/gif', size: MAX_UPLOAD_BYTES + 1 })).toBe('It’s just over 8 MB; at most 8 MB.'); // the row says 8 MB (format.bytes), so never "8,1"
-    expect(fileProblem({ type: 'image/gif', size: 8.3 * 1024 * 1024 })).toBe('It’s 8,3 MB; at most 8 MB.');
-    expect(fileProblem({ type: 'image/webp', size: 9.25 * 1024 * 1024 })).toBe('It’s 9,3 MB; at most 8 MB.');
+    expect(fileProblem({ type: 'image/gif', size: MAX_UPLOAD_BYTES + 1 })).toBe('File is just over 8 MB. Limit is 8 MB.'); // the row says 8 MB (format.bytes), so never "8,1"
+    expect(fileProblem({ type: 'image/gif', size: 8.3 * 1024 * 1024 })).toBe('File is 8,3 MB. Limit is 8 MB.');
+    expect(fileProblem({ type: 'image/webp', size: 9.25 * 1024 * 1024 })).toBe('File is 9,3 MB. Limit is 8 MB.');
     // No type from the browser: the extension decides.
     expect(fileProblem({ type: '', size: 10, name: 'catJAM.APNG' })).toBeNull();
-    expect(fileProblem({ type: '', size: 10, name: 'notes.txt' })).toBe('PNG, APNG, GIF, WebP or JPEG only.');
+    expect(fileProblem({ type: '', size: 10, name: 'notes.txt' })).toBe('PNG, APNG, GIF, WebP, or JPEG only.');
   });
 
   it('cleans typed tags into what the API takes', () => {
@@ -84,22 +84,22 @@ describe('upload batches', () => {
 
   it('explains every refusal the API names, and keeps its own words for names and tags', async () => {
     const { uploadProblem } = await import('./rules');
-    expect(uploadProblem('blocked', 'x')).toMatch(/taken down/);
-    expect(uploadProblem('too_large', 'The file is over 8 MB, the most an upload can be.')).toMatch(/8 MB, 1000 × 1000 px/);
-    expect(uploadProblem('unsupported_format', 'x')).toMatch(/PNG, APNG, GIF, WebP or JPEG/);
+    expect(uploadProblem('blocked', 'x')).toMatch(/previously removed/);
+    expect(uploadProblem('too_large', 'The file is over 8 MB, the most an upload can be.')).toMatch(/8 MB, 1\.000 × 1\.000 px/);
+    expect(uploadProblem('unsupported_format', 'x')).toMatch(/PNG, APNG, GIF, WebP, or JPEG/);
     expect(uploadProblem('rate_limited', 'x')).toMatch(/20 uploads/);
     expect(uploadProblem('bad_name', 'Names have no spaces.')).toBe('Names have no spaces.');
     expect(uploadProblem('something_new', 'As the API said.')).toBe('As the API said.');
-    expect(uploadProblem('something_new', '')).toBe('The upload didn’t go through.');
+    expect(uploadProblem('something_new', '')).toBe('Upload failed.');
   });
 });
 
 describe('a file against the account’s own cap', () => {
   it('uses the cap the API gave', () => {
     const type = 'image/gif';
-    expect(fileProblem({ type, size: 3 * 1024 * 1024 }, 2 * 1024 * 1024)).toBe('It’s 3,0 MB; at most 2 MB.');
+    expect(fileProblem({ type, size: 3 * 1024 * 1024 }, 2 * 1024 * 1024)).toBe('File is 3,0 MB. Limit is 2 MB.');
     expect(fileProblem({ type, size: 2 * 1024 * 1024 }, 2 * 1024 * 1024)).toBeNull();
     expect(fileProblem({ type, size: 9 * 1024 * 1024 }, 12.5 * 1024 * 1024)).toBeNull();
-    expect(fileProblem({ type, size: 13 * 1024 * 1024 }, 12.5 * 1024 * 1024)).toBe('It’s 13,0 MB; at most 12,5 MB.');
+    expect(fileProblem({ type, size: 13 * 1024 * 1024 }, 12.5 * 1024 * 1024)).toBe('File is 13,0 MB. Limit is 12,5 MB.');
   });
 });

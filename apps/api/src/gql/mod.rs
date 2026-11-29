@@ -138,7 +138,7 @@ fn limit_error(
 
 fn internal(err: impl std::fmt::Display) -> async_graphql::Error {
     tracing::error!(error = %err, "graphql resolver failed");
-    coded("internal", "Something went wrong on our side.")
+    coded("internal", "Something went wrong on our end. Try again.")
 }
 
 /// An API error as a GraphQL error, keeping its code.

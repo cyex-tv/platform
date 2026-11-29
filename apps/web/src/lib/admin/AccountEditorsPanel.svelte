@@ -55,7 +55,7 @@
       const r = (await gql(ADD_ACCOUNT_EDITOR, { input: { ownerId: accountId, platform, login: who, permissions: fresh } })).addAccountEditor;
       rows = [...(rows ?? []), { account: r.account, permissions: r.permissions }];
       login = '';
-      notify(`${iso(r.account.displayName)} edits ${iso(name)}’s account now.`);
+      notify(`Added ${iso(r.account.displayName)} as an editor for ${iso(name)}.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -83,7 +83,7 @@
     try {
       await gql(REMOVE_ACCOUNT_EDITOR, { ownerId: accountId, accountId: row.account.id });
       rows = (rows ?? []).filter((x) => x.account.id !== row.account.id);
-      notify(`${iso(row.account.displayName)} no longer edits ${iso(name)}’s account.`);
+      notify(`Removed ${iso(row.account.displayName)} as an editor for ${iso(name)}.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -108,7 +108,7 @@
 
 <Box title="Editors" count={rows ? count(rows.length) : null}>
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load editors">
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
     </State>
   {:else if !rows}
@@ -140,7 +140,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="box-none">Nobody edits this account.</p>
+      <p class="box-none">No editors.</p>
     {/if}
     {#if rows.length < MAX_EDITORS}
       <form class="add" onsubmit={add} novalidate>
@@ -149,7 +149,7 @@
             <option value="TWITCH">Twitch</option>
             <option value="KICK">Kick</option>
           </select>
-          <input class="ui-input" bind:value={login} placeholder="Login" aria-label="Login of the new editor" autocomplete="off" spellcheck="false" />
+          <input class="ui-input" bind:value={login} placeholder="Login" aria-label="Editor login" autocomplete="off" spellcheck="false" />
           <button class="ui-btn secondary" type="submit" disabled={busy !== null || !login.trim() || !fresh.length}>{busy === 'add' ? 'Adding…' : 'Add editor'}</button>
         </div>
         {@render flags(fresh, (v) => (fresh = v), 'ed-new')}

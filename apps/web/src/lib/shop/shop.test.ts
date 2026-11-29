@@ -65,15 +65,15 @@ describe('error messages', () => {
     }
   });
   it('a timeout may have gone through: trying again is safe (the same idempotency key), never "nothing was charged"', () => {
-    expect(shopMessage(e('timeout'))).toMatch(/Try again: if the checkout started, you.ll get the same one/);
+    expect(shopMessage(e('timeout'))).toMatch(/Try again; if checkout already started, it will resume without creating a duplicate/);
     expect(shopMessage(e('timeout'))).not.toMatch(/Nothing was charged/);
-    expect(redeemMessage(e('timeout'))).toMatch(/Try again: a code that went through isn.t used twice/);
+    expect(redeemMessage(e('timeout'))).toMatch(/Try again; a code won.t be redeemed twice/);
     expect(shopMessage(e('idempotency_in_progress'))).toMatch(/still starting/);
     expect(redeemMessage(e('idempotency_in_progress'))).toMatch(/still being checked/);
   });
   it('tunes already_owned for a gift', () => {
-    expect(shopMessage(e('already_owned'), true)).toBe('They own everything in it already.');
-    expect(shopMessage(e('already_owned'))).toContain('You own everything');
+    expect(shopMessage(e('already_owned'), true)).toBe('The recipient already owns everything in this item.');
+    expect(shopMessage(e('already_owned'))).toContain('You already own this item');
   });
   it('falls back to the API sentence for an unknown code, and never leaks an Error', () => {
     expect(shopMessage(e('weird', 'The API says so.'))).toBe('The API says so.');
@@ -87,24 +87,24 @@ describe('error messages', () => {
   it('says when to try again after a lockout', () => {
     expect(lockoutMinutes('Too many wrong codes. Try again in 7 min.')).toBe(7);
     expect(lockoutMinutes('nothing')).toBeNull();
-    expect(redeemMessage(e('locked_out', 'Too many wrong codes. Try again in 7 min.'))).toBe('Too many wrong codes. You can try again in 7 minutes.');
+    expect(redeemMessage(e('locked_out', 'Too many wrong codes. Try again in 7 min.'))).toBe('Too many invalid codes. Try again in 7 minutes.');
     expect(redeemMessage(e('locked_out', 'Try again in 1 min.'))).toContain('1 minute.');
-    expect(redeemMessage(e('locked_out', 'Locked.'))).toBe('Too many wrong codes. Try again in a while.');
+    expect(redeemMessage(e('locked_out', 'Locked.'))).toBe('Too many invalid codes. Try again later.');
   });
   it('maps staff codes', () => {
     expect(staffMessage(e('bad_price_id'))).toContain('pri_');
     expect(staffMessage(e('not_refundable'))).toContain('paid');
     for (const code of ['already_refunded', 'refund_in_progress']) expect(staffMessage(e(code))).not.toBe('raw');
-    expect(staffMessage(e('refund_unavailable'))).toBe('Refunds are off: Paddle isn’t set up on this server.');
+    expect(staffMessage(e('refund_unavailable'))).toBe('Refunds are unavailable; Paddle isn’t configured on this server.');
     expect(staffMessage(e('refund_in_progress'))).toContain('after 10 minutes');
     expect(staffMessage(e('unknown_thing', 'As the API says.'))).toBe('As the API says.');
-    expect(staffMessage(new Error('x'))).toBe('That didn’t work. Nothing was changed.');
+    expect(staffMessage(new Error('x'))).toBe('Something went wrong. Nothing was changed.');
   });
 });
 
 describe('orders', () => {
   it('reads the status in plain words', () => {
-    expect(orderStatusText('PENDING')).toBe('Waiting for payment');
+    expect(orderStatusText('PENDING')).toBe('Pending');
     expect(orderStatusText('PAID')).toBe('Paid');
     expect(orderStatusText('REFUNDED')).toBe('Refunded');
     expect(orderStatusText('FAILED')).toBe('Not completed');
@@ -131,7 +131,7 @@ describe('items', () => {
     expect(stockText({ stockLeft: 0 })).toBe('Sold out');
     expect(stockText({ stockLeft: 1234 })).toBe('1.234 left');
     expect(saleEndText({ activeTo: null }, now)).toBeNull();
-    expect(saleEndText({ activeTo: '2027-01-15T12:00:00Z' }, now)).toMatch(/^On sale until 2027\/01\/1[56]$/);
+    expect(saleEndText({ activeTo: '2027-01-15T12:00:00Z' }, now)).toMatch(/^Available until 2027\/01\/1[56]$/);
     expect(saleEndText({ activeTo: '2026-11-01T12:00:00Z' }, now)).toMatch(/^Ended 2026\/11\/0[12]$/);
   });
   it('round-trips the local date-time field', () => {

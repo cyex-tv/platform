@@ -72,7 +72,7 @@
   {#if e}
     <title>{name} - cyex.tv</title>
   {:else}
-    <title>No emote here - cyex.tv</title>
+    <title>Emote not found - cyex.tv</title>
   {/if}
 </svelte:head>
 
@@ -85,19 +85,19 @@
   <ColumnLayout top>
     <div class="missing">
       <span class="back ghost" aria-hidden="true">All emotes</span>
-      <State kind="loading" title="Looking for this emote…" />
+      <State kind="loading" title="Loading emote…" />
     </div>
   </ColumnLayout>
 {:else}
   <ColumnLayout top>
     <div class="missing">
       <a class="back" href="/search"><Icon name="arrow-left" />All emotes</a>
-      <State level={1} role="status" title="No emote here.">
-        It may have been taken down, its creator may have deleted it, or the link is missing a character. Pending emotes are
-        only visible to their creator.
+      <State level={1} role="status" title="Emote not found.">
+        It may have been removed or deleted, or the link may be wrong. Pending emotes are only visible to
+        their creator.
         {#snippet actions()}
           <a class="btn btn-s btn-primary" href="/search">Browse emotes</a>
-          <a class="btn btn-s" href="/">Front page</a>
+          <a class="btn btn-s" href="/">Home</a>
         {/snippet}
       </State>
     </div>

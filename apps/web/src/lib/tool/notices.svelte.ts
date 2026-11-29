@@ -59,5 +59,5 @@ export function notify(text: string, error = false, opts: { action?: Toast['acti
 export function fail(e: unknown) {
   // The signed-out notice already says it (once, with a way back in); a second red line would only repeat it.
   if ((e as { code?: unknown } | null)?.code === 'signed_out' && toasts.some((t) => t.text === SIGNED_OUT_TEXT)) return;
-  notify(e instanceof Error ? e.message : 'That didn’t work.', true);
+  notify(e instanceof Error ? e.message : 'Something went wrong. Try again.', true);
 }

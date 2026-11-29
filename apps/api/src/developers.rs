@@ -154,7 +154,7 @@ fn invalid() -> Response {
     ApiError::new(
         StatusCode::UNAUTHORIZED,
         "api_key_invalid",
-        "That API key isn't valid. Make a new one on cyex.tv.",
+        "Invalid API key. Create a new one on cyex.tv.",
     )
     .into_response()
 }
@@ -369,10 +369,7 @@ pub async fn my_keys(state: &AppState, caller: &Caller) -> ApiResult<Vec<ApiKey>
 fn name_of(raw: &str) -> ApiResult<String> {
     let name = raw.trim();
     if name.is_empty() || name.chars().count() > NAME_MAX || name.chars().any(char::is_control) {
-        return Err(bad(
-            "bad_name",
-            "Give the key a name of 1 to 64 characters.",
-        ));
+        return Err(bad("bad_name", "API key names must be 1 to 64 characters."));
     }
     Ok(name.to_owned())
 }
@@ -383,7 +380,7 @@ pub async fn create(state: &AppState, caller: &Caller, name: &str) -> ApiResult<
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "website_only",
-            "Make API keys on cyex.tv, signed in there.",
+            "Use cyex.tv to create API keys.",
         ));
     }
     let name = name_of(name)?;
@@ -392,7 +389,7 @@ pub async fn create(state: &AppState, caller: &Caller, name: &str) -> ApiResult<
         AccountLimit::Prefs,
         &ids::to_text(caller.account_id),
         caller.account_id,
-        "That's a lot of changes. Try again later.",
+        "Too many changes. Try again later.",
     )?;
     let key = format!("{KEY_PREFIX}{}", tokens::random_token());
     let prefix: String = key.chars().take(SHOWN).collect();
@@ -411,7 +408,7 @@ pub async fn create(state: &AppState, caller: &Caller, name: &str) -> ApiResult<
     .ok_or_else(|| {
         ApiError::limit(
             "too_many_api_keys",
-            "You have 10 API keys, the most you may. Revoke one first.",
+            "You've reached the limit of 10 API keys. Revoke one first.",
             MAX_KEYS.unsigned_abs(),
             MAX_KEYS.unsigned_abs(),
         )

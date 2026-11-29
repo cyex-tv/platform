@@ -58,7 +58,7 @@ fn text(raw: &str, what: &'static str) -> ApiResult<String> {
     if len == 0 || len > 500 || text::has_unsafe(t, true) {
         return Err(bad(
             "bad_reason",
-            format!("Give a {what} of 1 to 500 characters."),
+            format!("Enter a {what} between 1 and 500 characters."),
         ));
     }
     Ok(t.to_owned())
@@ -207,7 +207,7 @@ pub async fn report(
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",
-            "That's a lot of reports. Try again in an hour.",
+            "Too many reports. Try again in an hour.",
         )
         .retry_after(3600));
     }
@@ -216,7 +216,7 @@ pub async fn report(
         Err(DbError::AlreadyInSet) => {
             return Err(conflict(
                 "already_reported",
-                "You have reported this emote already; a moderator will look at it.",
+                "You've already reported this emote. A moderator will review it.",
             ));
         }
         Err(err) => return Err(db_error(err)),
@@ -259,7 +259,10 @@ pub async fn resolve(
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     if found.state != "open" {
-        return Err(conflict("not_open", "That report was already resolved."));
+        return Err(conflict(
+            "not_open",
+            "This report has already been resolved.",
+        ));
     }
     drop(conn);
     match action {
@@ -270,7 +273,9 @@ pub async fn resolve(
                 reports::resolve(&mut tx, id, "dismissed", caller.account_id, note.as_deref())
                     .await
                     .map_err(db_error)?
-                    .ok_or_else(|| conflict("not_open", "That report was already resolved."))?;
+                    .ok_or_else(|| {
+                        conflict("not_open", "This report has already been resolved.")
+                    })?;
             record_audit(
                 &mut tx,
                 caller.account_id,
@@ -328,7 +333,7 @@ pub async fn dismiss_many(
                 .map_err(db_error)?
         else {
             let err = match reports::get(&mut tx, id).await.map_err(db_error)? {
-                Some(_) => conflict("not_open", "That report was already resolved."),
+                Some(_) => conflict("not_open", "This report has already been resolved."),
                 None => not_found(),
             };
             out.failed
@@ -373,7 +378,7 @@ pub async fn takedown(
     if target.state == EmoteState::TakenDown {
         return Err(conflict(
             "already_taken_down",
-            "That emote is taken down already.",
+            "This emote has already been taken down.",
         ));
     }
     // Everyone's uploads of the same image go too.
@@ -552,12 +557,12 @@ fn until(raw: Option<&str>) -> ApiResult<Option<chrono::DateTime<Utc>>> {
         })?;
     let now = Utc::now();
     if at <= now {
-        return Err(bad("bad_time", "The end has to be in the future."));
+        return Err(bad("bad_time", "End time must be in the future."));
     }
     if at > now + chrono::Duration::days(MAX_RESTRICTION_DAYS) {
         return Err(bad(
             "bad_time",
-            "At most ten years; leave the end empty for good.",
+            "Restrictions can last up to 10 years. Leave the end time empty for a permanent restriction.",
         ));
     }
     Ok(Some(at))
@@ -576,12 +581,12 @@ async fn may_restrict(
     let held = crate::catalog::permissions_of(conn, caller).await?;
     let has = |p: &str| caller.owner || held.iter().any(|h| h == p);
     if holds_wanted.is_empty() && !has(permissions::USERS_RESTRICT) {
-        return Err(forbidden("This needs users.restrict."));
+        return Err(forbidden("Requires users.restrict."));
     }
     for hold in holds_wanted {
         if !has(permissions::USERS_RESTRICT) && !has(permission_for(*hold)) {
             return Err(forbidden(&format!(
-                "This needs users.restrict or {}.",
+                "Requires users.restrict or {}.",
                 permission_for(*hold)
             )));
         }
@@ -814,7 +819,7 @@ pub async fn restrictions(
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     if !sees_restrictions(&mut conn, caller).await? {
         return Err(forbidden(
-            "This needs users.view or a users.restrict permission.",
+            "Requires users.view or a users.restrict permission.",
         ));
     }
     let account = accounts::get(&mut conn, account_id)
@@ -859,7 +864,7 @@ pub async fn status(
     let account_id = parse_id(account_id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     if !sees_restrictions(&mut conn, caller).await? {
-        return Err(forbidden("This needs users.view or users.restrict."));
+        return Err(forbidden("Requires users.view or users.restrict."));
     }
     let account = accounts::get(&mut conn, account_id)
         .await
@@ -899,7 +904,7 @@ pub async fn admin_account(
     let account_id = parse_id(account_id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     if !sees_restrictions(&mut conn, caller).await? {
-        return Err(forbidden("This needs users.view or users.restrict."));
+        return Err(forbidden("Requires users.view or users.restrict."));
     }
     let account = accounts::get(&mut conn, account_id)
         .await

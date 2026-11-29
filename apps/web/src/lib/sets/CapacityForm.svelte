@@ -51,7 +51,7 @@
       const r = await gql(UPDATE_SET, { id: setId, input: { capacity: value } });
       onsaved(r.updateSet.capacity);
     } catch (err) {
-      failure = err instanceof ApiError && err.message ? err.message : 'That didn’t work. Try again.';
+      failure = err instanceof ApiError && err.message ? err.message : 'Couldn’t update capacity. Try again.';
     } finally {
       busy = false;
     }
@@ -69,7 +69,7 @@
   </div>
   <p class="ui-hint" id="{uid}-hint">{rangeHint(range)}</p>
   {#if shownError}<p class="ui-error" id="{uid}-err" role="alert">{shownError}</p>{/if}
-  {#if !compact && range.max > 0}<span class="sr-only">Now {count(capacity)}.</span>{/if}
+  {#if !compact && range.max > 0}<span class="sr-only">Currently {count(capacity)}.</span>{/if}
 </form>
 
 <style>

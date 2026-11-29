@@ -149,8 +149,8 @@ async fn login(
     tag = "auth",
     params(("platform" = Platform, Path, description = "`twitch` or `kick`."), CallbackQuery),
     responses(
-        (status = 302, description = "Signed in. Redirect to `return_to`."),
-        (status = 400, description = "`bad_state` (bad, expired or used `state`) or `declined` (the user cancelled).", body = ErrorBody),
+        (status = 302, description = "Signed in. Redirects to `return_to`."),
+        (status = 400, description = "`bad_state` (bad, expired or used `state`) or `declined` (the user canceled).", body = ErrorBody),
         (status = 403, description = "`account_deleted`.", body = ErrorBody),
         (status = 409, description = "`identity_taken`: linked to another account; `platform_already_linked`.", body = ErrorBody),
         (status = 502, description = "`platform_error`: the platform didn't answer as expected.", body = ErrorBody)
@@ -246,7 +246,7 @@ async fn logout(
     path = "/v1/auth/token/export",
     tag = "auth",
     responses(
-        (status = 200, description = "The new token. Never cached.", body = ConsoleToken),
+        (status = 200, description = "New token. Never cached.", body = ConsoleToken),
         (status = 401, description = "`signed_out`: no website session.", body = ErrorBody),
         (status = 403, description = "`bad_origin`: the cookie was sent from another site, or `website_only`: sent with a Bearer token.", body = ErrorBody),
         (status = 429, description = "`rate_limited`.", body = ErrorBody)
@@ -280,7 +280,7 @@ pub(crate) fn no_app_scope(caller: &cyex_tv_auth::Caller) -> ApiResult<()> {
         Some(_) => Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "insufficient_scope",
-            "This app may not do that. Use cyex.tv for it.",
+            "This app doesn't have permission for this action. Use cyex.tv instead.",
         )),
         None => Ok(()),
     }
@@ -321,7 +321,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
     tag = "emotes",
     request_body(content = UploadEmote, content_type = "multipart/form-data"),
     responses(
-        (status = 202, description = "Accepted; the files are being made. The emote is `pending`. `id`, `state`, `files` and `limits_used` are the same fields `POST /v1/cosmetics/images` answers with (`UploadResult`).", body = EmoteUploaded),
+        (status = 202, description = "Accepted. Files are processing and the emote is `pending`. `id`, `state`, `files`, and `limits_used` match the `POST /v1/cosmetics/images` response (`UploadResult`).", body = EmoteUploaded),
         (status = 400, description = "`bad_form`, or for emotes `bad_name`, `bad_tag`, `too_many_tags` (with `details`), `bad_visibility` (`unlisted` without `emotes.flags`) or `nsfw_not_allowed`; for pictures `bad_kind` (kind is badge or paint).", body = ErrorBody),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`restricted` (you or the owner you upload for), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), or `bad_origin` for a cookie from another site.", body = ErrorBody),
@@ -354,7 +354,7 @@ async fn upload_emote(
     while let Some(mut field) = form
         .next_field()
         .await
-        .map_err(|_| bad_form("The form couldn't be read."))?
+        .map_err(|_| bad_form("Couldn't read the form data."))?
     {
         match field.name() {
             Some("file") => {
@@ -363,7 +363,7 @@ async fn upload_emote(
                     if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
                         upload::too_large_for(&emote_limits)
                     } else {
-                        bad_form("The file couldn't be read.")
+                        bad_form("Couldn't read the uploaded file.")
                     }
                 })? {
                     if bytes.len() + chunk.len() > emote_limits.max_bytes {
@@ -406,12 +406,12 @@ async fn upload_emote(
                 let text = capped_text(&mut field, 16).await?;
                 visibility = Some(
                     text.parse()
-                        .map_err(|_| bad_form("Visibility is public or private."))?,
+                        .map_err(|_| bad_form("Visibility must be public or private."))?,
                 );
             }
             _ => {
                 return Err(bad_form(
-                    "Unknown form field. Send name, tags, zero_width, private, visibility, owner_id and file.",
+                    "Unknown form field. Allowed fields: name, tags, zero_width, private, visibility, owner_id, and file.",
                 ));
             }
         }
@@ -419,7 +419,7 @@ async fn upload_emote(
     let chosen = EmoteVisibility::after(EmoteVisibility::Public, visibility, private)
         .ok_or_else(|| bad_form("`visibility` and `private` say different things."))?;
     (flags.private, flags.unlisted) = chosen.flags();
-    let name = name.ok_or_else(|| bad_form("Give the emote a name."))?;
+    let name = name.ok_or_else(|| bad_form("Enter a name for the emote."))?;
     let file = file.ok_or_else(|| bad_form("Attach the image as `file`."))?;
     let emote = upload::upload(
         &state,
@@ -469,7 +469,7 @@ async fn file_field(
         if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
             upload::too_large_for(&limits)
         } else {
-            bad_form("The file couldn't be read.")
+            bad_form("Couldn't read the uploaded file.")
         }
     })? {
         if bytes.len() + chunk.len() > limits.max_bytes {
@@ -503,11 +503,11 @@ async fn file_field(
     tag = "cosmetics",
     request_body(content = UploadCosmeticImage, content_type = "multipart/form-data"),
     responses(
-        (status = 202, description = "Accepted; the files are being made (`state` is `processing`, then `ready`). `id`, `state`, `files` and `limits_used` are the same fields `POST /v1/emotes` answers with (`UploadResult`).", body = CosmeticImageUploaded),
+        (status = 202, description = "Accepted. Files are processing (`state` starts as `processing`, then becomes `ready`). `id`, `state`, `files`, and `limits_used` match the `POST /v1/emotes` response (`UploadResult`).", body = CosmeticImageUploaded),
         (status = 400, description = "`bad_form`, or `bad_kind` (kind is badge or paint).", body = ErrorBody),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`restricted`, `forbidden` (needs `cosmetics.manage`), or `bad_origin` for a cookie from another site.", body = ErrorBody),
-        (status = 409, description = "Not used for pictures; `too_many_pending` is for emotes.", body = ErrorBody),
+        (status = 409, description = "Not used for pictures; `too_many_pending` applies only to emotes.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), or `bad_dimensions`; emotes also `blocked`.", body = ErrorBody),
@@ -532,7 +532,7 @@ async fn upload_cosmetic_image(
         if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
             upload::too_large_for(&badge_limits)
         } else {
-            bad_form("The form couldn't be read.")
+            bad_form("Couldn't read the form data.")
         }
     })? {
         match field.name() {
@@ -554,12 +554,12 @@ async fn upload_cosmetic_image(
             }
             _ => {
                 return Err(bad_form(
-                    "Unknown or repeated form field. Send kind and file.",
+                    "Unknown or duplicate form field. Allowed fields: kind and file.",
                 ));
             }
         }
     }
-    let kind = kind.ok_or_else(|| bad_form("Say what it is for: kind=badge or kind=paint."))?;
+    let kind = kind.ok_or_else(|| bad_form("Specify kind=badge or kind=paint."))?;
     let file = file.ok_or_else(|| bad_form("Attach the image as `file`."))?;
     let image = cosmetics::upload_image(&state, &caller, kind, file.into()).await?;
     let used = match kind {
@@ -784,11 +784,11 @@ enum SetOrChanges {
     path = "/v1/sets/{id}",
     tag = "reads",
     params(
-        ("id" = String, Path, description = "The set's ID: its Snowflake (digits), or its old ULID while clients move over."),
+        ("id" = String, Path, description = "Set ID: its Snowflake (digits), or legacy ULID during migration."),
         SetQuery
     ),
     responses(
-        (status = 200, description = "The set, or with `since` a `SetChanges`.", body = SetOrChanges),
+        (status = 200, description = "The set, or a `SetChanges` delta when `since` is provided.", body = SetOrChanges),
         (status = 304, description = "Not modified."),
         (status = 404, body = ErrorBody)
     )
@@ -953,7 +953,7 @@ async fn get_limits(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
     path = "/v1/sets/{id}/emotes",
     tag = "reads",
     params(
-        ("id" = String, Path, description = "The set's ID: its Snowflake (digits), or its old ULID while clients move over."),
+        ("id" = String, Path, description = "Set ID: its Snowflake (digits), or legacy ULID during migration."),
         SetEmotesQuery
     ),
     responses(
@@ -1034,10 +1034,10 @@ async fn get_global_set(State(state): State<AppState>, headers: HeaderMap) -> Ap
     get,
     path = "/v1/emotes/{id}",
     tag = "reads",
-    params(("id" = String, Path, description = "The emote's ID: its Snowflake (digits), or its old ULID while clients move over.")),
+    params(("id" = String, Path, description = "Emote ID: its Snowflake (digits), or legacy ULID during migration.")),
     responses(
         (status = 200, body = Emote),
-        (status = 301, description = "The emote was merged into another (ADR 0040): `Location` is `/v1/emotes/{id}` of the emote that took its place. Follow it."),
+        (status = 301, description = "This emote was merged into another (ADR 0040). Follow the `Location` header (`/v1/emotes/{id}`) to the replacement emote."),
         (status = 304, description = "Not modified."),
         (status = 404, description = "`not_found`: no such approved emote.", body = ErrorBody)
     )
@@ -1200,7 +1200,7 @@ async fn get_user_cosmetics(
     request_body(content = String, content_type = "application/json", description = "A Paddle notification."),
     params(("Paddle-Signature" = String, Header, description = "`ts=<unix>;h1=<hex>`.")),
     responses(
-        (status = 200, description = "Handled, seen before, or not used."),
+        (status = 200, description = "Processed, already seen, or ignored."),
         (status = 400, description = "`bad_payload`.", body = ErrorBody),
         (status = 401, description = "`bad_signature` or `stale_signature`.", body = ErrorBody),
         (status = 503, description = "`unavailable`: the webhook secret isn't set.", body = ErrorBody)

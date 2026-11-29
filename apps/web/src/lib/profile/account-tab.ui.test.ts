@@ -81,6 +81,6 @@ describe('the Account tab', () => {
     gql.mockImplementation(async (doc: unknown) => (String(doc).includes('myConsoleToken') ? { myConsoleToken: null } : {}));
     render(AccountSection);
     await waitFor(() => expect(screen.getByText('None')).toBeTruthy());
-    expect(screen.getByRole('button', { name: 'Make token' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create token' })).toBeTruthy();
   });
 });
