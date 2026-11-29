@@ -632,7 +632,7 @@ async fn a_personal_set_takes_only_emotes_approved_for_personal_use() {
         r["errors"][0]["message"]
             .as_str()
             .unwrap()
-            .contains("was not approved")
+            .contains("wasn't approved")
     );
     w.db.close().await;
 }
