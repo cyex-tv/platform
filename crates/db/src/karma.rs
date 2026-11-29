@@ -63,6 +63,79 @@ pub async fn save(conn: &mut PgConnection, account_id: Uuid, k: &Karma) -> DbRes
     Ok(())
 }
 
+/// One change to write to the history (`20270101000201_uploader_karma_events.sql`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewEvent {
+    pub at: DateTime<Utc>,
+    /// `approved`, `denied`, `removed`, `reset` or `decay`.
+    pub kind: &'static str,
+    pub delta: i32,
+    pub points_after: i32,
+    pub streak_after: i32,
+    pub emote_id: Option<Uuid>,
+    pub actor: Option<Uuid>,
+}
+
+/// Appends changes to an account's history, in the order given.
+pub async fn record(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    events: &[NewEvent],
+) -> DbResult<()> {
+    for e in events {
+        sqlx::query(
+            "INSERT INTO uploader_karma_events
+                (account_id, at, kind, delta, points_after, streak_after, emote_id, actor)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(account_id)
+        .bind(e.at)
+        .bind(e.kind)
+        .bind(e.delta)
+        .bind(e.points_after)
+        .bind(e.streak_after)
+        .bind(e.emote_id)
+        .bind(e.actor)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// A stored change, with the emote's current name and whether it was deleted since.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct Event {
+    pub at: DateTime<Utc>,
+    pub kind: String,
+    pub delta: i32,
+    pub points_after: i32,
+    pub streak_after: i32,
+    pub emote_id: Option<Uuid>,
+    pub emote_name: Option<String>,
+    pub emote_deleted: bool,
+}
+
+/// An account's latest `limit` changes, newest first.
+pub async fn history(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    limit: i64,
+) -> DbResult<Vec<Event>> {
+    Ok(sqlx::query_as(
+        "SELECT k.at, k.kind, k.delta, k.points_after, k.streak_after, k.emote_id,
+                e.name AS emote_name, coalesce(e.deleted_at IS NOT NULL, false) AS emote_deleted
+           FROM uploader_karma_events k
+           LEFT JOIN emotes e ON e.id = k.emote_id
+          WHERE k.account_id = $1
+          ORDER BY k.at DESC, k.id DESC
+          LIMIT $2",
+    )
+    .bind(account_id)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Marks an emote's listing as counted. True the first time only: the one call that may earn.
 pub async fn count_emote(conn: &mut PgConnection, emote_id: Uuid) -> DbResult<bool> {
     let done =

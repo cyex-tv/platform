@@ -509,3 +509,132 @@ async fn staff_see_and_reset_karma() {
     assert_eq!(before["points"], 80);
     w.db.close().await;
 }
+
+const HISTORY: &str = "query($first: Int) { myKarmaHistory(first: $first) { events { at kind delta pointsAfter streakAfter emoteId emoteName derived } series { at points } } }";
+const STAFF_HISTORY: &str = "query($a: String!) { accountKarmaHistory(accountId: $a) { events { kind delta pointsAfter } series { points } } }";
+
+fn kinds(h: &Value) -> Vec<(String, bool, i64, i64)> {
+    h["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["kind"].as_str().unwrap().to_owned(),
+                e["derived"].as_bool().unwrap(),
+                e["delta"].as_i64().unwrap(),
+                e["pointsAfter"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn every_change_is_in_the_history_and_the_series() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w
+        .user("1", &["emotes.review", "emotes.takedown", "users.restrict"])
+        .await;
+    let alice = w.user("2", &[]).await;
+    let bob = w.user("3", &[]).await;
+    let viewer = w.user("4", &["users.view"]).await;
+
+    // Nothing yet: no changes, one point (now, 0).
+    let h = w.ok(&alice, HISTORY, json!({})).await["myKarmaHistory"].clone();
+    assert_eq!(h["events"], json!([]));
+    assert_eq!(h["series"].as_array().unwrap().len(), 1);
+    assert_eq!(h["series"][0]["points"], 0);
+
+    let ids = w.emotes(&alice, 3).await;
+    w.ok(&mod_, APPROVE, json!({ "ids": ids[..2] })).await;
+    w.ok(&mod_, DENY, json!({ "ids": [ids[2]] })).await;
+    let gone = w.emote(&alice, "gone").await;
+    w.ok(&mod_, TAKEDOWN, json!({ "id": gone })).await;
+    assert_eq!(w.points(&alice).await, (-12, 0));
+
+    let h = w.ok(&alice, HISTORY, json!({})).await["myKarmaHistory"].clone();
+    // Newest first, each with what it did and the points after.
+    assert_eq!(
+        kinds(&h),
+        vec![
+            ("REMOVED".into(), false, -10, -12),
+            ("DENIED".into(), false, -4, -2),
+            ("APPROVED".into(), false, 1, 2),
+            ("APPROVED".into(), false, 1, 1),
+        ]
+    );
+    assert_eq!(h["events"][0]["emoteId"], json!(gone));
+    assert_eq!(h["events"][0]["emoteName"], "gone");
+    assert_eq!(h["events"][0]["streakAfter"], 0);
+    assert_eq!(h["events"][1]["emoteId"], json!(ids[2]));
+    assert_eq!(h["events"][2]["streakAfter"], 2);
+    // Oldest first: before the first change, after each, and now.
+    let series: Vec<i64> = h["series"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["points"].as_i64().unwrap())
+        .collect();
+    assert_eq!(series, vec![0, 1, 2, -2, -12, -12]);
+    // `first` keeps the latest.
+    let h = w.ok(&alice, HISTORY, json!({ "first": 1 })).await["myKarmaHistory"].clone();
+    assert_eq!(h["events"].as_array().unwrap().len(), 1);
+    assert_eq!(h["events"][0]["kind"], "REMOVED");
+
+    // A reset is a change too, by staff; staff who read karma see the history.
+    let a = w.db.public(alice.id).await;
+    w.ok(&mod_, RESET, json!({ "a": a })).await;
+    let h = w.ok(&viewer, STAFF_HISTORY, json!({ "a": a })).await["accountKarmaHistory"].clone();
+    assert_eq!(
+        h["events"][0],
+        json!({ "kind": "RESET", "delta": 12, "pointsAfter": 0 })
+    );
+    // The account itself may read its own that way; someone else may not.
+    assert!(
+        w.ok(&alice, STAFF_HISTORY, json!({ "a": a })).await["accountKarmaHistory"]["events"]
+            .is_array()
+    );
+    let r = w.gql(&bob, STAFF_HISTORY, json!({ "a": a })).await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn decay_shows_in_the_history_before_and_after_it_is_stored() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.takedown"]).await;
+    let alice = w.user("2", &[]).await;
+    // 50 points, the last approval 65 days ago: two periods of decay, not stored yet.
+    w.set_karma(&alice, 50, 7, Some(65)).await;
+    let h = w.ok(&alice, HISTORY, json!({})).await["myKarmaHistory"].clone();
+    assert_eq!(
+        kinds(&h),
+        vec![
+            ("DECAY".into(), true, -10, 30),
+            ("DECAY".into(), true, -10, 40),
+        ]
+    );
+    assert_eq!(
+        h["series"].as_array().unwrap().last().unwrap()["points"],
+        30
+    );
+
+    // A takedown folds them in: stored now, dated at the end of each period, then the takedown.
+    let id = w.emote(&alice, "gone").await;
+    w.ok(&mod_, TAKEDOWN, json!({ "id": id })).await;
+    let h = w.ok(&alice, HISTORY, json!({})).await["myKarmaHistory"].clone();
+    assert_eq!(
+        kinds(&h),
+        vec![
+            ("REMOVED".into(), false, -10, 20),
+            ("DECAY".into(), false, -10, 30),
+            ("DECAY".into(), false, -10, 40),
+        ]
+    );
+    assert!(h["events"][1]["at"].as_str() < h["events"][0]["at"].as_str());
+    w.db.close().await;
+}

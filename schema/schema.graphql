@@ -1872,6 +1872,81 @@ enum ImageFormat {
 }
 
 """
+One change to an account's uploader karma.
+"""
+type KarmaEvent {
+	at: String!
+	kind: KarmaEventKind!
+	"""
+	What it did to the points (after the floor): positive for an approval.
+	"""
+	delta: Int!
+	pointsAfter: Int!
+	streakAfter: Int!
+	"""
+	The upload it was about, while it exists (null once deleted, and for decay and resets).
+	"""
+	emoteId: String
+	"""
+	The upload's name now, also once deleted.
+	"""
+	emoteName: String
+	"""
+	Decay worked out when read and not stored yet (it is stored with the next change).
+	"""
+	derived: Boolean!
+}
+
+"""
+What changed an account's uploader karma (ADR 0041, amendment 1).
+"""
+enum KarmaEventKind {
+	"""
+	A reviewer approved one of its uploads for public listing.
+	"""
+	APPROVED
+	"""
+	Staff denied an upload's public listing, rejected it, or unlisted it.
+	"""
+	DENIED
+	"""
+	Staff deleted or took down an upload.
+	"""
+	REMOVED
+	"""
+	Staff reset the standing.
+	"""
+	RESET
+	"""
+	30 days passed without a reviewer-approved upload.
+	"""
+	DECAY
+}
+
+"""
+The recent changes to an account's uploader karma, and its points over that time.
+"""
+type KarmaHistory {
+	"""
+	Newest first.
+	"""
+	events: [KarmaEvent!]!
+	"""
+	Oldest first: the points before the oldest change listed, after each change, and now.
+	Draw it as steps.
+	"""
+	series: [KarmaPoint!]!
+}
+
+"""
+The points at one moment.
+"""
+type KarmaPoint {
+	at: String!
+	points: Int!
+}
+
+"""
 Which part of the site a limit covers, for grouping them on the role page.
 """
 enum LimitGroup {
@@ -3429,6 +3504,16 @@ type Query {
 	`users.view`, `users.restrict` or `users.restrict_uploads`.
 	"""
 	accountKarma(accountId: String!): UploaderKarma!
+	"""
+	Your recent karma changes, newest first, and your points over that time (ADR 0041,
+	amendment 1). Signed in. `first` is 1 to 200, default 50.
+	"""
+	myKarmaHistory(first: Int): KarmaHistory!
+	"""
+	An account's recent karma changes and its points over that time. The same readers as
+	`accountKarma`. `first` is 1 to 200, default 50.
+	"""
+	accountKarmaHistory(accountId: String!, first: Int): KarmaHistory!
 	"""
 	Reviewers' notes on an emote, newest first (the latest 200). Needs `emotes.review`.
 	"""

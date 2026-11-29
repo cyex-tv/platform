@@ -168,6 +168,8 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM account_prefs WHERE account_id = $1",
         "DELETE FROM account_roles WHERE account_id = $1",
         "DELETE FROM uploader_karma WHERE account_id = $1",
+        "DELETE FROM uploader_karma_events WHERE account_id = $1",
+        "UPDATE uploader_karma_events SET actor = NULL WHERE actor = $1",
         "UPDATE reports SET reporter_id = NULL WHERE reporter_id = $1",
         "UPDATE emote_set_members SET added_by = NULL WHERE added_by = $1",
         "DELETE FROM sessions WHERE account_id = $1",

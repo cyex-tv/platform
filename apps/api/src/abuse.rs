@@ -422,6 +422,7 @@ pub async fn takedown(
             crate::karma::penalize(
                 &mut tx,
                 emote.owner_account_id,
+                Some(emote.id),
                 caller.account_id,
                 crate::karma::REMOVED,
             )

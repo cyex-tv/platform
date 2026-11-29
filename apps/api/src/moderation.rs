@@ -1485,6 +1485,7 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
         crate::karma::penalize(
             &mut tx,
             found.owner,
+            Some(id),
             caller.account_id,
             crate::karma::REMOVED,
         )
