@@ -311,6 +311,8 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   AccountEmotes: (c) => ({ accountId: c.otherAccount, page: 1, perPage: 5 }),
   AccountReports: (c) => ({ accountId: c.otherAccount }),
   AdminAccount: (c) => ({ accountId: c.otherAccount }),
+  AccountKarma: (c) => ({ accountId: c.otherAccount }),
+  ResetAccountKarma: (c) => ({ accountId: c.otherAccount }),
   AccountRestrictions: (c) => ({ accountId: c.otherAccount }),
   AdminCounts: () => ({ review: true, reports: true, personal: true }),
   ShopCounts: () => ({ items: true, orders: true, codes: true }),

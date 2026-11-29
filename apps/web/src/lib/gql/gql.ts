@@ -131,13 +131,17 @@ type Documents = {
     "\n  query AccountsByLogin($logins: [String!]!) {\n    accountsByLogin(logins: $logins) {\n      login\n      problem\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.AccountsByLoginDocument,
     "\n  query EmotesWithSameFile($sha256: String!) {\n    emotesWithSameFile(sha256: $sha256) {\n      id\n      name\n      owner {\n        id\n        displayName\n      }\n    }\n  }\n": typeof types.EmotesWithSameFileDocument,
     "\n  query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!) {\n    reviewQueue(page: 1, perPage: 1) @include(if: $review) {\n      total\n      counts {\n        personal\n      }\n    }\n    personalQueue: reviewQueue(page: 1, perPage: 1, filter: { tab: PERSONAL }) @include(if: $personal) {\n      total\n    }\n    reportQueue(page: 1, perPage: 1) @include(if: $reports) {\n      total\n    }\n    globalSet {\n      id\n    }\n  }\n": typeof types.AdminCountsDocument,
-    "\n  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter) {\n    reviewQueue(page: $page, perPage: $perPage, filter: $filter) {\n      total\n      counts {\n        public\n        limited\n        personal\n      }\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.ReviewQueueDocument,
+    "\n  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter, $order: ReviewQueueOrder) {\n    reviewQueue(page: $page, perPage: $perPage, filter: $filter, order: $order) {\n      total\n      counts {\n        pending\n        public\n        limited\n        personal\n      }\n      subscriberIds\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.ReviewQueueDocument,
     "\n  mutation Approve($id: String!, $visibility: EmoteVisibility) {\n    approveEmote(id: $id, visibility: $visibility) {\n      id\n      state\n      visibility\n    }\n  }\n": typeof types.ApproveDocument,
     "\n  query EmoteHistory($emoteId: String!) {\n    emoteHistory(emoteId: $emoteId) {\n      id\n      actorId\n      action\n      before\n      after\n      createdAt\n    }\n  }\n": typeof types.EmoteHistoryDocument,
     "\n  query EmoteNotes($emoteId: String!) {\n    emoteNotes(emoteId: $emoteId) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.EmoteNotesDocument,
     "\n  mutation AddEmoteNote($emoteId: String!, $body: String!) {\n    addEmoteNote(emoteId: $emoteId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.AddEmoteNoteDocument,
     "\n  mutation DeleteEmoteNote($id: String!) {\n    deleteEmoteNote(id: $id)\n  }\n": typeof types.DeleteEmoteNoteDocument,
     "\n  mutation Reject($id: String!, $reason: String!) {\n    rejectEmote(id: $id, reason: $reason) {\n      id\n      state\n    }\n  }\n": typeof types.RejectDocument,
+    "\n  query MyKarma {\n    myKarma {\n      ...KarmaFields\n    }\n  }\n": typeof types.MyKarmaDocument,
+    "\n  query AccountKarma($accountId: String!) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": typeof types.AccountKarmaDocument,
+    "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": typeof types.ResetAccountKarmaDocument,
+    "\n  fragment KarmaFields on UploaderKarma {\n    points\n    streak\n    nextApprovalAdds\n    threshold\n    floor\n    instantApproval\n    lastApprovedAt\n    nextDecayAt\n  }\n": typeof types.KarmaFieldsFragmentDoc,
     "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    editable\n    assignable\n  }\n": typeof types.RoleFieldsFragmentDoc,
     "\n  query Roles {\n    roles {\n      ...RoleFields\n    }\n    permissions\n  }\n": typeof types.RolesDocument,
     "\n  fragment RoleLimitFields on RoleLimit {\n    key\n    group\n    default\n    max\n    windowSeconds\n    value\n  }\n": typeof types.RoleLimitFieldsFragmentDoc,
@@ -327,13 +331,17 @@ const documents: Documents = {
     "\n  query AccountsByLogin($logins: [String!]!) {\n    accountsByLogin(logins: $logins) {\n      login\n      problem\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.AccountsByLoginDocument,
     "\n  query EmotesWithSameFile($sha256: String!) {\n    emotesWithSameFile(sha256: $sha256) {\n      id\n      name\n      owner {\n        id\n        displayName\n      }\n    }\n  }\n": types.EmotesWithSameFileDocument,
     "\n  query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!) {\n    reviewQueue(page: 1, perPage: 1) @include(if: $review) {\n      total\n      counts {\n        personal\n      }\n    }\n    personalQueue: reviewQueue(page: 1, perPage: 1, filter: { tab: PERSONAL }) @include(if: $personal) {\n      total\n    }\n    reportQueue(page: 1, perPage: 1) @include(if: $reports) {\n      total\n    }\n    globalSet {\n      id\n    }\n  }\n": types.AdminCountsDocument,
-    "\n  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter) {\n    reviewQueue(page: $page, perPage: $perPage, filter: $filter) {\n      total\n      counts {\n        public\n        limited\n        personal\n      }\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": types.ReviewQueueDocument,
+    "\n  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter, $order: ReviewQueueOrder) {\n    reviewQueue(page: $page, perPage: $perPage, filter: $filter, order: $order) {\n      total\n      counts {\n        pending\n        public\n        limited\n        personal\n      }\n      subscriberIds\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": types.ReviewQueueDocument,
     "\n  mutation Approve($id: String!, $visibility: EmoteVisibility) {\n    approveEmote(id: $id, visibility: $visibility) {\n      id\n      state\n      visibility\n    }\n  }\n": types.ApproveDocument,
     "\n  query EmoteHistory($emoteId: String!) {\n    emoteHistory(emoteId: $emoteId) {\n      id\n      actorId\n      action\n      before\n      after\n      createdAt\n    }\n  }\n": types.EmoteHistoryDocument,
     "\n  query EmoteNotes($emoteId: String!) {\n    emoteNotes(emoteId: $emoteId) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.EmoteNotesDocument,
     "\n  mutation AddEmoteNote($emoteId: String!, $body: String!) {\n    addEmoteNote(emoteId: $emoteId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.AddEmoteNoteDocument,
     "\n  mutation DeleteEmoteNote($id: String!) {\n    deleteEmoteNote(id: $id)\n  }\n": types.DeleteEmoteNoteDocument,
     "\n  mutation Reject($id: String!, $reason: String!) {\n    rejectEmote(id: $id, reason: $reason) {\n      id\n      state\n    }\n  }\n": types.RejectDocument,
+    "\n  query MyKarma {\n    myKarma {\n      ...KarmaFields\n    }\n  }\n": types.MyKarmaDocument,
+    "\n  query AccountKarma($accountId: String!) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": types.AccountKarmaDocument,
+    "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n": types.ResetAccountKarmaDocument,
+    "\n  fragment KarmaFields on UploaderKarma {\n    points\n    streak\n    nextApprovalAdds\n    threshold\n    floor\n    instantApproval\n    lastApprovedAt\n    nextDecayAt\n  }\n": types.KarmaFieldsFragmentDoc,
     "\n  fragment RoleFields on Role {\n    id\n    name\n    description\n    position\n    permissions\n    denies\n    public\n    invisible\n    color\n    builtIn\n    editable\n    assignable\n  }\n": types.RoleFieldsFragmentDoc,
     "\n  query Roles {\n    roles {\n      ...RoleFields\n    }\n    permissions\n  }\n": types.RolesDocument,
     "\n  fragment RoleLimitFields on RoleLimit {\n    key\n    group\n    default\n    max\n    windowSeconds\n    value\n  }\n": types.RoleLimitFieldsFragmentDoc,
@@ -874,7 +882,7 @@ export function graphql(source: "\n  query AdminCounts($review: Boolean!, $repor
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter) {\n    reviewQueue(page: $page, perPage: $perPage, filter: $filter) {\n      total\n      counts {\n        public\n        limited\n        personal\n      }\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n"): typeof import('./graphql').ReviewQueueDocument;
+export function graphql(source: "\n  query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter, $order: ReviewQueueOrder) {\n    reviewQueue(page: $page, perPage: $perPage, filter: $filter, order: $order) {\n      total\n      counts {\n        pending\n        public\n        limited\n        personal\n      }\n      subscriberIds\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n"): typeof import('./graphql').ReviewQueueDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -899,6 +907,22 @@ export function graphql(source: "\n  mutation DeleteEmoteNote($id: String!) {\n 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation Reject($id: String!, $reason: String!) {\n    rejectEmote(id: $id, reason: $reason) {\n      id\n      state\n    }\n  }\n"): typeof import('./graphql').RejectDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyKarma {\n    myKarma {\n      ...KarmaFields\n    }\n  }\n"): typeof import('./graphql').MyKarmaDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountKarma($accountId: String!) {\n    accountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n"): typeof import('./graphql').AccountKarmaDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ResetAccountKarma($accountId: String!) {\n    resetAccountKarma(accountId: $accountId) {\n      ...KarmaFields\n    }\n  }\n"): typeof import('./graphql').ResetAccountKarmaDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment KarmaFields on UploaderKarma {\n    points\n    streak\n    nextApprovalAdds\n    threshold\n    floor\n    instantApproval\n    lastApprovedAt\n    nextDecayAt\n  }\n"): typeof import('./graphql').KarmaFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

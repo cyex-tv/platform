@@ -45,7 +45,8 @@ fn code(response: &Value) -> &str {
 const FLAGS: &str = "mutation($id: String!, $i: EmoteFlagsInput!) { setEmoteFlags(id: $id, input: $i) { id visibility flags { private nsfw zeroWidth } } }";
 const REQUEUE: &str =
     "mutation($ids: [String!]!) { requeueEmotes(ids: $ids) { done failed { id code } } }";
-const QUEUE: &str = "query($f: ReviewQueueFilter) { reviewQueue(filter: $f) { items { name } } }";
+const QUEUE: &str =
+    "query($f: ReviewQueueFilter) { reviewQueue(filter: $f, order: OLDEST) { items { name } } }";
 const APPROVE: &str = "mutation($id: String!) { approveEmote(id: $id) { state } }";
 const NOTICES: &str = "query { myNotifications { kind payload } }";
 

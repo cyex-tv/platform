@@ -309,7 +309,7 @@ type Held = {
   /** It leaves the personal queue (a personal verdict on an upload whose personal use was pending). */
   personal: boolean;
 };
-type Counts = { public: number; limited: number; personal: number };
+type Counts = { pending: number; public: number; limited: number; personal: number };
 type QueueView<T extends { id: string }> = { items: T[]; total: number; counts: Counts };
 
 /**
@@ -319,7 +319,7 @@ type QueueView<T extends { id: string }> = { items: T[]; total: number; counts: 
  * and the total. `tab` is the API's (PENDING, PUBLIC, LIMITED, PERSONAL or RESOLVED).
  */
 export function withheld<T extends { id: string }>(data: QueueView<T> | null | undefined, held: readonly Held[], tab: string): QueueView<T> {
-  if (!data) return { items: [], total: 0, counts: { public: 0, limited: 0, personal: 0 } };
+  if (!data) return { items: [], total: 0, counts: { pending: 0, public: 0, limited: 0, personal: 0 } };
   if (!held.length || tab === 'RESOLVED') return data;
   const leaves = (h: Held) => (tab === 'PERSONAL' ? h.personal : h.main && (tab === 'PUBLIC' ? !h.private : tab === 'LIMITED' ? h.private : true));
   const out = new Set(held.filter(leaves).map((h) => h.id));
@@ -329,6 +329,7 @@ export function withheld<T extends { id: string }>(data: QueueView<T> | null | u
     items: data.items.filter((e) => !out.has(e.id)),
     total: Math.max(0, data.total - out.size),
     counts: {
+      pending: Math.max(0, data.counts.pending - main.length),
       public: Math.max(0, data.counts.public - pub),
       limited: Math.max(0, data.counts.limited - (main.length - pub)),
       personal: Math.max(0, data.counts.personal - held.filter((h) => h.personal).length),
