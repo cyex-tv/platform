@@ -3,7 +3,8 @@
 // unlit bars' satin, and two frames lit in the accent like the logo's middle bar. Far ones fade into
 // the page (fog in the page's own colour), so the field reads as depth, not clutter. Each turns and
 // floats slowly on its own; scrolling moves the camera a little, so near pieces pass faster than far
-// ones. Like the logo, it never follows the pointer.
+// ones. It stays background: small, dim, and drawn at part strength (HeroField). Like the logo, it
+// never follows the pointer.
 //
 // Where they go is fixed (FIELD), in the hero's own proportions: around the edges and the gaps,
 // never behind the headline or the logo. Loaded on its own after the page settles, on capable
@@ -16,17 +17,14 @@ import {
   Color,
   DataTexture,
   DirectionalLight,
-  ExtrudeGeometry,
   Fog,
   Group,
   Mesh,
   MeshPhysicalMaterial,
   NormalBlending,
-  Path,
   PerspectiveCamera,
   PMREMGenerator,
   Scene,
-  Shape,
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
@@ -35,6 +33,8 @@ import {
   type Material,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type Field = { dispose(): void };
 type Options = { onReady: () => void; onFail: () => void; still?: boolean };
@@ -47,48 +47,43 @@ export type Piece = { kind: Kind; x: number; y: number; z: number; size: number;
 // Around the copy (left half, middle band) and the logo (right of centre): the corners, the top and
 // bottom edges, the gutter between them, and a few far back behind everything.
 export const FIELD: readonly Piece[] = [
-  { kind: 'frame', x: -0.88, y: 0.7, z: -18, size: 0.5, turn: [0.5, -0.6, 0.3] },
-  { kind: 'bar', x: -0.5, y: 0.86, z: -8, size: 0.35, turn: [0.2, 0.8, -0.4] },
-  { kind: 'lit', x: -0.66, y: -0.78, z: -10, size: 0.42, turn: [0.6, 0.5, -0.25] },
-  { kind: 'bar', x: -0.95, y: -0.25, z: -30, size: 0.5, turn: [-0.3, 0.4, 0.9] },
-  { kind: 'frame', x: -0.18, y: 0.84, z: -36, size: 0.55, turn: [0.9, 0.3, -0.2] },
-  { kind: 'bar', x: 0.03, y: -0.66, z: -2, size: 0.26, turn: [0.4, -0.5, 0.6] },
-  { kind: 'frame', x: -0.24, y: -0.9, z: -22, size: 0.45, turn: [-0.5, -0.7, 0.2] },
-  { kind: 'bar', x: 0.9, y: 0.8, z: -14, size: 0.4, turn: [0.3, 0.2, -0.8] },
-  { kind: 'frame', x: 0.93, y: -0.6, z: -6, size: 0.48, turn: [0.4, -0.9, -0.35] },
-  { kind: 'lit', x: 0.3, y: 0.88, z: -44, size: 0.55, turn: [0.7, -0.3, 0.15] },
-  { kind: 'bar', x: 0.64, y: -0.88, z: -16, size: 0.34, turn: [-0.6, 0.3, 0.4] },
-  { kind: 'frame', x: 0.04, y: 0.32, z: -70, size: 0.6, turn: [0.3, 0.6, 0.1] },
+  { kind: 'frame', x: -0.88, y: 0.7, z: -18, size: 0.36, turn: [0.5, -0.6, 0.3] },
+  { kind: 'bar', x: -0.5, y: 0.86, z: -8, size: 0.25, turn: [0.2, 0.8, -0.4] },
+  { kind: 'lit', x: -0.66, y: -0.78, z: -10, size: 0.3, turn: [0.6, 0.5, -0.25] },
+  { kind: 'bar', x: -0.95, y: -0.25, z: -30, size: 0.36, turn: [-0.3, 0.4, 0.9] },
+  { kind: 'frame', x: -0.18, y: 0.84, z: -36, size: 0.4, turn: [0.9, 0.3, -0.2] },
+  { kind: 'bar', x: 0.03, y: -0.66, z: -2, size: 0.19, turn: [0.4, -0.5, 0.6] },
+  { kind: 'frame', x: -0.24, y: -0.9, z: -22, size: 0.32, turn: [-0.5, -0.7, 0.2] },
+  { kind: 'bar', x: 0.9, y: 0.8, z: -14, size: 0.29, turn: [0.3, 0.2, -0.8] },
+  { kind: 'frame', x: 0.93, y: -0.6, z: -6, size: 0.35, turn: [0.4, -0.9, -0.35] },
+  { kind: 'lit', x: 0.3, y: 0.88, z: -44, size: 0.4, turn: [0.7, -0.3, 0.15] },
+  { kind: 'bar', x: 0.64, y: -0.88, z: -16, size: 0.24, turn: [-0.6, 0.3, 0.4] },
+  { kind: 'frame', x: 0.04, y: 0.32, z: -70, size: 0.43, turn: [0.3, 0.6, 0.1] },
 ];
 
 const FOV = 30;
 const CAM_Z = 60;
-const BEVEL = 0.4;
+const RADIUS = 0.4;
+const SEGMENTS = 3;
 
-/** An open bar like the logo's: a rounded frame, 4 deep, centred on its middle. */
-function frameGeo(w: number, h: number, stroke: number, depth: number): ExtrudeGeometry {
-  const ow = w / 2 - BEVEL;
-  const oh = h / 2 - BEVEL;
-  const iw = w / 2 - stroke + BEVEL;
-  const ih = h / 2 - stroke + BEVEL;
-  const s = new Shape().moveTo(-ow, -oh).lineTo(ow, -oh).lineTo(ow, oh).lineTo(-ow, oh).lineTo(-ow, -oh);
-  s.holes.push(new Path().moveTo(-iw, -ih).lineTo(-iw, ih).lineTo(iw, ih).lineTo(iw, -ih).lineTo(-iw, -ih));
-  const body = depth - BEVEL * 2;
-  const g = new ExtrudeGeometry(s, { depth: body, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: BEVEL * 0.9, bevelSegments: 5, curveSegments: 1 });
-  g.translate(0, 0, -body / 2);
+/** A rounded box: true normals all round, so its long flat faces shade evenly (an extruded shape's
+ * long faces are two thin triangles whose lighting didn't match, which showed as a seam). */
+const box = (w: number, h: number, d: number) => new RoundedBoxGeometry(w, h, d, SEGMENTS, RADIUS);
+
+/** An open bar like the logo's: four rounded sides around a hole, centred on its middle. */
+function frameGeo(w: number, h: number, stroke: number, depth: number): BufferGeometry {
+  const top = box(w, stroke, depth).translate(0, (h - stroke) / 2, 0);
+  const bottom = box(w, stroke, depth).translate(0, -(h - stroke) / 2, 0);
+  const left = box(stroke, h - stroke * 2 + RADIUS * 2, depth).translate(-(w - stroke) / 2, 0, 0);
+  const right = box(stroke, h - stroke * 2 + RADIUS * 2, depth).translate((w - stroke) / 2, 0, 0);
+  const parts = [top, bottom, left, right];
+  const g = mergeGeometries(parts)!;
+  for (const p of parts) p.dispose();
   return g;
 }
 
 /** A short solid bar with the same rounded edge. */
-function barGeo(w: number, h: number, depth: number): ExtrudeGeometry {
-  const ow = w / 2 - BEVEL;
-  const oh = h / 2 - BEVEL;
-  const s = new Shape().moveTo(-ow, -oh).lineTo(ow, -oh).lineTo(ow, oh).lineTo(-ow, oh).lineTo(-ow, -oh);
-  const body = depth - BEVEL * 2;
-  const g = new ExtrudeGeometry(s, { depth: body, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: BEVEL * 0.9, bevelSegments: 5, curveSegments: 1 });
-  g.translate(0, 0, -body / 2);
-  return g;
-}
+const barGeo = (w: number, h: number, depth: number): BufferGeometry => box(w, h, depth);
 
 /** A soft round light, white with the light in its alpha: the lit frames' haze. */
 function haze(n = 64): DataTexture {
@@ -119,7 +114,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 1, 200);
   camera.position.set(0, 0, CAM_Z);
-  scene.fog = new Fog(0x000000, CAM_Z - 10, CAM_Z + 90);
+  scene.fog = new Fog(0x000000, CAM_Z - 14, CAM_Z + 62);
 
   const geos: BufferGeometry[] = [];
   const mats: Material[] = [];
@@ -171,18 +166,18 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   function paint() {
     const light = isLight();
     ink.color.set(css('--mark-ink') || (light ? '#15171c' : '#e8e8ea'));
-    ink.envMapIntensity = light ? 0.7 : 0.35;
+    ink.envMapIntensity = light ? 0.5 : 0.25;
     const accent = new Color(css('--accent') || '#145aff');
     lit.color.copy(accent);
     lit.emissive.copy(accent);
-    lit.emissiveIntensity = light ? 0.4 : 0.7;
+    lit.emissiveIntensity = light ? 0.3 : 0.45;
     glow.color.copy(accent);
-    glow.opacity = light ? 0.12 : 0.22;
+    glow.opacity = light ? 0.08 : 0.14;
     glow.blending = light ? NormalBlending : AdditiveBlending;
     glow.needsUpdate = true;
     (scene.fog as Fog).color.set(css('--bg') || (light ? '#ffffff' : '#08090c'));
-    key.intensity = light ? 1.1 : 1.0;
-    ambient.intensity = light ? 0.6 : 0.25;
+    key.intensity = light ? 0.9 : 0.75;
+    ambient.intensity = light ? 0.55 : 0.2;
   }
   paint();
   const themeWatch = new MutationObserver(() => {
