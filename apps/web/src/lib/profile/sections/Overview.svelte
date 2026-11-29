@@ -7,6 +7,10 @@
   // editors (names), cosmetics (what you show, how many you own), your sets, and your upload
   // standing (karma, ADR 0041: points, streak, the way to instant approval). Every tile loads on
   // its own and fails on its own (one tile's error never empties the page).
+  // Staff with users.view open it on someone else's profile (`mine` false): the same tiles with
+  // that account's data (public sets, uploads, channels' active sets, names of editors, karma
+  // through accountKarma, activity); what is only the owner's (notifications, owned cosmetics)
+  // is left out.
   // Laid out as a dashboard for the full-width site (2026/11/22): a strip of numbers on top (each a
   // link to its tab), then the tiles in balanced columns (CSS columns: as many 360px columns as
   // fit, at most four, hairlines between), so no tile leaves a gap beside a taller one.
@@ -16,22 +20,22 @@
   import Icon from '$lib/components/Icon.svelte';
   import Section from '$lib/components/Section.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { loadOwned, looks, NO_LOOK } from '$lib/cosmetics/store.svelte';
+  import { loadOwned, looks, NO_LOOK, wantLooks } from '$lib/cosmetics/store.svelte';
   import { inbox, loadInbox } from '$lib/account/inbox.svelte';
   import NotificationRow from '$lib/account/NotificationRow.svelte';
   import { ready, src } from '$lib/emote';
   import { clean, count, dateTime } from '$lib/format';
   import type { KarmaFieldsFragment, MyEmotesQuery } from '$lib/gql/graphql';
-  import { MY_EMOTES, MY_KARMA } from '$lib/queries';
+  import { ACCOUNT_KARMA, MY_EMOTES, MY_KARMA, SEARCH_BY_OWNER } from '$lib/queries';
   import KarmaStanding from '../KarmaStanding.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
   import { loadActivity, type ActivityItem } from '../activity';
   import ActivityRows from '../ActivityRows.svelte';
-  import { editorsOf, libraryOf, type Channel, type Editor, type ProfileSet } from '../data.svelte';
+  import { editorsOf, libraryOf, profileOf, publicSetsOf, type Channel, type Editor, type ProfileSet } from '../data.svelte';
   import { notificationsHref, sectionHref } from '../rows';
 
-  let { accountId }: { accountId: string } = $props();
+  let { accountId, mine = true }: { accountId: string; mine?: boolean } = $props();
 
   type Tile<T> = { data: T | null; failed: boolean };
   const tile = <T,>(): Tile<T> => ({ data: null, failed: false });
@@ -39,12 +43,14 @@
   let library = $state<Tile<{ channels: Channel[]; sets: ProfileSet[] }>>(tile());
   let uploads = $state<Tile<MyEmotesQuery['myEmotes']>>(tile());
   let activity = $state<Tile<ActivityItem[]>>(tile());
-  let editors = $state<Tile<Editor[]>>(tile());
+  let editors = $state<Tile<{ account: { id: string; displayName: string } }[]>>(tile());
   let owned = $state<Tile<{ badges: number; paints: number }>>(tile());
   let karma = $state<Tile<KarmaFieldsFragment>>(tile());
 
   const look = $derived(looks[accountId] ?? NO_LOOK);
-  const setName = (id: string | null | undefined) => library.data?.sets.find((s) => s.id === id)?.name ?? null;
+  // A channel's set by name: from the sets, else (staff) from the profile's active sets.
+  let setNames = $state<Record<string, string>>({});
+  const setName = (id: string | null | undefined) => library.data?.sets.find((s) => s.id === id)?.name ?? (id ? setNames[id] : null) ?? null;
   const latestNotes = $derived((inbox.items ?? []).slice(0, 4));
 
   function load<T>(t: Tile<T>, p: Promise<T>) {
@@ -55,13 +61,37 @@
     });
   }
   onMount(() => {
-    load(library, libraryOf(accountId, true));
-    load(uploads, gql(MY_EMOTES, { page: 1, perPage: 6 }).then((r) => r.myEmotes));
+    if (mine) {
+      load(library, libraryOf(accountId, true));
+      load(uploads, gql(MY_EMOTES, { page: 1, perPage: 6 }).then((r) => r.myEmotes));
+      load(editors, editorsOf(accountId, true));
+      load(owned, loadOwned(accountId, true).then((o) => ({ badges: o.badges.length, paints: o.paints.length })));
+      load(karma, gql(MY_KARMA, {}).then((r) => r.myKarma));
+      if (!inbox.items && !inbox.loading) loadInbox();
+    } else {
+      // Someone else's account: what the API gives staff for another account.
+      const profile = profileOf(accountId);
+      load(
+        library,
+        Promise.all([profile, publicSetsOf(accountId)]).then(([p, sets]) => {
+          const active = p?.activeSets ?? [];
+          setNames = Object.fromEntries(active.filter((a) => a.setId).map((a) => [a.setId as string, a.setName ?? '']));
+          const channels = (p?.identities ?? []).map((i) => ({
+            platform: i.platform,
+            platformChannelId: `${i.platform}:${i.login}`,
+            login: i.login,
+            activeSetId: active.find((a) => a.platform === i.platform && a.login.toLowerCase() === i.login.toLowerCase())?.setId ?? null,
+          }));
+          return { channels, sets: sets as unknown as ProfileSet[] };
+        }),
+      );
+      load(uploads, gql(SEARCH_BY_OWNER, { owner: accountId, page: 1, perPage: 6, sort: 'NEW' }).then((r) => r.searchEmotes));
+      // Names only, and the manager's full list when the API allows it.
+      load(editors, editorsOf(accountId, false).catch(() => profile.then((p) => (p?.editors ?? []).map((e) => ({ account: e })))));
+      load(karma, gql(ACCOUNT_KARMA, { accountId }).then((r) => r.accountKarma));
+      wantLooks([accountId]);
+    }
     load(activity, loadActivity(accountId, null, fetch, {}).then((p) => p.items.slice(0, 5)));
-    load(editors, editorsOf(accountId, true));
-    load(owned, loadOwned(accountId, true).then((o) => ({ badges: o.badges.length, paints: o.paints.length })));
-    load(karma, gql(MY_KARMA, {}).then((r) => r.myKarma));
-    if (!inbox.items && !inbox.loading) loadInbox();
   });
 </script>
 
@@ -72,9 +102,9 @@
 
 {#snippet more(href: string, label: string)}<a class="more" {href}>{label}<Icon name="chevron-right" size={14} /></a>{/snippet}
 
-<PageHead title="Overview" line="Your channels, uploads, editors and what happened lately, at a glance. Only you see this page.">
+<PageHead title="Overview" line={mine ? 'Your channels, uploads, editors and what happened lately, at a glance. Only you see this page.' : 'Their channels, uploads, editors and what happened lately, at a glance. Only you and other staff see this page.'}>
   {#snippet actions()}
-    <a class="btn btn-s" href={sectionHref(accountId, 'active')}><Icon name="zap" size={15} />Active emotes</a>
+    {#if mine}<a class="btn btn-s" href={sectionHref(accountId, 'active')}><Icon name="zap" size={15} />Active emotes</a>{/if}
   {/snippet}
 </PageHead>
 
@@ -87,13 +117,18 @@
   {@render stat('Channels', library.data?.channels.length, '/me/channels', library.failed)}
   {@render stat('Emote sets', library.data?.sets.length, sectionHref(accountId, 'sets'), library.failed)}
   {@render stat('Editors', editors.data?.length, sectionHref(accountId, 'editors'), editors.failed)}
-  {@render stat('Unread', inbox.items ? inbox.count : null, notificationsHref(accountId), !!inbox.error)}
-  {@render stat('Paints owned', owned.data?.paints, sectionHref(accountId, 'cosmetics'), owned.failed)}
+  {#if mine}
+    {@render stat('Unread', inbox.items ? inbox.count : null, notificationsHref(accountId), !!inbox.error)}
+    {@render stat('Paints owned', owned.data?.paints, sectionHref(accountId, 'cosmetics'), owned.failed)}
+  {:else}
+    {@render stat('Activity', activity.data?.length, sectionHref(accountId, 'activity'), activity.failed)}
+    {@render stat('Karma', karma.data?.points, '#ov-ka', karma.failed)}
+  {/if}
 </ul></div>
 
 <div class="tiles">
     <Section title="Channels" count={library.data ? count(library.data.channels.length) : undefined} id="ov-ch">
-      {#snippet actions()}{@render more('/me/channels', 'Manage')}{/snippet}
+      {#snippet actions()}{#if mine}{@render more('/me/channels', 'Manage')}{/if}{/snippet}
       {#if library.data}
         {#if library.data.channels.length}
           <ul class="rows">
@@ -106,7 +141,7 @@
               </li>
             {/each}
           </ul>
-        {:else}<p class="ui-hint pad">No channels yet. Connect Twitch or Kick in Account settings.</p>{/if}
+        {:else}<p class="ui-hint pad">{mine ? 'No channels yet. Connect Twitch or Kick in Account settings.' : 'No connected channels.'}</p>{/if}
       {:else}{@render waiting(library)}{/if}
     </Section>
 
@@ -119,13 +154,13 @@
               {@const pic = { host: e.host, animated: e.animated, files: e.files }}
               <li>
                 <span class="thumb">{#if ready(pic)}<img src={src(pic, 1)} alt="" loading="lazy" />{/if}</span>
-                <a class="nm" href="/me/emotes/{encodeURIComponent(e.id)}"><bdi>{clean(e.name)}</bdi></a>
+                <a class="nm" href="{mine ? '/me/emotes/' : '/emotes/'}{encodeURIComponent(e.id)}"><bdi>{clean(e.name)}</bdi></a>
                 <span class="sub ui-mono">{dateTime(e.createdAt)}</span>
                 <span class="ui-chip {e.state.toLowerCase()}">{STATE_LABEL[e.state]}</span>
               </li>
             {/each}
           </ul>
-        {:else}<p class="ui-hint pad">No uploads yet. <a href="/me/upload">Upload your first emote</a>.</p>{/if}
+        {:else if mine}<p class="ui-hint pad">No uploads yet. <a href="/me/upload">Upload your first emote</a>.</p>{:else}<p class="ui-hint pad">No uploads yet.</p>{/if}
       {:else}{@render waiting(uploads)}{/if}
     </Section>
 
@@ -143,9 +178,10 @@
               <li><a class="nm" href="/users/{encodeURIComponent(ed.account.id)}"><PaintedName name={ed.account.displayName} paint={looks[ed.account.id]?.paint} badge={looks[ed.account.id]?.badge} /></a></li>
             {/each}
           </ul>
-        {:else}<p class="ui-hint pad">No editors yet. Editors can manage your sets and emotes for you.</p>{/if}
+        {:else}<p class="ui-hint pad">{mine ? 'No editors yet. Editors can manage your sets and emotes for you.' : 'No editors.'}</p>{/if}
       {:else}{@render waiting(editors)}{/if}
     </Section>
+    {#if mine}
     <Section title="Notifications" count={inbox.count ? `${count(inbox.count)} unread` : undefined} id="ov-no">
       {#snippet actions()}{@render more(notificationsHref(accountId), 'All')}{/snippet}
       {#if inbox.items}
@@ -154,22 +190,23 @@
         {:else}<p class="ui-hint pad">No new notifications. Review updates, editor changes, and cosmetics appear here.</p>{/if}
       {:else}{@render waiting({ failed: !!inbox.error })}{/if}
     </Section>
+    {/if}
 
     <Section title="Recent activity" id="ov-ac">
       {#snippet actions()}{@render more(sectionHref(accountId, 'activity'), 'See all')}{/snippet}
       {#if activity.data}
         {#if activity.data.length}<div class="feed"><ActivityRows items={activity.data} subject={accountId} /></div>
-        {:else}<p class="ui-hint pad">No activity yet. Changes to your sets, emotes, cosmetics, and editors appear here.</p>{/if}
+        {:else}<p class="ui-hint pad">No activity yet. Changes to {mine ? 'your' : 'their'} sets, emotes, cosmetics, and editors appear here.</p>{/if}
       {:else}{@render waiting(activity)}{/if}
     </Section>
 
     <Section title="Cosmetics" id="ov-co">
-      {#snippet actions()}{@render more(sectionHref(accountId, 'cosmetics'), 'Change')}{/snippet}
-      {#if owned.data}
+      {#snippet actions()}{@render more(sectionHref(accountId, 'cosmetics'), mine ? 'Change' : 'See')}{/snippet}
+      {#if owned.data || !mine}
         <FactRows items={[
           { label: 'Paint', key: 'paint' },
           { label: 'Badge', value: look.badge ? clean(look.badge.name) : 'None' },
-          { label: 'Owned', value: `${count(owned.data.paints)} paints, ${count(owned.data.badges)} badges`, mono: true },
+          ...(owned.data ? [{ label: 'Owned', value: `${count(owned.data.paints)} paints, ${count(owned.data.badges)} badges`, mono: true }] : []),
         ]}>
           {#snippet value(k)}{#if k === 'paint'}{#if look.paint}<PaintedName name={look.paint.name} paint={look.paint} />{:else}None{/if}{/if}{/snippet}
         </FactRows>

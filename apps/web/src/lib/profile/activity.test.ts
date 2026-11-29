@@ -171,3 +171,32 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Cosmetics', 'Uploaded emotes', 'Emote sets', 'Active emotes', 'Account', 'Editors', 'Notifications', 'Activity']);
   });
 });
+
+describe('staff on someone else\'s profile', () => {
+  const viewer: Relation = { mine: false, perms: new Set(), staff: { view: true, editors: false } };
+  const manager: Relation = { mine: false, perms: new Set(), staff: { view: true, editors: true } };
+  const managerOnly: Relation = { mine: false, perms: new Set(), staff: { view: false, editors: true } };
+  const labels = (r: Relation) => profileTabs('a1', r, 'uploads', '/users/a1', true).map((t) => t.label);
+
+  it('opens Overview and Editors with users.view, Editors alone with editors.manage_any', () => {
+    expect(sectionsFor(viewer, true)).toEqual(['overview', 'cosmetics', 'uploads', 'sets', 'editors', 'activity']);
+    expect(sectionsFor(manager, true)).toEqual(sectionsFor(viewer, true));
+    expect(sectionsFor(managerOnly, true)).toEqual(['cosmetics', 'uploads', 'sets', 'editors', 'activity']);
+    // Never the owner's Account or Notifications.
+    expect(sectionsFor(manager, true)).not.toContain('account');
+    expect(sectionsFor(manager, true)).not.toContain('notifications');
+  });
+  it('shows the tabs in the owner order, and the public view is unchanged', () => {
+    expect(labels(viewer)).toEqual(['Overview', 'Cosmetics', 'Uploaded emotes', 'Emote sets', 'Editors', 'Activity']);
+    expect(labels(managerOnly)).toEqual(['Cosmetics', 'Uploaded emotes', 'Emote sets', 'Editors', 'Activity']);
+    expect(labels(NOBODY)).toEqual(['Cosmetics', 'Uploaded emotes', 'Emote sets', 'Activity']);
+  });
+  it('asked by address, staff without the permission fall back to Uploaded emotes', () => {
+    expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(NOBODY, true))).toBe('uploads');
+    expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(viewer, true))).toBe('editors');
+    expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(managerOnly, true))).toBe('uploads');
+  });
+  it('is not applied on your own account', () => {
+    expect(sectionsFor({ ...mine, staff: { view: true, editors: true } }, true)).toEqual(sectionsFor(mine, true));
+  });
+});

@@ -31,12 +31,24 @@ export const RAIL_SECTIONS = ['cosmetics', 'uploads', 'sets', 'activity'] as con
 export type RailKey = SectionKey | 'channels' | null;
 
 /** What the viewer may do on the account: everything when it is theirs. */
-export type Relation = { mine: boolean; perms: ReadonlySet<EditorPermission> };
+export type Relation = {
+  mine: boolean;
+  perms: ReadonlySet<EditorPermission>;
+  /**
+   * Staff looking at someone else's account: `view` (users.view) opens that account's Overview and Editors;
+   * `editors` (editors.manage_any) lets them change its editors. Never set on your own account.
+   */
+  staff?: { view: boolean; editors: boolean };
+};
 
 export const NOBODY: Relation = { mine: false, perms: new Set() };
 
 /** Whether the viewer manages the account at all (owner or any editor permission). */
 export const manages = (r: Relation) => r.mine || r.perms.size > 0;
+/** Staff who may see this (someone else's) account's Overview. */
+export const staffView = (r: Relation) => !r.mine && !!r.staff?.view;
+/** Staff who may open this (someone else's) account's Editors: to read them, or with `editors` to change them. */
+export const staffEditors = (r: Relation) => !r.mine && !!(r.staff?.view || r.staff?.editors);
 export const canProfile = (r: Relation) => r.mine || r.perms.has('PROFILE');
 export const canEditors = (r: Relation) => r.mine || r.perms.has('EDITORS');
 export const canSets = (r: Relation) => r.mine || r.perms.has('SETS');
@@ -50,12 +62,13 @@ export function sectionHref(accountId: string, key: SectionKey): string {
 /** The sections this viewer may open on this account (the rail lists the public ones only). */
 export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   const out: SectionKey[] = [];
-  if (r.mine) out.push('overview');
+  if (r.mine || staffView(r)) out.push('overview');
   if (manages(r)) out.push('active');
   out.push('cosmetics');
   out.push('uploads');
   out.push('sets');
   if (r.mine) out.push(...OWNER_SECTIONS);
+  else if (staffEditors(r)) out.push('editors');
   if (activity) out.push('activity');
   return out;
 }
@@ -134,6 +147,12 @@ export function ownerTabs(accountId: string, r: Relation, current: SectionKey | 
   return OWNER_SECTIONS.map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], icon: ICON[k], current: current === k }));
 }
 
+/** Staff viewing someone else: their Editors tab (after the public ones, as it is the owner's), none for anyone else. */
+export function staffTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
+  if (!staffEditors(r)) return [];
+  return [{ href: sectionHref(accountId, 'editors'), label: LABEL.editors, icon: ICON.editors, current: current === 'editors' }];
+}
+
 /**
  * The profile's tab row, in this order: the owner's Overview, Cosmetics, Uploaded emotes, Emote
  * sets, the off-row section you are on (Active emotes), the owner's Account, Editors and
@@ -142,9 +161,9 @@ export function ownerTabs(accountId: string, r: Relation, current: SectionKey | 
  */
 export function profileTabs(accountId: string, r: Relation, section: SectionKey, path: string, activity: boolean): RailItem[] {
   // Overview is the owner's own dashboard: a tab of its own, first, wherever they came from.
-  const overview: RailItem[] = r.mine ? [{ href: sectionHref(accountId, 'overview'), label: LABEL.overview, icon: ICON.overview, current: section === 'overview' }] : [];
+  const overview: RailItem[] = r.mine || staffView(r) ? [{ href: sectionHref(accountId, 'overview'), label: LABEL.overview, icon: ICON.overview, current: section === 'overview' }] : [];
   const extra = stripExtra(path, section === 'overview' ? null : section);
-  const own = ownerTabs(accountId, r, section);
+  const own = [...ownerTabs(accountId, r, section), ...staffTabs(accountId, r, section)];
   const rest = stripTabs(profileRail(accountId, section, activity), extra);
   // Activity is the last tab, after the owner's own.
   const last = rest.filter((t) => t.href === sectionHref(accountId, 'activity'));

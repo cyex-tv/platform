@@ -40,7 +40,7 @@
   import type { PageEmote } from '$lib/components/emote/emote-page';
   import Icon from '$lib/components/Icon.svelte';
   import AdminLink from '$lib/profile/AdminLink.svelte';
-  import { canProfile, canSets, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, type SectionKey } from '$lib/profile/rows';
+  import { canProfile, canSets, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
   import Uploads from './Uploads.svelte';
 
@@ -55,7 +55,7 @@
   const section = $derived<SectionKey>(sectionFrom(page.url.searchParams, allowed));
   // The section's chunk: the page's own Uploaded emotes is null; the rest load when first asked for
   // (the page's load already fetched the one in the address) and ahead of time on tab hover or focus.
-  const lazyView = $derived({ mine: relation.mine, canProfile: canProfile(relation), manage: relation.perms.has('EMOTE_MANAGE'), signedIn: !!session.me });
+  const lazyView = $derived({ mine: relation.mine, canProfile: canProfile(relation), manage: relation.perms.has('EMOTE_MANAGE'), signedIn: !!session.me, staff: staffEditors(relation) });
   const notes = $derived(section === 'notifications' && relation.mine);
   const lazyKey = $derived(lazyKeyFor(section, lazyView));
   const Lazy = $derived(lazyKey ? lazySection(lazyKey) : undefined);
@@ -242,7 +242,7 @@
       {:else if lazyKey && !Lazy}
         <State kind="loading" title="Loading…" />
       {:else if Lazy && lazyKey === 'overview'}
-        {#key data.id}<Lazy accountId={data.id} />{/key}
+        {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
       {:else if Lazy && lazyKey === 'active'}
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
       {:else if Lazy && lazyKey === 'sets'}
@@ -251,6 +251,8 @@
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} {name} />{/key}
       {:else if Lazy && lazyKey === 'shown'}
         {#key data.id}<Lazy accountId={data.id} {name} seed={data.look} />{/key}
+      {:else if Lazy && lazyKey === 'staffEditors'}
+        {#key data.id}<Lazy accountId={data.id} name={name} canManage={!!relation.staff?.editors} />{/key}
       {:else if Lazy && (lazyKey === 'account' || lazyKey === 'editors' || lazyKey === 'notifications')}
         <Lazy />
       {:else if Lazy && lazyKey === 'activity'}
