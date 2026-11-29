@@ -640,7 +640,7 @@
   {@const prim = actions[0]}
   <BulkBar n={sel.ids.length} status={selNote} onclear={() => (sel = EMPTY)} onall={sel.ids.length < Math.min(items.length, 100) ? () => pick(pickAll(sel, ids())) : undefined}>
     {#each actions.filter((a) => a !== 'reject' && a !== prim) as a (a)}
-      <IconButton label={actionLabel(a, reviewer, mode)} icon={a === 'listing' ? 'eye' : a === 'personal' ? 'user' : a === 'deny-listing' ? 'eye-off' : 'user-x'} variant="outline" tip="top" onclick={() => actMany(a)} />
+      <IconButton label={actionLabel(a, reviewer, mode)} icon={a === 'listing' ? 'eye' : a === 'personal' ? 'user' : a === 'deny-listing' ? 'eye-off' : 'user-x'} size="s" variant="outline" tip="top" onclick={() => actMany(a)} />
     {/each}
     {#if actions.includes('reject')}<button class="ui-btn danger small" type="button" onclick={() => actMany('reject')}><Icon name="x" size={15} />Reject {count(sel.ids.length)}</button>{/if}
     <button class="ui-btn primary small" type="button" onclick={() => actMany(prim)}><Icon name="check" size={15} />{actionLabel(prim, reviewer, mode)} {count(sel.ids.length)}</button>
