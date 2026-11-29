@@ -40,3 +40,40 @@ export function endFor(d: Duration, now: Date, custom = ''): string | null {
   return at.toISOString();
 }
 
+const MINUTE = 60_000;
+const DAY = 24 * HOUR;
+
+/** Time left as `2d 4h`, `3h 20m` or `12m`; `under a minute` below that. */
+export function timeLeft(ms: number): string {
+  if (ms < MINUTE) return 'under a minute';
+  const d = Math.floor(ms / DAY);
+  const h = Math.floor((ms % DAY) / HOUR);
+  const m = Math.floor((ms % HOUR) / MINUTE);
+  if (d > 0) return h > 0 ? `${d}d ${h}h` : `${d}d`;
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return `${m}m`;
+}
+
+/** How long a restriction was placed for: `7 days`, `1 hour`, `45 minutes`; `permanent` with no end. */
+export function lengthWord(createdAt: string, endsAt: string | null | undefined): string {
+  if (!endsAt) return 'permanent';
+  const ms = Date.parse(endsAt) - Date.parse(createdAt);
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  // The end is a moment picked in the form: round to the minute before choosing a unit.
+  const mins = Math.round(ms / MINUTE);
+  const unit = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  if (mins % (24 * 60) === 0) return unit(mins / (24 * 60), 'day');
+  if (mins % 60 === 0) return unit(mins / 60, 'hour');
+  if (mins < 60) return unit(mins, 'minute');
+  return timeLeft(mins * MINUTE);
+}
+
+export type HistoryRow = { active: boolean; endsAt?: string | null; liftedAt?: string | null };
+
+/** How a restriction stands now: still running, ran out on its own, or lifted by staff. */
+export function standing(r: HistoryRow, now: number): 'running' | 'expired' | 'lifted' {
+  if (r.liftedAt) return 'lifted';
+  if (r.active && (!r.endsAt || Date.parse(r.endsAt) > now)) return 'running';
+  return 'expired';
+}
+

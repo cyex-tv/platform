@@ -187,8 +187,10 @@ input.ui-input, select.ui-input { height: var(--ctl-h); }
 @media (prefers-reduced-motion: reduce) {
   .ui-dialog, .ui-dialog::backdrop, .ui-dialog[open], .ui-dialog[open]::backdrop { transition-duration: .01ms; scale: 1; }
 }
-.ui-dialog form { display: grid; }
-.ui-dialog .body { display: grid; gap: 14px; padding: 16px; }
+/* One column that may shrink (minmax(0, 1fr)): an auto column is as wide as its widest content's
+   minimum, which let a wide control push the content past the dialog and add a sideways scrollbar. */
+.ui-dialog form { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ui-dialog .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
 /* A dialog taller than the screen (a phone on its side, a long form) scrolls inside itself, and the
    footer with Save and Cancel stays in view at the bottom of that scroll. */
 .ui-dialog { max-height: calc(100dvh - 24px); overscroll-behavior: contain; }

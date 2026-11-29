@@ -27,4 +27,23 @@ describe('Restrictions history', () => {
     await screen.findByText('reason 1');
     expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull();
   });
+
+  it('counts down a running restriction and says how a past one ended', async () => {
+    const soon = new Date(Date.now() + 52 * 3_600_000 + 60_000).toISOString();
+    gql.mockResolvedValue({
+      accountRestrictions: [
+        { ...row(1), active: true, liftedAt: null, endsAt: soon },
+        { ...row(2), active: true, liftedAt: null, endsAt: null },
+        { ...row(3), endsAt: '2026-11-08T10:00:00Z', liftedAt: null },
+        row(4),
+      ],
+    });
+    render(Restrictions, { accountId: 'A', status });
+    await screen.findByText('Ends in 2d 4h');
+    // The dialog's duration choice is also called Permanent: look inside the history list.
+    expect(document.querySelector('.rows .warn')?.textContent).toContain('Ends in');
+    expect([...document.querySelectorAll('.rows .warn')].some((e) => e.textContent?.trim() === 'Permanent')).toBe(true);
+    expect(document.querySelector('.rows .past')?.textContent).toBe('Expired');
+    expect([...document.querySelectorAll('.rows .past')].map((e) => e.textContent)).toEqual(['Expired', 'Lifted']);
+  });
 });
