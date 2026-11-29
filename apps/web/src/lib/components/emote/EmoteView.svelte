@@ -5,8 +5,10 @@
   //   left  the preview: one neutral stage (no ground switch, owner rule) with every size at its
   //         real pixel size, nothing to pick (owner, 2026/11/22): the largest is the focus, the
   //         smaller ones stand beside it on one baseline with just their dimensions; then a line
-  //         of chat with the emote in it at chat size. Animated emotes play, or show their still
-  //         frame under reduced motion (no pause button);
+  //         of chat with the emote in it at chat size, sent by you (your name, paint and badge;
+  //         a made-up viewer when signed out), with the message yours to change: every word that is
+  //         the emote's name shows the emote. Animated emotes play, or show their still frame under
+  //         reduced motion (no pause button);
   //   right the name, the creator in their paint and the upload date, flags and tags, the
   //         actions (add to set, edit, more), a grid of facts (channels, trending, public listing and
   //         personal use), then the tabs (Channels using it, Activity, More by the creator; `?tab=`
@@ -21,7 +23,7 @@
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import { clean, count, date } from '$lib/format';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
+  import { looks, NO_LOOK, wantLooks } from '$lib/cosmetics/store.svelte';
   import { failed, ready } from '$lib/emote';
   import { can, session } from '$lib/tool/session.svelte';
   import { editorOf, type Grant } from '$lib/profile/data.svelte';
@@ -31,7 +33,7 @@
   import EditEmoteDialog from './EditEmoteDialog.svelte';
   import { approvalTone, approvalWord } from './approvals';
   import Pager from './Pager.svelte';
-  import { canReport, flagsOf, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type EmoteChannel, type PageEmote } from './emote-page';
+  import { canReport, chatDefault, chatWords, flagsOf, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type EmoteChannel, type PageEmote } from './emote-page';
   import type { PagerState } from './pager';
   import { Viewer } from './viewer.svelte';
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
@@ -72,6 +74,16 @@
     if (e.owner?.id) wantLooks([e.owner.id]);
   });
   const ownerPaint = $derived(e.owner?.id ? (looks[e.owner.id]?.paint ?? null) : null);
+  // The chat line: sent by you when signed in, in your paint and with your badge.
+  const me = $derived(session.ended ? null : session.me);
+  $effect(() => {
+    if (me?.id) wantLooks([me.id]);
+  });
+  const sender = $derived(me ? clean(me.identities[0]?.displayName) || 'you' : 'nora_byte');
+  const senderLook = $derived((me && looks[me.id]) || NO_LOOK);
+  // svelte-ignore state_referenced_locally
+  let message = $state(chatDefault(e.name));
+  const words = $derived(chatWords(message, e.name));
   // Edit: the owner, editors of the owner's account with Manage on every set (ADR 0014), and staff
   // who may change any emote (the API checks again).
   let grants = $state<readonly Grant[] | null>(null);
@@ -195,15 +207,30 @@
 
       {#if ready(e) && files.length}
         {#if chatFile}
-          <p class="chatline">
-            <span class="sr-only">How it looks in chat: </span><span class="viewer">nora_byte</span><span>that ending</span><img
-              class="inline"
-              src={fileUrl(chatFile, frozen)}
-              alt={name}
-              height="28"
-              style:aspect-ratio="{chatFile.width} / {chatFile.height}"
-            /><span>again please</span>
-          </p>
+          <div class="chat">
+            <p class="chatline" aria-live="off">
+              <span class="sr-only">How it looks in chat: </span><span class="viewer"
+                >{#if senderLook.paint || senderLook.badge}<PaintedName name={sender} paint={senderLook.paint} badge={senderLook.badge} badgeSize={16} />{:else}<bdi
+                    >{sender}</bdi
+                  >{/if}</span
+              >{#each words as w, i (i)}{#if 'emote' in w}<img
+                    class="inline"
+                    src={fileUrl(chatFile, frozen)}
+                    alt={name}
+                    height="28"
+                    style:aspect-ratio="{chatFile.width} / {chatFile.height}"
+                  />{:else if w.text.trim()}<span>{w.text}</span>{/if}{/each}
+            </p>
+            <label class="say">
+              <span class="sr-only">Chat preview message</span>
+              <input type="text" bind:value={message} maxlength="200" autocomplete="off" spellcheck="false" placeholder="Type a message with {name} in it" />
+              {#if message !== chatDefault(e.name)}
+                <button type="button" class="reset" title="Back to the example" aria-label="Back to the example" onclick={() => (message = chatDefault(e.name))}
+                  ><Icon name="x" size={14} /></button
+                >
+              {/if}
+            </label>
+          </div>
         {/if}
       {/if}
     </section>
@@ -353,10 +380,22 @@
   .trend .rank { font-variant-numeric: tabular-nums; color: var(--accent-text); }
 
   /* One line of chat with the emote at chat size (28px tall). */
-  .chatline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 50px; padding: 10px 14px;
-    border: 1px solid var(--border); border-radius: var(--radius-card); font-size: var(--t-small); color: var(--text); }
-  .viewer { font-weight: 700; color: var(--accent-text); }
+  /* The line, and under it the message to type, in one frame. */
+  .chat { border: 1px solid var(--border); border-radius: var(--radius-card); }
+  .chatline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 50px; margin: 0; padding: 10px 14px;
+    font-size: var(--t-small); color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+  .viewer { display: inline-flex; align-items: center; font-weight: 700; color: var(--accent-text); min-width: 0; }
   .viewer::after { content: ':'; color: var(--muted); font-weight: 400; }
+  .say { position: relative; display: flex; align-items: center; border-top: 1px solid var(--border); }
+  .say input { flex: 1; min-width: 0; height: 40px; padding: 0 40px 0 14px; border: 0; background: none; color: var(--text);
+    font: inherit; font-size: var(--t-small); }
+  .say input::placeholder { color: var(--dim); }
+  .say input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  @media (pointer: coarse) { .say input { font-size: 16px; height: 44px; } }
+  .reset { position: absolute; right: 6px; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0;
+    border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer; }
+  .reset:active { opacity: .6; transition: none; }
+  @media (hover: hover) and (pointer: fine) { .reset:hover { background: var(--surface-hover); color: var(--text); } }
   .inline { display: block; height: 28px; width: auto; }
 
   /* The right column. */
