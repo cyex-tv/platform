@@ -1,16 +1,16 @@
 // The hero's backdrop: pieces of the logo scattered through the space around the copy and the 3D
-// logo, at different depths: the mark's bars as solid pieces, in the logo's own proportions (the
-// filled cyex mark: 15 by 6, the lit one 18 by 6, as deep as they are tall, the same rounded edge), the unlit ones
-// in their satin and two lit in the accent like the logo's middle bar. Far ones fade into
-// the page (fog in the page's own colour), so the field reads as depth, not clutter. Each turns and
-// floats slowly on its own; scrolling moves the camera a little, so near pieces pass faster than far
-// ones. It stays background through its size, depth and fog, while drawn as crisply as the logo. Like the logo, it
-// never follows the pointer.
+// logo, at different depths: the logo's own open bars (logo-frame.ts: one body each, the same
+// proportions, hole and rounded edge), the unlit ones in their satin and a few lit in the accent
+// like the logo's middle bar. Far ones fade into the page (fog in the page's own colour), so the
+// field reads as depth, not clutter. Each turns and floats slowly on its own; scrolling moves the
+// camera a little, so near pieces pass faster than far ones. It stays background through its size,
+// depth and fog, while drawn as crisply as the logo. Like the logo, it never follows the pointer.
 //
 // Where they go is fixed (FIELD, seeded), spread over the whole hero; the ones that would land on
-// the headline or the logo at the window's size are hidden, so wide screens fill up beside them. Loaded on its own after the page settles, on capable
-// devices only (HeroField.svelte); under reduced motion it draws one still frame. It draws only
-// while the hero is on screen and the tab is visible, and gives everything back on dispose.
+// the headline or the logo at the window's size are hidden, so wide screens fill up beside them.
+// Loaded on its own after the page settles, on capable devices only (HeroField.svelte); under
+// reduced motion it draws one still frame. It draws only while the hero is on screen and the tab
+// is visible, and gives everything back on dispose.
 import {
   AdditiveBlending,
   AgXToneMapping,
@@ -34,8 +34,8 @@ import {
   type Material,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BARS } from './logo';
+import { frame } from './logo-frame';
 
 export type Field = { dispose(): void };
 /** Boxes on the page (relative to the field) that no near piece may sit over: the copy and the logo. */
@@ -110,13 +110,6 @@ export function hiddenBy(cx: number, cy: number, reach: number, boxes: readonly 
 
 const FOV = 30;
 const CAM_Z = 60;
-const RADIUS = 0.46; // the logo's bevel
-const SEGMENTS = 3;
-
-/** One piece: a solid rounded bar, one body with true normals all round (an extruded frame showed a
- * seam on its long faces, and a frame joined from four boxes showed grooves at its corners). */
-const bar = (w: number, h: number, d: number): BufferGeometry => new RoundedBoxGeometry(w, h, d, SEGMENTS, RADIUS);
-
 /** A soft round light, white with the light in its alpha: the lit rods' haze. */
 function haze(n = 64): DataTexture {
   const data = new Uint8Array(n * n * 4);
@@ -175,9 +168,8 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   // The logo's bars (logo.ts): the unlit ones and the lit middle one, as deep as the logo's.
   const inkBar = BARS.find((b) => !b.lit)!;
   const litBar = BARS.find((b) => b.lit)!;
-  // As deep as they are tall, so every piece shows the same thickness whichever side turns to you.
-  const barG = geo(bar(inkBar.w, inkBar.h, inkBar.h));
-  const litG = geo(bar(litBar.w, litBar.h, litBar.h));
+  const barG = geo(frame(inkBar));
+  const litG = geo(frame(litBar));
 
   // Each piece: a holder that floats (and carries the lit ones' glow, which never turns: a flat
   // image turning with the bar would cut through its faces and show a line), and inside it the bar,
