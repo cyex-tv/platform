@@ -86,7 +86,7 @@
   h3 { margin: 0 0 4px; font-size: var(--t-fine); font-weight: 600; color: var(--dim); }
   ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); }
   .opt { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; cursor: pointer; font-size: var(--t-small); color: var(--muted); }
-  .opt input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .opt input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
   .opt.on { color: var(--text); font-weight: 700; }
   .opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .opt:has(input:disabled) { opacity: .5; cursor: not-allowed; }

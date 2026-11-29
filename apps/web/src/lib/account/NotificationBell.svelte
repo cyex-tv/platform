@@ -89,7 +89,7 @@
   .bell:active { transform: scale(var(--press)); }
   .bell[aria-expanded='true'] { color: var(--text); background: var(--surface-hover); border-color: var(--border-strong); }
   .badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill);
-    background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center;
+    background: var(--primary); color: var(--primary-ink); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center;
     font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); }
   /* The popover's own body is the one scroll container (8px padding, a stable scrollbar gutter);
      the title row is pulled flush to its top edge (-8px) and sticks there (top: -8px), so it never

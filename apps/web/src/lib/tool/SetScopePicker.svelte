@@ -145,7 +145,7 @@
   .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
   .row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: var(--radius-btn); cursor: pointer;
     font-size: var(--t-small); }
-  .row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
   .row input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row.on .name { font-weight: 600; }

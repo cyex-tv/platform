@@ -38,7 +38,7 @@
   text-decoration: none; color: var(--text);
   transition: background-color var(--fast), border-color var(--fast), color var(--fast), filter var(--fast), transform var(--dur-press) ease-out; }
 .ui-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ui-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ui-btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .ui-btn.secondary { background: var(--surface); border-color: var(--border-strong); }
 .ui-btn.ghost { background: none; color: var(--muted); }
 .ui-btn.danger { background: var(--surface); border-color: var(--border-strong); color: var(--red); }
@@ -82,7 +82,7 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
 
 /* Checkbox and switch. */
 .ui-check { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; cursor: pointer; }
-.ui-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.ui-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 /* The switch is a 40px square to hit; ::before draws the 36x20 track (with an "on" bar when
    checked, so on never depends on colour), ::after the knob. */
 .ui-switch { position: relative; flex: none; width: 40px; height: 40px; margin: 0; appearance: none; cursor: pointer;
@@ -93,9 +93,9 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
 [data-theme='light'] .ui-switch::before { background-color: var(--dim); }
 .ui-switch::after { content: ''; position: absolute; top: 13px; left: 5px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--text); transition: translate var(--fast) var(--ease), background-color var(--fast); }
-.ui-switch:checked::before { background-color: var(--accent); background-image: linear-gradient(var(--accent-ink), var(--accent-ink));
+.ui-switch:checked::before { background-color: var(--primary); background-image: linear-gradient(var(--primary-ink), var(--primary-ink));
   box-shadow: none; }
-.ui-switch:checked::after { translate: 16px 0; background: var(--accent-ink); }
+.ui-switch:checked::after { translate: 16px 0; background: var(--primary-ink); }
 .ui-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* Touch: 44px targets (cyex-design floor on the web, mobile-native). */

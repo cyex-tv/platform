@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The keyboard shortcut sheet: `?` anywhere outside a field, or the footer's Keyboard shortcuts.
+  // The keyboard shortcut sheet: `?` anywhere outside a field.
   // A modal dialog (focus stays inside, Escape and × close it, focus goes back where it was) listing
   // this page's keys first, then the site-wide ones; pages register theirs (shortcuts.svelte.ts).
   import Icon from '$lib/components/Icon.svelte';

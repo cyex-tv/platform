@@ -1,6 +1,6 @@
 // The keyboard shortcut sheet's data. Every place that handles keys registers them here, next to
 // the handler, while it is on screen (`$effect(() => registerShortcuts(GROUP))`), so the sheet
-// (ShortcutSheet, opened with `?` or the footer's Keyboard shortcuts) lists what works on this
+// (ShortcutSheet, opened with `?`) lists what works on this
 // page and nothing that doesn't. The site-wide keys are always there.
 import { untrack } from 'svelte';
 import { typing } from './search';

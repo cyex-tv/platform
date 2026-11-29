@@ -279,7 +279,7 @@
   .k { font-size: var(--t-small); font-weight: 600; color: var(--muted); }
   .hint { font-size: var(--t-small); color: var(--muted); margin: 0; }
   .check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0; cursor: pointer; }
-  .check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
+  .check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); }
   .check > span { display: grid; gap: 1px; min-width: 0; }
   .rows { list-style: none; margin: 0; padding: 0; display: grid; }
   .arow { display: grid; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }

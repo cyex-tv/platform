@@ -380,7 +380,7 @@
   .quota { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .end { display: grid; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
   .accept { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; font-size: var(--t-small); font-weight: 500; color: var(--text); cursor: pointer; }
-  .accept input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
+  .accept input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--primary); }
   .accept a { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
   .note { margin: 0; }
   .actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
@@ -402,14 +402,14 @@
   .same { max-width: 52ch; font-size: var(--t-fine); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .same a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .bar { display: block; width: min(240px, 100%); height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
-  .bar span { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transition: transform var(--fast) linear; }
+  .bar span { display: block; height: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .bar span { transition: none; } }
   .small { min-height: 32px; height: 32px; padding: 0 12px; }
   .pick { justify-content: center; }
   .limits { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px;
     font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; }
   .limits li { white-space: nowrap; }
-  .ui-spinner.small { width: 13px; height: 13px; border-color: color-mix(in srgb, var(--accent-ink) 35%, transparent); border-top-color: var(--accent-ink); }
+  .ui-spinner.small { width: 13px; height: 13px; border-color: color-mix(in srgb, var(--primary-ink) 35%, transparent); border-top-color: var(--primary-ink); }
 
   @media (max-width: 719.98px) {
     .up { display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; }

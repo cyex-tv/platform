@@ -77,7 +77,7 @@
   .ct { flex: none; font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
   .meter-row { display: grid; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
   .meter { height: 4px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
-  .meter i { display: block; height: 100%; background: var(--accent); transition: width var(--base, .2s) var(--ease); }
+  .meter i { display: block; height: 100%; background: var(--primary); transition: width var(--base, .2s) var(--ease); }
   .meter.full i { background: var(--red); }
   .free { font-size: var(--t-fine); color: var(--muted); }
   .live { color: var(--green); font-weight: 600; }

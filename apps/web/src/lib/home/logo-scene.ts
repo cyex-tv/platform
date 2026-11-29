@@ -535,9 +535,9 @@ export function mountLogo(canvas: HTMLCanvasElement, host: HTMLElement, { onRead
     occluder.uniforms.uWhite.value = L.inkBloom;
     inkHalo.opacity = L.inkHalo;
     composite.uniforms.uAdd.value = L.additive ? 1 : 0;
-    composite.uniforms.uGain.value = light ? 0.8 : 1;
+    composite.uniforms.uGain.value = light ? 0.8 : 0.7;
     for (const lamp of lamps) lamp.color.copy(accent);
-    base = { level: L.level, glow: L.glow, haze: L.air * 0.25, spill: light ? 4 : 7, bloom: light ? 0.32 : 0.55 };
+    base = { level: L.level, glow: L.glow, haze: L.air * 0.25, spill: light ? 4 : 7, bloom: light ? 0.32 : 0.35 };
     for (const m of mats) m.needsUpdate = true;
     applyQuality();
     setLevel(level);

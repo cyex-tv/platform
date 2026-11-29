@@ -366,7 +366,7 @@
   .chip[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--text); }
   .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .range { display: grid; grid-template-columns: 64px minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
-  .range input { width: 100%; accent-color: var(--accent); }
+  .range input { width: 100%; accent-color: var(--primary); }
   .v { font-size: var(--t-fine); color: var(--muted); text-align: right; }
   .shapes { list-style: none; margin: 0; padding: 0; display: grid; }
   .row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer; }
@@ -387,7 +387,7 @@
   .lim { grid-column: 1 / -1; font-size: var(--text-hint); color: var(--dim); }
   .fix { grid-column: 2 / -1; justify-self: start; }
   .bar { display: block; height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
-  .bar span { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transition: transform var(--fast) linear; }
+  .bar span { display: block; height: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .bar span { transition: none; } }
   .end { display: grid; gap: 8px; padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--elevated); }
   .state { margin: 0; min-height: 1.45em; font-size: var(--t-fine); color: var(--muted); }

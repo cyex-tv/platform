@@ -28,10 +28,16 @@
   --row-alt: rgb(255 255 255 / .02);
   --overlay: rgb(0 0 0 / .55);
 
+  /* Primary: the monochrome fill for actions and controls (buttons, switches, checks, meters).
+     The blue accent is kept for the mark, the landing art and small signals (dots). */
+  --primary: #eceef3;
+  --primary-hover: #ffffff;
+  --primary-ink: #08090c;
+
   /* Accent: --accent fills, --accent-text is the only accent allowed on text. */
   --accent: #145aff;
   --accent-2: #2a6aff;
-  --accent-text: #7ea4ff;
+  --accent-text: #b4c2e2;  /* links and current states: a quiet, nearly neutral blue */
   --accent-ink: #ffffff;
   --accent-glow: rgb(20 90 255 / .35);
   --accent-dim: rgb(20 90 255 / .16);   /* a count badge: never a selected row or option (those are bold + accent icon) */
@@ -197,9 +203,13 @@
   --row-alt: rgb(13 15 20 / .02);
   --overlay: rgb(13 15 20 / .32);
 
+  --primary: #0d0f14;
+  --primary-hover: #000000;
+  --primary-ink: #ffffff;
+
   --accent: #14e6ff;
   --accent-2: #10c9e6;
-  --accent-text: #046a82;
+  --accent-text: #2f4f63;
   --accent-ink: #00232b;
   --accent-glow: rgb(20 230 255 / .4);
   --accent-dim: rgb(4 106 130 / .09);
