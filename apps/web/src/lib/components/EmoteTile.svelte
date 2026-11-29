@@ -23,7 +23,7 @@
   /** A status note's tint: the emote states get their colour, anything else stays neutral. */
   export type TileFlag = { key: 'zero-width' | 'unlisted' | 'private' | 'no-personal'; label: string; icon: IconName; tip: string };
   /**
-   * The flags in a tile's top-right corner, icons only (the words are the tooltip and the link's
+   * The flags in a tile's top-left corner after the rank, icons only (the words are the tip and the link's
    * name), in this order, as many as apply: it overlays the emote before it, who can find it
    * (the emote page's words), and personal use turned down.
    */
@@ -48,8 +48,9 @@
   // layout shift), the name, the creator. The whole tile is one link; hover steps the surface and
   // the border, it never lifts. Animated emotes always play (EmotePicture: the still first frame
   // under reduced motion). The `status` slot (or a `note`, e.g. "pending") sits in the top-left
-  // corner, for /me and the admin pages; `rank` (the Trending view) sits there too, as "#1". The
-  // top-right corner holds the flags (tileFlags), small icons side by side, as many as apply.
+  // corner, for /me and the admin pages; `rank` (the Trending view) sits there too, as "#1", and
+  // after them the flags (tileFlags), small icons side by side, as many as apply, each saying what
+  // it means on hover. The top-right corner stays free for the grid's ⋯ and + buttons.
   // The creator's name is drawn in their paint (no badge): every tile on the page asks for its
   // creator in the same tick, so a grid costs one request per 100 new creators (wantLooks).
   import type { Snippet } from 'svelte';
@@ -118,17 +119,15 @@
   href={href ?? `/emotes/${e.id}`}
   {title}
 >
-  {#if onpick || flags.length}
-    <span class="corner">
-      {#each flags as f (f.key)}<span class="flag {f.key}" title={f.tip}><Icon name={f.icon} size={12} /></span>{/each}
-      {#if onpick}<span class="tick" aria-hidden="true"><Icon name="check" size={14} /></span>{/if}
-    </span>
+  {#if onpick}
+    <span class="tick" aria-hidden="true"><Icon name="check" size={14} /></span>
   {/if}
-  {#if status || note || rank || inSet}
+  {#if status || note || rank || inSet || flags.length}
     <span class="status">
       {#if status}{@render status()}{:else if note}<span class="ui-chip {noteTone(note)}">{note}</span>{/if}
       {#if rank}<span class="rank" class:top={rank <= 3}><span class="sr-only">Trending </span>#{rank}</span>{/if}
       {#if inSet}<span class="mark in" title="Already in {inSet}"><Icon name="check" size={12} /><span class="mk">In <bdi>{inSet}</bdi></span></span>{/if}
+      {#each flags as f (f.key)}<span class="flag {f.key}" data-tip={f.tip} aria-hidden="true"><Icon name={f.icon} size={12} /></span>{/each}
     </span>
   {/if}
   <span class="art">
@@ -153,14 +152,18 @@
   .compact { --art: 60px; padding: 10px 8px 9px; }
   .tile:active { transform: scale(var(--press)); }
   .tile:focus-visible { outline-offset: 2px; border-radius: var(--radius-card); }
-  .status { position: absolute; top: 6px; left: 6px; z-index: 1; display: flex; gap: 4px; max-width: calc(100% - 48px); }
-  /* The flags (and the select tick): small square icon chips side by side in the top-right corner,
-     on the tile's ground like the rank; they wrap down the side when there are more than fit. */
-  .corner { position: absolute; top: 6px; right: 6px; z-index: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px;
-    max-width: calc(100% - 60px); }
-  .flag { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: var(--radius);
+  .status { position: absolute; top: 6px; left: 6px; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 48px); }
+  /* The flags: small square icon chips on the tile's ground, like the rank. Hovering one shows what
+     it means in a small tip under it, at once (a title would wait and then be the tile's). */
+  .flag { position: relative; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); }
   .flag.no-personal { color: var(--red); }
+  .flag::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: -1px; z-index: 5; width: max-content; max-width: 220px;
+    padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
+    color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal;
+    opacity: 0; translate: 0 -2px; pointer-events: none; transition: opacity var(--fast) ease-out, translate var(--fast) ease-out; }
+  @media (hover: hover) and (pointer: fine) { .flag:hover::after { opacity: 1; translate: 0 0; transition-delay: 120ms; } }
+  @media (prefers-reduced-motion: reduce) { .flag::after { translate: none; } }
   .compact .flag { width: 18px; height: 18px; }
   /* A fixed art box: however wide the picture, it fits inside (contain) and never widens the tile. */
   .art { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 100%; min-width: 0;
@@ -194,7 +197,7 @@
   .by { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 12px; line-height: 1.4; color: var(--muted); }
   /* Picked: an accent hairline, an accent tick and a bold name; never a filled box. */
-  .tick { display: inline-grid; place-items: center; width: 20px; height: 20px;
+  .tick { position: absolute; top: 6px; right: 6px; display: inline-grid; place-items: center; width: 20px; height: 20px;
     border: 1px solid var(--border-strong); border-radius: var(--radius); color: transparent; background: var(--bg); }
   .picked, .picked .tick { border-color: var(--accent-border); }
   .picked .tick { color: var(--accent-text); }
