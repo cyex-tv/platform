@@ -1,6 +1,7 @@
 <script lang="ts" module>
   import { stillNow } from '$lib/media.svelte';
   import type { Picture } from '$lib/emote';
+  import type { IconName } from './Icon.svelte';
 
   /** What a tile needs: the emote's pictures, id and name; owner and flags when known. */
   export type CardEmote = Picture & {
@@ -8,8 +9,10 @@
     name: string;
     owner?: { id?: string; displayName: string } | null;
     flags?: { zeroWidth: boolean; private?: boolean } | null;
-    /** Who can find it (EmoteVisibility); your own unlisted and private emotes get a mark. */
+    /** Who can find it (EmoteVisibility): unlisted and private emotes get a flag. */
     visibility?: string | null;
+    /** Its two reviews (ADR 0039): personal use turned down gets a flag. */
+    approvals?: { publicListing?: string; personalUse?: string } | null;
     /** The name it has in a set, when that differs from its own. */
     shownName?: string;
   };
@@ -18,12 +21,19 @@
   export const TILE_ART = { comfortable: 88, compact: 60 } as const;
 
   /** A status note's tint: the emote states get their colour, anything else stays neutral. */
-  /** The mark on your own emote's tile when not everyone can find it: the emote page's words (flagsOf). */
-  export function reachMark(e: CardEmote, me: string | null | undefined): { key: 'unlisted' | 'private'; label: string; tip: string } | null {
-    if (!me || !e.owner?.id || e.owner.id !== me) return null;
-    if (e.visibility === 'PRIVATE' || e.flags?.private) return { key: 'private', label: 'Private', tip: 'Only you and your editors can add it to sets.' };
-    if (e.visibility === 'UNLISTED') return { key: 'unlisted', label: 'Unlisted', tip: 'Hidden from search. Only people with the link can view it.' };
-    return null;
+  export type TileFlag = { key: 'zero-width' | 'unlisted' | 'private' | 'no-personal'; label: string; icon: IconName; tip: string };
+  /**
+   * The flags in a tile's top-left corner after the rank, icons only (the words are the tip and the link's
+   * name), in this order, as many as apply: it overlays the emote before it, who can find it
+   * (the emote page's words), and personal use turned down.
+   */
+  export function tileFlags(e: CardEmote): TileFlag[] {
+    const out: TileFlag[] = [];
+    if (e.flags?.zeroWidth) out.push({ key: 'zero-width', label: 'Zero-width', icon: 'layers', tip: 'Zero-width: overlays the emote before it in chat' });
+    if (e.visibility === 'PRIVATE' || e.flags?.private) out.push({ key: 'private', label: 'Private', icon: 'shield', tip: 'Private: only for the creator’s channel' });
+    else if (e.visibility === 'UNLISTED') out.push({ key: 'unlisted', label: 'Unlisted', icon: 'link', tip: 'Unlisted: hidden from search, open with the link' });
+    if (e.approvals?.personalUse === 'DENIED') out.push({ key: 'no-personal', label: 'No personal use', icon: 'user-x', tip: 'Not allowed as a personal emote' });
+    return out;
   }
 
   export function noteTone(note: string): string {
@@ -38,7 +48,9 @@
   // layout shift), the name, the creator. The whole tile is one link; hover steps the surface and
   // the border, it never lifts. Animated emotes always play (EmotePicture: the still first frame
   // under reduced motion). The `status` slot (or a `note`, e.g. "pending") sits in the top-left
-  // corner, for /me and the admin pages; `rank` (the Trending view) sits there too, as "#1".
+  // corner, for /me and the admin pages; `rank` (the Trending view) sits there too, as "#1", and
+  // after them the flags (tileFlags), small icons side by side, as many as apply, each saying what
+  // it means on hover. The top-right corner stays free for the grid's ⋯ and + buttons.
   // The creator's name is drawn in their paint (no badge): every tile on the page asks for its
   // creator in the same tick, so a grid costs one request per 100 new creators (wantLooks).
   import type { Snippet } from 'svelte';
@@ -48,7 +60,6 @@
   import { clean } from '$lib/format';
   import EmotePicture from './EmotePicture.svelte';
   import Icon from './Icon.svelte';
-  import { session } from '$lib/tool/session.svelte';
 
   type Props = {
     emote: CardEmote;
@@ -70,7 +81,7 @@
     inSet?: string;
   };
   let { emote: e, density = 'comfortable', creator = true, labels = true, href, eager = false, note, status, onpick, selected = false, rank, inSet }: Props = $props();
-  const reach = $derived(reachMark(e, session.me?.id));
+  const flags = $derived(tileFlags(e));
   const name = $derived(clean(e.shownName ?? e.name));
   const owner = $derived(e.owner ? clean(e.owner.displayName) : '');
   const ownerId = $derived(creator ? e.owner?.id : undefined);
@@ -111,12 +122,12 @@
   {#if onpick}
     <span class="tick" aria-hidden="true"><Icon name="check" size={14} /></span>
   {/if}
-  {#if status || note || rank || reach || inSet}
+  {#if status || note || rank || inSet || flags.length}
     <span class="status">
       {#if status}{@render status()}{:else if note}<span class="ui-chip {noteTone(note)}">{note}</span>{/if}
       {#if rank}<span class="rank" class:top={rank <= 3}><span class="sr-only">Trending </span>#{rank}</span>{/if}
-      {#if reach}<span class="mark" title={reach.tip}><Icon name={reach.key === 'private' ? 'shield' : 'link'} size={12} /><span class="mk">{reach.label}</span></span>{/if}
       {#if inSet}<span class="mark in" title="Already in {inSet}"><Icon name="check" size={12} /><span class="mk">In <bdi>{inSet}</bdi></span></span>{/if}
+      {#each flags as f (f.key)}<span class="flag {f.key}" data-tip={f.tip} aria-hidden="true"><Icon name={f.icon} size={12} /></span>{/each}
     </span>
   {/if}
   <span class="art">
@@ -129,7 +140,7 @@
   <span class="name"><bdi title={name}>{name}</bdi></span>
   {#if creator && owner}<span class="by"><PaintedName name={owner} {paint} /></span>{/if}
   {#if kinds.length}<span class="sr-only">, {kinds.join(', ')}</span>{/if}
-  {#if reach}<span class="sr-only">, {reach.label.toLowerCase()}</span>{/if}
+  {#if flags.length}<span class="sr-only">, {flags.map((f) => f.label.toLowerCase()).join(', ')}</span>{/if}
   {#if inSet}<span class="sr-only">, already in {inSet}</span>{/if}
 </a>
 
@@ -141,7 +152,19 @@
   .compact { --art: 60px; padding: 10px 8px 9px; }
   .tile:active { transform: scale(var(--press)); }
   .tile:focus-visible { outline-offset: 2px; border-radius: var(--radius-card); }
-  .status { position: absolute; top: 6px; left: 6px; z-index: 1; display: flex; gap: 4px; max-width: calc(100% - 48px); }
+  .status { position: absolute; top: 6px; left: 6px; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 48px); }
+  /* The flags: small square icon chips on the tile's ground, like the rank. Hovering one shows what
+     it means in a small tip under it, at once (a title would wait and then be the tile's). */
+  .flag { position: relative; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg); color: var(--muted); }
+  .flag.no-personal { color: var(--red); }
+  .flag::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: -1px; z-index: 5; width: max-content; max-width: 220px;
+    padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
+    color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal;
+    opacity: 0; translate: 0 -2px; pointer-events: none; transition: opacity var(--fast) ease-out, translate var(--fast) ease-out; }
+  @media (hover: hover) and (pointer: fine) { .flag:hover::after { opacity: 1; translate: 0 0; transition-delay: 120ms; } }
+  @media (prefers-reduced-motion: reduce) { .flag::after { translate: none; } }
+  .compact .flag { width: 18px; height: 18px; }
   /* A fixed art box: however wide the picture, it fits inside (contain) and never widens the tile. */
   .art { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 100%; min-width: 0;
     height: var(--art); margin-bottom: 8px; overflow: hidden; }
@@ -152,8 +175,8 @@
   .rank { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
   .rank.top { color: var(--accent-text); border-color: var(--accent-border); }
-  /* Your own unlisted or private emote, and "In set" while browsing for a set: quiet chips on the
-     tile's ground, an icon and a word; In set's tick is the accent (it answers the target set). */
+  /* "In set" while browsing for a set: a quiet chip on the tile's ground, an icon and a word; its
+     tick is the accent (it answers the target set). */
   .mark { display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 20px; padding: 0 6px; border: 1px solid var(--border);
     border-radius: var(--radius); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
   .mark :global(svg) { flex: none; color: var(--dim); }
@@ -163,7 +186,7 @@
   .compact .mk { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .compact .mark { padding: 0 4px; }
   .processing { font-size: var(--t-fine); color: var(--muted); }
-  .processing.failed { color: var(--danger); }
+  .processing.failed { color: var(--red); }
   /* Truncated names stay centred: the bdi is a block that ends in an ellipsis. */
   .name bdi { display: block; overflow: hidden; text-overflow: ellipsis; }
   /* The creator is always a PaintedName (plain until the paint arrives), so the box never changes
