@@ -361,8 +361,8 @@ export type GrantCosmeticInput = {
   accountId: string;
   cosmeticId: string;
   kind: CosmeticKind;
-  /** Why, for the audit log. 1 to 500 characters. */
-  reason: string;
+  /** Why, for the audit log. Optional; up to 500 characters. Blank counts as none. */
+  reason?: string | null | undefined;
 };
 
 /** What an entitlement is of. */
@@ -373,6 +373,8 @@ export type GrantKind =
 
 /** How an account came to hold something. */
 export type GrantSource =
+  /** The account's "all cosmetics" flag: every badge and paint, computed, not stored per item. */
+  | 'ALL_COSMETICS'
   /** A redeemed code (`codeBatchId`). */
   | 'CODE'
   /** The User role every account holds. */
@@ -524,9 +526,15 @@ export type RestrictionKind =
   /** Uploading emotes (`users.restrict_uploads`). */
   | 'UPLOADS';
 
-/** What `reviewQueue` lists. Every field is optional: none is every pending emote, oldest first. */
+/**
+ * What `reviewQueue` lists. Every field is optional: none is every pending emote, subscribers'
+ * uploads first, newest first (ADR 0042).
+ */
 export type ReviewQueueFilter = {
-  /** Newest (or Z) first. Default: oldest first, except `RESOLVED`, latest review first. */
+  /**
+   * Newest (or Z) first. Default: for upload and review time, what `reviewQueue(order:)`
+   * says (newest first unless `OLDEST`, ADR 0042); for names, A first.
+   */
   descending?: boolean | null | undefined;
   /** Only emotes whose personal use is in this state (ADR 0039), for example `APPROVED`. */
   personalUse?: ApprovalState | null | undefined;
@@ -537,6 +545,16 @@ export type ReviewQueueFilter = {
   /** Only this uploader's emotes (an account ID). */
   uploaderId?: string | null | undefined;
 };
+
+/**
+ * Which uploads of the review queue come first within the subscriber and the other group
+ * (ADR 0042).
+ */
+export type ReviewQueueOrder =
+  /** The latest upload first. The default. */
+  | 'NEWEST'
+  /** The earliest upload first. */
+  | 'OLDEST';
 
 /** How the review queue is ordered. Ties go by upload time. */
 export type ReviewSort =
@@ -1085,6 +1103,21 @@ export type RevokeCosmeticMutationVariables = Exact<{
 
 export type RevokeCosmeticMutation = { revokeCosmetic: boolean };
 
+export type AccountAllCosmeticsQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountAllCosmeticsQuery = { accountAllCosmetics: { accountId: string, enabled: boolean, since: string | null, by: string | null } };
+
+export type SetAllCosmeticsMutationVariables = Exact<{
+  accountId: string;
+  enabled: boolean;
+}>;
+
+
+export type SetAllCosmeticsMutation = { setAllCosmetics: { accountId: string, enabled: boolean, since: string | null, by: string | null } };
+
 export type MyApiKeysQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -1549,10 +1582,11 @@ export type ReviewQueueQueryVariables = Exact<{
   page?: number | null | undefined;
   perPage?: number | null | undefined;
   filter?: ReviewQueueFilter | null | undefined;
+  order?: ReviewQueueOrder | null | undefined;
 }>;
 
 
-export type ReviewQueueQuery = { reviewQueue: { total: number, counts: { public: number, limited: number, personal: number }, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+export type ReviewQueueQuery = { reviewQueue: { total: number, subscriberIds: Array<string>, counts: { pending: number, public: number, limited: number, personal: number }, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
 
 export type ApproveMutationVariables = Exact<{
   id: string;
@@ -1598,6 +1632,27 @@ export type RejectMutationVariables = Exact<{
 
 
 export type RejectMutation = { rejectEmote: { id: string, state: EmoteState } };
+
+export type MyKarmaQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyKarmaQuery = { myKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null } };
+
+export type AccountKarmaQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountKarmaQuery = { accountKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null } };
+
+export type ResetAccountKarmaMutationVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type ResetAccountKarmaMutation = { resetAccountKarma: { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null } };
+
+export type KarmaFieldsFragment = { points: number, streak: number, nextApprovalAdds: number, threshold: number, floor: number, instantApproval: boolean, lastApprovedAt: string | null, nextDecayAt: string | null };
 
 export type RoleFieldsFragment = { id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean };
 
@@ -2245,6 +2300,18 @@ export const ReportFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"ReportFields"}) as unknown as TypedDocumentString<ReportFieldsFragment, unknown>;
+export const KarmaFieldsFragmentDoc = new TypedDocumentString(`
+    fragment KarmaFields on UploaderKarma {
+  points
+  streak
+  nextApprovalAdds
+  threshold
+  floor
+  instantApproval
+  lastApprovedAt
+  nextDecayAt
+}
+    `, {"fragmentName":"KarmaFields"}) as unknown as TypedDocumentString<KarmaFieldsFragment, unknown>;
 export const RoleFieldsFragmentDoc = new TypedDocumentString(`
     fragment RoleFields on Role {
   id
@@ -3532,6 +3599,26 @@ export const RevokeCosmeticDocument = new TypedDocumentString(`
   )
 }
     `) as unknown as TypedDocumentString<RevokeCosmeticMutation, RevokeCosmeticMutationVariables>;
+export const AccountAllCosmeticsDocument = new TypedDocumentString(`
+    query AccountAllCosmetics($accountId: String!) {
+  accountAllCosmetics(accountId: $accountId) {
+    accountId
+    enabled
+    since
+    by
+  }
+}
+    `) as unknown as TypedDocumentString<AccountAllCosmeticsQuery, AccountAllCosmeticsQueryVariables>;
+export const SetAllCosmeticsDocument = new TypedDocumentString(`
+    mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {
+  setAllCosmetics(accountId: $accountId, enabled: $enabled) {
+    accountId
+    enabled
+    since
+    by
+  }
+}
+    `) as unknown as TypedDocumentString<SetAllCosmeticsMutation, SetAllCosmeticsMutationVariables>;
 export const MyApiKeysDocument = new TypedDocumentString(`
     query MyApiKeys {
   myApiKeys {
@@ -4980,14 +5067,16 @@ export const AdminCountsDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<AdminCountsQuery, AdminCountsQueryVariables>;
 export const ReviewQueueDocument = new TypedDocumentString(`
-    query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter) {
-  reviewQueue(page: $page, perPage: $perPage, filter: $filter) {
+    query ReviewQueue($page: Int, $perPage: Int, $filter: ReviewQueueFilter, $order: ReviewQueueOrder) {
+  reviewQueue(page: $page, perPage: $perPage, filter: $filter, order: $order) {
     total
     counts {
+      pending
       public
       limited
       personal
     }
+    subscriberIds
     items {
       ...EmoteFields
     }
@@ -5082,6 +5171,54 @@ export const RejectDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<RejectMutation, RejectMutationVariables>;
+export const MyKarmaDocument = new TypedDocumentString(`
+    query MyKarma {
+  myKarma {
+    ...KarmaFields
+  }
+}
+    fragment KarmaFields on UploaderKarma {
+  points
+  streak
+  nextApprovalAdds
+  threshold
+  floor
+  instantApproval
+  lastApprovedAt
+  nextDecayAt
+}`) as unknown as TypedDocumentString<MyKarmaQuery, MyKarmaQueryVariables>;
+export const AccountKarmaDocument = new TypedDocumentString(`
+    query AccountKarma($accountId: String!) {
+  accountKarma(accountId: $accountId) {
+    ...KarmaFields
+  }
+}
+    fragment KarmaFields on UploaderKarma {
+  points
+  streak
+  nextApprovalAdds
+  threshold
+  floor
+  instantApproval
+  lastApprovedAt
+  nextDecayAt
+}`) as unknown as TypedDocumentString<AccountKarmaQuery, AccountKarmaQueryVariables>;
+export const ResetAccountKarmaDocument = new TypedDocumentString(`
+    mutation ResetAccountKarma($accountId: String!) {
+  resetAccountKarma(accountId: $accountId) {
+    ...KarmaFields
+  }
+}
+    fragment KarmaFields on UploaderKarma {
+  points
+  streak
+  nextApprovalAdds
+  threshold
+  floor
+  instantApproval
+  lastApprovedAt
+  nextDecayAt
+}`) as unknown as TypedDocumentString<ResetAccountKarmaMutation, ResetAccountKarmaMutationVariables>;
 export const RolesDocument = new TypedDocumentString(`
     query Roles {
   roles {

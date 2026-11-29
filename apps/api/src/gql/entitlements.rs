@@ -24,6 +24,19 @@ impl EntitlementQuery {
             .map_err(api_error)
     }
 
+    /// An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant` or
+    /// `entitlements.view`.
+    async fn account_all_cosmetics(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<cyex_tv_shared::model::AllCosmetics> {
+        let caller = caller(ctx)?;
+        crate::cosmetics::all_cosmetics(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// The entitlement graph of an account: every badge, paint and role it holds or held, where
     /// each came from (staff, an order, a redeem code, an event, the User role, the owner list),
     /// who gave it and when, and when and by whom it was taken away. Held ones first. Needs

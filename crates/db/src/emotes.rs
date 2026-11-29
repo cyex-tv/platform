@@ -292,6 +292,23 @@ pub async fn decide_listing(
     .await?)
 }
 
+/// Approves a pending emote's public listing with no reviewer: its owner has instant approval
+/// (ADR 0041). Personal use stays pending. It counts as done for karma (`karma_counted`), so it
+/// never earns points. `None` if it isn't pending (or doesn't exist).
+pub async fn auto_approve_listing(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE emotes
+         SET state = 'approved', listing_review = 'approved', reviewed_by = NULL,
+             reviewed_at = now(), review_reason = NULL, requeued_at = NULL,
+             karma_counted = true, updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND state = 'pending'
+         RETURNING {EMOTE}"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Decides an emote's personal use (ADR 0039). Its state stays as it is. With `only_pending`,
 /// only while its personal use is pending. `None` if nothing matched.
 pub async fn decide_personal(

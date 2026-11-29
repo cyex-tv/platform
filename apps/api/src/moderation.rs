@@ -19,8 +19,8 @@ use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     ApprovalDecision, ApprovalState, ApprovalsInput, AuditEntry, BatchFailure, BatchOutcome,
     EditorPermission, Emote, EmoteFlagsInput, EmoteNote, EmotePage, EmoteState, EmoteVisibility,
-    EventType, ReviewCounts, ReviewQueue, ReviewQueueFilter, ReviewSort, ReviewTab, ReviewVerdict,
-    UpdateEmote,
+    EventType, ReviewCounts, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder, ReviewSort,
+    ReviewTab, ReviewVerdict, UpdateEmote,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
@@ -407,19 +407,20 @@ pub async fn emotes_by_ids<S: AsRef<str>>(
     Ok(built)
 }
 
-/// The review queue: pending emotes (all, public or unlisted and private) or the resolved ones,
-/// searched by name or uploader and sorted. Needs `emotes.review`.
+/// The review queue: pending emotes (private ones with the rest, ADR 0042) or the resolved ones,
+/// searched by name or uploader and sorted, subscribers' uploads first. Needs `emotes.review`.
 pub async fn review_queue(
     state: &AppState,
     caller: &Caller,
     page: Option<u32>,
     per_page: Option<u32>,
     filter: Option<&ReviewQueueFilter>,
+    order: ReviewQueueOrder,
     after: Option<&str>,
 ) -> ApiResult<ReviewQueue> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let paged = Paged::ModerationQueue.paging(page, per_page);
-    let query = QueueRead::from_filter(filter.cloned().unwrap_or_default())?;
+    let query = QueueRead::from_filter(filter.cloned().unwrap_or_default(), order)?;
     require_any(&mut conn, caller, queue_permissions(query.tab)).await?;
     let read = reads::QueueQuery {
         tab: query.tab,
@@ -448,17 +449,38 @@ pub async fn review_queue(
         .await
         .map_err(db_error)?;
     let counts = reads::queue_counts(&mut conn).await.map_err(db_error)?;
+    let items = views::emotes(&mut conn, &page.rows, &state.cdn_url)
+        .await
+        .map_err(db_error)?;
+    // The page's uploaders, each once in page order; the subscribers among them (the answer shows
+    // their Snowflakes, ADR 0027).
+    let mut owners: Vec<Uuid> = Vec::new();
+    for o in page.rows.iter().filter_map(|r| r.owner) {
+        if !owners.contains(&o) {
+            owners.push(o);
+        }
+    }
+    let subscribers: BTreeSet<Uuid> = reads::subscribers(&mut conn, &owners)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .collect();
+    let subscriber_ids = owners
+        .into_iter()
+        .filter(|o| subscribers.contains(o))
+        .map(ids::to_text)
+        .collect();
     Ok(ReviewQueue {
-        items: views::emotes(&mut conn, &page.rows, &state.cdn_url)
-            .await
-            .map_err(db_error)?,
+        items,
         total: u64::try_from(total).unwrap_or(0),
         counts: ReviewCounts {
+            pending: u64::try_from(counts.pending).unwrap_or(0),
             public: u64::try_from(counts.public).unwrap_or(0),
             limited: u64::try_from(counts.limited).unwrap_or(0),
             personal: u64::try_from(counts.personal).unwrap_or(0),
         },
         next: crate::cursor::next(&scope, page.next.as_ref()),
+        subscriber_ids,
     })
 }
 
@@ -487,7 +509,9 @@ pub(crate) struct QueueRead {
 }
 
 impl QueueRead {
-    pub(crate) fn from_filter(f: ReviewQueueFilter) -> ApiResult<Self> {
+    /// `order` sets the direction of the time orders unless `filter.descending` does (ADR 0042);
+    /// names go A to Z unless `descending` says otherwise.
+    pub(crate) fn from_filter(f: ReviewQueueFilter, order: ReviewQueueOrder) -> ApiResult<Self> {
         let tab = f.tab.unwrap_or_default();
         let uploader = f
             .uploader_id
@@ -532,7 +556,10 @@ impl QueueRead {
                 ReviewSort::Uploader => reads::QueueSort::Uploader,
                 ReviewSort::Name => reads::QueueSort::Name,
             },
-            descending: f.descending.unwrap_or(resolved),
+            descending: f.descending.unwrap_or(
+                matches!(sort, ReviewSort::Uploaded | ReviewSort::Reviewed)
+                    && order == ReviewQueueOrder::Newest,
+            ),
         })
     }
 }
@@ -771,6 +798,15 @@ async fn review_in(
         .map_err(db_error)?;
     }
     let after = row(&mut *conn, id).await?.ok_or_else(not_found)?;
+    crate::karma::listing_moved(
+        &mut *conn,
+        before.owner,
+        id,
+        caller.account_id,
+        before.listing_review,
+        after.listing_review,
+    )
+    .await?;
     let now = EmoteVisibility::of(after.private, after.unlisted);
     let action = match to {
         EmoteState::Approved => "emote.approved",
@@ -968,6 +1004,15 @@ async fn approvals_in(
             .ok_or_else(not_found)?;
     }
     let after = row(&mut *conn, id).await?.ok_or_else(not_found)?;
+    crate::karma::listing_moved(
+        &mut *conn,
+        before.owner,
+        id,
+        caller.account_id,
+        before.listing_review,
+        after.listing_review,
+    )
+    .await?;
     // The first listing verdict is the emote's approval (on the owner's public activity feed as
     // "uploaded", as before); everything after is a change of its approvals.
     let first = listing.is_some() && listing_pending;
@@ -1243,6 +1288,17 @@ pub async fn update(
         emotes::resubmit(&mut tx, id).await.map_err(db_error)?;
     }
     let after = row(&mut tx, id).await?.ok_or_else(not_found)?;
+    // Staff setting the listing here counts as in review (ADR 0041); a resubmission only makes it
+    // pending, which changes nothing.
+    crate::karma::listing_moved(
+        &mut tx,
+        before.owner,
+        id,
+        caller.account_id,
+        before.listing_review,
+        after.listing_review,
+    )
+    .await?;
     let new_tags = tags.clone().unwrap_or_else(|| old_tags.clone());
     if resubmit {
         record_audit(
@@ -1351,6 +1407,15 @@ pub async fn set_flags(
     .await
     .map_err(db_error)?;
     let after = row(&mut tx, id).await?.ok_or_else(not_found)?;
+    crate::karma::listing_moved(
+        &mut tx,
+        before.owner,
+        id,
+        caller.account_id,
+        before.listing_review,
+        after.listing_review,
+    )
+    .await?;
     let visibility = EmoteVisibility::of(after.private, after.unlisted);
     record_audit(
         &mut tx,
@@ -1410,6 +1475,20 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
         && editor_of_owner(&mut tx, caller, found.owner, EditorPermission::EmoteManage).await?;
     if !owner && !delete_any && !editor {
         return Err(forbidden("Only the emote's owner can delete it."));
+    }
+    // Staff removing a live upload costs its owner karma (ADR 0041); the owner or one of their
+    // editors deleting it doesn't, nor does clearing away one already rejected or taken down.
+    if delete_any
+        && matches!(found.state, EmoteState::Pending | EmoteState::Approved)
+        && !editor_of_owner(&mut tx, caller, found.owner, EditorPermission::EmoteManage).await?
+    {
+        crate::karma::penalize(
+            &mut tx,
+            found.owner,
+            caller.account_id,
+            crate::karma::REMOVED,
+        )
+        .await?;
     }
     if !owner {
         let tags = emotes::tags(&mut tx, id).await.map_err(db_error)?;
@@ -1490,26 +1569,55 @@ mod tests {
     #[test]
     fn queue_reads_fill_in_their_defaults() {
         use cyex_tv_shared::model::{ReviewQueueFilter, ReviewSort, ReviewTab};
-        let plain = QueueRead::from_filter(ReviewQueueFilter::default()).unwrap();
+        let newest = ReviewQueueOrder::Newest;
+        let plain = QueueRead::from_filter(ReviewQueueFilter::default(), newest).unwrap();
         assert_eq!(plain.tab, reads::QueueTab::Pending);
         assert_eq!(plain.sort, reads::QueueSort::Uploaded);
-        assert!(!plain.descending && plain.search.is_none());
-        let resolved = QueueRead::from_filter(ReviewQueueFilter {
-            tab: Some(ReviewTab::Resolved),
-            search: Some("  ab  ".into()),
-            ..ReviewQueueFilter::default()
-        })
+        assert!(plain.descending && plain.search.is_none());
+        let oldest =
+            QueueRead::from_filter(ReviewQueueFilter::default(), ReviewQueueOrder::Oldest).unwrap();
+        assert!(!oldest.descending);
+        // An explicit `descending` wins over the order; names go A to Z by default.
+        let asked = QueueRead::from_filter(
+            ReviewQueueFilter {
+                descending: Some(false),
+                ..ReviewQueueFilter::default()
+            },
+            newest,
+        )
+        .unwrap();
+        assert!(!asked.descending);
+        let by_name = QueueRead::from_filter(
+            ReviewQueueFilter {
+                sort: Some(ReviewSort::Name),
+                ..ReviewQueueFilter::default()
+            },
+            newest,
+        )
+        .unwrap();
+        assert!(!by_name.descending);
+        let resolved = QueueRead::from_filter(
+            ReviewQueueFilter {
+                tab: Some(ReviewTab::Resolved),
+                search: Some("  ab  ".into()),
+                ..ReviewQueueFilter::default()
+            },
+            newest,
+        )
         .unwrap();
         assert_eq!(resolved.sort, reads::QueueSort::Reviewed);
         assert!(resolved.descending);
         assert_eq!(resolved.search.as_deref(), Some("ab"));
-        let named = QueueRead::from_filter(ReviewQueueFilter {
-            tab: Some(ReviewTab::Resolved),
-            sort: Some(ReviewSort::Name),
-            descending: Some(false),
-            search: Some("   ".into()),
-            ..ReviewQueueFilter::default()
-        })
+        let named = QueueRead::from_filter(
+            ReviewQueueFilter {
+                tab: Some(ReviewTab::Resolved),
+                sort: Some(ReviewSort::Name),
+                descending: Some(false),
+                search: Some("   ".into()),
+                ..ReviewQueueFilter::default()
+            },
+            newest,
+        )
         .unwrap();
         assert_eq!(named.sort, reads::QueueSort::Name);
         assert!(!named.descending && named.search.is_none());
@@ -1517,7 +1625,10 @@ mod tests {
             search: Some("x".repeat(101)),
             ..ReviewQueueFilter::default()
         };
-        assert_eq!(QueueRead::from_filter(long).unwrap_err().code, "bad_search");
+        assert_eq!(
+            QueueRead::from_filter(long, newest).unwrap_err().code,
+            "bad_search"
+        );
     }
 
     #[test]

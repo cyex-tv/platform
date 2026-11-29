@@ -356,7 +356,10 @@ async fn item_views(
     let mut owned: HashSet<(CosmeticKind, Uuid)> = HashSet::new();
     if let Some(account) = viewer {
         for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
-            for id in cdb::owned(conn, kind, account).await.map_err(db_error)? {
+            for id in cdb::owned_rows(conn, kind, account)
+                .await
+                .map_err(db_error)?
+            {
                 owned.insert((kind, id));
             }
         }

@@ -34,7 +34,7 @@ export type Branch = {
 };
 
 const KIND_ORDER: Grant['kind'][] = ['ROLE', 'BADGE', 'PAINT'];
-const SOURCE_ORDER: Grant['source'][] = ['OWNER', 'DEFAULT', 'STAFF', 'PURCHASE', 'CODE', 'EVENT'];
+const SOURCE_ORDER: Grant['source'][] = ['OWNER', 'DEFAULT', 'ALL_COSMETICS', 'STAFF', 'PURCHASE', 'CODE', 'EVENT'];
 
 export const KIND_LABEL: Record<Grant['kind'], string> = { ROLE: 'Role', BADGE: 'Badge', PAINT: 'Paint' };
 
@@ -55,6 +55,8 @@ function branchOf(g: Grant, by: 'source' | 'account'): Omit<Branch, 'grants'> {
         : { key: 'code', source: g.source, label: 'Redeem code' };
     case 'EVENT':
       return { key: 'event', source: g.source, label: 'Event' };
+    case 'ALL_COSMETICS':
+      return { key: 'all-cosmetics', source: g.source, label: 'All cosmetics' };
     default:
       return g.grantedBy
         ? { key: `s:${g.grantedBy}`, source: g.source, label: '', staffId: g.grantedBy, href: `/admin/users/${encodeURIComponent(g.grantedBy)}` }
@@ -106,6 +108,7 @@ export const SOURCE_LABEL: Record<Grant['source'], string> = {
   EVENT: 'Event',
   DEFAULT: 'All accounts',
   OWNER: 'Owner list',
+  ALL_COSMETICS: 'All cosmetics',
 };
 
 /** The source with its order or code batch: `Bought · Supporter pack`. */

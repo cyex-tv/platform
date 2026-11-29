@@ -441,6 +441,24 @@ type AdminAccount {
 }
 
 """
+An account's "all cosmetics" flag (staff-set): while on, it is entitled to every badge and
+paint, including ones made later. Anything it holds through another source stays when the
+flag goes off.
+"""
+type AllCosmetics {
+	accountId: String!
+	enabled: Boolean!
+	"""
+	When it was turned on; empty while off.
+	"""
+	since: String
+	"""
+	The staff account that turned it on.
+	"""
+	by: String
+}
+
+"""
 One line staff put under the header for everyone.
 """
 type Announcement {
@@ -1767,9 +1785,9 @@ input GrantCosmeticInput {
 	kind: CosmeticKind!
 	cosmeticId: String!
 	"""
-	Why, for the audit log. 1 to 500 characters.
+	Why, for the audit log. Optional; up to 500 characters. Blank counts as none.
 	"""
-	reason: String!
+	reason: String
 }
 
 """
@@ -1809,6 +1827,10 @@ enum GrantSource {
 	The owners' top role, from the owner list.
 	"""
 	OWNER
+	"""
+	The account's "all cosmetics" flag: every badge and paint, computed, not stored per item.
+	"""
+	ALL_COSMETICS
 }
 
 """
@@ -2133,9 +2155,17 @@ type Mutation {
 	"""
 	deletePaint(id: String!): Boolean!
 	"""
-	Give an account a badge or paint, with a reason. Needs `cosmetics.grant`. Audited.
+	Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
 	"""
 	grantCosmetic(input: GrantCosmeticInput!): Entitlement!
+	"""
+	Turn an account's "all cosmetics" on or off. While on, the account is entitled to every
+	badge and paint, including ones made later (a computed source, no rows copied). Turning
+	it off takes back only that: anything it holds through a grant, purchase, code or event
+	stays, and a badge or paint it showed but no longer owns is unequipped. Needs
+	`cosmetics.grant`. Audited.
+	"""
+	setAllCosmetics(accountId: String!, enabled: Boolean!): AllCosmetics!
 	"""
 	Take a badge or paint away; if they showed it, it stops. False when they didn't own it.
 	Needs `cosmetics.grant`. Audited.
@@ -2254,6 +2284,11 @@ type Mutation {
 	first approval did instead of `not_pending`.
 	"""
 	approveEmote(id: String!, visibility: EmoteVisibility, idempotencyKey: String): Emote!
+	"""
+	Reset an account's uploader standing (ADR 0041) to 0 points and no streak. Needs
+	`users.restrict` or `users.restrict_uploads`. Audited (`account.karma_reset`).
+	"""
+	resetAccountKarma(accountId: String!): UploaderKarma!
 	"""
 	Add a reviewers' note to an emote (1 to 2000 characters). Needs `emotes.review`. Audited.
 	"""
@@ -3351,14 +3386,16 @@ type Query {
 	"""
 	permissions: [String!]!
 	"""
-	Pending emotes, oldest first. Needs `emotes.review` (the `PERSONAL` tab also takes
-	`emotes.review_personal`). `perPage` is 1 to 100, default 50. With `filter`: one tab (not
-	private, private, resolved, or the personal queue, ADR 0039), a search by name or
-	uploader, a personal-use state, and an order. A cursor only works for the same filter (`bad_cursor`).
+	Pending emotes, private ones with the rest (ADR 0042): subscribers' uploads first, then
+	everyone else's, each group newest first (`order: OLDEST` for oldest first). Needs
+	`emotes.review` (the `PERSONAL` tab also takes `emotes.review_personal`). `perPage` is 1
+	to 100, default 50. With `filter`: one tab (pending, resolved, or the personal queue, ADR
+	0039), a search by name or uploader, a personal-use state, and a sort (`filter.descending`,
+	when given, wins over `order`). A cursor only works for the same filter and order (`bad_cursor`).
 	Pass a page's `next` as `after` for the page after it (cursor paging, ADR 0030; `page` is
 	ignored then, and nothing is shown twice or skipped when rows are added meanwhile).
 	"""
-	reviewQueue(page: Int, perPage: Int, filter: ReviewQueueFilter, after: String): ReviewQueue!
+	reviewQueue(page: Int, perPage: Int, filter: ReviewQueueFilter, after: String, order: ReviewQueueOrder = NEWEST): ReviewQueue!
 	"""
 	Emotes that may duplicate one in the review queue: the same file (sha256) first, then
 	similar names, closest first; at most 12, any state but deleted. Needs `emotes.review`.
@@ -3382,6 +3419,16 @@ type Query {
 	`roles.manage` or `users.view`.
 	"""
 	accountsByLogin(logins: [String!]!): [LoginMatch!]!
+	"""
+	Your standing as an uploader (ADR 0041): points, streak, what the next approval adds, and
+	whether your uploads are listed without waiting for review. Signed in.
+	"""
+	myKarma: UploaderKarma!
+	"""
+	An account's standing as an uploader (ADR 0041). The account itself, or staff with
+	`users.view`, `users.restrict` or `users.restrict_uploads`.
+	"""
+	accountKarma(accountId: String!): UploaderKarma!
 	"""
 	Reviewers' notes on an emote, newest first (the latest 200). Needs `emotes.review`.
 	"""
@@ -3499,6 +3546,11 @@ type Query {
 	`shop.orders`.
 	"""
 	accountSubscriptions(accountId: String!): [AccountSubscription!]!
+	"""
+	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant` or
+	`entitlements.view`.
+	"""
+	accountAllCosmetics(accountId: String!): AllCosmetics!
 	"""
 	The entitlement graph of an account: every badge, paint and role it holds or held, where
 	each came from (staff, an order, a redeem code, an event, the User role, the owner list),
@@ -3695,11 +3747,15 @@ type ReviewCounts {
 	"""
 	Pending and not private: listed once its listing is approved.
 	"""
-	public: Int!
+	public: Int! @deprecated(reason: "Private uploads are reviewed in the main queue (ADR 0042): read `pending`. Still counts the pending uploads that aren't private.")
 	"""
 	Pending and private (every upload is unlisted until its listing is approved, ADR 0039).
 	"""
-	limited: Int!
+	limited: Int! @deprecated(reason: "Private uploads are reviewed in the main queue (ADR 0042): read `pending`. Still counts the pending private uploads.")
+	"""
+	Every pending upload, private or not: the main queue (ADR 0042).
+	"""
+	pending: Int!
 	"""
 	Personal use pending, emote usable: the personal queue (ADR 0039).
 	"""
@@ -3721,10 +3777,16 @@ type ReviewQueue {
 	page. Opaque: a list's cursor only works for the same list, filters and order.
 	"""
 	next: String
+	"""
+	The uploaders on this page who are subscribers (ADR 0042), as account IDs: their uploads
+	are listed above everyone else's.
+	"""
+	subscriberIds: [String!]!
 }
 
 """
-What `reviewQueue` lists. Every field is optional: none is every pending emote, oldest first.
+What `reviewQueue` lists. Every field is optional: none is every pending emote, subscribers'
+uploads first, newest first (ADR 0042).
 """
 input ReviewQueueFilter {
 	tab: ReviewTab
@@ -3734,7 +3796,8 @@ input ReviewQueueFilter {
 	search: String
 	sort: ReviewSort
 	"""
-	Newest (or Z) first. Default: oldest first, except `RESOLVED`, latest review first.
+	Newest (or Z) first. Default: for upload and review time, what `reviewQueue(order:)`
+	says (newest first unless `OLDEST`, ADR 0042); for names, A first.
 	"""
 	descending: Boolean
 	"""
@@ -3745,6 +3808,21 @@ input ReviewQueueFilter {
 	Only emotes whose personal use is in this state (ADR 0039), for example `APPROVED`.
 	"""
 	personalUse: ApprovalState
+}
+
+"""
+Which uploads of the review queue come first within the subscriber and the other group
+(ADR 0042).
+"""
+enum ReviewQueueOrder {
+	"""
+	The latest upload first. The default.
+	"""
+	NEWEST
+	"""
+	The earliest upload first.
+	"""
+	OLDEST
 }
 
 """
@@ -3780,11 +3858,11 @@ enum ReviewTab {
 	"""
 	Pending and not private: search shows it once its listing is approved.
 	"""
-	PUBLIC
+	PUBLIC @deprecated(reason: "Private uploads are reviewed in the main queue (ADR 0042): use PENDING. Still lists the pending uploads that aren't private.")
 	"""
 	Pending and private.
 	"""
-	LIMITED
+	LIMITED @deprecated(reason: "Private uploads are reviewed in the main queue (ADR 0042): use PENDING. Still lists the pending private uploads.")
 	"""
 	Approved or rejected by a reviewer.
 	"""
@@ -4466,6 +4544,48 @@ type UploadQuota {
 	uploads only.
 	"""
 	maxTall: Int!
+}
+
+"""
+An account's standing as an uploader (ADR 0041): points earned by uploads a reviewer
+approved for public listing, lost when staff deny, unlist or remove them, and by time. At
+`threshold` or more, new uploads are listed without waiting for review.
+"""
+type UploaderKarma {
+	"""
+	Points now, decay included. Never below `floor`.
+	"""
+	points: Int!
+	"""
+	Reviewer-approved uploads in a row since the last denial, unlisting or removal.
+	"""
+	streak: Int!
+	"""
+	What the next reviewer-approved upload adds: 1 for the 1st to 10th in a streak, 2 for
+	the 11th to 20th, 3 after that.
+	"""
+	nextApprovalAdds: Int!
+	"""
+	Points needed for instant approval (100).
+	"""
+	threshold: Int!
+	"""
+	The lowest points can go (-50).
+	"""
+	floor: Int!
+	"""
+	New uploads get their public listing approved on upload.
+	"""
+	instantApproval: Boolean!
+	"""
+	The last upload a reviewer approved for public listing.
+	"""
+	lastApprovedAt: String
+	"""
+	When the next 10 points go if nothing else is approved by then: every full 30 days since
+	`lastApprovedAt`. Null with no approval yet, or at the floor.
+	"""
+	nextDecayAt: String
 }
 
 """

@@ -1,13 +1,17 @@
 <script lang="ts">
   import Dialog from '$lib/components/Dialog.svelte';
-  import Segmented from '$lib/components/Segmented.svelte';
-  // Give an account a badge or paint, with a reason for the audit log (cosmetics.grant). Either
-  // the cosmetic is fixed (from its admin row) and you find the account by its Twitch or Kick
-  // login, or the account is fixed (admin Users) and you pick from what it doesn't own yet.
+  import UserFilter from '$lib/components/UserFilter.svelte';
+  import type { Person } from '$lib/components/user-filter';
+  // Give an account a badge or paint, with an optional reason for the audit log (cosmetics.grant).
+  // Either the cosmetic is fixed (from its admin row) and you search for the account by name or by
+  // any Twitch or Kick login (the site's account picker), or the account is fixed (admin Users)
+  // and you pick from what it doesn't own yet.
   import { gql } from '$lib/api';
-  import type { CosmeticKind, Platform } from '$lib/gql/graphql';
+  import type { CosmeticKind } from '$lib/gql/graphql';
   import { iso } from '$lib/format';
-  import { GRANT_COSMETIC, USER } from '$lib/queries';
+  import { GRANT_COSMETIC } from '$lib/queries';
+  import { pastedAccount } from './people';
+  import { who } from './names.svelte';
   import { notify } from '$lib/tool/notices.svelte';
 
   type Choice = { id: string; name: string };
@@ -16,15 +20,16 @@
     /** The cosmetic to give; or leave it out and pass `choices`. */
     cosmetic?: Choice;
     choices?: Choice[];
-    /** The account to give it to; or leave it out to find one by login. */
+    /** The account to give it to; or leave it out to search for one. */
     account?: { id: string; displayName: string };
     ongranted?: () => void;
   };
   let { kind, cosmetic, choices = [], account, ongranted }: Props = $props();
 
   let dialog: Dialog;
-  let platform = $state<Platform>('TWITCH');
-  let login = $state('');
+  // The account picked in the search: its id, and its name when the search gave it.
+  let target = $state('');
+  let targetName = $state('');
   let pick = $state('');
   let reason = $state('');
   let busy = $state(false);
@@ -37,7 +42,8 @@
 
   export function open(what?: Choice) {
     chosen = what;
-    login = '';
+    target = '';
+    targetName = '';
     reason = '';
     problem = '';
     pick = choices[0]?.id ?? '';
@@ -50,20 +56,15 @@
     problem = '';
     const what = fixed ?? choices.find((c) => c.id === pick);
     if (!what) return void (problem = `Select a ${noun}.`);
-    if (!reason.trim()) return void (problem = 'Enter a reason for the audit log.');
+    const to = account ? account.id : target;
+    if (!to) return void (problem = 'Search for an account.');
     busy = true;
     try {
-      let to = account;
-      if (!to) {
-        const name = login.trim().replace(/^@/, '').toLowerCase();
-        if (!name) return void (problem = 'Enter a login.');
-        const found = (await gql(USER, { platform, login: name })).channelByLogin;
-        if (!found) return void (problem = 'No account with that login has signed in to cyex.tv.');
-        to = found.account;
-      }
-      await gql(GRANT_COSMETIC, { input: { accountId: to.id, kind, cosmeticId: what.id, reason: reason.trim() } });
+      const text = reason.trim();
+      await gql(GRANT_COSMETIC, { input: { accountId: to, kind, cosmeticId: what.id, reason: text || null } });
       dialog.close();
-      notify(`Granted ${iso(what.name)} to ${iso(to.displayName)}.`);
+      const name = account?.displayName ?? (targetName || who(to)?.name || 'the account');
+      notify(`Granted ${iso(what.name)} to ${iso(name)}.`);
       ongranted?.();
     } catch (err) {
       problem = err instanceof Error ? err.message : 'Couldn’t grant cosmetic. Try again.';
@@ -77,10 +78,10 @@
   <div>
     {#if !account}
       <div class="adm-lv">
-        <span class="l" id="grant-plat">Account</span>
+        <span class="l">Account</span>
         <div class="v who">
-          <Segmented label="Account platform" size="s" options={[{ value: 'TWITCH', label: 'Twitch', icon: 'twitch' }, { value: 'KICK', label: 'Kick', icon: 'kick' }]} value={platform} onchange={(v) => (platform = v)} />
-          <input class="ui-input" bind:value={login} placeholder="Login" aria-label="Login" autocomplete="off" spellcheck="false" />
+          <UserFilter label="Account" hideLabel placeholder="Find an account…" width="100%" value={target} ids={pastedAccount}
+            onchange={(id: string, p: Person | null) => { target = id; targetName = p?.account.displayName ?? ''; }} />
         </div>
       </div>
     {/if}
@@ -99,7 +100,7 @@
       </label>
     {/if}
     <label class="adm-lv top">
-      <span class="l">Reason<small>Kept in the audit log</small></span>
+      <span class="l">Reason<small>Optional, kept in the audit log</small></span>
       <span class="v"><textarea class="ui-input" rows="3" maxlength="500" bind:value={reason} placeholder="Why they get it"></textarea></span>
     </label>
   </div>
@@ -111,8 +112,7 @@
 </Dialog>
 
 <style>
-  .who { display: flex; flex-wrap: wrap; gap: 8px; }
-  .who .ui-input { flex: 1; min-width: 140px; }
+  .who { min-width: 0; }
   .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }
   .adm-lv.top { align-items: start; }
   textarea { resize: vertical; min-height: 72px; }

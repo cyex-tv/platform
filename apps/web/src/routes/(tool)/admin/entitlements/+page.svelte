@@ -78,6 +78,22 @@
   let view = $state<'graph' | 'tree' | 'list'>('graph');
   let layout = $state<'force' | 'radial'>('force');
   let nodeSize = $state(4);
+  // Fix layout: the nodes stay where they are. Remembered per viewer (the browser may refuse storage).
+  const FIXED_KEY = 'cyex.admin.graph.fixed';
+  let fixed = $state(false);
+  try {
+    fixed = localStorage.getItem(FIXED_KEY) === '1';
+  } catch {
+    /* no storage: starts unfixed */
+  }
+  function setFixed(on: boolean) {
+    fixed = on;
+    try {
+      localStorage.setItem(FIXED_KEY, on ? '1' : '0');
+    } catch {
+      /* not remembered */
+    }
+  }
   let hidden = $state<ReadonlySet<NodeKind>>(new Set());
   const graph = $derived(L.data ? buildGraph(L.data.grants, { kind: L.data.kind, id: L.data.id, name: L.data.name }, show) : null);
   const counts = $derived(graph ? kindCounts(graph.nodes) : null);
@@ -250,6 +266,7 @@
                 <p class="who"><span class="dot" style:--c="var(--node-{graph.byId.get(graph.root)?.kind})"></span><strong><bdi>{rootLabel}</bdi></strong></p>
                 <div class="ctl">
                   <Segmented label="Layout" size="s" options={[{ value: 'force', label: 'Force' }, { value: 'radial', label: 'Radial' }]} value={layout} onchange={(v) => (layout = v)} />
+                  <label class="fix"><input type="checkbox" checked={fixed} disabled={layout !== 'force'} onchange={(e) => setFixed(e.currentTarget.checked)} /><span>Fix layout</span></label>
                   <label class="size"><span class="sl">Node size</span>
                     <input class="ui-input" type="number" min="1" max="10" step="1" value={nodeSize}
                       oninput={(e) => { const v = Number(e.currentTarget.value); if (v >= 1 && v <= 10) nodeSize = Math.round(v); }} />
@@ -263,7 +280,7 @@
               </div>
               <div class="ground">
                 {#if shown.nodes.length > 1}
-                  <GraphCanvas bind:this={canvasApi} {graph} {hidden} {selected} matches={matchSet} {layout} size={nodeSize} {labelOf} {names}
+                  <GraphCanvas bind:this={canvasApi} {graph} {hidden} {selected} matches={matchSet} {layout} {fixed} size={nodeSize} {labelOf} {names}
                     label="Entitlement graph of {rootLabel}" {description} onselect={pickNode} onopen={openNode} />
                 {:else}
                   <State bare title={show === 'held' ? 'No active entitlements.' : 'No entitlements yet.'} />
@@ -359,6 +376,8 @@
   .who { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; font-size: var(--t-small); }
   .who bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  .fix { display: flex; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--muted); cursor: pointer; }
+  .fix input { accent-color: var(--accent); }
   .size { display: flex; align-items: center; gap: 8px; font-size: var(--t-small); color: var(--muted); }
   .size input { width: 64px; min-height: 30px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .zoom { display: flex; align-items: center; gap: 2px; }

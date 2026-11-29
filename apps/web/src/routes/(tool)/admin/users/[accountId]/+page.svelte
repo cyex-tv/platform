@@ -1,7 +1,7 @@
 <script lang="ts">
   // One account as staff see it, the Inspector shape of the public profile: the person in the
   // panel on the right (above the content under 1100px), the groups as tabs (?s=): moderation (restrictions, staff notes,
-  // sessions), roles and cosmetics, billing (orders, subscriptions),
+  // sessions), roles, cosmetics (grants, "all cosmetics", and how each item is attached), billing (orders, subscriptions),
   // content (uploads, sets, reports about and by them) and activity (the audit log). Each part
   // shows only what your permissions allow, and a failure in one part never takes the others down.
   import { page } from '$app/state';
@@ -15,6 +15,7 @@
   import AccountBilling from '$lib/admin/AccountBilling.svelte';
   import AccountSetsPanel from '$lib/admin/AccountSetsPanel.svelte';
   import AccountEditorsPanel from '$lib/admin/AccountEditorsPanel.svelte';
+  import AccountKarma from '$lib/admin/AccountKarma.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import Box from '$lib/admin/ui/Box.svelte';
@@ -29,6 +30,8 @@
   import AccountReports from '$lib/admin/AccountReports.svelte';
   import AccountUploads from '$lib/admin/AccountUploads.svelte';
   import UserCosmetics from '$lib/admin/UserCosmetics.svelte';
+  import AccountEntitlements from '$lib/admin/AccountEntitlements.svelte';
+  import AllCosmeticsFlag from '$lib/admin/AllCosmeticsFlag.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { lookFor, NO_LOOK, type Look } from '$lib/cosmetics/store.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
@@ -53,6 +56,8 @@
   let allRoles = $state<RoleFieldsFragment[]>([]);
   let pick = $state('');
   let look = $state<Look>(NO_LOOK);
+  // Bumped when the all-cosmetics flag changes, so the lists beside it are read again.
+  let attached = $state(0);
 
   // Roles you may give that they don't have yet (the API says which you may give).
   const assignable = $derived(allRoles.filter((r) => r.assignable && !roles.some((x) => x.id === r.id)));
@@ -119,6 +124,7 @@
   const me = $derived(session.me?.id);
   const canNotes = can('users.notes');
   const canSessions = can('users.sessions');
+  const canKarma = can('users.view') || can('users.restrict') || can('users.restrict_uploads');
   const canBilling = can('billing.view') || can('shop.orders');
   const canGraph = can('entitlements.view') || can('cosmetics.grant');
   // Sessions end when the account is blocked: ask again after a change.
@@ -127,8 +133,9 @@
   // The groups this viewer has something in: the tabs (?s=), the first one when none is asked for.
   const groups = $derived(
     [
-      { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions },
-      { id: 'roles', label: 'Roles and cosmetics', icon: 'key' as const, show: canRoles || can('cosmetics.grant') },
+      { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions || canKarma },
+      { id: 'roles', label: 'Roles', icon: 'key' as const, show: canRoles },
+      { id: 'cosmetics', label: 'Cosmetics', icon: 'brush' as const, show: canGraph },
       { id: 'billing', label: 'Billing', icon: 'shopping-bag' as const, show: canBilling },
       { id: 'content', label: 'Content', icon: 'folder' as const, show: canUploads || canReports || canEditors },
       { id: 'activity', label: 'Activity', icon: 'activity' as const, show: can('audit.view') },
@@ -205,6 +212,7 @@
     <div class="stack">
       {#if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
+        {#if canKarma}<AccountKarma accountId={account.id} />{/if}
         <div class="cols">
           {#if canNotes}<StaffNotes accountId={account.id} />{/if}
           {#if canSessions}<AccountSessions accountId={account.id} refresh={sessionKey} />{/if}
@@ -234,7 +242,14 @@
           </Box>
           <AccountPermissions accountId={account.id} refresh={roles.map((r) => r.id).join()} />
         {/if}
-        {#if can('cosmetics.grant')}<UserCosmetics account={account} />{/if}
+      {:else if section === 'cosmetics'}
+        {#if can('cosmetics.grant')}
+          <AllCosmeticsFlag accountId={account.id} onchange={() => (attached += 1)} />
+          {#key attached}<UserCosmetics account={account} />{/key}
+        {/if}
+        <Box title="How each is attached">
+          {#key attached}<AccountEntitlements accountId={account.id} />{/key}
+        </Box>
       {:else if section === 'billing'}
         <AccountBilling accountId={account.id} />
       {:else if section === 'content'}

@@ -203,6 +203,16 @@ pub async fn cosmetic_grants(
         .await?)
 }
 
+/// Every badge or paint of a kind: its id and name, by name.
+pub async fn catalog_names(conn: &mut PgConnection, kind: &str) -> DbResult<Vec<(Uuid, String)>> {
+    let sql = if kind == "badge" {
+        "SELECT id, name FROM badges ORDER BY lower(name), id"
+    } else {
+        "SELECT id, name FROM paints ORDER BY lower(name), id"
+    };
+    Ok(sqlx::query_as(sql).fetch_all(conn).await?)
+}
+
 /// A badge or paint an order gave and its refund took back.
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct RefundedGrant {

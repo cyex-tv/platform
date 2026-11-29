@@ -337,8 +337,9 @@ pub struct GrantCosmetic {
     pub account_id: String,
     pub kind: CosmeticKind,
     pub cosmetic_id: String,
-    /// Why, for the audit log. 1 to 500 characters.
-    pub reason: String,
+    /// Why, for the audit log. Optional; up to 500 characters. Blank counts as none.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// Multipart upload (REST only): a badge or paint picture.
