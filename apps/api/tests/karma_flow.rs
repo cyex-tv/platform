@@ -1,0 +1,511 @@
+//! Uploader karma (ADR 0041): the steps of a streak, what denials, unlistings, removals and time
+//! take, the floor, instant approval at the threshold, and that automatic approvals earn nothing.
+//! Through the real router against a real Postgres and the in-memory store; runs when
+//! `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips otherwise.
+
+mod common;
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::Request;
+use chrono::Duration;
+use common::TestDb;
+use cyex_tv_api::state::AppState;
+use cyex_tv_auth::{Auth, AuthConfig, tokens};
+use cyex_tv_db::accounts::{self, Profile};
+use cyex_tv_db::emotes::{self, NewEmote};
+use cyex_tv_db::sessions::{self, SessionKind};
+use cyex_tv_db::{editors, roles};
+use cyex_tv_shared::model::Platform;
+use cyex_tv_storage::Store;
+use http_body_util::BodyExt;
+use image::{ImageFormat, Rgba, RgbaImage};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+struct User {
+    id: Uuid,
+    token: String,
+}
+
+struct World {
+    db: TestDb,
+    app: Router,
+}
+
+const KARMA: &str = "{ myKarma { points streak nextApprovalAdds threshold floor instantApproval lastApprovedAt nextDecayAt } }";
+const APPROVE: &str = "mutation($ids: [String!]!) { reviewEmotes(ids: $ids, verdict: APPROVE) { done failed { id code } } }";
+const DENY: &str = "mutation($ids: [String!]!) { reviewApprovals(ids: $ids, input: { publicListing: DENY, reason: \"Not for the listings\", onlyPending: false }) { done failed { id code } } }";
+const UNLIST: &str = "mutation($id: String!) { setEmoteFlags(id: $id, input: { visibility: UNLISTED }) { visibility } }";
+const DELETE: &str = "mutation($id: String!) { deleteEmote(id: $id) }";
+const TAKEDOWN: &str =
+    "mutation($id: String!) { takedownEmote(id: $id, reason: \"Copied art\") { state } }";
+const STAFF_KARMA: &str = "query($a: String!) { accountKarma(accountId: $a) { points streak } }";
+const RESET: &str = "mutation($a: String!) { resetAccountKarma(accountId: $a) { points streak } }";
+
+const BOUNDARY: &str = "cyextvboundaryKarma0gW";
+
+fn png(seed: u8) -> Vec<u8> {
+    let img = RgbaImage::from_fn(64, 64, |x, y| Rgba([x as u8 * 4, y as u8 * 4, seed, 255]));
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn form(name: &str, file: &[u8]) -> Vec<u8> {
+    let mut body = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"emote.png\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(file);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
+}
+
+impl World {
+    async fn new() -> Option<Self> {
+        let db = TestDb::new().await?;
+        let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+        let state = AppState::new(db.pool.clone(), auth)
+            .with_cdn_url("https://cdn.example.test")
+            .with_store(Store::memory());
+        Some(Self {
+            app: cyex_tv_api::app(state),
+            db,
+        })
+    }
+
+    /// A Twitch user with a site session and the given permissions (one role).
+    async fn user(&self, twitch_id: &str, permissions: &[&str]) -> User {
+        let mut conn = self.db.conn().await;
+        let login = format!("user{twitch_id}");
+        let signed = accounts::sign_in(
+            &mut conn,
+            Profile {
+                platform: Platform::Twitch,
+                platform_user_id: twitch_id,
+                login: &login,
+                display_name: &login,
+                avatar: None,
+            },
+        )
+        .await
+        .unwrap();
+        if !permissions.is_empty() {
+            let role = roles::create(
+                &mut conn,
+                &roles::NewRole {
+                    name: &format!("staff {twitch_id}"),
+                    description: None,
+                    position: 1,
+                    permissions,
+                    created_by: None,
+                },
+            )
+            .await
+            .unwrap();
+            roles::assign(&mut conn, signed.account.id, role.id, None)
+                .await
+                .unwrap();
+        }
+        let token = tokens::random_token();
+        sessions::create(
+            &mut conn,
+            &tokens::hash(&token),
+            signed.account.id,
+            SessionKind::Site,
+            Duration::days(1),
+        )
+        .await
+        .unwrap();
+        User {
+            id: signed.account.id,
+            token,
+        }
+    }
+
+    /// A pending emote of `owner`, as its public ID.
+    async fn emote(&self, owner: &User, name: &str) -> String {
+        let mut conn = self.db.conn().await;
+        let emote = emotes::create(
+            &mut conn,
+            &NewEmote {
+                owner_account_id: owner.id,
+                name,
+                ..NewEmote::default()
+            },
+        )
+        .await
+        .unwrap();
+        self.db.public(emote.id).await
+    }
+
+    async fn emotes(&self, owner: &User, n: usize) -> Vec<String> {
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            out.push(self.emote(owner, &format!("karma{i}")).await);
+        }
+        out
+    }
+
+    async fn send(&self, user: &User, request: axum::http::request::Builder, body: Body) -> Value {
+        let request = request
+            .header(
+                "cookie",
+                format!("{}={}", cyex_tv_auth::cookies::SESSION, user.token),
+            )
+            .header("origin", "https://cyex.tv")
+            .body(body)
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+    }
+
+    async fn gql(&self, user: &User, query: &str, variables: Value) -> Value {
+        self.send(
+            user,
+            Request::post("/v1/gql").header("content-type", "application/json"),
+            Body::from(json!({ "query": query, "variables": variables }).to_string()),
+        )
+        .await
+    }
+
+    /// `gql` that must succeed: its data.
+    async fn ok(&self, user: &User, query: &str, variables: Value) -> Value {
+        let body = self.gql(user, query, variables).await;
+        assert!(body["errors"].is_null(), "{body}");
+        body["data"].clone()
+    }
+
+    async fn karma(&self, user: &User) -> Value {
+        self.ok(user, KARMA, json!({})).await["myKarma"].clone()
+    }
+
+    async fn points(&self, user: &User) -> (i64, i64) {
+        let k = self.karma(user).await;
+        (k["points"].as_i64().unwrap(), k["streak"].as_i64().unwrap())
+    }
+
+    async fn upload(&self, user: &User, name: &str, seed: u8) -> Value {
+        self.send(
+            user,
+            Request::post("/v1/emotes").header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            ),
+            Body::from(form(name, &png(seed))),
+        )
+        .await
+    }
+
+    /// Writes an account's karma row straight in the database.
+    async fn set_karma(
+        &self,
+        user: &User,
+        points: i32,
+        streak: i32,
+        approved_days_ago: Option<i32>,
+    ) {
+        let mut conn = self.db.conn().await;
+        sqlx::query(
+            "INSERT INTO uploader_karma (account_id, points, streak, last_approved_at)
+             VALUES ($1, $2, $3, now() - make_interval(days => $4))
+             ON CONFLICT (account_id) DO UPDATE
+             SET points = $2, streak = $3, last_approved_at = now() - make_interval(days => $4),
+                 decayed_periods = 0",
+        )
+        .bind(user.id)
+        .bind(points)
+        .bind(streak)
+        .bind(approved_days_ago)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_streak_earns_more_as_it_grows() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review"]).await;
+    let alice = w.user("2", &[]).await;
+    let k = w.karma(&alice).await;
+    assert_eq!(
+        k,
+        json!({ "points": 0, "streak": 0, "nextApprovalAdds": 1, "threshold": 100, "floor": -50,
+                "instantApproval": false, "lastApprovedAt": null, "nextDecayAt": null })
+    );
+
+    // The 1st to 10th approval in a row add 1 each.
+    let ids = w.emotes(&alice, 21).await;
+    let r = w.ok(&mod_, APPROVE, json!({ "ids": ids[..10] })).await;
+    assert_eq!(r["reviewEmotes"]["done"].as_array().unwrap().len(), 10);
+    let k = w.karma(&alice).await;
+    assert_eq!(
+        (k["points"].clone(), k["streak"].clone()),
+        (json!(10), json!(10))
+    );
+    assert_eq!(k["nextApprovalAdds"], 2);
+    assert!(k["nextDecayAt"].is_string());
+    // The 11th to 20th add 2, from the 21st on 3.
+    w.ok(&mod_, APPROVE, json!({ "ids": ids[10..20] })).await;
+    assert_eq!(w.points(&alice).await, (30, 20));
+    assert_eq!(w.karma(&alice).await["nextApprovalAdds"], 3);
+    w.ok(&mod_, APPROVE, json!({ "ids": ids[20..] })).await;
+    assert_eq!(w.points(&alice).await, (33, 21));
+
+    // A reviewer approving their own upload earns nothing.
+    let own = w.emote(&mod_, "mine").await;
+    w.ok(&mod_, APPROVE, json!({ "ids": [own] })).await;
+    assert_eq!(w.points(&mod_).await, (0, 0));
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_denial_or_an_unlisting_costs_four_and_the_streak() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review", "emotes.flags"]).await;
+    let alice = w.user("2", &[]).await;
+    let ids = w.emotes(&alice, 4).await;
+    w.ok(&mod_, APPROVE, json!({ "ids": ids[..3] })).await;
+    assert_eq!(w.points(&alice).await, (3, 3));
+
+    // A pending upload's listing denied.
+    w.ok(&mod_, DENY, json!({ "ids": [ids[3]] })).await;
+    assert_eq!(w.points(&alice).await, (-1, 0));
+    // An approved one unlisted by a moderator.
+    let r = w.ok(&mod_, UNLIST, json!({ "id": ids[0] })).await;
+    assert_eq!(r["setEmoteFlags"]["visibility"], "UNLISTED");
+    assert_eq!(w.points(&alice).await, (-5, 0));
+    // Unlisting it again changes nothing; approving it again earns nothing (it counted once).
+    w.ok(&mod_, UNLIST, json!({ "id": ids[0] })).await;
+    assert_eq!(w.points(&alice).await, (-5, 0));
+    w.ok(
+        &mod_,
+        "mutation($ids: [String!]!) { reviewApprovals(ids: $ids, input: { publicListing: APPROVE, onlyPending: false }) { done } }",
+        json!({ "ids": [ids[0]] }),
+    )
+    .await;
+    assert_eq!(w.points(&alice).await, (-5, 0));
+    // A rejection is a denied listing too.
+    let other = w.emote(&alice, "rejected").await;
+    w.ok(
+        &mod_,
+        "mutation($id: String!) { rejectEmote(id: $id, reason: \"Blurry\") { state } }",
+        json!({ "id": other }),
+    )
+    .await;
+    assert_eq!(w.points(&alice).await, (-9, 0));
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn staff_removing_an_upload_costs_ten_its_owner_and_editors_do_not() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w
+        .user(
+            "1",
+            &["emotes.review", "emotes.delete_any", "emotes.takedown"],
+        )
+        .await;
+    let alice = w.user("2", &[]).await;
+    let editor = w.user("3", &[]).await;
+    let staff_editor = w.user("4", &["emotes.delete_any"]).await;
+    {
+        let mut conn = w.db.conn().await;
+        for who in [&editor, &staff_editor] {
+            editors::add(
+                &mut conn,
+                alice.id,
+                who.id,
+                &["emote_manage".to_owned()],
+                None,
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let ids = w.emotes(&alice, 6).await;
+    w.ok(&mod_, APPROVE, json!({ "ids": ids })).await;
+    assert_eq!(w.points(&alice).await, (6, 6));
+
+    // The owner, an editor, or staff who are also the owner's editor: nothing lost.
+    assert_eq!(
+        w.ok(&alice, DELETE, json!({ "id": ids[0] })).await["deleteEmote"],
+        true
+    );
+    assert_eq!(
+        w.ok(&editor, DELETE, json!({ "id": ids[1] })).await["deleteEmote"],
+        true
+    );
+    assert_eq!(
+        w.ok(&staff_editor, DELETE, json!({ "id": ids[2] })).await["deleteEmote"],
+        true
+    );
+    assert_eq!(w.points(&alice).await, (6, 6));
+
+    // Staff deleting it: -10 and the streak.
+    assert_eq!(
+        w.ok(&mod_, DELETE, json!({ "id": ids[3] })).await["deleteEmote"],
+        true
+    );
+    assert_eq!(w.points(&alice).await, (-4, 0));
+    // A takedown: -10, once.
+    let r = w.ok(&mod_, TAKEDOWN, json!({ "id": ids[4] })).await;
+    assert_eq!(r["takedownEmote"]["state"], "TAKEN_DOWN");
+    assert_eq!(w.points(&alice).await, (-14, 0));
+    // Clearing away the taken-down emote costs nothing more.
+    w.ok(&mod_, DELETE, json!({ "id": ids[4] })).await;
+    assert_eq!(w.points(&alice).await, (-14, 0));
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn points_decay_without_approvals_and_stop_at_the_floor() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review", "emotes.takedown"]).await;
+    let alice = w.user("2", &[]).await;
+
+    // Two full 30-day periods since the last approval: -20.
+    w.set_karma(&alice, 50, 7, Some(61)).await;
+    let k = w.karma(&alice).await;
+    assert_eq!(k["points"], 30);
+    assert_eq!(k["streak"], 7);
+    assert!(k["nextDecayAt"].is_string());
+    // A penalty takes the decay in once: reading again doesn't take it twice.
+    let id = w.emote(&alice, "gone").await;
+    w.ok(&mod_, TAKEDOWN, json!({ "id": id })).await;
+    assert_eq!(w.points(&alice).await, (20, 0));
+    assert_eq!(w.points(&alice).await, (20, 0));
+    // An approval starts the clock again.
+    let id = w.emote(&alice, "fresh").await;
+    w.ok(&mod_, APPROVE, json!({ "ids": [id] })).await;
+    assert_eq!(w.points(&alice).await, (21, 1));
+
+    // The floor: never below -50, by penalties or by time.
+    w.set_karma(&alice, -45, 0, Some(1)).await;
+    let id = w.emote(&alice, "floor").await;
+    w.ok(&mod_, TAKEDOWN, json!({ "id": id })).await;
+    assert_eq!(w.points(&alice).await, (-50, 0));
+    w.set_karma(&alice, 10, 0, Some(3000)).await;
+    let k = w.karma(&alice).await;
+    assert_eq!(k["points"], -50);
+    assert!(k["nextDecayAt"].is_null());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_threshold_grants_instant_approval_which_earns_nothing() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review", "emotes.flags"]).await;
+    let alice = w.user("2", &[]).await;
+
+    // Below 100: an upload waits for review as before.
+    w.set_karma(&alice, 99, 40, Some(1)).await;
+    assert_eq!(w.karma(&alice).await["instantApproval"], false);
+    let r = w.upload(&alice, "waits", 1).await;
+    assert_eq!(r["state"], "pending", "{r}");
+
+    // At 100: the listing is approved on upload, personal use still waits, nothing earned.
+    w.set_karma(&alice, 100, 40, Some(1)).await;
+    assert_eq!(w.karma(&alice).await["instantApproval"], true);
+    let r = w.upload(&alice, "instant", 2).await;
+    assert_eq!(r["state"], "approved", "{r}");
+    assert_eq!(r["visibility"], "public");
+    assert_eq!(r["approvals"]["public_listing"], "approved");
+    assert_eq!(r["approvals"]["personal_use"], "pending");
+    assert_eq!(w.points(&alice).await, (100, 40));
+    let id = r["id"].as_str().unwrap().to_owned();
+    // In the audit log as an approval by nobody, because of karma.
+    let mut conn = w.db.conn().await;
+    let (actor, after): (Option<Uuid>, Value) = sqlx::query_as(
+        "SELECT actor_account_id, after_json FROM audit_log
+         WHERE action = 'emote.approved' AND target_kind = 'emote' AND target_id = $1",
+    )
+    .bind(cyex_tv_db::ids::to_text(w.db.row(&id).await))
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!(actor, None);
+    assert_eq!(after["via"], "karma");
+    assert_eq!(after["automatic"], true);
+    // Not in the main queue; a later approval of it earns nothing either.
+    let q = w
+        .ok(&mod_, "{ reviewQueue { items { id } } }", json!({}))
+        .await;
+    assert!(
+        !q["reviewQueue"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == id)
+    );
+
+    // A moderator unlisting it still costs 4, and below 100 the status goes.
+    w.ok(&mod_, UNLIST, json!({ "id": id })).await;
+    let k = w.karma(&alice).await;
+    assert_eq!(
+        (k["points"].clone(), k["instantApproval"].clone()),
+        (json!(96), json!(false))
+    );
+    let r = w.upload(&alice, "waitsAgain", 3).await;
+    assert_eq!(r["state"], "pending", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn staff_see_and_reset_karma() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let viewer = w.user("1", &["users.view"]).await;
+    let keeper = w.user("2", &["users.restrict_uploads"]).await;
+    let alice = w.user("3", &[]).await;
+    let bob = w.user("4", &[]).await;
+    w.set_karma(&alice, 80, 12, Some(2)).await;
+    let a = w.db.public(alice.id).await;
+
+    let r = w.ok(&viewer, STAFF_KARMA, json!({ "a": a })).await;
+    assert_eq!(r["accountKarma"], json!({ "points": 80, "streak": 12 }));
+    // The account itself may read its own; someone else may not.
+    assert_eq!(
+        w.ok(&alice, STAFF_KARMA, json!({ "a": a })).await["accountKarma"]["points"],
+        80
+    );
+    let r = w.gql(&bob, STAFF_KARMA, json!({ "a": a })).await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
+    // Reading isn't resetting.
+    let r = w.gql(&viewer, RESET, json!({ "a": a })).await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
+
+    let r = w.ok(&keeper, RESET, json!({ "a": a })).await;
+    assert_eq!(r["resetAccountKarma"], json!({ "points": 0, "streak": 0 }));
+    assert_eq!(w.points(&alice).await, (0, 0));
+    let mut conn = w.db.conn().await;
+    let (actor, before): (Option<Uuid>, Value) = sqlx::query_as(
+        "SELECT actor_account_id, before_json FROM audit_log WHERE action = 'account.karma_reset'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!(actor, Some(keeper.id));
+    assert_eq!(before["points"], 80);
+    w.db.close().await;
+}

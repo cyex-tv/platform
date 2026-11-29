@@ -1000,6 +1000,11 @@ async fn every_site_operation_runs_against_the_real_api() {
     // Staff pages about an account.
     let ttid = t.tid();
     c.op(os, "AdminAccount", json!({ "accountId": ttid })).await;
+    // Uploader karma (ADR 0041): staff read and reset it, the account reads its own.
+    c.op(os, "AccountKarma", json!({ "accountId": ttid })).await;
+    c.op(os, "ResetAccountKarma", json!({ "accountId": ttid }))
+        .await;
+    c.op(ts, "MyKarma", json!({})).await;
     c.op(
         os,
         "UserDetails",

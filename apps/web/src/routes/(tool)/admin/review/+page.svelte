@@ -1,9 +1,11 @@
 <script lang="ts">
   import { media, PANEL, SMALL } from '$lib/media.svelte';
   // The emote review queue, a workspace: the queue on the left as a contact sheet of small tiles
-  // (picture, name, uploader, flags; 50 a page, the server pages) under one toolbar (tabs by kind:
-  // public, unlisted and private, personal use, resolved; a search by name or uploader; one
-  // uploader (UserFilter: focused empty, the 5 with the most uploads in this tab); sort and order),
+  // (picture, name, uploader, flags; 50 a page, the server pages) under one toolbar (tabs: pending
+  // uploads, private ones included (ADR 0042), personal use, resolved; a search by name or
+  // uploader; one uploader (UserFilter: focused empty, the 5 with the most uploads in this tab);
+  // sort and order, newest first by default). Subscribers' uploads always come first and carry a
+  // Subscriber mark (ADR 0042).
   // and on wide windows the picked upload in a large inspector on the right (ReviewInspector: every
   // size, chat, uploader and their history, duplicates, activity and notes, the verdicts at its
   // foot). Narrow windows open the same upload in the full-screen dialog (ReviewDetail).
@@ -29,7 +31,7 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { clean, count, date, dateTime, iso } from '$lib/format';
-  import type { EmoteFieldsFragment, ReviewSort, ReviewTab } from '$lib/gql/graphql';
+  import type { EmoteFieldsFragment, ReviewQueueOrder, ReviewSort, ReviewTab } from '$lib/gql/graphql';
   import { REJECT, REQUEUE_EMOTES, REVIEW_APPROVALS, REVIEW_EMOTES, REVIEW_QUEUE, REVIEW_TOP_UPLOADERS, REVIEW_REASONS } from '$lib/queries';
   import IconButton from '$lib/components/IconButton.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -62,13 +64,14 @@
   const editReasons = can('review.settings');
   // What this reviewer may decide: the listing (emotes.review) and personal use (emotes.review_personal).
   const reviewer = $derived<Reviewer>({ listing: can('emotes.review'), personal: can('emotes.review_personal') });
-  type Tab = 'public' | 'limited' | 'personal' | 'resolved';
+  type Tab = 'pending' | 'personal' | 'resolved';
   type Sort = 'uploaded' | 'reviewed' | 'uploader' | 'name';
 
   // The address holds the view: tab, search, uploader, sort, order, page.
   const p = $derived(page.url.searchParams);
-  // Someone who only reviews personal use has just that queue.
-  const tab = $derived<Tab>(!reviewer.listing || p.get('tab') === 'personal' ? 'personal' : p.get('tab') === 'limited' ? 'limited' : p.get('tab') === 'resolved' ? 'resolved' : 'public');
+  // Someone who only reviews personal use has just that queue. Old links to the public or private
+  // tab open the one pending queue.
+  const tab = $derived<Tab>(!reviewer.listing || p.get('tab') === 'personal' ? 'personal' : p.get('tab') === 'resolved' ? 'resolved' : 'pending');
   const mode = $derived<Mode>(tab === 'personal' ? 'personal' : 'main');
   const actions = $derived(actionsFor(mode, reviewer));
   const resolved = $derived(tab === 'resolved');
@@ -77,7 +80,9 @@
     if (s === 'uploader' || s === 'name' || (s === 'reviewed' && resolved) || s === 'uploaded') return s;
     return resolved ? 'reviewed' : 'uploaded';
   });
-  const desc = $derived(p.has('order') ? p.get('order') === 'desc' : resolved);
+  const byText = $derived(sort === 'name' || sort === 'uploader');
+  // Times newest first by default (ADR 0042), names A to Z.
+  const desc = $derived(p.has('order') ? p.get('order') === 'desc' : !byText);
   const pageNo = $derived(Math.max(1, Number(p.get('page')) || 1));
   let search = $state(page.url.searchParams.get('q') ?? '');
 
@@ -103,9 +108,11 @@
       search: p.get('q') || null,
       uploaderId: p.get('uploader') || null,
       sort: sort.toUpperCase() as ReviewSort,
-      descending: desc,
+      // Names take `descending`; times the queue's order (newest or oldest first).
+      descending: byText ? desc : null,
     };
-    return (await gql(REVIEW_QUEUE, { page: pageNo, perPage: PER_PAGE, filter }, fetch)).reviewQueue;
+    const order: ReviewQueueOrder = desc ? 'NEWEST' : 'OLDEST';
+    return (await gql(REVIEW_QUEUE, { page: pageNo, perPage: PER_PAGE, filter, order }, fetch)).reviewQueue;
   });
   const uploader = $derived(p.get('uploader') ?? '');
   const topUploaders = async (signal: AbortSignal): Promise<Person[]> =>
@@ -126,7 +133,9 @@
   const total = $derived(view.total);
   const pages = $derived(Math.max(1, Math.ceil(total / PER_PAGE)));
   const counts = $derived(L.data ? view.counts : undefined);
-  const left = $derived(counts ? (reviewer.listing ? counts.public + counts.limited : counts.personal) : null);
+  const left = $derived(counts ? (reviewer.listing ? counts.pending : counts.personal) : null);
+  // Uploaders on this page who are subscribers: their tiles carry the mark.
+  const subscribers = $derived(new Set(L.data?.subscriberIds ?? []));
 
   // Its keys (onkeydown below and ReviewDetail's), in the shortcut sheet.
   $effect(() => {
@@ -338,12 +347,12 @@
     const main = x.main ? es : [];
     const pub = main.filter((e) => !e.flags.private).length;
     const pers = x.personal ? es.filter((e) => e.approvals?.personalUse === 'PENDING').length : 0;
-    const counts = resolved ? q.counts : { public: Math.max(0, q.counts.public - pub), limited: Math.max(0, q.counts.limited - (main.length - pub)), personal: Math.max(0, q.counts.personal - pers) };
+    const counts = resolved ? q.counts : { pending: Math.max(0, q.counts.pending - main.length), public: Math.max(0, q.counts.public - pub), limited: Math.max(0, q.counts.limited - (main.length - pub)), personal: Math.max(0, q.counts.personal - pers) };
     if (!leaves(a)) {
       const d = decisionOf(a);
       return { ...q, counts, items: q.items.map((e) => (out.has(e.id) ? { ...e, approvals: settle(e.approvals, d) } : e)) };
     }
-    const inTab = mode === 'personal' ? es.length : tab === 'public' ? pub : tab === 'limited' ? main.length - pub : main.length;
+    const inTab = mode === 'personal' ? es.length : main.length;
     return { ...q, items: q.items.filter((e) => !out.has(e.id)), total: Math.max(0, q.total - inTab), counts };
   }
   /** Sent: the cards are decided on the server too, so they leave what was loaded before the call. */
@@ -497,14 +506,12 @@
   const TABS = $derived([
     ...(reviewer.listing
       ? [
-          { value: 'public' as Tab, label: counts ? `Public ${count(counts.public)}` : 'Public', icon: 'eye' as const },
-          { value: 'limited' as Tab, label: `${narrow ? 'Private' : 'Private uploads'}${counts ? ` ${count(counts.limited)}` : ''}`, icon: 'lock' as const },
+          { value: 'pending' as Tab, label: counts ? `Pending ${count(counts.pending)}` : 'Pending', icon: 'inbox' as const },
         ]
       : []),
     { value: 'personal' as Tab, label: `${narrow ? 'Personal' : 'Personal use'}${counts ? ` ${count(counts.personal)}` : ''}`, icon: 'user' as const },
     ...(reviewer.listing ? [{ value: 'resolved' as Tab, label: 'Resolved', icon: 'check' as const }] : []),
   ]);
-  const byText = $derived(sort === 'name' || sort === 'uploader');
 </script>
 
 <svelte:head><title>Review - Admin - cyex.tv</title></svelte:head>
@@ -517,7 +524,7 @@
     {#if editReasons}<a class="ui-btn secondary small" href="/admin/review/reasons"><Icon name="settings" size={15} />Rejection reasons</a>{/if}
   {/snippet}
   {#snippet tools()}
-    <div class="tabs"><Segmented label="Queue" size="s" options={TABS} value={tab} onchange={(v) => go({ tab: v === 'public' ? null : v, sort: null, order: null })} /></div>
+    <div class="tabs"><Segmented label="Queue" size="s" options={TABS} value={tab} onchange={(v) => go({ tab: v === 'pending' ? null : v, sort: null, order: null })} /></div>
     <label class="adm-find grow find">
       <Icon name="search" size={15} />
       <span class="sr-only">Search by emote or uploader</span>
@@ -532,8 +539,13 @@
       <option value="name">Name</option>
     </select>
     <select class="ui-input pick" aria-label="Order" value={desc ? 'desc' : 'asc'} onchange={(e) => go({ order: e.currentTarget.value })}>
-      <option value="asc">{byText ? 'A to Z' : 'Oldest first'}</option>
-      <option value="desc">{byText ? 'Z to A' : 'Newest first'}</option>
+      {#if byText}
+        <option value="asc">A to Z</option>
+        <option value="desc">Z to A</option>
+      {:else}
+        <option value="desc">Newest first</option>
+        <option value="asc">Oldest first</option>
+      {/if}
     </select>
     <IconButton label="Refresh" icon="refresh" variant="outline" tip="bottom-end" disabled={L.loading} onclick={() => L.reload()} />
   {/snippet}
@@ -577,6 +589,7 @@
         <span class="nm" title={clean(e.name)}><bdi>{clean(e.name)}</bdi></span>
         <span class="sub"><bdi>{clean(e.owner?.displayName) || 'Unknown'}</bdi></span>
         <span class="adm-flags fl">
+          {#if e.owner && subscribers.has(e.owner.id)}<span class="on">Subscriber</span>{/if}
           {#if resolved}<span class={e.state === 'APPROVED' ? 'ok' : e.state === 'PENDING' ? '' : 'warn'}>{e.state === 'APPROVED' ? 'Approved' : e.state === 'REJECTED' ? 'Rejected' : e.state === 'PENDING' ? 'Pending' : 'Taken down'}</span>{/if}
           {#if !ready(e)}<span>No files</span>{/if}
           {#if e.flags.private}<span class="on">Private</span>{/if}

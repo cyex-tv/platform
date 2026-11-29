@@ -78,12 +78,27 @@ export const batchIds = (ids) => [...new Set((ids ?? []).map((x) => String(x).tr
 export const REQUEUED = new Map();
 // When each emote was last reviewed, kept apart from the emote so no answer carries it.
 export const REVIEWED_AT = new Map();
+// Uploaders who are subscribers (ADR 0042): one sample uploader. Their uploads come first.
+export const SUBSCRIBERS = new Set([OTHERS[1].id]);
+const isSub = (e) => SUBSCRIBERS.has(e.owner?.id);
+// Uploader karma (ADR 0041): the mock account's sample standing, and what staff reset.
+const DAY = 86_400_000;
+export const KARMA = new Map([[ME_ID, { points: 64, streak: 14, lastApprovedAt: new Date(NOW - 9 * DAY).toISOString() }]]);
+const stepFor = (streak) => (streak <= 10 ? 1 : streak <= 20 ? 2 : 3);
+/** An account's standing as `myKarma` / `accountKarma` answer it: decay worked out from the last approval. */
+export function karmaOf(id) {
+  const k = KARMA.get(id) ?? { points: 0, streak: 0, lastApprovedAt: null };
+  const periods = k.lastApprovedAt ? Math.floor((Date.now() - Date.parse(k.lastApprovedAt)) / (30 * DAY)) : 0;
+  const points = Math.max(-50, k.points - 10 * periods);
+  const nextDecayAt = k.lastApprovedAt && points > -50 ? new Date(Date.parse(k.lastApprovedAt) + (periods + 1) * 30 * DAY).toISOString() : null;
+  return { points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: 100, floor: -50, instantApproval: points >= 100, lastApprovedAt: k.lastApprovedAt, nextDecayAt };
+}
 export function reviewQueueAnswer(v) {
   const f = v.filter ?? {};
   const tab = f.tab ?? 'PENDING';
   const q = (f.search ?? '').trim().toLowerCase();
-  // PUBLIC is pending and not private, LIMITED pending and private; PERSONAL (ADR 0039) lists approved
-  // emotes whose personal use is still pending.
+  // PENDING holds private uploads too (ADR 0042); the deprecated PUBLIC is pending and not private,
+  // LIMITED pending and private; PERSONAL (ADR 0039) lists approved emotes whose personal use is still pending.
   let rows = tab === 'RESOLVED' ? RESOLVED.slice()
     : tab === 'PERSONAL' ? personalPending()
     : PENDING.filter((e) => tab === 'PENDING' || (tab === 'PUBLIC') === (e.visibility !== 'PRIVATE'));
@@ -92,14 +107,21 @@ export function reviewQueueAnswer(v) {
   if (f.uploaderId) rows = rows.filter((e) => e.owner?.id === f.uploaderId);
   const resolved = tab === 'RESOLVED';
   const sort = f.sort ?? (resolved ? 'REVIEWED' : 'UPLOADED');
-  const desc = f.descending ?? resolved;
+  const byText = sort === 'UPLOADER' || sort === 'NAME';
+  // Times follow `order` (newest first by default) unless `descending` is given; names go A to Z.
+  const desc = f.descending ?? (!byText && (v.order ?? 'NEWEST') === 'NEWEST');
   const key = (e) => (sort === 'NAME' ? e.name.toLowerCase() : sort === 'UPLOADER' ? (e.owner?.displayName ?? '').toLowerCase() : sort === 'REVIEWED' ? REVIEWED_AT.get(e.id) ?? '' : (REQUEUED.get(e.id) ?? e.createdAt));
-  rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.createdAt.localeCompare(b.createdAt)) * (desc && sort !== 'UPLOADER' && sort !== 'NAME' ? -1 : 1));
-  if (desc && (sort === 'UPLOADER' || sort === 'NAME')) rows.reverse();
+  rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.createdAt.localeCompare(b.createdAt)) * (desc && !byText ? -1 : 1));
+  if (desc && byText) rows.reverse();
+  // Newest first keeps the uploads sent back to the queue last (ADR 0024).
+  if (desc && sort === 'UPLOADED') rows = [...rows.filter((e) => !REQUEUED.has(e.id)), ...rows.filter((e) => REQUEUED.has(e.id))];
+  // Subscribers' uploads first, whatever the sort (a stable sort keeps the order within each group).
+  rows.sort((a, b) => Number(isSub(b)) - Number(isSub(a)));
   const p = pageOf(rows, v);
   if (!p) return badCursor();
-  const counts = { public: PENDING.filter((e) => e.visibility !== 'PRIVATE').length, limited: PENDING.filter((e) => e.visibility === 'PRIVATE').length, personal: personalPending().length };
-  return { data: { reviewQueue: { total: rows.length, counts, items: p.items, next: p.next } } };
+  const counts = { pending: PENDING.length, public: PENDING.filter((e) => e.visibility !== 'PRIVATE').length, limited: PENDING.filter((e) => e.visibility === 'PRIVATE').length, personal: personalPending().length };
+  const subscriberIds = [...new Set(p.items.filter(isSub).map((e) => e.owner.id))];
+  return { data: { reviewQueue: { total: rows.length, counts, items: p.items, next: p.next, subscriberIds } } };
 }
 export const REPORTS = [
   { id: 'R1', reason: 'This is a copy of my emote.', reporterId: OTHERS[1].id, state: 'OPEN', createdAt: '2026-11-16T18:00:00.000Z', emote: ALL[5] },
