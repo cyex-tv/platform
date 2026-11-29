@@ -36,7 +36,7 @@ impl ReviewQuery {
         per_page: Option<u32>,
         filter: Option<ReviewQueueFilter>,
         after: Option<String>,
-        #[graphql(default)] order: ReviewQueueOrder,
+        #[graphql(default_with = "Some(ReviewQueueOrder::Newest)")] order: Option<ReviewQueueOrder>,
     ) -> Result<ReviewQueue> {
         let caller = caller(ctx)?;
         moderation::review_queue(
@@ -45,7 +45,8 @@ impl ReviewQuery {
             page,
             per_page,
             filter.as_ref(),
-            order,
+            // An explicit null is the default too.
+            order.unwrap_or_default(),
             after.as_deref(),
         )
         .await

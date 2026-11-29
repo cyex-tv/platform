@@ -3365,7 +3365,7 @@ type Query {
 	Pass a page's `next` as `after` for the page after it (cursor paging, ADR 0030; `page` is
 	ignored then, and nothing is shown twice or skipped when rows are added meanwhile).
 	"""
-	reviewQueue(page: Int, perPage: Int, filter: ReviewQueueFilter, after: String, order: ReviewQueueOrder! = NEWEST): ReviewQueue!
+	reviewQueue(page: Int, perPage: Int, filter: ReviewQueueFilter, after: String, order: ReviewQueueOrder = NEWEST): ReviewQueue!
 	"""
 	Emotes that may duplicate one in the review queue: the same file (sha256) first, then
 	similar names, closest first; at most 12, any state but deleted. Needs `emotes.review`.
