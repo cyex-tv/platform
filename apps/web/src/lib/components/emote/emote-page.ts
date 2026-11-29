@@ -130,6 +130,17 @@ export function chatLines(e: PageEmote, pool: SetEmote[]): ChatLine[] {
   return lines;
 }
 
+/** The chat preview's message, split as chat does: each word that is exactly the emote's name is the emote. */
+export function chatWords(text: string, name: string): ({ text: string } | { emote: true })[] {
+  return text
+    .split(/(\s+)/)
+    .filter((w) => w !== '')
+    .map((w) => (w === name ? { emote: true as const } : { text: w }));
+}
+
+/** What the chat preview says until the reader changes it. */
+export const chatDefault = (name: string) => `that ending ${name} again please`;
+
 /** What the review status says, in plain words. */
 export function trust(state: EmoteState, processingFailed = false): { status: string; line: string; tone: 'ok' | 'wait' | 'off' } {
   // An upload that couldn't be processed never reaches review: it says failed, not waiting.

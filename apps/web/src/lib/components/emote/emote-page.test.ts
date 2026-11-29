@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backTarget, baseEmote, channelCount, chatLines, flagsOf, rangeLabel, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type PageEmote } from './emote-page';
+import { backTarget, baseEmote, channelCount, chatDefault, chatLines, chatWords, flagsOf, rangeLabel, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type PageEmote } from './emote-page';
 
 const file = (scale: number, opts: Partial<PageEmote['files'][number]> = {}) => ({
   name: `${scale}x${opts.isStatic ? '_static' : ''}.webp`,
@@ -147,5 +147,13 @@ describe('emote page tabs in the address', () => {
     expect(tabUrlStale('channels', 'channels', 'channels')).toBe(true);
     expect(tabUrlStale('activity', 'activity', 'channels')).toBe(false);
     expect(tabUrlStale(null, 'channels', 'channels')).toBe(false);
+  });
+});
+
+describe('chatWords', () => {
+  it('shows the emote for each word that is exactly its name, and keeps the rest as text', () => {
+    expect(chatWords(chatDefault('PogU'), 'PogU')).toEqual([{ text: 'that' }, { text: ' ' }, { text: 'ending' }, { text: ' ' }, { emote: true }, { text: ' ' }, { text: 'again' }, { text: ' ' }, { text: 'please' }]);
+    expect(chatWords('PogU PogU pogu PogUU', 'PogU')).toEqual([{ emote: true }, { text: ' ' }, { emote: true }, { text: ' ' }, { text: 'pogu' }, { text: ' ' }, { text: 'PogUU' }]);
+    expect(chatWords('', 'PogU')).toEqual([]);
   });
 });
