@@ -1,6 +1,6 @@
 // The hero's backdrop: pieces of the logo scattered through the space around the copy and the 3D
-// logo, at different depths: deep open frames (the mark's bars) and short solid bars in the
-// unlit bars' satin, and two frames lit in the accent like the logo's middle bar. Far ones fade into
+// logo, at different depths: solid rounded bars, long like the mark's bars or short, in the unlit
+// bars' satin, and two lit in the accent like the logo's middle bar. Far ones fade into
 // the page (fog in the page's own colour), so the field reads as depth, not clutter. Each turns and
 // floats slowly on its own; scrolling moves the camera a little, so near pieces pass faster than far
 // ones. It stays background: small, dim, and drawn at part strength (HeroField). Like the logo, it
@@ -34,12 +34,11 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type Field = { dispose(): void };
 type Options = { onReady: () => void; onFail: () => void; still?: boolean };
 
-type Kind = 'frame' | 'lit' | 'bar';
+type Kind = 'long' | 'short' | 'lit';
 /** One piece: where it sits (x, y from -1 to 1 across the hero at its depth), how deep (z, 0 is
  * the logo's plane, negative is further), its size, and the turn it starts at. */
 export type Piece = { kind: Kind; x: number; y: number; z: number; size: number; turn: [number, number, number] };
@@ -47,18 +46,18 @@ export type Piece = { kind: Kind; x: number; y: number; z: number; size: number;
 // Around the copy (left half, middle band) and the logo (right of centre): the corners, the top and
 // bottom edges, the gutter between them, and a few far back behind everything.
 export const FIELD: readonly Piece[] = [
-  { kind: 'frame', x: -0.88, y: 0.7, z: -18, size: 0.36, turn: [0.5, -0.6, 0.3] },
-  { kind: 'bar', x: -0.5, y: 0.86, z: -8, size: 0.25, turn: [0.2, 0.8, -0.4] },
-  { kind: 'lit', x: -0.66, y: -0.78, z: -10, size: 0.3, turn: [0.6, 0.5, -0.25] },
-  { kind: 'bar', x: -0.95, y: -0.25, z: -30, size: 0.36, turn: [-0.3, 0.4, 0.9] },
-  { kind: 'frame', x: -0.18, y: 0.84, z: -36, size: 0.4, turn: [0.9, 0.3, -0.2] },
-  { kind: 'bar', x: 0.03, y: -0.66, z: -2, size: 0.19, turn: [0.4, -0.5, 0.6] },
-  { kind: 'frame', x: -0.24, y: -0.9, z: -22, size: 0.32, turn: [-0.5, -0.7, 0.2] },
-  { kind: 'bar', x: 0.9, y: 0.8, z: -14, size: 0.29, turn: [0.3, 0.2, -0.8] },
-  { kind: 'frame', x: 0.93, y: -0.6, z: -6, size: 0.35, turn: [0.4, -0.9, -0.35] },
-  { kind: 'lit', x: 0.3, y: 0.88, z: -44, size: 0.4, turn: [0.7, -0.3, 0.15] },
-  { kind: 'bar', x: 0.64, y: -0.88, z: -16, size: 0.24, turn: [-0.6, 0.3, 0.4] },
-  { kind: 'frame', x: 0.04, y: 0.32, z: -70, size: 0.43, turn: [0.3, 0.6, 0.1] },
+  { kind: 'long', x: -0.88, y: 0.7, z: -18, size: 0.43, turn: [0.5, -0.6, 0.3] },
+  { kind: 'short', x: -0.5, y: 0.86, z: -8, size: 0.3, turn: [0.2, 0.8, -0.4] },
+  { kind: 'lit', x: -0.66, y: -0.78, z: -10, size: 0.36, turn: [0.6, 0.5, -0.25] },
+  { kind: 'short', x: -0.95, y: -0.25, z: -30, size: 0.43, turn: [-0.3, 0.4, 0.9] },
+  { kind: 'long', x: -0.18, y: 0.84, z: -36, size: 0.48, turn: [0.9, 0.3, -0.2] },
+  { kind: 'short', x: 0.03, y: -0.66, z: -2, size: 0.23, turn: [0.4, -0.5, 0.6] },
+  { kind: 'long', x: -0.24, y: -0.9, z: -22, size: 0.38, turn: [-0.5, -0.7, 0.2] },
+  { kind: 'short', x: 0.9, y: 0.8, z: -14, size: 0.35, turn: [0.3, 0.2, -0.8] },
+  { kind: 'long', x: 0.93, y: -0.6, z: -6, size: 0.42, turn: [0.4, -0.9, -0.35] },
+  { kind: 'lit', x: 0.3, y: 0.88, z: -44, size: 0.48, turn: [0.7, -0.3, 0.15] },
+  { kind: 'short', x: 0.64, y: -0.88, z: -16, size: 0.29, turn: [-0.6, 0.3, 0.4] },
+  { kind: 'long', x: 0.04, y: 0.32, z: -70, size: 0.51, turn: [0.3, 0.6, 0.1] },
 ];
 
 const FOV = 30;
@@ -66,26 +65,11 @@ const CAM_Z = 60;
 const RADIUS = 0.4;
 const SEGMENTS = 3;
 
-/** A rounded box: true normals all round, so its long flat faces shade evenly (an extruded shape's
- * long faces are two thin triangles whose lighting didn't match, which showed as a seam). */
-const box = (w: number, h: number, d: number) => new RoundedBoxGeometry(w, h, d, SEGMENTS, RADIUS);
+/** One piece: a solid rounded bar, one body with true normals all round (an extruded frame showed a
+ * seam on its long faces, and a frame joined from four boxes showed grooves at its corners). */
+const bar = (w: number, h: number, d: number): BufferGeometry => new RoundedBoxGeometry(w, h, d, SEGMENTS, RADIUS);
 
-/** An open bar like the logo's: four rounded sides around a hole, centred on its middle. */
-function frameGeo(w: number, h: number, stroke: number, depth: number): BufferGeometry {
-  const top = box(w, stroke, depth).translate(0, (h - stroke) / 2, 0);
-  const bottom = box(w, stroke, depth).translate(0, -(h - stroke) / 2, 0);
-  const left = box(stroke, h - stroke * 2 + RADIUS * 2, depth).translate(-(w - stroke) / 2, 0, 0);
-  const right = box(stroke, h - stroke * 2 + RADIUS * 2, depth).translate((w - stroke) / 2, 0, 0);
-  const parts = [top, bottom, left, right];
-  const g = mergeGeometries(parts)!;
-  for (const p of parts) p.dispose();
-  return g;
-}
-
-/** A short solid bar with the same rounded edge. */
-const barGeo = (w: number, h: number, depth: number): BufferGeometry => box(w, h, depth);
-
-/** A soft round light, white with the light in its alpha: the lit frames' haze. */
+/** A soft round light, white with the light in its alpha: the lit rods' haze. */
 function haze(n = 64): DataTexture {
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++)
@@ -114,7 +98,7 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 1, 200);
   camera.position.set(0, 0, CAM_Z);
-  scene.fog = new Fog(0x000000, CAM_Z - 14, CAM_Z + 62);
+  scene.fog = new Fog(0x000000, CAM_Z - 12, CAM_Z + 76);
 
   const geos: BufferGeometry[] = [];
   const mats: Material[] = [];
@@ -139,17 +123,18 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   rim.position.set(40, -20, -30);
   scene.add(ambient, key, rim);
 
-  const frameG = geo(frameGeo(16, 6, 1.4, 4));
-  const barG = geo(barGeo(9, 3, 3));
+  const longG = geo(bar(16, 3.2, 3.2));
+  const shortG = geo(bar(8, 3, 3));
+  const rodG = geo(bar(14, 2.2, 2.2));
 
   type Live = { piece: Piece; group: Group; spin: [number, number, number]; phase: number };
   const pieces: Live[] = FIELD.map((p, i) => {
     const group = new Group();
-    const mesh = new Mesh(p.kind === 'bar' ? barG : frameG, p.kind === 'lit' ? lit : ink);
+    const mesh = new Mesh(p.kind === 'short' ? shortG : p.kind === 'lit' ? rodG : longG, p.kind === 'lit' ? lit : ink);
     group.add(mesh);
     if (p.kind === 'lit') {
       const s = new Sprite(glow);
-      s.scale.set(34, 22, 1);
+      s.scale.set(30, 14, 1);
       s.position.z = -3;
       group.add(s);
     }
@@ -166,18 +151,18 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   function paint() {
     const light = isLight();
     ink.color.set(css('--mark-ink') || (light ? '#15171c' : '#e8e8ea'));
-    ink.envMapIntensity = light ? 0.5 : 0.25;
+    ink.envMapIntensity = light ? 0.6 : 0.32;
     const accent = new Color(css('--accent') || '#145aff');
     lit.color.copy(accent);
     lit.emissive.copy(accent);
-    lit.emissiveIntensity = light ? 0.3 : 0.45;
+    lit.emissiveIntensity = light ? 0.35 : 0.6;
     glow.color.copy(accent);
-    glow.opacity = light ? 0.08 : 0.14;
+    glow.opacity = light ? 0.1 : 0.18;
     glow.blending = light ? NormalBlending : AdditiveBlending;
     glow.needsUpdate = true;
     (scene.fog as Fog).color.set(css('--bg') || (light ? '#ffffff' : '#08090c'));
-    key.intensity = light ? 0.9 : 0.75;
-    ambient.intensity = light ? 0.55 : 0.2;
+    key.intensity = light ? 1 : 0.9;
+    ambient.intensity = light ? 0.58 : 0.24;
   }
   paint();
   const themeWatch = new MutationObserver(() => {
