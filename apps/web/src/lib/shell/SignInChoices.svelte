@@ -4,7 +4,6 @@
   // to add the other platform to an account you already have (so nobody makes a second one by
   // mistake), and the terms and privacy policy that signing in agrees to.
   import { signInUrl } from '$lib/api';
-  import Icon from '$lib/components/Icon.svelte';
   import Mark from '$lib/components/Mark.svelte';
 
   type Props = { back: string; /** The page's h1, or the pop-up's h2. */ page?: boolean; titleId: string };
@@ -14,7 +13,7 @@
 <div class="signin">
   <header class="top">
     <Mark size={40} />
-    <svelte:element this={page ? 'h1' : 'h2'} id={titleId} class="title">Sign in to cyex.tv</svelte:element>
+    <svelte:element this={page ? 'h1' : 'h2'} id={titleId} class="title">Sign in</svelte:element>
   </header>
   <div class="choices">
     <a class="choice" href={signInUrl('twitch', back)}>
@@ -32,13 +31,10 @@
       <span class="nm">Continue with Kick</span>
     </a>
   </div>
-  <aside class="link">
-    <Icon name="link" size={16} />
-    <p>
-      <strong>Have an account on the other platform?</strong>
-      Sign in with that one, then connect this one in <a href="/me/account">account settings</a>. That way you keep one account.
-    </p>
-  </aside>
+  <p class="connect">
+    <strong>Already signed up with the other platform?</strong>
+    Sign in with it, then connect this one in <a href="/me/account">account settings</a>, so you keep one account.
+  </p>
   <p class="legal">By continuing, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 </div>
 
@@ -47,12 +43,10 @@
   .top { display: grid; justify-items: center; gap: 14px; text-align: center; }
   .title { margin: 0; font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
   .choices { display: grid; gap: 10px; }
-  /* The note on linking: a quiet panel with the link icon, its question in the text colour. */
-  .link { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border);
-    border-radius: var(--radius-btn); background: var(--surface); color: var(--muted); }
-  .link :global(.icon) { margin-top: 2px; color: var(--dim); }
-  .link p { margin: 0; font-size: var(--t-fine); line-height: 1.5; text-wrap: pretty; }
-  .link strong { display: block; margin-bottom: 2px; font-weight: 600; color: var(--text); }
+  /* The note on linking: centred under the buttons like the rest, no box; its question in the text
+     colour, the answer muted. */
+  .connect { margin: 0; font-size: var(--t-fine); line-height: 1.55; text-align: center; color: var(--muted); text-wrap: balance; }
+  .connect strong { display: block; margin-bottom: 2px; font-weight: 600; color: var(--text); }
   /* The terms: one centred line under a hairline, the smallest text in the pop-up. */
   .legal { margin: 0; padding-top: 16px; border-top: 1px solid var(--border); font-size: var(--t-fine); line-height: 1.5;
     text-align: center; color: var(--dim); text-wrap: balance; }
