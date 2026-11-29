@@ -182,8 +182,8 @@
         <div><dt>Public listing</dt><dd class:ok={e.approvals?.publicListing === 'APPROVED'} class:bad={e.approvals?.publicListing === 'DENIED'}>{e.approvals ? (APPROVAL_LABEL[e.approvals.publicListing] ?? e.approvals.publicListing) : 'Pending'}</dd></div>
         <div><dt>Personal use</dt><dd class:ok={e.approvals?.personalUse === 'APPROVED'} class:bad={e.approvals?.personalUse === 'DENIED'}>{e.approvals ? (APPROVAL_LABEL[e.approvals.personalUse] ?? e.approvals.personalUse) : 'Pending'}</dd></div>
         <div><dt>Private</dt><dd>{e.flags.private ? 'Yes' : 'No'}</dd></div>
-        <div><dt>Uploaded</dt><dd class="n">{date(e.createdAt)}</dd></div>
-        <div class="id"><dt>ID</dt><dd class="n"><span class="idv">{e.id}</span><IconButton label={idCopy.copied ? 'Copied' : 'Copy ID'} icon={idCopy.copied ? 'check' : 'copy'} size="s" onclick={() => idCopy.copy(e.id)} /></dd></div>
+        <div><dt>Uploaded</dt><dd class="mono">{date(e.createdAt)}</dd></div>
+        <div class="id"><dt>ID</dt><dd class="mono"><span class="idv">{e.id}</span><IconButton label={idCopy.copied ? 'Copied' : 'Copy ID'} icon={idCopy.copied ? 'check' : 'copy'} size="s" onclick={() => idCopy.copy(e.id)} /></dd></div>
       </dl>
     </section>
 

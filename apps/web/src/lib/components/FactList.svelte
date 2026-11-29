@@ -19,7 +19,7 @@
   dt, dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); line-height: 1.4; }
   dt { color: var(--muted); padding-right: 16px; white-space: nowrap; }
   dd { min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  dd.mono { font-family: var(--font-mono); font-weight: 500; }
+  dd.mono { font-family: var(--font-mono); } /* ids and dates only; counts stay sans, tabular */
   dt:last-of-type, dd:last-of-type { border-bottom: 0; }
   a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 </style>

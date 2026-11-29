@@ -280,7 +280,7 @@
         <section class="adm-sec">
           <h2 class="adm-name">{actionText(e.action)}</h2>
           <dl class="adm-kv">
-            <dt>When</dt><dd>{dateTimeSeconds(e.createdAt)}</dd>
+            <dt>When</dt><dd class="mono">{dateTimeSeconds(e.createdAt)}</dd>
             <dt>Actor</dt><dd class="txt"><AccountLink id={e.actorId} /></dd>
             <dt>Action</dt><dd class="mono">{e.action}</dd>
             <dt>Target type</dt><dd class="txt">{e.targetKind}</dd>

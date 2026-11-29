@@ -63,6 +63,7 @@
   .pb-body :global(dl.kv > dt), .pb-body :global(dl.kv > dd) { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); line-height: 1.4; }
   .pb-body :global(dl.kv > dt) { color: var(--muted); padding-right: 16px; }
   .pb-body :global(dl.kv > dd) { min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .pb-body :global(dl.kv > dd.mono) { font-family: var(--font-mono); } /* ids and dates only; counts stay sans */
   .pb-body :global(dl.kv > dt:last-of-type), .pb-body :global(dl.kv > dd:last-of-type) { border-bottom: 0; }
   /* A column of buttons, each the panel's width. */
   .pb-body :global(.pb-actions) { display: grid; gap: 8px; }

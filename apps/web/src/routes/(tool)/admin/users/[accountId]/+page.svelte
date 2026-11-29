@@ -177,7 +177,7 @@
         <section class="adm-sec">
           <h3 class="adm-label">Details</h3>
           <dl class="adm-kv">
-            {#if account.createdAt}<dt>Joined</dt><dd>{date(account.createdAt)}</dd>{/if}
+            {#if account.createdAt}<dt>Joined</dt><dd class="mono">{date(account.createdAt)}</dd>{/if}
             {#each account.identities as i (i.platform + i.platformUserId)}
               <dt>{platformName(i.platform)}</dt>
               <dd class="ident">

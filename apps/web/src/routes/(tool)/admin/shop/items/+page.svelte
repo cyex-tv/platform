@@ -257,7 +257,7 @@
           <dl class="adm-kv">
             <dt>Status</dt><dd class="txt">{ITEM_STATE_TEXT[st]}</dd>
             <dt>Price</dt><dd>{price(i.priceCents, i.currency)}</dd>
-            <dt>Sale window</dt><dd>{i.activeFrom || i.activeTo ? `${i.activeFrom ? dateTime(i.activeFrom) : 'Now'} to ${i.activeTo ? dateTime(i.activeTo) : 'no end'}` : 'Always'}</dd>
+            <dt>Sale window</dt><dd class="mono">{i.activeFrom || i.activeTo ? `${i.activeFrom ? dateTime(i.activeFrom) : 'Now'} to ${i.activeTo ? dateTime(i.activeTo) : 'no end'}` : 'Always'}</dd>
             <dt>Stock</dt><dd>{stockOf(i)}{i.stockLimit != null ? ' left' : ''}</dd>
             <dt>Sold</dt><dd>{sold(i)}</dd>
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>

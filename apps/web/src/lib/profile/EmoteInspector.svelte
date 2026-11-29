@@ -94,7 +94,7 @@
     {/if}
     <dl class="kv">
       {#if e.channelCount != null}<dt>Channels</dt><dd>{count(e.channelCount)}</dd>{/if}
-      <dt>Uploaded</dt><dd><time datetime={e.createdAt}>{date(e.createdAt)}</time></dd>
+      <dt>Uploaded</dt><dd class="mono"><time datetime={e.createdAt}>{date(e.createdAt)}</time></dd>
     </dl>
     <a class="btn btn-s open" href={path}>Open full page<Icon name="arrow-right" size={14} /></a>
   </div>
@@ -130,6 +130,7 @@
   .kv dt, .kv dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
   .kv dt { color: var(--muted); }
   .kv dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kv dd.mono { font-family: var(--font-mono); } /* ids and dates only */
   .open { justify-self: start; gap: 6px; }
   .link { color: var(--accent-text); }
 </style>

@@ -206,6 +206,17 @@
     .hb:hover { box-shadow: none; }
     .menu-btn:hover { color: var(--text); }
   }
+  /* Where a right-hand panel fits (1100px, the layouts' panel breakpoint) the bar follows the page's
+     structure on every route, with or without a panel below: the tools fill the panel's width (its
+     16px inner padding to the window's padding, spread evenly), and the search ends where the content
+     column ends, one --aside-gap before the panel. */
+  @media (min-width: 1100px) {
+    .search { margin-right: var(--aside-gap); }
+    .end { flex: 0 0 calc(var(--aside-w) - 16px); justify-content: space-between; min-width: 0; }
+    .end :global(.who) { min-width: 0; }
+    .end:has(> .hb-hold) { justify-content: flex-end; }
+  }
+
   /* Not enough room for the label: Upload becomes its icon (name and tooltip stay), before the search or anything else gives up. */
   @media (max-width: 899.98px) {
     .up { width: 40px; padding: 0; }

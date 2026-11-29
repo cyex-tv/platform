@@ -67,7 +67,7 @@
           {#if holdersView}<dt>Holder</dt><dd class="txt"><AccountLink id={g.accountId} /></dd>{/if}
           <dt>Granted</dt><dd>{given(g)}</dd>
           {#if g.grantedBy}<dt>Granted by</dt><dd class="txt"><AccountLink id={g.grantedBy} /></dd>{/if}
-          {#if g.revokedAt}<dt>Revoked</dt><dd>{dateTime(g.revokedAt)}</dd>{/if}
+          {#if g.revokedAt}<dt>Revoked</dt><dd class="mono">{dateTime(g.revokedAt)}</dd>{/if}
           {#if g.revokedBy}<dt>Revoked by</dt><dd class="txt"><AccountLink id={g.revokedBy} /></dd>{/if}
         </dl>
         {#if g.reason}<p class="rs"><span class="adm-label">Reason</span> <bdi>{g.reason}</bdi></p>{/if}

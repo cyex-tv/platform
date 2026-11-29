@@ -1,7 +1,7 @@
 <script lang="ts">
   import { media, NO_PANEL } from '$lib/media.svelte';
   // An admin list with an inspector: the list on the left, the picked item's facts and actions in
-  // a 360px panel on the right that runs the full height of the window (the profile's ABOUT panel
+  // a panel (--aside-w) on the right that runs the full height of the window (the profile's ABOUT panel
   // shape: flush with the window's right edge, a hairline beside it, one step up in colour). The
   // panel sticks while it fits and scrolls with the page when it doesn't (no scroll bar of its
   // own). Under 1100px the panel becomes a bottom sheet that opens when something is picked.
@@ -25,7 +25,7 @@
      *  inline above the content (a page about one thing, always open: the user dashboard), or
      *  'bottom', inline after it (the overview: what waits comes first on a phone). */
     stack?: 'sheet' | 'top' | 'bottom';
-    /** The panel's width: 'm' 380px (facts and actions), 'l' a large inspector (about 46%, the
+    /** The panel's width: 'm' the site's one panel width (facts and actions), 'l' a large inspector (about 46%, the
      *  emote page's right column: the review queue, reports). */
     size?: 'm' | 'l';
     children: Snippet;
@@ -62,7 +62,7 @@
   .list { min-width: 0; }
   @media (min-width: 1100px) {
     /* The panel starts right under the header: the shell's top gap moves into the list column. */
-    .split { grid-template-columns: minmax(0, 1fr) 380px; column-gap: 24px; margin: calc(-1 * var(--rail-gap)) 0 -48px; }
+    .split { grid-template-columns: minmax(0, 1fr) var(--aside-w); column-gap: var(--aside-gap); margin: calc(-1 * var(--rail-gap)) 0 -48px; }
     .list { padding: var(--rail-gap) 0 48px; }
     .panel { position: sticky; top: var(--top-h); align-self: start; min-height: calc(100svh - var(--top-h)); min-width: 0;
       margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);

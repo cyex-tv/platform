@@ -50,7 +50,7 @@
           { label: 'Name', value: clean(who?.displayName ?? ''), avatar: { src: who?.avatar, name: clean(who?.displayName ?? '') } },
           { label: 'Account ID', value: me.id, mono: true },
           ...(me.createdAt ? [{ label: 'Member since', value: date(me.createdAt), mono: true }] : []),
-          { label: 'Connections', value: count(me.identities.length), mono: true },
+          { label: 'Connections', value: count(me.identities.length) },
           { label: 'Platforms', value: me.identities.map((i) => platformName(i.platform)).join(', ') },
         ]
       : [],

@@ -36,7 +36,7 @@
 .adm-kv dt, .adm-kv dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); line-height: 1.4; }
 .adm-kv dt { padding-right: 16px; color: var(--muted); white-space: nowrap; }
 .adm-kv dd { min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.adm-kv dd.mono { font-family: var(--font-mono); font-weight: 500; font-size: var(--t-fine); word-break: break-all; }
+.adm-kv dd.mono { font-family: var(--font-mono); font-size: var(--t-fine); word-break: break-all; } /* ids, dates, links: raw data only */
 .adm-kv dt:last-of-type, .adm-kv dd:last-of-type { border-bottom: 0; }
 
 .adm-acts { display: grid; gap: 8px; }
@@ -160,15 +160,13 @@
 .adm-facts > div { display: grid; align-content: start; gap: 2px; padding: 9px 12px; min-width: 0; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
 .adm-facts dt { font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
 .adm-facts dd { margin: 0; font-size: var(--t-small); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.adm-facts dd.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.adm-facts dd { font-variant-numeric: tabular-nums; }
+.adm-facts dd.mono { font-family: var(--font-mono); }
 
 .adm-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 190px); overflow-x: auto;
   border-left: 1px solid var(--border); scrollbar-width: thin; }
 .adm-strip > li { min-width: 0; border: 1px solid var(--border); border-left: 0; }
 
-/* Facts in mono, as the profile's IN NUMBERS. */
-.adm-kv dd { font-family: var(--font-mono); font-weight: 500; font-size: var(--t-fine); }
-.adm-kv dd.txt { font-family: inherit; font-weight: 600; font-size: var(--t-small); }
 
 /* Old boxes, flattened: inside admin a panel is a section between hairlines, not a card. */
 .adm-shell .ui-panel { background: none; border: 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 0; overflow: visible; }
