@@ -166,7 +166,10 @@ pub async fn review_top_uploaders(
     limit: Option<u32>,
 ) -> ApiResult<Vec<PersonCount>> {
     let limit = limit_of(limit);
-    let read = QueueRead::from_filter(filter.cloned().unwrap_or_default())?;
+    let read = QueueRead::from_filter(
+        filter.cloned().unwrap_or_default(),
+        cyex_tv_shared::model::ReviewQueueOrder::Newest,
+    )?;
     let mut conn = conn(state).await?;
     require_any(
         &mut conn,

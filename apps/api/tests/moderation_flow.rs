@@ -229,8 +229,7 @@ async fn the_review_queue_and_approval() {
     let third = w.pending(&owner, "third").await;
     let set = w.set_with(&owner, &first).await;
 
-    let queue =
-        "query($p: Int, $n: Int) { reviewQueue(page: $p, perPage: $n) { total items { name } } }";
+    let queue = "query($p: Int, $n: Int) { reviewQueue(page: $p, perPage: $n, order: OLDEST) { total items { name } } }";
     assert_eq!(
         code(&w.gql(Some(&owner), queue, json!({})).await),
         "forbidden"

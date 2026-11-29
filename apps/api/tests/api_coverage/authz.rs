@@ -83,6 +83,7 @@ const STAFF: &[&str] = &[
     "orderTopBuyers",
     "reviewTopUploaders",
     "entitlementTopHolders",
+    "accountKarma",
     // Mutations.
     "createBadge",
     "updateBadge",
@@ -126,6 +127,7 @@ const STAFF: &[&str] = &[
     "createAnnouncement",
     "updateAnnouncement",
     "endAnnouncement",
+    "resetAccountKarma",
 ];
 
 /// Staff mutations that check their input before the caller's permission (cheap checks first):

@@ -3,12 +3,13 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     ApprovalsInput, AuditEntry, BatchOutcome, DuplicateCandidate, Emote, EmoteNote,
-    EmoteVisibility, LoginMatch, ReviewQueue, ReviewQueueFilter, ReviewVerdict,
+    EmoteVisibility, LoginMatch, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder, ReviewVerdict,
+    UploaderKarma,
 };
 use cyex_tv_shared::permissions;
 
 use super::{api_error, caller, heavy_read, state};
-use crate::{idempotency, moderation, review};
+use crate::{idempotency, karma, moderation, review};
 
 #[derive(Default)]
 pub struct ReviewQuery;
@@ -20,10 +21,12 @@ impl ReviewQuery {
         permissions::ALL.iter().map(|p| (*p).to_owned()).collect()
     }
 
-    /// Pending emotes, oldest first. Needs `emotes.review` (the `PERSONAL` tab also takes
-    /// `emotes.review_personal`). `perPage` is 1 to 100, default 50. With `filter`: one tab (not
-    /// private, private, resolved, or the personal queue, ADR 0039), a search by name or
-    /// uploader, a personal-use state, and an order. A cursor only works for the same filter (`bad_cursor`).
+    /// Pending emotes, private ones with the rest (ADR 0042): subscribers' uploads first, then
+    /// everyone else's, each group newest first (`order: OLDEST` for oldest first). Needs
+    /// `emotes.review` (the `PERSONAL` tab also takes `emotes.review_personal`). `perPage` is 1
+    /// to 100, default 50. With `filter`: one tab (pending, resolved, or the personal queue, ADR
+    /// 0039), a search by name or uploader, a personal-use state, and a sort (`filter.descending`,
+    /// when given, wins over `order`). A cursor only works for the same filter and order (`bad_cursor`).
     /// Pass a page's `next` as `after` for the page after it (cursor paging, ADR 0030; `page` is
     /// ignored then, and nothing is shown twice or skipped when rows are added meanwhile).
     async fn review_queue(
@@ -33,6 +36,7 @@ impl ReviewQuery {
         per_page: Option<u32>,
         filter: Option<ReviewQueueFilter>,
         after: Option<String>,
+        #[graphql(default)] order: ReviewQueueOrder,
     ) -> Result<ReviewQueue> {
         let caller = caller(ctx)?;
         moderation::review_queue(
@@ -41,6 +45,7 @@ impl ReviewQuery {
             page,
             per_page,
             filter.as_ref(),
+            order,
             after.as_deref(),
         )
         .await
@@ -89,6 +94,22 @@ impl ReviewQuery {
     ) -> Result<Vec<LoginMatch>> {
         let caller = caller(ctx)?;
         review::accounts_by_login(state(ctx), caller, &logins)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Your standing as an uploader (ADR 0041): points, streak, what the next approval adds, and
+    /// whether your uploads are listed without waiting for review. Signed in.
+    async fn my_karma(&self, ctx: &Context<'_>) -> Result<UploaderKarma> {
+        let caller = caller(ctx)?;
+        karma::mine(state(ctx), caller).await.map_err(api_error)
+    }
+
+    /// An account's standing as an uploader (ADR 0041). The account itself, or staff with
+    /// `users.view`, `users.restrict` or `users.restrict_uploads`.
+    async fn account_karma(&self, ctx: &Context<'_>, account_id: String) -> Result<UploaderKarma> {
+        let caller = caller(ctx)?;
+        karma::of_account(state(ctx), caller, &account_id)
             .await
             .map_err(api_error)
     }
@@ -144,6 +165,19 @@ impl ReviewMutation {
         )
         .await
         .map_err(api_error)
+    }
+
+    /// Reset an account's uploader standing (ADR 0041) to 0 points and no streak. Needs
+    /// `users.restrict` or `users.restrict_uploads`. Audited (`account.karma_reset`).
+    async fn reset_account_karma(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<UploaderKarma> {
+        let caller = caller(ctx)?;
+        karma::reset(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
     }
 
     /// Add a reviewers' note to an emote (1 to 2000 characters). Needs `emotes.review`. Audited.
