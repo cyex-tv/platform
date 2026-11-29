@@ -3,8 +3,8 @@
 //   Uploaded emotes, Emote sets (the listed ones, ADR 0017), Cosmetics (what the account shows in
 //   chat) and Activity (public, ADR 0016, when the API has it).
 // Sections that are not for everyone stay openable by address but live off the rail:
-//   - Overview (?s=overview), the owner's dashboard: the account menu opens it, and the band has a
-//     Dashboard button. It links on to Active emotes and Channels.
+//   - Overview (?s=overview), the owner's dashboard: the account menu opens it, and it is the
+//     owner's first tab. It links on to Active emotes and Channels.
 //   - Active emotes (?s=active): the owner and editors of the account.
 //   - Account (?s=account: display name, connections, sign out everywhere, your data, deleting the
 //     account) and Editors (?s=editors: your editors and the accounts you edit), owner rule

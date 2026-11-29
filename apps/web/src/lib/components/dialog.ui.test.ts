@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Dialog from './Dialog.svelte';
+import { installDialogRules } from '$lib/shell/dialogs';
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () {
@@ -57,21 +58,25 @@ describe('Dialog', () => {
     expect(esc(own.dialog)).toBe(true);
   });
 
-  it('a click on the backdrop closes it only when asked to, and never while busy', async () => {
+  it('a click outside closes it (lib/shell/dialogs.ts), never while busy or when the press began inside', async () => {
+    const undo = installDialogRules();
+    // jsdom lays nothing out: the dialog's box is 0 by 0 at the corner, so (300, 300) is outside it.
+    const clickAt = async (d: HTMLElement, x: number, from = x) => {
+      await fireEvent.mouseDown(d, { clientX: from, clientY: from });
+      await fireEvent.click(d, { clientX: x, clientY: x, detail: 1 });
+    };
     const plain = setup();
-    await fireEvent.click(plain.dialog);
+    await clickAt(plain.dialog.querySelector('.body')!, 300);
     expect(plain.dialog.hasAttribute('open')).toBe(true);
-    plain.api.close();
+    await clickAt(plain.dialog, 300, 0);
+    expect(plain.dialog.hasAttribute('open')).toBe(true);
+    await clickAt(plain.dialog, 300);
+    expect(plain.dialog.hasAttribute('open')).toBe(false);
 
-    const dismiss = setup({ backdrop: true });
-    await fireEvent.click(dismiss.dialog.querySelector('.body')!);
-    expect(dismiss.dialog.hasAttribute('open')).toBe(true);
-    await fireEvent.click(dismiss.dialog);
-    expect(dismiss.dialog.hasAttribute('open')).toBe(false);
-
-    const busy = setup({ backdrop: true, busy: true });
-    await fireEvent.click(busy.dialog);
+    const busy = setup({ busy: true });
+    await clickAt(busy.dialog, 300);
     expect(busy.dialog.hasAttribute('open')).toBe(true);
+    undo();
   });
 
   it('wraps the content in a form when given onsubmit, with the footer inside', async () => {
