@@ -12,6 +12,7 @@
   // 1 actual size.
   import { onMount } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import Confirm from '$lib/tool/Confirm.svelte';
   import EditorIcon, { type EditorIconName } from './EditorIcon.svelte';
   import Stage from './Stage.svelte';
   import Timeline from './Timeline.svelte';
@@ -161,18 +162,6 @@
   const icon = (n: string) => n as EditorIconName;
   const progress = $derived(ed.importing);
   const pct = $derived(progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0);
-  let discardArmed = $state(false);
-  let disarm: ReturnType<typeof setTimeout> | undefined;
-  function discard() {
-    if (!ed.dirty || discardArmed) {
-      clearTimeout(disarm);
-      discardArmed = false;
-      ed.discard();
-      return;
-    }
-    discardArmed = true;
-    disarm = setTimeout(() => (discardArmed = false), 3000);
-  }
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -190,9 +179,12 @@
       </div>
       <div class="files">
         <button type="button" class="ui-btn ghost small" onclick={() => input.click()}>Open another</button>
-        <button type="button" class="ui-btn small" class:danger={discardArmed} class:ghost={!discardArmed} onclick={discard} onblur={() => (discardArmed = false)}>
-          {discardArmed ? 'Click again to discard edits' : 'Start over'}
-        </button>
+        <!-- Edits to lose: ask first, in the confirm bubble. -->
+        {#if ed.dirty}
+          <Confirm small label="Start over" confirm="Click again to discard edits" onconfirm={() => ed.discard()} />
+        {:else}
+          <button type="button" class="ui-btn small ghost" onclick={() => ed.discard()}>Start over</button>
+        {/if}
       </div>
     </div>
     {#if ed.note}

@@ -19,7 +19,7 @@ describe('one control height', () => {
     const uf = src('./UserFilter.svelte');
     expect(uf).not.toMatch(/height:\s*34px/);
     expect(uf.match(/height:\s*var\(--ctl-h, 34px\)/g)?.length).toBe(3);
-    expect(src('./DateField.svelte')).toMatch(/\.date\s*\{\s*height:\s*var\(--ctl-h, 40px\)/);
+    expect(src('./DateField.svelte')).toMatch(/\.date\.ui-btn\s*\{\s*height:\s*var\(--ctl-h, 40px\)/);
     expect(src('../profile/DateRangePicker.svelte')).toMatch(/\.ui-btn\.trig\s*\{[^}]*height:\s*var\(--ctl-h, 34px\)/);
   });
   it('the audit log row no longer sets heights of its own', () => {

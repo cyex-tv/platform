@@ -39,7 +39,7 @@ export function topPeopleAnswer(q, v, session, admin) {
     const since = v.since ? Date.parse(v.since) : null, until = v.until ? Date.parse(v.until) : null;
     const target = v.by === 'TARGET';
     const rows = AUDIT.filter((r) => (!v.targetKind || r.targetKind === v.targetKind) && (!target || r.targetKind === 'account')
-      && (!v.targetId || r.targetId === v.targetId) && (!v.actorId || r.actorId === v.actorId) && (!v.action || r.action === v.action)
+      && (!v.targetId || r.targetId === v.targetId) && (!v.actorId || r.actorId === v.actorId) && (!v.action || r.action === v.action) && (!v.actions?.length || v.actions.includes(r.action))
       && (since === null || Date.parse(r.createdAt) >= since) && (until === null || Date.parse(r.createdAt) < until));
     data.auditTopPeople = topPeople(rows.map((r) => (target ? r.targetId : r.actorId)), v);
   }

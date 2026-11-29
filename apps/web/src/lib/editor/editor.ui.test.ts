@@ -72,7 +72,8 @@ describe('the upload dialog’s modes', () => {
     const name = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
     await fireEvent.input(name, { target: { value: 'catJAM' } });
     await fireEvent.click(mode('Editor'));
-    expect(await screen.findByText('Drop a picture or video here')).toBeTruthy();
+    // The editor is loaded on first use; on a busy machine that first load takes over a second.
+    expect(await screen.findByText('Drop a picture or video here', {}, { timeout: 5000 })).toBeTruthy();
     // Same dialog, same size: only the mode changes, nothing that resizes it.
     expect(document.querySelector('dialog')!.dataset.mode).toBe('editor');
     expect(document.querySelector('dialog')!.classList.contains('wide')).toBe(false);

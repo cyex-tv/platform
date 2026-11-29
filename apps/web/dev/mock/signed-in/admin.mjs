@@ -103,7 +103,7 @@ export function signedInAdmin(op, body, v, ADMIN) {
       const until = v.until ? Date.parse(v.until) : null;
       if ((v.since && Number.isNaN(since)) || (v.until && Number.isNaN(until))) return err('since must be a time like 2026-11-17T00:00:00Z.', 'bad_time');
       let rows = AUDIT.filter((a) => (!v.targetKind || a.targetKind === v.targetKind) && (!v.targetId || a.targetId === v.targetId)
-        && (!v.actorId || a.actorId === v.actorId) && (!v.action || a.action === v.action)
+        && (!v.actorId || a.actorId === v.actorId) && (!v.action || a.action === v.action) && (!v.actions?.length || v.actions.includes(a.action))
         && (since === null || Date.parse(a.createdAt) >= since) && (until === null || Date.parse(a.createdAt) < until));
       if (v.before) rows = rows.filter((a) => a.id < v.before);
       return { data: { auditLog: rows.slice(0, v.limit ?? 50) } };

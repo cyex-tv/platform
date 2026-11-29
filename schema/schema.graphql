@@ -3450,16 +3450,17 @@ type Query {
 	accountRoles(accountId: String!): [Role!]!
 	"""
 	Audited changes, newest first. Needs `audit.view`. Narrow by target, `actorId`, an exact
-	`action`, and `since` (inclusive) / `until` (exclusive) as RFC 3339 times. Page back with
+	`action` or any of `actions`, and `since` (inclusive) / `until` (exclusive) as RFC 3339
+	times. Page back with
 	`before` (an entry ID); `limit` is 1 to 100, default 50.
 	"""
-	auditLog(targetKind: String, targetId: String, actorId: String, action: String, since: String, until: String, before: String, limit: Int): [AuditEntry!]!
+	auditLog(targetKind: String, targetId: String, actorId: String, action: String, actions: [String!], since: String, until: String, before: String, limit: Int): [AuditEntry!]!
 	"""
 	The audit log's busiest people for the filters `auditLog` takes: its actors (`by: ACTOR`,
 	the default) or the accounts its entries are about (`by: TARGET`), most entries first
 	among the newest 2000. Needs `audit.view`. `limit` 1 to 10, default 5.
 	"""
-	auditTopPeople(by: AuditPersonRole, targetKind: String, targetId: String, actorId: String, action: String, since: String, until: String, limit: Int): [PersonCount!]!
+	auditTopPeople(by: AuditPersonRole, targetKind: String, targetId: String, actorId: String, action: String, actions: [String!], since: String, until: String, limit: Int): [PersonCount!]!
 	"""
 	The buyers with the most orders in a state and of an item. Needs `shop.orders`.
 	`limit` 1 to 10, default 5.

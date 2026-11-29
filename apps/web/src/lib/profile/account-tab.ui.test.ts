@@ -48,15 +48,15 @@ describe('the Account tab', () => {
     expect(screen.getByRole('heading', { name: /connections/i })).toBeTruthy();
   });
 
-  it('signs out every session on the second click, then leaves', async () => {
+  it('signs out every session from the confirm bubble, then leaves', async () => {
     session.me = me as unknown as typeof session.me;
     const user = userEvent.setup();
     render(AccountSection);
     const btn = screen.getByRole('button', { name: /sign out everywhere/i });
     await user.click(btn);
-    // Armed, not yet sent (the API token section reads its expiry on its own).
+    // Asked, not yet sent (the API token section reads its expiry on its own).
     expect(gql.mock.calls.some((c) => /signOutEverywhere/.test(String((c as unknown[])[0])))).toBe(false);
-    await user.click(btn);
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(gql.mock.calls.map((c) => String((c as unknown[])[0])).filter((q) => /signOutEverywhere/.test(q))).toHaveLength(1);
     expect(goto).toHaveBeenCalledWith('/', { invalidateAll: true });
   });

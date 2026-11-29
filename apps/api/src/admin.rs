@@ -480,6 +480,8 @@ pub struct AuditQuery<'a> {
     pub target_id: Option<&'a str>,
     pub actor_id: Option<&'a str>,
     pub action: Option<&'a str>,
+    /// Any of these exact actions, besides `action`.
+    pub actions: &'a [String],
     /// RFC 3339.
     pub since: Option<&'a str>,
     pub until: Option<&'a str>,
@@ -509,6 +511,7 @@ pub(crate) struct AuditParts<'a> {
     target_kind: Option<&'a str>,
     target_id: Option<String>,
     action: Option<&'a str>,
+    actions: Vec<String>,
     since: Instant,
     until: Instant,
 }
@@ -520,6 +523,7 @@ impl AuditParts<'_> {
             target_kind: self.target_kind,
             target_id: self.target_id.as_deref(),
             action: self.action,
+            actions: &self.actions,
             since: self.since,
             until: self.until,
             before_id: None,
@@ -557,6 +561,12 @@ pub(crate) fn audit_filter_parts<'a>(q: &AuditQuery<'a>) -> ApiResult<AuditParts
         target_kind,
         target_id,
         action: q.action.map(str::trim).filter(|s| !s.is_empty()),
+        actions: q
+            .actions
+            .iter()
+            .map(|a| a.trim().to_owned())
+            .filter(|a| !a.is_empty())
+            .collect(),
         since: instant(q.since, "since")?,
         until: instant(q.until, "until")?,
     })
