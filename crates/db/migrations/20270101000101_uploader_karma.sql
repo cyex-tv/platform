@@ -19,14 +19,15 @@ ALTER TABLE emotes ADD COLUMN karma_counted boolean NOT NULL DEFAULT false;
 UPDATE emotes SET karma_counted = true WHERE listing_review = 'approved';
 
 -- A subscriber (ADR 0038): holds a role whose `personal_set_slots` role limit is set, the same
--- test `personal_set_capacity` makes. The review queue lists their uploads first.
-CREATE FUNCTION account_is_subscriber(id uuid) RETURNS boolean
+-- test `personal_set_capacity` makes. The review queue lists their uploads first. The argument is
+-- read as $1: a bare name would lose to a column of the same name inside the query (`roles.id`).
+CREATE FUNCTION account_is_subscriber(account uuid) RETURNS boolean
     LANGUAGE sql STABLE AS $$
     SELECT EXISTS (
         SELECT 1
         FROM account_roles ar
         JOIN roles r ON r.id = ar.role_id
-        WHERE ar.account_id = id
+        WHERE ar.account_id = $1
           AND (r.limits ->> 'personal_set_slots') ~ '^[0-9]{1,7}$'
           AND (r.limits ->> 'personal_set_slots')::integer BETWEEN 1 AND 1000000
     )
