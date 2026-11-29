@@ -22,10 +22,10 @@ use cyex_tv_media::encode::Profile;
 use cyex_tv_media::{Limits, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, Badge, CosmeticCatalog, CosmeticImage, CosmeticKind, CreateBadge, EmoteFile,
-    Entitlement, EntitlementPage, EntitlementSource, EventType, GrantCosmetic, ImageFormat,
-    OwnedCosmetics, Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop, Platform,
-    UpdateBadge, UserCosmetics,
+    AccountSummary, AllCosmetics, Badge, CosmeticCatalog, CosmeticImage, CosmeticKind, CreateBadge,
+    EmoteFile, Entitlement, EntitlementPage, EntitlementSource, EventType, GrantCosmetic,
+    ImageFormat, OwnedCosmetics, Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop,
+    Platform, UpdateBadge, UserCosmetics,
 };
 use cyex_tv_shared::{permissions, text};
 use cyex_tv_storage::{Put, cosmetic_original_key, cosmetic_prefix, sigv4};
@@ -1463,6 +1463,95 @@ pub async fn revoke(
     crate::account::notify(&mut tx, account, "cosmetic.revoked", &note).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(true)
+}
+
+fn all_cosmetics_view(
+    account: Uuid,
+    flag: Option<(chrono::DateTime<chrono::Utc>, Option<Uuid>)>,
+) -> AllCosmetics {
+    AllCosmetics {
+        account_id: ids::to_text(account),
+        enabled: flag.is_some(),
+        since: flag.map(|(at, _)| time(at)),
+        by: flag.and_then(|(_, by)| by).map(ids::to_text),
+    }
+}
+
+/// An account's "all cosmetics" flag. Needs `cosmetics.grant` or `entitlements.view`.
+pub async fn all_cosmetics(
+    state: &AppState,
+    caller: &Caller,
+    account_id: &str,
+) -> ApiResult<AllCosmetics> {
+    let account = parse_id(account_id)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::COSMETICS_GRANT, permissions::ENTITLEMENTS_VIEW],
+    )
+    .await?;
+    let flag = db::all_cosmetics(&mut conn, account)
+        .await
+        .map_err(db_error)?;
+    Ok(all_cosmetics_view(account, flag))
+}
+
+/// Turns an account's "all cosmetics" on or off. It makes the account entitled to every badge
+/// and paint (a computed source: no rows are copied). Turning it off takes back only what it
+/// gave: a badge or paint the account also holds through a grant, a purchase, a code or an event
+/// stays, and what it showed but no longer owns is unequipped. Needs `cosmetics.grant`. Audited.
+pub async fn set_all_cosmetics(
+    state: &AppState,
+    caller: &Caller,
+    account_id: &str,
+    enabled: bool,
+) -> ApiResult<AllCosmetics> {
+    let account = parse_id(account_id)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
+    rate_limited(state, caller)?;
+    let live = accounts::get(&mut conn, account)
+        .await
+        .map_err(db_error)?
+        .is_some_and(|a| a.deleted_at.is_none());
+    if !live {
+        return Err(not_found());
+    }
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let before = db::selection(&mut tx, account).await.map_err(db_error)?;
+    let changed = db::set_all_cosmetics(&mut tx, account, enabled, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    if changed {
+        let after = db::selection(&mut tx, account).await.map_err(db_error)?;
+        if after != before {
+            publish_selection(&mut tx, account, after).await?;
+        }
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new(
+                if enabled {
+                    "cosmetics.all_enabled"
+                } else {
+                    "cosmetics.all_disabled"
+                },
+                "account",
+                &ids::to_text(account),
+            )
+            .change(
+                Some(json!({ "all_cosmetics": !enabled })),
+                Some(json!({ "all_cosmetics": enabled })),
+            ),
+        )
+        .await?;
+    }
+    let flag = db::all_cosmetics(&mut tx, account)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(all_cosmetics_view(account, flag))
 }
 
 /// A badge's or paint's name, for notifications. `None` when it is gone.

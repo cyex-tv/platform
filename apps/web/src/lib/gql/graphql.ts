@@ -373,6 +373,8 @@ export type GrantKind =
 
 /** How an account came to hold something. */
 export type GrantSource =
+  /** The account's "all cosmetics" flag: every badge and paint, computed, not stored per item. */
+  | 'ALL_COSMETICS'
   /** A redeemed code (`codeBatchId`). */
   | 'CODE'
   /** The User role every account holds. */
@@ -1083,6 +1085,21 @@ export type RevokeCosmeticMutationVariables = Exact<{
 
 
 export type RevokeCosmeticMutation = { revokeCosmetic: boolean };
+
+export type AccountAllCosmeticsQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountAllCosmeticsQuery = { accountAllCosmetics: { accountId: string, enabled: boolean, since: string | null, by: string | null } };
+
+export type SetAllCosmeticsMutationVariables = Exact<{
+  accountId: string;
+  enabled: boolean;
+}>;
+
+
+export type SetAllCosmeticsMutation = { setAllCosmetics: { accountId: string, enabled: boolean, since: string | null, by: string | null } };
 
 export type MyApiKeysQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -3529,6 +3546,26 @@ export const RevokeCosmeticDocument = new TypedDocumentString(`
   )
 }
     `) as unknown as TypedDocumentString<RevokeCosmeticMutation, RevokeCosmeticMutationVariables>;
+export const AccountAllCosmeticsDocument = new TypedDocumentString(`
+    query AccountAllCosmetics($accountId: String!) {
+  accountAllCosmetics(accountId: $accountId) {
+    accountId
+    enabled
+    since
+    by
+  }
+}
+    `) as unknown as TypedDocumentString<AccountAllCosmeticsQuery, AccountAllCosmeticsQueryVariables>;
+export const SetAllCosmeticsDocument = new TypedDocumentString(`
+    mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {
+  setAllCosmetics(accountId: $accountId, enabled: $enabled) {
+    accountId
+    enabled
+    since
+    by
+  }
+}
+    `) as unknown as TypedDocumentString<SetAllCosmeticsMutation, SetAllCosmeticsMutationVariables>;
 export const MyApiKeysDocument = new TypedDocumentString(`
     query MyApiKeys {
   myApiKeys {

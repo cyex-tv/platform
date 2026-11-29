@@ -80,6 +80,8 @@ function chainOf(g: Grant, ordersOf: Map<string, Set<string>>, holders: boolean)
       return [{ id: 'builtin:default', kind: 'builtin', name: 'All accounts' }];
     case 'OWNER':
       return [{ id: 'builtin:owner', kind: 'builtin', name: 'Owner list' }];
+    case 'ALL_COSMETICS':
+      return [{ id: 'builtin:all-cosmetics', kind: 'builtin', name: 'All cosmetics' }];
     default:
       return g.grantedBy
         ? [{ id: `staff:${g.grantedBy}`, kind: 'staff', name: '', accountId: g.grantedBy }]

@@ -109,6 +109,12 @@ const GRANT_PLAIN: &str = "mutation($a: String!, $k: CosmeticKind!, $c: String!,
         account { id } kind cosmeticId source reason
     }
 }";
+const SET_ALL: &str = "mutation($a: String!, $e: Boolean!) {
+    setAllCosmetics(accountId: $a, enabled: $e) { accountId enabled since by }
+}";
+const GRAPH: &str = "query($a: String!) {
+    entitlementGraph(accountId: $a) { kind itemId source active }
+}";
 const REVOKE: &str = "mutation($a: String!, $k: CosmeticKind!, $c: String!) {
     revokeCosmetic(accountId: $a, kind: $k, cosmeticId: $c, reason: \"test\")
 }";
@@ -935,6 +941,155 @@ async fn a_grant_needs_no_reason_and_its_notification_says_none() {
     for n in granted {
         assert!(n.payload.get("reason").is_none(), "{}", n.payload);
     }
+    w.db.close().await;
+}
+
+fn owned_ids(mine: &Value, key: &str) -> Vec<String> {
+    mine["data"]["myCosmetics"][key]
+        .as_array()
+        .unwrap_or_else(|| panic!("{mine}"))
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn all_cosmetics_is_a_computed_source_that_leaves_other_sources_alone() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("41").await;
+    let nobody = w.user("42").await;
+    let first = w.badge(&owner, "First").await;
+    let held = w.badge(&owner, "Held").await;
+    let bought = w.badge(&owner, "Bought").await;
+    let glow = w.paint(&owner, "Glow").await;
+
+    // Only staff with cosmetics.grant set it.
+    let r = w
+        .gql(Some(&nobody), SET_ALL, json!({ "a": fan.tid(), "e": true }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // On: every badge and paint, and one made afterwards. No rows are copied.
+    let r = w
+        .gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": true }))
+        .await;
+    assert_eq!(r["data"]["setAllCosmetics"]["enabled"], true, "{r}");
+    assert_eq!(r["data"]["setAllCosmetics"]["by"], owner.tid().as_str());
+    let later = w.badge(&owner, "Later").await;
+    let mine = w.gql(Some(&fan), MINE, json!({})).await;
+    let badges = owned_ids(&mine, "badges");
+    for id in [&first, &held, &bought, &later] {
+        assert!(badges.contains(id), "{id} in {badges:?}");
+    }
+    assert_eq!(owned_ids(&mine, "paints"), vec![glow.clone()]);
+    let mut conn = w.db.conn().await;
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM badge_entitlements) + (SELECT count(*) FROM paint_entitlements)",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(rows, 0);
+    drop(conn);
+
+    // The graph names the source; a staff grant while on is its own row.
+    assert!(w.grant(&owner, &fan, "BADGE", &held).await["errors"].is_null());
+    let graph = w.gql(Some(&owner), GRAPH, json!({ "a": fan.tid() })).await;
+    let sources = |id: &str| -> Vec<String> {
+        graph["data"]["entitlementGraph"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{graph}"))
+            .iter()
+            .filter(|g| g["itemId"] == id)
+            .map(|g| g["source"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(sources(&first), vec!["ALL_COSMETICS"]);
+    assert_eq!(sources(&glow), vec!["ALL_COSMETICS"]);
+    assert_eq!(sources(&held), vec!["STAFF"]);
+
+    // An item from another source that arrives while on (a purchase, a code, an event).
+    let mut conn = w.db.conn().await;
+    sqlx::query(
+        "INSERT INTO badge_entitlements (account_id, badge_id, source) VALUES ($1, $2, 'event')",
+    )
+    .bind(fan.id)
+    .bind(ids::from_text(&bought).unwrap())
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+
+    // Equipped: a flag-only badge and paint, and the granted one is kept below.
+    let r = w
+        .gql(Some(&fan), SELECT_BOTH, json!({ "b": first, "p": glow }))
+        .await;
+    assert_eq!(
+        r["data"]["selectCosmetics"]["badgeId"],
+        first.as_str(),
+        "{r}"
+    );
+
+    // Off: what only the flag gave goes, what was held another way stays, and the equipped
+    // badge and paint that were lost are unequipped.
+    let r = w
+        .gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": false }))
+        .await;
+    assert_eq!(r["data"]["setAllCosmetics"]["enabled"], false, "{r}");
+    let mine = w.gql(Some(&fan), MINE, json!({})).await;
+    let mut badges = owned_ids(&mine, "badges");
+    badges.sort();
+    let mut expected = vec![held.clone(), bought.clone()];
+    expected.sort();
+    assert_eq!(badges, expected, "{mine}");
+    assert!(owned_ids(&mine, "paints").is_empty());
+    assert_eq!(mine["data"]["myCosmetics"]["badgeId"], Value::Null);
+    assert_eq!(mine["data"]["myCosmetics"]["paintId"], Value::Null);
+
+    // Equipped through a row, it survives the flag going off; turning it off twice is harmless.
+    w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": true }))
+        .await;
+    let r = w
+        .gql(Some(&fan), SELECT_BOTH, json!({ "b": bought, "p": null }))
+        .await;
+    assert_eq!(
+        r["data"]["selectCosmetics"]["badgeId"],
+        bought.as_str(),
+        "{r}"
+    );
+    w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": false }))
+        .await;
+    let r = w
+        .gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": false }))
+        .await;
+    assert_eq!(r["data"]["setAllCosmetics"]["enabled"], false, "{r}");
+    let mine = w.gql(Some(&fan), MINE, json!({})).await;
+    assert_eq!(mine["data"]["myCosmetics"]["badgeId"], bought.as_str());
+
+    // Revoking the held row while the flag is on keeps the equipped item; once off it is gone.
+    w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": true }))
+        .await;
+    let r = w
+        .gql(
+            Some(&owner),
+            REVOKE,
+            json!({ "a": fan.tid(), "k": "BADGE", "c": bought }),
+        )
+        .await;
+    assert_eq!(r["data"]["revokeCosmetic"], true, "{r}");
+    let mine = w.gql(Some(&fan), MINE, json!({})).await;
+    assert_eq!(mine["data"]["myCosmetics"]["badgeId"], bought.as_str());
+    w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": false }))
+        .await;
+    let mine = w.gql(Some(&fan), MINE, json!({})).await;
+    assert_eq!(mine["data"]["myCosmetics"]["badgeId"], Value::Null);
+
+    let actions = w.audit_actions().await;
+    assert!(actions.iter().any(|a| a == "cosmetics.all_enabled"));
+    assert!(actions.iter().any(|a| a == "cosmetics.all_disabled"));
     w.db.close().await;
 }
 

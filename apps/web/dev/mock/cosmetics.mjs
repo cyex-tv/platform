@@ -107,8 +107,16 @@ export const releasedCatalog = (staff) => {
   const sold = (key, id) => onSale.some((i) => (i[key] ?? []).includes(id));
   return { badges: BADGES.filter((b) => held('BADGE', b.id) || sold('badgeIds', b.id)), paints: PAINTS.filter((p) => held('PAINT', p.id) || sold('paintIds', p.id)) };
 };
+// The accounts with "all cosmetics" on: account id -> { since, by }. One more source, worked out
+// when ownership is asked (not rows in C_OWNED), so turning it off leaves the other sources.
+export const ALL_FLAG = new Map();
+const allCosmetics = (id) => ({ accountId: id, enabled: ALL_FLAG.has(id), since: ALL_FLAG.get(id)?.since ?? null, by: ALL_FLAG.get(id)?.by ?? null });
+export const ownedIds = (accountId) => {
+  const rows = C_OWNED[accountId] ?? { BADGE: [], PAINT: [] };
+  return ALL_FLAG.has(accountId) ? { BADGE: BADGES.map((b) => b.id), PAINT: PAINTS.map((p) => p.id) } : rows;
+};
 const ownedOut = (accountId) => {
-  const owned = C_OWNED[accountId] ?? { BADGE: [], PAINT: [] };
+  const owned = ownedIds(accountId);
   const sel = C_SELECTED[accountId] ?? { badgeId: null, paintId: null };
   return { account: publicAccount(accountId) ?? { id: accountId, displayName: '', avatar: null },
     badges: BADGES.filter((b) => owned.BADGE.includes(b.id)), paints: PAINTS.filter((p) => owned.PAINT.includes(p.id)),
@@ -169,7 +177,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   if (!mutation) {
-    const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticImage', 'cosmeticEntitlements'].filter(has);
+    const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
@@ -190,6 +198,12 @@ export function cosmeticsAnswer(q, v, session, admin) {
         if (denied) return denied;
         data.cosmeticImage = C_IMAGES.find((i) => i.id === v.id) ?? null;
       }
+      if (f === 'accountAllCosmetics') {
+        const denied = staff('cosmetics.grant');
+        if (denied) return denied;
+        if (!publicAccount(v.accountId)) return err('Not found.', 'not_found');
+        data.accountAllCosmetics = allCosmetics(v.accountId);
+      }
       if (f === 'cosmeticEntitlements') {
         const denied = staff('cosmetics.grant');
         if (denied) return denied;
@@ -205,7 +219,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
     if (!session) return err('Sign in to use this.', 'signed_out');
     const who = v.ownerId || ME_ID;
     if (who !== ME_ID && !flagsOn(who).includes('PROFILE')) return err('Only the account and its editors with the profile permission can do this.', 'forbidden');
-    const owned = C_OWNED[who] ?? { BADGE: [], PAINT: [] };
+    const owned = ownedIds(who);
     const sel = (C_SELECTED[who] ??= { badgeId: null, paintId: null });
     const next = { ...sel };
     if ('badgeId' in v) next.badgeId = v.badgeId || null;
@@ -229,7 +243,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
     return { data: { remakeCosmeticImage: img } };
   }
   for (const [field, perm] of [['createBadge', 'manage'], ['updateBadge', 'manage'], ['deleteBadge', 'manage'], ['createPaint', 'manage'],
-    ['updatePaint', 'manage'], ['deletePaint', 'manage'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant']]) {
+    ['updatePaint', 'manage'], ['deletePaint', 'manage'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant']]) {
     if (!has(field)) continue;
     const denied = staff(`cosmetics.${perm}`);
     if (denied) return denied;
@@ -296,6 +310,22 @@ export function cosmeticsAnswer(q, v, session, admin) {
         C_GRANTS.unshift(g);
         return { data: { grantCosmetic: entitlementOut(g) } };
       }
+      case 'setAllCosmetics': {
+        if (!publicAccount(v.accountId)) return err('Not found.', 'not_found');
+        const on = ALL_FLAG.has(v.accountId);
+        if (v.enabled && !on) ALL_FLAG.set(v.accountId, { since: new Date().toISOString(), by: ME_ID });
+        if (!v.enabled && on) {
+          ALL_FLAG.delete(v.accountId);
+          // What it only had through the flag is unequipped.
+          const rows = C_OWNED[v.accountId] ?? { BADGE: [], PAINT: [] };
+          const sel = C_SELECTED[v.accountId];
+          if (sel) {
+            if (sel.badgeId && !rows.BADGE.includes(sel.badgeId)) sel.badgeId = null;
+            if (sel.paintId && !rows.PAINT.includes(sel.paintId)) sel.paintId = null;
+          }
+        }
+        return { data: { setAllCosmetics: allCosmetics(v.accountId) } };
+      }
       case 'revokeCosmetic': {
         const owned = C_OWNED[v.accountId];
         const had = Boolean(owned?.[v.kind]?.includes(v.cosmeticId));
@@ -305,7 +335,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
           if (i >= 0) C_GRANTS.splice(i, 1);
           const sel = C_SELECTED[v.accountId];
           const key = v.kind === 'BADGE' ? 'badgeId' : 'paintId';
-          if (sel?.[key] === v.cosmeticId) sel[key] = null;
+          if (sel?.[key] === v.cosmeticId && !ALL_FLAG.has(v.accountId)) sel[key] = null;
         }
         return { data: { revokeCosmetic: had } };
       }
