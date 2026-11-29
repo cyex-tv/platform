@@ -33,16 +33,14 @@
     panelActions?: Snippet;
     narrow?: 'before' | 'after';
     fold?: boolean;
-    /** Panel width on wide screens. */
-    width?: number;
     testid?: string;
   };
-  let { rail, head, toolbar, children, panel, title = '', label, panelActions, narrow = 'before', fold = false, width = 360, testid }: Props = $props();
+  let { rail, head, toolbar, children, panel, title = '', label, panelActions, narrow = 'before', fold = false, testid }: Props = $props();
   let open = $state(false);
   const id = $props.id();
 </script>
 
-<div class="wrap ws" class:has-panel={!!panel} class:after={narrow === 'after'} style:--ip-w="{width}px">
+<div class="wrap ws" class:has-panel={!!panel} class:after={narrow === 'after'}>
   {@render rail()}
   {#if head}<div class="ws-head">{@render head()}</div>{/if}
   <div class="ws-main">
@@ -68,7 +66,7 @@
 <style>
   .ws { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-areas: 'rail head' 'rail main'; grid-template-rows: auto 1fr;
     column-gap: 28px; align-items: start; padding-top: var(--rail-gap); }
-  .ws.has-panel { grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--ip-w); grid-template-areas: 'rail head panel' 'rail main panel'; }
+  .ws.has-panel { grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--aside-w); grid-template-areas: 'rail head panel' 'rail main panel'; }
   .ws > :global(aside.rail) { grid-area: rail; }
   .ws > :global(.strip), .ws > :global(.sheet-bar) { grid-column: 1 / -1; }
   .ws-head { grid-area: head; min-width: 0; }

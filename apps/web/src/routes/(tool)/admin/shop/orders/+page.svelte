@@ -220,10 +220,10 @@
           <section class="adm-sec">
             <h3 class="adm-label">Dates</h3>
             <dl class="adm-kv">
-              <dt>Started</dt><dd>{dateTime(o.createdAt)}</dd>
-              {#if o.paidAt}<dt>Paid</dt><dd>{dateTime(o.paidAt)}</dd>{/if}
-              {#if o.refundedAt}<dt>Refunded</dt><dd>{dateTime(o.refundedAt)}</dd>{/if}
-              {#if o.failedAt}<dt>Not completed</dt><dd>{dateTime(o.failedAt)}</dd>{/if}
+              <dt>Started</dt><dd class="mono">{dateTime(o.createdAt)}</dd>
+              {#if o.paidAt}<dt>Paid</dt><dd class="mono">{dateTime(o.paidAt)}</dd>{/if}
+              {#if o.refundedAt}<dt>Refunded</dt><dd class="mono">{dateTime(o.refundedAt)}</dd>{/if}
+              {#if o.failedAt}<dt>Not completed</dt><dd class="mono">{dateTime(o.failedAt)}</dd>{/if}
             </dl>
           </section>
           {#if o.refundReason}

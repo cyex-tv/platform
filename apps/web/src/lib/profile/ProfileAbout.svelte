@@ -121,7 +121,7 @@
       <dt>Channels with an active set</dt><dd>{count(active.length)}</dd>
       <dt>Connections</dt><dd>{count(linked)}</dd>
       <dt>Editors</dt><dd>{count(editors.length)}</dd>
-      {#if profile?.createdAt}<dt>Member since</dt><dd><time datetime={profile.createdAt}>{date(profile.createdAt)}</time></dd>{/if}
+      {#if profile?.createdAt}<dt>Member since</dt><dd class="mono"><time datetime={profile.createdAt}>{date(profile.createdAt)}</time></dd>{/if}
     </dl>
   </section>
 </div>
@@ -160,6 +160,7 @@
   .kv dt, .kv dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
   .kv dt { color: var(--muted); padding-right: 16px; }
   .kv dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kv dd.mono { font-family: var(--font-mono); } /* ids and dates only */
   .kv dt:last-of-type, .kv dd:last-of-type { border-bottom: 0; }
 
   @media (hover: hover) and (pointer: fine) {

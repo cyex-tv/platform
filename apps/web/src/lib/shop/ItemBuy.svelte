@@ -120,9 +120,9 @@
       <dl class="kv">
         <dt>Type</dt><dd>{kind}</dd>
         <dt>Includes</dt><dd>{holds}</dd>
-        <dt>Price</dt><dd class="mono">{price(item.priceCents, item.currency)}</dd>
-        {#if stock}<dt>Stock</dt><dd class="mono">{stock}</dd>{/if}
-        {#if ends}<dt>Sale</dt><dd class="mono">{ends}</dd>{/if}
+        <dt>Price</dt><dd>{price(item.priceCents, item.currency)}</dd>
+        {#if stock}<dt>Stock</dt><dd>{stock}</dd>{/if}
+        {#if ends}<dt>Sale</dt><dd>{ends}</dd>{/if}
         <dt>Shown in</dt><dd>Twitch and Kick chat</dd>
         {#if item.owned}<dt>Status</dt><dd class="own"><Icon name="check" size={13} stroke={2.4} />Already owned</dd>{/if}
       </dl>
@@ -187,7 +187,7 @@
   .kv dt, .kv dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
   .kv dt { color: var(--muted); padding-right: 16px; white-space: nowrap; }
   .kv dd { text-align: right; font-weight: 600; overflow-wrap: anywhere; }
-  .kv .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .kv dd { font-variant-numeric: tabular-nums; }
   .own { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; }
   .own :global(svg) { color: var(--accent-text); }
 

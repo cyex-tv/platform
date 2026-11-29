@@ -167,8 +167,8 @@
               <h3 class="adm-label">Details</h3>
               <dl class="adm-kv">
                 <dt>Type</dt><dd>{KIND[picked.kind].label}</dd>
-                <dt>From</dt><dd>{dateTime(picked.startsAt ?? picked.createdAt)}</dd>
-                <dt>Ended</dt><dd>{dateTime(picked.endedAt ?? picked.endsAt ?? '')}</dd>
+                <dt>From</dt><dd class="mono">{dateTime(picked.startsAt ?? picked.createdAt)}</dd>
+                <dt>Ended</dt><dd class="mono">{dateTime(picked.endedAt ?? picked.endsAt ?? '')}</dd>
                 {#if picked.linkUrl}<dt>Link</dt><dd class="mono">{picked.linkUrl}</dd>{/if}
                 {#if picked.emote}<dt>Emote</dt><dd><bdi>{clean(picked.emote.name)}</bdi></dd>{/if}
                 {#if b}<dt>Badge</dt><dd><bdi>{clean(b.name)}</bdi></dd>{/if}

@@ -252,7 +252,7 @@
           { label: 'Emotes', key: 'cap', meter: { used: set.slotsUsed, capacity: set.capacity } },
           ...(set.owner ? [{ label: 'Owner', key: 'owner' }] : []),
           ...(showing.length ? [{ label: 'Active on', value: showing.map((c) => `${platformName(c.platform)} ${c.login}`).join(', ') }] : []),
-          ...(set.kind !== 'GLOBAL' && owner ? [{ label: 'Editors', value: editors.length, mono: true }] : []),
+          ...(set.kind !== 'GLOBAL' && owner ? [{ label: 'Editors', value: editors.length }] : []),
           ...(held.size ? [{ label: 'Permissions', value: permissionLabels([...held]), tone: 'muted' as const }] : []),
           { label: 'ID', value: set.id, mono: true },
         ]

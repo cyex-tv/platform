@@ -107,9 +107,9 @@
 {#snippet side()}
   <PanelBlock title="Overview">
     <FactRows items={[
-      { label: 'Your channels', value: L.data ? count(own.length) : '–', mono: true },
-      { label: 'Channels you edit', value: L.data ? count(managed.reduce((n, g) => n + g.channels.length, 0)) : '–', mono: true },
-      { label: 'Your channel sets', value: L.data ? count(channelSets.length) : '–', mono: true },
+      { label: 'Your channels', value: L.data ? count(own.length) : '–' },
+      { label: 'Channels you edit', value: L.data ? count(managed.reduce((n, g) => n + g.channels.length, 0)) : '–' },
+      { label: 'Your channel sets', value: L.data ? count(channelSets.length) : '–' },
     ]} />
   </PanelBlock>
   {#if showing.length}

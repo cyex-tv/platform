@@ -30,16 +30,14 @@
     fold?: boolean;
     /** The rail layout's 20px above the head (off for a head with its own room, ProfileHeader). */
     headPad?: boolean;
-    /** Panel width on wide screens. */
-    width?: number;
     testid?: string;
   };
-  let { title, label, head, tabs, children, panel, panelActions, narrow = 'before', fold = false, width = 360, headPad = true, testid }: Props = $props();
+  let { title, label, head, tabs, children, panel, panelActions, narrow = 'before', fold = false, headPad = true, testid }: Props = $props();
   let open = $state(false);
   const id = $props.id();
 </script>
 
-<div class="wrap inspector" class:after={narrow === 'after'} class:has-tabs={!!tabs} style:--ip-w="{width}px">
+<div class="wrap inspector" class:after={narrow === 'after'} class:has-tabs={!!tabs}>
   {#if head}<div class="ip-head-area" class:pad={headPad}>{@render head()}</div>{/if}
   {#if tabs}<div class="ip-tabs">{@render tabs()}</div>{/if}
   <div class="ip-main">{@render children()}</div>
@@ -58,8 +56,8 @@
 </div>
 
 <style>
-  .inspector { display: grid; grid-template-columns: minmax(0, 1fr) var(--ip-w); grid-template-areas: 'head panel' 'tabs panel' 'main panel';
-    grid-template-rows: auto auto 1fr; column-gap: 24px; align-items: start; }
+  .inspector { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside-w); grid-template-areas: 'head panel' 'tabs panel' 'main panel';
+    grid-template-rows: auto auto 1fr; column-gap: var(--aside-gap); align-items: start; }
   .ip-head-area { grid-area: head; min-width: 0; }
   .ip-head-area.pad { padding-top: var(--rail-gap); }
   .ip-tabs { grid-area: tabs; min-width: 0; }

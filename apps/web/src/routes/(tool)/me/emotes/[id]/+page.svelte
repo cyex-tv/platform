@@ -204,8 +204,8 @@
           { label: 'Status', value: STATE_LABEL[emote.state], tone: emote.state === 'APPROVED' ? 'ok' : emote.state === 'PENDING' ? 'warn' : 'bad' },
           { label: 'Uploaded', value: date(emote.createdAt), mono: true },
           { label: 'ID', value: emote.id, mono: true },
-          { label: 'Channels', value: count(emote.channelCount), mono: true },
-          ...(emote.files.length ? [{ label: 'Size at 1x', value: `${one.width} × ${one.height} px`, mono: true }] : []),
+          { label: 'Channels', value: count(emote.channelCount) },
+          ...(emote.files.length ? [{ label: 'Size at 1x', value: `${one.width} × ${one.height} px` }] : []),
           ...(emote.owner && !mine ? [{ label: 'Owner', value: clean(emote.owner.displayName), href: ownerHome }] : []),
         ]}
       />
