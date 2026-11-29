@@ -64,7 +64,7 @@
     /* The panel starts right under the header: the shell's top gap moves into the list column. */
     .split { grid-template-columns: minmax(0, 1fr) 380px; column-gap: 24px; margin: calc(-1 * var(--rail-gap)) 0 -48px; }
     .list { padding: var(--rail-gap) 0 48px; }
-    .panel { position: sticky; top: var(--nav-h); align-self: start; min-height: calc(100svh - var(--nav-h)); min-width: 0;
+    .panel { position: sticky; top: var(--top-h); align-self: start; min-height: calc(100svh - var(--top-h)); min-width: 0;
       margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
       }
     .split.l { grid-template-columns: minmax(0, 1fr) clamp(460px, 46%, 720px); }

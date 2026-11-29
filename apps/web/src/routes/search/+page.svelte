@@ -435,7 +435,7 @@
   .browse { min-width: 0; padding-top: var(--rail-gap); padding-bottom: 32px; }
   @media (min-width: 900px) {
     :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr); }
-    :global(html[data-signed]) .rail-col, .signed .rail-col { display: block; position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h));
+    :global(html[data-signed]) .rail-col, .signed .rail-col { display: block; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h));
       overflow-y: auto; overscroll-behavior: contain; margin-left: calc(-1 * var(--page-pad)); padding: var(--rail-gap) 12px 24px var(--page-pad);
       border-right: 1px solid var(--border); scrollbar-width: thin; }
     .tgt { display: none; }
@@ -443,7 +443,7 @@
   @media (min-width: 1100px) {
     :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr) 300px; }
     :global(html[data-signed][data-tray='shut']) .ws, .ws.signed.shut { grid-template-columns: 248px minmax(0, 1fr) 44px; }
-    :global(html[data-signed]) .tray-col, .signed .tray-col { display: block; position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h));
+    :global(html[data-signed]) .tray-col, .signed .tray-col { display: block; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h));
       overflow-y: auto; overscroll-behavior: contain; margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
       scrollbar-width: thin; }
   }

@@ -47,6 +47,13 @@ The emote’s owner gets a notification with the reason. Repeat or severe violat
     ),
   ];
 
+  // The index groups the sections like the other docs pages do.
+  const pick = (ids: string[]) => SECTIONS.filter((s) => ids.includes(s.id));
+  const GROUPS = [
+    { title: 'Reporting', sections: pick(['report', 'request']) },
+    { title: 'After a takedown', sections: pick(['effect', 'mistakes']) },
+  ];
+
   let root: HTMLDivElement;
   onMount(() => initDocs(root, { filter: false }));
 </script>
@@ -68,12 +75,14 @@ The emote’s owner gets a notification with the reason. Repeat or severe violat
       <details class="nav-toc">
         <summary>Contents</summary>
         <nav class="nav-scroll" aria-label="Contents">
-          <div class="nav-group">
-            <div class="nav-group-title"><span class="group-name">Sections</span><span class="count" aria-hidden="true">{SECTIONS.length}</span></div>
-            {#each SECTIONS as s, i (s.id)}
-              <a class="nav-item" href="#{s.id}"><span class="n" aria-hidden="true">{i + 1}</span><span class="nav-label">{s.title}</span></a>
-            {/each}
-          </div>
+          {#each GROUPS as g (g.title)}
+            <div class="nav-group">
+              <div class="nav-group-title"><span class="group-name" title={g.title}>{g.title}</span><span class="group-count" aria-hidden="true">{g.sections.length}</span></div>
+              {#each g.sections as s (s.id)}
+                <a class="nav-item" href="#{s.id}"><span class="nav-label">{s.title}</span></a>
+              {/each}
+            </div>
+          {/each}
         </nav>
       </details>
     </aside>
@@ -124,9 +133,6 @@ The emote’s owner gets a notification with the reason. Repeat or severe violat
 </div>
 
 <style>
-  .n { flex: none; min-width: 14px; color: var(--dim); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .legal :global(.nav-item) { padding-block: 8px; align-items: flex-start; }
-  .legal :global(.nav-label) { white-space: normal; }
   .legal .rule { max-width: var(--measure); margin: 0; padding: 22px 0; border-bottom: 1px solid var(--border); }
   .legal .rule:first-of-type { border-top: 1px solid var(--border); }
   .legal .num { margin: 0 0 4px; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-variant-numeric: tabular-nums; }

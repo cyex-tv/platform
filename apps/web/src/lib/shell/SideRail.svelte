@@ -230,7 +230,7 @@
 </aside>
 
 <style>
-  .rail { position: sticky; top: calc(var(--nav-h) + env(safe-area-inset-top, 0px) + var(--rail-gap)); align-self: start;
+  .rail { position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top, 0px) + var(--rail-gap)); align-self: start;
     width: var(--rail-w); padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
   /* Taller than the window: it scrolls with the page (sticky would hide its bottom rows). */
   .rail.tall { position: relative; top: auto; }
@@ -245,12 +245,12 @@
   .chev.up { rotate: 180deg; }
   .nested { margin-top: 1px; }
   .nested .row { padding-left: 36px; }
-  .footed, .fill { display: flex; flex-direction: column; min-height: calc(100dvh - var(--nav-h) - env(safe-area-inset-top, 0px) - 2 * var(--rail-gap)); }
+  .footed, .fill { display: flex; flex-direction: column; min-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top, 0px) - 2 * var(--rail-gap)); }
   /* `fill`: flush with the window's left edge and the header, on the ground with a hairline at its
      right, like the browse page's set rail and the Inspector's panel (redesign, 2026/11/21). */
-  .rail.fill { top: calc(var(--nav-h) + env(safe-area-inset-top, 0px)); width: auto; margin: calc(-1 * var(--rail-gap)) 0 0 calc(-1 * var(--page-pad));
+  .rail.fill { top: calc(var(--top-h) + env(safe-area-inset-top, 0px)); width: auto; margin: calc(-1 * var(--rail-gap)) 0 0 calc(-1 * var(--page-pad));
     padding: 16px 12px 24px var(--page-pad); background: none; border: 0; border-right: 1px solid var(--border); border-radius: 0;
-    min-height: calc(100dvh - var(--nav-h) - env(safe-area-inset-top, 0px)); }
+    min-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top, 0px)); }
   .rail.fill.tall { top: auto; }
   .foot { margin-top: auto; padding-top: 12px; }
   .foot :global(.rail-foot) { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; margin-top: 10px;
@@ -282,7 +282,7 @@
 
   /* Narrow windows and phones: sections become a tab strip that sticks under the header. */
   /* Sticky right under the header (its 56px bar plus its 1px hairline). */
-  .strip { position: sticky; top: calc(var(--nav-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
+  .strip { position: sticky; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
     display: flex; gap: 4px; margin-inline: calc(-1 * var(--page-pad)); padding: 8px var(--page-pad);
     overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-inline: var(--page-pad);
     background: var(--bg); border-bottom: 1px solid var(--border); overscroll-behavior-x: contain;
@@ -302,7 +302,7 @@
   .tab[aria-current='page'] .count { color: var(--muted); }
   @media (pointer: coarse) { .tab { height: 44px; } .row { min-height: 44px; } }
 
-  .sheet-bar { position: sticky; top: calc(var(--nav-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
+  .sheet-bar { position: sticky; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
     margin-inline: calc(-1 * var(--page-pad)); padding: 8px var(--page-pad); background: var(--bg); border-bottom: 1px solid var(--border); }
   .sheet-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius);
     background: var(--accent-dim); color: var(--accent-text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }

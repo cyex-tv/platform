@@ -323,7 +323,7 @@
   .notice strong { font-weight: 600; }
 
   .cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 32px; align-items: start; }
-  .left { display: grid; gap: 12px; min-width: 0; position: sticky; top: calc(var(--nav-h) + 16px); }
+  .left { display: grid; gap: 12px; min-width: 0; position: sticky; top: calc(var(--top-h) + 16px); }
   .right { display: grid; gap: 20px; min-width: 0; }
 
   /* The stage: one neutral ground (the surface), every size at its real pixel size on one

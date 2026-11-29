@@ -66,7 +66,7 @@
   .ip-main { grid-area: main; min-width: 0; padding: 0 0 48px; }
   .has-tabs .ip-main { padding-top: 20px; }
   .ip-head-area:empty { display: none; }
-  .ip-panel { grid-area: panel; align-self: start; position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h)); overflow-y: auto;
+  .ip-panel { grid-area: panel; align-self: start; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h)); overflow-y: auto;
     overscroll-behavior: contain; margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface); }
   .ip-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 16px;
     border-bottom: 1px solid var(--border); background: var(--surface); }

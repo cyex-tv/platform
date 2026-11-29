@@ -74,7 +74,7 @@
   .ws-head { grid-area: head; min-width: 0; }
   .ws-head > :global(.head) { margin-bottom: 8px; }
   .ws-main { grid-area: main; min-width: 0; padding-bottom: 48px; }
-  .ws-panel { grid-area: panel; align-self: start; position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h)); overflow-y: auto;
+  .ws-panel { grid-area: panel; align-self: start; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h)); overflow-y: auto;
     overscroll-behavior: contain; margin: calc(-1 * var(--rail-gap)) calc(-1 * var(--page-pad)) 0 0; border-left: 1px solid var(--border);
     background: var(--surface); }
   .ws-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 8px 0 16px;

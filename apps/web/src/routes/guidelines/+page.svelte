@@ -99,13 +99,13 @@
         <summary>Contents</summary>
         <nav class="nav-scroll" aria-label="Contents">
           <div class="nav-group">
-            <div class="nav-group-title"><span class="group-name">The rules</span><span class="count" aria-hidden="true">{RULES.length}</span></div>
-            {#each RULES as r, i (r.id)}
-              <a class="nav-item" href="#{r.id}"><span class="n" aria-hidden="true">{i + 1}</span><span class="nav-label">{r.title}</span></a>
+            <div class="nav-group-title"><span class="group-name">The rules</span><span class="group-count" aria-hidden="true">{RULES.length}</span></div>
+            {#each RULES as r (r.id)}
+              <a class="nav-item" href="#{r.id}"><span class="nav-label">{r.title}</span></a>
             {/each}
           </div>
           <div class="nav-group">
-            <div class="nav-group-title"><span class="group-name">Review &amp; enforcement</span><span class="count" aria-hidden="true">2</span></div>
+            <div class="nav-group-title"><span class="group-name">Review &amp; enforcement</span><span class="group-count" aria-hidden="true">2</span></div>
             <a class="nav-item" href="#review"><span class="nav-label">How review works</span></a>
             <a class="nav-item" href="#after"><span class="nav-label">Rule violations</span></a>
           </div>
@@ -174,9 +174,6 @@
 </div>
 
 <style>
-  .n { flex: none; min-width: 14px; color: var(--dim); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .guidelines :global(.nav-item) { padding-block: 8px; align-items: flex-start; }
-  .guidelines :global(.nav-label) { white-space: normal; }
   .guidelines .rule { max-width: var(--measure); margin: 0; padding: 22px 0; border-bottom: 1px solid var(--border); }
   .guidelines .rule:first-of-type { border-top: 1px solid var(--border); }
   .guidelines .num { margin: 0 0 4px; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-variant-numeric: tabular-nums; }

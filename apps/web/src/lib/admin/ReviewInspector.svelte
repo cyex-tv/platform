@@ -316,7 +316,7 @@
 
 <style>
   p, h3 { margin: 0; }
-  .insp { display: flex; flex-direction: column; min-height: calc(100svh - var(--nav-h)); }
+  .insp { display: flex; flex-direction: column; min-height: calc(100svh - var(--top-h)); }
   .insp .adm-ip-body { flex: 1; }
   .place { margin-left: 8px; letter-spacing: 0; text-transform: none; color: var(--muted); }
   .top { padding-top: 16px; }

@@ -298,7 +298,7 @@
   .sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
     border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
 
-  .panel { position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h)); overflow-y: auto; overscroll-behavior: contain;
+  .panel { position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h)); overflow-y: auto; overscroll-behavior: contain;
     margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
     }
   .ip-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 8px 0 16px;

@@ -18,7 +18,7 @@
 .adm-label, .adm-shell h2.adm-label, .adm-shell h3.adm-label { margin: 0; font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
 
 /* ---- Inspector panel ---- */
-.adm-ip-head { position: sticky; top: var(--nav-h); z-index: 1; display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 8px 0 16px;
+.adm-ip-head { position: sticky; top: var(--top-h); z-index: 1; display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--border); background: var(--surface); }
 .adm-ip-head > .adm-label, .adm-ip-head > h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm-ip-head > h2 { margin: 0; font-size: var(--t-ui); font-weight: 600; }

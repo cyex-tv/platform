@@ -99,8 +99,8 @@
     .adm-shell { grid-template-columns: 232px minmax(0, 1fr); column-gap: 24px; }
     .bar { display: none; }
     /* Full height, flush with the window's left edge, a hairline on its right: the set rail's shape. */
-    .rail { display: flex; flex-direction: column; position: sticky; top: var(--nav-h); align-self: start;
-      min-height: calc(100svh - var(--nav-h)); margin-left: calc(-1 * var(--page-pad)); padding: 16px 12px 16px var(--page-pad);
+    .rail { display: flex; flex-direction: column; position: sticky; top: var(--top-h); align-self: start;
+      min-height: calc(100svh - var(--top-h)); margin-left: calc(-1 * var(--page-pad)); padding: 16px 12px 16px var(--page-pad);
       border-right: 1px solid var(--border); }
     .rail:global([data-tall]) { position: relative; top: auto; }
   }
@@ -136,7 +136,7 @@
   .foot :global(svg) { color: var(--dim); flex: none; }
 
   /* Phones and narrow windows: one sticky bar under the header; the rows open in a sheet. */
-  .bar { position: sticky; top: calc(var(--nav-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
+  .bar { position: sticky; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
     margin-inline: calc(-1 * var(--page-pad)); padding: 8px var(--page-pad); background: var(--bg); border-bottom: 1px solid var(--border); }
   .menu { display: flex; align-items: center; gap: 8px; width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--border-strong);
     border-radius: var(--radius-btn); background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-nav); cursor: pointer; }

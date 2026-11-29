@@ -204,9 +204,9 @@
     border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
   .cell { min-width: 0; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
   .cell a { position: relative; display: grid; grid-template-rows: auto auto 1fr auto; gap: 6px; height: 100%; padding: 0 0 14px; color: var(--text);
-    text-decoration: none; scroll-margin-top: calc(var(--nav-h) + 20px); transition: background-color var(--fast); }
+    text-decoration: none; scroll-margin-top: calc(var(--top-h) + 20px); transition: background-color var(--fast); }
   .cell a:focus-visible { outline-offset: -2px; }
-  .anchor { position: absolute; top: 0; scroll-margin-top: calc(var(--nav-h) + 20px); }
+  .anchor { position: absolute; top: 0; scroll-margin-top: calc(var(--top-h) + 20px); }
   .stage { display: grid; place-items: center; height: 120px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
   .word { font-size: 26px; font-weight: 700; letter-spacing: -.03em; color: var(--muted); }
   .on .word { color: var(--text); }
