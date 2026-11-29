@@ -10,8 +10,8 @@
   // and Escape, the close button or back return to About; ← → step through the grid. Under 1100px
   // About sits under the person and tiles open the emote page as anywhere else. The server renders the public
   // page (Uploaded emotes; Emote sets, Cosmetics and Activity are a tab away). In the browser the
-  // owner also opens Overview (?s=overview, the dashboard: the account menu and the band's
-  // Dashboard button), the owner and the account's editors Active emotes (from the dashboard, or
+  // owner also opens Overview (?s=overview, the dashboard: the account menu and the first of the
+  // owner's tabs), the owner and the account's editors Active emotes (from the dashboard, or
   // the band's button for editors), and the Cosmetics tab becomes the picker for the owner and
   // editors with PROFILE. The owner alone also has Account and Editors (?s=account, ?s=editors;
   // they moved here from Settings, owner rule 2026/11/22) and Notifications (?s=notifications, the
@@ -189,7 +189,6 @@
 
 {#snippet actions()}
   {#if relation.mine}
-    <a class="btn btn-s" href={sectionHref(data.id, 'overview')} aria-current={section === 'overview' ? 'page' : undefined}><Icon name="gauge" size={15} />Dashboard</a>
     <a class="btn btn-s" href="/me/settings"><Icon name="settings" size={15} />Settings</a>
   {:else if manages(relation)}
     <a class="btn btn-s" href={sectionHref(data.id, 'active')} aria-current={section === 'active' ? 'page' : undefined}><Icon name="zap" size={15} />Active emotes</a>
