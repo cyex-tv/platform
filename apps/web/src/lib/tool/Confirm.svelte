@@ -8,7 +8,10 @@
   // button's box, so it works inside dialogs and is never clipped; it opens on the side with
   // room and stays inside the window. The `confirm` text keeps its old form ("Click again to
   // delete"): the bubble shows its action ("Delete"), or the note after "Click again:".
-  import { tick } from 'svelte';
+  // `trigger` swaps the default button for the caller's own (a menu item with an icon): it gets
+  // the props to spread on it.
+  import { tick, type Snippet } from 'svelte';
+  import { createAttachmentKey } from 'svelte/attachments';
   import { pop } from '$lib/motion';
   import { bubbleText } from './confirm';
 
@@ -18,12 +21,13 @@
     busy = false,
     small = false,
     onconfirm,
-  }: { label: string; confirm: string; busy?: boolean; small?: boolean; onconfirm: () => void } = $props();
+    trigger,
+  }: { label: string; confirm: string; busy?: boolean; small?: boolean; onconfirm: () => void; trigger?: Snippet<[Record<string | symbol, unknown>]> } = $props();
 
   const id = $props.id();
   const text = $derived(bubbleText(confirm, label));
   let open = $state(false);
-  let button = $state<HTMLButtonElement>();
+  let button = $state<HTMLElement>();
   let bubble = $state<HTMLDivElement>();
   let yes = $state<HTMLButtonElement>();
   let above = $state(false);
@@ -94,6 +98,16 @@
     if (busy) close();
   });
 
+  const triggerProps = $derived({
+    'aria-haspopup': 'dialog' as const,
+    'aria-expanded': open,
+    'aria-controls': open ? id : undefined,
+    onclick: () => (open ? close() : void show()),
+    [createAttachmentKey()]: (el: HTMLElement) => {
+      button = el as HTMLButtonElement;
+    },
+  });
+
   function go() {
     close(true);
     onconfirm();
@@ -119,8 +133,11 @@
 <svelte:document {onpointerdown} />
 
 <span class="cf" {onkeydown} {onfocusout} role="presentation">
-  <button class="ui-btn danger" class:small type="button" disabled={busy} aria-haspopup="dialog" aria-expanded={open}
-    aria-controls={open ? id : undefined} bind:this={button} onclick={() => (open ? close() : void show())}>{label}</button>
+  {#if trigger}
+    {@render trigger(triggerProps)}
+  {:else}
+    <button class="ui-btn danger" class:small type="button" disabled={busy} {...triggerProps}>{label}</button>
+  {/if}
   {#if open}
     <div class="bubble" class:above {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"
       bind:this={bubble} style:top="{top}px" style:left="{left}px" style:--tail="{tail}px" in:pop out:pop={{ duration: 100 }}>

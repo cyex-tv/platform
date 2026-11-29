@@ -112,13 +112,13 @@ describe('Delete emote', () => {
     expect(screen.queryByRole('button', { name: /delete emote/i })).toBeNull();
   });
 
-  it('arms on the first click, deletes on the second and goes back', async () => {
+  it('asks in a bubble, deletes on confirm and goes back', async () => {
     const deletes = () => m.gql.mock.calls.filter((c) => String((c[0] as { loc?: { source: { body: string } } })?.loc?.source.body ?? c[0]).includes('deleteEmote'));
     m.gql.mockImplementation(async (doc: unknown) => (String((doc as { loc?: { source: { body: string } } })?.loc?.source.body ?? doc).includes('deleteEmote') ? { deleteEmote: true } : new Promise(() => {})));
     const user = await openMore(true);
     await user.click(screen.getByRole('button', { name: 'Delete emote' }));
     expect(deletes()).toHaveLength(0);
-    await user.click(screen.getByRole('button', { name: 'Click again to delete' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(m.goto).toHaveBeenCalledWith('/search', { replaceState: true }));
     expect(deletes()[0][1]).toEqual({ id: 'E1' });
   });
