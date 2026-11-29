@@ -16,14 +16,12 @@
 <ColumnLayout top>
   <div class="center">
     <section class="flat" aria-labelledby="signin-h">
-      <h1 class="page-title" id="signin-h">Sign in</h1>
-      <SignInChoices {back} />
+      <SignInChoices {back} page titleId="signin-h" />
     </section>
   </div>
 </ColumnLayout>
 
 <style>
   .center { display: grid; place-items: center; min-height: calc(70svh - var(--top-h)); padding-block: 24px; }
-  .flat { display: grid; gap: 24px; width: 100%; max-width: 360px; }
-  .page-title { margin: 0; text-align: center; }
+  .flat { width: 100%; max-width: 400px; }
 </style>

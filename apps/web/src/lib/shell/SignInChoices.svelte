@@ -1,14 +1,21 @@
 <script lang="ts">
-  // The way in: Continue with Twitch or Kick, coming back to `back`. Used by the sign-in pop-up and
-  // the /signin page. The platform colours only on the small marks. Under them: how to add the
-  // other platform to an account you already have (so nobody makes a second one by mistake), and
-  // the terms and privacy policy that signing in agrees to.
+  // The way in, for the sign-in pop-up and the /signin page: the mark and the heading, Continue with
+  // Twitch or Kick (coming back to `back`; the platform colours only on the small marks), then how
+  // to add the other platform to an account you already have (so nobody makes a second one by
+  // mistake), and the terms and privacy policy that signing in agrees to.
   import { signInUrl } from '$lib/api';
+  import Icon from '$lib/components/Icon.svelte';
+  import Mark from '$lib/components/Mark.svelte';
 
-  let { back }: { back: string } = $props();
+  type Props = { back: string; /** The page's h1, or the pop-up's h2. */ page?: boolean; titleId: string };
+  let { back, page = false, titleId }: Props = $props();
 </script>
 
 <div class="signin">
+  <header class="top">
+    <Mark size={40} />
+    <svelte:element this={page ? 'h1' : 'h2'} id={titleId} class="title">Sign in to cyex.tv</svelte:element>
+  </header>
   <div class="choices">
     <a class="choice" href={signInUrl('twitch', back)}>
       <span class="mark twitch" aria-hidden="true"
@@ -25,19 +32,34 @@
       <span class="nm">Continue with Kick</span>
     </a>
   </div>
-  <p class="note">
-    Already have an account with the other platform? Sign in with that one, then connect this one in <a href="/me/account">account settings</a>, so you don’t end up with two accounts.
-  </p>
-  <p class="note legal">By continuing, you agree to the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.</p>
+  <aside class="link">
+    <Icon name="link" size={16} />
+    <p>
+      <strong>Have an account on the other platform?</strong>
+      Sign in with that one, then connect this one in <a href="/me/account">account settings</a>. That way you keep one account.
+    </p>
+  </aside>
+  <p class="legal">By continuing, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 </div>
 
 <style>
+  .signin { display: grid; gap: 24px; }
+  .top { display: grid; justify-items: center; gap: 14px; text-align: center; }
+  .title { margin: 0; font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
   .choices { display: grid; gap: 10px; }
-  .note { margin: 14px 0 0; font-size: var(--t-fine); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
-  .legal { margin-top: 8px; color: var(--dim); }
-  .note a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
-  .note a:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .note a:hover { text-decoration-color: currentColor; } }
+  /* The note on linking: a quiet panel with the link icon, its question in the text colour. */
+  .link { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border);
+    border-radius: var(--radius-btn); background: var(--surface); color: var(--muted); }
+  .link :global(.icon) { margin-top: 2px; color: var(--dim); }
+  .link p { margin: 0; font-size: var(--t-fine); line-height: 1.5; text-wrap: pretty; }
+  .link strong { display: block; margin-bottom: 2px; font-weight: 600; color: var(--text); }
+  /* The terms: one centred line under a hairline, the smallest text in the pop-up. */
+  .legal { margin: 0; padding-top: 16px; border-top: 1px solid var(--border); font-size: var(--t-fine); line-height: 1.5;
+    text-align: center; color: var(--dim); text-wrap: balance; }
+  a:not(.choice) { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px;
+    transition: text-decoration-color var(--fast); }
+  a:not(.choice):active { opacity: .6; transition: none; }
+  @media (hover: hover) and (pointer: fine) { a:not(.choice):hover { text-decoration-color: currentColor; } }
   .choice { display: flex; align-items: center; justify-content: center; gap: 10px; height: 48px; padding: 0 16px;
     border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--surface); color: var(--text);
     font-size: var(--t-ui); font-weight: 600; text-decoration: none;
