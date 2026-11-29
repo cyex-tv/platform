@@ -152,7 +152,7 @@
   :global(main:has(.landing)) { overflow-x: clip; }
   /* Phones: the copy fills the width, so there's no dead space to fill; the backdrop stays off. */
   @media (max-width: 719.98px) { .field { display: none; } }
-  @media (min-width: 1440px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 660px); } }
+  @media (min-width: 1600px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 660px); } }
   @media (max-width: 1099.98px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 24px 32px; } }
   @media (max-width: 719.98px) {
     .hero { grid-template-columns: minmax(0, 1fr); }
