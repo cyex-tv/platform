@@ -126,6 +126,49 @@ export const RESET_ACCOUNT_KARMA = graphql(`
   }
 `);
 
+// Uploader karma history (ADR 0041, amendment 1): the recent changes and the points over time,
+// for the profile's Upload standing tab. The same readers as myKarma and accountKarma.
+export const KARMA_HISTORY_FIELDS = graphql(`
+  fragment KarmaHistoryFields on KarmaHistory {
+    events {
+      at
+      kind
+      delta
+      pointsAfter
+      streakAfter
+      emoteId
+      emoteName
+      derived
+    }
+    series {
+      at
+      points
+    }
+  }
+`);
+
+export const MY_KARMA_HISTORY = graphql(`
+  query MyKarmaHistory($first: Int) {
+    myKarma {
+      ...KarmaFields
+    }
+    myKarmaHistory(first: $first) {
+      ...KarmaHistoryFields
+    }
+  }
+`);
+
+export const ACCOUNT_KARMA_HISTORY = graphql(`
+  query AccountKarmaHistory($accountId: String!, $first: Int) {
+    accountKarma(accountId: $accountId) {
+      ...KarmaFields
+    }
+    accountKarmaHistory(accountId: $accountId, first: $first) {
+      ...KarmaHistoryFields
+    }
+  }
+`);
+
 export const KARMA_FIELDS = graphql(`
   fragment KarmaFields on UploaderKarma {
     points

@@ -1,7 +1,7 @@
 // Mock API: signed in/review. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OWNERS } from '../config.mjs';
 import { GLOBAL } from '../set-data.mjs';
-import { CLOSED_REPORTS, FILE_EMOTES, KARMA, NSFW_REFUSAL, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, setReviewReasons } from '../review.mjs';
+import { CLOSED_REPORTS, FILE_EMOTES, KARMA, KARMA_EVENTS, NSFW_REFUSAL, karmaHistoryOf, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, setReviewReasons } from '../review.mjs';
 import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
@@ -173,9 +173,18 @@ export function signedInReview(op, body, v, ADMIN) {
     case 'AccountKarma':
       if (!ADMIN && v.accountId !== ME_ID) return err('Requires users.view, users.restrict, or users.restrict_uploads.', 'forbidden');
       return { data: { accountKarma: karmaOf(v.accountId) } };
+    case 'MyKarmaHistory':
+      return { data: { myKarma: karmaOf(ME_ID), myKarmaHistory: karmaHistoryOf(ME_ID, v.first) } };
+    case 'AccountKarmaHistory':
+      if (!ADMIN && v.accountId !== ME_ID) return err('Requires users.view, users.restrict, or users.restrict_uploads.', 'forbidden');
+      return { data: { accountKarma: karmaOf(v.accountId), accountKarmaHistory: karmaHistoryOf(v.accountId, v.first) } };
     case 'ResetAccountKarma':
       if (!ADMIN) return err('Requires users.restrict or users.restrict_uploads.', 'forbidden');
-      KARMA.set(v.accountId, { points: 0, streak: 0, lastApprovedAt: null });
+      {
+        const before = karmaOf(v.accountId).points;
+        KARMA.set(v.accountId, { points: 0, streak: 0, lastApprovedAt: null });
+        KARMA_EVENTS.set(v.accountId, [{ at: new Date().toISOString(), kind: 'RESET', delta: -before, pointsAfter: 0, streakAfter: 0, emoteId: null, emoteName: null, derived: false }, ...(KARMA_EVENTS.get(v.accountId) ?? [])]);
+      }
       return { data: { resetAccountKarma: karmaOf(v.accountId) } };
     case 'AccountReports': {
       if (!ADMIN) return err('Requires emotes.review or emotes.takedown.', 'forbidden');

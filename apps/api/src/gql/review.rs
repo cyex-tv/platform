@@ -3,8 +3,8 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     ApprovalsInput, AuditEntry, BatchOutcome, DuplicateCandidate, Emote, EmoteNote,
-    EmoteVisibility, LoginMatch, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder, ReviewVerdict,
-    UploaderKarma,
+    EmoteVisibility, KarmaHistory, LoginMatch, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder,
+    ReviewVerdict, UploaderKarma,
 };
 use cyex_tv_shared::permissions;
 
@@ -111,6 +111,33 @@ impl ReviewQuery {
     async fn account_karma(&self, ctx: &Context<'_>, account_id: String) -> Result<UploaderKarma> {
         let caller = caller(ctx)?;
         karma::of_account(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Your recent karma changes, newest first, and your points over that time (ADR 0041,
+    /// amendment 1). Signed in. `first` is 1 to 200, default 50.
+    async fn my_karma_history(
+        &self,
+        ctx: &Context<'_>,
+        first: Option<i32>,
+    ) -> Result<KarmaHistory> {
+        let caller = caller(ctx)?;
+        karma::my_history(state(ctx), caller, first)
+            .await
+            .map_err(api_error)
+    }
+
+    /// An account's recent karma changes and its points over that time. The same readers as
+    /// `accountKarma`. `first` is 1 to 200, default 50.
+    async fn account_karma_history(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+        first: Option<i32>,
+    ) -> Result<KarmaHistory> {
+        let caller = caller(ctx)?;
+        karma::account_history(state(ctx), caller, &account_id, first)
             .await
             .map_err(api_error)
     }

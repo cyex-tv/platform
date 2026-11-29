@@ -1388,6 +1388,83 @@ pub struct UploaderKarma {
     pub next_decay_at: Option<String>,
 }
 
+/// What changed an account's uploader karma (ADR 0041, amendment 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum KarmaEventKind {
+    /// A reviewer approved one of its uploads for public listing.
+    Approved,
+    /// Staff denied an upload's public listing, rejected it, or unlisted it.
+    Denied,
+    /// Staff deleted or took down an upload.
+    Removed,
+    /// Staff reset the standing.
+    Reset,
+    /// 30 days passed without a reviewer-approved upload.
+    Decay,
+}
+
+impl KarmaEventKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::Denied => "denied",
+            Self::Removed => "removed",
+            Self::Reset => "reset",
+            Self::Decay => "decay",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "approved" => Self::Approved,
+            "denied" => Self::Denied,
+            "removed" => Self::Removed,
+            "reset" => Self::Reset,
+            "decay" => Self::Decay,
+            _ => return None,
+        })
+    }
+}
+
+/// One change to an account's uploader karma.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct KarmaEvent {
+    pub at: String,
+    pub kind: KarmaEventKind,
+    /// What it did to the points (after the floor): positive for an approval.
+    pub delta: i32,
+    pub points_after: i32,
+    pub streak_after: i32,
+    /// The upload it was about, while it exists (null once deleted, and for decay and resets).
+    pub emote_id: Option<String>,
+    /// The upload's name now, also once deleted.
+    pub emote_name: Option<String>,
+    /// Decay worked out when read and not stored yet (it is stored with the next change).
+    pub derived: bool,
+}
+
+/// The points at one moment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct KarmaPoint {
+    pub at: String,
+    pub points: i32,
+}
+
+/// The recent changes to an account's uploader karma, and its points over that time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct KarmaHistory {
+    /// Newest first.
+    pub events: Vec<KarmaEvent>,
+    /// Oldest first: the points before the oldest change listed, after each change, and now.
+    /// Draw it as steps.
+    pub series: Vec<KarmaPoint>,
+}
+
 /// What a batch review does to every emote in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]

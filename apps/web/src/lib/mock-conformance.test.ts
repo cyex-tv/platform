@@ -312,6 +312,8 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   AccountReports: (c) => ({ accountId: c.otherAccount }),
   AdminAccount: (c) => ({ accountId: c.otherAccount }),
   AccountKarma: (c) => ({ accountId: c.otherAccount }),
+  AccountKarmaHistory: (c) => ({ accountId: c.otherAccount, first: 20 }),
+  MyKarmaHistory: () => ({ first: 20 }),
   ResetAccountKarma: (c) => ({ accountId: c.otherAccount }),
   AccountRestrictions: (c) => ({ accountId: c.otherAccount }),
   AdminCounts: () => ({ review: true, reports: true, personal: true }),

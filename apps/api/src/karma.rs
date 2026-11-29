@@ -11,7 +11,9 @@ use chrono::{DateTime, Duration, Utc};
 use cyex_tv_auth::Caller;
 use cyex_tv_db::{ids, karma};
 use cyex_tv_shared::error::ApiResult;
-use cyex_tv_shared::model::{ApprovalState, UploaderKarma};
+use cyex_tv_shared::model::{
+    ApprovalState, KarmaEvent, KarmaEventKind, KarmaHistory, KarmaPoint, UploaderKarma,
+};
 use cyex_tv_shared::permissions;
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
@@ -114,6 +116,69 @@ pub async fn has_instant_approval(conn: &mut PgConnection, account: Uuid) -> Api
     Ok(current(&k, Utc::now()) >= THRESHOLD)
 }
 
+/// The decay `k` has not taken off yet at `now`, as history: one change per full period not
+/// folded in, dated at the end of it, until the floor. The same arithmetic as [`current`].
+pub fn decay_events(k: &karma::Karma, now: DateTime<Utc>) -> Vec<karma::NewEvent> {
+    let Some(last) = k.last_approved_at else {
+        return Vec::new();
+    };
+    let mut points = k.points;
+    let mut out = Vec::new();
+    for n in k.decayed_periods.saturating_add(1)..=periods(Some(last), now) {
+        if points <= FLOOR {
+            break;
+        }
+        let after = points.saturating_sub(DECAY).max(FLOOR);
+        out.push(karma::NewEvent {
+            at: last + Duration::days(DECAY_DAYS * i64::from(n)),
+            kind: KarmaEventKind::Decay.as_str(),
+            delta: after - points,
+            points_after: after,
+            streak_after: k.streak,
+            emote_id: None,
+            actor: None,
+        });
+        points = after;
+    }
+    out
+}
+
+/// What a change from `before` (the row [`karma::lock`] read) to `after` at `now` writes to the
+/// history: the decay that folding took off first, then the change itself.
+pub fn change_events(
+    before: &karma::Karma,
+    after: &karma::Karma,
+    now: DateTime<Utc>,
+    kind: KarmaEventKind,
+    emote: Option<Uuid>,
+    actor: Option<Uuid>,
+) -> Vec<karma::NewEvent> {
+    let mut events = decay_events(before, now);
+    events.push(karma::NewEvent {
+        at: now,
+        kind: kind.as_str(),
+        delta: after.points - current(before, now),
+        points_after: after.points,
+        streak_after: after.streak,
+        emote_id: emote,
+        actor,
+    });
+    events
+}
+
+/// Saves `after` and appends `events` ([`change_events`]) to the history, in one go.
+async fn write(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    after: &karma::Karma,
+    events: &[karma::NewEvent],
+) -> ApiResult<()> {
+    karma::save(&mut *conn, owner, after)
+        .await
+        .map_err(db_error)?;
+    karma::record(conn, owner, events).await.map_err(db_error)
+}
+
 /// A reviewer approved `emote`'s public listing: its owner earns, once per emote. An emote that
 /// already counted (approved before, or approved automatically) earns nothing, nor does an owner
 /// approving their own upload.
@@ -133,25 +198,41 @@ async fn reviewer_approved(
         return Ok(());
     }
     let k = karma::lock(&mut *conn, owner).await.map_err(db_error)?;
-    karma::save(conn, owner, &approved(&k, Utc::now()))
-        .await
-        .map_err(db_error)
+    let now = Utc::now();
+    let after = approved(&k, now);
+    let events = change_events(
+        &k,
+        &after,
+        now,
+        KarmaEventKind::Approved,
+        Some(emote),
+        Some(actor),
+    );
+    write(conn, owner, &after, &events).await
 }
 
-/// `owner` loses `points` because of what `actor` did (nothing when it is the owner).
+/// `owner` loses `points` ([`DENIED`] or [`REMOVED`]) because of what `actor` did to `emote`
+/// (nothing when it is the owner).
 pub async fn penalize(
     conn: &mut PgConnection,
     owner: Option<Uuid>,
+    emote: Option<Uuid>,
     actor: Uuid,
     points: i32,
 ) -> ApiResult<()> {
     let Some(owner) = owner.filter(|o| *o != actor) else {
         return Ok(());
     };
+    let kind = if points >= REMOVED {
+        KarmaEventKind::Removed
+    } else {
+        KarmaEventKind::Denied
+    };
     let k = karma::lock(&mut *conn, owner).await.map_err(db_error)?;
-    karma::save(conn, owner, &penalized(&k, points, Utc::now()))
-        .await
-        .map_err(db_error)
+    let now = Utc::now();
+    let after = penalized(&k, points, now);
+    let events = change_events(&k, &after, now, kind, emote, Some(actor));
+    write(conn, owner, &after, &events).await
 }
 
 /// An emote's public listing went from `before` to `after` because of `actor` (a reviewer or a
@@ -172,7 +253,7 @@ pub async fn listing_moved(
     }
     match after {
         ApprovalState::Approved => reviewer_approved(conn, owner, emote, actor).await,
-        ApprovalState::Denied => penalize(conn, Some(owner), actor, DENIED).await,
+        ApprovalState::Denied => penalize(conn, Some(owner), Some(emote), actor, DENIED).await,
         ApprovalState::Pending => Ok(()),
     }
 }
@@ -228,6 +309,105 @@ pub async fn of_account(
     Ok(view(&k, Utc::now()))
 }
 
+/// How many changes a history lists by default, and at most.
+pub const HISTORY_DEFAULT: i32 = 50;
+pub const HISTORY_MAX: i32 = 200;
+
+/// The history of `k` at `now` from its stored changes (newest first): the decay not stored yet
+/// on top, at most `first` changes in all, and the points over that time.
+pub fn history_of(
+    k: &karma::Karma,
+    stored: Vec<karma::Event>,
+    first: usize,
+    now: DateTime<Utc>,
+) -> KarmaHistory {
+    let derived = decay_events(k, now).into_iter().rev().map(|e| KarmaEvent {
+        at: e.at.to_rfc3339(),
+        kind: KarmaEventKind::Decay,
+        delta: e.delta,
+        points_after: e.points_after,
+        streak_after: e.streak_after,
+        emote_id: None,
+        emote_name: None,
+        derived: true,
+    });
+    let stored = stored.into_iter().filter_map(|e| {
+        Some(KarmaEvent {
+            at: e.at.to_rfc3339(),
+            kind: KarmaEventKind::parse(&e.kind)?,
+            delta: e.delta,
+            points_after: e.points_after,
+            streak_after: e.streak_after,
+            emote_id: e.emote_id.filter(|_| !e.emote_deleted).map(ids::to_text),
+            emote_name: e.emote_name,
+            derived: false,
+        })
+    });
+    let events: Vec<KarmaEvent> = derived.chain(stored).take(first).collect();
+    let mut series = Vec::with_capacity(events.len() + 2);
+    if let Some(oldest) = events.last() {
+        series.push(KarmaPoint {
+            at: oldest.at.clone(),
+            points: oldest.points_after - oldest.delta,
+        });
+    }
+    series.extend(events.iter().rev().map(|e| KarmaPoint {
+        at: e.at.clone(),
+        points: e.points_after,
+    }));
+    series.push(KarmaPoint {
+        at: now.to_rfc3339(),
+        points: current(k, now),
+    });
+    KarmaHistory { events, series }
+}
+
+async fn history_for(
+    conn: &mut PgConnection,
+    id: Uuid,
+    first: Option<i32>,
+) -> ApiResult<KarmaHistory> {
+    let first = first.unwrap_or(HISTORY_DEFAULT).clamp(1, HISTORY_MAX);
+    let k = karma::get(&mut *conn, id).await.map_err(db_error)?;
+    let stored = karma::history(conn, id, i64::from(first))
+        .await
+        .map_err(db_error)?;
+    Ok(history_of(
+        &k,
+        stored,
+        usize::try_from(first).unwrap_or(0),
+        Utc::now(),
+    ))
+}
+
+/// Your own karma history. Signed in. `first` is 1 to 200, default 50.
+pub async fn my_history(
+    state: &AppState,
+    caller: &Caller,
+    first: Option<i32>,
+) -> ApiResult<KarmaHistory> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    history_for(&mut conn, caller.account_id, first).await
+}
+
+/// An account's karma history: whoever may read its standing ([`of_account`]).
+pub async fn account_history(
+    state: &AppState,
+    caller: &Caller,
+    account_id: &str,
+    first: Option<i32>,
+) -> ApiResult<KarmaHistory> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let own = parse_id(account_id)? == caller.account_id;
+    if !own && !holds_any(&mut conn, caller, READ).await? {
+        return Err(forbidden(
+            "Requires users.view, users.restrict, or users.restrict_uploads.",
+        ));
+    }
+    let id = account_of(&mut conn, account_id).await?;
+    history_for(&mut conn, id, first).await
+}
+
 /// Staff reset an account's standing to nothing: 0 points, no streak, no approval to decay
 /// from. Needs `users.restrict` or `users.restrict_uploads`. Audited (`account.karma_reset`, the
 /// standing before and after).
@@ -247,7 +427,15 @@ pub async fn reset(
     let now = Utc::now();
     let before = karma::lock(&mut tx, id).await.map_err(db_error)?;
     let after = karma::Karma::default();
-    karma::save(&mut tx, id, &after).await.map_err(db_error)?;
+    let events = change_events(
+        &before,
+        &after,
+        now,
+        KarmaEventKind::Reset,
+        None,
+        Some(caller.account_id),
+    );
+    write(&mut tx, id, &after, &events).await?;
     let snap = |k: &karma::Karma| {
         json!({
             "points": current(k, now),
@@ -344,5 +532,103 @@ mod tests {
         assert_eq!(v.points, 90);
         assert_eq!(v.next_decay_at, Some(at(60).to_rfc3339()));
         assert_eq!(view(&karma::Karma::default(), at(0)).next_decay_at, None);
+    }
+
+    #[test]
+    fn folding_writes_one_decay_change_per_period_before_the_change() {
+        let k = karma::Karma {
+            points: 25,
+            streak: 4,
+            last_approved_at: Some(at(0)),
+            decayed_periods: 0,
+        };
+        let after = penalized(&k, DENIED, at(65));
+        let events = change_events(&k, &after, at(65), KarmaEventKind::Denied, None, None);
+        let got: Vec<_> = events
+            .iter()
+            .map(|e| (e.at, e.kind, e.delta, e.points_after, e.streak_after))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (at(30), "decay", -10, 15, 4),
+                (at(60), "decay", -10, 5, 4),
+                (at(65), "denied", -4, 1, 0),
+            ]
+        );
+        // Already folded periods aren't written again; decay stops at the floor.
+        assert!(decay_events(&after, at(89)).is_empty());
+        let low = karma::Karma {
+            points: -45,
+            streak: 0,
+            last_approved_at: Some(at(0)),
+            decayed_periods: 0,
+        };
+        let d = decay_events(&low, at(1000));
+        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].delta, d[0].points_after), (-5, FLOOR));
+        assert!(decay_events(&karma::Karma::default(), at(1000)).is_empty());
+    }
+
+    #[test]
+    fn the_history_puts_unstored_decay_on_top_and_draws_the_series() {
+        let k = karma::Karma {
+            points: 12,
+            streak: 2,
+            last_approved_at: Some(at(10)),
+            decayed_periods: 0,
+        };
+        let stored = vec![
+            karma::Event {
+                at: at(10),
+                kind: "approved".into(),
+                delta: 2,
+                points_after: 12,
+                streak_after: 2,
+                emote_id: Some(Uuid::nil()),
+                emote_name: Some("catJam".into()),
+                emote_deleted: false,
+            },
+            karma::Event {
+                at: at(5),
+                kind: "approved".into(),
+                delta: 1,
+                points_after: 10,
+                streak_after: 1,
+                emote_id: Some(Uuid::nil()),
+                emote_name: Some("gone".into()),
+                emote_deleted: true,
+            },
+        ];
+        let h = history_of(&k, stored, 50, at(45));
+        let kinds: Vec<_> = h.events.iter().map(|e| (e.kind, e.derived)).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                (KarmaEventKind::Decay, true),
+                (KarmaEventKind::Approved, false),
+                (KarmaEventKind::Approved, false),
+            ]
+        );
+        assert_eq!(h.events[0].points_after, 2);
+        assert_eq!(h.events[0].at, at(40).to_rfc3339());
+        assert!(h.events[1].emote_id.is_some());
+        // A deleted emote keeps its name but loses its link.
+        assert_eq!(h.events[2].emote_id, None);
+        assert_eq!(h.events[2].emote_name.as_deref(), Some("gone"));
+        let series: Vec<_> = h.series.iter().map(|p| p.points).collect();
+        assert_eq!(series, vec![9, 10, 12, 2, 2]);
+        assert_eq!(h.series.last().unwrap().at, at(45).to_rfc3339());
+        // `first` caps the changes; the series follows them.
+        let h = history_of(&k, Vec::new(), 1, at(45));
+        assert_eq!(h.events.len(), 1);
+        assert_eq!(
+            h.series.iter().map(|p| p.points).collect::<Vec<_>>(),
+            vec![12, 2, 2]
+        );
+        // Nothing yet: one point, now.
+        let h = history_of(&karma::Karma::default(), Vec::new(), 50, at(0));
+        assert!(h.events.is_empty());
+        assert_eq!(h.series.len(), 1);
     }
 }

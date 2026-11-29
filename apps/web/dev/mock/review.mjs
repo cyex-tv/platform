@@ -83,8 +83,67 @@ export const SUBSCRIBERS = new Set([OTHERS[1].id]);
 const isSub = (e) => SUBSCRIBERS.has(e.owner?.id);
 // Uploader karma (ADR 0041): the mock account's sample standing, and what staff reset.
 const DAY = 86_400_000;
-export const KARMA = new Map([[ME_ID, { points: 64, streak: 14, lastApprovedAt: new Date(NOW - 9 * DAY).toISOString() }]]);
 const stepFor = (streak) => (streak <= 10 ? 1 : streak <= 20 ? 2 : 3);
+// Its history (amendment 1), replayed from a script so the standing and the history agree: a
+// first streak, a denied listing, a second streak, a month without approvals (decay, stored when
+// the takedown folded it in), a takedown, then a long streak up to 9 days ago.
+export const KARMA_EVENTS = new Map();
+let MY_KARMA;
+{
+  const script = [
+    ...Array.from({ length: 12 }, (_, i) => [170 - i * 2.5, 'APPROVED']),
+    [138, 'DENIED'],
+    ...Array.from({ length: 8 }, (_, i) => [136 - i * 2, 'APPROVED']),
+    [92, 'DECAY'],
+    [80, 'REMOVED'],
+    ...Array.from({ length: 30 }, (_, i) => [70 - i * 2.1, 'APPROVED']),
+  ];
+  let points = 0;
+  let streak = 0;
+  let last = null;
+  const out = [];
+  script.forEach(([ago, kind], i) => {
+    const at = new Date(NOW - ago * DAY).toISOString();
+    const before = points;
+    if (kind === 'APPROVED') {
+      streak += 1;
+      points += stepFor(streak);
+      last = at;
+    } else if (kind === 'DECAY') points = Math.max(-50, points - 10);
+    else {
+      points = Math.max(-50, points - (kind === 'REMOVED' ? 10 : 4));
+      streak = 0;
+    }
+    const e = kind === 'DECAY' ? null : MINE[i % MINE.length];
+    out.push({ at, kind, delta: points - before, pointsAfter: points, streakAfter: streak, emoteId: e?.id ?? null, emoteName: e?.name ?? null, derived: false });
+  });
+  KARMA_EVENTS.set(ME_ID, out.reverse());
+  MY_KARMA = { points, streak, lastApprovedAt: last };
+}
+export const KARMA = new Map([[ME_ID, MY_KARMA]]);
+/** An account's history as `myKarmaHistory` / `accountKarmaHistory` answer it: the stored changes, the decay not stored yet on top, and the series. */
+export function karmaHistoryOf(id, first = 50) {
+  const k = KARMA.get(id) ?? { points: 0, streak: 0, lastApprovedAt: null };
+  const stored = KARMA_EVENTS.get(id) ?? [];
+  const derived = [];
+  if (k.lastApprovedAt) {
+    let p = k.points;
+    const periods = Math.floor((Date.now() - Date.parse(k.lastApprovedAt)) / (30 * DAY));
+    for (let n = 1; n <= periods && p > -50; n++) {
+      const after = Math.max(-50, p - 10);
+      derived.unshift({ at: new Date(Date.parse(k.lastApprovedAt) + n * 30 * DAY).toISOString(), kind: 'DECAY', delta: after - p, pointsAfter: after, streakAfter: k.streak, emoteId: null, emoteName: null, derived: true });
+      p = after;
+    }
+  }
+  const events = [...derived, ...stored].slice(0, Math.min(Math.max(first ?? 50, 1), 200));
+  const oldest = events.at(-1);
+  const series = [
+    ...(oldest ? [{ at: oldest.at, points: oldest.pointsAfter - oldest.delta }] : []),
+    ...events.slice().reverse().map((e) => ({ at: e.at, points: e.pointsAfter })),
+    { at: new Date().toISOString(), points: karmaOf(id).points },
+  ];
+  return { events, series };
+}
 /** An account's standing as `myKarma` / `accountKarma` answer it: decay worked out from the last approval. */
 export function karmaOf(id) {
   const k = KARMA.get(id) ?? { points: 0, streak: 0, lastApprovedAt: null };

@@ -1,0 +1,89 @@
+// The Upload standing tab's chart and words (ADR 0041, amendment 1): the points over time as
+// steps, the 100 line, and what each change was. Pure, so it is tested.
+import { count } from '$lib/format';
+import type { KarmaEventKind } from '$lib/gql/graphql';
+
+export type Point = { at: string; points: number };
+export type Box = { width: number; height: number; left: number; right: number; top: number; bottom: number };
+
+export type Chart = {
+  /** The step line, an SVG path. */
+  line: string;
+  /** The area under it down to 0, an SVG path. */
+  area: string;
+  /** Where a value sits, top to bottom. */
+  y: (points: number) => number;
+  /** Where a time sits, left to right. */
+  x: (ms: number) => number;
+  /** The points shown, after each change (one dot each). */
+  dots: { x: number; y: number; at: string; points: number }[];
+  /** The y labels: 0, the threshold, and the lowest and highest when far from those. */
+  ticks: number[];
+  /** The first and last time. */
+  from: number;
+  to: number;
+};
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+/** The chart of `series` (oldest first) in `box`, with the `threshold` line always in range. */
+export function stepChart(series: readonly Point[], threshold: number, box: Box): Chart {
+  const times = series.map((p) => Date.parse(p.at));
+  const values = series.map((p) => p.points);
+  const to = times.length ? Math.max(...times) : Date.now();
+  let from = times.length ? Math.min(...times) : to;
+  // One moment only (nothing has happened yet): show the last 30 days so the line has length.
+  if (to - from < 86_400_000) from = to - 30 * 86_400_000;
+  const top = Math.max(threshold, ...values, 0);
+  const bottom = Math.min(0, ...values);
+  const span = top - bottom || 1;
+  const hi = top + span * 0.08;
+  const lo = bottom - (bottom < 0 ? span * 0.08 : 0);
+  const inner = { w: Math.max(1, box.width - box.left - box.right), h: Math.max(1, box.height - box.top - box.bottom) };
+  const x = (ms: number) => round(box.left + ((ms - from) / (to - from)) * inner.w);
+  const y = (v: number) => round(box.top + ((hi - v) / (hi - lo)) * inner.h);
+  const pts = series.map((p, i) => ({ x: x(times[i]), y: y(p.points), at: p.at, points: p.points }));
+  let line = '';
+  if (pts.length) {
+    const first = pts[0];
+    line = `M${x(from)},${first.y}`;
+    if (first.x > x(from)) line += `H${first.x}`;
+    for (let i = 1; i < pts.length; i++) line += `H${pts[i].x}V${pts[i].y}`;
+    const last = pts[pts.length - 1];
+    if (last.x < x(to)) line += `H${x(to)}`;
+  }
+  const zero = y(0);
+  const area = line ? `${line}V${zero}H${x(from)}Z` : '';
+  const ticks = [0, threshold];
+  for (const v of [Math.min(...values, 0), Math.max(...values, 0)]) {
+    if (!ticks.some((t) => Math.abs(t - v) < span * 0.12)) ticks.push(v);
+  }
+  // The dots: each change, without the first point (the value before) and the last ("now").
+  const dots = pts.slice(1, -1);
+  return { line, area, y, x, dots, ticks: ticks.sort((a, b) => a - b), from, to };
+}
+
+/** What a change was, in a short phrase. */
+export const KIND_LABEL: Record<KarmaEventKind, string> = {
+  APPROVED: 'Emote approved',
+  DENIED: 'Unlisted by staff',
+  REMOVED: 'Removed by staff',
+  RESET: 'Reset by staff',
+  DECAY: 'Inactivity',
+};
+
+/** What an approval adds when it makes the streak `streak` (ADR 0041): +1 to the 10th, +2 to the 20th, +3 after. */
+export const step = (streak: number) => (streak <= 10 ? 1 : streak <= 20 ? 2 : 3);
+
+/** How many approvals in a row, from `streak`, earn `toGo` points (0 when nothing is left to earn). */
+export function approvalsTo(toGo: number, streak: number): number {
+  let n = 0;
+  for (let sum = 0, s = streak; sum < toGo; n++) sum += step(++s);
+  return n;
+}
+
+/** A change as text: +3, -10, 0. */
+export const signed = (n: number) => (n > 0 ? `+${count(n)}` : count(n));
+
+/** "1 point", "4 points". */
+export const points = (n: number) => `${count(n)} ${Math.abs(n) === 1 ? 'point' : 'points'}`;

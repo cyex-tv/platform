@@ -48,6 +48,18 @@ export async function savePref(kind: string, change: { notify?: boolean; toast?:
   }
 }
 
+/** Changes several kinds in one request (a category's switch). False when there was nothing to change; a failure throws. */
+export async function savePrefs(changes: { kind: string; notify: boolean; toast: boolean }[], label = 'group'): Promise<boolean> {
+  if (!changes.length || !notePrefs.items || notePrefs.saving) return false;
+  notePrefs.saving = label;
+  try {
+    notePrefs.items = (await gql(SET_NOTIFICATION_PREFS, { prefs: changes })).setNotificationPrefs;
+    return true;
+  } finally {
+    notePrefs.saving = null;
+  }
+}
+
 /** Forget them (signing out). */
 export function forgetPrefs() {
   seq++;
