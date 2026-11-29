@@ -1,7 +1,9 @@
 <script lang="ts">
   // The one modal dialog (the .ui-dialog look from tool.css): a native <dialog>, so focus stays
   // inside, the page behind is inert, Escape closes it and focus goes back to what opened it.
-  // `busy` locks it while something is being sent: Escape and the backdrop do nothing.
+  // `busy` locks it while something is being sent: Escape and a click outside do nothing. A click
+  // outside closing it, its size holding from the moment it opens and the page behind not
+  // scrolling are the same for every pop-up (lib/shell/dialogs.ts and app.css).
   //   <Dialog bind:this={dlg} title="New set" {busy} onsubmit={save}>
   //     …fields…
   //     {#snippet footer()}<button …>Cancel</button>…{/snippet}
@@ -23,8 +25,6 @@
     /** Extra class on the <dialog>, for the caller's own styles (via :global). */
     class?: string;
     busy?: boolean;
-    /** A click on the dimmed page closes it (off by default: forms keep what was typed). */
-    backdrop?: boolean;
     /** Esc was pressed. Call `event.preventDefault()` to keep the dialog open. */
     oncancel?: (e: Event) => void;
     onclose?: () => void;
@@ -33,7 +33,7 @@
     children?: Snippet;
     footer?: Snippet;
   };
-  let { title, heading, label, titleId, describedby, wide = false, class: className = '', busy = false, backdrop = false, oncancel, onclose, onsubmit, bare = false, children, footer }: Props = $props();
+  let { title, heading, label, titleId, describedby, wide = false, class: className = '', busy = false, oncancel, onclose, onsubmit, bare = false, children, footer }: Props = $props();
 
   const generated = $props.id();
   const headingId = $derived(titleId ?? `${generated}-title`);
@@ -67,14 +67,8 @@
     if (busy) e.preventDefault();
     else oncancel?.(e);
   }
-
-  function click(e: MouseEvent) {
-    // A click on the dialog box itself (not its content) lands on the backdrop.
-    if (backdrop && !busy && e.target === dialog) dialog.close();
-  }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog
   class={['ui-dialog', className]}
   class:wide
@@ -84,7 +78,6 @@
   aria-describedby={describedby}
   oncancel={cancel}
   onclose={closed}
-  onclick={click}
 >
   {#snippet content()}
     {#if bare}

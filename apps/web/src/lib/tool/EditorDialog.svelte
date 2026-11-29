@@ -158,20 +158,20 @@
               </div>
             {/each}
             {#if g.note}<p class="ui-hint note">{g.note}</p>{/if}
-            {#if g.needsAllSets && !scope.all && g.items.some((p) => picked.includes(p.key))}
-              <p class="ui-hint note warn">Requires “All sets” access.</p>
+            {#if g.needsAllSets}
+              <!-- Its line is always there (hidden when it doesn't apply), so the dialog never grows. -->
+              <p class="ui-hint note warn" class:idle={scope.all || !g.items.some((p) => picked.includes(p.key))}>Requires “All sets” access.</p>
             {/if}
           </fieldset>
         {/each}
       </div>
 
-      {#if !picked.length || !scopeOk || problem}
-        <div class="status">
-          {#if !picked.length}<p class="ui-hint">Select at least one permission{mode === 'edit' ? ', or remove this editor' : ''}.</p>{/if}
-          {#if !scopeOk}<p class="ui-hint">Select at least one set.</p>{/if}
-          {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
-        </div>
-      {/if}
+      <!-- One line, always in place: the first thing that stops saving, else nothing. -->
+      <div class="status" aria-live="polite">
+        {#if problem}<p class="ui-error" role="alert">{problem}</p>
+        {:else if !scopeOk}<p class="ui-hint">Select at least one set.</p>
+        {:else if !picked.length}<p class="ui-hint">Select at least one permission{mode === 'edit' ? ', or remove this editor' : ''}.</p>{/if}
+      </div>
     </div>
     <footer>
       <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => dialog.close()}>Cancel</button>
@@ -209,7 +209,8 @@
   .perm.off .name { color: var(--dim); }
   .note { line-height: 1.35; }
   .warn { color: var(--yellow); }
-  .status { display: grid; gap: 4px; }
+  .warn.idle { visibility: hidden; }
+  .status { display: grid; min-height: 1.4em; }
 
   /* The tooltip sits above its row (so it never makes the dialog scroll): after the usual delay
      on hover, at once on keyboard focus. */

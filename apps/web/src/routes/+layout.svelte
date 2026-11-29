@@ -13,6 +13,7 @@
   import Toasts from '$lib/tool/Toasts.svelte';
   import { syncMotion } from '$lib/shell/motion.svelte';
   import { watchDpr } from '$lib/dpr.svelte';
+  import { installDialogRules } from '$lib/shell/dialogs';
   import { loadMe, session } from '$lib/tool/session.svelte';
   import { offerConsoleToken } from '$lib/account/console-token';
   import { whatsNew } from '$lib/changelog/seen.svelte';
@@ -29,6 +30,8 @@
   $effect(syncMotion);
   // The screen's pixel ratio, for the pictures that pick their file in script (no srcset).
   $effect(watchDpr);
+  // Every pop-up: holds its size, closes on a click outside, locks the page behind.
+  $effect(installDialogRules);
   // Whether this device has seen the newest changelog entry (the account menu's dot).
   $effect(() => whatsNew.load());
   $effect(() => {
