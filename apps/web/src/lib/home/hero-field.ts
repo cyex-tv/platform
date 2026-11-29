@@ -1,6 +1,6 @@
 // The hero's backdrop: pieces of the logo scattered through the space around the copy and the 3D
 // logo, at different depths: the mark's bars as solid pieces, in the logo's own proportions (the
-// filled cyex mark: 15 by 6, the lit one 18 by 6, 4.2 deep, the same rounded edge), the unlit ones
+// filled cyex mark: 15 by 6, the lit one 18 by 6, as deep as they are tall, the same rounded edge), the unlit ones
 // in their satin and two lit in the accent like the logo's middle bar. Far ones fade into
 // the page (fog in the page's own colour), so the field reads as depth, not clutter. Each turns and
 // floats slowly on its own; scrolling moves the camera a little, so near pieces pass faster than far
@@ -35,7 +35,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { BARS, DEPTH } from './logo';
+import { BARS } from './logo';
 
 export type Field = { dispose(): void };
 type Options = { onReady: () => void; onFail: () => void; still?: boolean };
@@ -128,26 +128,32 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
   // The logo's bars (logo.ts): the unlit ones and the lit middle one, as deep as the logo's.
   const inkBar = BARS.find((b) => !b.lit)!;
   const litBar = BARS.find((b) => b.lit)!;
-  const barG = geo(bar(inkBar.w, inkBar.h, DEPTH));
-  const litG = geo(bar(litBar.w, litBar.h, DEPTH));
+  // As deep as they are tall, so every piece shows the same thickness whichever side turns to you.
+  const barG = geo(bar(inkBar.w, inkBar.h, inkBar.h));
+  const litG = geo(bar(litBar.w, litBar.h, litBar.h));
 
-  type Live = { piece: Piece; group: Group; spin: [number, number, number]; phase: number };
+  // Each piece: a holder that floats (and carries the lit ones' glow, which never turns: a flat
+  // image turning with the bar would cut through its faces and show a line), and inside it the bar,
+  // which turns.
+  type Live = { piece: Piece; group: Group; body: Group; spin: [number, number, number]; phase: number };
   const pieces: Live[] = FIELD.map((p, i) => {
     const group = new Group();
-    const mesh = new Mesh(p.kind === 'lit' ? litG : barG, p.kind === 'lit' ? lit : ink);
-    group.add(mesh);
+    const body = new Group();
+    body.add(new Mesh(p.kind === 'lit' ? litG : barG, p.kind === 'lit' ? lit : ink));
+    body.rotation.set(...p.turn);
+    group.add(body);
     if (p.kind === 'lit') {
       const s = new Sprite(glow);
-      s.scale.set(34, 18, 1);
-      s.position.z = -3;
+      s.scale.set(34, 22, 1);
+      // Further back than the bar reaches at any turn (half its diagonal is under 10).
+      s.position.z = -11;
       group.add(s);
     }
     group.scale.setScalar(p.size);
-    group.rotation.set(...p.turn);
     scene.add(group);
     // Each its own slow turn (a few degrees a second) and float.
     const sign = i % 2 ? -1 : 1;
-    return { piece: p, group, spin: [0.05 * sign, 0.08 * -sign, 0.03 * sign], phase: i * 1.7 };
+    return { piece: p, group, body, spin: [0.05 * sign, 0.08 * -sign, 0.03 * sign], phase: i * 1.7 };
   });
 
   // The theme's colours: the unlit bars in the mark's ink, the lit ones in the accent, and the fog
@@ -203,12 +209,12 @@ export function mountField(canvas: HTMLCanvasElement, host: HTMLElement, { onRea
     // Scrolling the hero away lifts the camera a little: near pieces pass faster than far ones.
     const scroll = Math.min(scrollY, h) / Math.max(h, 1);
     camera.position.y = -scroll * 6;
-    for (const { group, spin, phase } of pieces) {
+    for (const { group, body, spin, phase } of pieces) {
       const base = group.userData.base as { x: number; y: number } | undefined;
       if (!base) continue;
-      group.rotation.x += spin[0] * (still ? 0 : 1 / 60);
-      group.rotation.y += spin[1] * (still ? 0 : 1 / 60);
-      group.rotation.z += spin[2] * (still ? 0 : 1 / 60);
+      body.rotation.x += spin[0] * (still ? 0 : 1 / 60);
+      body.rotation.y += spin[1] * (still ? 0 : 1 / 60);
+      body.rotation.z += spin[2] * (still ? 0 : 1 / 60);
       group.position.y = base.y + Math.sin(t * 0.4 + phase) * 0.8;
       group.position.x = base.x + Math.cos(t * 0.3 + phase) * 0.4;
     }

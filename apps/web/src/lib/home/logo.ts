@@ -6,8 +6,6 @@ export type Bar = { x: number; y: number; w: number; h: number; lit: boolean };
 
 export const GRID = 32;
 export const STROKE = 1.3;
-/** How deep each bar is in 3D, in grid units (a bar is 6 tall): the logo and the hero's backdrop. */
-export const DEPTH = 4.2;
 
 export const BARS: readonly Bar[] = [
   { x: 3, y: 5, w: 15, h: 6, lit: false },
