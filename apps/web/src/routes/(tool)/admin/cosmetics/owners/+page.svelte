@@ -1,13 +1,15 @@
 <script lang="ts">
   // The owners lookup: pick or search a badge, paint or role on the left; on the right, everyone
   // who holds it now (or ever did), how they got it, who gave it and when, sortable and as CSV.
-  // The other way round (one account: everything it owns) is the entitlement graph; the account
-  // field here opens it. Rows come from entitlementHolders, as the graph's do.
+  // The other way round (one account: everything it owns and how each item is attached) is the
+  // account field here: it opens that account's entitlements (?account=). Rows come from
+  // entitlementHolders; the account's from entitlementGraph, as the graph page's do.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchWith, gql } from '$lib/api';
   import UserFilter from '$lib/components/UserFilter.svelte';
   import { pastedAccount, topHolders } from '$lib/admin/people';
+  import AccountEntitlements from '$lib/admin/AccountEntitlements.svelte';
   import HoldersTable from '$lib/admin/HoldersTable.svelte';
   import type { Grant } from '$lib/admin/graph';
   import Icon from '$lib/components/Icon.svelte';
@@ -37,6 +39,7 @@
   const params = $derived(page.url.searchParams);
   const kind = $derived<Kind>(params.get('kind') === 'paint' ? 'paint' : params.get('kind') === 'role' && rolesToo ? 'role' : 'badge');
   const itemId = $derived(params.get('item') ?? '');
+  const accountId = $derived(params.get('account') ?? '');
 
   // Everything that can be held: the catalog, and the roles when you may see them.
   const C = loader(async () => {
@@ -60,7 +63,7 @@
 
   function go(next: Record<string, string>) {
     const q = new URLSearchParams();
-    const all = { kind: kind === 'badge' ? '' : kind, item: itemId, ...next };
+    const all = { kind: kind === 'badge' ? '' : kind, item: itemId, account: accountId, ...next };
     for (const [k, v] of Object.entries(all)) if (v) q.set(k, v);
     goto(`?${q}`, { keepFocus: true, noScroll: true });
   }
@@ -74,7 +77,7 @@
 
   // The other way round: an account to everything it owns (UserFilter: focused empty, the 5
   // accounts holding the most; typing, the people search; an ID or admin link pasted works).
-  const openAccount = (id: string) => id && goto(`/admin/entitlements?account=${encodeURIComponent(id)}`);
+  const openAccount = (id: string) => go({ account: id, item: '' });
 
   let target = $state<Grant | null>(null);
   let dialog = $state<ReasonDialog>();
@@ -92,7 +95,7 @@
   }
   const sample = $derived(session.me?.identities[0]?.displayName ?? 'cyex.tv');
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !itemId || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (e.key !== 'Escape' || accountId || !itemId || e.defaultPrevented || document.querySelector('dialog[open]')) return;
     if ((e.target as HTMLElement | null)?.closest('input, textarea, select')) return;
     e.preventDefault();
     go({ item: '' });
@@ -108,11 +111,11 @@
 
 <svelte:window onkeydown={onkeydown} />
 
-<Split label="Owners" open={allowed && !!itemId} onclose={() => go({ item: '' })}>
+<Split label="Owners" open={allowed && !accountId && !!itemId} onclose={() => go({ item: '' })}>
   <Bar title="Owners" count={allowed && C.data ? `${count(list.length)} ${kind}${list.length === 1 ? '' : 's'}` : null}>
     {#snippet tools()}
       {#if allowed}
-        <Segmented label="Type" size="s" compact options={KINDS} value={kind} onchange={(v) => { filter = ''; go({ kind: v === 'badge' ? '' : v, item: '' }); }} />
+        <Segmented label="Type" size="s" compact options={KINDS} value={kind} onchange={(v) => { filter = ''; go({ kind: v === 'badge' ? '' : v, item: '', account: '' }); }} />
         <label class="adm-find find">
           <Icon name="search" size={15} />
           <span class="sr-only">Search {kind}s</span>
@@ -126,7 +129,7 @@
           </select>
         </label>{/if}
         <div class="who">
-          <UserFilter label="Find an account’s entitlements" hideLabel placeholder="Find an account…" width="240px" value=""
+          <UserFilter label="Find an account’s entitlements" hideLabel placeholder="Find an account…" width="240px" value={accountId}
             onchange={openAccount} top={(signal) => topHolders(signal, fetchWith)} topLabel="Hold the most" ids={pastedAccount} />
         </div>
       {/if}
@@ -137,7 +140,14 @@
     <State level={2} title="You don’t have access.">Requires “View entitlements” (entitlements.view) or “Grant cosmetics”.</State>
   {:else}
 
-    {#if !itemId}
+    {#if accountId}
+      <div class="adm-toolbar acct">
+        <span class="adm-label">Entitlements</span>
+        <a class="ui-btn secondary small" href="/admin/users/{encodeURIComponent(accountId)}">Account page</a>
+        <a class="ui-btn secondary small" href="/admin/entitlements?account={encodeURIComponent(accountId)}"><Icon name="network" size={14} />View in graph</a>
+      </div>
+      {#key accountId}<AccountEntitlements {accountId} mayRevoke={mayRevoke} />{/key}
+    {:else if !itemId}
       {#if C.data && !list.length}
         <State title={filter ? 'Nothing matches.' : `No ${kind}s yet.`} />
       {:else}
@@ -171,7 +181,7 @@
   {/snippet}
 
   {#snippet panel()}
-    {#if itemId}
+    {#if itemId && !accountId}
       <div class="adm-ip-head">
         <span class="adm-label">{kind === 'role' ? 'Role' : kind === 'paint' ? 'Paint' : 'Badge'}</span>
         <IconButton label="Close" icon="x" size="s" tip="bottom-end" onclick={() => go({ item: '' })} />
@@ -210,7 +220,10 @@
   .who { display: flex; gap: 8px; margin-left: auto; flex: 1 1 220px; min-width: 0; }
   :global(.adm-shell .adm-toolbar) .who .adm-find { flex: 1; max-width: none; }
   .tile { height: 100px; justify-items: center; text-align: center; }
+  /* The sheet's picture rule (admin.css) sizes an image from its file; a badge here is 32px tall, whole, at its own aspect ratio. */
   .tile .pic { height: 44px; max-width: 100%; overflow: hidden; font-size: 18px; font-weight: 700; }
+  .tile .pic :global(img) { height: 32px; max-height: 32px; width: auto; max-width: 100%; object-fit: contain; }
+  .acct { align-items: center; }
   .none { margin: 0; padding: 16px; font-size: var(--t-small); color: var(--dim); }
   .adm-name { display: flex; align-items: center; gap: 10px; }
   @media (max-width: 719.98px) { :global(.adm-shell .adm-toolbar) .find, .which, .who { max-width: none; flex-basis: 100%; margin-left: 0; } }

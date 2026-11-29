@@ -48,10 +48,19 @@
   let position = $state(10);
   let allows = $state<string[]>([]);
   let denies = $state<string[]>([]);
-  let invisible = $state(false);
+  // Who sees the role: on its holders' profiles, not on them, or invisible (never shown, and
+  // ignored wherever roles rank people). One choice, saved as the API's `public` and `invisible`.
+  type Visibility = 'profiles' | 'hidden' | 'invisible';
+  let visibility = $state<Visibility>('profiles');
+  const invisible = $derived(visibility === 'invisible');
+  const shown = $derived(visibility === 'profiles');
+  const VISIBILITY: { value: Visibility; label: string; hint: string }[] = [
+    { value: 'profiles', label: 'On profiles', hint: 'Everyone sees it on the profile of anyone who holds it.' },
+    { value: 'hidden', label: 'Not on profiles', hint: 'Holders and staff see it; it still ranks people where roles order them.' },
+    { value: 'invisible', label: 'Invisible', hint: 'Never shown on profiles or user cards, and ignored wherever roles rank people (like the channels on an emote page). Staff and holders still see it.' },
+  ];
   // The colour as typed ('' = none); `colorValue` is it as #rrggbb, or null when empty or not a colour.
   let colorText = $state('');
-  let shown = $state(false);
   let saving = $state(false);
   let tried = $state(false);
   // The role's limits: what the API said, and the boxes as typed. null while loading or when
@@ -94,8 +103,8 @@
     position = role?.position ?? 10;
     allows = [...(role?.permissions ?? [])];
     denies = [...(role?.denies ?? [])];
-    invisible = role?.invisible ?? false;
-    shown = role?.public ?? false;
+    // A new role shows on profiles; an existing one keeps what it has.
+    visibility = !role ? 'profiles' : role.invisible ? 'invisible' : role.public ? 'profiles' : 'hidden';
     colorText = role?.color ?? '';
     limits = null;
     limitsFailed = false;
@@ -415,15 +424,15 @@
       <span class={colorError ? 'ui-error' : 'ui-hint'} id="role-color-hint">{colorError ?? (colorValue ? colorHint(colorValue) : 'Optional. The ring around the profile picture uses the color of the person’s highest role that has one.')}</span>
     </div>
     {#if !userRole}
-      <label class="ui-check" class:dim={invisible}>
-        <input type="checkbox" bind:checked={shown} disabled={invisible} />
-        <span>Shown on profiles <span class="ui-hint">{invisible ? 'Invisible wins: an invisible role is never shown.' : 'Everyone sees this role on the profile of anyone who holds it.'}</span></span>
-      </label>
-      <label class="sw">
-        <input class="ui-switch" type="checkbox" role="switch" bind:checked={invisible} aria-describedby="role-inv-hint" />
-        <span class="swt"><strong>Invisible</strong>
-          <span class="ui-hint" id="role-inv-hint">Never shown on profiles or user cards, and ignored wherever roles rank people (like the channels on an emote page). Staff and holders still see it.</span></span>
-      </label>
+      <fieldset class="vis">
+        <legend class="adm-label">Visibility</legend>
+        {#each VISIBILITY as v (v.value)}
+          <label class="ui-check">
+            <input type="radio" name="role-visibility" value={v.value} bind:group={visibility} />
+            <span>{v.label} <span class="ui-hint">{v.hint}</span></span>
+          </label>
+        {/each}
+      </fieldset>
     {/if}
   </section>
   <section class="grp">
@@ -506,8 +515,7 @@
   .inv :global(svg) { color: var(--dim); }
   .deny, .perms.deny dt { color: var(--red); }
   .perms.deny dd { color: var(--muted); }
-  .sw { display: flex; align-items: flex-start; gap: 6px; cursor: pointer; }
-  .swt { display: grid; gap: 2px; padding-top: 10px; font-size: var(--t-small); }
-  .dim { opacity: .6; }
   .count { margin-left: 6px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .vis { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  .vis legend { padding: 0; margin-bottom: 2px; }
 </style>

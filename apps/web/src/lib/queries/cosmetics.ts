@@ -242,3 +242,25 @@ export const REVOKE_COSMETIC = graphql(`
     revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)
   }
 `);
+
+export const ACCOUNT_ALL_COSMETICS = graphql(`
+  query AccountAllCosmetics($accountId: String!) {
+    accountAllCosmetics(accountId: $accountId) {
+      accountId
+      enabled
+      since
+      by
+    }
+  }
+`);
+
+export const SET_ALL_COSMETICS = graphql(`
+  mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {
+    setAllCosmetics(accountId: $accountId, enabled: $enabled) {
+      accountId
+      enabled
+      since
+      by
+    }
+  }
+`);

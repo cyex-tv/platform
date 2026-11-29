@@ -190,10 +190,27 @@ impl CosmeticMutation {
             .map_err(api_error)
     }
 
-    /// Give an account a badge or paint, with a reason. Needs `cosmetics.grant`. Audited.
+    /// Give an account a badge or paint, with an optional reason. Needs `cosmetics.grant`. Audited.
     async fn grant_cosmetic(&self, ctx: &Context<'_>, input: GrantCosmetic) -> Result<Entitlement> {
         let caller = caller(ctx)?;
         cosmetics::grant(state(ctx), caller, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Turn an account's "all cosmetics" on or off. While on, the account is entitled to every
+    /// badge and paint, including ones made later (a computed source, no rows copied). Turning
+    /// it off takes back only that: anything it holds through a grant, purchase, code or event
+    /// stays, and a badge or paint it showed but no longer owns is unequipped. Needs
+    /// `cosmetics.grant`. Audited.
+    async fn set_all_cosmetics(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+        enabled: bool,
+    ) -> Result<cyex_tv_shared::model::AllCosmetics> {
+        let caller = caller(ctx)?;
+        cosmetics::set_all_cosmetics(state(ctx), caller, &account_id, enabled)
             .await
             .map_err(api_error)
     }

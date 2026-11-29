@@ -5,6 +5,8 @@
   // staff action. Permissions are the Editors page's own (lib/tool/editors.ts).
   import { gql } from '$lib/api';
   import type { AccountEditorsQuery, EditorPermission, Platform } from '$lib/gql/graphql';
+  import UserFilter from '$lib/components/UserFilter.svelte';
+  import { searchStaffPeople } from './people';
   import { ACCOUNT_EDITORS, ADD_ACCOUNT_EDITOR, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
   import State from '$lib/components/State.svelte';
   import { clean, count, iso } from '$lib/format';
@@ -24,8 +26,8 @@
   let busy = $state<string | null>(null);
   let editing = $state<string | null>(null);
   let draft = $state<EditorPermission[]>([]);
-  let platform = $state<Platform>('TWITCH');
-  let login = $state('');
+  // The person to add, from the account search: their first connection is what the API takes.
+  let pick = $state<{ id: string; platform: Platform; login: string } | null>(null);
   let fresh = $state<EditorPermission[]>(['EMOTES']);
   let seq = 0;
 
@@ -48,13 +50,13 @@
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
-    const who = login.trim();
-    if (!who || !fresh.length) return;
+    if (!pick || !fresh.length) return;
+    const { platform, login: who } = pick;
     busy = 'add';
     try {
       const r = (await gql(ADD_ACCOUNT_EDITOR, { input: { ownerId: accountId, platform, login: who, permissions: fresh } })).addAccountEditor;
       rows = [...(rows ?? []), { account: r.account, permissions: r.permissions }];
-      login = '';
+      pick = null;
       notify(`Added ${iso(r.account.displayName)} as an editor for ${iso(name)}.`);
     } catch (err) {
       fail(err);
@@ -145,12 +147,9 @@
     {#if rows.length < MAX_EDITORS}
       <form class="add" onsubmit={add} novalidate>
         <div class="who">
-          <select class="ui-input" bind:value={platform} aria-label="Platform">
-            <option value="TWITCH">Twitch</option>
-            <option value="KICK">Kick</option>
-          </select>
-          <input class="ui-input" bind:value={login} placeholder="Login" aria-label="Editor login" autocomplete="off" spellcheck="false" />
-          <button class="ui-btn secondary" type="submit" disabled={busy !== null || !login.trim() || !fresh.length}>{busy === 'add' ? 'Adding…' : 'Add editor'}</button>
+          <UserFilter label="Editor" hideLabel placeholder="Find an account…" width="240px" value={pick?.id ?? ''} search={searchStaffPeople}
+            onchange={(id, p) => (pick = id && p?.identities[0] ? { id, platform: p.identities[0].platform as Platform, login: p.identities[0].login } : null)} />
+          <button class="ui-btn secondary" type="submit" disabled={busy !== null || !pick || !fresh.length}>{busy === 'add' ? 'Adding…' : 'Add editor'}</button>
         </div>
         {@render flags(fresh, (v) => (fresh = v), 'ed-new')}
       </form>
@@ -167,7 +166,5 @@
   .edit { flex-basis: 100%; display: grid; gap: 6px; }
   .flags { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; border: 0; }
   .add { display: grid; gap: 6px; padding: 12px 0 10px; border-top: 1px solid var(--border); }
-  .who { display: flex; flex-wrap: wrap; gap: 8px; }
-  .who select { flex: 0 0 auto; width: auto; }
-  .who input { flex: 1 1 140px; min-width: 0; }
+  .who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 </style>

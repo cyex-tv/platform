@@ -13,10 +13,11 @@
 //!   entitlements, code redemptions, role assignments and the audit log. Needs
 //!   `entitlements.view` or `cosmetics.grant`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::http::StatusCode;
 use cyex_tv_auth::Caller;
+use cyex_tv_db::cosmetics as cosmetics_db;
 use cyex_tv_db::{accounts, ids, roles, sessions, staff};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
@@ -214,6 +215,74 @@ fn source_of(raw: &str) -> GrantSource {
     }
 }
 
+/// What "all cosmetics" adds, as grants: one per badge and paint the account holds through no
+/// row (for an account), or one per flagged account lacking the item (for one cosmetic). They
+/// are computed, so they last as long as the flag does and have no revoke of their own.
+async fn all_cosmetics_grants(
+    conn: &mut PgConnection,
+    account: Option<Uuid>,
+    cosmetic: Option<(&str, Uuid)>,
+    held: &HashSet<(String, String)>,
+) -> ApiResult<Vec<EntitlementGrant>> {
+    let flagged: Vec<(Uuid, chrono::DateTime<chrono::Utc>, Option<Uuid>)> = match account {
+        Some(a) => cosmetics_db::all_cosmetics(conn, a)
+            .await
+            .map_err(db_error)?
+            .map(|(at, by)| vec![(a, at, by)])
+            .unwrap_or_default(),
+        None => cosmetics_db::all_cosmetics_accounts(conn, LIMIT)
+            .await
+            .map_err(db_error)?,
+    };
+    if flagged.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut items: Vec<(&str, Uuid, String)> = Vec::new();
+    match cosmetic {
+        Some((kind, id)) => {
+            let name = item_name(conn, cosmetic_kind(kind), id)
+                .await?
+                .unwrap_or_default();
+            items.push((kind, id, name));
+        }
+        None => {
+            for kind in ["badge", "paint"] {
+                for (id, name) in staff::catalog_names(conn, kind).await.map_err(db_error)? {
+                    items.push((kind, id, name));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (who, at, by) in flagged {
+        for (kind, id, name) in &items {
+            if held.contains(&(ids::to_text(who), ids::to_text(*id))) {
+                continue;
+            }
+            out.push(EntitlementGrant {
+                kind: cosmetic_kind(kind),
+                item_id: ids::to_text(*id),
+                item_name: name.clone(),
+                account_id: ids::to_text(who),
+                source: GrantSource::AllCosmetics,
+                reason: None,
+                granted_by: by.map(ids::to_text),
+                granted_at: Some(views::time(at)),
+                order_id: None,
+                order_name: None,
+                order_status: None,
+                code_batch_id: None,
+                code_batch_name: None,
+                revoked_at: None,
+                revoked_by: None,
+                revoke_reason: None,
+                active: true,
+            });
+        }
+    }
+    Ok(out)
+}
+
 fn s(v: &Option<Value>, key: &str) -> Option<String> {
     v.as_ref()
         .and_then(|j| j.get(key))
@@ -270,6 +339,12 @@ async fn grants(
                 active: true,
             });
         }
+        // What the "all cosmetics" flag adds, for items held through no row.
+        let held: HashSet<(String, String)> = out
+            .iter()
+            .map(|g| (g.account_id.clone(), g.item_id.clone()))
+            .collect();
+        out.extend(all_cosmetics_grants(conn, account, cosmetic, &held).await?);
         // Taken back by a refund.
         for g in staff::refunded_grants(
             conn,

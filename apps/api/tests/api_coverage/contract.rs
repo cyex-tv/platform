@@ -1005,6 +1005,21 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(os, "ResetAccountKarma", json!({ "accountId": ttid }))
         .await;
     c.op(ts, "MyKarma", json!({})).await;
+    // All cosmetics: staff read the flag, turn it on and off again.
+    c.op(os, "AccountAllCosmetics", json!({ "accountId": ttid }))
+        .await;
+    c.op(
+        os,
+        "SetAllCosmetics",
+        json!({ "accountId": ttid, "enabled": true }),
+    )
+    .await;
+    c.op(
+        os,
+        "SetAllCosmetics",
+        json!({ "accountId": ttid, "enabled": false }),
+    )
+    .await;
     c.op(
         os,
         "UserDetails",

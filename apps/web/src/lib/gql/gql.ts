@@ -67,6 +67,8 @@ type Documents = {
     "\n  mutation DeletePaint($id: String!) {\n    deletePaint(id: $id)\n  }\n": typeof types.DeletePaintDocument,
     "\n  mutation GrantCosmetic($input: GrantCosmeticInput!) {\n    grantCosmetic(input: $input) {\n      cosmeticId\n    }\n  }\n": typeof types.GrantCosmeticDocument,
     "\n  mutation RevokeCosmetic($accountId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $reason: String) {\n    revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)\n  }\n": typeof types.RevokeCosmeticDocument,
+    "\n  query AccountAllCosmetics($accountId: String!) {\n    accountAllCosmetics(accountId: $accountId) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": typeof types.AccountAllCosmeticsDocument,
+    "\n  mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {\n    setAllCosmetics(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": typeof types.SetAllCosmeticsDocument,
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": typeof types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": typeof types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": typeof types.RevokeApiKeyDocument,
@@ -267,6 +269,8 @@ const documents: Documents = {
     "\n  mutation DeletePaint($id: String!) {\n    deletePaint(id: $id)\n  }\n": types.DeletePaintDocument,
     "\n  mutation GrantCosmetic($input: GrantCosmeticInput!) {\n    grantCosmetic(input: $input) {\n      cosmeticId\n    }\n  }\n": types.GrantCosmeticDocument,
     "\n  mutation RevokeCosmetic($accountId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $reason: String) {\n    revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)\n  }\n": types.RevokeCosmeticDocument,
+    "\n  query AccountAllCosmetics($accountId: String!) {\n    accountAllCosmetics(accountId: $accountId) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": types.AccountAllCosmeticsDocument,
+    "\n  mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {\n    setAllCosmetics(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": types.SetAllCosmeticsDocument,
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": types.RevokeApiKeyDocument,
@@ -623,6 +627,14 @@ export function graphql(source: "\n  mutation GrantCosmetic($input: GrantCosmeti
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RevokeCosmetic($accountId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $reason: String) {\n    revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)\n  }\n"): typeof import('./graphql').RevokeCosmeticDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountAllCosmetics($accountId: String!) {\n    accountAllCosmetics(accountId: $accountId) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n"): typeof import('./graphql').AccountAllCosmeticsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {\n    setAllCosmetics(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n"): typeof import('./graphql').SetAllCosmeticsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

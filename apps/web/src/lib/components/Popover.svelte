@@ -45,13 +45,15 @@
     hover?: boolean;
     /** Keep room for the scrollbar, so content doesn't shift when a long list starts to scroll. */
     stable?: boolean;
+    /** The tallest it grows, in px, before its body scrolls (and never past 70% of the window). */
+    tallest?: number;
     kind?: 'dialog' | 'disclosure' | 'menu';
     onclose?: () => void;
     trigger: Snippet<[Record<string | symbol, unknown>]>;
     children: Snippet;
     footer?: Snippet;
   };
-  let { label, open = $bindable(false), align = 'start', width = '320px', sheet = false, hover = false, stable = false, kind = 'dialog', onclose, trigger, children, footer }: Props =
+  let { label, open = $bindable(false), align = 'start', width = '320px', sheet = false, hover = false, stable = false, tallest = 560, kind = 'dialog', onclose, trigger, children, footer }: Props =
     $props();
 
   const id = $props.id();
@@ -154,7 +156,7 @@
     const below = innerHeight - t.bottom - 6 - edge;
     const room = t.top - 6 - edge;
     if (flip) above = want > below && room > below;
-    const cap = Math.max(120, Math.min(560, innerHeight * 0.7, above ? room : below));
+    const cap = Math.max(120, Math.min(tallest, innerHeight * 0.7, above ? room : below));
     maxH = Math.floor(cap);
     const h = Math.min(want, cap);
     const gutter = 16;
@@ -232,7 +234,7 @@
       style:max-height="{maxH}px"
       style:top="{top}px"
       style:left="{left}px"
-      in:pop
+      style:--tallest="{tallest}px"
       out:pop={{ duration: 100 }}
     >
       <div class="pop-body" class:stable>{@render children()}</div>
@@ -246,11 +248,18 @@
   /* Top layer (popover="manual"): reset the UA popover box, place it with fixed coordinates. */
   /* A popover sits inside a compact filter row in the markup but is not part of it: its controls are full size. */
   .pop { --ctl-h: 40px; position: fixed; inset: auto; margin: 0; padding: 0; overflow: visible; z-index: var(--z-pop);
-    max-width: calc(100vw - 32px); max-height: min(70dvh, 560px); display: flex; flex-direction: column;
+    max-width: calc(100vw - 32px); max-height: min(70dvh, var(--tallest, 560px)); display: flex; flex-direction: column;
     border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--elevated);
     box-shadow: var(--shadow-pop); color: var(--text); text-align: left; }
   @media (pointer: coarse) { .pop { --ctl-h: 44px; } }
   .pop:focus { outline: none; }
+  /* In from the corner (opacity and a small scale), as CSS on entering the top layer. A script
+     transition started before showPopover() moved the panel there stayed on its first frame (97%
+     wide, see-through) until the page next repainted, so the panel jumped on the first scroll. */
+  .pop { transition: opacity var(--dur-pop, 150ms) cubic-bezier(.215, .61, .355, 1), scale var(--dur-pop, 150ms) cubic-bezier(.215, .61, .355, 1); }
+  @starting-style { .pop:popover-open { opacity: 0; scale: .97; } }
+  @media (prefers-reduced-motion: reduce) { .pop { transition: none; } }
+  :global(html[data-motion='reduce']) .pop { transition: none; }
   .start { transform-origin: 0 0; }
   .end { transform-origin: 100% 0; }
   .start.above { transform-origin: 0 100%; }

@@ -21,6 +21,8 @@
     layout?: 'force' | 'radial';
     /** Node size, 1 to 10 (4 is the default). */
     size?: number;
+    /** Fix the layout: the force simulation stops and the nodes stay where they are (a dragged node still moves). */
+    fixed?: boolean;
     /** The name after "Kind: " (accounts' names arrive late). */
     labelOf: (n: GNode) => string;
     /** Changes when names arrive, so the labels are drawn again. */
@@ -30,7 +32,7 @@
     onselect: (id: string | null) => void;
     onopen?: (n: GNode) => void;
   };
-  let { graph, hidden = new Set(), selected = null, matches = null, layout = 'force', size = 4, labelOf, names, label, description, onselect, onopen }: Props = $props();
+  let { graph, hidden = new Set(), selected = null, matches = null, layout = 'force', size = 4, fixed = false, labelOf, names, label, description, onselect, onopen }: Props = $props();
 
   type SNode = SimulationNodeDatum & { id: string; n: GNode; r: number; tx?: number; ty?: number };
   type SLink = SimulationLinkDatum<SNode> & { active: boolean };
@@ -113,6 +115,7 @@
     sim = forceSimulation<SNode, SLink>(nodes)
       .stop()
       .alpha(alpha)
+      .alphaDecay(0.045)
       .force('link', forceLink<SNode, SLink>(links).id((d) => d.id)
         .distance((l) => ((l.source as SNode).n.root ? 120 : (l.target as SNode).n.depth >= 2 && isLeaf((l.target as SNode).n) ? 34 : 70)))
       .force('charge', forceManyBody<SNode>().strength((d) => (isLeaf(d.n) ? -40 : -260)).distanceMax(600).theta(0.9))
@@ -120,7 +123,12 @@
       .force('x', forceX<SNode>(0).strength(0.03))
       .force('y', forceY<SNode>(0).strength(0.03));
     ticks = 0;
-    if (still()) {
+    // A fixed layout keeps the places nodes have; only a new graph (alpha 1) is laid out.
+    if (fixed && alpha < 1) {
+      draw();
+      return;
+    }
+    if (still() || fixed) {
       sim.tick(300);
       sim.stop();
       if (!moved) view = fitAll();
@@ -168,7 +176,7 @@
   function frame(now: number) {
     raf = 0;
     let more = false;
-    if (sim) {
+    if (sim && !fixed) {
       // Big graphs take two ticks a frame so they settle in about the same time.
       const per = nodes.length > 400 ? 2 : 1;
       for (let i = 0; i < per; i++) sim.tick();
@@ -618,13 +626,26 @@
     }
     rebuild();
   });
+  // Fixing the layout stops the simulation where it is; letting it go again settles it once more.
+  let wasFixed = false;
+  $effect(() => {
+    const now = fixed;
+    if (now === wasFixed) return;
+    wasFixed = now;
+    if (now) sim?.stop();
+    else if (sim && layout === 'force' && !still()) {
+      sim.alpha(0.3);
+      ticks = 0;
+      kick();
+    }
+  });
   // Size changes the radii only.
   $effect(() => {
     void size;
     for (const s of nodes) s.r = radius(s.n);
     if (sim) {
       sim.force('collide', forceCollide<SNode>((d) => d.r + 3).iterations(1));
-      if (layout === 'force' && sim.alpha() < 0.1) {
+      if (layout === 'force' && !fixed && sim.alpha() < 0.1) {
         sim.alpha(0.2);
         ticks = 0;
         kick();
