@@ -562,6 +562,93 @@ fn names(catalog: &Value, kind: &str) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn a_paint_edited_again_and_again_keeps_nothing_from_before() {
+    // A personal paint changed every few weeks: gradient, then a picture, then another picture
+    // with new shadows, then a gradient again. Each edit replaces the whole paint: no stop,
+    // shadow or picture from an earlier version is left, and a new picture is a new file address.
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let paint = w.paint(&owner, "Mine").await;
+    const FULL: &str = "mutation($id: String!, $p: PaintInput!) {
+        updatePaint(id: $id, input: $p) {
+            id name kind angle repeat shape color stops { at color } shadows { x y radius color }
+            image { id host }
+        }
+    }";
+    let edit = |p: Value| {
+        let w = &w;
+        let owner = &owner;
+        let paint = paint.clone();
+        async move {
+            let r = w
+                .gql(Some(owner), FULL, json!({ "id": paint, "p": p }))
+                .await;
+            assert!(r["errors"].is_null(), "{r}");
+            r["data"]["updatePaint"].clone()
+        }
+    };
+
+    // 1. A picture, no shadows: the gradient's stops and shadow are gone.
+    let first = w.picture(&owner, "paint", 64).await;
+    let v1 =
+        edit(json!({ "name": "Mine", "kind": "IMAGE", "imageId": first, "repeat": true })).await;
+    assert_eq!(v1["kind"], "IMAGE");
+    assert_eq!(v1["image"]["id"], first.as_str());
+    assert_eq!(v1["stops"], json!([]));
+    assert_eq!(v1["shadows"], json!([]));
+    let host1 = v1["image"]["host"].as_str().unwrap().to_owned();
+
+    // 2. Another picture with two shadows: a new file address, exactly the new shadows.
+    let second = w.picture(&owner, "paint", 72).await;
+    let shadows = json!([
+        { "x": 1.0, "y": 1.0, "radius": 3.0, "color": "#FF000080" },
+        { "x": -1.0, "y": 0.0, "radius": 1.0, "color": "#00FF00" }
+    ]);
+    let v2 =
+        edit(json!({ "name": "Mine", "kind": "IMAGE", "imageId": second, "shadows": shadows }))
+            .await;
+    assert_eq!(v2["image"]["id"], second.as_str());
+    let host2 = v2["image"]["host"].as_str().unwrap();
+    assert_ne!(
+        host2, host1,
+        "a new picture must not reuse the old file address"
+    );
+    assert_eq!(v2["shadows"].as_array().unwrap().len(), 2);
+    assert_eq!(v2["shadows"][0]["color"], "#FF000080");
+    assert_eq!(
+        v2["repeat"], false,
+        "fields left out go back to their defaults"
+    );
+
+    // 3. A gradient again, no shadows: no picture and no shadow from before.
+    let v3 = edit(json!({
+        "name": "Mine v3",
+        "kind": "RADIAL_GRADIENT",
+        "shape": "ELLIPSE",
+        "stops": [{ "at": 0.0, "color": "#112233" }, { "at": 1.0, "color": "#445566" }]
+    }))
+    .await;
+    assert_eq!(v3["kind"], "RADIAL_GRADIENT");
+    assert!(v3["image"].is_null(), "{v3}");
+    assert_eq!(v3["shadows"], json!([]));
+    assert_eq!(v3["stops"][1]["color"], "#445566");
+
+    // Readers get the last version, not a mix: the public catalog has it as it is now.
+    let rest = w.get_as("/v1/cosmetics", None, Some(&owner)).await;
+    let now = rest.body["paints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == paint.as_str())
+        .unwrap_or_else(|| panic!("{}", rest.body));
+    assert_eq!(now["name"], "Mine v3");
+    assert!(now["image"].is_null(), "{now}");
+    assert_eq!(now["shadows"], json!([]));
+}
+
+#[tokio::test]
 async fn unreleased_cosmetics_are_for_staff_only() {
     let Some(w) = World::new().await else {
         return;

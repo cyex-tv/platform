@@ -8,6 +8,10 @@
 //   - An account's own selection (`myCosmetics`: yours, or one you edit with PROFILE) lives in
 //     `looks`, a reactive map by account id, so the account menu and the profile change together
 //     when a badge or paint is picked.
+//   - Staff can change a badge or paint at any time (its look, its picture: a new picture is a new
+//     file address). An open tab asks for the catalog again when it comes back into view after a
+//     minute, and every 5 minutes while in view (refreshCosmetics), and swaps each badge and paint
+//     it shows for its current version by id, so nobody keeps an old version until a reload.
 import { gql } from '$lib/api';
 import type { BadgeFieldsFragment, MyCosmeticsQuery, PaintFieldsFragment, Platform } from '$lib/gql/graphql';
 import { ACCOUNT_COSMETICS, COSMETICS, MY_COSMETICS, USER_COSMETICS } from '$lib/queries';
@@ -40,6 +44,62 @@ export function loadCatalog(): Promise<Catalog> {
 /** Forget the catalog (after staff change a badge or paint). */
 export function forgetCatalog() {
   catalogAsk = null;
+}
+
+/** A look with its badge and paint swapped for their versions in `c` (gone ones drop to none). */
+export function freshLook(l: Look, c: Catalog): Look {
+  const badge = l.badge ? (c.badges.get(l.badge.id) ?? null) : null;
+  const paint = l.paint ? (c.paints.get(l.paint.id) ?? null) : null;
+  return badge === l.badge && paint === l.paint ? l : { badge, paint };
+}
+
+let catalogAt = 0;
+let refreshing: Promise<void> | null = null;
+
+/**
+ * Asks for the catalog again and puts the current version of every badge and paint into what the
+ * page shows: the looks by account and the cached owned lists. One request at a time.
+ */
+export function refreshCosmetics(): Promise<void> {
+  if (refreshing) return refreshing;
+  catalogAsk = null;
+  const run = loadCatalog()
+    .then((c) => {
+      catalogAt = Date.now();
+      for (const [id, l] of Object.entries(looks)) {
+        const next = freshLook(l, c);
+        if (next !== l) looks[id] = next;
+      }
+      for (const [id, ask] of ownedAsk)
+        ownedAsk.set(
+          id,
+          ask.then((o) => ({
+            ...o,
+            badges: o.badges.map((b) => c.badges.get(b.id) ?? b),
+            paints: o.paints.map((p) => c.paints.get(p.id) ?? p),
+          })),
+        );
+    })
+    .catch(() => {})
+    .finally(() => {
+      refreshing = null;
+    });
+  refreshing = run;
+  return run;
+}
+
+/** Keeps the page's badges and paints current while it's open; returns the undo (root layout). */
+export function keepCosmeticsFresh(): () => void {
+  const STALE = 60_000;
+  const EVERY = 5 * 60_000;
+  catalogAt ||= Date.now();
+  const due = () => !document.hidden && Date.now() - catalogAt >= STALE && void refreshCosmetics();
+  document.addEventListener('visibilitychange', due);
+  const timer = setInterval(() => !document.hidden && void refreshCosmetics(), EVERY);
+  return () => {
+    document.removeEventListener('visibilitychange', due);
+    clearInterval(timer);
+  };
 }
 
 // ---- Chatters by platform id, batched -------------------------------------------------------
