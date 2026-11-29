@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The one account menu: the same trigger (avatar, name, chevron) and the same popover on every
+  // The one account menu: the same trigger (your avatar; the name, paint and badge are in the menu's
+  // header) and the same popover on every
   // page, public or signed in. A menu: the trigger says expanded or not, the panel is a
   // list of menu items (AccountLinks, shared with the phone menu sheet). Renders nothing signed out;
   // the AppHeader shows Sign in in that slot instead.
@@ -8,8 +9,6 @@
   import { clean } from '$lib/format';
   import { session } from '$lib/tool/session.svelte';
   import AccountLinks from './AccountLinks.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { whatsNew } from '$lib/changelog/seen.svelte';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
@@ -18,11 +17,6 @@
   const me = $derived(session.ended ? null : session.me);
   const who = $derived(me?.identities[0]);
   const name = $derived(clean(who?.displayName));
-  // Your name in your paint, as everywhere else a name shows (the Inspector header).
-  $effect(() => {
-    if (me) wantLooks([me.id]);
-  });
-  const paint = $derived(me ? (looks[me.id]?.paint ?? null) : null);
 </script>
 
 {#if me}
@@ -31,7 +25,6 @@
       <button class="who" type="button" {...props}>
         <span class="pic"><Avatar src={who?.avatar} {name} size={24} />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}</span>
         <span class="sr-only">Your account: <bdi>{name}</bdi>{#if whatsNew.unseen}, something new in What’s new{/if}</span>
-        <span class="name" aria-hidden="true"><PaintedName {name} {paint} /></span>
       </button>
     {/snippet}
     <AccountLinks menu onpick={() => (open = false)} />
@@ -43,8 +36,9 @@
 {/if}
 
 <style>
-  /* Flat in the bar (the Inspector header): the avatar and your painted name, a fill on hover. */
-  .who { position: relative; display: flex; align-items: center; gap: 8px; height: 40px; max-width: 200px; padding: 0 10px 0 6px;
+  /* Flat in the bar: your avatar alone, a 40px square with a fill on hover. The header's tools share
+     the width of the right-hand panel (300px), which leaves no room for the name (owner, 2026/11/29). */
+  .who { position: relative; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
     border: 1px solid transparent; border-radius: var(--radius-btn); background: transparent; color: var(--text);
     font: inherit; font-size: var(--t-nav); font-weight: 500; cursor: pointer;
     transition: background-color var(--fast), border-color var(--fast), transform var(--dur-press) ease-out; }
@@ -57,12 +51,8 @@
   @media (forced-colors: active) { .dot { background: Highlight; } }
   .hold { cursor: default; pointer-events: none; }
   .ghost { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--neutral-chip, var(--surface-2)); }
-  .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .who :global(svg) { color: var(--muted); }
   @media (hover: hover) and (pointer: fine) { .who:hover { background: var(--surface-hover); border-color: var(--border-strong); } }
   @media (pointer: coarse) { .who::after { content: ''; position: absolute; inset: -2px 0; } }
   @media (forced-colors: active) { .who[aria-expanded='true'] { outline: 2px solid Highlight; outline-offset: 1px; } }
-  @media (max-width: 899.98px) { .name { display: none; } .who { padding-right: 6px; } }
-  .who.hold { width: 120px; }
-  @media (max-width: 899.98px) { .who.hold { width: 40px; } }
 </style>

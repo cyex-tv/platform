@@ -111,7 +111,7 @@
   --announce-h: 0px;           /* the announcement bar under the header; AnnouncementBar measures it */
   --top-h: calc(var(--nav-h) + var(--announce-h)); /* what stays stuck at the top: header and bar */
   --rail-w: 240px;             /* the left rail (SideRail) */
-  --aside-w: 360px;            /* every right-hand panel (Inspector, Workspace, admin Split, docs panel): one width */
+  --aside-w: 300px;            /* every right-hand panel (Inspector, Workspace, admin Split, docs panel, the emotes tray): one width, 320px with the window edge */
   --aside-gap: 24px;           /* between the content column and a right-hand panel; the header search ends here too */
   --rail-gap: 20px;
   --section-pad: clamp(88px, 12vw, 168px);

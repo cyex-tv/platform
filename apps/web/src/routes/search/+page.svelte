@@ -441,7 +441,7 @@
     .tgt { display: none; }
   }
   @media (min-width: 1100px) {
-    :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr) 300px; }
+    :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr) var(--aside-w); }
     :global(html[data-signed][data-tray='shut']) .ws, .ws.signed.shut { grid-template-columns: 248px minmax(0, 1fr) 44px; }
     :global(html[data-signed]) .tray-col, .signed .tray-col { display: block; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h));
       overflow-y: auto; overscroll-behavior: contain; margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
