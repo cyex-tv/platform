@@ -12,8 +12,8 @@
   import { settled } from './settle';
   import type { LogoScene } from './logo-scene';
 
-  // The box is 340px wide up to 1100px and 460px above it (routes/+page.svelte): pick the 420w or 840w file.
-  const sizes = `${NO_PANEL} 340px, 460px`;
+  // The box is 340px wide up to 1100px and up to 660px above it (routes/+page.svelte): pick the 420w or 840w file.
+  const sizes = `${NO_PANEL} 340px, 660px`;
 
   let host: HTMLDivElement;
   let live = $state(false);

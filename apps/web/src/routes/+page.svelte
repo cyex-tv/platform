@@ -55,7 +55,16 @@
         <a class="btn" href="#start">Get the extension</a>
       </div>
     </div>
-    <div class="art"><LogoHero /></div>
+    <div class="art">
+      <LogoHero />
+      <!-- Around the logo, three small cards in the site's own UI language hint at what it does:
+           a name in a paint with a badge, an emote going into a set, and the two platforms. They
+           are decoration (the copy says it all), so they're hidden from screen readers, float
+           slowly, stand still under reduced motion, and only show where there's room beside the copy. -->
+      <div class="float name" aria-hidden="true"><span class="badge"></span><span class="painted">lumen_fox</span></div>
+      <div class="float added" aria-hidden="true"><span class="ok"><Icon name="check" size={14} /></span>Added to your set</div>
+      <div class="float platforms" aria-hidden="true"><Icon name="twitch" size={15} /><Icon name="kick" size={15} /><span>Twitch · Kick</span></div>
+    </div>
     <a class="cue" href="#start" aria-label="Where to start"><Icon name="chevron-down" size={20} /></a>
   </section>
 
@@ -121,7 +130,7 @@
   .hero h1, .block-title, .show h3 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; word-spacing: .12em; }
   .landing { max-width: 1480px; margin-inline: auto; }
   /* Hero: copy beside the logo, straight on the page (the logo above the copy on phones). */
-  .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-content: center; align-items: center; gap: 24px 48px;
+  .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 580px); align-content: center; align-items: center; gap: 24px 64px;
     min-height: calc(100svh - var(--top-h) - var(--rail-gap)); padding-block: 48px 96px; }
   /* The way down: centred at the hero's foot, a slow nudge while it waits (none under reduced motion). */
   .cue { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; display: grid; place-items: center; width: 44px; height: 44px;
@@ -131,13 +140,34 @@
   @keyframes cue { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(6px); } }
   @media (prefers-reduced-motion: reduce) { .cue { animation: none; } }
   :global(html[data-motion='reduce']) .cue { animation: none; }
-  .hero h1 { font-size: clamp(30px, 4vw, 60px); line-height: 1.12; max-width: 12ch; }
-  .hero-lead { margin: 16px 0 0; font-size: var(--t-lead); line-height: 1.5; color: var(--muted); max-width: 42ch; }
+  .hero h1 { font-size: clamp(30px, 4.6vw, 76px); line-height: 1.1; max-width: 12ch; }
+  .hero-lead { margin: 20px 0 0; font-size: clamp(18px, 1.35vw, 22px); line-height: 1.5; color: var(--muted); max-width: 42ch; }
   .actions { margin-top: 28px; }
   .actions .btn { height: 44px; }
   /* The logo carries the page's one glow, so the call to action stays flat. */
   .flat, .flat:hover { box-shadow: none; }
-  .art { width: 100%; justify-self: end; }
+  .art { position: relative; width: 100%; justify-self: end; }
+  /* The cards around the logo: small floating UI pieces (popover surface, hairline, pop shadow). */
+  .float { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--elevated); box-shadow: var(--shadow-pop);
+    font-size: var(--t-ui); font-weight: 600; color: var(--text); white-space: nowrap; pointer-events: none;
+    animation: drift 7s var(--ease) infinite alternate; }
+  .name { top: 10%; left: -4%; }
+  .added { right: -2%; bottom: 20%; animation-delay: -2.4s; animation-duration: 8s; }
+  .platforms { left: 4%; bottom: 6%; gap: 6px; color: var(--muted); animation-delay: -4.6s; animation-duration: 9s; }
+  .platforms :global(svg:nth-of-type(1)) { color: var(--twitch); }
+  .platforms :global(svg:nth-of-type(2)) { color: var(--kick); }
+  .platforms span { margin-left: 2px; }
+  .badge { width: 18px; height: 18px; border-radius: 3px; background: linear-gradient(135deg, var(--cyan), var(--purple)); }
+  .painted { background: linear-gradient(90deg, var(--cyan), var(--purple)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .ok { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--green); color: var(--bg); }
+  @keyframes drift { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
+  @media (prefers-reduced-motion: reduce) { .float { animation: none; } }
+  :global(html[data-motion='reduce']) .float { animation: none; }
+  @media (forced-colors: active) { .painted { color: CanvasText; background: none; } }
+  /* Only where the logo has room beside the copy. */
+  @media (max-width: 1099.98px) { .float { display: none; } }
+  @media (min-width: 1440px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 660px); } }
   @media (max-width: 1099.98px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 24px 32px; } }
   @media (max-width: 719.98px) {
     .hero { grid-template-columns: minmax(0, 1fr); }
