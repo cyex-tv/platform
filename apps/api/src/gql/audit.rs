@@ -13,7 +13,8 @@ pub struct AuditQuery;
 #[Object]
 impl AuditQuery {
     /// Audited changes, newest first. Needs `audit.view`. Narrow by target, `actorId`, an exact
-    /// `action`, and `since` (inclusive) / `until` (exclusive) as RFC 3339 times. Page back with
+    /// `action` or any of `actions`, and `since` (inclusive) / `until` (exclusive) as RFC 3339
+    /// times. Page back with
     /// `before` (an entry ID); `limit` is 1 to 100, default 50.
     #[allow(clippy::too_many_arguments)]
     async fn audit_log(
@@ -23,6 +24,7 @@ impl AuditQuery {
         target_id: Option<String>,
         actor_id: Option<String>,
         action: Option<String>,
+        actions: Option<Vec<String>>,
         since: Option<String>,
         until: Option<String>,
         before: Option<String>,
@@ -37,6 +39,7 @@ impl AuditQuery {
                 target_id: target_id.as_deref(),
                 actor_id: actor_id.as_deref(),
                 action: action.as_deref(),
+                actions: actions.as_deref().unwrap_or_default(),
                 since: since.as_deref(),
                 until: until.as_deref(),
             },
@@ -60,6 +63,7 @@ impl AuditQuery {
         target_id: Option<String>,
         actor_id: Option<String>,
         action: Option<String>,
+        actions: Option<Vec<String>>,
         since: Option<String>,
         until: Option<String>,
         limit: Option<u32>,
@@ -73,6 +77,7 @@ impl AuditQuery {
                 target_id: target_id.as_deref(),
                 actor_id: actor_id.as_deref(),
                 action: action.as_deref(),
+                actions: actions.as_deref().unwrap_or_default(),
                 since: since.as_deref(),
                 until: until.as_deref(),
             },

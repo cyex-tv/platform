@@ -7,6 +7,7 @@ export const AUDIT = graphql(`
     $targetId: String
     $actorId: String
     $action: String
+    $actions: [String!]
     $since: String
     $until: String
     $before: String
@@ -17,6 +18,7 @@ export const AUDIT = graphql(`
       targetId: $targetId
       actorId: $actorId
       action: $action
+      actions: $actions
       since: $since
       until: $until
       before: $before

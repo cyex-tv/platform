@@ -947,6 +947,7 @@ export type AuditQueryVariables = Exact<{
   targetId?: string | null | undefined;
   actorId?: string | null | undefined;
   action?: string | null | undefined;
+  actions?: Array<string> | string | null | undefined;
   since?: string | null | undefined;
   until?: string | null | undefined;
   before?: string | null | undefined;
@@ -2042,6 +2043,7 @@ export type AuditTopPeopleQueryVariables = Exact<{
   targetId?: string | null | undefined;
   actorId?: string | null | undefined;
   action?: string | null | undefined;
+  actions?: Array<string> | string | null | undefined;
   since?: string | null | undefined;
   until?: string | null | undefined;
   limit?: number | null | undefined;
@@ -3108,12 +3110,13 @@ export const UnassignRoleDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<UnassignRoleMutation, UnassignRoleMutationVariables>;
 export const AuditDocument = new TypedDocumentString(`
-    query Audit($targetKind: String, $targetId: String, $actorId: String, $action: String, $since: String, $until: String, $before: String, $limit: Int) {
+    query Audit($targetKind: String, $targetId: String, $actorId: String, $action: String, $actions: [String!], $since: String, $until: String, $before: String, $limit: Int) {
   auditLog(
     targetKind: $targetKind
     targetId: $targetId
     actorId: $actorId
     action: $action
+    actions: $actions
     since: $since
     until: $until
     before: $before
@@ -6639,13 +6642,14 @@ export const ActivityTopActorsDocument = new TypedDocumentString(`
   count
 }`) as unknown as TypedDocumentString<ActivityTopActorsQuery, ActivityTopActorsQueryVariables>;
 export const AuditTopPeopleDocument = new TypedDocumentString(`
-    query AuditTopPeople($by: AuditPersonRole, $targetKind: String, $targetId: String, $actorId: String, $action: String, $since: String, $until: String, $limit: Int) {
+    query AuditTopPeople($by: AuditPersonRole, $targetKind: String, $targetId: String, $actorId: String, $action: String, $actions: [String!], $since: String, $until: String, $limit: Int) {
   auditTopPeople(
     by: $by
     targetKind: $targetKind
     targetId: $targetId
     actorId: $actorId
     action: $action
+    actions: $actions
     since: $since
     until: $until
     limit: $limit

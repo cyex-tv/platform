@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionText, changes, dayAfter, dayLabel, dayStart, looksLikeId, pageRange, rangeProblem, summarize, targetHref } from './audit';
+import { actionMatches, actionText, pickedSummary, changes, dayAfter, dayLabel, dayStart, looksLikeId, pageRange, rangeProblem, summarize, targetHref } from './audit';
 
 describe('audit helpers', () => {
   it('shows a day in the cyex format', () => {
@@ -12,6 +12,25 @@ describe('audit helpers', () => {
     expect(actionText('role.updated')).toBe('Role updated');
     expect(actionText('set.emote_added')).toBe('Set emote added');
     expect(actionText('')).toBe('');
+    expect(actionText('role.assigned')).toBe('Role assigned');
+    expect(actionText('emote.taken_down')).toBe('Emote taken down');
+    expect(actionText('cosmetic.granted')).toBe('Cosmetic granted');
+    expect(actionText('account.restricted')).toBe('Account restricted');
+    expect(actionText('weird-thing.did__it')).toBe('Weird-thing did  it');
+  });
+
+  it('finds an action by its words or its raw name', () => {
+    expect(actionMatches('emote.taken_down', 'taken')).toBe(true);
+    expect(actionMatches('emote.taken_down', 'emote.tak')).toBe(true);
+    expect(actionMatches('emote.taken_down', 'Emote taken d')).toBe(true);
+    expect(actionMatches('role.assigned', 'emote')).toBe(false);
+    expect(actionMatches('role.assigned', '  ')).toBe(true);
+  });
+
+  it('sums up the picked actions', () => {
+    expect(pickedSummary([])).toBe('');
+    expect(pickedSummary(['role.assigned'])).toBe('Role assigned');
+    expect(pickedSummary(['role.assigned', 'a.b', 'c.d'])).toBe('Role assigned +2');
   });
 
   it('links targets that have a page', () => {

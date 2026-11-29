@@ -1,6 +1,8 @@
 <script lang="ts">
   // The audit log: a flush table (when, actor, action, target, details) under one toolbar of
-  // filters (actor, target kind and ID, action, date range) kept in the address. The actor, and the
+  // filters (actor, target kind and ID, actions, date range) kept in the address; they apply as
+  // they change (the target ID after a short pause). The actions are a multi-select popover with
+  // search (options in words, found by words or raw name) that stays open while picking. The actor, and the
   // target when the kind is Account, are people filters (UserFilter): focused empty, the 5 with
   // the most entries under the other filters; typing, the people search; a pasted ID works. Picking a row
   // opens an inspector with the entry's facts and what changed (or the raw JSON before and after,
@@ -8,9 +10,10 @@
   // with Newer and Older and the range shown; on a phone the rows stack.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { gql } from '$lib/api';
   import AccountLink from '$lib/admin/AccountLink.svelte';
+  import ActionPicker from '$lib/admin/ActionPicker.svelte';
   import UserFilter from '$lib/components/UserFilter.svelte';
   import type { Person } from '$lib/components/user-filter';
   import { fetchWith } from '$lib/api';
@@ -44,7 +47,9 @@
   let kind = $state(q('kind'));
   let target = $state(q('id'));
   let actor = $state(q('actor'));
-  let action = $state(q('action'));
+  /** The address keeps the picked actions as one comma-separated `action`. */
+  const pickedFrom = (raw: string) => raw.split(',').map((a) => a.trim()).filter(Boolean);
+  let actions = $state(pickedFrom(q('action')));
   let from = $state(q('from'));
   let to = $state(q('to'));
 
@@ -60,12 +65,18 @@
   const ix = $derived(same ? pg.ix : 0);
   const cursors = $derived(same ? pg.cursors : [null]);
 
+  /** The address's actions as the API takes them: one name stays the old `action`. */
+  function actionVars() {
+    const list = pickedFrom(q('action'));
+    return { action: list.length === 1 ? list[0] : null, actions: list.length > 1 ? list : null };
+  }
+
   function vars(before: string | null) {
     return {
       targetKind: q('kind') || null,
       targetId: q('id') || null,
       actorId: q('actor') || null,
-      action: q('action') || null,
+      ...actionVars(),
       since: dayStart(q('from')),
       until: dayAfter(q('to')),
       before,
@@ -133,7 +144,7 @@
     targetKind: q('kind') || null,
     targetId: skip === 'target' ? null : q('id') || null,
     actorId: skip === 'actor' ? null : q('actor') || null,
-    action: q('action') || null,
+    ...actionVars(),
     since: dayStart(q('from')),
     until: dayAfter(q('to')),
   });
@@ -143,17 +154,26 @@
   const targetKey = $derived(JSON.stringify(others('target')));
   const asId = (t: string) => (looksLikeId(t) ? t.toUpperCase() : null);
 
-  function apply(next: Partial<{ kind: string; actor: string; target: string; from: string; to: string }> = {}) {
+  function apply(next: Partial<{ kind: string; actor: string; target: string; actions: string[]; from: string; to: string }> = {}) {
+    clearTimeout(pause);
     kind = next.kind ?? kind;
     actor = next.actor ?? actor;
     target = next.target ?? target;
+    actions = next.actions ?? actions;
     from = next.from ?? from;
     to = next.to ?? to;
     if (rangeProblem(from, to)) return;
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ kind, id: target, actor, action, from, to })) if (v.trim()) p.set(k, v.trim());
+    for (const [k, v] of Object.entries({ kind, id: target, actor, action: actions.join(','), from, to })) if (v.trim()) p.set(k, v.trim());
     void goto(p.size ? `?${p}` : '/admin/audit', { keepFocus: true });
   }
+  // Typed text applies after a short pause; Enter applies at once.
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  const later = () => {
+    clearTimeout(pause);
+    pause = setTimeout(() => apply(), 250);
+  };
+  onDestroy(() => clearTimeout(pause));
   function filter(e: SubmitEvent) {
     e.preventDefault();
     apply();
@@ -194,13 +214,11 @@
           <div class="f tid"><UserFilter label="Target account" hideLabel placeholder="Any account" width="100%" value={target} onchange={(id) => apply({ target: id })}
             top={topOf('TARGET')} topKey={targetKey} topLabel="Most entries about" ids={asId} /></div>
         {:else}
-          <input class="ui-input f tid" bind:value={target} placeholder="Target ID" aria-label="Target ID" spellcheck="false" autocomplete="off" />
+          <input class="ui-input f tid" bind:value={target} oninput={later} placeholder="Target ID" aria-label="Target ID" spellcheck="false" autocomplete="off" />
         {/if}
-        <input class="ui-input f act" bind:value={action} placeholder="Action, e.g. role.updated" aria-label="Action" list="audit-actions" spellcheck="false" autocomplete="off" />
-        <datalist id="audit-actions">{#each ACTIONS as a}<option value={a}></option>{/each}</datalist>
+        <div class="f act"><ActionPicker options={ACTIONS} value={actions} onchange={(list) => apply({ actions: list })} /></div>
         <div class="f date"><DateField label="From" value={from} onchange={(d) => apply({ from: d })} /></div>
         <div class="f date"><DateField label="To" value={to} onchange={(d) => apply({ to: d })} /></div>
-        <button class="ui-btn secondary small" type="submit">Filter</button>
         {#if page.url.search}<a class="ui-btn ghost small" href="/admin/audit">Clear</a>{/if}
       </form>
     {/snippet}

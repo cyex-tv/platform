@@ -42,6 +42,8 @@ pub struct Filter<'a> {
     pub target_id: Option<&'a str>,
     /// An exact action name, for example `emotes.approve`.
     pub action: Option<&'a str>,
+    /// Any of these exact action names, besides `action`; empty for no narrowing.
+    pub actions: &'a [String],
     /// Only entries at or after this time.
     pub since: Option<DateTime<Utc>>,
     /// Only entries before this time.
@@ -98,6 +100,7 @@ pub async fn list(
            AND ($6::text IS NULL OR action = $6)
            AND ($7::timestamptz IS NULL OR created_at >= $7)
            AND ($8::timestamptz IS NULL OR created_at < $8)
+           AND (cardinality($9::text[]) = 0 OR action = ANY($9))
          ORDER BY id DESC
          LIMIT $5"
     ))
@@ -109,6 +112,7 @@ pub async fn list(
     .bind(filter.action)
     .bind(filter.since)
     .bind(filter.until)
+    .bind(filter.actions)
     .fetch_all(conn)
     .await?)
 }
@@ -405,6 +409,7 @@ pub async fn top_people(
                AND ($4::text IS NULL OR action = $4)
                AND ($5::timestamptz IS NULL OR created_at >= $5)
                AND ($6::timestamptz IS NULL OR created_at < $6)
+               AND (cardinality($9::text[]) = 0 OR action = ANY($9))
              ORDER BY id DESC
              LIMIT $7) r
          JOIN accounts x ON x.id = r.who AND x.deleted_at IS NULL
@@ -418,6 +423,7 @@ pub async fn top_people(
     .bind(filter.until)
     .bind(TOP_WINDOW)
     .bind(limit)
+    .bind(filter.actions)
     .fetch_all(conn)
     .await?)
 }

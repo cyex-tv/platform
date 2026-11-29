@@ -10,6 +10,17 @@ export function actionText(action: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : action;
 }
 
+/** Whether a typed search finds an action: in its words as shown ("Role assigned") or its raw name. */
+export function actionMatches(action: string, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return !q || action.toLowerCase().includes(q) || actionText(action).toLowerCase().includes(q);
+}
+
+/** The actions picked, as the field shows them: the first one's words, then "+2" for the rest. */
+export function pickedSummary(actions: string[]): string {
+  return actions.length ? actionText(actions[0]) + (actions.length > 1 ? ` +${actions.length - 1}` : '') : '';
+}
+
 /** Where a target can be looked at, if it has a page in the admin or the app. */
 export function targetHref(kind: string, id: string): string | null {
   const q = encodeURIComponent(id);

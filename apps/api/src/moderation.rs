@@ -1142,6 +1142,7 @@ pub async fn history(
             target_kind: Some("emote"),
             target_id: Some(&key),
             action: None,
+            actions: &[],
             since: None,
             until: None,
             before_id: None,
