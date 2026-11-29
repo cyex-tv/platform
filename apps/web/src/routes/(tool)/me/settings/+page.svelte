@@ -1,11 +1,6 @@
 <script lang="ts">
-  // /me/settings opens on Appearance (Account moved to your profile).
-  import { goto } from '$app/navigation';
-  import { onMount } from 'svelte';
-  import State from '$lib/components/State.svelte';
-  import { SETTINGS_HOME } from '$lib/account/settings';
-
-  onMount(() => goto(SETTINGS_HOME, { replaceState: true }));
+  // /me/settings is the Overview tab: the other tabs at a glance.
+  import SettingsOverview from '$lib/account/SettingsOverview.svelte';
 </script>
 
-<State kind="loading" title="Opening your settings…" />
+<SettingsOverview />

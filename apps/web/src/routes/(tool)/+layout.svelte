@@ -1,20 +1,16 @@
 <script lang="ts">
   // The signed-in pages (your emotes, sets, channels, account, admin). The root layout already
   // draws the one AppHeader and Footer; this layout only signs you in (or sends you to /signin)
-  // and frames the page: under /admin the admin layout's frame (AdminShell); Settings in a RailLayout with
-  // its rail; every other /me page draws its own Inspector frame (MeFrame, InspectorLayout), the
+  // and frames the page: under /admin the admin layout's frame (AdminShell); Settings in the
+  // profile's own frame (its head and tab row, SettingsFrame); every other /me page draws its own Inspector frame (MeFrame, InspectorLayout), the
   // same shape as your profile.
   import { onMount } from 'svelte';
   import { useToolButtons } from '$lib/components/btn';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { ApiError } from '$lib/api';
-  import { settingsRail, isSettingsPath } from '$lib/account/settings';
-  import Icon from '$lib/components/Icon.svelte';
-  import RailLayout from '$lib/shell/RailLayout.svelte';
-  import WorkspaceLayout from '$lib/shell/WorkspaceLayout.svelte';
-  import SettingsPanel from '$lib/account/SettingsPanel.svelte';
-  import SideRail from '$lib/shell/SideRail.svelte';
+  import { isSettingsPath } from '$lib/account/settings';
+  import SettingsFrame from '$lib/account/SettingsFrame.svelte';
   import PageTitle from '$lib/components/PageTitle.svelte';
   import Problem from '$lib/components/Problem.svelte';
   import { problemTitle } from '$lib/components/problem';
@@ -73,45 +69,14 @@
   <div class="ui-page" class:pending={!problem && !session.me}>
     {#if problem || !session.me}<div class="wrap me-wait">{@render body()}</div>{:else}{@render children()}{/if}
   </div>
-{:else if settings}
-  <!-- Settings: the Workspace (redesign round 2): the flush rail, the section, and on wide
-       screens a panel with what the section does and your account's facts. -->
-  {#snippet settingsRail_()}
-    <SideRail label="Settings" groups={settingsRail(path)} fill>
-      {#snippet head()}<div class="title"><strong>Settings</strong></div>{/snippet}
-      {#snippet foot()}<a class="rail-foot" href="/users/{session.me?.id ?? ''}?s=overview"><Icon name="circle-user" /><span class="lbl">Your profile</span><Icon name="chevron-right" size={14} /></a>{/snippet}
-    </SideRail>
-  {/snippet}
-  {#snippet settingsPanel()}<SettingsPanel />{/snippet}
-  <WorkspaceLayout rail={settingsRail_} panel={session.me ? settingsPanel : undefined} title="About" label="About this section" narrow="after" fold testid="settings-panel">
-    <div class="ui-page" class:pending={!problem && !session.me}>{@render body()}</div>
-  </WorkspaceLayout>
+{:else if settings && session.me}
+  <!-- Settings: the profile's frame (head, tab row, panel); the section is the page. -->
+  <SettingsFrame>{@render children()}</SettingsFrame>
 {:else}
-<RailLayout>
-  {#snippet rail()}
-    {#if session.me && settings}
-      <SideRail label="Settings" groups={settingsRail(path)} fill>
-        {#snippet head()}<div class="title"><strong>Settings</strong></div>{/snippet}
-        {#snippet foot()}<a class="rail-foot" href="/users/{session.me?.id}?s=overview"><Icon name="circle-user" /><span class="lbl">Your profile</span><Icon name="chevron-right" size={14} /></a>{/snippet}
-      </SideRail>
-    {:else}
-      <SideRail label="Your account" wait fill>
-        {#snippet head()}
-          <div class="me">
-            {#if problem}
-              <span class="ph-av" aria-hidden="true"></span>
-              <strong class="plain">Your account</strong>
-            {:else}
-              <span class="ph-av ui-skeleton" aria-hidden="true"></span>
-              <span class="ph-line ui-skeleton" aria-hidden="true"></span>
-            {/if}
-          </div>
-        {/snippet}
-      </SideRail>
-    {/if}
-  {/snippet}
-  <div class="ui-page" class:pending={!problem && !session.me}>{@render body()}</div>
-</RailLayout>
+  <!-- Before the account is known (or when it failed): a plain frame with the loading line or the problem. -->
+  <div class="ui-page" class:pending={!problem && !session.me}>
+    <div class="wrap me-wait">{@render body()}</div>
+  </div>
 {/if}
 
 <style>
@@ -119,11 +84,4 @@
      removed) so the page growing doesn't shove a visible footer down. */
   :global(main:has(.ui-page.pending) + .footer) { visibility: hidden; }
   .me-wait { padding-top: var(--rail-gap); padding-bottom: 48px; }
-  .me { display: flex; align-items: center; gap: 12px; min-height: 40px; }
-  .plain { font-size: var(--t-ui); font-weight: 600; color: var(--muted); }
-  .title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding-left: 10px; }
-  /* The rail's name is an uppercase label, as the browse rail's SETS. */
-  .title strong { font-size: var(--text-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  .ph-av { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-hover); }
-  .ph-line { display: block; width: 110px; height: 12px; border-radius: var(--radius); }
 </style>

@@ -52,15 +52,15 @@ describe('editor lines and the filter', () => {
 
 describe('profile rows', () => {
   it('gives the public the uploads, the listed sets, the cosmetics and the activity', () => {
-    expect(sectionsFor(NOBODY, false)).toEqual(['uploads', 'sets', 'cosmetics']);
-    expect(sectionsFor(NOBODY, true)).toEqual(['uploads', 'sets', 'cosmetics', 'activity']);
+    expect(sectionsFor(NOBODY, false)).toEqual(['cosmetics', 'uploads', 'sets']);
+    expect(sectionsFor(NOBODY, true)).toEqual(['cosmetics', 'uploads', 'sets', 'activity']);
   });
   it('has no Collection any more, for anyone', () => {
     for (const r of [NOBODY, editor, profiler, mine]) expect(sectionsFor(r, true)).not.toContain('collection');
     expect(profileRail('a1', 'uploads', true).flatMap((g) => g.items).some((r) => r.label === 'Collection')).toBe(false);
   });
   it('lets the owner open every section, activity only when the API has it', () => {
-    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'uploads', 'sets', 'cosmetics', 'notifications', 'account', 'editors']);
+    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'sets', 'account', 'editors', 'notifications']);
     expect(sectionsFor(mine, true)).toContain('activity');
   });
   it('gives the owner alone Overview (private, never in the rail), and nobody Favourites', () => {
@@ -69,14 +69,14 @@ describe('profile rows', () => {
     expect(sectionHref('a1', 'overview')).toBe('/users/a1?s=overview');
     expect(railKeyForPath('/me/favourites')).toBeNull();
   });
-  it('the rail is the same public rows for every viewer: uploads, sets, cosmetics, activity', () => {
+  it('the rail is the same public rows for every viewer: cosmetics, uploads, sets, activity', () => {
     const rows = profileRail('a1', null, true).flatMap((g) => g.items);
-    expect(rows.map((r) => r.label)).toEqual(['Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity']);
-    expect(rows.map((r) => r.href)).toEqual(['/users/a1', '/users/a1?s=sets', '/users/a1?s=cosmetics', '/users/a1?s=activity']);
+    expect(rows.map((r) => r.label)).toEqual(['Cosmetics', 'Uploaded emotes', 'Emote sets', 'Activity']);
+    expect(rows.map((r) => r.href)).toEqual(['/users/a1?s=cosmetics', '/users/a1', '/users/a1?s=sets', '/users/a1?s=activity']);
     expect(RAIL_SECTIONS.every((k) => sectionsFor(NOBODY, true).includes(k))).toBe(true);
     // Nothing that only the owner may open: no /me page, no Overview, Active emotes or Channels.
     expect(rows.some((r) => r.href.startsWith('/me'))).toBe(false);
-    expect(profileRail('a1', null, false).flatMap((g) => g.items).map((r) => r.label)).toEqual(['Uploaded emotes', 'Emote sets', 'Cosmetics']);
+    expect(profileRail('a1', null, false).flatMap((g) => g.items).map((r) => r.label)).toEqual(['Cosmetics', 'Uploaded emotes', 'Emote sets']);
   });
   it('links the default section without a parameter', () => {
     expect(sectionHref('a1', 'uploads')).toBe('/users/a1');
@@ -144,14 +144,14 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     expect(sectionFrom(new URLSearchParams('s=account'), sectionsFor(mine, true))).toBe('account');
     expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(mine, true))).toBe('editors');
   });
-  it('adds the tabs after the public ones for the owner, and nothing for anyone else', () => {
+  it('puts the owner tabs between Emote sets and Activity for the owner, and nothing for anyone else', () => {
     const own = profileTabs('a1', mine, 'uploads', '/users/a1', true);
-    expect(own.map((t) => t.label)).toEqual(['Overview', 'Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity', 'Notifications', 'Account', 'Editors']);
+    expect(own.map((t) => t.label)).toEqual(['Overview', 'Cosmetics', 'Uploaded emotes', 'Emote sets', 'Account', 'Editors', 'Notifications', 'Activity']);
     expect(own.find((t) => t.label === 'Notifications')?.href).toBe('/users/a1?s=notifications');
     expect(own.find((t) => t.label === 'Account')?.href).toBe('/users/a1?s=account');
     expect(own.find((t) => t.label === 'Editors')?.href).toBe('/users/a1?s=editors');
     const pub = profileTabs('a1', NOBODY, 'uploads', '/users/a1', true);
-    expect(pub.map((t) => t.label)).toEqual(['Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity']);
+    expect(pub.map((t) => t.label)).toEqual(['Cosmetics', 'Uploaded emotes', 'Emote sets', 'Activity']);
     // The public rows are the same for every viewer.
     for (const r of visitors) expect(profileTabs('a1', r, 'uploads', '/users/a1', true)).toEqual(pub);
     for (const r of visitors) expect(ownerTabs('a1', r, 'account')).toEqual([]);
@@ -166,8 +166,8 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     // Overview leads the owner's row on every section, not only when opened from the account menu.
     for (const k of ['uploads', 'sets', 'cosmetics', 'activity', 'overview', 'notifications'] as const)
       expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1?s=overview', icon: 'gauge' });
-    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity', 'Notifications', 'Account', 'Editors']);
-    // The off-row sections still show while you are on them, after the public tabs.
-    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Uploaded emotes', 'Emote sets', 'Cosmetics', 'Activity', 'Active emotes', 'Notifications', 'Account', 'Editors']);
+    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Cosmetics', 'Uploaded emotes', 'Emote sets', 'Account', 'Editors', 'Notifications', 'Activity']);
+    // The off-row sections still show while you are on them, after Emote sets.
+    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Cosmetics', 'Uploaded emotes', 'Emote sets', 'Active emotes', 'Account', 'Editors', 'Notifications', 'Activity']);
   });
 });

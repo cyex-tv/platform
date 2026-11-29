@@ -1,7 +1,7 @@
 <script lang="ts">
   // The account menu's content, shared by the AccountMenu popover (desktop) and the phone menu
   // sheet, so both list the same places in the same order: who you are (the row is the link to
-  // your profile dashboard), your library, account, sign out (this session only). Admin, Shop
+  // your profile dashboard), your cosmetics, active emotes, account, sign out (this session only). Admin, Shop
   // and Subscription are in the header's links (nav.ts), so the sheet lists them with the site's
   // links and the desktop menu doesn't repeat them. The header already has Upload and the theme toggle on
   // desktop, so those two rows only appear in the phone sheet (`touch`), whose header has neither. `emotes` adds the site's own links first (the
@@ -15,7 +15,7 @@
   import { headerLinks } from './nav';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { loadOwned, looks, NO_LOOK } from '$lib/cosmetics/store.svelte';
-  import { rolesOf, type Role } from '$lib/profile/data.svelte';
+  import { libraryOf, rolesOf, type Role } from '$lib/profile/data.svelte';
   import { badge } from '$lib/account/notifications';
   import { inbox } from '$lib/account/inbox.svelte';
   import { notificationsHref } from '$lib/profile/rows';
@@ -38,11 +38,19 @@
   const search = $derived(me ? page.url.searchParams : undefined);
   const look = $derived((me && looks[me.id]) || NO_LOOK);
   let role = $state<Role | null>(null);
+  // The sets your channels show, for Active emotes (the link works before they arrive: it opens your Emote sets).
+  let activeIds = $state<string[] | null>(null);
   // The header of the menu: your name in your paint, your badge and your highest role.
   $effect(() => {
     const id = me?.id;
     role = null;
+    activeIds = null;
     if (!id) return;
+    libraryOf(id, true)
+      .then((l) => {
+        if (me?.id === id) activeIds = l.channels.map((c) => c.activeSetId).filter((x): x is string => !!x);
+      })
+      .catch(() => {});
     loadOwned(id, true).catch(() => {});
     rolesOf(id).then((r) => {
       if (me?.id === id) role = r[0] ?? null;
@@ -87,7 +95,7 @@
       <hr />
     {/if}
     {#if me}
-      {#each menuLinks(me.id) as l (l.href)}{@render row(l)}{/each}
+      {#each menuLinks(me.id, activeIds) as l (l.href)}{@render row(l)}{/each}
       {#if touch}
         <!-- Upload opens the dialog (there is no upload page). -->
         <button type="button" role={item} aria-haspopup="dialog" onclick={() => { onpick?.(); openUpload(); }}><Icon name="upload" /><span>Upload</span></button>
