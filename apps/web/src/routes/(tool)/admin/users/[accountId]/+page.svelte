@@ -1,6 +1,6 @@
 <script lang="ts">
   // One account as staff see it, the Inspector shape of the public profile: the person in the
-  // panel on the right (above the content under 1100px), the groups as tabs (?s=): moderation (restrictions, staff notes,
+  // panel on the right (above the content under 1100px), the groups as tabs (?s=): overview (the default, the account at a glance), moderation (restrictions, staff notes,
   // sessions), roles, cosmetics (grants, "all cosmetics", and how each item is attached), billing (orders, subscriptions),
   // content (uploads, sets, reports about and by them) and activity (the audit log). Each part
   // shows only what your permissions allow, and a failure in one part never takes the others down.
@@ -16,6 +16,7 @@
   import AccountSetsPanel from '$lib/admin/AccountSetsPanel.svelte';
   import AccountEditorsPanel from '$lib/admin/AccountEditorsPanel.svelte';
   import AccountKarma from '$lib/admin/AccountKarma.svelte';
+  import AccountOverview from '$lib/admin/AccountOverview.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import Box from '$lib/admin/ui/Box.svelte';
@@ -133,6 +134,7 @@
   // The groups this viewer has something in: the tabs (?s=), the first one when none is asked for.
   const groups = $derived(
     [
+      { id: 'overview', label: 'Overview', icon: 'circle-user' as const, show: true },
       { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions || canKarma },
       { id: 'roles', label: 'Roles', icon: 'key' as const, show: canRoles },
       { id: 'cosmetics', label: 'Cosmetics', icon: 'brush' as const, show: canGraph },
@@ -210,7 +212,10 @@
     </Bar>
 
     <div class="stack">
-      {#if section === 'moderation'}
+      {#if section === 'overview'}
+        <AccountOverview accountId={account.id} createdAt={account.createdAt} identities={account.identities} {status} {roles}
+          href={tabHref} tabs={groups.map((g) => g.id)} can={{ uploads: canUploads, reports: canReports, notes: canNotes, sessions: canSessions, karma: canKarma }} />
+      {:else if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
         {#if canKarma}<AccountKarma accountId={account.id} />{/if}
         <div class="cols">

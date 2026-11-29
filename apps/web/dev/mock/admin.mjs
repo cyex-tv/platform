@@ -14,6 +14,22 @@ export const statusOf = (id) => {
   out.blockedUntil = out.blocked ? st.blockedUntil ?? null : null;
   return out;
 };
+
+// One account (quietoak) with a history to look at: a timed hold running, one that ran out, one lifted
+// early by staff, and a permanent one that was lifted.
+{
+  const H = 3_600_000;
+  const at = (ms) => new Date(Date.now() + ms).toISOString();
+  const quiet = OWNERS[1].id;
+  const by = OWNERS[2].id;
+  RESTRICTIONS[quiet] = [
+    { id: 'RSEED4', kind: 'UPLOADS', reason: 'Re-uploading removed emotes after a warning.', endsAt: at(52 * H), createdBy: ME_ID, createdAt: at(-20 * H), liftedAt: null, liftedBy: null, active: true },
+    { id: 'RSEED3', kind: 'TICKETS', reason: 'Filed the same report eleven times in a row.', endsAt: at(-30 * 24 * H + 7 * 24 * H), createdBy: by, createdAt: at(-30 * 24 * H), liftedAt: null, liftedBy: null, active: false },
+    { id: 'RSEED2', kind: 'ACCOUNT', reason: 'Account shared with someone else; blocked until they confirm.', endsAt: at(-60 * 24 * H + 14 * 24 * H), createdBy: ME_ID, createdAt: at(-60 * 24 * H), liftedAt: at(-55 * 24 * H), liftedBy: by, active: false },
+    { id: 'RSEED1', kind: 'UPLOADS', reason: 'Offensive upload names.', endsAt: null, createdBy: by, createdAt: at(-90 * 24 * H), liftedAt: at(-80 * 24 * H), liftedBy: ME_ID, active: false },
+  ];
+  STATUS[quiet] = { uploadsBlocked: true, uploadsBlockedUntil: RESTRICTIONS[quiet][0].endsAt };
+}
 export const HOLD_FIELD = { UPLOADS: 'uploadsBlocked', TICKETS: 'ticketsBlocked', ACCOUNT: 'blocked' };
 
 export const AUDIT = Array.from({ length: 64 }, (_, i) => ({

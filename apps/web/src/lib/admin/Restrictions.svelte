@@ -15,7 +15,15 @@
   import AccountLink from './AccountLink.svelte';
   import Box from './ui/Box.svelte';
   import More from './ui/More.svelte';
-  import { DURATIONS, endFor, HOLDS, type Duration, type HoldKind } from './restrictions';
+  import { DURATIONS, endFor, HOLDS, lengthWord, standing, timeLeft, type Duration, type HoldKind } from './restrictions';
+  import { onMount } from 'svelte';
+
+  // A clock for the countdowns: ticks every 30 seconds, so "ends in" stays true while the page is open.
+  let now = $state(Date.now());
+  onMount(() => {
+    const t = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(t);
+  });
 
   export type Status = {
     uploadsBlocked: boolean;
@@ -124,7 +132,6 @@
     }
   }
 
-  const ended = (r: Row) => (r.liftedAt ? `Lifted ${dateTime(r.liftedAt)}` : r.endsAt ? `Ended ${dateTime(r.endsAt)}` : 'Lifted');
 </script>
 
 <Box title="Restrictions">
@@ -162,17 +169,30 @@
   {:else}
     <ul class="rows">
       {#each showAll ? history : history.slice(0, FIRST) as r (r.id)}
+        {@const st = standing(r, now)}
         <li>
           <span class="top">
             <strong>{label(r.kind)}</strong>
-            {#if r.active}<span class="adm-flags"><span class="warn">Running</span></span>{/if}
-            <span class="reason">{r.reason ?? 'No reason given.'}</span>
+            {#if st === 'running'}
+              <span class="adm-flags"><span class="warn">
+                {#if r.endsAt}Ends in {timeLeft(Date.parse(r.endsAt) - now)}{:else}Permanent{/if}
+              </span></span>
+            {:else}
+              <span class="past">{st === 'lifted' ? 'Lifted' : 'Expired'}</span>
+            {/if}
           </span>
+          <span class="reason">{r.reason ?? 'No reason given.'}</span>
           <span class="meta ui-hint">
-            <span class="ui-num">{dateTime(r.createdAt)}</span> by <AccountLink id={r.createdBy} />
-            · {r.endsAt ? `until ${dateTime(r.endsAt)}` : 'permanently'}
-            {#if !r.active}· {ended(r)}{#if r.liftedBy}{' '}by <AccountLink id={r.liftedBy} />{/if}{/if}
+            Placed <span class="ui-num">{dateTime(r.createdAt)}</span> by <AccountLink id={r.createdBy} />
+            · {lengthWord(r.createdAt, r.endsAt) === 'permanent' ? 'permanent' : `for ${lengthWord(r.createdAt, r.endsAt)}`}
           </span>
+          {#if st === 'lifted' && r.liftedAt}
+            <span class="meta ui-hint">Lifted <span class="ui-num">{dateTime(r.liftedAt)}</span>{#if r.liftedBy}{' '}by <AccountLink id={r.liftedBy} />{/if}</span>
+          {:else if st === 'expired' && r.endsAt}
+            <span class="meta ui-hint">Expired <span class="ui-num">{dateTime(r.endsAt)}</span></span>
+          {:else if st === 'running' && r.endsAt}
+            <span class="meta ui-hint">Until <span class="ui-num">{dateTime(r.endsAt)}</span></span>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -219,11 +239,14 @@
   .top { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--t-small); }
   .top strong { flex: none; }
   .top .adm-flags { flex: none; }
-  .reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-  .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  :global(.ui-dialog.restrict) { width: min(560px, calc(100vw - 24px)); }
+  .past { flex: none; font-size: var(--t-fine); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+  .reason { min-width: 0; overflow-wrap: anywhere; font-size: var(--t-small); color: var(--muted); }
+  .meta { min-width: 0; overflow-wrap: anywhere; }
+  :global(.ui-dialog.restrict) { width: min(600px, calc(100vw - 24px)); }
   .narrow-only { display: none; }
   @media (max-width: 639.98px) { .wide-only { display: none; } .narrow-only { display: block; } }
   .until { margin-top: 8px; }
-  textarea { resize: vertical; min-height: 72px; }
+  textarea { resize: vertical; min-height: 72px; width: 100%; }
+  /* The options wrap onto a second row rather than scroll out of sight. */
+  .len :global(.seg) { flex-wrap: wrap; overflow: visible; }
 </style>

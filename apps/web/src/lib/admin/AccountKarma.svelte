@@ -11,8 +11,9 @@
   import { can } from '$lib/tool/session.svelte';
   import Box from './ui/Box.svelte';
 
-  let { accountId }: { accountId: string } = $props();
-  const mayReset = can('users.restrict') || can('users.restrict_uploads');
+  // `resetHref` makes it a read-only summary (the Overview tab): no Reset, a link to where it lives.
+  let { accountId, resetHref = null }: { accountId: string; resetHref?: string | null } = $props();
+  const mayReset = $derived(!resetHref && (can('users.restrict') || can('users.restrict_uploads')));
   let karma = $state<KarmaFieldsFragment | null>(null);
   let problem = $state(false);
   let sure = $state(false);
@@ -56,6 +57,7 @@
 
 <Box title="Upload standing" count={karma?.instantApproval ? 'Instant approval' : null}>
   {#snippet actions()}
+    {#if resetHref && (can('users.restrict') || can('users.restrict_uploads'))}<a class="ui-btn ghost small" href={resetHref} data-sveltekit-noscroll>Reset in Moderation</a>{/if}
     {#if mayReset && karma}
       <button class="ui-btn {sure ? 'danger' : 'ghost'} small" type="button" disabled={busy} onclick={reset} onblur={() => (sure = false)}>{sure ? 'Confirm reset' : 'Reset'}</button>
     {/if}

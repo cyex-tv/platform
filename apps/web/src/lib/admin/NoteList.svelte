@@ -29,6 +29,16 @@
   let notes = $state<Note[] | null>(null);
   let problem = $state(false);
   let body = $state('');
+  let field = $state<HTMLTextAreaElement>();
+  // The field grows with what is typed (CSS field-sizing: content); this does the same where the
+  // browser lacks it. Its height is capped by max-height in the styles, past which it scrolls.
+  const sizing = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
+  $effect(() => {
+    void body;
+    if (sizing || !field) return;
+    field.style.height = 'auto';
+    field.style.height = `${field.scrollHeight + (field.offsetHeight - field.clientHeight)}px`;
+  });
   let busy = $state(false);
   let all = $state(false);
   let seq = 0;
@@ -83,7 +93,7 @@
 
 <form class="add" onsubmit={submit}>
   <label class="sr-only" for="{uid}-body">Staff note</label>
-  <textarea id="{uid}-body" class="ui-input" rows="2" maxlength={MAX} bind:value={body} {placeholder}></textarea>
+  <textarea id="{uid}-body" class="ui-input" rows="2" maxlength={MAX} bind:value={body} bind:this={field} {placeholder}></textarea>
   <div class="row">
     <span class="ui-hint ui-num" aria-live="polite">{body.length > MAX - 200 ? `${MAX - body.length} left` : ''}</span>
     <button class="ui-btn secondary small" type="submit" disabled={busy || !body.trim()}>{busy ? 'Saving…' : 'Add note'}</button>
@@ -114,7 +124,7 @@
 
 <style>
   .add { display: grid; gap: 6px; padding: 8px 0 12px; border-bottom: 1px solid var(--border); }
-  textarea { resize: vertical; min-height: 56px; background: var(--bg); }
+  textarea { resize: none; field-sizing: content; min-height: 56px; max-height: 240px; overflow-y: auto; background: var(--bg); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
   .empty { margin: 0; padding: 12px 0; font-size: var(--t-small); color: var(--muted); }
   .notes > li { align-items: flex-start; padding-left: 0; padding-right: 0; }
