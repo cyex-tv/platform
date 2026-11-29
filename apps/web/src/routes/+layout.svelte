@@ -14,6 +14,8 @@
   import { syncMotion } from '$lib/shell/motion.svelte';
   import { watchDpr } from '$lib/dpr.svelte';
   import { installDialogRules } from '$lib/shell/dialogs';
+  import SignInDialog from '$lib/shell/SignInDialog.svelte';
+  import { openSignIn, signInBack } from '$lib/shell/signin.svelte';
   import { loadMe, session } from '$lib/tool/session.svelte';
   import { offerConsoleToken } from '$lib/account/console-token';
   import { whatsNew } from '$lib/changelog/seen.svelte';
@@ -91,10 +93,25 @@
       }
     });
   });
-  // Capture, so this runs before the router's own click handler (which skips prevented clicks).
+  // Every link to /signin opens the sign-in pop-up over this page instead (lib/shell/signin.svelte.ts).
+  // Ctrl/⌘-click or a new tab still goes to the page.
+  function signInLinks(e: MouseEvent) {
+    if (session.me && !session.ended) return;
+    const link = (e.target as Element | null)?.closest?.('a[href]');
+    if (!(link instanceof HTMLAnchorElement)) return;
+    const back = signInBack(e, link, new URL(location.href));
+    if (back === null) return;
+    e.preventDefault();
+    openSignIn(back);
+  }
+  // Capture, so these run before the router's own click handler (which skips prevented clicks).
   $effect(() => {
     document.addEventListener('click', uploadLinks, true);
-    return () => document.removeEventListener('click', uploadLinks, true);
+    document.addEventListener('click', signInLinks, true);
+    return () => {
+      document.removeEventListener('click', uploadLinks, true);
+      document.removeEventListener('click', signInLinks, true);
+    };
   });
 
   // The upload dialog and the shortcut sheet are built on first use (the Upload button, `?upload`,
@@ -156,6 +173,7 @@
 <Toasts />
 {#if ShortcutSheet}<ShortcutSheet />{/if}
 {#if session.me && UploadDialog}<UploadDialog />{/if}
+<SignInDialog />
 
 <style>
   main:focus { outline: none; }
