@@ -1343,6 +1343,49 @@ pub struct ReviewQueue {
     /// page. Opaque: a list's cursor only works for the same list, filters and order.
     #[serde(default)]
     pub next: Option<String>,
+    /// The uploaders on this page who are subscribers (ADR 0042), as account IDs: their uploads
+    /// are listed above everyone else's.
+    #[serde(default)]
+    pub subscriber_ids: Vec<String>,
+}
+
+/// Which uploads of the review queue come first within the subscriber and the other group
+/// (ADR 0042).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewQueueOrder {
+    /// The latest upload first. The default.
+    #[default]
+    Newest,
+    /// The earliest upload first.
+    Oldest,
+}
+
+/// An account's standing as an uploader (ADR 0041): points earned by uploads a reviewer
+/// approved for public listing, lost when staff deny, unlist or remove them, and by time. At
+/// `threshold` or more, new uploads are listed without waiting for review.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct UploaderKarma {
+    /// Points now, decay included. Never below `floor`.
+    pub points: i32,
+    /// Reviewer-approved uploads in a row since the last denial, unlisting or removal.
+    pub streak: i32,
+    /// What the next reviewer-approved upload adds: 1 for the 1st to 10th in a streak, 2 for
+    /// the 11th to 20th, 3 after that.
+    pub next_approval_adds: i32,
+    /// Points needed for instant approval (100).
+    pub threshold: i32,
+    /// The lowest points can go (-50).
+    pub floor: i32,
+    /// New uploads get their public listing approved on upload.
+    pub instant_approval: bool,
+    /// The last upload a reviewer approved for public listing.
+    pub last_approved_at: Option<String>,
+    /// When the next 10 points go if nothing else is approved by then: every full 30 days since
+    /// `lastApprovedAt`. Null with no approval yet, or at the floor.
+    pub next_decay_at: Option<String>,
 }
 
 /// What a batch review does to every emote in it.
@@ -1444,9 +1487,24 @@ pub struct LoginMatch {
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct ReviewCounts {
     /// Pending and not private: listed once its listing is approved.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            deprecation = "Private uploads are reviewed in the main queue (ADR 0042): read `pending`. Still counts the pending uploads that aren't private."
+        )
+    )]
     pub public: u64,
     /// Pending and private (every upload is unlisted until its listing is approved, ADR 0039).
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            deprecation = "Private uploads are reviewed in the main queue (ADR 0042): read `pending`. Still counts the pending private uploads."
+        )
+    )]
     pub limited: u64,
+    /// Every pending upload, private or not: the main queue (ADR 0042).
+    #[serde(default)]
+    pub pending: u64,
     /// Personal use pending, emote usable: the personal queue (ADR 0039).
     #[serde(default)]
     pub personal: u64,
@@ -1461,8 +1519,20 @@ pub enum ReviewTab {
     #[default]
     Pending,
     /// Pending and not private: search shows it once its listing is approved.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            deprecation = "Private uploads are reviewed in the main queue (ADR 0042): use PENDING. Still lists the pending uploads that aren't private."
+        )
+    )]
     Public,
     /// Pending and private.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            deprecation = "Private uploads are reviewed in the main queue (ADR 0042): use PENDING. Still lists the pending private uploads."
+        )
+    )]
     Limited,
     /// Approved or rejected by a reviewer.
     Resolved,
@@ -1487,7 +1557,8 @@ pub enum ReviewSort {
     Name,
 }
 
-/// What `reviewQueue` lists. Every field is optional: none is every pending emote, oldest first.
+/// What `reviewQueue` lists. Every field is optional: none is every pending emote, subscribers'
+/// uploads first, newest first (ADR 0042).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
 #[cfg_attr(feature = "graphql", graphql(name = "ReviewQueueFilter"))]
@@ -1496,7 +1567,8 @@ pub struct ReviewQueueFilter {
     /// Part of the emote's name or of its uploader's login or display name, any case.
     pub search: Option<String>,
     pub sort: Option<ReviewSort>,
-    /// Newest (or Z) first. Default: oldest first, except `RESOLVED`, latest review first.
+    /// Newest (or Z) first. Default: for upload and review time, what `reviewQueue(order:)`
+    /// says (newest first unless `OLDEST`, ADR 0042); for names, A first.
     pub descending: Option<bool>,
     /// Only this uploader's emotes (an account ID).
     #[serde(default)]

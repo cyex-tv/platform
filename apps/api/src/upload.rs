@@ -28,7 +28,7 @@ use cyex_tv_db::files::{self, NewFile};
 use cyex_tv_db::{accounts, audit, blocklist, ids, jobs, reads};
 use cyex_tv_media::{EmoteRules, Limits, MediaError, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{EditorPermission, Emote, UploadQuota};
+use cyex_tv_shared::model::{EditorPermission, Emote, EmoteVisibility, UploadQuota};
 use cyex_tv_shared::permissions;
 use cyex_tv_storage::{Put, original_key, sigv4};
 use serde_json::json;
@@ -562,6 +562,55 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         )
         .await
         .map_err(db_error)?;
+    }
+    // Instant approval (ADR 0041): an owner whose karma is at the threshold gets the public
+    // listing approved now, with no reviewer (it earns nothing); personal use still waits for
+    // review. Audited as `emote.approved` by the system, `"via": "karma"`.
+    if crate::karma::has_instant_approval(&mut tx, owner).await?
+        && let Some(done) = emotes::auto_approve_listing(&mut tx, emote.id)
+            .await
+            .map_err(db_error)?
+    {
+        let visibility = EmoteVisibility::of(done.private, done.unlisted);
+        audit::write_for(
+            &mut tx,
+            &audit::NewEntry {
+                actor: None,
+                action: "emote.approved",
+                target_kind: "emote",
+                target_id: &ids::to_text(emote.id),
+                before: Some(json!({
+                    "state": emote.state,
+                    "public_listing": emote.listing_review,
+                    "personal_use": emote.personal_review,
+                })),
+                after: Some(json!({
+                    "state": done.state,
+                    "visibility": visibility,
+                    "public_listing": done.listing_review,
+                    "personal_use": done.personal_review,
+                    "automatic": true,
+                    "via": "karma",
+                })),
+            },
+            Some(owner),
+        )
+        .await
+        .map_err(db_error)?;
+        crate::account::notify(
+            &mut tx,
+            owner,
+            "emote.approved",
+            &json!({
+                "emote_id": ids::to_text(emote.id),
+                "name": done.name,
+                "visibility": visibility,
+                "public_listing": done.listing_review,
+                "personal_use": done.personal_review,
+                "automatic": true,
+            }),
+        )
+        .await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     tracing::info!(

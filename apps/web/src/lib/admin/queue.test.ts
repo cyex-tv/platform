@@ -75,14 +75,14 @@ group('approveFailure', () => {
 group('approvals waiting to be sent', () => {
   const card = (id: string, priv = false) => ({ id, private: priv });
   const held = (id: string, priv = false, main = true, personal = false) => ({ ...card(id, priv), main, personal });
-  const data = { items: [card('x'), card('y'), card('z', true)], total: 3, counts: { public: 2, limited: 1, personal: 3 } };
+  const data = { items: [card('x'), card('y'), card('z', true)], total: 3, counts: { pending: 3, public: 2, limited: 1, personal: 3 } };
 
   it('a reload brings nothing back that is still waiting, and the counts leave it out', () => {
     // X and Y approved; X undone: only Y is waiting.
     const view = withheld(data, [held('y')], 'PENDING');
     expect(view.items.map((e) => e.id)).toEqual(['x', 'z']);
     expect(view.total).toBe(2);
-    expect(view.counts).toEqual({ public: 1, limited: 1, personal: 3 });
+    expect(view.counts).toEqual({ pending: 2, public: 1, limited: 1, personal: 3 });
   });
   it('the total drops only for what belongs to the tab shown', () => {
     expect(withheld(data, [held('z', true)], 'PUBLIC').total).toBe(3);
@@ -93,17 +93,17 @@ group('approvals waiting to be sent', () => {
     const view = withheld(data, [held('x', false, false, true)], 'PUBLIC');
     expect(view.items.map((e) => e.id)).toEqual(['x', 'y', 'z']);
     expect(view.total).toBe(3);
-    expect(view.counts).toEqual({ public: 2, limited: 1, personal: 2 });
+    expect(view.counts).toEqual({ pending: 3, public: 2, limited: 1, personal: 2 });
   });
   it('in the personal queue only personal verdicts take a card out', () => {
     const view = withheld(data, [held('x', false, true, true), held('y', false, true, false)], 'PERSONAL');
     expect(view.items.map((e) => e.id)).toEqual(['y', 'z']);
     expect(view.total).toBe(2);
-    expect(view.counts).toEqual({ public: 0, limited: 1, personal: 2 });
+    expect(view.counts).toEqual({ pending: 1, public: 0, limited: 1, personal: 2 });
   });
   it('nothing waiting, or nothing loaded', () => {
     expect(withheld(data, [], 'PENDING')).toBe(data);
-    expect(withheld(null, [held('y')], 'PENDING')).toEqual({ items: [], total: 0, counts: { public: 0, limited: 0, personal: 0 } });
+    expect(withheld(null, [held('y')], 'PENDING')).toEqual({ items: [], total: 0, counts: { pending: 0, public: 0, limited: 0, personal: 0 } });
   });
 });
 

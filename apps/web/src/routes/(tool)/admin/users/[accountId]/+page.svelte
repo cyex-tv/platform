@@ -15,6 +15,7 @@
   import AccountBilling from '$lib/admin/AccountBilling.svelte';
   import AccountSetsPanel from '$lib/admin/AccountSetsPanel.svelte';
   import AccountEditorsPanel from '$lib/admin/AccountEditorsPanel.svelte';
+  import AccountKarma from '$lib/admin/AccountKarma.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import Box from '$lib/admin/ui/Box.svelte';
@@ -123,6 +124,7 @@
   const me = $derived(session.me?.id);
   const canNotes = can('users.notes');
   const canSessions = can('users.sessions');
+  const canKarma = can('users.view') || can('users.restrict') || can('users.restrict_uploads');
   const canBilling = can('billing.view') || can('shop.orders');
   const canGraph = can('entitlements.view') || can('cosmetics.grant');
   // Sessions end when the account is blocked: ask again after a change.
@@ -131,7 +133,7 @@
   // The groups this viewer has something in: the tabs (?s=), the first one when none is asked for.
   const groups = $derived(
     [
-      { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions },
+      { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions || canKarma },
       { id: 'roles', label: 'Roles', icon: 'key' as const, show: canRoles },
       { id: 'cosmetics', label: 'Cosmetics', icon: 'brush' as const, show: canGraph },
       { id: 'billing', label: 'Billing', icon: 'shopping-bag' as const, show: canBilling },
@@ -210,6 +212,7 @@
     <div class="stack">
       {#if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
+        {#if canKarma}<AccountKarma accountId={account.id} />{/if}
         <div class="cols">
           {#if canNotes}<StaffNotes accountId={account.id} />{/if}
           {#if canSessions}<AccountSessions accountId={account.id} refresh={sessionKey} />{/if}

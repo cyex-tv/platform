@@ -195,9 +195,9 @@ async fn tabs_search_and_order() {
     let unlisted = w.emote(&alice, "LinkOnly", true, false, 20).await;
     w.emote(&bob, "MineOnly", false, true, 5).await;
 
-    // Without a filter: every pending one, oldest first, as before.
+    // Without a filter: every pending one, private ones too, newest first (ADR 0042).
     let (all, total) = w.names(&mod_, Value::Null).await;
-    assert_eq!(all, ["OldPublic", "LinkOnly", "NewPublic", "MineOnly"]);
+    assert_eq!(all, ["MineOnly", "NewPublic", "LinkOnly", "OldPublic"]);
     assert_eq!(total, 4);
 
     let body = w.gql(Some(&mod_), QUEUE, json!({})).await;
@@ -206,15 +206,23 @@ async fn tabs_search_and_order() {
         // ADR 0039: every pending non-private emote is unlisted, so LinkOnly is "public" too.
         json!({ "public": 3, "limited": 1, "personal": 0 })
     );
+    let body = w
+        .gql(
+            Some(&mod_),
+            "{ reviewQueue { counts { pending } } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(body["data"]["reviewQueue"]["counts"]["pending"], 4);
 
     let (public, total) = w.names(&mod_, json!({ "tab": "PUBLIC" })).await;
     assert_eq!(
         (public, total),
         (
             vec![
-                "OldPublic".to_owned(),
+                "NewPublic".to_owned(),
                 "LinkOnly".to_owned(),
-                "NewPublic".to_owned()
+                "OldPublic".to_owned()
             ],
             3
         )
@@ -226,11 +234,11 @@ async fn tabs_search_and_order() {
 
     // Search: by name, by uploader login, any case; LIKE characters mean themselves.
     let (by_name, _) = w.names(&mod_, json!({ "search": "only" })).await;
-    assert_eq!(by_name, ["LinkOnly", "MineOnly"]);
+    assert_eq!(by_name, ["MineOnly", "LinkOnly"]);
     let (by_uploader, total) = w.names(&mod_, json!({ "search": "BOBBY" })).await;
     assert_eq!(
         (by_uploader, total),
-        (vec!["NewPublic".to_owned(), "MineOnly".to_owned()], 2)
+        (vec!["MineOnly".to_owned(), "NewPublic".to_owned()], 2)
     );
     let (none, total) = w.names(&mod_, json!({ "search": "%" })).await;
     assert!(none.is_empty() && total == 0);
@@ -413,6 +421,67 @@ async fn emote_notes() {
     assert_eq!(
         actions,
         ["emote.note_deleted", "emote.note_added", "emote.note_added"]
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn subscribers_uploads_come_first() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("301", "reviewer", Some("emotes.review")).await;
+    let alice = w.user("302", "alice", None).await;
+    let sub = w.user("303", "subby", None).await;
+    // The "Subscriber" role the migrations seed (ADR 0038): it sets `personal_set_slots`.
+    {
+        let mut conn = w.db.conn().await;
+        let role: Uuid =
+            sqlx::query_scalar("SELECT id FROM roles WHERE lower(name) = 'subscriber'")
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        roles::assign(&mut conn, sub.id, role, None).await.unwrap();
+    }
+    w.emote(&alice, "AliceOld", false, false, 40).await;
+    w.emote(&sub, "SubOld", false, true, 30).await;
+    w.emote(&alice, "AliceNew", false, false, 5).await;
+    w.emote(&sub, "SubNew", false, false, 20).await;
+
+    // Subscribers first, then everyone else, each newest first; private uploads in the same queue.
+    let (all, _) = w.names(&mod_, Value::Null).await;
+    assert_eq!(all, ["SubNew", "SubOld", "AliceNew", "AliceOld"]);
+    // OLDEST turns each group round, never the groups.
+    let q =
+        "query($o: ReviewQueueOrder!) { reviewQueue(order: $o) { items { name } subscriberIds } }";
+    let body = w.gql(Some(&mod_), q, json!({ "o": "OLDEST" })).await;
+    assert!(body["errors"].is_null(), "{body}");
+    let names: Vec<&str> = body["data"]["reviewQueue"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["SubOld", "SubNew", "AliceOld", "AliceNew"]);
+    assert_eq!(
+        body["data"]["reviewQueue"]["subscriberIds"],
+        json!([w.db.public(sub.id).await])
+    );
+    // An explicit `descending` still wins over the order.
+    let (asked, _) = w.names(&mod_, json!({ "descending": false })).await;
+    assert_eq!(asked, ["SubOld", "SubNew", "AliceOld", "AliceNew"]);
+    // Other sorts keep subscribers first too.
+    let (by_name, _) = w.names(&mod_, json!({ "sort": "NAME" })).await;
+    assert_eq!(by_name, ["SubNew", "SubOld", "AliceNew", "AliceOld"]);
+    // Cursor pages walk the same order.
+    let page = "query($a: String) { reviewQueue(perPage: 3, after: $a) { items { name } next } }";
+    let first = w.gql(Some(&mod_), page, json!({})).await;
+    let next = first["data"]["reviewQueue"]["next"].clone();
+    assert!(next.is_string(), "{first}");
+    let second = w.gql(Some(&mod_), page, json!({ "a": next })).await;
+    assert_eq!(
+        second["data"]["reviewQueue"]["items"],
+        json!([{ "name": "AliceOld" }])
     );
     w.db.close().await;
 }

@@ -30,7 +30,7 @@ export const SECTIONS: SectionGroup[] = [
     label: 'Tickets',
     icon: 'ticket',
     items: [
-      { href: '/admin/review', label: 'Review', icon: 'inbox', text: 'Pending emote uploads, oldest first.', any: ['emotes.review', 'emotes.review_personal'], count: 'review', urgent: true },
+      { href: '/admin/review', label: 'Review', icon: 'inbox', text: 'Pending emote uploads, subscribers first.', any: ['emotes.review', 'emotes.review_personal'], count: 'review', urgent: true },
       { href: '/admin/reports', label: 'Reports', icon: 'flag', text: 'Open reports grouped by emote. Dismiss or take down.', any: TICKETS, count: 'reports', urgent: true },
     ],
   },

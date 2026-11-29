@@ -145,6 +145,7 @@ pub struct QueueQuery<'a> {
 /// How many emotes wait in each pending part of the queue.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, FromRow)]
 pub struct QueueCounts {
+    pub pending: i64,
     pub public: i64,
     pub limited: i64,
     pub personal: i64,
@@ -156,8 +157,14 @@ const UPLOADER: &str =
     "(SELECT i.display_name FROM identities i WHERE i.account_id = e.owner_account_id
        ORDER BY i.platform DESC LIMIT 1)";
 
-/// The keys a review queue read is ordered by, for cursor paging: the order of its numbered
-/// pages, with `NULLS LAST` spelled as an "is missing" flag first so no key is ever NULL.
+/// Whether the emote's uploader is a subscriber (ADR 0042): never NULL.
+const SUBSCRIBER: &str = "account_is_subscriber(e.owner_account_id)";
+
+/// The keys a review queue read is ordered by, for cursor paging and numbered pages alike:
+/// subscribers' uploads first (ADR 0042), then the order asked for, with `NULLS LAST` spelled as
+/// an "is missing" flag first so no key is ever NULL. Newest first by upload time keeps the
+/// uploads sent back to the queue (`requeued_at`, ADR 0024) below the others, so they still come
+/// back last.
 pub fn queue_keys(q: &QueueQuery<'_>) -> Vec<Key> {
     let way = |expr: String, ty: KeyType| {
         if q.descending {
@@ -166,13 +173,16 @@ pub fn queue_keys(q: &QueueQuery<'_>) -> Vec<Key> {
             Key::asc(expr, ty)
         }
     };
-    match q.sort {
+    let mut keys = vec![Key::desc(SUBSCRIBER, KeyType::Bool)];
+    keys.extend(match q.sort {
+        QueueSort::Uploaded if q.descending => vec![
+            Key::asc("(e.requeued_at IS NOT NULL)", KeyType::Bool),
+            Key::desc("coalesce(e.requeued_at, e.created_at)", KeyType::Time),
+            Key::desc("e.id", KeyType::Uuid),
+        ],
         QueueSort::Uploaded => vec![
-            way(
-                "coalesce(e.requeued_at, e.created_at)".into(),
-                KeyType::Time,
-            ),
-            way("e.id".into(), KeyType::Uuid),
+            Key::asc("coalesce(e.requeued_at, e.created_at)", KeyType::Time),
+            Key::asc("e.id", KeyType::Uuid),
         ],
         QueueSort::Reviewed => vec![
             Key::asc("(e.reviewed_at IS NULL)", KeyType::Bool),
@@ -194,7 +204,18 @@ pub fn queue_keys(q: &QueueQuery<'_>) -> Vec<Key> {
             Key::asc("e.created_at", KeyType::Time),
             Key::asc("e.id", KeyType::Uuid),
         ],
-    }
+    });
+    keys
+}
+
+/// Which of `accounts` are subscribers (`account_is_subscriber`, ADR 0042).
+pub async fn subscribers(conn: &mut PgConnection, accounts: &[Uuid]) -> DbResult<Vec<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT a FROM unnest($1::uuid[]) AS a WHERE account_is_subscriber(a)")
+            .bind(accounts)
+            .fetch_all(conn)
+            .await?,
+    )
 }
 
 /// [`EMOTE_ROW`] with `cols` added to its select list.
@@ -224,19 +245,6 @@ pub async fn review_queue_page(
         return Err(crate::error::DbError::NotFound);
     }
     let tab = queue_tab(q.tab);
-    let dir = if q.descending { "DESC" } else { "ASC" };
-    let order = match q.sort {
-        QueueSort::Uploaded => {
-            format!("coalesce(e.requeued_at, e.created_at) {dir}, e.id {dir}")
-        }
-        QueueSort::Reviewed => {
-            format!("e.reviewed_at {dir} NULLS LAST, e.created_at {dir}, e.id {dir}")
-        }
-        QueueSort::Uploader => {
-            format!("lower({UPLOADER}) {dir} NULLS LAST, e.created_at, e.id")
-        }
-        QueueSort::Name => format!("lower(e.name) {dir}, e.created_at, e.id"),
-    };
     let pattern = q
         .search
         .map(str::trim)
@@ -244,7 +252,7 @@ pub async fn review_queue_page(
         .map(|s| format!("%{}%", crate::search::like_escape(s)));
     let (position, fetch, order) = match after {
         Some(_) => (keyset::after(&keys, 6), limit + 1, keyset::order(&keys)),
-        None => ("TRUE".to_owned(), limit, order),
+        None => ("TRUE".to_owned(), limit, keyset::order(&keys)),
     };
     let sql = format!(
         "{} WHERE {tab} AND e.deleted_at IS NULL AND {QUEUE_MATCHES} AND {position}
@@ -329,11 +337,12 @@ pub async fn queue_top_uploaders(
     .await?)
 }
 
-/// How many pending emotes are not private and how many private, and how many wait in the
-/// personal queue (ADR 0039).
+/// How many emotes are pending (and of those, how many are not private and how many private),
+/// and how many wait in the personal queue (ADR 0039).
 pub async fn queue_counts(conn: &mut PgConnection) -> DbResult<QueueCounts> {
     Ok(sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE state = 'pending' AND NOT private) AS public,
+        "SELECT count(*) FILTER (WHERE state = 'pending') AS pending,
+                count(*) FILTER (WHERE state = 'pending' AND NOT private) AS public,
                 count(*) FILTER (WHERE state = 'pending' AND private) AS limited,
                 count(*) FILTER (WHERE state = 'approved' AND personal_review = 'pending')
                     AS personal
