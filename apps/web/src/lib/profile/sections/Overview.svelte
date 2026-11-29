@@ -207,7 +207,7 @@
         <FactRows items={[
           { label: 'Paint', key: 'paint' },
           { label: 'Badge', value: look.badge ? clean(look.badge.name) : 'None' },
-          ...(owned.data ? [{ label: 'Owned', value: `${plural(owned.data.paints, 'paint')}, ${plural(owned.data.badges, 'badge')}`, mono: false }] : []),
+          ...(owned.data ? [{ label: 'Owned', value: `${plural(owned.data.paints, 'paint')}, ${plural(owned.data.badges, 'badge')}` }] : []),
         ]}>
           {#snippet value(k)}{#if k === 'paint'}{#if look.paint}<PaintedName name={look.paint.name} paint={look.paint} />{:else}None{/if}{/if}{/snippet}
         </FactRows>
@@ -265,10 +265,5 @@
   .line.short { width: 40%; }
   .notes { border-top: 1px solid var(--border); }
   .feed :global(.feed) { border-top: 0; }
-  /* One look for every key/value row here: labels muted and regular, values sans at 600 with
-     tabular numbers (mono stays for IDs and dates, which set it themselves). */
-  .tiles :global(dt) { font-weight: 400; color: var(--muted); }
-  .tiles :global(dd) { font-family: var(--font-ui, var(--font)); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .tiles :global(dd .ui-mono), .tiles :global(dd .mono) { font-family: var(--font-mono); }
   .feed :global(.item:last-child) { border-bottom: 0; }
 </style>
