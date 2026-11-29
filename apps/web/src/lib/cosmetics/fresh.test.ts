@@ -1,0 +1,39 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The catalog the "server" answers with; each test sets it.
+let answer: { badges: { id: string; name: string }[]; paints: { id: string; name: string }[] } = { badges: [], paints: [] };
+vi.mock('$lib/api', () => ({ gql: vi.fn(async () => ({ cosmetics: answer })) }));
+
+const store = await import('./store.svelte');
+type Look = import('./store.svelte').Look;
+const paint = (id: string, name: string) => ({ id, name }) as unknown as NonNullable<Look['paint']>;
+const badge = (id: string, name: string) => ({ id, name }) as unknown as NonNullable<Look['badge']>;
+
+beforeEach(() => store.forgetLooks());
+
+describe('freshLook', () => {
+  const catalog = { badges: new Map([['B', badge('B', 'new badge')]]), paints: new Map([['P', paint('P', 'new paint')]]) };
+
+  it('swaps the badge and paint for their current versions', () => {
+    const l = store.freshLook({ badge: badge('B', 'old'), paint: paint('P', 'old') }, catalog as never);
+    expect(l.badge?.name).toBe('new badge');
+    expect(l.paint?.name).toBe('new paint');
+  });
+
+  it('drops a deleted one to none, and keeps the same object when nothing changed', () => {
+    expect(store.freshLook({ badge: null, paint: paint('GONE', 'x') }, catalog as never)).toEqual({ badge: null, paint: null });
+    const same = { badge: null, paint: null };
+    expect(store.freshLook(same, catalog as never)).toBe(same);
+  });
+});
+
+describe('refreshCosmetics', () => {
+  it('puts the edited paint into every look on the page', async () => {
+    store.seedLook('A1', { badge: null, paint: paint('P', 'before') });
+    store.seedLook('A2', { badge: null, paint: paint('P', 'before') });
+    answer = { badges: [], paints: [{ id: 'P', name: 'after' }] };
+    await store.refreshCosmetics();
+    expect(store.looks.A1.paint?.name).toBe('after');
+    expect(store.looks.A2.paint?.name).toBe('after');
+  });
+});
