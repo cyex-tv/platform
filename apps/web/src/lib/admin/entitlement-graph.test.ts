@@ -54,7 +54,7 @@ describe('the graph of an account', () => {
     expect(G.byId.get('code:K1')).toMatchObject({ kind: 'code', name: 'Winter drop', codeBatchId: 'K1' });
     expect(G.byId.get('event:Halloween 2026')).toMatchObject({ kind: 'event', name: 'Halloween 2026' });
     expect(G.byId.get('staff:S1')).toMatchObject({ kind: 'staff', accountId: 'S1', name: '' });
-    expect(G.byId.get('builtin:default')!.name).toBe('Every account');
+    expect(G.byId.get('builtin:default')!.name).toBe('All accounts');
   });
 
   it('marks what was taken away, through every node on its way', () => {

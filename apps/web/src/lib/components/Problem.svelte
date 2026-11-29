@@ -21,7 +21,7 @@
     title?: string;
     body?: string;
   };
-  let { cause, onretry, home = { href: '/', label: 'Back to the front page' }, onhome, level = 2, bare = false, title, body }: Props = $props();
+  let { cause, onretry, home = { href: '/', label: 'Back to home' }, onhome, level = 2, bare = false, title, body }: Props = $props();
 
   const family = btnFamily();
   let online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -57,7 +57,7 @@
   {ownBody && body ? body : copy.body}
   {#snippet actions()}
     {#if copy.retry && onretry}
-      <button class={btnClass(family, 'primary')} type="button" onclick={retry} aria-disabled={retrying}>{retrying ? 'Trying…' : 'Try again'}</button>
+      <button class={btnClass(family, 'primary')} type="button" onclick={retry} aria-disabled={retrying}>{retrying ? 'Retrying…' : 'Try again'}</button>
     {/if}
     {#if home && onhome}<button class={btnClass(family, copy.retry && onretry ? 'secondary' : 'primary')} type="button" onclick={onhome}>{home.label}</button>
     {:else if home}<a class={btnClass(family, copy.retry && onretry ? 'secondary' : 'primary')} href={home.href}>{home.label}</a>{/if}

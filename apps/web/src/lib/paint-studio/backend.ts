@@ -84,7 +84,7 @@ export function toInput(p: StudioPaint): PaintInput {
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     const t = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => (clearTimeout(t), reject(new ApiError('Stopped.', 'aborted'))), { once: true });
+    signal?.addEventListener('abort', () => (clearTimeout(t), reject(new ApiError('Canceled.', 'aborted'))), { once: true });
   });
 
 /** The live API. */

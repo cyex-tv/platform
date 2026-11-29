@@ -200,10 +200,10 @@ const TITLES: Record<string, string> = {
   logout: 'Sign out',
   authorize: 'Start app sign-in',
   get_client: 'Get an app',
-  consent: 'Answer for an app',
+  consent: 'Allow or deny an app',
   token: 'Get app tokens',
   revoke: 'Sign an app out',
-  health: 'Check the process',
+  health: 'Check service health',
   ready: 'Check the database',
 };
 

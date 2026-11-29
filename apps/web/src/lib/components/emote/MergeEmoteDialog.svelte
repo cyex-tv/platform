@@ -45,7 +45,7 @@
     ev.preventDefault();
     if (asking) return;
     if (!id) {
-      problem = text.trim() ? 'That isn’t an emote link or ID. Paste the address of the emote’s page, or its ID.' : 'Paste the link or ID of the emote to merge into.';
+      problem = text.trim() ? 'That isn’t an emote link or ID. Paste the link to the emote’s page, or its ID.' : 'Paste the link or ID of the emote to merge into.';
       return;
     }
     asking = true;
@@ -91,14 +91,14 @@
         <span class="k">Link or ID of the emote to merge into</span>
         <input id="{uid}-into" class="ui-input" bind:value={text} placeholder="https://cyex.tv/emotes/…" autocomplete="off" spellcheck="false" aria-invalid={problem ? 'true' : undefined} aria-describedby="{uid}-hint" />
       </label>
-      <p id="{uid}-hint" class="hint">Paste the emote’s page address or its ID. You see what will happen before anything changes.</p>
+      <p id="{uid}-hint" class="hint">Paste the emote’s link or ID. You’ll see a preview before anything changes.</p>
       {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
     </div>
   {:else}
     {@const p = preview}
     <div class="step confirm">
       {#if p.followed}
-        <p class="note followed" role="status"><Icon name="arrow-right" size={14} /><span>That emote was merged into <bdi>{targetName}</bdi> already; this goes to <bdi>{targetName}</bdi>.</span></p>
+        <p class="note followed" role="status"><Icon name="arrow-right" size={14} /><span>That emote was already merged into <bdi>{targetName}</bdi>, so this will merge into <bdi>{targetName}</bdi> instead.</span></p>
       {/if}
       <div class="pair">
         {#each [{ key: 'from', e: p.source, label: 'Merge this' }, { key: 'to', e: p.target, label: 'Into this' }] as side, i (side.key)}
@@ -118,7 +118,7 @@
 
       <h3 class="lbl">What happens</h3>
       <ul class="what">
-        <li>{#if p.moves === 0}No set entry needs to move: every set that has <bdi>{clean(p.source.name)}</bdi> has <bdi>{targetName}</bdi> already.{:else}{count(p.moves)} {p.moves === 1 ? 'set entry moves' : 'set entries move'} to <bdi>{targetName}</bdi> and keep {p.moves === 1 ? 'its' : 'their'} name in the set. Channel sets, personal sets and any other set.{/if}</li>
+        <li>{#if p.moves === 0}No sets need to be updated. Every set with <bdi>{clean(p.source.name)}</bdi> already has <bdi>{targetName}</bdi>.{:else}{count(p.moves)} {p.moves === 1 ? 'set entry' : 'set entries'} will move to <bdi>{targetName}</bdi> and keep {p.moves === 1 ? 'its' : 'their'} existing name across all set types.{/if}</li>
         {#if p.collapses.length}
           <li>
             {p.collapses.length === 1 ? '1 set already has' : `${count(p.collapses.length)} sets already have`} <bdi>{targetName}</bdi> and keep{p.collapses.length === 1 ? 's' : ''} that entry:
@@ -130,10 +130,10 @@
             </ul>
           </li>
         {/if}
-        <li>The name, tags and files of <bdi>{targetName}</bdi> stay as they are.</li>
-        <li><bdi>{clean(p.source.name)}</bdi> is retired: it leaves search, and its page and links go to <bdi>{targetName}</bdi>.</li>
-        <li>Channels can remove the emote as usual, and the counts are redone.</li>
-        <li>Both owners are told.</li>
+        <li><bdi>{targetName}</bdi>’s name, tags, and files won’t change.</li>
+        <li><bdi>{clean(p.source.name)}</bdi> will be retired from search, and its links will redirect to <bdi>{targetName}</bdi>.</li>
+        <li>Channels can still remove the emote as usual, and usage counts will be recalculated.</li>
+        <li>Both owners will be notified.</li>
         <li class="strong">This can’t be undone.</li>
       </ul>
       {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}

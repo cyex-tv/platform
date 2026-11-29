@@ -56,7 +56,7 @@ describe('ImageUpload checks badges like the API', () => {
     const f = gif(121);
     await pick(f);
     decoded(f);
-    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/at most 120 frames \(this one has 121\)/));
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/can’t exceed 120 frames \(this one has 121\)/));
     expect(upload).not.toHaveBeenCalled();
   });
 
@@ -76,7 +76,7 @@ describe('ImageUpload checks badges like the API', () => {
     const made = { id: 'img2', kind: 'BADGE', host: 'https://cdn.cyex.tv/cosmetics/badges/def', animated: false, ready: true, width: 512, height: 512,
       files: ['1x', '2x', '4x', '128', '256', '512'].map((s) => ({ name: `${s}.webp`, width: 0, height: 0, isStatic: false })) };
     render(ImageUpload, { kind: 'badge', label: 'Picture', current: made as never });
-    expect(screen.getByRole('status').textContent).toMatch(/PNG, JPEG, GIF or WebP, up to 8 MB; animated up to 120 frames and 10 seconds/);
+    expect(screen.getByRole('status').textContent).toMatch(/PNG, JPEG, GIF, or WebP up to 8 MB \(animated: up to 120 frames and 10 seconds\)/);
     expect((document.querySelector('input.file') as HTMLInputElement).accept).toContain('image/jpeg');
     // Before the page knows the screen, 72 px at 1x.
     expect((document.querySelector('.prev img') as HTMLImageElement).getAttribute('src')).toBe('https://cdn.cyex.tv/cosmetics/badges/def/4x.webp');
@@ -97,14 +97,14 @@ describe('ImageUpload when the made file won’t load', () => {
     const img = document.querySelector('.prev img') as HTMLImageElement;
     expect(img.getAttribute('src')).toBe('https://cdn.cyex.tv/cosmetics/badges/abc/4x.webp');
     await fireEvent.error(img);
-    expect(screen.getByRole('alert').textContent).toMatch(/cdn\.cyex\.tv won’t send it/);
+    expect(screen.getByRole('alert').textContent).toMatch(/cdn\.cyex\.tv refused to serve it/);
     expect((document.querySelector('.prev img') as HTMLImageElement).getAttribute('src')).toBe('blob:x');
   });
 
   it('warns for a saved picture that won’t load too', async () => {
     render(ImageUpload, { kind: 'badge', label: 'Picture', current: made as never });
     await fireEvent.error(document.querySelector('.prev img') as HTMLImageElement);
-    expect(screen.getByRole('alert').textContent).toMatch(/firewall rule is blocking \/cosmetics\//);
+    expect(screen.getByRole('alert').textContent).toMatch(/CDN firewall is blocking \/cosmetics\//);
   });
 });
 

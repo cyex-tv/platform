@@ -39,7 +39,7 @@ describe('the Notifications tab', () => {
     gql.mockImplementation(async (doc: string) => (doc.includes('myNotifications') ? { myNotifications: NOTES } : { unreadNotificationCount: 2 }));
     render(Section);
     render(Panel);
-    await waitFor(() => expect(screen.getByText('Kept').nextElementSibling?.textContent?.trim()).toBe('4'));
+    await waitFor(() => expect(screen.getByText('Total').nextElementSibling?.textContent?.trim()).toBe('4'));
     expect(screen.getByRole('link', { name: /Notification settings/ }).getAttribute('href')).toBe('/me/settings/notifications');
   });
 

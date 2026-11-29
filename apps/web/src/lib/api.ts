@@ -189,7 +189,7 @@ async function restError(response: Response): Promise<ApiError> {
   if (response.status === 429) return new ApiError('Too many requests. Try again in a moment.', 'rate_limited');
   try {
     const body = (await response.json()) as { error?: string; message?: string };
-    return seen(new ApiError(body.message ?? 'That didn’t work.', body.error ?? 'error'));
+    return seen(new ApiError(body.message ?? 'Something went wrong. Try again.', body.error ?? 'error'));
   } catch {
     return new ApiError(serverMessage(), 'bad_answer');
   }
@@ -297,8 +297,8 @@ export function uploadEmote(
 }
 
 /** The words for an upload that went quiet, and for one the sender stopped. */
-export const STALLED = 'The upload stalled. Check your connection, then try again.';
-export const CANCELLED = 'Cancelled.';
+export const STALLED = 'Upload stalled. Check your connection and try again.';
+export const CANCELLED = 'Canceled.';
 
 /** Ends the session (`POST /v1/auth/logout`). */
 export async function signOut(): Promise<void> {
@@ -340,7 +340,7 @@ export async function uploadCosmeticImage(file: File, kind: 'badge' | 'paint', s
  */
 async function uploadDirect(file: File, kind: 'badge' | 'paint', signal?: AbortSignal): Promise<CosmeticUpload | null> {
   if (!DIRECT_TYPES.includes(file.type) || file.size < 1) return null;
-  const stopped = () => new ApiError('Stopped.', 'aborted');
+  const stopped = () => new ApiError('Canceled.', 'aborted');
   let response: Response;
   try {
     response = await fetch(`${apiUrl()}/v1/cosmetics/images/uploads`, {
@@ -388,7 +388,7 @@ async function uploadPictureForm(file: File, kind: 'badge' | 'paint', signal?: A
   try {
     response = await fetch(`${apiUrl()}/v1/cosmetics/images`, { method: 'POST', credentials: 'include', body: form, signal });
   } catch {
-    if (signal?.aborted) throw new ApiError('Stopped.', 'aborted');
+    if (signal?.aborted) throw new ApiError('Canceled.', 'aborted');
     throw new ApiError(unreachableMessage(), 'offline');
   }
   if (response.status === 429) throw new ApiError('Too many uploads. Try again in a moment.', 'rate_limited');

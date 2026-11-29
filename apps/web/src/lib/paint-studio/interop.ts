@@ -46,21 +46,21 @@ export function importPaint(input: unknown): Imported {
   const warnings: string[] = [];
   let src: unknown = typeof input === 'string' ? JSON.parse(input) : input;
   if (isObj(src) && isObj(src.data) && !src.stops && !src.gradients) src = { name: src.name, ...src.data };
-  if (!isObj(src)) throw new Error('That isn’t a paint: expected a JSON object.');
+  if (!isObj(src)) throw new Error('Invalid paint format: expected a JSON object.');
   const p = blankPaint();
   p.shadows = [];
 
   const rawName = String(src.name ?? '').trim();
   p.name = [...rawName].slice(0, LIMITS.nameMax).join('');
-  if ([...rawName].length > LIMITS.nameMax) warnings.push(`The name was cut to ${LIMITS.nameMax} characters.`);
+  if ([...rawName].length > LIMITS.nameMax) warnings.push(`Name was shortened to ${LIMITS.nameMax} characters.`);
 
   let g: Obj = src;
   if (Array.isArray(src.gradients) && src.gradients.length) {
     const layers = src.gradients.filter(isObj);
     if (layers[0]) g = layers[0];
-    if (layers.length > 1) warnings.push(`cyex.tv paints have one gradient; the first of ${layers.length} layers was kept.`);
+    if (layers.length > 1) warnings.push(`cyex.tv paints support one gradient. Kept the first of ${layers.length} layers.`);
     const t = src.text;
-    if (isObj(t) && Object.keys(t).length) warnings.push('Text styles (weight, outline, text shadows) aren’t part of cyex.tv paints and were dropped.');
+    if (isObj(t) && Object.keys(t).length) warnings.push('Text styles (weight, outline, text shadows) aren’t supported by cyex.tv paints and were skipped.');
   }
 
   let bad = 0;
@@ -73,21 +73,21 @@ export function importPaint(input: unknown): Imported {
 
   const fn = String(g.kind ?? g.function ?? 'LINEAR_GRADIENT').toUpperCase().replace(/-/g, '_');
   let kind: PaintKind = fn.includes('RADIAL') ? 'RADIAL_GRADIENT' : fn === 'URL' || fn === 'IMAGE' ? 'IMAGE' : 'LINEAR_GRADIENT';
-  if (fn.includes('CONIC')) warnings.push('Conic gradients aren’t supported; it became a linear gradient.');
+  if (fn.includes('CONIC')) warnings.push('Conic gradients aren’t supported. Converted to a linear gradient.');
   p.kind = kind;
   p.repeat = g.repeat === true;
 
   const ang = num(g.angle, 90);
   const wrapped = ((Math.round(ang) % 360) + 360) % 360;
   p.angle = ang === 360 ? 360 : wrapped;
-  if (p.angle !== ang) warnings.push(`The angle ${String(ang).replace('.', ',')}° became ${p.angle}°.`);
+  if (p.angle !== ang) warnings.push(`Adjusted angle from ${String(ang).replace('.', ',')}° to ${p.angle}°.`);
   p.shape = String(g.shape ?? '').toUpperCase() === 'ELLIPSE' ? 'ELLIPSE' : 'CIRCLE';
 
   if (kind === 'IMAGE') {
     const url = typeof g.image_url === 'string' ? g.image_url : isObj(g.image) && typeof g.image.host === 'string' ? g.image.host : '';
     p.stops = [];
     p.image = { id: null, url: safeUrl(url) };
-    warnings.push('Picture paints are saved with a picture on cyex.tv: build one in Animated or upload the file.');
+    warnings.push('Picture paints need a picture on cyex.tv. Build one in Animated or upload a file.');
   } else {
     const raw = (Array.isArray(g.stops) ? g.stops : []).filter(isObj);
     const percent = raw.some((s) => num(s.at) > 1);
@@ -103,15 +103,15 @@ export function importPaint(input: unknown): Imported {
       last = s.at;
       return s;
     });
-    if (moved) warnings.push('Stops that went backwards were moved up to the stop before them.');
+    if (moved) warnings.push('Out-of-order stops were adjusted to match the previous stop.');
     if (stops.length > LIMITS.stopsMax) {
-      warnings.push(`cyex.tv gradients have at most ${LIMITS.stopsMax} stops; ${stops.length - LIMITS.stopsMax} were dropped. Check the result.`);
+      warnings.push(`cyex.tv gradients support at most ${LIMITS.stopsMax} stops; ${stops.length - LIMITS.stopsMax} were removed. Review the result.`);
       stops = thinStops(stops, LIMITS.stopsMax);
     }
     if (stops.length === 1) stops = [{ ...stops[0], at: 0 }, { ...stops[0], at: 1 }];
     if (stops.length === 0) {
       stops = blankPaint().stops;
-      warnings.push('The paint had no stops, so the default ones were added.');
+      warnings.push('No color stops found; added default stops.');
     }
     p.stops = stops;
   }
@@ -124,11 +124,11 @@ export function importPaint(input: unknown): Imported {
     if (out.x !== x || out.y !== y || out.radius !== r) clamped = true;
     return out;
   });
-  if (shadows.length > LIMITS.shadowsMax) warnings.push(`cyex.tv paints have at most ${LIMITS.shadowsMax} shadows; ${shadows.length - LIMITS.shadowsMax} were dropped.`);
+  if (shadows.length > LIMITS.shadowsMax) warnings.push(`cyex.tv paints support at most ${LIMITS.shadowsMax} shadows; ${shadows.length - LIMITS.shadowsMax} were removed.`);
   if (clamped) warnings.push('Shadow offsets were limited to −16 to 16 px and blur to 0 to 16 px.');
 
   p.color = src.color == null ? (p.stops[0]?.color.slice(0, 7) ?? null) : colour(src.color, '#000000');
-  if (bad) warnings.push(bad === 1 ? 'One colour wasn’t valid and became black.' : `${bad} colours weren’t valid and became black.`);
+  if (bad) warnings.push(bad === 1 ? '1 invalid color was replaced with black.' : `${bad} invalid colors were replaced with black.`);
   return { paint: p, warnings };
 }
 

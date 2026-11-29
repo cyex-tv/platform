@@ -79,7 +79,7 @@
       // Not yours to edit: the set's own page is the place for you.
       if (e instanceof ApiError && e.code === 'forbidden') {
         await goto(`/sets/${encodeURIComponent(want)}`, { replaceState: true });
-        throw new ApiError('Only the set’s owner and editors can change it.', 'forbidden');
+        throw new ApiError('Only the set’s owner and editors can edit it.', 'forbidden');
       }
       throw e;
     }
@@ -185,7 +185,7 @@
       const r = await gql(UPDATE_SET, { id: set.id, input: { resetCapacity: true } });
       set.capacity = r.updateSet.capacity;
       set.capacityOverride = r.updateSet.capacityOverride ?? null;
-      notify(`Back to the plan’s slots: ${count(set.capacity)}.`);
+      notify(`Reset to plan capacity: ${count(set.capacity)} slots.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -212,7 +212,7 @@
     try {
       const r = await gql(UPDATE_CHANNEL, { platform: c.platform, id: c.platformChannelId, input: { activeSetId: set.id } });
       channels = channels.map((x) => (channelKey(x) === channelKey(c) ? { ...x, activeSetId: r.updateChannelSettings.activeSetId ?? null } : x));
-      notify(`${platformName(c.platform)} ${c.login} now shows ${iso(set.name)}.`);
+      notify(`${platformName(c.platform)} ${c.login} now uses ${iso(set.name)}.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -224,7 +224,7 @@
     if (!set || !session.me) return;
     try {
       await gql(REMOVE_SET_EDITOR, { setId: set.id, accountId: session.me.id });
-      notify(`You no longer edit ${iso(set.name)}.`);
+      notify(`You’re no longer an editor of ${iso(set.name)}.`);
       await goto('/me/sets');
     } catch (err) {
       fail(err);
@@ -248,19 +248,19 @@
   const facts = $derived(
     set
       ? [
-          { label: 'Kind', value: `${kindName} set` },
+          { label: 'Type', value: `${kindName} set` },
           { label: 'Emotes', key: 'cap', meter: { used: set.slotsUsed, capacity: set.capacity } },
           ...(set.owner ? [{ label: 'Owner', key: 'owner' }] : []),
-          ...(showing.length ? [{ label: 'Shown on', value: showing.map((c) => `${platformName(c.platform)} ${c.login}`).join(', ') }] : []),
+          ...(showing.length ? [{ label: 'Active on', value: showing.map((c) => `${platformName(c.platform)} ${c.login}`).join(', ') }] : []),
           ...(set.kind !== 'GLOBAL' && owner ? [{ label: 'Editors', value: editors.length, mono: true }] : []),
-          ...(held.size ? [{ label: 'You may', value: permissionLabels([...held]), tone: 'muted' as const }] : []),
-          { label: 'Id', value: set.id, mono: true },
+          ...(held.size ? [{ label: 'Permissions', value: permissionLabels([...held]), tone: 'muted' as const }] : []),
+          { label: 'ID', value: set.id, mono: true },
         ]
       : [],
   );
 </script>
 
-<svelte:head><title>{L.cause ? problemTitle(L.cause, true, 'No set here') : `${set?.name ?? 'Set'} - cyex.tv`}</title></svelte:head>
+<svelte:head><title>{L.cause ? problemTitle(L.cause, true, 'Set not found') : `${set?.name ?? 'Set'} - cyex.tv`}</title></svelte:head>
 
 {#snippet side()}
   {#if set}
@@ -282,7 +282,7 @@
           <p class="pb-hint staff">Staff override</p>
           <CapacityForm setId={set.id} capacity={set.capacity} range={capRange} onsaved={capacitySaved} />
           {#if set.capacityOverride != null}
-            <div class="pb-actions"><button class="ui-btn secondary" type="button" disabled={saving} onclick={resetSlots}>Use the plan’s slots</button></div>
+            <div class="pb-actions"><button class="ui-btn secondary" type="button" disabled={saving} onclick={resetSlots}>Reset capacity</button></div>
           {/if}
         {/if}
       </PanelBlock>
@@ -292,7 +292,7 @@
       </PanelBlock>
     {/if}
     {#if usable.length}
-      <PanelBlock title={usable.length === 1 ? 'Use on my channel' : 'Use on a channel'}>
+      <PanelBlock title={usable.length === 1 ? 'Use on channel' : 'Use on channels'}>
         <ul class="chans">
           {#each usable as c (channelKey(c))}
             {@const on = c.activeSetId === set?.id}
@@ -300,7 +300,7 @@
               <Icon name={c.platform === 'TWITCH' ? 'twitch' : 'kick'} size={16} />
               <span class="chan"><bdi>{c.login}</bdi><span class="ui-hint">{platformName(c.platform)}</span></span>
               {#if on}
-                <span class="live"><Icon name="check" size={15} />Shows this set</span>
+                <span class="live"><Icon name="check" size={15} />Active</span>
               {:else}
                 <button class="ui-btn secondary small" type="button" disabled={switching !== null} onclick={() => useOn(c)}
                   aria-label="Use this set on {platformName(c.platform)} {c.login}">{switching === channelKey(c) ? 'Switching…' : 'Use here'}</button>
@@ -308,11 +308,11 @@
             </li>
           {/each}
         </ul>
-        <p class="pb-hint">Chat shows a channel’s active set. Picking this one replaces what the channel shows now.</p>
+        <p class="pb-hint">Chat displays a channel’s active set. Activating this set replaces the current one.</p>
       </PanelBlock>
     {/if}
-    <PanelBlock title="Facts">
-      <FactRows label="Facts" items={facts}>
+    <PanelBlock title="Details">
+      <FactRows label="Details" items={facts}>
         {#snippet value(k)}
           {#if k === 'cap'}<span class="ui-mono"><Capacity used={set!.slotsUsed} capacity={set!.capacity} /></span>
           {:else if k === 'owner' && set!.owner}<a class="who" href="/users/{encodeURIComponent(set!.owner.id)}"><Avatar src={set!.owner.avatar} name={clean(set!.owner.displayName)} size={20} /><Name value={set!.owner.displayName} /></a>{/if}
@@ -327,9 +327,9 @@
               <li><Avatar src={e.avatar} name={clean(e.displayName)} size={24} /><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} /></a></li>
             {/each}
           </ul>
-          {#if editors.length > 10}<p class="pb-hint">And {count(editors.length - 10)} more on the Editors page.</p>{/if}
+          {#if editors.length > 10}<p class="pb-hint">{count(editors.length - 10)} more on the Editors page.</p>{/if}
         {:else}
-          <p class="pb-hint">Your editors work on your sets for you. Choose who, what they can do and which sets on the Editors page.</p>
+          <p class="pb-hint">Manage who can edit your sets and what they can change on the Editors page.</p>
         {/if}
       </PanelBlock>
     {/if}
@@ -340,11 +340,11 @@
             <p class="pb-hint">{shownOn.map((c) => `${platformName(c.platform)} ${c.login}`).join(' and ')} shows this set. Pick another active set in <a href="/me/channels">Channels</a> first.</p>
             <div class="pb-actions"><button class="ui-btn danger" type="button" disabled>Delete set</button></div>
           {:else}
-            <p class="pb-hint">The emotes stay; only this set goes.</p>
+            <p class="pb-hint">Only this set is deleted; the emotes remain.</p>
             <div class="pb-actions"><Confirm label="Delete set" confirm="Click again to delete" busy={deleting} onconfirm={remove} /></div>
           {/if}
         {:else}
-          <p class="pb-hint">You lose access to this set until the owner adds you again.</p>
+          <p class="pb-hint">You’ll lose access to this set unless the owner adds you again.</p>
           <div class="pb-actions"><Confirm label="Leave" confirm="Click again to leave" onconfirm={leave} /></div>
         {/if}
       </PanelBlock>
@@ -354,14 +354,14 @@
 
 <LoadGate
   source={L}
-  label="Loading the set…"
+  label="Loading set…"
   level={1}
   home={{ href: sectionHref(session.me?.id ?? '', 'sets'), label: 'Your sets' }}
-  missing={{ title: 'No set here.', body: 'It may have been deleted, or the address is off.' }}
+  missing={{ title: 'Set not found', body: 'It may have been deleted, or the link may be wrong.' }}
 >
 {#snippet children()}
 {#if set && !access.emotes}
-  <div class="wrap wait"><State kind="loading" title="Opening the set…" /></div>
+  <div class="wrap wait"><State kind="loading" title="Opening set…" /></div>
 {:else if set}
   <MeFrame title="Set" label="About this set" panel={side} narrow="after" fold={false} currentSet={set.id}>
     {#snippet head()}
@@ -371,7 +371,7 @@
           {#if !owner && set!.owner}· by <Name value={set!.owner.displayName} />{/if}
         {/snippet}
         {#snippet actions()}
-          <a class="ui-btn secondary" href="/sets/{encodeURIComponent(set!.id)}"><Icon name="arrow-right" size={15} />Set page</a>
+          <a class="ui-btn secondary" href="/sets/{encodeURIComponent(set!.id)}"><Icon name="arrow-right" size={15} />Public page</a>
         {/snippet}
       </PageHead>
     {/snippet}

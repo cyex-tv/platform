@@ -49,31 +49,31 @@
     if (busy) return;
     problem = '';
     const what = fixed ?? choices.find((c) => c.id === pick);
-    if (!what) return void (problem = `Pick a ${noun}.`);
-    if (!reason.trim()) return void (problem = 'Give a reason; it goes in the audit log.');
+    if (!what) return void (problem = `Select a ${noun}.`);
+    if (!reason.trim()) return void (problem = 'Enter a reason for the audit log.');
     busy = true;
     try {
       let to = account;
       if (!to) {
         const name = login.trim().replace(/^@/, '').toLowerCase();
-        if (!name) return void (problem = 'Enter their login.');
+        if (!name) return void (problem = 'Enter a login.');
         const found = (await gql(USER, { platform, login: name })).channelByLogin;
-        if (!found) return void (problem = 'Nobody with that login has signed in to cyex.tv.');
+        if (!found) return void (problem = 'No account with that login has signed in to cyex.tv.');
         to = found.account;
       }
       await gql(GRANT_COSMETIC, { input: { accountId: to.id, kind, cosmeticId: what.id, reason: reason.trim() } });
       dialog.close();
-      notify(`${iso(what.name)} given to ${iso(to.displayName)}.`);
+      notify(`Granted ${iso(what.name)} to ${iso(to.displayName)}.`);
       ongranted?.();
     } catch (err) {
-      problem = err instanceof Error ? err.message : 'That didn’t work.';
+      problem = err instanceof Error ? err.message : 'Couldn’t grant cosmetic. Try again.';
     } finally {
       busy = false;
     }
   }
 </script>
 
-<Dialog bind:this={dialog} title="Give {fixed ? iso(fixed.name) : `a ${noun}`}{account ? ` to ${iso(account.displayName)}` : ''}" titleId="grant-title" onsubmit={submit}>
+<Dialog bind:this={dialog} title="Grant {fixed ? iso(fixed.name) : `a ${noun}`}{account ? ` to ${iso(account.displayName)}` : ''}" titleId="grant-title" onsubmit={submit}>
   <div>
     {#if !account}
       <div class="adm-lv">
@@ -106,7 +106,7 @@
   {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="ui-btn primary" type="submit" disabled={busy || (!fixed && !choices.length)}>{busy ? 'Giving…' : 'Give'}</button>
+    <button class="ui-btn primary" type="submit" disabled={busy || (!fixed && !choices.length)}>{busy ? 'Granting…' : 'Grant'}</button>
   {/snippet}
 </Dialog>
 

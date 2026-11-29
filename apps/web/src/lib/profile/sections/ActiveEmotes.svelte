@@ -21,7 +21,7 @@
   let steps = $state(1);
 </script>
 
-<LoadGate source={L} label="Loading the active emotes…">
+<LoadGate source={L} label="Loading active emotes…">
   {#snippet children(lib)}
     {@const chans = lib.channels}
     {@const chan = chans.find((c) => c.platform === pick) ?? chans[0]}
@@ -31,7 +31,7 @@
         {#if set}
           <bdi>{set.name}</bdi> · <Capacity used={set.emotes.length} capacity={set.capacity} /> · shown in {chan?.platform === 'KICK' ? 'Kick' : 'Twitch'} chat
         {:else}
-          What chat shows from cyex.tv.
+          Emotes currently active in chat.
         {/if}
       {/snippet}
       {#snippet actions()}
@@ -48,12 +48,12 @@
       </State>
     {:else if !set}
       <State title="No active set.">
-        Pick the set this channel shows, and its emotes appear here.
-        {#snippet actions()}<a class="btn btn-s btn-primary" href="/me/channels">Pick a set</a>{/snippet}
+        Choose an active set for this channel to see its emotes here.
+        {#snippet actions()}<a class="btn btn-s btn-primary" href="/me/channels">Choose a set</a>{/snippet}
       </State>
     {:else if !set.emotes.length}
       <State title="This set is empty.">
-        Add emotes to it and they show in chat right away.
+        Add emotes to this set and they’ll appear in chat right away.
         {#snippet actions()}<a class="btn btn-s btn-primary" href="/me/sets/{set.id}">Add emotes</a>{/snippet}
       </State>
     {:else}

@@ -21,8 +21,8 @@
   /** The mark on your own emote's tile when not everyone can find it: the emote page's words (flagsOf). */
   export function reachMark(e: CardEmote, me: string | null | undefined): { key: 'unlisted' | 'private'; label: string; tip: string } | null {
     if (!me || !e.owner?.id || e.owner.id !== me) return null;
-    if (e.visibility === 'PRIVATE' || e.flags?.private) return { key: 'private', label: 'Private', tip: 'Only you and your editors can add it to sets' };
-    if (e.visibility === 'UNLISTED') return { key: 'unlisted', label: 'Unlisted', tip: 'Search leaves it out: only people with the link find it' };
+    if (e.visibility === 'PRIVATE' || e.flags?.private) return { key: 'private', label: 'Private', tip: 'Only you and your editors can add it to sets.' };
+    if (e.visibility === 'UNLISTED') return { key: 'unlisted', label: 'Unlisted', tip: 'Hidden from search. Only people with the link can view it.' };
     return null;
   }
 

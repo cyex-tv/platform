@@ -50,7 +50,7 @@
   const add = (e: SubmitEvent) => {
     e.preventDefault();
     return gate.run(async () => {
-      problem = urlProblem(url) ?? (picked.length ? '' : 'Pick at least one event.');
+      problem = urlProblem(url) ?? (picked.length ? '' : 'Select at least one event.');
       if (problem) return;
       try {
         const r = await gql(CREATE_WEBHOOK, { platform, id, input: { url: url.trim(), events: picked } });
@@ -78,12 +78,12 @@
   const setEnabled = (h: Hook, enabled: boolean) =>
     act(h, 'enabled', async () => {
       replace((await gql(UPDATE_WEBHOOK, { id: h.id, input: { enabled } })).updateWebhook);
-      notify(enabled ? 'Turned on. Events are sent again.' : 'Turned off. Nothing is sent until you turn it on.');
+      notify(enabled ? 'Webhook turned on. Events will resume.' : 'Webhook turned off. No events will be sent until you turn it back on.');
     });
   const test = (h: Hook) =>
     act(h, 'test', async () => {
       await gql(TEST_WEBHOOK, { id: h.id });
-      notify('Test sent. It shows in the log within seconds.');
+      notify('Test event sent. Check the log in a few seconds.');
       if (logs[h.id]) logs[h.id] = (await gql(WEBHOOK_DELIVERIES, { id: h.id })).webhookDeliveries;
     });
   const rotate = (h: Hook) =>
@@ -109,7 +109,7 @@
   const full = $derived((hooks?.length ?? 0) >= MAX_WEBHOOKS);
 </script>
 
-<Row label="Webhooks" hint={hooks ? `${count(hooks.length)} of ${MAX_WEBHOOKS}. Events from this channel sent to your server, signed.` : 'Events from this channel sent to your server, signed.'}>
+<Row label="Webhooks" hint={hooks ? `${count(hooks.length)} of ${MAX_WEBHOOKS}. Send signed channel events to your server.` : 'Send signed channel events to your server.'}>
   <button class="ui-btn secondary small" type="button" aria-expanded={open} aria-controls="wh-{key}" onclick={toggle}>{open ? 'Close' : 'Manage'}</button>
 </Row>
 
@@ -134,7 +134,7 @@
           </div>
           {#if secret?.hook === h.id}
             <div class="secret" role="status">
-              <p>Copy the signing secret now. It isn't shown again. After New secret, the old one also signs for 24 hours.</p>
+              <p>Copy the signing secret now; it won’t be shown again. After New secret, the old one keeps signing for 24 hours.</p>
               <div class="tok">
                 <input class="ui-input ui-mono" type="text" readonly aria-label="Signing secret" value={secret.value} onfocus={(e) => e.currentTarget.select()} />
                 <button class="ui-btn secondary small" type="button" onclick={() => secret && copied.copy(secret.value)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
@@ -158,7 +158,7 @@
           {/if}
         </div>
       {:else}
-        <p class="empty">No webhooks yet. Add your server's https URL to get this channel's events.</p>
+        <p class="empty">No webhooks yet. Add an HTTPS URL to receive events for this channel.</p>
       {/each}
 
       {#if !full}
@@ -174,10 +174,10 @@
           <div class="acts"><button class="ui-btn secondary small" type="submit" disabled={gate.busy}>Add webhook</button></div>
         </form>
       {:else}
-        <p class="empty">This channel has {MAX_WEBHOOKS} webhooks, the most it may.</p>
+        <p class="empty">This channel has reached the limit of {MAX_WEBHOOKS} webhooks.</p>
       {/if}
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-      <p class="hint"><a href="/developers#webhooks">How webhooks and their signatures work</a></p>
+      <p class="hint"><a href="/developers#webhooks">How webhooks and signatures work</a></p>
     {/if}
   </div>
 {/if}

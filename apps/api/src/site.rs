@@ -204,7 +204,7 @@ pub fn fields(input: &AnnouncementInput, now: DateTime<Utc>) -> ApiResult<db::Fi
     if len == 0 || len > TEXT_MAX || text::has_unsafe(body, false) {
         return Err(bad(
             "bad_text",
-            "The announcement is one line of 1 to 200 characters.",
+            "Announcements must be a single line of 1 to 200 characters.",
         ));
     }
     let link_url = link(input.link_url.as_deref())?;
@@ -216,10 +216,10 @@ pub fn fields(input: &AnnouncementInput, now: DateTime<Utc>) -> ApiResult<db::Fi
     if let Some(l) = label
         && (l.chars().count() > LABEL_MAX || text::has_unsafe(l, false))
     {
-        return Err(bad("bad_label", "Link words are up to 40 characters."));
+        return Err(bad("bad_label", "Link labels can be up to 40 characters."));
     }
     if label.is_some() && link_url.is_none() {
-        return Err(bad("bad_label", "Link words need a link."));
+        return Err(bad("bad_label", "A link label requires a link URL."));
     }
     let emote_id = match input
         .emote_id
@@ -243,14 +243,14 @@ pub fn fields(input: &AnnouncementInput, now: DateTime<Utc>) -> ApiResult<db::Fi
         }
         None => None,
     };
-    let starts_at = time(input.starts_at.as_deref(), "The start")?;
-    let ends_at = time(input.ends_at.as_deref(), "The end")?;
+    let starts_at = time(input.starts_at.as_deref(), "Start time")?;
+    let ends_at = time(input.ends_at.as_deref(), "End time")?;
     if let Some(end) = ends_at {
         if end <= now {
-            return Err(bad("bad_time", "The end has to be in the future."));
+            return Err(bad("bad_time", "End time must be in the future."));
         }
         if starts_at.is_some_and(|s| end <= s) {
-            return Err(bad("bad_time", "The end has to come after the start."));
+            return Err(bad("bad_time", "End time must be after the start time."));
         }
     }
     Ok(db::Fields {
@@ -342,7 +342,10 @@ pub async fn update(
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     if before.ended_at.is_some() {
-        return Err(bad("ended", "This announcement has ended. Make a new one."));
+        return Err(bad(
+            "ended",
+            "This announcement has ended. Create a new one instead.",
+        ));
     }
     let row = db::update(&mut tx, id, &f).await.map_err(db_error)?;
     record_audit(
@@ -431,7 +434,7 @@ fn rate(state: &AppState, caller: &Caller) -> ApiResult<()> {
         AccountLimit::Prefs,
         &ids::to_text(caller.account_id),
         caller.account_id,
-        "That's a lot of changes to your settings. Try again in a while.",
+        "Too many settings changes. Try again in a while.",
     )
 }
 
@@ -458,15 +461,18 @@ pub fn merge_prefs(
     for c in changes {
         let kind = c.kind.trim();
         let Some((_, required)) = NOTIFICATION_KINDS.iter().find(|(k, _)| *k == kind) else {
-            return Err(bad("unknown_kind", "That isn't a kind of notification."));
+            return Err(bad("unknown_kind", "Unknown notification kind."));
         };
         if !seen.insert(kind) {
-            return Err(bad("unknown_kind", "Each kind once."));
+            return Err(bad(
+                "unknown_kind",
+                "Each notification kind can only be listed once.",
+            ));
         }
         if *required && !c.notify {
             return Err(bad(
                 "required_kind",
-                "Hand-over requests and takedowns always notify you.",
+                "Required notifications (such as takedowns, visibility changes, and disabled webhooks) can't be turned off.",
             ));
         }
         notify_off.retain(|k| k != kind);
@@ -498,7 +504,7 @@ pub async fn set_notification_prefs(
     if changes.len() > NOTIFICATION_KINDS.len() {
         return Err(cyex_tv_shared::error::ApiError::limit(
             "too_many",
-            "Too many kinds at once.",
+            "Too many notification kinds in one request.",
             cyex_tv_shared::limit_errors::n(NOTIFICATION_KINDS.len()),
             cyex_tv_shared::limit_errors::n(changes.len()),
         ));

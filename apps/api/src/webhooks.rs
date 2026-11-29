@@ -54,7 +54,7 @@ async fn may_manage(
         return Ok(ch);
     }
     Err(forbidden(
-        "Only the channel's owner and its account editors with the channel settings permission can manage its webhooks.",
+        "Only the channel owner and account editors with the channel settings permission can manage its webhooks.",
     ))
 }
 
@@ -165,7 +165,7 @@ fn events_of(events: &[EventType]) -> ApiResult<Vec<String>> {
         }
     }
     if names.is_empty() {
-        return Err(bad("bad_webhook_events", "Pick at least one event type."));
+        return Err(bad("bad_webhook_events", "Select at least one event type."));
     }
     Ok(names)
 }
@@ -191,7 +191,7 @@ async fn cosmetic_room(
     {
         return Err(ApiError::limit(
             "too_many_webhooks",
-            "This account already has 2 webhooks asking for cosmetics events, the most it may. Pick channel events only, or turn one off.",
+            "This account has reached the limit of 2 webhooks subscribed to cosmetics events. Select channel events only, or disable an existing one.",
             per_account.unsigned_abs(),
             per_account.unsigned_abs(),
         ));
@@ -203,7 +203,7 @@ async fn cosmetic_room(
     {
         return Err(ApiError::limit(
             "too_many_webhooks",
-            "Too many webhooks ask for cosmetics events already. Pick channel events only.",
+            "Cosmetics event webhook limit reached. Select channel events only.",
             max.unsigned_abs(),
             max.unsigned_abs(),
         ));
@@ -217,7 +217,7 @@ fn limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
         AccountLimit::Prefs,
         &ids::to_text(caller.account_id),
         caller.account_id,
-        "That's a lot of changes. Try again later.",
+        "Too many changes. Try again later.",
     )
 }
 
@@ -285,7 +285,7 @@ pub async fn create(
     .ok_or_else(|| {
         ApiError::limit(
             "too_many_webhooks",
-            "This channel has 5 webhooks, the most it may. Delete one first.",
+            "This channel has reached the limit of 5 webhooks. Delete one first.",
             MAX_PER_CHANNEL.unsigned_abs(),
             MAX_PER_CHANNEL.unsigned_abs(),
         )

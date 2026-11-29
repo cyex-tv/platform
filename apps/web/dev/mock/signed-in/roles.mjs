@@ -9,13 +9,13 @@ import { emoteGrant, err } from '../sets.mjs';
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 // The API's role colour rule (`colour` in admin.rs): #rrggbb in any case, stored lower case; '' clears (update only).
 const COLOR = /^#[0-9a-f]{6}$/i;
-const badColor = () => err('A role colour is a hex colour like #3b82f6.', 'bad_color');
+const badColor = () => err('A role color is a hex color like #3b82f6.', 'bad_color');
 export function signedInRoles(op, body, v, ADMIN) {
   switch (op) {
     case 'Roles':
       return { data: { roles: ROLES.map(roleOut), permissions: PERMISSIONS } };
     case 'AccountPermissions':
-      if (v.accountId !== ME_ID && !ADMIN) return err('This needs users.view.', 'forbidden');
+      if (v.accountId !== ME_ID && !ADMIN) return err('Requires users.view.', 'forbidden');
       return { data: { accountPermissions: decisionsFor(v.accountId) } };
     case 'AllRoles':
       return { data: { roles: ROLES.map(roleOut) } };
@@ -49,15 +49,15 @@ export function signedInRoles(op, body, v, ADMIN) {
       return { data: { updateRole: roleOut(r) } };
     }
     case 'LimitDefaults':
-      if (!ADMIN) return err('This needs roles.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
       return { data: { limitDefaults: limitsOut() } };
     case 'RoleLimits': {
-      if (!ADMIN) return err('This needs roles.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
       if (!ROLES.some((x) => x.id === v.id)) return err('Not found.', 'not_found');
       return { data: { roleLimits: limitsOut(ROLE_LIMITS[v.id]) } };
     }
     case 'SetRoleLimits': {
-      if (!ADMIN) return err('This needs roles.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
       const r = ROLES.find((x) => x.id === v.id);
       if (!r) return err('Not found.', 'not_found');
       if (r.builtIn === 'ROOT') return err('This is a built-in role; it can’t be changed this way.', 'built_in_role');

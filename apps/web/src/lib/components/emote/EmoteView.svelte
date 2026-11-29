@@ -178,11 +178,11 @@
         {:else if failed(e)}
           <div class="failed" data-testid="emote-failed">
             <Icon name="x" size={20} />
-            <p class="wait">We couldn’t make this emote’s image. It may be damaged or in a format we can’t read.</p>
+            <p class="wait">Couldn’t process this emote. The file may be damaged or in an unsupported format.</p>
             {#if editHref}<a class="btn btn-s" href={editHref}>Delete emote</a>{/if}
           </div>
         {:else}
-          <p class="wait">{e.state === 'APPROVED' && e.files.length === 0 ? 'The files for this emote are missing.' : 'The files are still being made. This takes a minute or so.'}</p>
+          <p class="wait">{e.state === 'APPROVED' && e.files.length === 0 ? 'This emote’s files are missing.' : 'Processing this emote. This usually takes a minute.'}</p>
         {/if}
         {#if trending}
           <div class="stage-tools">
@@ -254,7 +254,7 @@
       </dl>
 
       {#if tabs.length}
-        <section class="tabbed" aria-label="Channels, activity and more by the creator">
+        <section class="tabbed" aria-label="Channels, activity, and more by the creator">
           <div class="tabbar">
             <div class="tablist" role="tablist" aria-label="Sections">
               {#each tabs as x (x.id)}
@@ -323,7 +323,7 @@
   .notice strong { font-weight: 600; }
 
   .cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 32px; align-items: start; }
-  .left { display: grid; gap: 12px; min-width: 0; position: sticky; top: calc(var(--nav-h) + 16px); }
+  .left { display: grid; gap: 12px; min-width: 0; position: sticky; top: calc(var(--top-h) + 16px); }
   .right { display: grid; gap: 20px; min-width: 0; }
 
   /* The stage: one neutral ground (the surface), every size at its real pixel size on one

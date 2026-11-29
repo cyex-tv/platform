@@ -45,7 +45,7 @@ pub fn request_hash(request: &serde_json::Value) -> [u8; 32] {
 fn reused() -> ApiError {
     conflict(
         "idempotency_key_reused",
-        "That idempotency key was used for a different request. Make a new one for each action.",
+        "This idempotency key was already used for a different request. Generate a new key for each action.",
     )
 }
 
@@ -53,7 +53,7 @@ fn in_progress() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "idempotency_in_progress",
-        "That request is still being handled. Try again in a moment.",
+        "This request is still in progress. Try again in a moment.",
     )
 }
 

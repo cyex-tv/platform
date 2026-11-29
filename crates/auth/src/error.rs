@@ -91,20 +91,22 @@ impl AuthError {
     /// Text for people. Never includes what the platform or the database said.
     pub fn message(&self) -> &'static str {
         match self {
-            Self::UnknownPlatform => "The platform must be twitch or kick.",
+            Self::UnknownPlatform => "Platform must be twitch or kick.",
             Self::NotConfigured => "Signing in with this platform isn't available right now.",
             Self::BadReturnTo => "return_to must be a cyex.tv URL.",
             Self::SignedOut => "Sign in to use this.",
-            Self::BadState => "This sign-in expired or was already used. Start again.",
-            Self::Declined => "Sign-in was cancelled on the platform.",
-            Self::Platform(_) => "The platform didn't answer as expected. Try again.",
+            Self::BadState => {
+                "This sign-in session has expired or was already used. Try signing in again."
+            }
+            Self::Declined => "Sign-in was canceled on the platform.",
+            Self::Platform(_) => "Unexpected response from the platform. Try again.",
             Self::IdentityTaken => "That account is already linked to another cyex.tv account.",
             Self::PlatformAlreadyLinked => "This platform is already linked to your account.",
-            Self::LastIdentity => "Your last linked account can't be removed.",
-            Self::AccountDeleted => "This cyex.tv account was deleted.",
+            Self::LastIdentity => "You can't remove your last linked account.",
+            Self::AccountDeleted => "This cyex.tv account has been deleted.",
             Self::AccountBlocked => "This cyex.tv account is blocked.",
             Self::BadOrigin => "Requests with the session cookie must come from cyex.tv.",
-            Self::Db(_) => "Something went wrong on our side.",
+            Self::Db(_) => "Something went wrong on our end. Try again.",
         }
     }
 }

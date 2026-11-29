@@ -963,7 +963,7 @@ fn an_emote_file_is_at_most_8_mb() {
     let Err(MediaError::TooLarge(message)) = probe(&over, &Limits::emote()) else {
         panic!("an 8 MB + 1 byte file is refused");
     };
-    assert_eq!(message, "The file is over 8 MB, the most an upload can be.");
+    assert_eq!(message, "File exceeds the 8 MB upload limit.");
 }
 
 #[test]
@@ -1027,10 +1027,7 @@ fn an_emote_animation_has_at_most_1000_frames() {
     let Err(MediaError::TooLarge(message)) = probe(&gif(2, 2, 1001), &l) else {
         panic!("1001 frames is refused");
     };
-    assert_eq!(
-        message,
-        "The animation has more than 1000 frames, the most it can have."
-    );
+    assert_eq!(message, "Animation exceeds the limit of 1000 frames.");
 }
 
 #[test]
@@ -1102,10 +1099,7 @@ fn badge_limits_follow_the_badge_spec() {
     let Err(MediaError::TooLarge(message)) = probe(&gif(8, 8, 121), &l) else {
         panic!("121 frames is refused");
     };
-    assert_eq!(
-        message,
-        "The animation has more than 120 frames, the most it can have."
-    );
+    assert_eq!(message, "Animation exceeds the limit of 120 frames.");
 
     // 10 seconds exactly fits; one frame more doesn't.
     assert!(probe(&gif_with_delay(8, 8, 5, 2000), &l).is_ok());
@@ -1114,7 +1108,7 @@ fn badge_limits_follow_the_badge_spec() {
     };
     assert_eq!(
         message,
-        "The animation runs longer than 10 seconds, the most it can."
+        "Animation exceeds the maximum duration of 10 seconds."
     );
     // Frames under 20 ms show for 100 ms, so 101 of them run 10.1 s.
     assert!(matches!(

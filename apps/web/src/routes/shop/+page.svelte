@@ -164,10 +164,10 @@
   <PanelBlock title="How it works">
     <FactList
       items={[
-        { label: 'Shown', value: 'In Twitch and Kick chat, to everyone with the extension' },
-        { label: 'Paid with', value: 'Paddle' },
-        { label: 'Arrives', value: 'As soon as the payment is confirmed' },
-        { label: 'Gifts', value: 'To any Twitch or Kick login that has signed in once' },
+        { label: 'Visible', value: 'In Twitch and Kick chat for everyone with the extension' },
+        { label: 'Payments', value: 'Paddle' },
+        { label: 'Delivery', value: 'Right after payment is confirmed' },
+        { label: 'Gifts', value: 'Available for any Twitch or Kick account that has signed in to cyex.tv' },
       ]}
     />
   </PanelBlock>
@@ -177,8 +177,8 @@
         { href: '/redeem', label: 'Redeem a code', icon: 'ticket' },
         me
           ? { href: '/me/settings/billing', label: 'Your orders', icon: 'list' }
-          : { href: `/signin?back=${encodeURIComponent('/shop')}`, label: 'Sign in to see items on your name', icon: 'enter' },
-        { href: '/help#what-are-cosmetics', label: 'What badges and paints are', icon: 'scroll' },
+          : { href: `/signin?back=${encodeURIComponent('/shop')}`, label: 'Sign in to preview with your name', icon: 'enter' },
+        { href: '/help#what-are-cosmetics', label: 'About badges and paints', icon: 'scroll' },
       ]}
     />
   </PanelBlock>
@@ -189,7 +189,7 @@
     <header class="page-head head">
       <div>
         <h1 class="page-title">Shop</h1>
-        <p class="line">Badges and name paints for your chat name on Twitch and Kick. Buy one for yourself or give it to someone.</p>
+        <p class="line">Chat badges and name paints for Twitch and Kick. Buy for yourself or send as a gift.</p>
       </div>
       <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
     </header>
@@ -197,21 +197,21 @@
     <CheckoutStatus />
 
     {#if extraFailed && wanted}
-      <RetryNote onretry={() => loadExtra(wanted)}>Couldn’t open the item from that link.</RetryNote>
+      <RetryNote onretry={() => loadExtra(wanted)}>Couldn’t load that item.</RetryNote>
     {/if}
 
     {#if failed}
       <Problem cause={data.error === 'offline' ? 'offline' : 'server'} onretry={() => invalidateAll()} />
     {:else if !items.length}
-      <State title="Nothing is on sale right now.">
-        New items show up here when they’re ready. Got a code?
+      <State title="No items available right now">
+        New items will appear here when they’re available. Have a code?
         {#snippet actions()}<a class="btn btn-s" href="/redeem">Redeem a code</a>{/snippet}
       </State>
     {:else}
       <!-- The slim toolbar: kinds (links, the URL holds them) on the left, the order on the right. -->
       <div class="bar">
         {#if filterable}
-          <nav class="kinds" aria-label="Kinds">
+          <nav class="kinds" aria-label="Categories">
             {#each kinds as x (x.k)}
               {#if x.k === 'all' || x.n}
                 <a href={kindHref(x.k)} aria-current={kind === x.k ? 'page' : undefined} data-sveltekit-noscroll data-sveltekit-keepfocus>
@@ -224,19 +224,19 @@
           <p class="total"><span class="n">{count(items.length)}</span> {items.length === 1 ? 'item' : 'items'}</p>
         {/if}
         <div class="sort">
-          <Segmented label="Order" size="s" compact value={sort} onchange={sortTo}
+          <Segmented label="Sort by" size="s" compact value={sort} onchange={sortTo}
             options={[{ value: 'featured', label: 'Featured', icon: 'star' }, { value: 'price', label: 'Price', icon: 'tag' }, { value: 'new', label: 'New', icon: 'sparkles' }]} />
         </div>
       </div>
       {#if shown.length}
-        <ul class="sheet" aria-label="Items on sale">
+        <ul class="sheet" aria-label="Shop items">
           {#each shown as item (item.id)}
             <ItemCard {item} {name} current={!!panelItem && panelItem.id === item.id} onopen={show} />
           {/each}
         </ul>
       {:else}
-        <State title="No {KIND_LABEL[kind].toLowerCase()} on sale right now.">
-          {#snippet actions()}<a class="btn btn-s" href={kindHref('all')}>Show everything</a>{/snippet}
+        <State title="No {KIND_LABEL[kind].toLowerCase()} available right now">
+          {#snippet actions()}<a class="btn btn-s" href={kindHref('all')}>Show all</a>{/snippet}
         </State>
       {/if}
     {/if}
@@ -248,7 +248,7 @@
     {#if panelItem}
       <div class="ip-head">
         <h2 class="label">Item</h2>
-        <IconButton icon="x" label="Close the item" size="s" tip="bottom-end" onclick={closePanel} />
+        <IconButton icon="x" label="Close" size="s" tip="bottom-end" onclick={closePanel} />
       </div>
       {#key `${panelItem.id}:${giftFirst}`}
         <ItemBuy bind:this={buyPanel} item={panelItem} gift={giftFirst} {name} signedIn={!!me} variant="panel" headingId="shop-panel-title"
@@ -258,7 +258,7 @@
       <div class="ip-head"><h2 class="label">About the shop</h2></div>
       <div class="ip-body">
         {@render about()}
-        <p class="pick">Pick an item to try it on your name, in both themes and in a chat line.</p>
+        <p class="pick">Select an item to preview it with your name in both themes and in chat.</p>
       </div>
     {/if}
   </aside>
@@ -298,7 +298,7 @@
   .sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
     border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
 
-  .panel { position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h)); overflow-y: auto; overscroll-behavior: contain;
+  .panel { position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h)); overflow-y: auto; overscroll-behavior: contain;
     margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
     }
   .ip-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 8px 0 16px;

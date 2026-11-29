@@ -66,9 +66,9 @@
   const known = $derived(!!me && setStore.sets !== null);
 </script>
 
-<SideRail label="Your area" {groups} {tabs} fill wait={!known}>
+<SideRail label="Your account" {groups} {tabs} fill wait={!known}>
   {#snippet head()}
-    <div class="title"><strong>Your area</strong>{#if setStore.sets === null && me}<span class="ph ui-skeleton" aria-hidden="true"></span>{/if}</div>
+    <div class="title"><strong>Your account</strong>{#if setStore.sets === null && me}<span class="ph ui-skeleton" aria-hidden="true"></span>{/if}</div>
   {/snippet}
   {#snippet foot()}<a class="rail-foot" href="/me/settings"><Icon name="settings" /><span class="lbl">Settings</span><Icon name="chevron-right" size={14} /></a>{/snippet}
 </SideRail>

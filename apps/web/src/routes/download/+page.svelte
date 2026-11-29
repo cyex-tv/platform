@@ -28,37 +28,37 @@
     {
       id: 'chrome',
       name: 'Chrome',
-      also: 'Edge, Brave, Opera and other Chromium browsers on the desktop.',
+      also: 'Edge, Brave, Opera, and other desktop Chromium browsers.',
       status: 'testing',
       store: 'Coming to the Chrome Web Store.',
       steps: [
         { text: 'Open', code: 'chrome://extensions', after: '(Edge: edge://extensions).' },
-        { text: 'Switch on Developer mode.' },
-        { text: 'Choose Load unpacked and pick the', code: 'dist/chrome', after: 'folder.' },
+        { text: 'Turn on Developer mode.' },
+        { text: 'Select Load unpacked and choose the', code: 'dist/chrome', after: 'folder.' },
       ],
-      facts: [['Status', 'Early testing'], ['Browsers', 'Chrome, Edge, Brave, Opera'], ['Store', 'Not yet'], ['Price', 'Free'], ['Needs', 'git, Node 22.12+']],
+      facts: [['Status', 'Early testing'], ['Browsers', 'Chrome, Edge, Brave, Opera'], ['Store', 'Not yet'], ['Price', 'Free'], ['Requires', 'Git, Node 22.12+']],
     },
     {
       id: 'firefox',
       name: 'Firefox',
-      also: 'The same extension, for Firefox on the desktop.',
+      also: 'The same extension for desktop Firefox.',
       status: 'testing',
       store: 'Coming to Firefox Add-ons.',
       steps: [
         { text: 'Open', code: 'about:debugging#/runtime/this-firefox', after: '.' },
-        { text: 'Choose Load Temporary Add-on.' },
-        { text: 'Pick', code: 'dist/firefox/manifest.json', after: '.' },
+        { text: 'Select Load Temporary Add-on.' },
+        { text: 'Select', code: 'dist/firefox/manifest.json', after: '.' },
       ],
-      facts: [['Status', 'Early testing'], ['Browsers', 'Firefox, desktop'], ['Store', 'Not yet'], ['Price', 'Free'], ['Needs', 'git, Node 22.12+']],
+      facts: [['Status', 'Early testing'], ['Browsers', 'Desktop Firefox'], ['Store', 'Not yet'], ['Price', 'Free'], ['Requires', 'Git, Node 22.12+']],
     },
     {
       id: 'deck',
       name: 'cyex deck',
-      also: 'The light Twitch app for Windows. cyex.tv emotes are on their way to it.',
+      also: 'Lightweight Twitch desktop app for Windows. cyex.tv emote support is on the way.',
       status: 'coming',
-      store: 'Already out for Twitch; the emotes come in an update.',
+      store: 'Available now for Twitch. cyex.tv emote support is coming in a future update.',
       steps: [],
-      facts: [['Status', 'Coming'], ['Platform', 'Windows'], ['Chat', 'Twitch'], ['cyex.tv emotes', 'In an update']],
+      facts: [['Status', 'Coming soon'], ['Platform', 'Windows'], ['Chat', 'Twitch'], ['cyex.tv emotes', 'In an update']],
     },
   ];
   const HASH: Record<string, Target> = { chrome: 'chrome', edge: 'chrome', opera: 'chrome', brave: 'chrome', firefox: 'firefox', deck: 'deck' };
@@ -106,51 +106,51 @@
 {#snippet panel()}
   <div class="who">
     <p class="pname">{#if picked === yours}<Icon name="check" size={14} stroke={2.6} />{/if}{info.name}</p>
-    <p class="pstat"><span class="dot" class:off={info.status === 'coming'} aria-hidden="true"></span>{info.status === 'testing' ? 'Early testing' : 'Coming'}{#if picked === yours}<span class="mine">Your browser</span>{/if}</p>
+    <p class="pstat"><span class="dot" class:off={info.status === 'coming'} aria-hidden="true"></span>{info.status === 'testing' ? 'Early testing' : 'Coming soon'}{#if picked === yours}<span class="mine">Your browser</span>{/if}</p>
   </div>
   {#if info.steps.length}
-    <PanelBlock title="Build it">
-      <p class="pb-hint">From the source: you need git and Node 22.12 or newer. It takes a minute.</p>
+    <PanelBlock title="Build from source">
+      <p class="pb-hint">Requires Git and Node 22.12 or newer. Takes about a minute.</p>
       <div class="code">
         <pre><code>{BUILD}</code></pre>
         <button type="button" class="btn btn-s copy" onclick={copyBuild} aria-describedby="copy-state"><Icon name={copied === 'copied' ? 'check' : 'copy'} size={14} />{copied === 'copied' ? 'Copied' : 'Copy'}</button>
         <span class="sr-only" id="copy-state" role="status">{copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : ''}</span>
       </div>
     </PanelBlock>
-    <PanelBlock title="Load it" count={info.steps.length}>
+    <PanelBlock title="Load the build" count={info.steps.length}>
       <ol class="steps">
         {#each info.steps as s, i (i)}
           <li><span class="i">{i + 1}</span><span>{s.text}{#if s.code}{' '}<code>{s.code}</code>{/if}{#if s.after}{s.after.startsWith('.') ? '' : ' '}{s.after}{/if}</span></li>
         {/each}
       </ol>
-      <p class="pb-hint">Test builds don’t update themselves: pull and build again for a new one.{#if picked === 'firefox'} Firefox removes a temporary add-on when it closes.{/if}</p>
+      <p class="pb-hint">Test builds don’t auto-update. Pull the latest changes and rebuild to update.{#if picked === 'firefox'} Firefox removes temporary add-ons when you close the browser.{/if}</p>
     </PanelBlock>
   {:else}
-    <PanelBlock title="When">
+    <PanelBlock title="Availability">
       <p class="pb-hint">{info.store}</p>
     </PanelBlock>
   {/if}
-  <PanelBlock title="Facts">
+  <PanelBlock title="Details">
     <dl class="kv">
       {#each info.facts as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
     </dl>
   </PanelBlock>
-  <PanelBlock title="Next">
+  <PanelBlock title="Related">
     <LinkRows
       items={[
-        { href: '/help#emotes-not-showing', label: 'Emotes don’t show in chat', icon: 'scroll' },
-        { href: '/developers', label: 'The API for clients and bots', icon: 'file' },
-        { href: 'https://github.com/cyex-tv/extension', label: 'The extension’s source', icon: 'open', external: true },
+        { href: '/help#emotes-not-showing', label: 'Emotes not showing in chat', icon: 'scroll' },
+        { href: '/developers', label: 'API for clients and bots', icon: 'file' },
+        { href: 'https://github.com/cyex-tv/extension', label: 'Extension source code', icon: 'open', external: true },
       ]}
     />
   </PanelBlock>
 {/snippet}
 
-<InspectorLayout title="Install" label="{info.name}: how to install" {panel} narrow="after">
+<InspectorLayout title="Install" label="{info.name} installation" {panel} narrow="after">
   {#snippet head()}
     <header class="page-head">
       <h1 class="page-title">Download</h1>
-      <p class="line">cyex.tv emotes, badges and paints in Twitch and Kick chat. The extension is in early testing: not in the stores yet, but you can try it today.</p>
+      <p class="line">Use cyex.tv emotes, badges, and paints in Twitch and Kick chat. The extension is in early testing and isn’t in browser stores yet, but you can build and try it today.</p>
     </header>
   {/snippet}
 
@@ -164,7 +164,7 @@
             <span class="stage" aria-hidden="true"><span class="word">{t.id === 'deck' ? 'deck' : t.name}</span></span>
             <span class="nm">{#if picked === t.id}<Icon name="check" size={13} stroke={2.6} />{/if}{t.name}{#if t.id === yours}<span class="mine">Your browser</span>{/if}</span>
             <span class="also">{t.also}</span>
-            <span class="st"><span class="dot" class:off={t.status === 'coming'} aria-hidden="true"></span>{t.status === 'testing' ? 'Early testing' : 'Coming'}</span>
+            <span class="st"><span class="dot" class:off={t.status === 'coming'} aria-hidden="true"></span>{t.status === 'testing' ? 'Early testing' : 'Coming soon'}</span>
           </a>
         </li>
       {/each}
@@ -174,15 +174,15 @@
   <section class="sec" aria-labelledby="what-h">
     <h2 class="label" id="what-h">What it does</h2>
     <dl class="rows">
-      <dt>Emotes</dt><dd>cyex.tv emotes, and 7TV, BTTV and FFZ too, each with its own switch.</dd>
-      <dt>Cosmetics</dt><dd>Badges and name paints, live as people change them.</dd>
-      <dt>Tidy chat</dt><dd>Hide the parts of Twitch and Kick you never use. A short setup you can skip.</dd>
+      <dt>Emotes</dt><dd>cyex.tv emotes alongside 7TV, BTTV, and FFZ, each with its own toggle.</dd>
+      <dt>Cosmetics</dt><dd>Badges and name paints, updated live as people change them.</dd>
+      <dt>Tidy chat</dt><dd>Hide parts of Twitch and Kick you don’t use, with an optional quick setup.</dd>
     </dl>
   </section>
 
   <section class="sec" aria-labelledby="clients-title">
     <h2 class="label" id="clients-title">Chat clients and bots</h2>
-    <p class="sub">No chat client ships cyex.tv emotes yet. The API is public and needs no key, so any client, bot or overlay can read a channel’s set. <a class="link inline" href="/developers">Developers</a></p>
+    <p class="sub">No chat client has built-in cyex.tv emotes yet. The API is public and needs no key, so any client, bot, or overlay can read a channel’s set. <a class="link inline" href="/developers">Developers</a></p>
   </section>
 </InspectorLayout>
 
@@ -204,9 +204,9 @@
     border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
   .cell { min-width: 0; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
   .cell a { position: relative; display: grid; grid-template-rows: auto auto 1fr auto; gap: 6px; height: 100%; padding: 0 0 14px; color: var(--text);
-    text-decoration: none; scroll-margin-top: calc(var(--nav-h) + 20px); transition: background-color var(--fast); }
+    text-decoration: none; scroll-margin-top: calc(var(--top-h) + 20px); transition: background-color var(--fast); }
   .cell a:focus-visible { outline-offset: -2px; }
-  .anchor { position: absolute; top: 0; scroll-margin-top: calc(var(--nav-h) + 20px); }
+  .anchor { position: absolute; top: 0; scroll-margin-top: calc(var(--top-h) + 20px); }
   .stage { display: grid; place-items: center; height: 120px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
   .word { font-size: 26px; font-weight: 700; letter-spacing: -.03em; color: var(--muted); }
   .on .word { color: var(--text); }

@@ -18,7 +18,7 @@
 <style>
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 52px; padding: 6px 0; margin-bottom: 16px;
     border-bottom: 1px solid var(--border); }
-  .sticky { position: sticky; top: var(--nav-h); z-index: 2; background: var(--bg); }
+  .sticky { position: sticky; top: var(--top-h); z-index: 2; background: var(--bg); }
   .tb-start { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; }
   .tb-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; min-width: 0; }
   .toolbar :global(.tb-count) { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

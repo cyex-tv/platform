@@ -58,7 +58,7 @@ export class Viewer {
       if (set) set.emotes.push({ emote: { id: this.emoteId } });
       this.added = setId;
     } catch (e) {
-      this.addError = e instanceof ApiError && e.code === 'personal_use_not_approved' ? PERSONAL_NOT_APPROVED : e instanceof Error ? e.message : 'That didn’t work.';
+      this.addError = e instanceof ApiError && e.code === 'personal_use_not_approved' ? PERSONAL_NOT_APPROVED : e instanceof Error ? e.message : 'Couldn’t add the emote. Try again.';
     } finally {
       this.adding = null;
     }

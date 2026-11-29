@@ -105,7 +105,7 @@ describe('the merge pop-up', () => {
     expect(to.textContent).toContain('1.200 channels');
     expect(from.querySelectorAll('img')).toHaveLength(2);
     const text = document.querySelector('.what')!.textContent!.replace(/\s+/g, ' ');
-    expect(text).toContain('12 set entries move to Pog');
+    expect(text).toContain('12 set entries will move to Pog');
     expect(text).toContain('1 set already has Pog');
     expect(text).toContain('Subathon: keeps Pog, drops Pogg');
     expect(text).toContain('can’t be undone');
@@ -114,7 +114,7 @@ describe('the merge pop-up', () => {
 
   it('says when the emote asked for was merged already', async () => {
     await toConfirm({ followed: true });
-    expect(screen.getByRole('status').textContent).toBe('That emote was merged into Pog already; this goes to Pog.');
+    expect(screen.getByRole('status').textContent).toBe('That emote was already merged into Pog, so this will merge into Pog instead.');
   });
 
   it('merges, goes to the target and says what moved', async () => {
@@ -131,14 +131,14 @@ describe('the merge pop-up', () => {
     m.gql.mockRejectedValueOnce(new ApiError('Not found.', 'not_found'));
     await fireEvent.input(screen.getByLabelText('Link or ID of the emote to merge into'), { target: { value: '12345' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('No emote with that link or ID.');
+    expect((await screen.findByRole('alert')).textContent).toBe('No emote found with that link or ID.');
 
     m.gql.mockResolvedValueOnce(preview());
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByRole('button', { name: 'Merge into Pog' });
     m.gql.mockRejectedValueOnce(new ApiError('x', 'already_merged'));
     await fireEvent.click(screen.getByRole('button', { name: 'Merge into Pog' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/merged into another already/);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/already been merged/);
     expect(m.goto).not.toHaveBeenCalled();
   });
 });

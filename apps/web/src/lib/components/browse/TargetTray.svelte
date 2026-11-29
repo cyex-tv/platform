@@ -28,7 +28,7 @@
 
 {#if !open}
   <div class="strip">
-    <IconButton icon="chevron-left" label={set ? `Show ${setLabel(set)}` : 'Show the set'} tip="none" onclick={ontoggle} aria-expanded="false" />
+    <IconButton icon="chevron-left" label={set ? `Show ${setLabel(set)}` : 'Show set'} tip="none" onclick={ontoggle} aria-expanded="false" />
     {#if set}<span class="vt" aria-hidden="true">{clean(set.name)} · {count(set.held.size)}</span>{/if}
   </div>
 {:else}
@@ -36,17 +36,17 @@
     <div class="head">
       <h2 class="t"><span class="sr-only">In </span><bdi>{set ? setLabel(set) : 'Your set'}</bdi></h2>
       {#if set}<span class="ct">{count(set.held.size)}/{count(set.capacity)}</span>{/if}
-      <IconButton icon="chevron-right" label="Hide the set" size="s" tip="none" onclick={ontoggle} aria-expanded="true" />
+      <IconButton icon="chevron-right" label="Hide set" size="s" tip="none" onclick={ontoggle} aria-expanded="true" />
     </div>
     {#if !set}
-      <p class="msg">{store.sets ? 'Pick a set on the left to see what it holds.' : 'Loading your set…'}</p>
+      <p class="msg">{store.sets ? 'Select a set on the left to view its emotes.' : 'Loading set…'}</p>
     {:else}
       <div class="meter-row">
         <span class="meter" class:full={free(set) === 0} aria-hidden="true"><i style:width="{pct}%"></i></span>
         <span class="free">{free(set) === 0 ? 'Full' : `${count(free(set))} free ${free(set) === 1 ? 'slot' : 'slots'}`}{#if set.active}{' · '}<span class="live">live in chat</span>{/if}</span>
       </div>
       {#if items.length === 0}
-        <p class="msg">Nothing in {clean(set.name)} yet. Use <b>+</b> on an emote to add it here.</p>
+        <p class="msg">{clean(set.name)} is empty. Use <b>+</b> on an emote to add it here.</p>
       {:else}
         <ul class="rows" aria-label="Emotes in {clean(set.name)}">
           {#each shown as e (e.id)}

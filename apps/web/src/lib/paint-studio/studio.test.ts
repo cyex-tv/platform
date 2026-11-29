@@ -66,9 +66,9 @@ describe('limits', () => {
   });
   it('checks shadows, angle and the fallback colour', () => {
     const sh = { x: 0, y: 0, radius: 0, color: '#000000' };
-    expect(validatePaint(paint({ shadows: [sh, sh, sh, sh, sh] }))[0].message).toMatch(/At most 4/);
-    expect(validatePaint(paint({ shadows: [{ ...sh, x: 17 }] }))[0].message).toMatch(/−16 to 16/);
-    expect(validatePaint(paint({ shadows: [{ ...sh, radius: -1 }] }))[0].message).toMatch(/0 to 16/);
+    expect(validatePaint(paint({ shadows: [sh, sh, sh, sh, sh] }))[0].message).toMatch(/at most 4 shadows/);
+    expect(validatePaint(paint({ shadows: [{ ...sh, x: 17 }] }))[0].message).toMatch(/between −16 and 16/);
+    expect(validatePaint(paint({ shadows: [{ ...sh, radius: -1 }] }))[0].message).toMatch(/between 0 and 16/);
     expect(validatePaint(paint({ angle: 361 }))[0].field).toBe('angle');
     expect(validatePaint(paint({ angle: 12.5 }))[0].field).toBe('angle');
     expect(validatePaint(paint({ kind: 'RADIAL_GRADIENT', angle: 999 }))).toEqual([]);
@@ -83,12 +83,12 @@ describe('limits', () => {
     expect(checkPicture({ bytes: 1000, width: 256, height: 32 })[0]).toMatch(/64 px tall/);
     // Taller and wider than before: up to 4096 px a side, 8:1, 8 MB, 120 frames, 10 seconds.
     expect(checkPicture({ bytes: 1000, width: 4096, height: 512 })).toEqual([]);
-    expect(checkPicture({ bytes: 1000, width: 4200, height: 600 })[0]).toMatch(/4096 px a side/);
+    expect(checkPicture({ bytes: 1000, width: 4200, height: 600 })[0]).toMatch(/4096 px on either side/);
     expect(checkPicture({ bytes: 1000, width: 520, height: 64 })[0]).toMatch(/8:1/);
     expect(checkPicture({ bytes: 6 * 1024 * 1024, width: 256, height: 64 })).toEqual([]);
     expect(checkPicture({ bytes: 9 * 1024 * 1024, width: 256, height: 64 })[0]).toMatch(/9,0 MB/);
-    expect(checkPicture({ bytes: 1000, width: 256, height: 64, frames: 121 })[0]).toMatch(/at most 120 frames/);
-    expect(checkPicture({ bytes: 1000, width: 256, height: 64, frames: 50, durationMs: 11_000 })[0]).toMatch(/at most 10 seconds/);
+    expect(checkPicture({ bytes: 1000, width: 256, height: 64, frames: 121 })[0]).toMatch(/can’t exceed 120 frames/);
+    expect(checkPicture({ bytes: 1000, width: 256, height: 64, frames: 50, durationMs: 11_000 })[0]).toMatch(/can’t exceed 10 seconds/);
   });
   it('keeps every preset and output size within the limits', () => {
     for (const p of STATIC_PRESETS) expect(validatePaint(p), p.name).toEqual([]);
@@ -164,7 +164,7 @@ describe('import and export', () => {
     expect(r.paint.shadows).toHaveLength(4);
     expect(r.paint.shadows[0]).toMatchObject({ x: 16, radius: 16 });
     expect(validatePaint(r.paint)).toEqual([]);
-    expect(r.warnings.join(' ')).toMatch(/32 characters.*370.*10 stops.*4 shadows.*limited.*colours weren’t valid/s);
+    expect(r.warnings.join(' ')).toMatch(/32 characters.*370.*10 stops.*4 shadows.*limited.*colors were replaced with black/s);
   });
   it('keeps the first layer of a layered paint and drops text styles', () => {
     const r = importPaint({ name: 'L', gradients: [{ function: 'CONIC_GRADIENT', stops: [{ at: 0, color: 255 }, { at: 1, color: -1 }] }, { function: 'LINEAR_GRADIENT', stops: [] }], text: { weight: 7 } });

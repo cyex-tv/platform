@@ -96,7 +96,7 @@ pub async fn same_file(state: &AppState, sha256: &str) -> ApiResult<Vec<Emote>> 
 /// 64 hex digits (either case) as 32 bytes.
 pub fn parse_sha256(raw: &str) -> ApiResult<[u8; 32]> {
     let raw = raw.trim();
-    let wrong = || bad("bad_sha256", "Give a sha256 as 64 hex digits.");
+    let wrong = || bad("bad_sha256", "Provide a SHA-256 hash as 64 hex digits.");
     if raw.len() != 64 || !raw.is_ascii() {
         return Err(wrong());
     }
@@ -128,7 +128,7 @@ pub fn clean_reasons(raw: &[String]) -> ApiResult<Vec<String>> {
         if len == 0 || len > REASON_LEN_MAX || text::has_unsafe(r, false) {
             return Err(bad(
                 "bad_reason",
-                "Each reason is 1 to 200 characters on one line.",
+                "Each reason must be 1 to 200 characters on a single line.",
             ));
         }
         if !out.iter().any(|o| o.to_lowercase() == r.to_lowercase()) {
@@ -138,7 +138,7 @@ pub fn clean_reasons(raw: &[String]) -> ApiResult<Vec<String>> {
     if out.len() > REASONS_MAX {
         return Err(cyex_tv_shared::error::ApiError::limit(
             "too_many_reasons",
-            "At most 12 ready reasons.",
+            "You can save up to 12 preset reasons.",
             REASONS_MAX as u64,
             cyex_tv_shared::limit_errors::n(out.len()),
         ));
@@ -212,7 +212,7 @@ pub async fn accounts_by_login(
         .filter(|l| !l.is_empty() && seen.insert(l.trim_start_matches('@').to_lowercase()))
         .collect();
     if wanted.is_empty() || wanted.len() > LOGINS_MAX {
-        return Err(bad("bad_logins", "Give 1 to 100 logins at a time."));
+        return Err(bad("bad_logins", "Provide 1 to 100 logins at a time."));
     }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let held = permissions_of(&mut conn, caller).await?;
@@ -224,7 +224,7 @@ pub async fn accounts_by_login(
     ];
     if !held.iter().any(|p| may.contains(&p.as_str())) {
         return Err(forbidden(
-            "This needs cosmetics.grant, roles.assign, roles.manage or users.view.",
+            "Requires cosmetics.grant, roles.assign, roles.manage, or users.view.",
         ));
     }
     // A list of logins is a batch of account lookups: it takes from the account search limit.
@@ -233,7 +233,7 @@ pub async fn accounts_by_login(
         crate::limits::AccountLimit::AccountSearch,
         &format!("a:{}", ids::to_text(caller.account_id)),
         caller.account_id,
-        "That's a lot of login checks. Try again in a minute.",
+        "Too many login lookups. Try again in a minute.",
     )?;
     let mut found: Vec<(String, Result<Uuid, &'static str>)> = Vec::with_capacity(wanted.len());
     for login in wanted {

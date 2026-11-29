@@ -183,8 +183,8 @@
       <form class="filters" onsubmit={filter}>
         <div class="f actor"><UserFilter label="Actor" hideLabel placeholder="Any actor" width="100%" value={actor} onchange={(id) => apply({ actor: id })}
           top={topOf('ACTOR')} topKey={actorKey} topLabel="Most entries" ids={asId} /></div>
-        <select class="ui-input f kind" value={kind} onchange={(e) => apply({ kind: e.currentTarget.value, target: kind === 'account' || e.currentTarget.value === 'account' ? '' : target })} aria-label="Target kind">
-          <option value="">Any kind</option>
+        <select class="ui-input f kind" value={kind} onchange={(e) => apply({ kind: e.currentTarget.value, target: kind === 'account' || e.currentTarget.value === 'account' ? '' : target })} aria-label="Target type">
+          <option value="">Any type</option>
           <option value="account">Account</option>
           <option value="emote">Emote</option>
           <option value="set">Set</option>
@@ -207,7 +207,7 @@
   </Bar>
   {#if problem}<p class="ui-error range" role="alert">{problem}</p>{/if}
 
-  <LoadGate source={L} label="Loading the log…">
+  <LoadGate source={L} label="Loading audit log…">
     {#snippet children()}
       {#if !entries || entries.length === 0}
         <State title="No entries{page.url.search ? ' for this filter' : ''}." />
@@ -246,7 +246,7 @@
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Entry</span></div>
-    <p class="none">Pick an entry to see who did what, and what changed.</p>
+    <p class="none">Select an entry to inspect details and field changes.</p>
   {/snippet}
 
   {#snippet panel()}
@@ -265,7 +265,7 @@
             <dt>When</dt><dd>{dateTimeSeconds(e.createdAt)}</dd>
             <dt>Actor</dt><dd class="txt"><AccountLink id={e.actorId} /></dd>
             <dt>Action</dt><dd class="mono">{e.action}</dd>
-            <dt>Target kind</dt><dd class="txt">{e.targetKind}</dd>
+            <dt>Target type</dt><dd class="txt">{e.targetKind}</dd>
             <dt>Target</dt><dd class="mono">{#if href}<a {href}>{e.targetId}</a>{:else}{e.targetId}{/if}</dd>
             <dt>Entry</dt><dd class="mono">{e.id}</dd>
           </dl>

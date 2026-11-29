@@ -311,7 +311,7 @@
   </div>
 
   <div class="drop" hidden={!open}>
-    <div class="list" id={listId} role="listbox" aria-label={text ? 'Search results' : me ? 'Channels you edit' : 'Search'}>
+    <div class="list" id={listId} role="listbox" aria-label={text ? 'Search results' : me ? 'Channels you edit' : 'Search…'}>
       {#if text}
         {#if emoteRows.length}
           <div class="group" role="group" aria-labelledby="{uid}-ge">
@@ -351,7 +351,7 @@
         {#if nothing}
           <p class="line">{emptyText(text)}</p>
         {:else if failed && !emotes.length && !people.length}
-          <p class="line">Search isn’t available right now. Press Enter to try the full search.</p>
+          <p class="line">Search isn’t available right now. Press Enter to open full search.</p>
         {:else if !rows.length}
           <p class="line">Searching…</p>
         {/if}
@@ -380,13 +380,13 @@
           {#if channels === null && !channelsFailed}
             <p class="line">Loading…</p>
           {:else if channels === null}
-            <p class="line">Your channels didn’t load. Try again in a moment.</p>
+            <p class="line">Couldn’t load your channels. Try again in a moment.</p>
           {:else if !channelRows.length}
-            <p class="line">Channels you own or edit show up here.</p>
+            <p class="line">Channels you own or edit appear here.</p>
           {/if}
         </div>
       {:else}
-        <p class="line">Type to search emotes by name, or people by login.</p>
+        <p class="line">Search emotes by name or people by login.</p>
       {/if}
     </div>
   </div>
@@ -411,7 +411,7 @@
     z-index: var(--z-pop); border: 1px solid var(--border-strong); border-radius: var(--radius-m); background: var(--surface);
     box-shadow: var(--shadow-pop); overflow: hidden; transform-origin: 50% 0; }
   .drop[hidden] { display: none; }
-  .list { max-height: min(520px, calc(100dvh - var(--nav-h) - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+  .list { max-height: min(520px, calc(100dvh - var(--top-h) - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
   .group + .group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
   .group-name { margin: 0; padding: 8px 10px 6px; font-size: var(--t-fine); font-weight: 500; color: var(--muted); }
   /* The channels heading stays in view while a long list scrolls under it. */
@@ -437,9 +437,9 @@
   /* Phones: the field fills the header row, the list spans the screen under the header. */
   .phone .field { height: 40px; }
   .phone input { font-size: 16px; } /* no zoom on focus (iOS) */
-  .phone .drop { position: fixed; top: calc(var(--nav-h) + 1px + env(safe-area-inset-top, 0px)); left: 0; right: 0; width: auto; transform: none;
+  .phone .drop { position: fixed; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); left: 0; right: 0; width: auto; transform: none;
     border-width: 0 0 1px; border-radius: 0; box-shadow: var(--shadow-pop); }
-  .phone .list { max-height: calc(100dvh - var(--nav-h) - env(safe-area-inset-top, 0px) - 1px); padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .phone .list { max-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top, 0px) - 1px); padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
   .phone .row { min-height: 48px; font-size: var(--t-ui); }
 
   @media (hover: hover) and (pointer: fine) { .field:hover { border-color: var(--border-strong); } }

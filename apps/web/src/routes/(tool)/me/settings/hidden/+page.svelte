@@ -38,16 +38,16 @@
 
 <div class="narrow">
   <PageHead title="Hidden" line="Emotes and creators you hid for yourself. Only you see this list." />
-  <LoadGate source={L} label="Loading what you hid…">
+  <LoadGate source={L} label="Loading hidden items…">
     {#snippet children(lists)}
       <Section title="Hidden emotes" count="{lists.hiddenEmotes.length} / 1000">
         {#if lists.hiddenEmotes.length === 0}
-          <p class="empty">Nothing hidden. Pick “Hide for me” in an emote’s menu and it stops showing in browse, search and trending for you.</p>
+          <p class="empty">No hidden emotes. Choose “Hide for me” from an emote’s menu to hide it from browse, search, and trending.</p>
         {:else}
           <ul class="rows">
             {#each lists.hiddenEmotes as h (h.emoteId)}
               {@const key = `e-${h.emoteId}`}
-              {@const label = h.emote ? clean(h.emote.name) : 'An emote that’s gone'}
+              {@const label = h.emote ? clean(h.emote.name) : 'Deleted emote'}
               <li class:gone={shown[key]}>
                 {#if h.emote}
                   <Thumb emote={h.emote} name="" box={36} />
@@ -68,7 +68,7 @@
                   <span class="done">Shown again</span>
                 {:else}
                   <button class="ui-btn ghost small" type="button" disabled={!!busy} aria-busy={busy === key}
-                    aria-label="Show {label} again" onclick={() => showAgain(key, () => personal.unhideEmote(h.emoteId), `${label} shows for you again.`)}>
+                    aria-label="Show {label} again" onclick={() => showAgain(key, () => personal.unhideEmote(h.emoteId), `${label} is visible again.`)}>
                     Show again
                   </button>
                 {/if}
@@ -80,12 +80,12 @@
 
       <Section title="Hidden creators" count="{lists.hiddenCreators.length} / 200">
         {#if lists.hiddenCreators.length === 0}
-          <p class="empty">No creators hidden. “Hide everything by …” in an emote’s menu hides all their emotes for you, new ones too.</p>
+          <p class="empty">No hidden creators. Choose “Hide everything by …” from an emote’s menu to hide all of their current and future emotes.</p>
         {:else}
           <ul class="rows">
             {#each lists.hiddenCreators as h (h.accountId)}
               {@const key = `c-${h.accountId}`}
-              {@const label = h.account ? clean(h.account.displayName) : 'A deleted account'}
+              {@const label = h.account ? clean(h.account.displayName) : 'Deleted account'}
               <li class:gone={shown[key]}>
                 <Avatar src={h.account?.avatar} name={label} size={36} tone="tool" />
                 <span class="what">
@@ -100,7 +100,7 @@
                   <span class="done">Shown again</span>
                 {:else}
                   <button class="ui-btn ghost small" type="button" disabled={!!busy} aria-busy={busy === key}
-                    aria-label="Show {label}’s emotes again" onclick={() => showAgain(key, () => personal.unhideCreator(h.accountId), `${label}’s emotes show for you again.`)}>
+                    aria-label="Show {label}’s emotes again" onclick={() => showAgain(key, () => personal.unhideCreator(h.accountId), `${label}’s emotes are visible again.`)}>
                     Show again
                   </button>
                 {/if}

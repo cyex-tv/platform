@@ -11,8 +11,8 @@
 {#if can(permission)}
   {@render children()}
 {:else}
-  <State level={1} role="status" title="No access here.">
-    This page needs the <code>{permission}</code> permission.
+  <State level={1} role="status" title="Access denied">
+    This page requires the <code>{permission}</code> permission.
     {#snippet actions()}<a class="ui-btn secondary" href="/admin">Back to admin</a>{/snippet}
   </State>
 {/if}

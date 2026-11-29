@@ -116,7 +116,7 @@ const pageOf = (rows, v, map) => {
 export function shopAnswer(q, v, session, admin) {
   const has = (field) => new RegExp(`\\b${field}\\s*[({]`).test(q) || new RegExp(`\\b${field}\\s*$`, 'm').test(q);
   const mutation = /^\s*mutation/.test(q);
-  const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`This needs ${perm}.`, 'forbidden'));
+  const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   const signedOut = () => (session ? null : err('Sign in to use this.', 'signed_out'));
   if (!mutation) {
     const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'orders', 'codeBatches'].filter(has);

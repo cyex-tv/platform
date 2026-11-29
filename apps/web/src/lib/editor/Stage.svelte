@@ -619,7 +619,7 @@
   const fits = $derived(shapeOk(out.w, out.h, ed.limits));
   const label = $derived(
     doc
-      ? `Stage, frame ${ed.current + 1} of ${doc.frames.length}. ${sizing ? `Output ${out.w} by ${out.h} px. Arrow keys change the width and height.` : ed.tool === 'crop' ? 'Arrow keys move the crop.' : 'Arrow keys move the picked drawing, Delete removes it.'}`
+      ? `Stage, frame ${ed.current + 1} of ${doc.frames.length}. ${sizing ? `Output ${out.w} by ${out.h} px. Use arrow keys to resize.` : ed.tool === 'crop' ? 'Use arrow keys to move the crop.' : 'Use arrow keys to move the selected drawing, or Delete to remove it.'}`
       : 'Stage',
   );
 </script>

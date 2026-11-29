@@ -87,10 +87,10 @@
     try {
       if (creator) {
         await personal.hideCreator(who);
-        notify(`Hid everything by ${whoName} for you.`, false, { ms: 6000, action: undo(() => personal.unhideCreator(who)) });
+        notify(`Hid all emotes by ${whoName}.`, false, { ms: 6000, action: undo(() => personal.unhideCreator(who)) });
       } else {
         await personal.hideEmote(id);
-        notify(`Hid ${name} for you.`, false, { ms: 6000, action: undo(() => personal.unhideEmote(id)) });
+        notify(`Hid ${name}.`, false, { ms: 6000, action: undo(() => personal.unhideEmote(id)) });
       }
     } catch (e) {
       notify(listError(e), true);
@@ -218,7 +218,7 @@
     {#if filterable}
       <div class="find">
         <Icon name="search" size={13} />
-        <input type="search" placeholder="Set, account or channel" aria-label="Find a set" autocomplete="off" spellcheck="false" bind:value={query} />
+        <input type="search" placeholder="Set, account, or channel…" aria-label="Find a set" autocomplete="off" spellcheck="false" bind:value={query} />
       </div>
     {/if}
     <div class="sets">
@@ -234,7 +234,7 @@
           </button>
         {/each}
       {:else}
-        <p class="none">{others.length ? 'No set matches.' : 'You have no other sets.'}</p>
+        <p class="none">{others.length ? 'No matching sets.' : 'You have no other sets.'}</p>
       {/each}
     </div>
   {:else}
@@ -247,9 +247,9 @@
         <Icon name="plus" size={14} /><span>Couldn’t load your sets. Try again.</span>
       </button>
     {:else if !store.sets}
-      <span role="menuitem" class="item" aria-disabled="true" tabindex="-1"><Icon name="plus" size={14} /><span>Loading your sets…</span></span>
+      <span role="menuitem" class="item" aria-disabled="true" tabindex="-1"><Icon name="plus" size={14} /><span>Loading sets…</span></span>
     {:else if !set}
-      <a role="menuitem" class="item" href="/me/sets" tabindex="-1"><Icon name="plus" size={14} /><span>Make a set to add to.</span></a>
+      <a role="menuitem" class="item" href="/me/sets" tabindex="-1"><Icon name="plus" size={14} /><span>Create a set first.</span></a>
     {:else}
       {#if notInTarget.length}
         <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => putIn(set, emotes.filter((e) => notInTarget.includes(e.id)))}>

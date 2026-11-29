@@ -55,7 +55,7 @@
       const r = await gql(UPDATE_CHANNEL, { platform: ch.platform, id: ch.platformChannelId, input });
       ch.activeSetId = r.updateChannelSettings.activeSetId;
       ch.allowPersonalEmotes = r.updateChannelSettings.allowPersonalEmotes;
-      notify('Saved. Chat picks it up within seconds.');
+      notify('Saved. Chat updates within seconds.');
     } catch (err) {
       // The control goes back to what is saved, not the value that failed.
       revert();
@@ -85,7 +85,7 @@
       <span class="plat" title={owner ? `${platformName(ch.platform)} · ${clean(owner)}’s channel` : undefined}>{platformName(ch.platform)}{#if owner}{' '}· <bdi>{clean(owner)}</bdi>’s channel{/if}</span>
       <a class="ch-link" href="/channels/{ch.platform.toLowerCase()}/{encodeURIComponent(ch.login)}">Public page<Icon name="chevron-right" size={14} /></a>
     </div>
-    <Row label="Active set" for="set-{key}" hint="What everyone in {owner ? 'its' : 'your'} chat sees.">
+    <Row label="Active set" for="set-{key}" hint="What everyone in {owner ? 'this' : 'your'} chat sees.">
       <select id="set-{key}" class="ui-input pick" aria-disabled={busy} value={ch.activeSetId ?? ''}
         onchange={(e) => { const el = e.currentTarget; update(ch, { activeSetId: el.value }, () => (el.value = ch.activeSetId ?? '')); }}>
         <option value="">None</option>
@@ -93,9 +93,9 @@
       </select>
     </Row>
     {#if options.length === 0}
-      <p class="ui-hint none">{owner ? `${iso(owner)} has` : 'You have'} no channel sets yet. <a href={owner ? ownerSetsHref(ch.account.id) : '/me/sets'}>Make one</a>.</p>
+      <p class="ui-hint none">{owner ? `${iso(owner)} has` : 'You have'} no channel sets yet. <a href={owner ? ownerSetsHref(ch.account.id) : '/me/sets'}>Create one</a>.</p>
     {/if}
-    <Row label="Personal emotes" for="pe-{key}" inline hint="Show chatters’ personal sets in {owner ? 'its' : 'your'} chat.">
+    <Row label="Personal emotes" for="pe-{key}" inline hint="Show chatters’ personal sets in {owner ? 'this' : 'your'} chat.">
       <input id="pe-{key}" class="ui-switch" type="checkbox" aria-disabled={busy} checked={ch.allowPersonalEmotes}
         onchange={(e) => { const el = e.currentTarget; update(ch, { allowPersonalEmotes: el.checked }, () => (el.checked = ch.allowPersonalEmotes)); }} />
     </Row>
@@ -105,7 +105,7 @@
 {/snippet}
 
 {#snippet side()}
-  <PanelBlock title="In numbers">
+  <PanelBlock title="Overview">
     <FactRows items={[
       { label: 'Your channels', value: L.data ? count(own.length) : '–', mono: true },
       { label: 'Channels you edit', value: L.data ? count(managed.reduce((n, g) => n + g.channels.length, 0)) : '–', mono: true },
@@ -113,7 +113,7 @@
     ]} />
   </PanelBlock>
   {#if showing.length}
-    <PanelBlock title="Chat shows">
+    <PanelBlock title="Active sets">
       <FactRows items={showing.map((ch) => ({ label: clean(ch.login), key: ch.platform + ch.platformChannelId }))}>
         {#snippet value(k)}
           {@const ch = showing.find((c) => c.platform + c.platformChannelId === k)}
@@ -129,7 +129,7 @@
       { href: sectionHref(session.me?.id ?? '', 'sets'), label: 'Your sets', icon: 'folder' },
       { href: '/me/editors', label: 'Editors', icon: 'circle-user' },
     ]} />
-    <p class="pb-hint">A change reaches chat within seconds.</p>
+    <p class="pb-hint">Changes appear in chat within seconds.</p>
   </PanelBlock>
 {/snippet}
 
@@ -142,7 +142,7 @@
   {#snippet children(data)}
   {@const channels = data.myChannels}
   {#if channels.length === 0 && managed.length === 0}
-    <State title="No channels yet">Sign in with Twitch or Kick and yours appears here.</State>
+    <State title="No channels yet">Sign in with Twitch or Kick and your channel will appear here.</State>
   {:else}
     {#if channels.length}
       <Section title="Your channels" count={count(channels.length)}>

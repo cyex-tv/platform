@@ -81,7 +81,7 @@
       delayInput = doc?.frames[ed.current] ? String(doc.frames[ed.current].delay) : '';
       return;
     }
-    ed.commit(delayFrames(doc, v, all ? undefined : targets), all ? `Delay ${v} ms for every frame` : `Delay ${v} ms`);
+    ed.commit(delayFrames(doc, v, all ? undefined : targets), all ? `Set delay to ${v} ms for all frames` : `Set delay to ${v} ms`);
   }
 
   // ---- Speed: 0% (frozen, a still upload) to 2000%, 100% as the frames are timed ----
@@ -94,7 +94,7 @@
   $effect(() => {
     pctInput = String(pct);
   });
-  const speedLabel = (p: number) => (p === 0 ? 'Freeze (speed 0%)' : `Speed ${p}%`);
+  const speedLabel = (p: number) => (p === 0 ? 'Freeze (0% speed)' : `Speed ${p}%`);
   /** Shows speed `p` (percent) while the slider moves; `commit` makes it a step. */
   function toSpeed(p: number, commit: boolean) {
     const base = ed.history.now ?? doc;
@@ -245,8 +245,8 @@
         </button>
         <button type="button" class="tb" aria-label="Next frame" title="Next frame (.)" onclick={() => ed.show((ed.current + 1) % n)} disabled={n < 2}><EditorIcon name="skip-forward" size={16} /></button>
         <span class="pos ui-mono" aria-live="off">{count(ed.current + 1)} / {count(n)}</span>
-        <span class="len ui-mono" title="One loop, at this speed">{isFrozen ? 'still' : seconds(out?.duration ?? 0)}</span>
-        <button type="button" class="tb" aria-label="Onion skin" title="Onion skin: show the frame before, faint" aria-pressed={ed.onion} onclick={() => (ed.onion = !ed.onion)} disabled={n < 2}><EditorIcon name="onion" size={16} /></button>
+        <span class="len ui-mono" title="Loop duration at current speed">{isFrozen ? 'still' : seconds(out?.duration ?? 0)}</span>
+        <button type="button" class="tb" aria-label="Onion skin" title="Onion skin: faintly show the previous frame" aria-pressed={ed.onion} onclick={() => (ed.onion = !ed.onion)} disabled={n < 2}><EditorIcon name="onion" size={16} /></button>
       </div>
       <div class="group acts">
         <label class="delay">
@@ -255,10 +255,10 @@
             onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setDelay(false); } }} onchange={() => setDelay(false)} />
           <span class="unit" id="delay-{uid}">ms{many ? ` · ${count(targets.length)} frames` : ''}</span>
         </label>
-        <button type="button" class="ui-btn ghost small" onclick={() => setDelay(true)} title="Use this delay for every frame">All frames</button>
+        <button type="button" class="ui-btn ghost small" onclick={() => setDelay(true)} title="Apply this delay to all frames">All frames</button>
         <button type="button" class="tb" aria-label="Duplicate {many ? 'frames' : 'frame'}" title="Duplicate (Ctrl+D)" onclick={duplicate}><EditorIcon name="duplicate" size={16} /></button>
         <button type="button" class="tb" aria-label="Delete {many ? 'frames' : 'frame'}" title="Delete (Del)" onclick={remove} disabled={n < 2 || targets.length >= n}><Icon name="trash" size={16} /></button>
-        <button type="button" class="tb" aria-label="Keep only the picked frames" title="Trim to the picked frames (Shift-click a range first)" onclick={keep} disabled={!many}><EditorIcon name="scissors" size={16} /></button>
+        <button type="button" class="tb" aria-label="Keep only selected frames" title="Trim to selected frames (Shift-click a range first)" onclick={keep} disabled={!many}><EditorIcon name="scissors" size={16} /></button>
         <button type="button" class="tb" aria-label="Reverse" title="Reverse" onclick={reverse} disabled={n < 2}><EditorIcon name="reverse" size={16} /></button>
         <button type="button" class="tb" aria-label="Boomerang" title="Boomerang: forward, then back" onclick={boomerang} disabled={n < 3}><EditorIcon name="boomerang" size={16} /></button>
       </div>
@@ -270,13 +270,13 @@
           <input class="slider" type="range" min="0" max={SPEED_STEPS} step="1" value={speedToSlider(pct)} aria-label="Speed" aria-valuetext="{pct}%"
             oninput={(e) => toSpeed(speedFromSlider(+e.currentTarget.value), false)} onchange={(e) => toSpeed(speedFromSlider(+e.currentTarget.value), true)} />
           <span class="pctbox"><input class="num" inputmode="numeric" bind:value={pctInput} aria-label="Speed in percent" onkeydown={pctKey} onblur={setPct} /><span class="unit" aria-hidden="true">%</span></span>
-          <button type="button" class="ui-btn ghost small" onclick={() => toSpeed(100, true)} disabled={pct === 100} aria-label="Speed back to 100%" title="Back to the speed it was made at">100%</button>
+          <button type="button" class="ui-btn ghost small" onclick={() => toSpeed(100, true)} disabled={pct === 100} aria-label="Reset speed to 100%" title="Reset to original speed">100%</button>
         </div>
         <p class="spdnote" class:warn={isFrozen} role="status">
-          {#if isFrozen}<Icon name="pause" size={14} /> 0%: frozen. Uploads as a still image of frame {count(ed.current + 1)}; pick another frame below.
-          {:else if merged && out}Over 50 fps at {pct}%: {count(out.frames)} of {count(n)} frames upload, so it plays at this speed within the frame rate rule.
-          {:else if pct !== 100}{pct < 100 ? 'Slower' : 'Faster'} than made: every frame shows {pct < 100 ? 'longer' : 'shorter'}; the frames keep their own delays.
-          {:else}As made. 0% freezes it on one frame, up to 2000% plays it 20 times as fast.{/if}
+          {#if isFrozen}<Icon name="pause" size={14} /> Frozen at 0%. Uploads as a still picture of frame {count(ed.current + 1)}; select another frame below.
+          {:else if merged && out}Over 50 fps at {pct}%: {count(out.frames)} of {count(n)} frames will upload to keep this speed within the frame rate limit.
+          {:else if pct !== 100}{pct < 100 ? 'Slower' : 'Faster'} than original: frames play {pct < 100 ? 'longer' : 'shorter'} while keeping their relative timing.
+          {:else}Original speed. 0% freezes on one frame; up to 2.000% plays 20× faster.{/if}
         </p>
       </div>
     {/if}

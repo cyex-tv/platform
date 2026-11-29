@@ -248,7 +248,7 @@ async fn manager_access(
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
                 "owner_protected",
-                "Only the owner manages the owner's editors.",
+                "Only the owner can manage their own editors.",
             ));
         }
         let target_highest = cyex_tv_db::roles::highest_position(conn, owner)
@@ -265,7 +265,7 @@ async fn manager_access(
         });
     }
     Err(forbidden(
-        "Only the account's owner and its editors with the editors permission can manage its editors.",
+        "Only the account owner and editors with the editors permission can manage its editors.",
     ))
 }
 
@@ -280,13 +280,13 @@ fn requested(permissions: &[EditorPermission]) -> ApiResult<Flags> {
     if flags.is_empty() && permissions.contains(&EditorPermission::EmoteTransfer) {
         return Err(bad(
             "retired_permission",
-            "Editors can't be given the transfer permission any more: only an emote's owner can give it away.",
+            "The transfer permission is retired. Only cyex.tv staff can transfer emote ownership.",
         ));
     }
     if flags.is_empty() {
         return Err(bad(
             "no_permissions",
-            "Pick at least one permission. To take every permission away, remove the editor.",
+            "Select at least one permission. To revoke all permissions, remove the editor.",
         ));
     }
     Ok(flags)
@@ -305,9 +305,7 @@ fn no_wider_scope(manager: &Scope, scope: &Scope) -> ApiResult<()> {
     if scope.within(manager) {
         Ok(())
     } else {
-        Err(forbidden(
-            "You can only grant sets you may work on yourself.",
-        ))
+        Err(forbidden("You can only grant access to sets you can edit."))
     }
 }
 
@@ -316,7 +314,7 @@ fn outranked(manager: &Flags, current: &Flags) -> ApiResult<()> {
         Ok(())
     } else {
         Err(forbidden(
-            "That editor holds permissions you don't, so only the owner can change them.",
+            "This editor has permissions you don't hold. Only the account owner can edit them.",
         ))
     }
 }
@@ -326,7 +324,7 @@ fn outscoped(manager: &Scope, current: &Scope) -> ApiResult<()> {
         Ok(())
     } else {
         Err(forbidden(
-            "That editor works on sets you don't, so only the owner can change them.",
+            "This editor has access to sets you don't. Only the account owner can edit them.",
         ))
     }
 }
@@ -344,7 +342,7 @@ async fn requested_scope(
     if raw.len() > editors::MAX_SCOPED_SETS {
         return Err(ApiError::limit(
             "too_many_sets",
-            "Pick at most 200 sets, or let them work on every set.",
+            "Select up to 200 sets, or grant access to all sets.",
             editors::MAX_SCOPED_SETS as u64,
             cyex_tv_shared::limit_errors::n(raw.len()),
         ));
@@ -352,7 +350,8 @@ async fn requested_scope(
     let wanted: BTreeSet<Uuid> = raw
         .iter()
         .map(|r| {
-            ids::from_text(r.trim()).ok_or_else(|| bad("bad_set", "Pick sets of this account."))
+            ids::from_text(r.trim())
+                .ok_or_else(|| bad("bad_set", "Selected sets must belong to this account."))
         })
         .collect::<ApiResult<_>>()?;
     let list: Vec<Uuid> = wanted.iter().copied().collect();
@@ -360,7 +359,7 @@ async fn requested_scope(
         .await
         .map_err(db_error)?;
     if owned.len() != wanted.len() {
-        return Err(bad("bad_set", "Pick sets of this account."));
+        return Err(bad("bad_set", "Selected sets must belong to this account."));
     }
     Ok(Scope::Only(wanted))
 }
@@ -369,7 +368,7 @@ pub(crate) fn too_many_editors() -> ApiError {
     let max = editors::MAX_PER_ACCOUNT.unsigned_abs();
     ApiError::limit(
         "too_many_editors",
-        "An account can have at most 50 editors. Remove one to add someone else.",
+        "An account can have up to 50 editors. Remove one before adding another.",
         max,
         max,
     )
@@ -381,7 +380,7 @@ fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
         AccountLimit::Editors,
         &ids::to_text(caller.account_id),
         caller.account_id,
-        "That's a lot of editor changes. Try again in a while.",
+        "Too many editor changes. Try again in a while.",
     )
 }
 
@@ -693,7 +692,7 @@ async fn target(conn: &mut PgConnection, input: &AddAccountEditor) -> ApiResult<
         _ => {
             return Err(bad(
                 "bad_editor",
-                "Give the editor's account ID, or a platform and a login.",
+                "Provide the editor's account ID, or a platform and login.",
             ));
         }
     };
@@ -769,7 +768,7 @@ pub async fn add(
     if editor == owner {
         return Err(bad(
             "already_owner",
-            "The account's owner can do all of this already.",
+            "The account owner already has full access.",
         ));
     }
     let grant = editors::add(
@@ -784,7 +783,7 @@ pub async fn add(
         cyex_tv_db::DbError::TooManyEditors => too_many_editors(),
         cyex_tv_db::DbError::AlreadyEditor => conflict(
             "already_editor",
-            "They are an editor already. Change their permissions instead.",
+            "That account is already an editor. Update their permissions instead.",
         ),
         err => db_error(err),
     })?;

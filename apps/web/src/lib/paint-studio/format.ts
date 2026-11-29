@@ -122,35 +122,35 @@ const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
 export function validatePaint(p: StudioPaint): Issue[] {
   const out: Issue[] = [];
   const name = p.name.trim();
-  if (!name) out.push({ field: 'name', message: 'Give the paint a name.' });
-  else if ([...name].length > LIMITS.nameMax) out.push({ field: 'name', message: `Names are at most ${LIMITS.nameMax} characters (this one has ${[...name].length}).` });
-  else if (HIDDEN.test(name)) out.push({ field: 'name', message: 'Names can’t have hidden or control characters.' });
+  if (!name) out.push({ field: 'name', message: 'Enter a paint name.' });
+  else if ([...name].length > LIMITS.nameMax) out.push({ field: 'name', message: `Name must be at most ${LIMITS.nameMax} characters (currently ${[...name].length}).` });
+  else if (HIDDEN.test(name)) out.push({ field: 'name', message: 'Name can’t contain hidden or control characters.' });
 
   if (p.kind === 'LINEAR_GRADIENT' && !(Number.isInteger(p.angle) && p.angle >= 0 && p.angle <= LIMITS.angleMax))
-    out.push({ field: 'angle', message: 'The angle is a whole number from 0 to 360 degrees.' });
-  if (p.color != null && !isApiHex(p.color)) out.push({ field: 'color', message: 'Use #RRGGBB or #RRGGBBAA for the fallback colour.' });
+    out.push({ field: 'angle', message: 'Angle must be a whole number from 0 to 360 degrees.' });
+  if (p.color != null && !isApiHex(p.color)) out.push({ field: 'color', message: 'Use #RRGGBB or #RRGGBBAA for the fallback color.' });
 
   if (p.kind === 'IMAGE') {
     if (!p.image?.id && !p.image?.url) out.push({ field: 'image', message: 'Build or upload a picture for this paint.' });
   } else {
     const n = p.stops.length;
     if (n < LIMITS.stopsMin) out.push({ field: 'stops', message: `A gradient needs at least ${LIMITS.stopsMin} stops.` });
-    if (n > LIMITS.stopsMax) out.push({ field: 'stops', message: `A gradient has at most ${LIMITS.stopsMax} stops (this one has ${n}). Remove ${n - LIMITS.stopsMax}.` });
+    if (n > LIMITS.stopsMax) out.push({ field: 'stops', message: `Gradients can have at most ${LIMITS.stopsMax} stops (currently ${n}). Remove ${n - LIMITS.stopsMax}.` });
     let last = 0;
     p.stops.forEach((s, i) => {
-      if (!(s.at >= 0 && s.at <= 1)) out.push({ field: 'stops', index: i, message: `Stop ${i + 1} is outside 0–100%.` });
-      else if (s.at < last) out.push({ field: 'stops', index: i, message: `Stop ${i + 1} sits before stop ${i}. Stops go left to right.` });
-      if (!isApiHex(s.color)) out.push({ field: 'stops', index: i, message: `Stop ${i + 1} needs a #RRGGBB or #RRGGBBAA colour.` });
+      if (!(s.at >= 0 && s.at <= 1)) out.push({ field: 'stops', index: i, message: `Stop ${i + 1} must be between 0% and 100%.` });
+      else if (s.at < last) out.push({ field: 'stops', index: i, message: `Stop ${i + 1} can’t come before stop ${i}. Order stops left to right.` });
+      if (!isApiHex(s.color)) out.push({ field: 'stops', index: i, message: `Stop ${i + 1} needs a #RRGGBB or #RRGGBBAA color.` });
       last = Math.max(last, s.at);
     });
   }
 
-  if (p.shadows.length > LIMITS.shadowsMax) out.push({ field: 'shadows', message: `At most ${LIMITS.shadowsMax} shadows (this paint has ${p.shadows.length}).` });
+  if (p.shadows.length > LIMITS.shadowsMax) out.push({ field: 'shadows', message: `Paints can have at most ${LIMITS.shadowsMax} shadows (currently ${p.shadows.length}).` });
   p.shadows.forEach((s, i) => {
     if (!(Math.abs(s.x) <= LIMITS.offsetMax && Math.abs(s.y) <= LIMITS.offsetMax))
-      out.push({ field: 'shadows', index: i, message: `Shadow ${i + 1}: offsets are −16 to 16 px.` });
-    if (!(s.radius >= 0 && s.radius <= LIMITS.radiusMax)) out.push({ field: 'shadows', index: i, message: `Shadow ${i + 1}: the blur is 0 to 16 px.` });
-    if (!isApiHex(s.color)) out.push({ field: 'shadows', index: i, message: `Shadow ${i + 1} needs a #RRGGBB or #RRGGBBAA colour.` });
+      out.push({ field: 'shadows', index: i, message: `Shadow ${i + 1}: offsets must be between −16 and 16 px.` });
+    if (!(s.radius >= 0 && s.radius <= LIMITS.radiusMax)) out.push({ field: 'shadows', index: i, message: `Shadow ${i + 1}: blur must be between 0 and 16 px.` });
+    if (!isApiHex(s.color)) out.push({ field: 'shadows', index: i, message: `Shadow ${i + 1} needs a #RRGGBB or #RRGGBBAA color.` });
   });
   return out;
 }
@@ -163,7 +163,7 @@ export function checkPicture(info: { bytes: number; width: number; height: numbe
   const out: string[] = [];
   const size = checkSize('paint', info.width, info.height);
   if (size) out.push(size);
-  if (info.bytes > LIMITS.imageMaxBytes) out.push(`Paint pictures are at most 8 MB (this one is ${fmtBytes(info.bytes)}). Try WebP, fewer frames or a smaller size.`);
+  if (info.bytes > LIMITS.imageMaxBytes) out.push(`Paint pictures must be 8 MB or less (currently ${fmtBytes(info.bytes)}). Try WebP, fewer frames, or a smaller size.`);
   const frames = info.frames ?? 1;
   if (frames > 1 && !size) {
     const why = checkAnimation('paint', { frames, durationMs: info.durationMs ?? 0 }, info.width, info.height);

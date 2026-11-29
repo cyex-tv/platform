@@ -71,14 +71,14 @@
   {:else if inbox.items === null}
     <State bare kind="loading" title="Loading…" />
   {:else if recent.length === 0}
-    <State bare title="Nothing yet">Moderation decisions, editor changes and cosmetics show up here.</State>
+    <State bare title="Nothing yet">Moderation updates, editor changes, and cosmetics will appear here.</State>
   {:else}
     <ul class="list">
       {#each recent as n (n.id)}<li><NotificationRow note={n} onpick={pick} onread={(x) => markRead([x.id])} /></li>{/each}
     </ul>
   {/if}
   {#snippet footer()}
-    <a class="all" href={notificationsHref(session.me?.id)} onclick={() => (open = false)}>See all notifications<Icon name="chevron-right" size={14} /></a>
+    <a class="all" href={notificationsHref(session.me?.id)} onclick={() => (open = false)}>View all notifications<Icon name="chevron-right" size={14} /></a>
   {/snippet}
 </Popover>
 

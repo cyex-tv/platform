@@ -7,7 +7,7 @@ export const DOCS_KEYS: ShortcutGroup = {
   title: 'API docs',
   items: [
     { keys: ['Mod+K'], label: 'Find an endpoint' },
-    { keys: ['Esc'], label: 'Clear the filter' },
+    { keys: ['Esc'], label: 'Clear filter' },
   ],
 };
 
@@ -16,6 +16,6 @@ export const HELP_KEYS: ShortcutGroup = {
   title: 'Help',
   items: [
     { keys: ['/'], label: 'Search help' },
-    { keys: ['Esc'], label: 'Clear the search' },
+    { keys: ['Esc'], label: 'Clear search' },
   ],
 };

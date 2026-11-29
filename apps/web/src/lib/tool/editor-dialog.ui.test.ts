@@ -126,7 +126,7 @@ describe('the sets dropdown', () => {
     expect(screen.queryByRole('checkbox', { name: /^All sets/ })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'Main' })).toBeNull();
     await fireEvent.click(setBox('Subs'));
-    expect(trigger().textContent).toContain('Pick sets');
+    expect(trigger().textContent).toContain('Select sets');
   });
 });
 

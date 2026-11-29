@@ -61,18 +61,18 @@
 </svelte:head>
 
 {#snippet meta()}
-  {#if set}Active set: {#if set.visibility === 'LISTED' || set.visibility === 'UNLISTED'}<a class="set-link" href="/sets/{set.id}"><bdi>{clean(set.name)}</bdi></a>{:else}<bdi>{clean(set.name)}</bdi>{/if}{:else}No set picked yet{/if}
+  {#if set}Active set: {#if set.visibility === 'LISTED' || set.visibility === 'UNLISTED'}<a class="set-link" href="/sets/{set.id}"><bdi>{clean(set.name)}</bdi></a>{:else}<bdi>{clean(set.name)}</bdi>{/if}{:else}No active set{/if}
 {/snippet}
 {#snippet actions()}
   <CopyLink url={() => location.origin + page.url.pathname} />
   <a class="btn btn-s" href="/users/{c.account.id}">
-    <Icon name="user" size={16} />Creator page
+    <Icon name="user" size={16} />View profile
   </a>
 {/snippet}
 
 <RailLayout>
   {#snippet rail()}
-    <SideRail label="{who}'s channel" {groups} collapse="tabs">
+    <SideRail label="{who}’s channel" {groups} collapse="tabs">
       {#snippet head()}
         <ProfileCard name={who} avatar={c.account.avatar} kind="{platform} channel" {meta} {actions} {look} />
       {/snippet}
@@ -88,15 +88,15 @@
         <label class="find">
           <span class="sr-only">Filter this set</span>
           <Icon name="search" size={16} />
-          <input class="input" type="search" placeholder="Filter this set" bind:value={filter} autocomplete="off" />
+          <input class="input" type="search" placeholder="Filter this set…" bind:value={filter} autocomplete="off" />
         </label>
       {/if}
     </div>
     {#if !set}
       <div class="gap">
-        <State title="No set picked yet.">
-          {who} hasn't chosen an emote set for {platform}, so there is nothing to show here. Their
-          emotes appear in chat as soon as they do.
+        <State title="No active set.">
+          {who} hasn’t picked an emote set for {platform} yet. Once they do, their emotes will show up
+          here and in chat.
           {#snippet actions()}
             <a class="btn btn-s" href="/search">Browse emotes</a>
           {/snippet}
@@ -104,8 +104,8 @@
       </div>
     {:else if items.length === 0}
       <div class="gap">
-        <State title="The set is empty.">
-          {who} has a set, with room for {count(set.capacity)} emotes, but hasn't added any yet.
+        <State title="This set is empty.">
+          {who} hasn’t added any emotes to this set yet. It has room for {count(set.capacity)}.
           {#snippet actions()}
             <a class="btn btn-s" href="/search">Browse emotes</a>
           {/snippet}
@@ -125,7 +125,7 @@
           {/snippet}
         </State>
       {:else}
-        <EmoteGrid items={visible} creator={false} eager={12} label="{who}'s emotes" />
+        <EmoteGrid items={visible} creator={false} eager={12} label="{who}’s emotes" />
         {#if matches.length > visible.length}
           <div class="more">
             <button class="btn" type="button" onclick={() => (shown += STEP)}>
@@ -140,9 +140,9 @@
   {#if set && lines.length}
     <section class="chat" aria-labelledby="chat-h">
       <div class="block-head"><h2 class="block-title" id="chat-h">Chat preview</h2></div>
-      <p class="fine">How these emotes look in a {platform} chat. The viewers are made up.</p>
+      <p class="fine">A preview of these emotes in {platform} chat, with sample messages.</p>
       <div class="frame">
-        <ChatPreview platform={key} {lines} visible={6} label="{platform} chat with {who}'s emotes" />
+        <ChatPreview platform={key} {lines} visible={6} label="{platform} chat with {who}’s emotes" />
       </div>
     </section>
   {/if}

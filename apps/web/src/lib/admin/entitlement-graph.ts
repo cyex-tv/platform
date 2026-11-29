@@ -77,7 +77,7 @@ function chainOf(g: Grant, ordersOf: Map<string, Set<string>>, holders: boolean)
     case 'EVENT':
       return [{ id: `event:${g.reason ?? '-'}`, kind: 'event', name: g.reason || 'Event' }];
     case 'DEFAULT':
-      return [{ id: 'builtin:default', kind: 'builtin', name: 'Every account' }];
+      return [{ id: 'builtin:default', kind: 'builtin', name: 'All accounts' }];
     case 'OWNER':
       return [{ id: 'builtin:owner', kind: 'builtin', name: 'Owner list' }];
     default:

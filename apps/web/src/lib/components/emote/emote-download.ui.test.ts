@@ -80,7 +80,7 @@ describe('Download', () => {
     m.makeGif.mockResolvedValue(new Blob(['GIF89a'], { type: 'image/gif' }));
     const user = await openDownload(true);
     await user.click(opt('GIF'));
-    expect(screen.getByText(/made in your browser from the webp/i)).toBeTruthy();
+    expect(screen.getByText(/converted in your browser from webp/i)).toBeTruthy();
     await user.click(opt('2x'));
     await waitFor(() => expect(m.saveBlob).toHaveBeenCalled());
     expect(m.makeGif.mock.calls[0][0]).toBe('https://cdn.example/emotes/1/2x.webp');

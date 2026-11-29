@@ -65,8 +65,8 @@ describe('upload form fields', () => {
   it('says every upload is unlisted and goes to review, and offers no listing choice', () => {
     render(UploadDropHarness);
     const note = screen.getByTestId('review-note').textContent ?? '';
-    expect(note).toMatch(/unlisted and goes to review/);
-    expect(note).toMatch(/public listing and its personal use separately/);
+    expect(note).toMatch(/unlisted and go to review/);
+    expect(note).toMatch(/public listing and personal use separately/);
     expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('data-testid') ?? 'other')).toEqual(['flag-overlaying', 'flag-private', 'accept-rules']);
   });
 });
@@ -83,7 +83,7 @@ describe('upload form drops', () => {
     render(UploadDropHarness);
     await drop(screen.getByTestId('outer'), [png('one.png'), png('two.png')]);
     expect(name().value).toBe('one');
-    expect(document.body.textContent).toMatch(/One image at a time/);
+    expect(document.body.textContent).toMatch(/Only one image at a time/);
   });
 
   it('a typed name stays when another image replaces the first', async () => {
@@ -125,7 +125,7 @@ describe('upload form sends', () => {
     render(UploadDropHarness);
     await drop(document.querySelector('.drop')!, [png()]);
     await user.click(screen.getByRole('button', { name: 'Upload' }));
-    expect(screen.getByText('Tick the box to upload.')).toBeTruthy();
+    expect(screen.getByText('Accept the rules and guidelines to upload.')).toBeTruthy();
     expect(uploadEmote).not.toHaveBeenCalled();
   });
 });

@@ -129,7 +129,7 @@
     <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'editor' })}><Icon name="settings" size={14} /><span>Open in editor</span></button>
   {/if}
   {#if loading}
-    <span role="menuitem" class="item quiet" aria-disabled="true" tabindex="-1"><span class="spin" aria-hidden="true"></span><span>Checking what you can do…</span></span>
+    <span role="menuitem" class="item quiet" aria-disabled="true" tabindex="-1"><span class="spin" aria-hidden="true"></span><span>Loading actions…</span></span>
   {/if}
   {#if rights?.remove}
     <hr />

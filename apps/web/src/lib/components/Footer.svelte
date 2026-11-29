@@ -19,8 +19,9 @@
     { href: '/developers', label: 'Developers' },
     { href: '/changelog', label: 'Changelog' },
     { href: 'https://github.com/cyex-tv/platform', label: 'Source' },
-    // Terms, Privacy and Contact come back when their pages exist.
-    { href: 'https://github.com/cyex-tv/platform/blob/main/docs/takedown.md', label: 'Takedowns' },
+    { href: '/terms', label: 'Terms' },
+    { href: '/privacy', label: 'Privacy' },
+    { href: '/takedowns', label: 'Takedowns' },
   ];
 </script>
 

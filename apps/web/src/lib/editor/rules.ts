@@ -94,15 +94,15 @@ export function checkRules(o: Output, l: EditorLimits): Rule[] {
       id: 'side',
       label: 'Size',
       value: `${count(o.width)} × ${count(o.height)} px`,
-      limit: `at most ${px(l.maxSide)} a side`,
+      limit: `up to ${px(l.maxSide)} per side`,
       state: side <= l.maxSide ? 'pass' : 'fail',
       fix: side <= l.maxSide ? null : 'fit',
     },
     {
       id: 'aspect',
-      label: 'Shape',
+      label: 'Aspect ratio',
       value: ratioText(o.width, o.height),
-      limit: wide ? `too wide: at most ${l.maxAspect}:1` : tall ? `too tall: at most 1:${l.maxTall}` : `between 1:${l.maxTall} and ${l.maxAspect}:1`,
+      limit: wide ? `too wide (max ${l.maxAspect}:1)` : tall ? `too tall: at most 1:${l.maxTall}` : `between 1:${l.maxTall} and ${l.maxAspect}:1`,
       state: wide || tall ? 'fail' : 'pass',
       fix: wide ? 'aspect' : tall ? 'tall' : null,
     },
@@ -117,8 +117,8 @@ export function checkRules(o: Output, l: EditorLimits): Rule[] {
     {
       id: 'fps',
       label: 'Frame rate',
-      value: animated ? `${fps(o.shortest)} fps at most` : 'still',
-      limit: `at most ${fps(l.minDelayMs)} fps (${l.minDelayMs} ms a frame)`,
+      value: animated ? `up to ${fps(o.shortest)} fps` : 'still',
+      limit: `up to ${fps(l.minDelayMs)} fps (${l.minDelayMs} ms per frame)`,
       state: !animated || o.shortest >= l.minDelayMs ? 'pass' : 'fail',
       fix: !animated || o.shortest >= l.minDelayMs ? null : 'fps',
     },
@@ -126,17 +126,17 @@ export function checkRules(o: Output, l: EditorLimits): Rule[] {
   if (l.maxTotalPixels != null) {
     const all = o.width * o.height * o.frames;
     const ok = all <= l.maxTotalPixels;
-    rules.push({ id: 'pixels', label: 'Pixels in all frames', value: mp(all), limit: `at most ${mp(l.maxTotalPixels)}`, state: ok ? 'pass' : 'fail', fix: ok ? null : o.frames > 1 ? 'drop' : 'shrink' });
+    rules.push({ id: 'pixels', label: 'Total pixels', value: mp(all), limit: `at most ${mp(l.maxTotalPixels)}`, state: ok ? 'pass' : 'fail', fix: ok ? null : o.frames > 1 ? 'drop' : 'shrink' });
   }
   if (l.maxDurationMs != null && animated) {
     const ok = o.duration <= l.maxDurationMs;
-    rules.push({ id: 'duration', label: 'Length', value: seconds(o.duration), limit: `at most ${seconds(l.maxDurationMs)}`, state: ok ? 'pass' : 'fail', fix: null });
+    rules.push({ id: 'duration', label: 'Duration', value: seconds(o.duration), limit: `at most ${seconds(l.maxDurationMs)}`, state: ok ? 'pass' : 'fail', fix: null });
   }
   rules.push({
     id: 'bytes',
     label: 'File size',
-    value: o.size == null ? 'not encoded yet' : bytes(o.size),
-    limit: `at most ${megabytes(l.maxBytes)} MB`,
+    value: o.size == null ? 'not checked yet' : bytes(o.size),
+    limit: `up to ${megabytes(l.maxBytes)} MB`,
     state: o.size == null ? 'pending' : o.size <= l.maxBytes ? 'pass' : 'fail',
     fix: o.size != null && o.size > l.maxBytes ? 'shrink' : null,
   });

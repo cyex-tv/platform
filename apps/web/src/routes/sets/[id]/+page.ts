@@ -18,6 +18,6 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
   if (moved) redirect(308, moved);
   // The server asks without the session cookie, so a private set answers as nothing to it;
   // the page asks again from the browser before it says the set isn't there.
-  const meta = found ? setMeta(found) : missingMeta(`/sets/${encodeURIComponent(params.id)}`, 'No set here');
+  const meta = found ? setMeta(found) : missingMeta(`/sets/${encodeURIComponent(params.id)}`, 'Set not found');
   return { id: params.id, set: found, meta };
 };

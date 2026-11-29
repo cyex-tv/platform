@@ -28,7 +28,7 @@ describe('mergedPath', () => {
 
 describe('mergeProblem and mergeSummary', () => {
   it('words each code and falls back to the server message', () => {
-    expect(mergeProblem('merge_into_self', 'x')).toMatch(/this emote/);
+    expect(mergeProblem('merge_into_self', 'x')).toMatch(/into itself/);
     expect(mergeProblem('merge_target_unavailable', 'x')).toMatch(/approved/);
     expect(mergeProblem('other', 'Nope.')).toBe('Nope.');
   });

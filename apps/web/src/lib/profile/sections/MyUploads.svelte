@@ -50,7 +50,7 @@
       total = r.total;
       next += 1;
     } catch (e) {
-      problem = e instanceof Error ? e.message : 'That didn’t load.';
+      problem = e instanceof Error ? e.message : 'Couldn’t load uploads. Try again.';
     } finally {
       busy = false;
       first = false;
@@ -65,7 +65,7 @@
   };
 </script>
 
-<PageHead title="Uploaded emotes" line={first ? ' ' : `${count(total)} ${total === 1 ? 'emote' : 'emotes'}. ${accountId ? `You manage ${iso(clean(name))}’s emotes; pending ones show to them, their emote managers and moderators.` : 'Pending ones only show to you until a moderator looks at them.'}`}>
+<PageHead title="Uploaded emotes" line={first ? ' ' : `${count(total)} ${total === 1 ? 'emote' : 'emotes'}. ${accountId ? `You manage ${iso(clean(name))}’s emotes. Pending emotes are visible to them, their emote managers, and moderators.` : 'Pending emotes are only visible to you until a moderator reviews them.'}`}>
   {#snippet actions()}{#if canUpload}<a class="btn btn-s" href={uploadHref}><Icon name="upload" size={15} />Upload</a>{/if}{/snippet}
 </PageHead>
 
@@ -75,7 +75,7 @@
   <Problem cause="server" onretry={more} />
 {:else if !items.length}
   <State title="No emotes yet">
-    {accountId ? 'Emotes uploaded for this account show up here.' : 'Upload one and it shows up here, ready to add to a set.'}
+    {accountId ? 'Emotes uploaded for this account appear here.' : 'Uploaded emotes appear here and can be added to your sets right away.'}
     {#snippet actions()}{#if canUpload}<a class="btn btn-s btn-primary" href={uploadHref}><Icon name="upload" size={15} />Upload an emote</a>{/if}{/snippet}
   </State>
 {:else}

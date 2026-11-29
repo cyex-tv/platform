@@ -62,7 +62,7 @@ export function usageLine(usage: { day: string; requests: number }[], now = new 
 
 /** What a webhook's state says. */
 export function webhookState(h: { enabled: boolean; disabledReason?: string | null; failedDeliveries: number }): string {
-  if (!h.enabled) return h.disabledReason === 'failures' ? 'Off: too many failed deliveries' : h.disabledReason === 'blocked' ? 'Off: the account was blocked' : 'Off';
+  if (!h.enabled) return h.disabledReason === 'failures' ? 'Off: too many failed deliveries' : h.disabledReason === 'blocked' ? 'Off: account blocked' : 'Off';
   if (h.failedDeliveries > 0) return `On, ${count(h.failedDeliveries)} failed in a row`;
   return 'On';
 }
@@ -80,15 +80,15 @@ export function deliveryLine(d: { state: string; attempts: number; responseStatu
 /** A URL checked the way the API checks it, for a message before sending: https, a host, no credentials. */
 export function urlProblem(raw: string): string | null {
   const v = raw.trim();
-  if (!v) return 'Give the URL to send events to.';
+  if (!v) return 'Enter a webhook URL.';
   let u: URL;
   try {
     u = new URL(v);
   } catch {
-    return "That isn't a URL.";
+    return 'Enter a valid URL.';
   }
   if (u.protocol !== 'https:') return 'Webhook URLs must start with https://.';
-  if (u.username || u.password) return 'Leave the user name and password out of the URL.';
-  if (u.port && u.port !== '443') return 'Webhook URLs use the https port, 443. Leave the port out.';
+  if (u.username || u.password) return 'Webhook URLs can’t include a username or password.';
+  if (u.port && u.port !== '443') return 'Webhook URLs must use the default HTTPS port (443). Omit the port from the URL.';
   return null;
 }

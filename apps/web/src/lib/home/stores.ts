@@ -10,7 +10,7 @@ export const STORES: readonly Store[] = [
   { key: 'chrome', browser: 'Chrome', store: 'Chrome Web Store', url: '/download#chrome' },
   { key: 'edge', browser: 'Edge', store: 'Edge Add-ons', url: '/download#edge' },
   { key: 'firefox', browser: 'Firefox', store: 'Firefox Add-ons', url: '/download#firefox' },
-  { key: 'opera', browser: 'Opera', store: 'Opera add-ons', url: '/download#opera' },
+  { key: 'opera', browser: 'Opera', store: 'Opera Add-ons', url: '/download#opera' },
   // Brave installs from the Chrome Web Store: give it the Chrome listing once there is one.
   { key: 'brave', browser: 'Brave', store: 'Chrome Web Store', url: '/download#brave' },
 ];

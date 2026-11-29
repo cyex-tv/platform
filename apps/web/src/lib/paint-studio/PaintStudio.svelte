@@ -128,8 +128,8 @@
   const issues = $derived.by<Issue[]>(() => {
     const p = paint.kind === 'IMAGE' && source !== 'existing' ? { ...paint, image: { id: 'pending', url: 'pending' } } : paint;
     const out = validatePaint(p);
-    if (mode === 'animated' && source === 'build' && doc && !doc.layers.some((l) => l.visible)) out.push({ field: 'image', message: 'Add a layer (or start from a preset) to make the picture.' });
-    if (mode === 'animated' && source === 'existing' && !paint.image?.id) out.push({ field: 'image', message: 'This picture isn’t on cyex.tv yet: upload the file or build it here.' });
+    if (mode === 'animated' && source === 'build' && doc && !doc.layers.some((l) => l.visible)) out.push({ field: 'image', message: 'Add a layer or start from a preset to build a picture.' });
+    if (mode === 'animated' && source === 'existing' && !paint.image?.id) out.push({ field: 'image', message: 'This picture hasn’t been uploaded to cyex.tv yet. Upload a file or build one here.' });
     if (mode === 'animated' && source === 'file' && !picked) out.push({ field: 'image', message: 'Choose a picture file.' });
     if (mode === 'animated' && source === 'file' && pickError.length) out.push(...pickError.map((message) => ({ field: 'image' as const, message })));
     return out;
@@ -167,7 +167,7 @@
     } catch (e) {
       if (e instanceof Cancelled) return;
       renderProgress = null;
-      renderError = (e as Error).message || 'Couldn’t render the preview.';
+      renderError = (e as Error).message || 'Couldn’t render preview.';
     }
   }
 
@@ -193,7 +193,7 @@
     if (!file) return;
     if (!['image/gif', 'image/png', 'image/apng', 'image/webp'].includes(file.type)) {
       clearPicked();
-      pickError = ['Choose a GIF, PNG, APNG or WebP file.'];
+      pickError = ['Choose a GIF, PNG, APNG, or WebP file.'];
       return;
     }
     try {
@@ -227,7 +227,7 @@
     if (made) drop(made.url);
     made = { blob: r.blob, url: keep(r.blob), key };
     const problems = checkPicture({ bytes: r.blob.size, width: r.width, height: r.height, frames: r.frames, durationMs: (doc.duration ?? 0) * 1000 });
-    status = problems.length ? { text: problems.join(' '), bad: true } : { text: `Made a ${format.toUpperCase()} of ${fmtBytes(r.blob.size)}.` };
+    status = problems.length ? { text: problems.join(' '), bad: true } : { text: `Rendered ${format.toUpperCase()} (${fmtBytes(r.blob.size)}).` };
     return made;
   }
 
@@ -237,7 +237,7 @@
       const f = await makeFile();
       save(f.blob, `${slug(paint.name || 'paint')}.${EXT[format]}`);
     } catch (e) {
-      if (!(e instanceof Cancelled)) status = { text: (e as Error).message || 'Couldn’t make the file. Try again.', bad: true };
+      if (!(e instanceof Cancelled)) status = { text: (e as Error).message || 'Couldn’t render the file. Try again.', bad: true };
     } finally {
       busy = false;
     }
@@ -257,11 +257,11 @@
     if (!backend || busy) return;
     if (issues.length) {
       triedSave = true;
-      status = { text: 'Fix the marked fields first.', bad: true };
+      status = { text: 'Fix the highlighted fields first.', bad: true };
       return;
     }
     busy = true;
-    const steps: Record<UploadState, string> = { uploading: 'Uploading the picture…', processing: 'cyex.tv is processing the picture…', ready: 'Picture ready.' };
+    const steps: Record<UploadState, string> = { uploading: 'Uploading picture…', processing: 'Processing picture…', ready: 'Picture ready.' };
     try {
       const p = clonePaint($state.snapshot(paint) as StudioPaint);
       if (mode === 'animated' && source !== 'existing') {
@@ -308,7 +308,7 @@
     try {
       list = await backend.listPaints();
     } catch (e) {
-      listError = (e as Error).message || 'Couldn’t load the paints.';
+      listError = (e as Error).message || 'Couldn’t load paints.';
     }
   }
   async function openById(id: string) {
@@ -318,14 +318,14 @@
       const all = await backend.listPaints();
       const found = all.find((p) => p.id === id);
       if (!found) {
-        status = { text: 'That paint doesn’t exist any more.', bad: true };
+        status = { text: 'This paint no longer exists.', bad: true };
         return;
       }
       await load(found);
       markClean();
       status = null;
     } catch (e) {
-      status = { text: (e as Error).message || 'Couldn’t open the paint.', bad: true };
+      status = { text: (e as Error).message || 'Couldn’t open this paint.', bad: true };
     }
   }
   async function load(s: SavedPaint) {
@@ -364,7 +364,7 @@
     try {
       json = JSON.parse(text);
     } catch {
-      importError = 'That isn’t valid JSON. Check it was copied whole.';
+      importError = 'That isn’t valid JSON. Make sure you copied all of it.';
       return;
     }
     try {
@@ -379,7 +379,7 @@
         if (!paint.name) paint.name = [...d.name].slice(0, LIMITS.nameMax).join('');
         source = 'build';
         mode = 'animated';
-        warnings = dropped ? [`${dropped} layers or effects this studio doesn’t have were left out.`] : [];
+        warnings = dropped ? [`Skipped ${dropped} unsupported layers or effects.`] : [];
       } else {
         const r = importPaint(json);
         const keepId = savedId;
@@ -397,7 +397,7 @@
         }
       }
       importDialog.close();
-      status = { text: warnings.length ? 'Imported, with changes (listed under the name).' : 'Imported.' };
+      status = { text: warnings.length ? 'Imported with adjustments (see notes below).' : 'Imported.' };
     } catch (e) {
       importError = (e as Error).message || 'Couldn’t read that paint.';
     }
@@ -415,7 +415,7 @@
       copied = true;
       setTimeout(() => (copied = false), 1600);
     } catch {
-      status = { text: 'Couldn’t copy. Select the text and copy it yourself.', bad: true };
+      status = { text: 'Couldn’t copy. Select the text and copy it manually.', bad: true };
     }
   }
   function downloadProject() {
@@ -445,7 +445,7 @@
 </script>
 
 <svelte:window onkeydown={onkey} />
-<LeaveGuard {dirty} what="the changes to this paint" />
+<LeaveGuard {dirty} what="your changes to this paint" />
 
 <div class="ps" style:--ps-bar-h="{barH}px">
   <div class="ps-savebar" bind:offsetHeight={barH}>
@@ -457,10 +457,10 @@
       <button type="button" class="ui-btn secondary small" onclick={() => (importText = '', importError = null, importDialog.showModal())}><Glyph name="upload" /> Import</button>
       {#if backend}
         <button type="button" class="ui-btn secondary small" onclick={showOpen}><Glyph name="folder" /> Open</button>
-        <button type="button" class="ui-btn primary small" disabled={busy} onclick={saveToCyex} aria-describedby="ps-status">{savedId ? 'Save changes' : 'Save to cyex.tv'}</button>
+        <button type="button" class="ui-btn primary small" disabled={busy} onclick={saveToCyex} aria-describedby="ps-status">{savedId ? 'Save' : 'Save to cyex.tv'}</button>
       {/if}
     </div>
-    <p id="ps-name-m" class="ps-sub {nameShown ? 'ps-msg' : 'ps-hint'}">{nameShown ? nameIssue : savedId ? 'Editing a saved paint. Saving replaces it.' : 'A new paint. Names are unique on cyex.tv.'}</p>
+    <p id="ps-name-m" class="ps-sub {nameShown ? 'ps-msg' : 'ps-hint'}">{nameShown ? nameIssue : savedId ? 'Editing a saved paint. Saving updates it.' : 'New paint. Paint names must be unique on cyex.tv.'}</p>
     <div class="ps-status" class:bad={status?.bad} id="ps-status" role="status" aria-live="polite">
       {#if status}
         <span>{status.text}</span>
@@ -471,7 +471,7 @@
   {#if warnings.length}
     <div class="ps-panel" role="note">
       <div class="ps-body">
-        <strong>The import changed a few things</strong>
+        <strong>Some settings were adjusted on import</strong>
         <ul class="ps-issues" style:color="var(--muted)">{#each warnings as w (w)}<li>{w}</li>{/each}</ul>
         <div><button type="button" class="ui-btn ghost small" onclick={() => (warnings = [])}>Dismiss</button></div>
       </div>
@@ -489,28 +489,28 @@
           <header><h2 id="ps-src-h">Picture</h2></header>
           <div class="ps-body">
             <Seg
-              label="Where the picture comes from"
+              label="Picture source"
               value={source}
               onchange={(v) => (source = v)}
               options={[
-                { value: 'build', label: 'Build it here', icon: 'brush' },
-                { value: 'file', label: 'Upload a file', icon: 'upload' },
+                { value: 'build', label: 'Build here', icon: 'brush' },
+                { value: 'file', label: 'Upload file', icon: 'upload' },
                 ...(paint.image?.url ? [{ value: 'existing' as const, label: 'Keep the saved one' }] : []),
               ]}
             />
             {#if source === 'file'}
               <div class="ps-field">
-                <label for="ps-file">GIF, PNG, APNG or WebP</label>
+                <label for="ps-file">GIF, PNG, APNG, or WebP</label>
                 <input id="ps-file" type="file" accept="image/gif,image/png,image/apng,image/webp" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickFile(f); }} />
                 {#if picked}<p class="ps-hint">{picked.width} × {picked.height} px, {fmtBytes(picked.file.size)}</p>{/if}
                 {#each pickError as m (m)}<p class="ps-msg" role="alert">{m}</p>{/each}
-                <p class="ps-hint">At least 64 px tall, up to 8:1 and 4.096 px a side. PNG, JPEG, GIF or WebP up to 8 MB; animated up to 120 frames and 10 seconds. Made at 64, 128, 256 and 512 px tall.</p>
+                <p class="ps-hint">At least 64 px tall, up to 8:1 and 4.096 px per side. GIF, PNG, APNG, or WebP up to 8 MB; animations up to 120 frames and 10 seconds. Generated at 64, 128, 256, and 512 px tall.</p>
               </div>
             {:else if source === 'existing'}
-              {#if paint.image?.url}<div class="ps-imgbox"><img src={previewImage ?? paint.image.url} alt="Saved for this paint" /></div>{/if}
-              <p class="ps-hint">Saving keeps this picture and updates the name, shadows and fallback colour.</p>
+              {#if paint.image?.url}<div class="ps-imgbox"><img src={previewImage ?? paint.image.url} alt="Saved with this paint" /></div>{/if}
+              <p class="ps-hint">Saving keeps this picture and updates the name, shadows, and fallback color.</p>
             {:else}
-              <p class="ps-hint">The layers below are rendered into a looping picture when you save or download it.</p>
+              <p class="ps-hint">The layers below render into a looping picture when you save or download.</p>
             {/if}
           </div>
         </section>
@@ -548,19 +548,19 @@
         <header><h2 id="ps-look-h">Shadows and fallback</h2></header>
         <div class="ps-body">
           <Shadows shadows={paint.shadows} issues={issues.filter((i) => i.field === 'shadows')} onchange={(s) => (paint.shadows = s)} />
-          <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" checked={paint.color != null} onchange={(e) => (paint.color = e.currentTarget.checked ? (paint.stops[0]?.color.slice(0, 7) ?? '#FFFFFF') : null)} /> Fallback colour</label>
+          <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" checked={paint.color != null} onchange={(e) => (paint.color = e.currentTarget.checked ? (paint.stops[0]?.color.slice(0, 7) ?? '#FFFFFF') : null)} /> Fallback color</label>
           {#if paint.color != null}
-            <Colour label="Fallback colour" value={paint.color} error={issues.find((i) => i.field === 'color')?.message} onchange={(c) => (paint.color = c)} />
+            <Colour label="Fallback color" value={paint.color} error={issues.find((i) => i.field === 'color')?.message} onchange={(c) => (paint.color = c)} />
           {/if}
-          <p class="ps-hint">Shown where a chat can’t draw paints.</p>
+          <p class="ps-hint">Shown where chat can’t render paints.</p>
           {#if mode === 'animated'}
-            <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" checked={paint.repeat} onchange={(e) => (paint.repeat = e.currentTarget.checked)} /> Tile the picture along long names</label>
+            <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" checked={paint.repeat} onchange={(e) => (paint.repeat = e.currentTarget.checked)} /> Tile picture across long names</label>
           {/if}
         </div>
       </section>
       {#if issues.length}
         <section class="ps-panel" aria-labelledby="ps-issues-h">
-          <header><h2 id="ps-issues-h">Before it can be saved</h2><span class="ps-count">{issues.length}</span></header>
+          <header><h2 id="ps-issues-h">Before saving</h2><span class="ps-count">{issues.length}</span></header>
           <div class="ps-body"><ul class="ps-issues">{#each issues as i, k (k)}<li>{i.message}</li>{/each}</ul></div>
         </section>
       {/if}
@@ -572,7 +572,7 @@
             <div class="ps-field">
               <span class="ps-flabel">File type</span>
               <Seg label="File type" value={format} onchange={(v) => (format = v)} options={[{ value: 'webp', label: 'WebP' }, { value: 'apng', label: 'APNG' }, { value: 'gif', label: 'GIF' }]} />
-              <p class="ps-hint">WebP is usually the smallest. GIF has 256 colours and hard edges. This is also the file saving uploads.</p>
+              <p class="ps-hint">WebP is usually smallest. GIF is limited to 256 colors with hard transparency edges. Saving uploads this format too.</p>
             </div>
             <div class="ui-actions">
               <button type="button" class="ui-btn secondary small" disabled={busy} onclick={download}><Glyph name="download" /> Download picture</button>
@@ -582,7 +582,7 @@
           <Seg label="Export as" value={exportTab} onchange={(v) => (exportTab = v)} options={[{ value: 'cyex', label: 'cyex.tv JSON' }, { value: 'int', label: 'Integer JSON' }, { value: 'css', label: 'CSS' }]} />
           <pre class="ps-code" aria-label="Exported paint">{exported}</pre>
           <div class="ui-actions"><button type="button" class="ui-btn secondary small" onclick={copy}><Glyph name={copied ? 'check' : 'copy'} /> {copied ? 'Copied' : 'Copy'}</button></div>
-          <p class="ps-hint">Integer JSON is the single-gradient format other paint tools read, with colours as packed integers.</p>
+          <p class="ps-hint">Integer JSON is the single-gradient format used by other paint tools, with colors stored as packed integers.</p>
         </div>
       </section>
     </div>
@@ -591,11 +591,11 @@
 
 <dialog class="ui-dialog ps-dialog" bind:this={importDialog} aria-labelledby="ps-import-h">
   <header>
-    <h2 id="ps-import-h">Import a paint</h2>
+    <h2 id="ps-import-h">Import paint</h2>
     <button type="button" class="ui-icon" aria-label="Close" title="Close" onclick={() => importDialog.close()}><Glyph name="x" /></button>
   </header>
   <div class="scroll">
-    <p class="ps-hint">Paste paint JSON: a cyex.tv paint, single-gradient JSON from other paint tools (integer or hex colours), or a cyex paints project file.</p>
+    <p class="ps-hint">Paste a cyex.tv paint, single-gradient JSON from other paint tools (integer or hex colors), or a cyex paint project file.</p>
     <div class="ps-field">
       <label for="ps-import-t">JSON</label>
       <textarea id="ps-import-t" class="ps-text" spellcheck="false" bind:value={importText} aria-invalid={importError ? 'true' : undefined} aria-describedby="ps-import-e"></textarea>

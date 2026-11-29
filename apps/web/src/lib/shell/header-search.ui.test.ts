@@ -140,7 +140,7 @@ describe('HeaderSearch: no recent searches', () => {
     await user.click(box());
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     expect(screen.queryByText(/Recent searches/)).toBeNull();
-    expect(screen.getByText(/Type to search emotes by name, or people by login/)).toBeTruthy();
+    expect(screen.getByText(/Search emotes by name or people by login/)).toBeTruthy();
   });
 });
 

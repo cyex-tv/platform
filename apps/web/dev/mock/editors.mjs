@@ -13,7 +13,7 @@ import { err } from './sets.mjs';
 // refused alone (retired_permission), never listed.
 const EDITOR_FLAGS = ['EMOTES', 'SETS', 'EDITORS', 'PROFILE', 'CHANNELS', 'EMOTE_UPLOAD', 'EMOTE_MANAGE', 'BILLING_PAYMENT', 'BILLING_SUBSCRIPTION'];
 export const RETIRED_ONLY = (flags) => flags?.length > 0 && flags.every((f) => f === 'EMOTE_TRANSFER');
-export const RETIRED_ERR = () => err('Editors can’t be given the transfer permission any more: only an emote’s owner can give it away.', 'retired_permission');
+export const RETIRED_ERR = () => err("The transfer permission is retired. Only cyex.tv staff can transfer emote ownership.", 'retired_permission');
 export const MAX_EDITORS = 50;
 export const withImplied = (flags) => EDITOR_FLAGS.filter((f) => flags.includes(f));
 export const ACCOUNT_EDITORS = [

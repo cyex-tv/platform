@@ -195,20 +195,20 @@
 
 {#if !allowed}
   <Bar title="Entitlement graph" />
-  <State level={2} title="No access here.">This needs See where things came from (entitlements.view) or Give cosmetics.</State>
+  <State level={2} title="You don’t have access.">Requires “View entitlements” (entitlements.view) or “Grant cosmetics”.</State>
 {:else}
 <Split label={picked ? NODE_LABEL[picked.kind] : 'Node'} open={!!picked} onclose={() => pickNode(null)}>
   <Bar title="Entitlement graph" count={shown ? `${count(shown.nodes.length)} nodes · ${count(shown.edges.length)} links` : null}>
     {#snippet tools()}
       <div class="grp acc">
-        <UserFilter label="Account" hideLabel placeholder="Account: name, login or ID" width="240px" value={target?.kind === 'ACCOUNT' ? target.id : ''}
+        <UserFilter label="Account" hideLabel placeholder="Account name, login, or ID…" width="240px" value={target?.kind === 'ACCOUNT' ? target.id : ''}
           onchange={openAccount} top={(signal) => topHolders(signal, fetchWith)} topLabel="Hold the most" ids={pastedAccount} />
       </div>
       <div class="grp find" role="search">
         <label class="field">
           <Icon name="search" size={15} />
-          <span class="sr-only">Find in graph, or a badge, paint or role</span>
-          <input class="ui-input" type="search" placeholder={graph ? 'Find in graph' : 'Find a badge, paint or role'} autocomplete="off" spellcheck="false"
+          <span class="sr-only">Find in graph, or a badge, paint, or role</span>
+          <input class="ui-input" type="search" placeholder={graph ? 'Find in graph…' : 'Find a badge, paint, or role…'} autocomplete="off" spellcheck="false"
             role="combobox" aria-expanded={open && !!q.trim()} aria-controls="find-list" aria-autocomplete="list"
             aria-activedescendant={open && opts[active] ? `find-${active}` : undefined}
             bind:value={q} oninput={() => (open = true)} onfocus={() => (open = true)} onblur={() => setTimeout(() => (open = false), 120)} onkeydown={onfindkey} />
@@ -218,7 +218,7 @@
           <ul class="pop" id="find-list" role="listbox" aria-label="Matches">
             {#if graph}<li class="head adm-label" role="presentation">In this graph{hits.length > 8 ? ` · first 8 of ${count(hits.length)}` : ''}</li>{/if}
             {#each opts as o, i (o.key)}
-              {#if o.item && (i === 0 || opts[i - 1].node)}<li class="head adm-label" role="presentation">Open who holds it</li>{/if}
+              {#if o.item && (i === 0 || opts[i - 1].node)}<li class="head adm-label" role="presentation">View holders</li>{/if}
               <li id="find-{i}" role="option" aria-selected={i === active} class:on={i === active}
                 onpointerdown={(e) => { e.preventDefault(); choose(o); }} onpointerenter={() => (active = i)}>
                 <span class="dot" style:--c="var(--node-{o.node ? o.node.kind : o.item!.kind.toLowerCase()})"></span>
@@ -233,7 +233,7 @@
       </div>
       {#if target}
         <div class="grp end">
-          <Segmented label="Show" size="s" options={[{ value: 'all', label: 'Everything' }, { value: 'held', label: 'Held now' }]} value={show} onchange={(v) => (show = v)} />
+          <Segmented label="Show" size="s" options={[{ value: 'all', label: 'All time' }, { value: 'held', label: 'Active' }]} value={show} onchange={(v) => (show = v)} />
           <Segmented label="View" size="s" compact options={[{ value: 'graph', label: 'Graph', icon: 'network' }, { value: 'tree', label: 'Groups', icon: 'layers' }, { value: 'list', label: 'List', icon: 'list' }]} value={view} onchange={(v) => (view = v)} />
         </div>
       {/if}
@@ -241,7 +241,7 @@
   </Bar>
 
   {#if target}
-    <LoadGate source={L} label="Drawing the graph…">
+    <LoadGate source={L} label="Loading graph…">
       {#snippet children(d)}
         {#if d && graph && shown && counts}
           {#if view === 'graph'}
@@ -266,10 +266,10 @@
                   <GraphCanvas bind:this={canvasApi} {graph} {hidden} {selected} matches={matchSet} {layout} size={nodeSize} {labelOf} {names}
                     label="Entitlement graph of {rootLabel}" {description} onselect={pickNode} onopen={openNode} />
                 {:else}
-                  <State bare title={show === 'held' ? 'Nothing held now.' : 'Nothing given yet.'} />
+                  <State bare title={show === 'held' ? 'No active entitlements.' : 'No entitlements yet.'} />
                 {/if}
               </div>
-              <ul class="legend" aria-label="Kinds: pick one to hide or show it">
+              <ul class="legend" aria-label="Types: toggle to show or hide">
                 {#each NODE_KINDS.filter((k) => counts[k]) as k (k)}
                   <li>
                     <button type="button" aria-pressed={!hidden.has(k)} disabled={k === graph.byId.get(graph.root)?.kind && counts[k] === 1} onclick={() => toggleKind(k)}>
@@ -278,7 +278,7 @@
                     </button>
                   </li>
                 {/each}
-                <li class="key"><span class="dot ring"></span>Taken away</li>
+                <li class="key"><span class="dot ring"></span>Revoked</li>
               </ul>
             </div>
           {:else}
@@ -288,7 +288,7 @@
       {/snippet}
     </LoadGate>
   {:else}
-    <State bare title="Pick an account, or find a badge, paint or role.">Every account page links here too.</State>
+    <State bare title="Select an account, or search for a badge, paint, or role.">Every account page links here too.</State>
   {/if}
 
   {#snippet empty()}
@@ -300,14 +300,14 @@
           {#if L.data.accountId}<a class="ui-btn ghost small" href="/admin/users/{encodeURIComponent(L.data.accountId)}">Account page</a>{/if}
         </section>
         <section class="adm-sec">
-          <h3 class="adm-label">Held now</h3>
+          <h3 class="adm-label">Active</h3>
           <dl class="adm-kv">
             {#if L.data.by === 'source'}
               <dt>Roles</dt><dd>{sum.roles}</dd><dt>Badges</dt><dd>{sum.badges}</dd><dt>Paints</dt><dd>{sum.paints}</dd>
             {:else}
               <dt>Holders</dt><dd>{L.data.grants.length - sum.gone}</dd>
             {/if}
-            <dt>Taken away</dt><dd>{sum.gone}</dd>
+            <dt>Revoked</dt><dd>{sum.gone}</dd>
           </dl>
         </section>
         <section class="adm-sec">
@@ -315,11 +315,11 @@
           <dl class="adm-kv">
             {#each NODE_KINDS.filter((k) => counts[k]) as k (k)}<dt>{NODE_LABEL[k]}</dt><dd>{count(counts[k])}</dd>{/each}
           </dl>
-          <p class="none">Pick a node to see how it was given. Drag to move, scroll to zoom, double-click an item for its holders.</p>
+          <p class="none">Select a node to see how it was granted. Drag to pan, scroll to zoom, or double-click an item to view its holders.</p>
         </section>
       </div>
     {:else}
-      <p class="none">Pick an account or an item, then a node to see who gave it and when.</p>
+      <p class="none">Select an account or item, then click a node to see who granted it and when.</p>
     {/if}
   {/snippet}
 

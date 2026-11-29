@@ -25,7 +25,7 @@
   const line = $derived(text.trim());
 </script>
 
-<div class="bar" role="img" aria-label="Preview of the announcement">
+<div class="bar" role="img" aria-label="Announcement preview">
   <span class="kind"><Icon name={k.icon} size={15} /><span class="word">{k.label}</span></span>
   {#if emote && ready(emote)}
     <span class="art"><EmotePicture {emote} alt="" class="pic" /></span>

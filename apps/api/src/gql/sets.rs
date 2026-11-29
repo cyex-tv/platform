@@ -43,7 +43,7 @@ impl SetQuery {
         crate::limits::take_reads(state(ctx), client_ip(ctx), key.as_ref(), ids.len(), 0).map_err(
             |(wait, _)| {
                 api_error(crate::errors::rate_limited_in(
-                    "That's a lot of reads. Try again in a minute.",
+                    "Too many read requests. Try again in a minute.",
                     wait,
                 ))
             },

@@ -167,7 +167,7 @@ const paintFrom = (id, input, before) => ({
 export function cosmeticsAnswer(q, v, session, admin) {
   const has = (field) => new RegExp(`\\b${field}\\s*[({]`).test(q) || new RegExp(`\\b${field}\\s*$`, 'm').test(q);
   const mutation = /^\s*mutation/.test(q);
-  const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`This needs ${perm}.`, 'forbidden'));
+  const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   if (!mutation) {
     const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticImage', 'cosmeticEntitlements'].filter(has);
     if (!fields.length) return null;

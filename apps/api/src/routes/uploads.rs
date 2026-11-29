@@ -76,7 +76,7 @@ fn bad_form(message: &str) -> ApiError {
     tag = "cosmetics",
     request_body = NewDirectUpload,
     responses(
-        (status = 201, description = "The presigned upload.", body = DirectUpload),
+        (status = 201, description = "Presigned upload details.", body = DirectUpload),
         (status = 400, description = "`bad_form` or `bad_kind`.", body = ErrorBody),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`forbidden` (needs `cosmetics.manage`), `restricted`, `insufficient_scope` or `bad_origin`.", body = ErrorBody),
@@ -129,9 +129,9 @@ async fn create_upload(
     post,
     path = "/v1/cosmetics/images/uploads/{id}/finalize",
     tag = "cosmetics",
-    params(("id" = String, Path, description = "The upload's ID.")),
+    params(("id" = String, Path, description = "Upload ID.")),
     responses(
-        (status = 202, description = "Accepted; the files are being made, as for `POST /v1/cosmetics/images`.", body = CosmeticImageUploaded),
+        (status = 202, description = "Accepted. Files are processing, as with `POST /v1/cosmetics/images`.", body = CosmeticImageUploaded),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`forbidden`, `restricted`, `insufficient_scope` or `bad_origin`.", body = ErrorBody),
         (status = 404, description = "`not_found`: no such upload of yours.", body = ErrorBody),

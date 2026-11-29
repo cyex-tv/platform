@@ -50,7 +50,7 @@
 
   function add(raw: string) {
     const r = addTags(tags, raw, { clean, max });
-    note = r.over.length ? `Up to ${max} tags.` : r.repeated.length ? `#${r.repeated[0]} is already there.` : '';
+    note = r.over.length ? `Up to ${max} tags.` : r.repeated.length ? `#${r.repeated[0]} is already added.` : '';
     const added = r.tags.slice(tags.length);
     if (added.length) {
       said = `Added ${added.map((t) => `#${t}`).join(', ')}.`;

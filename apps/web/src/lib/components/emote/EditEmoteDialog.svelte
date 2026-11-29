@@ -65,7 +65,7 @@
     transferError = '';
   }
 
-  const message = (e: unknown) => (e instanceof Error && e.message ? e.message : 'That didn’t work.');
+  const message = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong. Try again.');
 
   async function save(ev: SubmitEvent) {
     ev.preventDefault();
@@ -188,7 +188,7 @@
         {#if tagError}<p class="ui-error">{tagError}</p>{/if}
         <label class="check"><input type="checkbox" bind:checked={zeroWidth} disabled={saving} /><span><strong>Zero-width</strong><span class="hint">Drawn over the emote before it, like a hat or rain.</span></span></label>
         <label class="check"><input type="checkbox" bind:checked={isPrivate} disabled={saving} /><span><strong>Private</strong><span class="hint">Only for your own channel: nobody else can find it or add it to their sets.</span></span></label>
-        <p class="hint">Listing is decided in review. A renamed or retagged emote goes back to review.</p>
+        <p class="hint">Public listing is decided during review. Renaming or retagging sends the emote back to review.</p>
         {#if saveError}<p class="ui-error" role="alert">{saveError}</p>{/if}
         <div><button class="ui-btn primary" type="submit" disabled={saving || !changed || !!nameError || !!tagError}>{saving ? 'Saving…' : 'Save'}</button></div>
       </form>
@@ -213,7 +213,7 @@
               </div>
               {#if asking === r.part}
                 <div class="deny">
-                  <label class="k" for="{uid}-reason-{r.part}">Reason (the owner sees it)</label>
+                  <label class="k" for="{uid}-reason-{r.part}">Reason (visible to the owner)</label>
                   <textarea id="{uid}-reason-{r.part}" class="ui-input" rows="2" maxlength="500" bind:value={reason}></textarea>
                   <div class="btns">
                     <button class="ui-btn small danger" type="button" disabled={busyPart !== null || !reason.trim()} onclick={() => decide(r.part, 'DENY')}>{busyPart === r.part ? 'Denying…' : 'Confirm deny'}</button>
@@ -232,7 +232,7 @@
       <section class="part" aria-label="Transfer ownership">
         <h3 class="lbl">Transfer ownership</h3>
         <form class="find" onsubmit={find} role="search">
-          <input class="ui-input" type="search" bind:value={query} placeholder="Name, or a profile link" aria-label="Find an account by name or profile link" autocomplete="off" spellcheck="false" />
+          <input class="ui-input" type="search" bind:value={query} placeholder="Name or profile link…" aria-label="Find an account by name or profile link" autocomplete="off" spellcheck="false" />
           <button class="ui-btn secondary" type="submit" disabled={searching || !query.trim()}>{searching ? 'Searching…' : 'Search'}</button>
         </form>
         {#if results}
@@ -253,7 +253,7 @@
         {#if picked}
           <div class="btns">
             {#if confirming}
-              <button class="ui-btn danger" type="button" disabled={transferring} onclick={transfer}>{transferring ? 'Moving…' : `Confirm: give to ${clean(picked.displayName)}`}</button>
+              <button class="ui-btn danger" type="button" disabled={transferring} onclick={transfer}>{transferring ? 'Transferring…' : `Confirm transfer to ${clean(picked.displayName)}`}</button>
               <button class="ui-btn ghost" type="button" onclick={() => (confirming = false)}>Cancel</button>
             {:else}
               <button class="ui-btn secondary" type="button" onclick={() => (confirming = true)}>Transfer to {clean(picked.displayName)}</button>

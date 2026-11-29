@@ -26,9 +26,9 @@
     { value: 'full', label: 'Off' },
   ];
   const HINT: Record<MotionPref, string> = {
-    system: 'Follows your device: less motion when it asks for less.',
-    reduce: 'No sliding, zooming or animated transitions on cyex.tv, and animated emotes and paints stay still.',
-    full: 'cyex.tv keeps its motion, even when your device asks for less.',
+    system: 'Follows your device’s reduced motion setting.',
+    reduce: 'Disables animated transitions on cyex.tv and pauses animated emotes and paints.',
+    full: 'Keeps all animations on cyex.tv, even if your device prefers reduced motion.',
   };
 </script>
 
@@ -37,7 +37,7 @@
 <div class="narrow">
   <PageHead title="Appearance" line="Saved on this device only." />
   <Section title="Theme">
-    <Row label="Theme" hint="Dark or light, the same switch as the header’s.">
+    <Row label="Theme" hint="Choose dark or light mode. Syncs with the switch in the header.">
       <Segmented label="Theme" options={[...THEMES]} value={theme.light ? 'light' : 'dark'} onchange={(v) => { if ((v === 'light') !== theme.light) toggleTheme(); }} />
     </Row>
   </Section>

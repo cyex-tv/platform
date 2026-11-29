@@ -26,7 +26,7 @@
       const r = (await gql(ACCOUNT_REPORTS, { accountId })).accountReports;
       if (mine === seq) data = r;
     } catch (e) {
-      if (mine === seq) problem = e instanceof Error ? e.message : 'That didn’t load.';
+      if (mine === seq) problem = e instanceof Error ? e.message : 'Couldn’t load reports.';
     }
   }
   $effect(() => {
@@ -68,7 +68,7 @@
 
 <Box title="Reports">
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load reports">
       {problem}
       {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={load}>Try again</button>{/snippet}
     </State>
@@ -76,9 +76,9 @@
     <State bare kind="loading" title="Loading reports…" />
   {:else}
     <h3 class="box-sub">About their emotes</h3>
-    {@render list(data.about, 'reporter', 'No one has reported their emotes.', 'about')}
+    {@render list(data.about, 'reporter', 'No reports against their emotes.', 'about')}
     <h3 class="box-sub">Filed by them</h3>
-    {@render list(data.by, 'owner', 'They haven’t reported anything.', 'by')}
+    {@render list(data.by, 'owner', 'No reports filed.', 'by')}
   {/if}
 </Box>
 

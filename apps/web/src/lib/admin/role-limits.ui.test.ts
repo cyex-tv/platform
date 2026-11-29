@@ -17,11 +17,11 @@ describe('the role editor’s Limits', () => {
     const api = screen.getByLabelText('API requests') as HTMLInputElement;
     expect(api.placeholder).toBe('600');
     expect(api.value).toBe('');
-    expect((screen.getByLabelText('Waiting for review') as HTMLInputElement).value).toBe('100');
+    expect((screen.getByLabelText('Pending review') as HTMLInputElement).value).toBe('100');
     // The tooltip is the box's description: what it counts and its default.
     const tip = document.getElementById(api.getAttribute('aria-describedby')!.split(' ')[0])!;
     expect(tip.getAttribute('role')).toBe('tooltip');
-    expect(tip.textContent).toContain('Default: 600 a minute.');
+    expect(tip.textContent).toContain('Default: 600 per minute.');
     const pendingTip = document.getElementById('limit-pending_emotes-tip')!;
     expect(pendingTip.textContent).toContain('Default: 20 at once.');
   });
@@ -32,10 +32,10 @@ describe('the role editor’s Limits', () => {
     expect(screen.queryByText(/^1 to/)).toBeNull();
     const api = screen.getByLabelText('API requests') as HTMLInputElement;
     await fireEvent.input(api, { target: { value: 'fast' } });
-    expect(screen.getByText('A whole number, or empty for the default.')).toBeTruthy();
+    expect(screen.getByText('Enter a whole number, or leave empty for the default.')).toBeTruthy();
     expect(api.getAttribute('aria-invalid')).toBe('true');
     await rerender({ tried: true });
-    expect(screen.getByText('1 to 1.000.000.')).toBeTruthy();
+    expect(screen.getByText('Must be between 1 and 1.000.000.')).toBeTruthy();
   });
 
   it('can be shown read-only', () => {

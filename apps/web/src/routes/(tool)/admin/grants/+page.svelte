@@ -97,7 +97,7 @@
       try {
         if (what === 'ROLE') await gql(ASSIGN_ROLE, { accountId: r.account!.id, roleId: item });
         else await gql(GRANT_COSMETIC, { input: { accountId: r.account!.id, kind: what as CosmeticKind, cosmeticId: item, reason: reason.trim() } });
-        r.result = { ok: true, text: what === 'ROLE' ? 'Role given' : 'Given' };
+        r.result = { ok: true, text: what === 'ROLE' ? 'Role assigned' : 'Granted' };
         ok++;
       } catch (e) {
         const code = e instanceof ApiError ? e.code : '';
@@ -105,13 +105,13 @@
           fail(e);
           break;
         }
-        r.result = { ok: false, text: code === 'already_owned' ? 'Has it already' : e instanceof Error && e.message ? e.message : 'Didn’t go through' };
+        r.result = { ok: false, text: code === 'already_owned' ? 'Already has it' : e instanceof Error && e.message ? e.message : 'Failed' };
       }
       running = { done: i + 1, total: todo.length };
     }
     running = null;
     const left = todo.length - ok;
-    notify(`${clean(itemName)} given to ${count(ok)} ${ok === 1 ? 'account' : 'accounts'}${left ? `; ${count(left)} didn’t take it` : ''}.`, left > 0 && ok === 0);
+    notify(`Granted ${clean(itemName)} to ${count(ok)} ${ok === 1 ? 'account' : 'accounts'}${left ? `; ${count(left)} failed` : ''}.`, left > 0 && ok === 0);
   }
 
   // Add someone by name: the picked person's first login joins the list (`platform:login`).
@@ -130,23 +130,23 @@
   }
 </script>
 
-<svelte:head><title>Give to many - Admin - cyex.tv</title></svelte:head>
+<svelte:head><title>Bulk grant - Admin - cyex.tv</title></svelte:head>
 
 {#if !mayCosmetics && !mayRoles}
-  <Bar title="Give to many" />
-  <State title="Nothing to give here.">This needs Give cosmetics, or Assign roles.</State>
+  <Bar title="Bulk grant" />
+  <State title="You don’t have access.">Requires “Grant cosmetics” or “Assign roles”.</State>
 {:else}
-<Split label="Result" open={true} onclose={() => {}} stack="top">
-  <Bar title="Give to many" count={parsed.valid ? `${count(parsed.valid)} ${parsed.valid === 1 ? 'login' : 'logins'}` : null} />
-  <LoadGate source={L} label="Loading what you can give…">
+<Split label="Summary" open={true} onclose={() => {}} stack="top">
+  <Bar title="Bulk grant" count={parsed.valid ? `${count(parsed.valid)} ${parsed.valid === 1 ? 'login' : 'logins'}` : null} />
+  <LoadGate source={L} label="Loading items…">
   {#snippet children()}
-    <form onsubmit={check} aria-label="Give to many">
+    <form onsubmit={check} aria-label="Bulk grant">
       <section class="adm-flat" aria-labelledby="step-what">
-        <h2 class="adm-label" id="step-what">What to give</h2>
+        <h2 class="adm-label" id="step-what">What to grant</h2>
         {#if options.length > 1}
           <div class="adm-lv">
-            <span class="l">Kind</span>
-            <div class="v"><Segmented label="What to give" size="s" options={options} value={what} onchange={(v) => (what = v)} /></div>
+            <span class="l">Type</span>
+            <div class="v"><Segmented label="Item type" size="s" options={options} value={what} onchange={(v) => (what = v)} /></div>
           </div>
         {/if}
         <label class="adm-lv">
@@ -170,7 +170,7 @@
       </section>
 
       <section class="adm-flat" aria-labelledby="step-who">
-        <h2 class="adm-label" id="step-who">People <span class="n" id="logins-count" aria-live="polite">
+        <h2 class="adm-label" id="step-who">Recipients <span class="n" id="logins-count" aria-live="polite">
           {#if parsed.logins.length}{count(parsed.valid)} ready{#if parsed.odd.length}<span class="miss">{' · '}{count(parsed.odd.length)} can’t be a login</span>{/if}{#if parsed.extra}<span class="miss">{' · '}{count(parsed.extra)} over the {BATCH_MAX} a check takes</span>{/if}{:else}none yet{/if}
         </span></h2>
         <label class="adm-lv top">
@@ -199,13 +199,13 @@
     </form>
 
     <section class="adm-flat" aria-labelledby="res-title" aria-busy={checking}>
-      <h2 id="res-title" class="adm-label">Check
+      <h2 id="res-title" class="adm-label">Account check
         {#if rows}<span class="n">{count(rows.length - unmatched)} found{#if unmatched}{' · '}<span class="miss">{count(unmatched)} not found</span>{/if}</span>{/if}
       </h2>
       {#if !rows}
-        <p class="ui-hint none">Nothing checked yet. Each login shows the account it names, or why there is none.</p>
+        <p class="ui-hint none">Not checked yet. Check logins to preview matched accounts and any errors.</p>
       {:else}
-        {#if stale}<p class="ui-hint stale"><Icon name="refresh" size={14} /> The list changed since the check. Check again before giving.</p>{/if}
+        {#if stale}<p class="ui-hint stale"><Icon name="refresh" size={14} /> The list changed since your last check. Check logins again before granting.</p>{/if}
         <ul class="adm-rows res">
           {#each rows as r (r.login)}
             <li class:bad={!r.account}>
@@ -225,32 +225,32 @@
   </LoadGate>
 
   {#snippet panel()}
-    <div class="adm-ip-head"><span class="adm-label">Result</span></div>
+    <div class="adm-ip-head"><span class="adm-label">Summary</span></div>
     <div class="adm-ip-body">
       <section class="adm-sec">
         <h2 class="adm-name"><bdi>{itemName ? clean(itemName) : 'Nothing picked'}</bdi></h2>
         <p class="adm-flags"><span>{what === 'BADGE' ? 'Badge' : what === 'PAINT' ? 'Paint' : 'Role'}</span></p>
       </section>
       <section class="adm-sec">
-        <h3 class="adm-label">Who gets it</h3>
+        <h3 class="adm-label">Recipients</h3>
         <dl class="adm-kv">
-          <dt>Logins pasted</dt><dd>{count(parsed.valid)}</dd>
+          <dt>Logins entered</dt><dd>{count(parsed.valid)}</dd>
           <dt>Accounts found</dt><dd>{rows ? count(rows.length - unmatched) : 'Not checked'}</dd>
           {#if rows}<dt>Not found</dt><dd>{count(unmatched)}</dd>{/if}
-          <dt>Will get it</dt><dd>{rows ? count(matched.length) : 'n/a'}</dd>
-          {#if rows && doneCount + failCount > 0}<dt>Given</dt><dd>{count(doneCount)}</dd><dt>Didn’t take it</dt><dd>{count(failCount)}</dd>{/if}
+          <dt>Ready to grant</dt><dd>{rows ? count(matched.length) : 'n/a'}</dd>
+          {#if rows && doneCount + failCount > 0}<dt>Granted</dt><dd>{count(doneCount)}</dd><dt>Failed</dt><dd>{count(failCount)}</dd>{/if}
         </dl>
       </section>
       <section class="adm-sec">
         {#if running}
-          <p class="ui-hint adm-num" aria-live="polite">Giving {count(running.done)} of {count(running.total)}…</p>
+          <p class="ui-hint adm-num" aria-live="polite">Granting {count(running.done)} of {count(running.total)}…</p>
         {:else if rows}
-          <p class="ui-hint">{#if matched.length}{clean(itemName) || 'Nothing picked'} goes to {count(matched.length)} {matched.length === 1 ? 'account' : 'accounts'}.{:else}Nobody left to give it to.{/if}</p>
+          <p class="ui-hint">{#if matched.length}{clean(itemName) || 'Nothing selected'} will be granted to {count(matched.length)} {matched.length === 1 ? 'account' : 'accounts'}.{:else}No eligible accounts.{/if}</p>
         {/if}
         <div class="adm-acts">
           <button class="ui-btn primary" type="button" onclick={give}
             disabled={!rows || !!running || stale || !matched.length || !item || (needsReason && !reason.trim())}>
-            Give to {count(matched.length)}
+            Grant to {count(matched.length)}
           </button>
         </div>
       </section>

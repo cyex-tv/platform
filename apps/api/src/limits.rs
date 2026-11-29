@@ -760,7 +760,7 @@ pub fn heavy_read(state: &AppState, caller: Option<&Caller>, ip: &str) -> ApiRes
             &person_key(caller, ip),
             caller.map(|c| c.account_id),
         )
-        .map_err(|wait| rate_limited_in("That's a lot of reads. Try again in a minute.", wait))
+        .map_err(|wait| rate_limited_in("Too many read requests. Try again in a minute.", wait))
 }
 
 /// Takes one token of the `account_search` limit.
@@ -772,7 +772,7 @@ pub fn account_search(state: &AppState, caller: Option<&Caller>, ip: &str) -> Ap
             &person_key(caller, ip),
             caller.map(|c| c.account_id),
         )
-        .map_err(|wait| rate_limited_in("That's a lot of searches. Try again in a minute.", wait))
+        .map_err(|wait| rate_limited_in("Too many searches. Try again in a minute.", wait))
 }
 
 /// Takes one token of the `quick_search` limit.
@@ -784,7 +784,7 @@ pub fn quick_search(state: &AppState, caller: Option<&Caller>, ip: &str) -> ApiR
             &person_key(caller, ip),
             caller.map(|c| c.account_id),
         )
-        .map_err(|wait| rate_limited_in("That's a lot of searches. Try again in a minute.", wait))
+        .map_err(|wait| rate_limited_in("Too many searches. Try again in a minute.", wait))
 }
 
 /// Charges a bulk read of `n` IDs `n` public reads in all, as that many single reads would cost

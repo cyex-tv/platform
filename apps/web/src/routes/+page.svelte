@@ -31,7 +31,7 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="copy">
       <h1 id="hero-title">Emotes for every chat</h1>
-      <p class="hero-lead">Upload your own, put them in your channel's set, and chat sees them on Twitch and Kick.</p>
+      <p class="hero-lead">Upload your own, add them to your channel’s set, and use them in Twitch and Kick chat.</p>
       <div class="actions">
         <a class="btn btn-primary flat" href="/search">Explore emotes <span class="arrow"><Icon name="arrow-right" /></span></a>
         <a class="btn" href="#start">Get the extension</a>
@@ -47,10 +47,10 @@
         <div class="mount"><ShowcaseArt kind="extension" /></div>
         <div class="text">
           <h3>Browser extension</h3>
-          <p>Adds cyex.tv emotes, badges and name paints to Twitch and Kick chat on the web. Install it once and every channel's set shows up as you chat.</p>
+          <p>Adds cyex.tv emotes, badges, and name paints to Twitch and Kick chat in your browser. Install it once and every channel’s set appears as you chat.</p>
           <div class="foot">
             <ExtensionMenu />
-            <p class="fine">Chrome, Edge, Firefox, Opera and Brave · In early testing</p>
+            <p class="fine">Chrome, Edge, Firefox, Opera, and Brave · Early testing</p>
           </div>
         </div>
       </li>
@@ -58,21 +58,10 @@
         <div class="mount"><ShowcaseArt kind="deck" /></div>
         <div class="text">
           <h3>cyex deck</h3>
-          <p>A light Twitch app for Windows from the cyex family. cyex.tv emotes come to it in an update, with nothing to set up.</p>
+          <p>A lightweight Windows app for Twitch. Built-in cyex.tv emote support is coming in an update, with no setup needed.</p>
           <div class="foot">
             <a class="btn btn-s" href={deck.url}><Icon name="download" size={16} />Download for Windows</a>
             <p class="fine">Version {deck.version}{deck.prerelease ? ' · Pre-release' : ''} · <a class="quiet" href="https://cyex.app/deck">About cyex deck</a></p>
-          </div>
-        </div>
-      </li>
-      <li class="show" use:reveal>
-        <div class="mount"><ShowcaseArt kind="api" /></div>
-        <div class="text">
-          <h3>Open API</h3>
-          <p>GraphQL and REST for bots, overlays and chat clients. Public data needs no key, so your first request is a copy and paste away.</p>
-          <div class="foot">
-            <a class="btn btn-s" href="/developers">Read the guide <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
-            <p class="fine"><a class="quiet" href="/developers/reference">API reference</a></p>
           </div>
         </div>
       </li>
@@ -84,6 +73,17 @@
           <div class="foot">
             <a class="btn btn-s" href="/shop">Open the shop <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
             <p class="fine">Badges and paints for sale</p>
+          </div>
+        </div>
+      </li>
+      <li class="show" use:reveal>
+        <div class="mount"><ShowcaseArt kind="api" /></div>
+        <div class="text">
+          <h3>Open API</h3>
+          <p>GraphQL and REST for bots, overlays, and chat clients. Public data needs no key, so you can make your first request right away.</p>
+          <div class="foot">
+            <a class="btn btn-s" href="/developers">Read the guide <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
+            <p class="fine"><a class="quiet" href="/developers/reference">API reference</a></p>
           </div>
         </div>
       </li>
@@ -101,10 +101,9 @@
   .landing { --display: 'Panchang', 'Panchang Fallback', var(--font); }
   .hero h1, .block-title, .show h3 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; word-spacing: .12em; }
   .landing { max-width: 1480px; margin-inline: auto; }
-  /* Hero: one surface mount, copy beside the logo (the logo above the copy on phones). */
+  /* Hero: copy beside the logo, straight on the page (the logo above the copy on phones). */
   .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); align-items: center; gap: 24px 48px;
-    padding: clamp(24px, 4vw, 64px); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface);
-    overflow: hidden; }
+    padding-block: clamp(16px, 3vw, 48px); }
   .hero h1 { font-size: clamp(27px, 3.46vw, 49px); line-height: 1.12; max-width: 12ch; }
   .hero-lead { margin: 16px 0 0; font-size: var(--t-lead); line-height: 1.5; color: var(--muted); max-width: 42ch; }
   .actions { margin-top: 28px; }
@@ -124,17 +123,17 @@
   .arrow { display: inline-flex; }
 
   .block-title { font-size: 20px; line-height: 1.2; }
-  .block { margin-top: clamp(40px, 4vw, 56px); scroll-margin-top: calc(var(--nav-h) + 20px); }
+  .block { margin-top: clamp(40px, 4vw, 56px); scroll-margin-top: calc(var(--top-h) + 20px); }
 
   /* The ways in: one under the other, the picture and the text trading sides each row. */
   .shows { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(32px, 4.5vw, 64px); }
   .show { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: 24px clamp(32px, 5vw, 72px); }
   .show:nth-child(even) { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
   .show:nth-child(even) .mount { order: 2; }
-  .mount { display: grid; place-items: center; aspect-ratio: 2 / 1; min-width: 0;
-    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
-  /* The same picture in every mount, at the same size. */
-  .mount :global(.art) { width: clamp(150px, 42%, 252px); height: auto; }
+  /* The picture straight on the page, no box around it. */
+  .mount { display: grid; place-items: center; min-width: 0; }
+  /* The same picture in every row, at the same size. */
+  .mount :global(.art) { width: clamp(180px, 62%, 320px); height: auto; }
   .text { min-width: 0; max-width: 46ch; }
   .show:nth-child(even) .text { justify-self: end; }
   .show h3 { font-size: calc(var(--t-h3-sub) * .72); line-height: 1.2; text-wrap: balance; }

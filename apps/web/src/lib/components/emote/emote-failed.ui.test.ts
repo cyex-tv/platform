@@ -41,8 +41,8 @@ describe('a failed upload', () => {
   it('says so on the emote page, with one action: delete', () => {
     render(EmoteView, { emote: emote(), more: [], channels: null, channelCount: 0, back: { href: '/search', label: 'All emotes', back: false } });
     const box = within(screen.getByTestId('emote-stage')).getByTestId('emote-failed');
-    expect(box.textContent).toMatch(/couldn’t make this emote’s image/);
-    expect(screen.queryByText(/still being made/)).toBeNull();
+    expect(box.textContent).toMatch(/couldn’t process this emote/i);
+    expect(screen.queryByText(/processing this emote/i)).toBeNull();
     const links = within(box).getAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual(['Delete emote']);
     expect(links[0].getAttribute('href')).toBe('/me/emotes/E1');
@@ -51,7 +51,7 @@ describe('a failed upload', () => {
   it('still says processing while the job is running', () => {
     render(EmoteView, { emote: emote({ processing: 'PROCESSING' } as Partial<PageEmote>), more: [], channels: null, channelCount: 0, back: { href: '/search', label: 'All emotes', back: false } });
     expect(screen.queryByTestId('emote-failed')).toBeNull();
-    expect(screen.getByText(/still being made/)).toBeTruthy();
+    expect(screen.getByText(/processing this emote/i)).toBeTruthy();
   });
 
   it('shows Failed on the tile instead of Processing', () => {

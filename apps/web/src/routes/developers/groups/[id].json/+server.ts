@@ -9,6 +9,6 @@ export const entries: EntryGenerator = () => lazyGroupIds().map((id) => ({ id })
 
 export const GET: RequestHandler = ({ params }) => {
   const payload = groupPayload(params.id);
-  if (!payload) error(404, 'No such group');
+  if (!payload) error(404, 'Group not found');
   return json(payload);
 };

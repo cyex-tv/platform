@@ -126,7 +126,7 @@
     if (x.sel !== sel && !x.refused) note = '';
     sel = x.sel;
     if (x.refused) {
-      note = `That’s ${CAP}, the most at once. Add these first, then pick more.`;
+      note = `You can select up to ${CAP} emotes at a time. Add these first, then select more.`;
       clearTimeout(noteTimer);
       noteTimer = setTimeout(() => (note = ''), 4000);
     }
@@ -191,7 +191,7 @@
   {#if s}
     <title>{name} - cyex.tv</title>
   {:else}
-    <title>No set here - cyex.tv</title>
+    <title>Set not found - cyex.tv</title>
   {/if}
 </svelte:head>
 
@@ -219,12 +219,12 @@
         </div>
       </PanelBlock>
     </div>
-    <PanelBlock title="Facts">
-      <FactRows label="Facts" items={[
+    <PanelBlock title="Details">
+      <FactRows label="Details" items={[
         ...(owner ? [{ label: 'Owner', key: 'owner' }] : []),
-        { label: 'Kind', value: KIND[s.kind] ?? 'Set' },
+        { label: 'Type', value: KIND[s.kind] ?? 'Set' },
         { label: 'Emotes', key: 'cap' },
-        ...(s.createdAt ? [{ label: 'Made', key: 'made' }] : []),
+        ...(s.createdAt ? [{ label: 'Created', key: 'made' }] : []),
       ]}>
         {#snippet value(k)}
           {#if k === 'owner' && owner}<a class="owner" href="/users/{owner.id}"><Avatar src={owner.avatar} name={owner.displayName} size={20} /><bdi>{clean(owner.displayName)}</bdi></a>
@@ -250,7 +250,7 @@
           </ul>
           {#if editorList.length > 10}<p class="pb-hint">And {count(editorList.length - 10)} more.</p>{/if}
         {:else}
-          <p class="pb-hint">Nobody else edits this set. Only you see this.</p>
+          <p class="pb-hint">No other editors. Only you can see this.</p>
         {/if}
       </PanelBlock>
     {/if}
@@ -280,7 +280,7 @@
               </a>
             {/if}
             {#if unlisted}
-              <span class="mark" title="Only people with the link can find it"><Icon name="link" size={15} />Unlisted</span>
+              <span class="mark" title="Only people with the link can open this set"><Icon name="link" size={15} />Unlisted</span>
             {/if}
           </p>
           <div class="actions narrow-only">
@@ -296,7 +296,7 @@
           <label class="find">
             <span class="sr-only">Search this set</span>
             <Icon name="search" size={16} />
-            <input class="input" type="search" placeholder="Search this set" bind:value={query} autocomplete="off" data-page-search />
+            <input class="input" type="search" placeholder="Search this set…" bind:value={query} autocomplete="off" data-page-search />
           </label>
           <p class="total" aria-live="polite">
             {needle ? `${count(shown.length)} of ${count(members.length)}` : count(members.length)}
@@ -307,15 +307,15 @@
       {/if}
 
       {#if members.length === 0}
-        <State title="No emotes in this set yet.">
-          {#if mine}Add some from the set’s editor.{:else}Nothing has been added to it yet.{/if}
+        <State title="This set is empty.">
+          {#if mine}Open the set editor to add emotes.{:else}No emotes have been added yet.{/if}
           {#snippet actions()}
             {#if mine}<a class="btn btn-s btn-primary" href="/me/sets/{s.id}">Add emotes</a>{:else}<a class="btn btn-s" href="/search">Browse emotes</a>{/if}
           {/snippet}
         </State>
       {:else if shown.length === 0}
         <State title="Nothing matches “{needle}”.">
-          No emote in this set has that in its name.
+          No emotes in this set match that name.
           {#snippet actions()}
             <button class="btn btn-s" type="button" onclick={() => (query = '')}>Clear search</button>
           {/snippet}
@@ -344,17 +344,17 @@
   {/key}
 {:else if asked === undefined}
   <ColumnLayout top>
-    <div class="missing"><State kind="loading" title="Looking for this set…" /></div>
+    <div class="missing"><State kind="loading" title="Loading set…" /></div>
   </ColumnLayout>
 {:else}
   <ColumnLayout top>
     <div class="missing">
       <a class="back" href="/search"><Icon name="arrow-left" />All emotes</a>
-      <State level={1} role="status" title="No set here.">
-        It may be private, its owner may have deleted it, or the link is missing a character.
+      <State level={1} role="status" title="Set not found.">
+        It may be private or deleted, or the link may be wrong.
         {#snippet actions()}
           <a class="btn btn-s btn-primary" href="/search">Browse emotes</a>
-          <a class="btn btn-s" href="/">Front page</a>
+          <a class="btn btn-s" href="/">Home</a>
         {/snippet}
       </State>
     </div>

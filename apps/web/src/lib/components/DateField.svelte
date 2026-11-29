@@ -26,7 +26,7 @@
 
 <div class="df">
   <span class="ui-label">{label}</span>
-  <Popover label={`Pick the ${label.toLowerCase()} date`} width="260px" bind:open>
+  <Popover label={`Select ${label.toLowerCase()} date`} width="260px" bind:open>
     {#snippet trigger(props)}
       <button class="ui-btn secondary date" type="button" {...props} aria-label="{label}: {dayLabel(value) || 'any date'}">
         <Icon name="calendar" size={14} /><span class="ui-num" class:none={!value}>{dayLabel(value) || 'Any date'}</span>
@@ -37,7 +37,7 @@
       <input id="{uid}-d" class="ui-input" type="date" bind:value={day} />
       <div class="acts">
         <button class="ui-btn ghost small" type="button" onclick={() => { open = false; onchange(''); }}>Clear</button>
-        <button class="ui-btn primary small" type="submit">Go</button>
+        <button class="ui-btn primary small" type="submit">Apply</button>
       </div>
     </form>
   </Popover>

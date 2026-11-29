@@ -17,7 +17,7 @@
     load={async () => (await gql(STAFF_NOTES, { accountId })).staffNotes}
     add={async (body) => (await gql(ADD_STAFF_NOTE, { accountId, body })).addStaffNote}
     remove={(id) => gql(DELETE_STAFF_NOTE, { id })}
-    placeholder="A note only staff see: context, warnings, what was agreed."
+    placeholder="Note visible to staff only: context, warnings, or agreements."
     oncount={(n) => (shown = n)}
   />
 </Box>

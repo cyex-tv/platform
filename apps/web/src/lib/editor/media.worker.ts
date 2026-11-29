@@ -61,7 +61,7 @@ async function decode(id: number, file: Blob, budget: Budget) {
   const bytes = new Uint8Array(buf);
   const kind = sniff(bytes);
   const s: Sink = { id, budget };
-  if (kind === 'unknown') throw new Failure('That file isn’t a picture or video the editor can open.');
+  if (kind === 'unknown') throw new Failure('This file isn’t a supported picture or video format.');
   if (kind === 'webm') return post({ type: 'error', id, code: 'video-fallback', message: '' });
   if (kind === 'mp4') return decodeMp4(s, buf);
   const mime = MIME[kind];
@@ -174,7 +174,7 @@ async function still(s: Sink, kind: MediaKind, file: Blob) {
   try {
     pic = await createImageBitmap(file);
   } catch {
-    throw new Failure(kind === 'avif' ? 'This browser can’t open AVIF pictures. Save it as PNG or WebP first.' : 'That file doesn’t open as a picture.');
+    throw new Failure(kind === 'avif' ? 'Your browser can’t open AVIF files. Save it as PNG or WebP first.' : 'Couldn’t open this file as a picture.');
   }
   const fit = meta(s, kind, pic.width, pic.height, 1);
   const bitmap = fit.scale === 1 ? pic : new Scaler(fit.width, fit.height).bitmap(pic);
@@ -225,7 +225,7 @@ async function decodeMp4(s: Sink, buf: ArrayBuffer) {
   const movie = info as Movie | null;
   if (failed || !movie) return fallback();
   const track = movie.videoTracks[0];
-  if (!track) throw new Failure('That video has no picture track.');
+  if (!track) throw new Failure('This video has no video track.');
   const config: VideoDecoderConfig = {
     codec: track.codec.startsWith('vp08') ? 'vp8' : track.codec,
     codedWidth: track.video?.width ?? track.track_width,
@@ -382,7 +382,7 @@ self.onmessage = (ev: MessageEvent<WorkerIn>) => {
     } catch (e) {
       encodings.delete(m.id);
       if (e instanceof Cancel) return;
-      post({ type: 'error', id: m.id, code: e instanceof Failure && e.message === 'no-webp' ? 'no-webp' : 'failed', message: e instanceof Failure ? e.message : 'The editor couldn’t read that file.' });
+      post({ type: 'error', id: m.id, code: e instanceof Failure && e.message === 'no-webp' ? 'no-webp' : 'failed', message: e instanceof Failure ? e.message : 'Couldn’t read this file.' });
     }
   };
   queue = queue.then(run, run);

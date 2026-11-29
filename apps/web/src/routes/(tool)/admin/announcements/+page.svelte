@@ -61,7 +61,7 @@
   }
 
   async function saved(changed: boolean) {
-    notify(changed ? 'Announcement changed.' : 'Announcement saved.');
+    notify(changed ? 'Announcement updated.' : 'Announcement saved.');
     pick(null);
     await L.reload();
     banner.load(true);
@@ -83,11 +83,11 @@
   }
 
   // In its window but not shown: a newer one is up (only one shows at a time).
-  const PHASE = { live: 'Behind a newer one', scheduled: 'Scheduled', ended: 'Ended' } as const;
+  const PHASE = { live: 'Hidden by newer', scheduled: 'Scheduled', ended: 'Ended' } as const;
   function when(a: Row): string {
     const parts = [`from ${date(a.startsAt ?? a.createdAt)}`];
     if (a.endedAt) parts.push(`ended ${date(a.endedAt)}`);
-    else parts.push(a.endsAt ? `until ${date(a.endsAt)}` : 'until you end it');
+    else parts.push(a.endsAt ? `until ${date(a.endsAt)}` : 'until ended');
     return parts.join(' · ');
   }
   const editable = (a: Row) => phase(a, Date.now()) !== 'ended';
@@ -109,7 +109,7 @@
       {#snippet children(d)}
         {#if !d.rows.length}
           <State title="No announcements yet.">
-            Tell everyone about maintenance, news or an event. It shows under the header until it ends.
+            Post site-wide banners for maintenance, news, or events. They appear below the header until ended.
             {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => pick('new')}>New announcement</button>{/snippet}
           </State>
         {:else}
@@ -136,7 +136,7 @@
 
     {#snippet empty()}
       <div class="adm-ip-head"><span class="adm-label">Announcement</span></div>
-      <p class="none">Pick an announcement to change or end it, or start a new one.</p>
+      <p class="none">Select an announcement to edit or end it, or create a new one.</p>
     {/snippet}
 
     {#snippet panel()}
@@ -154,7 +154,7 @@
             {/key}
             <section class="adm-sec">
               <div class="adm-acts row">
-                <Confirm small label="End now" confirm="Click again to end it now" {busy} onconfirm={() => end(picked!)} />
+                <Confirm small label="End now" confirm="Click again to end" {busy} onconfirm={() => end(picked!)} />
               </div>
             </section>
           {:else if picked}
@@ -164,9 +164,9 @@
               <AnnouncementPreview kind={picked.kind} text={picked.text} href={safeLink(picked.linkUrl)} linkLabel={picked.linkLabel ?? ''} emote={picked.emote} emoteSet={!!picked.emote} badge={picked.emote ? null : (b ?? null)} />
             </section>
             <section class="adm-sec">
-              <h3 class="adm-label">Facts</h3>
+              <h3 class="adm-label">Details</h3>
               <dl class="adm-kv">
-                <dt>Kind</dt><dd>{KIND[picked.kind].label}</dd>
+                <dt>Type</dt><dd>{KIND[picked.kind].label}</dd>
                 <dt>From</dt><dd>{dateTime(picked.startsAt ?? picked.createdAt)}</dd>
                 <dt>Ended</dt><dd>{dateTime(picked.endedAt ?? picked.endsAt ?? '')}</dd>
                 {#if picked.linkUrl}<dt>Link</dt><dd class="mono">{picked.linkUrl}</dd>{/if}

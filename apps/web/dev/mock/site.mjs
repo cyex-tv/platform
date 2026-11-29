@@ -86,7 +86,7 @@ export const META = {
     id: 'file_scale_non_emote', what: 'The `scale` of a badge or paint picture file. It is 1, 2 or 4 for the chat sizes but 7, 14 and 28 for the larger badge sizes (128, 256 and 512 px), which is no scale of anything. Emote files keep `scale` (1 to 4) and are not affected.',
     since: '2026-11-26', sunset: '2027-11-26', replacement: "Read the file's `width` (and `height`): it is the contract for every file. `scale` stays in v1 and is only dropped for badge and paint files in v2.",
   }, {
-    id: 'emote_transfer_requests', what: 'Emote transfer requests: the `emoteTransferRequests` query (always empty) and the `acceptEmoteTransfer`, `declineEmoteTransfer` and `cancelEmoteTransfer` mutations (always `410 transfer_requests_retired`). Ownership can’t be requested any more.',
+    id: 'emote_transfer_requests', what: 'Emote transfer requests: the `emoteTransferRequests` query (always empty) and the `acceptEmoteTransfer`, `declineEmoteTransfer` and `cancelEmoteTransfer` mutations (always `410 transfer_requests_retired`). Ownership can’t be requested anymore.',
     since: '2026-11-27', sunset: '2027-06-01', replacement: 'None: staff with `emotes.transfer` move an emote directly with `transferEmote` (ADR 0039). Past transfers stay in the audit log.',
   }],
 };
@@ -94,7 +94,7 @@ const metaAnswer = () => ({ apiVersion: META.api_version, build: META.build, lim
 export function siteAnswer(q, v, session, admin) {
   const field = (name) => new RegExp(`\\b${name}\\b`).test(q);
   const data = {};
-  const needAdmin = () => (!session ? err('Sign in to use this.', 'signed_out') : !admin ? err('This needs site.announce.', 'forbidden') : null);
+  const needAdmin = () => (!session ? err('Sign in to use this.', 'signed_out') : !admin ? err('Requires site.announce.', 'forbidden') : null);
   if (/metas*{/.test(q)) data.meta = metaAnswer();
   if (field('activeAnnouncement')) data.activeAnnouncement = activeAnnouncement();
   if (/\{\s*announcements\s*\{/.test(q)) {

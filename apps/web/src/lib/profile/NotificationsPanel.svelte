@@ -27,16 +27,16 @@
   <div class="pick"><NotificationRow note={picked} variant="detail" /></div>
   <div class="back"><button class="ui-btn ghost small" type="button" onclick={close}>Close</button></div>
 {:else}
-  <PanelBlock title="In numbers">
+  <PanelBlock title="Summary">
     <FactRows items={[
       { label: 'Unread', value: inbox.items ? count(inbox.count) : '–', mono: true },
-      { label: 'Kept', value: inbox.items ? count(all.length) : '–', mono: true },
+      { label: 'Total', value: inbox.items ? count(all.length) : '–', mono: true },
       { label: 'Oldest', value: oldest ? date(oldest) : '–', mono: true },
     ]} />
-    <p class="pb-hint">cyex.tv keeps your latest 100 notifications. Pick one to read it in full.</p>
+    <p class="pb-hint">cyex.tv keeps your latest 100 notifications. Select one to read it in full.</p>
   </PanelBlock>
-  <PanelBlock title="What comes">
-    <LinkRows items={[{ href: '/me/settings/notifications', label: 'Notification settings', hint: 'Pick which kinds you get, here and as toasts', icon: 'settings' }]} />
+  <PanelBlock title="Preferences">
+    <LinkRows items={[{ href: '/me/settings/notifications', label: 'Notification settings', hint: 'Choose which notifications you receive', icon: 'settings' }]} />
   </PanelBlock>
 {/if}
 

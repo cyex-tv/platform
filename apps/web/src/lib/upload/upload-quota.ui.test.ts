@@ -36,7 +36,7 @@ describe('the upload form’s waiting count', () => {
   it('at the cap, Upload is off and the form says why', async () => {
     Object.assign(quota, { pending: 20, pendingMax: 20 });
     render(UploadDropHarness);
-    expect(await screen.findByText('You have 20 emotes waiting for review. Upload more once some are reviewed.')).toBeTruthy();
+    expect(await screen.findByText('You have 20 emotes waiting for review. You can upload more once some are reviewed.')).toBeTruthy();
     await fireEvent.drop(document.querySelector('.drop')!, { dataTransfer: { files: [png()] } });
     await waitFor(() => expect((screen.getByRole('button', { name: 'Upload' }) as HTMLButtonElement).disabled).toBe(true));
   });

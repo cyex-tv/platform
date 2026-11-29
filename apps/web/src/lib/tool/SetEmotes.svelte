@@ -85,7 +85,7 @@
       total = got[0].setEmotes.total;
     } catch (err) {
       if (mine !== token) return;
-      problem = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'The emotes didn’t load. Check your connection and try again.';
+      problem = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'Check your connection and try again.';
     } finally {
       if (mine === token) loading = false;
     }
@@ -106,7 +106,7 @@
       removedSince = 0;
     } catch {
       if (mine !== token) return;
-      moreProblem = 'That page didn’t load.';
+      moreProblem = 'Couldn’t load more.';
     } finally {
       if (mine === token) more = false;
     }
@@ -166,7 +166,7 @@
       notify('Saved.');
       void onchange({ kind: 'rename', id, from, to: alias.trim() });
     } catch (err) {
-      failure = err instanceof ApiError && err.message ? err.message : 'That didn’t work. Try again.';
+      failure = err instanceof ApiError && err.message ? err.message : 'Couldn’t save. Try again.';
     } finally {
       saving = false;
     }
@@ -208,20 +208,20 @@
     <span class="mtr"><Meter used={used} capacity={capacity} /></span>
     <label class="find">
       <Icon name="search" size={15} />
-      <input class="ui-input filter" type="search" bind:value={filter} placeholder="Filter this set" aria-label="Filter the set’s emotes" />
+      <input class="ui-input filter" type="search" bind:value={filter} placeholder="Filter this set…" aria-label="Filter emotes in this set" />
     </label>
   </div>
   {#if loading && items.length === 0}
-    <State bare kind="loading" title="Loading the emotes…" />
+    <State bare kind="loading" title="Loading emotes…" />
   {:else if problem}
-    <State bare kind="error" title="Couldn’t load the emotes">
+    <State bare kind="error" title="Couldn’t load emotes">
       {problem}
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={() => read(false)}>Try again</button>{/snippet}
     </State>
   {:else if items.length === 0 && !asked}
-    <State bare title="Nothing in this set yet">Add emotes from the panel below.</State>
+    <State bare title="No emotes in this set yet">Search below to add emotes.</State>
   {:else if items.length === 0}
-    <State bare title="No match">No emote here matches “{asked}”.</State>
+    <State bare title="No matches">No emotes match “{asked}”.</State>
   {:else}
     <div class="grid" bind:this={gridEl}>
       <EmoteGrid
@@ -261,9 +261,9 @@
 <Dialog bind:this={dialog} titleId="alias-title" onsubmit={save}>
   {#snippet heading()}Rename {#if aliasFor}<bdi>{aliasFor}</bdi>{:else}the emote{/if} in this set{/snippet}
   <label class="ui-field">
-    <span class="ui-label">Name here</span>
+    <span class="ui-label">Name in this set</span>
     <input class="ui-input" bind:value={alias} maxlength="100" spellcheck="false" aria-invalid={aliasError ? 'true' : undefined} />
-    {#if aliasError}<span class="ui-error">{aliasError}</span>{:else if failure}<span class="ui-error" role="alert">{failure}</span>{:else}<span class="ui-hint">Only this set; the emote keeps its own name.</span>{/if}
+    {#if aliasError}<span class="ui-error">{aliasError}</span>{:else if failure}<span class="ui-error" role="alert">{failure}</span>{:else}<span class="ui-hint">Only applies to this set. The emote’s original name won’t change.</span>{/if}
   </label>
   <label class="ui-row">
     <div><strong>Zero-width</strong><span class="ui-hint">Drawn over the emote before it.</span></div>

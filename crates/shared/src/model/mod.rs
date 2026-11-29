@@ -215,14 +215,14 @@ pub enum EditorPermission {
     /// See, rename, retag and delete the owner's emotes.
     #[serde(rename = "emote_manage")]
     EmoteManage,
-    /// Retired (ADR 0014, amendment 2026/11/22): only an emote's owner gives it away, and nobody
-    /// can ask for someone else's emote to be transferred. Kept so clients that send it still
+    /// Retired (ADR 0014, amendment 2026/11/22; ADR 0039): only cyex.tv staff transfer emote
+    /// ownership, and nobody can ask for someone else's emote to be transferred. Kept so clients that send it still
     /// parse; it is never granted, never listed and grants nothing (stored grants ignore it).
     #[serde(rename = "emote_transfer")]
     #[cfg_attr(
         feature = "graphql",
         graphql(
-            deprecation = "Retired: only an emote's owner can give it away. Never granted or listed; ignored when sent with other permissions."
+            deprecation = "Retired: only cyex.tv staff can transfer emote ownership. Never granted or listed; ignored when sent with other permissions."
         )
     )]
     EmoteTransfer,

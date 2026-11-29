@@ -110,15 +110,15 @@
       </div>
     {:else}
       <p class="head-static"><span class="label">Editors</span></p>
-      <p class="none">Nobody else edits this channel.</p>
+      <p class="none">No editors yet.</p>
     {/if}
   </section>
 
   <section class="block">
-    <h3 class="head-static"><span class="label">In numbers</span></h3>
+    <h3 class="head-static"><span class="label">Stats</span></h3>
     <dl class="kv">
       <dt>Public uploads</dt><dd>{count(uploads)}</dd>
-      <dt>Channels showing a set</dt><dd>{count(active.length)}</dd>
+      <dt>Channels with an active set</dt><dd>{count(active.length)}</dd>
       <dt>Connections</dt><dd>{count(linked)}</dd>
       <dt>Editors</dt><dd>{count(editors.length)}</dd>
       {#if profile?.createdAt}<dt>Member since</dt><dd><time datetime={profile.createdAt}>{date(profile.createdAt)}</time></dd>{/if}

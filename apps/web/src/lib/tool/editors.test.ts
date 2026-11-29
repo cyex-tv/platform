@@ -210,7 +210,7 @@ describe('sets an editor may edit', () => {
 describe('wording of what an editor can do', () => {
   it('reads as actions, not bare nouns', () => {
     expect(permissionLabels(['EMOTES', 'SETS', 'EDITORS'])).toBe('Edit set emotes, manage sets and manage editors');
-    expect(permissionPhrase(['EMOTES', 'PROFILE'])).toBe('edit set emotes and change the profile');
+    expect(permissionPhrase(['EMOTES', 'PROFILE'])).toBe('edit set emotes and edit the profile');
     expect(permissionPhrase([])).toBe('do nothing');
   });
 });

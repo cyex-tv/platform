@@ -43,7 +43,7 @@ pub const SCOPE_SET_EMOTES: Scope = Scope {
 
 pub const SCOPE_COSMETICS: Scope = Scope {
     id: "cosmetics.select",
-    description: "Pick your cosmetics",
+    description: "Choose your cosmetics",
     mutations: &["selectCosmetics"],
 };
 
@@ -225,7 +225,8 @@ impl AppAuthError {
                 .to_owned(),
             Self::InvalidRequest(why) => (*why).to_owned(),
             Self::InvalidGrant => {
-                "The code or refresh token is wrong, expired or already used.".to_owned()
+                "Authorization code or refresh token is invalid, expired, or already used."
+                    .to_owned()
             }
             Self::UnsupportedGrantType => {
                 "grant_type must be authorization_code or refresh_token.".to_owned()

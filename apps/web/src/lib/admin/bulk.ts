@@ -26,7 +26,7 @@ export function batchSummary(outcome: BatchOutcome, verb: string, noun: [string,
       case 'not_found':
         return `${count(k)} ${k === 1 ? 'is' : 'are'} gone`;
       default:
-        return `${count(k)} didn’t go through`;
+        return `${count(k)} failed`;
     }
   });
   return `${head} ${sentence(parts)}.`;
@@ -60,11 +60,11 @@ export function parseLogins(text: string, max = BATCH_MAX): { logins: string[]; 
 export function loginProblem(problem: string | null | undefined): string {
   switch (problem) {
     case 'not_found':
-      return 'No account with that login';
+      return 'No account found for that login';
     case 'ambiguous':
-      return 'Two accounts: write twitch:name or kick:name';
+      return 'Matches both platforms; use twitch:name or kick:name';
     case 'bad_login':
-      return 'Not a login';
+      return 'Invalid login';
     default:
       return problem ? 'Not found' : '';
   }

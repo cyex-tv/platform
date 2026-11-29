@@ -6,7 +6,7 @@ import { loadEnv } from 'vite';
 
 // The footer links the legal pages; until their routes land, prerendering a page that links
 // them must not fail the build. Every other broken link still does.
-const PENDING = new Set(['/terms', '/privacy', '/contact']);
+const PENDING = new Set(['/contact']);
 
 // `vite dev` (or plain `vite`); `vite build` and `vite preview` are not dev.
 const dev = !process.argv.includes('build') && !process.argv.includes('preview');

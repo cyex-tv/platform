@@ -2,8 +2,9 @@
   // The site announcement, one line under the header on every page, set by staff on
   // /admin/announcements. Flat on the page's surface with a hairline: the kind's icon and word
   // (News, Maintenance, Event), an optional small emote or badge, the line, and its link (the
-  // only accent). × closes it on this device; a new announcement shows again. It scrolls away
-  // with the page (the header alone stays) and never moves anything: the root layout's server
+  // only accent). × closes it on this device; a new announcement shows again. It stays stuck under
+  // the header while the page scrolls (until it is closed); its height is `--announce-h`, which
+  // everything else that sticks under the header adds through `--top-h`. It never moves anything: the root layout's server
   // load reads it (and this device's closed list), so it is in the first paint or not at all. A
   // prerendered page can't know it: there the browser asks, and the place is held from the first
   // paint when this device saw a live one last time (app.html's `data-announce` hint).
@@ -24,6 +25,21 @@
   // Prerendered pages send no answer (undefined): the browser asks for itself.
   const unknown = $derived(server.announcement === undefined && banner.current === undefined);
   onMount(() => banner.load(server.announcement === undefined));
+
+  // The bar's height, for whatever sticks under it (0 once it is closed or there is none).
+  let slot = $state<HTMLDivElement>();
+  $effect(() => {
+    if (!slot) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty('--announce-h', `${slot!.offsetHeight}px`);
+    const ro = new ResizeObserver(set);
+    ro.observe(slot);
+    set();
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--announce-h');
+    };
+  });
   // The hint for the next prerendered page: which one is live, if any (once an answer is in).
   $effect(() => {
     if (!unknown) banner.remember(banner.current !== undefined ? banner.current : (server.announcement ?? null));
@@ -45,6 +61,7 @@
   });
 </script>
 
+<div class="slot" bind:this={slot}>
 {#if !a && unknown}
   <div class="hold" aria-hidden="true"></div>
 {/if}
@@ -67,12 +84,17 @@
           >
         {/if}
       </p>
-      <button class="close" type="button" aria-label="Close the announcement" title="Close" onclick={() => banner.close(a.id)}><Icon name="x" size={14} /></button>
+      <button class="close" type="button" aria-label="Dismiss announcement" title="Dismiss" onclick={() => banner.close(a.id)}><Icon name="x" size={14} /></button>
     </div>
   </aside>
 {/if}
+</div>
 
 <style>
+  /* Stuck under the header (which sits above it); empty, it takes no room. */
+  .slot { position: sticky; top: calc(var(--nav-h) + env(safe-area-inset-top, 0px)); z-index: calc(var(--z-nav) - 1); }
+  /* Before the bar is measured (first paint), the stuck parts below assume its usual height. */
+  :global(:root:has(.slot > .announce)), :global(html[data-announce]) { --announce-h: 45px; }
   .announce { background: var(--surface); border-bottom: 1px solid var(--border); }
   /* The bar's place while a prerendered page asks, when this device saw one live last time. */
   .hold { display: none; }
@@ -103,6 +125,7 @@
     .kind, .art { min-height: 32px; }
     .text { padding-top: 6px; }
     :global(html[data-announce]) .hold { height: 58px; }
+    :global(:root:has(.slot > .announce)), :global(html[data-announce]) { --announce-h: 58px; }
   }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .go :global(svg) { transition: none; } }
   :global(html[data-motion='reduce']) .go :global(svg) { transition: none; }

@@ -30,44 +30,44 @@ export const SECTIONS: SectionGroup[] = [
     label: 'Tickets',
     icon: 'ticket',
     items: [
-      { href: '/admin/review', label: 'Review', icon: 'inbox', text: 'Uploads waiting for a verdict, oldest first.', any: ['emotes.review', 'emotes.review_personal'], count: 'review', urgent: true },
-      { href: '/admin/reports', label: 'Reports', icon: 'flag', text: 'Open reports, grouped by emote: dismiss or take down.', any: TICKETS, count: 'reports', urgent: true },
+      { href: '/admin/review', label: 'Review', icon: 'inbox', text: 'Pending emote uploads, oldest first.', any: ['emotes.review', 'emotes.review_personal'], count: 'review', urgent: true },
+      { href: '/admin/reports', label: 'Reports', icon: 'flag', text: 'Open reports grouped by emote. Dismiss or take down.', any: TICKETS, count: 'reports', urgent: true },
     ],
   },
   {
     label: 'Cosmetics',
     icon: 'palette',
     items: [
-      { href: '/admin/cosmetics/paints', label: 'Paints', icon: 'brush', text: 'Name paints: make, edit, give and take away.', any: COSMETICS },
-      { href: '/admin/cosmetics/badges', label: 'Badges', icon: 'badge', text: 'Chat badges: make, edit, give and take away.', any: COSMETICS },
-      { href: '/admin/cosmetics/owners', label: 'Owners', icon: 'users', text: 'Who owns a badge or paint, and since when.', any: ['cosmetics.grant'] },
+      { href: '/admin/cosmetics/paints', label: 'Paints', icon: 'brush', text: 'Create, edit, grant, and revoke name paints.', any: COSMETICS },
+      { href: '/admin/cosmetics/badges', label: 'Badges', icon: 'badge', text: 'Create, edit, grant, and revoke chat badges.', any: COSMETICS },
+      { href: '/admin/cosmetics/owners', label: 'Owners', icon: 'users', text: 'View badge and paint ownership history.', any: ['cosmetics.grant'] },
     ],
   },
   {
     label: 'Shop',
     icon: 'shopping-bag',
     items: [
-      { href: '/admin/shop/items', label: 'Items', icon: 'tag', text: 'What is on sale: prices, sale windows, stock.', any: ['shop.manage'], count: 'items' },
-      { href: '/admin/shop/orders', label: 'Orders', icon: 'list', text: 'Every purchase and gift. Refund a paid order.', any: ['shop.orders'], count: 'orders' },
-      { href: '/admin/shop/codes', label: 'Codes', icon: 'key', text: 'Batches of redeem codes: make, hand out, turn off.', any: ['codes.manage'], count: 'codes' },
+      { href: '/admin/shop/items', label: 'Items', icon: 'tag', text: 'Manage prices, sale schedules, and stock.', any: ['shop.manage'], count: 'items' },
+      { href: '/admin/shop/orders', label: 'Orders', icon: 'list', text: 'View purchases and gifts, and issue refunds.', any: ['shop.orders'], count: 'orders' },
+      { href: '/admin/shop/codes', label: 'Codes', icon: 'key', text: 'Create, distribute, and disable redeem code batches.', any: ['codes.manage'], count: 'codes' },
     ],
   },
   {
     label: 'People',
     icon: 'users',
     items: [
-      { href: '/admin/users', label: 'Users', icon: 'users', text: 'One account on one page: restrictions, roles, billing, notes.', any: USER_PAGE_PERMISSIONS },
-      { href: '/admin/roles', label: 'Roles', icon: 'key', text: 'Who may do what, and their limits.', any: ['roles.manage', 'roles.assign'] },
-      { href: '/admin/grants', label: 'Give to many', icon: 'user-plus', text: 'One badge, paint or role for a list of people.', any: ['cosmetics.grant', 'roles.assign', 'roles.manage'] },
-      { href: '/admin/entitlements', label: 'Entitlement graph', icon: 'network', text: 'How each badge, paint and role was given, and by whom.', any: ['entitlements.view', 'cosmetics.grant'] },
+      { href: '/admin/users', label: 'Users', icon: 'users', text: 'Look up an account: restrictions, roles, billing, and staff notes.', any: USER_PAGE_PERMISSIONS },
+      { href: '/admin/roles', label: 'Roles', icon: 'key', text: 'Manage permissions and limits by role.', any: ['roles.manage', 'roles.assign'] },
+      { href: '/admin/grants', label: 'Bulk grant', icon: 'user-plus', text: 'Grant a badge, paint, or role to multiple accounts at once.', any: ['cosmetics.grant', 'roles.assign', 'roles.manage'] },
+      { href: '/admin/entitlements', label: 'Entitlement graph', icon: 'network', text: 'Trace how and by whom badges, paints, and roles were granted.', any: ['entitlements.view', 'cosmetics.grant'] },
     ],
   },
   {
     label: 'System',
     icon: 'settings',
     items: [
-      { href: '/admin/announcements', label: 'Announcements', icon: 'message-square', text: 'One line under the header for everyone.', any: ['site.announce'] },
-      { href: '/admin/audit', label: 'Audit log', icon: 'scroll', text: 'Every audited change, newest first.', any: ['audit.view'] },
+      { href: '/admin/announcements', label: 'Announcements', icon: 'message-square', text: 'Manage site-wide announcement banners.', any: ['site.announce'] },
+      { href: '/admin/audit', label: 'Audit log', icon: 'scroll', text: 'All logged staff actions, newest first.', any: ['audit.view'] },
     ],
   },
 ];

@@ -47,7 +47,7 @@ describe('make-a-batch form', () => {
     for (const [v, bad] of [['1.000', false], ['1000', false], ['1.00', true], ['1001', true]] as const) {
       await fireEvent.input(amount, { target: { value: v } });
       await fireEvent.submit(d.querySelector('form')!);
-      const msg = [...d.querySelectorAll('.ui-error')].some((e) => /Make 1 to 1\.000 codes/.test(e.textContent ?? ''));
+      const msg = [...d.querySelectorAll('.ui-error')].some((e) => /Enter between 1 and 1\.000 codes/.test(e.textContent ?? ''));
       expect(msg, v).toBe(bad);
     }
   });

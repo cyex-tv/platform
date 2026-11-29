@@ -39,15 +39,15 @@ export const slashDay = (day: string) => day.replaceAll('-', '/');
 export function readDay(text: string, now = new Date()): { day: string | null } | { problem: string } {
   if (!text.trim()) return { day: null };
   const m = /^\s*(\d{4})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*$/.exec(text);
-  if (!m) return { problem: 'Type a date like 2026/11/19.' };
+  if (!m) return { problem: 'Enter a date like 2026/11/19.' };
   const day = `${m[1]}-${pad(Number(m[2]))}-${pad(Number(m[3]))}`;
   const problem = dayProblem(day, now);
-  return problem ? { problem: problem === 'Pick a date.' ? 'That isn’t a date. Type one like 2026/11/19.' : problem } : { day };
+  return problem ? { problem: problem === 'Pick a date.' ? 'Enter a valid date like 2026/11/19.' : problem } : { day };
 }
 
 /** Why a range can't be used; null when it can. */
 export function rangeProblem(r: DayRange): string | null {
-  if (r.from && r.to && r.from > r.to) return 'The start is after the end. Swap them or pick another day.';
+  if (r.from && r.to && r.from > r.to) return 'The start date can’t be after the end date.';
   return null;
 }
 

@@ -26,7 +26,7 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
       gql(ACCOUNT_COSMETICS, { accountIds: [params.id] }, fetch),
     ]);
   } catch (e) {
-    const message = e instanceof ApiError ? e.message : 'This page can’t load right now.';
+    const message = e instanceof ApiError ? e.message : 'Couldn’t load this page.';
     return { id: params.id, profile: null, creator: null, look: null, items: [], total: 0, next: null as string | null, error: message, meta: missingMeta(`/users/${encodeURIComponent(params.id)}`, 'cyex.tv') };
   }
   const [{ searchEmotes }, { accountProfile }, { accountCosmetics }] = loaded;
@@ -46,6 +46,6 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
     total: searchEmotes.total,
     next: searchEmotes.next ?? null,
     error: null as string | null,
-    meta: accountProfile ? profileMeta(accountProfile, searchEmotes.total) : missingMeta(`/users/${encodeURIComponent(params.id)}`, 'No profile here'),
+    meta: accountProfile ? profileMeta(accountProfile, searchEmotes.total) : missingMeta(`/users/${encodeURIComponent(params.id)}`, 'Profile not found'),
   };
 };

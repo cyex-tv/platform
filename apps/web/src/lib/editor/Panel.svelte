@@ -80,7 +80,7 @@
   const ctx = () => (measure ??= document.createElement('canvas').getContext('2d')!);
 
   function pickColor(which: 'color' | 'fill', c: string, keep = true) {
-    setStyle({ [which]: c }, which === 'color' ? 'Colour' : kind === 'text' ? 'Outline colour' : 'Fill colour');
+    setStyle({ [which]: c }, which === 'color' ? 'Color' : kind === 'text' ? 'Outline color' : 'Fill color');
     if (keep) {
       recent = withRecent(recent, c);
       saveRecent(recent);
@@ -147,14 +147,14 @@
     <div class="body">
       <section class="sec pv" aria-labelledby="pv-{uid}">
         <h3 class="ui-label" id="pv-{uid}">Preview</h3>
-        <div class="pvbox"><canvas bind:this={preview} aria-hidden="true"></canvas><span class="sr-only">The emote as it will upload, frame {ed.current + 1}.</span></div>
+        <div class="pvbox"><canvas bind:this={preview} aria-hidden="true"></canvas><span class="sr-only">Emote upload preview, frame {ed.current + 1}.</span></div>
         <p class="facts ui-mono">{count(out.w)} × {count(out.h)} px · {ratioText(out.w, out.h)} · {!output || output.frames === 1 ? (ed.still >= 0 ? `still of frame ${count(ed.still + 1)}` : 'still') : `${count(output.frames)} frames · ${seconds(output.duration)}`}</p>
       </section>
 
       {#if ed.tool === 'size'}
         <section class="sec" aria-labelledby="st-{uid}">
           <h3 class="ui-label" id="st-{uid}">Resize and stretch</h3>
-          <p class="hint">Drag a handle on the stage: the sides stretch it to any shape, the corners resize both ways. Shift keeps the proportions while you drag; arrow keys change it by 1 px (Shift by 10).</p>
+          <p class="hint">Drag a side handle to stretch, or a corner to resize. Hold Shift to lock proportions. Arrow keys adjust by 1 px (Shift for 10 px).</p>
           <p class="shape" class:bad={!fits}>
             <EditorIcon name={fits ? 'pass' : 'fail'} size={16} />
             <span>{#if fits}{ratioText(out.w, out.h)} is within {shapeRange}, so it can upload.{:else}{ratioText(out.w, out.h)} is outside {shapeRange}. Stretch it back, or crop it, to upload.{/if}</span>
@@ -163,14 +163,14 @@
       {:else if ed.tool === 'crop'}
         <section class="sec" aria-labelledby="crop-{uid}">
           <h3 class="ui-label" id="crop-{uid}">Crop</h3>
-          <Segmented label="Crop shape" size="s" height={30} options={RATIOS.map((r) => ({ value: r.id, label: r.label }))} value={ed.ratio} onchange={pickRatio} />
+          <Segmented label="Crop ratio" size="s" height={30} options={RATIOS.map((r) => ({ value: r.id, label: r.label }))} value={ed.ratio} onchange={pickRatio} />
           <div class="grid4">
             <NumField label="X" value={doc.crop.x} min={0} onset={(v) => setCropField('x', v)} />
             <NumField label="Y" value={doc.crop.y} min={0} onset={(v) => setCropField('y', v)} />
             <NumField label="W" value={doc.crop.w} onset={(v) => setCropField('w', v)} />
             <NumField label="H" value={doc.crop.h} onset={(v) => setCropField('h', v)} />
           </div>
-          <p class="hint">Drag the box or its handles. Shift keeps the shape; arrow keys on the stage move it.</p>
+          <p class="hint">Drag the crop box or handles. Hold Shift to lock proportions, or use arrow keys to nudge.</p>
           <button type="button" class="ui-btn secondary small" onclick={() => ed.commit(resetCrop(doc), 'Reset crop')}>Reset crop</button>
         </section>
       {:else if drawing && kind}
@@ -185,18 +185,18 @@
             </label>
           {/if}
           <div class="colors">
-            <label class="swatch" title="Colour">
-              <span class="ui-label sub">{kind === 'text' ? 'Text' : 'Colour'}</span>
+            <label class="swatch" title="Color">
+              <span class="ui-label sub">{kind === 'text' ? 'Text' : 'Color'}</span>
               <input type="color" value={current.color} onchange={(e) => pickColor('color', e.currentTarget.value)} />
             </label>
             {#if kind === 'rect' || kind === 'ellipse' || kind === 'text'}
-              <label class="swatch" title={kind === 'text' ? 'Outline colour' : 'Fill colour'}>
+              <label class="swatch" title={kind === 'text' ? 'Outline color' : 'Fill color'}>
                 <span class="ui-label sub">{kind === 'text' ? 'Outline' : 'Fill'}</span>
                 <input type="color" value={current.fill} onchange={(e) => pickColor('fill', e.currentTarget.value)} />
               </label>
             {/if}
           </div>
-          <div class="recent" role="group" aria-label="Recent colours">
+          <div class="recent" role="group" aria-label="Recent colors">
             {#each [...recent, ...PRESETS.filter((p) => !recent.includes(p))].slice(0, 12) as c (c)}
               <button type="button" class="chip" style:background={c} aria-label="Use {c}" title={c} aria-pressed={current.color === c} onclick={() => pickColor('color', c, false)}></button>
             {/each}
@@ -238,14 +238,14 @@
               {/each}
             </ul>
           {:else}
-            <p class="hint">None yet. Pick the pen, a shape or text on the left and draw on the stage.</p>
+            <p class="hint">None yet. Choose the pen, a shape, or text on the left to draw on the stage.</p>
           {/if}
         </section>
       {/if}
 
       <section class="sec" aria-labelledby="size-{uid}">
-        <h3 class="ui-label" id="size-{uid}">Turn and size</h3>
-        <div class="turns" role="group" aria-label="Turn and mirror">
+        <h3 class="ui-label" id="size-{uid}">Rotate and resize</h3>
+        <div class="turns" role="group" aria-label="Rotate and flip">
           <button type="button" class="tb" aria-label="Rotate left" title="Rotate left ([)" onclick={() => ed.commit(rotateCcw(doc), 'Rotate left')}><EditorIcon name="rotate-ccw" size={16} /></button>
           <button type="button" class="tb" aria-label="Rotate right" title="Rotate right (])" onclick={() => ed.commit(rotateCw(doc), 'Rotate right')}><EditorIcon name="rotate-cw" size={16} /></button>
           <button type="button" class="tb" aria-label="Flip horizontally" title="Flip horizontally" onclick={() => ed.commit(flipH(doc), 'Flip horizontally')}><EditorIcon name="flip-h" size={16} /></button>
@@ -254,16 +254,16 @@
         <div class="wh">
           <NumField label="Width" value={out.w} max={8192} onset={setW} />
           <button type="button" class="tb link" aria-label="Lock proportions"
-            title={ed.keepAspect ? 'Proportions locked: click to stretch freely' : 'Proportions free: click to lock them'} aria-pressed={ed.keepAspect} onclick={toggleAspect}>
+            title={ed.keepAspect ? 'Proportions locked. Click to stretch freely.' : 'Proportions unlocked. Click to lock.'} aria-pressed={ed.keepAspect} onclick={toggleAspect}>
             <EditorIcon name={ed.keepAspect ? 'link' : 'unlink'} size={16} />
           </button>
           <NumField label="Height" value={out.h} max={8192} onset={setH} />
         </div>
-        <p class="hint" class:bad={!fits} data-testid="shape-line">Shape <span class="ui-mono">{ratioText(out.w, out.h)}</span>{fits ? ` · uploads between ${shapeRange}` : ` · outside ${shapeRange}, can’t upload`}. Proportions are {ed.keepAspect ? 'locked' : 'free'}{ed.keepAspect ? '' : ': width and height change on their own'}.</p>
+        <p class="hint" class:bad={!fits} data-testid="shape-line">Aspect ratio <span class="ui-mono">{ratioText(out.w, out.h)}</span>{fits ? ` · allowed: ${shapeRange}` : ` · outside ${shapeRange}, can’t upload`}. Proportions are {ed.keepAspect ? 'locked' : 'unlocked'}{ed.keepAspect ? '' : ': width and height change independently'}.</p>
         <div class="quick">
           <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(resize(doc, out.w / 2, out.h / 2), 'Half size')}>50%</button>
           <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(resize(doc, doc.crop.w, doc.crop.h), 'Original size')}>100%</button>
-          <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(fitTo(doc, 112), 'Fit to 112 px')} title="The usual emote size">112 px</button>
+          <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(fitTo(doc, 112), 'Fit to 112 px')} title="Standard emote size">112 px</button>
           <button type="button" class="ui-btn ghost small" onclick={() => ed.commit(fitTo(doc, ed.limits.maxSide), `Fit to ${ed.limits.maxSide} px`)}>Fit {count(ed.limits.maxSide)}</button>
         </div>
       </section>
@@ -271,18 +271,18 @@
       <section class="sec" aria-labelledby="fmt-{uid}">
         <h3 class="ui-label" id="fmt-{uid}">File</h3>
         <Segmented label="Format" size="s" height={30} options={formats} value={ed.format} onchange={(v) => (ed.format = v)} />
-        {#if !ed.webp}<p class="hint">This browser can’t make WebP files, so the emote is saved as a GIF (256 colours a frame).</p>{/if}
+        {#if !ed.webp}<p class="hint">Your browser doesn’t support WebP export, so this emote will be saved as a GIF (256 colors per frame).</p>{/if}
         {#if ed.format === 'webp'}
           <label class="range"><span class="ui-label sub">Quality</span>
             <input type="range" min="50" max="100" step="5" value={Math.round(ed.quality * 100)} aria-valuetext="{Math.round(ed.quality * 100)}%" onchange={(e) => (ed.quality = +e.currentTarget.value / 100)} />
             <span class="ui-mono v">{Math.round(ed.quality * 100)}%</span></label>
-          {#if ed.quality < 1}<button type="button" class="ui-btn ghost small" onclick={() => (ed.quality = 1)}>Back to 100%</button>{/if}
-          <p class="hint">100% keeps the most detail. Lower it only if the file is over {count(Math.round(ed.limits.maxBytes / (1024 * 1024)))} MB.</p>
+          {#if ed.quality < 1}<button type="button" class="ui-btn ghost small" onclick={() => (ed.quality = 1)}>Reset to 100%</button>{/if}
+          <p class="hint">100% preserves the most detail. Lower it if the file exceeds {count(Math.round(ed.limits.maxBytes / (1024 * 1024)))} MB.</p>
         {/if}
       </section>
 
       <section class="sec rules" aria-labelledby="rules-{uid}">
-        <h3 class="ui-label" id="rules-{uid}">Upload rules</h3>
+        <h3 class="ui-label" id="rules-{uid}">Upload checks</h3>
         <ul aria-live="polite" aria-relevant="text">
           {#each visibleRules(rules) as r (r.id)}
             <li class="rule {r.state}" data-rule={r.id}>
@@ -306,15 +306,15 @@
           </span>
         {/if}
         {#if ed.encodeError}<p class="ui-error" role="alert">{ed.encodeError}</p>{/if}
-        {#if bigAnimation && !ed.result && !ed.encoding}<p class="hint">A big animation: its size is checked when you ask, so editing stays quick.</p>{/if}
+        {#if bigAnimation && !ed.result && !ed.encoding}<p class="hint">Large animation. File size is checked when you ask, to keep editing responsive.</p>{/if}
       </section>
     </div>
     <div class="end">
       <p class="state" role="status" id="gate-{uid}">
-        {#if ed.ready}Every rule passes{#if ed.result}{' · '}<span class="ui-mono">{bytes(ed.result.size)}</span>{/if}.
-        {:else if failing}{failing === 1 ? 'Can’t continue: 1 rule doesn’t pass.' : `Can’t continue: ${failing} rules don’t pass.`}
-        {:else if ed.encoding}Checking the file size…
-        {:else}Waiting for the file size.{/if}
+        {#if ed.ready}All checks pass{#if ed.result}{' · '}<span class="ui-mono">{bytes(ed.result.size)}</span>{/if}.
+        {:else if failing}{failing === 1 ? 'Fix 1 issue to continue.' : `Fix ${failing} issues to continue.`}
+        {:else if ed.encoding}Checking file size…
+        {:else}Waiting for file size.{/if}
       </p>
       {#if failing}
         <div class="fixes">

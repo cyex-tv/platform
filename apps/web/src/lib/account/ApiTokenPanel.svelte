@@ -45,9 +45,9 @@
   const expiry = $derived(expiryText(expiresAt));
 </script>
 
-<Section title="API token" id="token-h" lead="A personal Bearer token that acts as you in the API. It lasts 3 days and is replaced when you sign out of a session or everywhere.">
+<Section title="API token" id="token-h" lead="A personal Bearer token that acts as your account in the API. Valid for 3 days, and invalidated when you sign out of any session.">
   <Row label="Current token" hint={expiry ? `Expires ${expiry}` : 'None'}>
-    <button class="ui-btn secondary small" type="button" disabled={gate.busy} onclick={make}>{expiresAt ? 'New token' : 'Make token'}</button>
+    <button class="ui-btn secondary small" type="button" disabled={gate.busy} onclick={make}>{expiresAt ? 'New token' : 'Create token'}</button>
   </Row>
   {#if token}
     <div class="tok">

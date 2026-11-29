@@ -11,11 +11,11 @@ export const CAPACITY_MAX = 1_000_000;
 /** What is wrong with the typed capacity, or null. */
 export function capacityProblem(raw: string, range: CapacityRange): string | null {
   const t = raw.trim().replaceAll('.', '');
-  if (!t) return 'Type a number of slots.';
-  if (!/^\d+$/.test(t)) return 'A whole number of slots.';
+  if (!t) return 'Enter a number of slots.';
+  if (!/^\d+$/.test(t)) return 'Enter a whole number.';
   const n = Number(t);
-  if (n < range.min) return range.used > 0 && range.min === range.used ? `It holds ${count(range.used)} emotes: remove some first, or pick ${count(range.used)} or more.` : `At least ${count(range.min)}.`;
-  if (n > range.max) return `Up to ${count(range.max)}.`;
+  if (n < range.min) return range.used > 0 && range.min === range.used ? `This set has ${count(range.used)} emotes. Remove some first, or enter ${count(range.used)} or more.` : `Must be at least ${count(range.min)}.`;
+  if (n > range.max) return `Must be ${count(range.max)} or fewer.`;
   return null;
 }
 
@@ -29,7 +29,7 @@ export function capacityValue(raw: string): number | null {
 export function rangeHint(range: CapacityRange): string {
   const span = `${count(Math.max(1, range.min))} to ${count(range.max)} slots`;
   const held = range.used ? `: it holds ${count(range.used)}` : '';
-  const staff = range.staff && range.max > range.ownerMax ? ` Above ${count(range.ownerMax)} only as staff.` : '';
+  const staff = range.staff && range.max > range.ownerMax ? ` Staff override: above the owner limit of ${count(range.ownerMax)}.` : '';
   return `${span}${held}.${staff}`;
 }
 
@@ -52,8 +52,8 @@ export function slotsLine(used: number, capacity: number): string {
 
 /** The sentence under it: staff override, over the limit, or the subscriber upsell; null when there is nothing to add. */
 export function slotsNote(p: { used: number; capacity: number; override: number | null; offered?: boolean }): string | null {
-  if (p.used > p.capacity) return `It holds ${count(p.used)}, more than it may now. Nothing is removed; remove emotes to add new ones.`;
-  if (p.override != null) return 'Staff set this number.';
+  if (p.used > p.capacity) return `This set has ${count(p.used)} emotes, which is over its current limit. Existing emotes stay, but you’ll need to remove some before adding new ones.`;
+  if (p.override != null) return 'Custom limit set by staff.';
   if ((p.offered ?? SUBSCRIPTION_OFFERED) && p.capacity < SUBSCRIBER_SLOTS) return `Subscribers get ${count(SUBSCRIBER_SLOTS)} slots.`;
   return null;
 }

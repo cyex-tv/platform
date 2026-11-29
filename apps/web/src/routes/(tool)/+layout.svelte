@@ -57,7 +57,7 @@
     <PageTitle title={problemTitle('server')} />
     <Problem cause="server" level={1} onretry={() => signIn(true)} />
   {:else if !session.me}
-    <PageTitle title="Loading - cyex.tv" />
+    <PageTitle title="Loading… - cyex.tv" />
     <State kind="loading" title="Loading your account…" />
   {:else}
     {@render children()}

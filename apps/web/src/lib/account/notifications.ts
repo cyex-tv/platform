@@ -46,7 +46,7 @@ function approval(data: Record<string, unknown>, key: string): 'pending' | 'appr
   const v = data[key];
   return v === 'pending' || v === 'approved' || v === 'denied' ? v : null;
 }
-const verdict = { pending: 'is waiting for review', approved: 'approved', denied: 'denied' } as const;
+const verdict = { pending: 'pending review', approved: 'approved', denied: 'denied' } as const;
 /** "public listing approved, personal use denied", or null when the payload says neither. */
 function approvalStates(listing: ReturnType<typeof approval>, personal: ReturnType<typeof approval>): string | null {
   const parts = [listing && `public listing ${verdict[listing]}`, personal && `personal use ${verdict[personal]}`].filter(Boolean);
@@ -83,7 +83,7 @@ export function describe(kind: string, payload: string | null | undefined): Line
       const listing = approval(d, 'public_listing');
       const personal = approval(d, 'personal_use');
       const states = approvalStates(listing, personal);
-      const text = `${name ? iso(name) : 'Your emote'}: ${states ?? 'its approvals changed'}.`;
+      const text = `${name ? iso(name) : 'Your emote'}: ${states ?? 'approvals updated'}.`;
       return { icon: listing === 'denied' || personal === 'denied' ? 'x' : 'check', text: withReason(text, reason), href: emote ? `/emotes/${emote}` : null };
     }
     case 'emote.rejected':
@@ -106,23 +106,23 @@ export function describe(kind: string, payload: string | null | undefined): Line
       };
     case 'editor.added':
       return asEditor
-        ? { icon: 'users', text: `${owner} made you an editor of their account.`, href: owned ? `/users/${owned}` : null }
-        : { icon: 'users', text: `${editor} is now an editor of your account.`, href: '/me/editors' };
+        ? { icon: 'users', text: `${owner} added you as an editor on their account.`, href: owned ? `/users/${owned}` : null }
+        : { icon: 'users', text: `${editor} is now an editor on your account.`, href: '/me/editors' };
     case 'editor.changed':
       return asEditor
-        ? { icon: 'users', text: `${owner} changed what you can do on their account.`, href: owned ? `/users/${owned}` : null }
-        : { icon: 'users', text: `What ${editor} can do on your account changed.`, href: '/me/editors' };
+        ? { icon: 'users', text: `${owner} updated your editor permissions.`, href: owned ? `/users/${owned}` : null }
+        : { icon: 'users', text: `${editor}’s permissions on your account were updated.`, href: '/me/editors' };
     case 'editor.removed':
       return asEditor
-        ? { icon: 'users', text: `You’re no longer an editor of ${owner}’s account.`, href: null }
-        : { icon: 'users', text: `${editor} is no longer an editor of your account.`, href: '/me/editors' };
+        ? { icon: 'users', text: `You’re no longer an editor on ${owner}’s account.`, href: null }
+        : { icon: 'users', text: `${editor} is no longer an editor on your account.`, href: '/me/editors' };
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): an old request
     // reads as what happened, with nothing to answer; the emote stayed with its owner.
     case 'emote.transfer_requested': {
       const what = name ? iso(name) : 'your emote';
       return {
         icon: 'arrow-right',
-        text: `${who('actor_name')} asked to give ${what} to ${id(d, 'to_id') && id(d, 'to_id') === id(d, 'actor_id') ? 'themselves' : who('to_name')}. Transfer requests are gone: only you can give your emotes away.`,
+        text: `${who('actor_name')} requested to transfer ${what} to ${id(d, 'to_id') && id(d, 'to_id') === id(d, 'actor_id') ? 'themselves' : who('to_name')}. Transfer requests are no longer supported; only cyex.tv staff can transfer emotes.`,
         href: emote ? `/emotes/${emote}` : null,
       };
     }
@@ -132,10 +132,10 @@ export function describe(kind: string, payload: string | null | undefined): Line
       // Staff move emotes now (ADR 0039); older ones were accepted requests (role 'editor').
       const text =
         role === 'to'
-          ? `Staff moved ${what} to you.`
+          ? `Staff transferred ${what} to your account.`
           : role === 'editor'
-            ? `${who('from_name')} accepted: ${what} went to ${who('to_name')}.`
-            : `${what} was moved to ${who('to_name')}.`;
+            ? `${who('from_name')} accepted the transfer of ${what} to ${who('to_name')}.`
+            : `${what} was transferred to ${who('to_name')}.`;
       return { icon: 'arrow-right', text, href: emote && role !== 'from' ? `/emotes/${emote}` : null };
     }
     case 'emote.merged': {
@@ -146,43 +146,43 @@ export function describe(kind: string, payload: string | null | undefined): Line
       const role = str(d, 'role', 10);
       const text =
         role === 'source'
-          ? `${s} was merged into ${t}. Its page and links now go there.`
+          ? `${s} was merged into ${t}. Its page and links now redirect there.`
           : role === 'target'
-            ? `${s} was merged into your emote ${t}. Its set entries now use yours.`
+            ? `${s} was merged into your emote ${t}. Sets using it now use yours.`
             : `${s} was merged into ${t}.`;
       return { icon: 'arrow-right', text, href: emote ? `/emotes/${emote}` : null };
     }
     case 'emote.transfer_declined':
       return {
         icon: 'x',
-        text: `${who('from_name')} declined giving ${name ? iso(name) : 'their emote'} to ${who('to_name')}.`,
+        text: `${who('from_name')} declined to transfer ${name ? iso(name) : 'their emote'} to ${who('to_name')}.`,
         href: emote ? `/emotes/${emote}` : null,
       };
     case 'emote.transfer_cancelled':
       if (str(d, 'reason', 20) === 'retired') {
         const what = name ? iso(name) : 'an emote';
         return str(d, 'role', 10) === 'editor'
-          ? { icon: 'x', text: `Your request to give ${what} to ${who('to_name')} was withdrawn: only an emote’s owner can give it away now.`, href: null }
-          : { icon: 'x', text: `The request to give ${what} to ${who('to_name')} was withdrawn. It stays yours: only you can give your emotes away.`, href: emote ? `/emotes/${emote}` : null };
+          ? { icon: 'x', text: `Your request to transfer ${what} to ${who('to_name')} was withdrawn; only cyex.tv staff can transfer emotes now.`, href: null }
+          : { icon: 'x', text: `The request to transfer ${what} to ${who('to_name')} was withdrawn. It stays yours; only cyex.tv staff can transfer emotes.`, href: emote ? `/emotes/${emote}` : null };
       }
       return {
         icon: 'x',
-        text: `${who('actor_name')} withdrew the request to give ${name ? iso(name) : 'your emote'} away.`,
+        text: `${who('actor_name')} withdrew the request to transfer ${name ? iso(name) : 'your emote'}.`,
         href: emote ? `/me/emotes/${emote}` : null,
       };
     case 'cosmetic.granted': {
       const n = noun(str(d, 'kind', 20));
-      return { icon: 'brush', text: withReason(`You got ${name ? `the ${iso(name)} ${n}` : `a new ${n}`}.`, reason), href: '/me/cosmetics' };
+      return { icon: 'brush', text: withReason(`You received ${name ? `the ${iso(name)} ${n}` : `a new ${n}`}.`, reason), href: '/me/cosmetics' };
     }
     case 'cosmetic.revoked': {
       const n = noun(str(d, 'kind', 20));
-      return { icon: 'brush', text: withReason(`${name ? `The ${iso(name)} ${n}` : `A ${n}`} was taken away.`, reason), href: '/me/cosmetics' };
+      return { icon: 'brush', text: withReason(`${name ? `The ${iso(name)} ${n}` : `A ${n}`} was removed from your account.`, reason), href: '/me/cosmetics' };
     }
     case 'webhook.disabled': {
       const login = str(d, 'login', 64);
       return {
         icon: 'x',
-        text: `A webhook of ${login ? iso(login) : 'your channel'} was turned off after too many failed deliveries. Fix the receiver, then turn it on again.`,
+        text: `A webhook for ${login ? iso(login) : 'your channel'} was turned off after too many failed deliveries. Fix your endpoint, then turn it back on.`,
         href: '/me/channels',
       };
     }

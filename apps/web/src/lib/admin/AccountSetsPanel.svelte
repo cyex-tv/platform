@@ -37,7 +37,7 @@
 
 <Box title="Emote sets" count={rows ? count(rows.length) : null}>
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load emote sets">
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
     </State>
   {:else if !rows}
@@ -46,7 +46,7 @@
     <p class="box-none">No sets.</p>
   {:else}
     <table class="adm-table stack">
-      <thead><tr><th>Set</th><th>Kind</th><th class="num">Slots</th><th>State</th></tr></thead>
+      <thead><tr><th>Set</th><th>Type</th><th class="num">Slots</th><th>Status</th></tr></thead>
       <tbody>
         {#each all ? rows : rows.slice(0, LIMIT) as s (s.id)}
           <tr>

@@ -51,11 +51,11 @@
         status = 'none';
         return;
       }
-      problem = 'Restoring didn’t work. Try again in a moment.';
+      problem = 'Couldn’t restore your account. Try again.';
       return;
     }
     const me = await loadMe({ fresh: true }).catch(() => null);
-    notify('Your account is back.');
+    notify('Account restored.');
     await goto(me ? `/users/${me.id}` : '/', { invalidateAll: true });
     busy = null;
   }
@@ -76,19 +76,19 @@
 <ColumnLayout top>
   <div class="center">
     {#if status === 'loading'}
-      <div class="wide"><State kind="loading" title="Loading" /></div>
+      <div class="wide"><State kind="loading" title="Loading…" /></div>
     {:else if status === 'failed'}
       <div class="wide">
-        <State kind="error" title="This page didn’t load" level={1}>
-          Nothing was changed. Try again in a moment.
+        <State kind="error" title="Couldn’t load this page" level={1}>
+          No changes were made. Try again in a moment.
           {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={load}>Try again</button>{/snippet}
         </State>
       </div>
     {:else if status === 'none' || !pending}
       <div class="wide">
         <State title="Nothing to restore" level={1} role="status">
-          There’s no deleted account waiting here. Accounts can be restored for 30 days after they’re deleted, by signing in with them.
-          {#snippet actions()}<a class="ui-btn secondary" href="/">Go to the front page</a>{/snippet}
+          There’s no deleted account pending restoration. Deleted accounts can be restored within 30 days by signing back in.
+          {#snippet actions()}<a class="ui-btn secondary" href="/">Back to home</a>{/snippet}
         </State>
       </div>
     {:else}
@@ -104,17 +104,17 @@
           You deleted this account on {date(pending.requestedAt)}. It’s hidden now, and it will be deleted for good on
           <strong>{date(pending.eraseAfter)}</strong>{#if days > 0}{' '}({days === 1 ? 'tomorrow' : `in ${days} days`}){/if}.
         </p>
-        <p class="lead">Restore it to bring back your profile, sets, emotes and channels as they were.</p>
+        <p class="lead">Restore your account to recover your profile, sets, emotes, and channels just as you left them.</p>
         {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
         <div class="choices">
           <button class="btn btn-s btn-primary big" type="button" onclick={restore} disabled={busy !== null}>
             {busy === 'restore' ? 'Restoring…' : 'Restore account'}
           </button>
           <button class="btn btn-s big" type="button" onclick={keepDeleted} disabled={busy !== null}>
-            {busy === 'leave' ? 'Signing out…' : 'Keep it deleted'}
+            {busy === 'leave' ? 'Signing out…' : 'Keep account deleted'}
           </button>
         </div>
-        <p class="fine note">Keeping it deleted signs you out. You can still change your mind by signing in again before {date(pending.eraseAfter)}.</p>
+        <p class="fine note">You’ll be signed out. You can still restore your account by signing in again before {date(pending.eraseAfter)}.</p>
       </section>
     {/if}
   </div>

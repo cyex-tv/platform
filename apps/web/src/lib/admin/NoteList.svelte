@@ -82,7 +82,7 @@
 </script>
 
 <form class="add" onsubmit={submit}>
-  <label class="sr-only" for="{uid}-body">A note for staff</label>
+  <label class="sr-only" for="{uid}-body">Staff note</label>
   <textarea id="{uid}-body" class="ui-input" rows="2" maxlength={MAX} bind:value={body} {placeholder}></textarea>
   <div class="row">
     <span class="ui-hint ui-num" aria-live="polite">{body.length > MAX - 200 ? `${MAX - body.length} left` : ''}</span>
@@ -90,7 +90,7 @@
   </div>
 </form>
 {#if problem}
-  <State bare kind="error" title="That didn’t load">
+  <State bare kind="error" title="Couldn’t load notes">
     {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={fetchNotes}>Try again</button>{/snippet}
   </State>
 {:else if !notes}

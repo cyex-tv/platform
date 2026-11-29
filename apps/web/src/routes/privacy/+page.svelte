@@ -1,0 +1,177 @@
+<script lang="ts">
+  // /privacy: Privacy policy for cyex.tv, using the shared cyex docs layout (like /guidelines and
+  // /terms). Reflects cyex.tv's actual data model (ADR 0003, 0009, 0016, 0019): no passwords or
+  // emails stored, local-only extension chat processing, Paddle Merchant of Record, 30-day deletion
+  // undo window, and ban-evasion identity holds.
+  import '$lib/docs/docs.css';
+  import { onMount } from 'svelte';
+  import { initDocs } from '$lib/docs/behaviour';
+  import Prose from '$lib/docs/Prose.svelte';
+  import { paragraphs, type Segment } from '$lib/docs/example';
+  import RailLayout from '$lib/shell/RailLayout.svelte';
+
+  const EFFECTIVE = '2026/11/28';
+
+  type Section = { id: string; title: string; paras: Segment[][] };
+  const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
+
+  const SECTIONS: Section[] = [
+    sec(
+      'what-we-collect',
+      'What data we collect',
+      `We keep only what’s needed to run cyex.tv and keep the platform safe.
+
+Account and sign-in: When you sign in with Twitch or Kick, we store your numeric platform user ID, username (login), display name, and avatar URL. We never see your password, we don’t store your email address (even if Kick’s OAuth response includes one), and we don’t keep platform OAuth access tokens after sign-in completes.
+
+Content and activity: We store emotes you upload (including private original files used only for moderation and transcoding), your emote sets, linked channels, editor permissions, reports you submit, your private “Hide for me” lists, notifications, webhooks, and public profile activity entries.
+
+Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/account). Your IP address is used in memory for rate limits and lockouts and isn’t stored in our database. Our CDN’s access logs record it for a short time (rotated automatically), and Cloudflare handles it as our network provider. We don’t sell it or use it for profiling.
+
+Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store order records (item, buyer, recipient, price, status, and Paddle transaction/adjustment IDs). Card numbers and payment details go directly to Paddle and never reach cyex.tv.`,
+    ),
+    sec(
+      'extension',
+      'How the browser extension handles data',
+      `The cyex.tv browser extension runs locally in your browser on Twitch and Kick pages. It fetches public channel emote sets and cosmetics from \`api.cyex.tv\`, which means it sends the Twitch or Kick user IDs of people in the chat you’re watching to look up their badges and paints, and keeps a live connection open for updates (and, only if you leave those providers enabled in settings, public emote/badge data from 7TV, BetterTTV, FrankerFaceZ, and \`api.cyex.app/badges/v1\` for cyex deck supporter badges).
+
+Your chat messages, highlight and ignore rules, hidden emotes, local nicknames, and user notes stay inside your browser’s local or synced extension storage. cyex.tv never logs, records, or transmits your chat messages to our servers.`,
+    ),
+    sec(
+      'cookies',
+      'Cookies and local storage',
+      `cyex.tv sets three first-party cookies on \`cyex.tv\`: an \`HttpOnly\`, \`Secure\`, \`SameSite=Lax\` session cookie that lasts 30 days from sign-in, a short-lived OAuth state cookie during sign-in, and \`cyexAnnounceClosed\`, which remembers the announcements you closed for a year. We also use browser local storage for interface preferences like your light or dark theme. Paddle’s checkout may set its own cookies while you pay.
+
+We don’t use advertising cookies, cross-site tracking pixels, or third-party behavioral analytics.`,
+    ),
+    sec(
+      'sharing',
+      'Hosting, third-party services, and public data',
+      `cyex.tv is operated from Switzerland, and our primary application server, database, and hosted emote and cosmetic storage run in Finland (EU). We don’t sell your personal data. We share data only with the infrastructure providers needed to run cyex.tv:
+
+Cloudflare: Provides DNS, TLS, tunnel routing, DDoS protection, and edge caching for \`cyex.tv\`, \`api.cyex.tv\`, and \`cdn.cyex.tv\`.
+
+Twitch and Kick: Confirm who you are when you sign in or link an account. Profile pictures load from their servers.
+
+Paddle: Acts as Merchant of Record for shop purchases, handling checkout, tax/VAT compliance, receipts, and refunds under Paddle’s own privacy policy.
+
+International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick, and Paddle operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
+
+Public by design: Your profile, public emote sets, active channel sets, public uploads, and currently equipped badge and name paint are publicly readable through the website and [API](/developers) so chat clients and extensions can display them. Others see only the badge and paint you show, not everything you own; account editors with the profile permission and authorized staff can see the full list.`,
+    ),
+    sec(
+      'retention',
+      'Retention, account deletion, and holds',
+      `You can download a JSON export of your account data at any time while signed in under [Account](/me/account).
+
+You can delete your account yourself under [Account](/me/account) by confirming one of your linked logins. Your account is hidden immediately, your sessions end right away, and permanent erasure runs after a 30-day undo window. If you change your mind, sign back in within 30 days to restore it. Database backups are made nightly and kept for 14 days, so erased data leaves them after that.
+
+After permanent erasure, your personal profile, linked identities, sets, channels, cosmetics, staff notes, and notifications are deleted, along with your emotes and their files that nobody else uses. A narrow set of records stays on purpose: approved emotes still used in other people’s sets remain active there attributed to “Deleted user” (with your uploader link removed); shop order and code redemption records stay for billing and accounting; audit log entries keep structural metadata while personal free-text notes and reasons are scrubbed; hashes of taken-down images stay on our blocklist to prevent re-uploads; and when a Twitch or Kick login leaves a restricted or blocked account, we keep only its platform user ID and the restriction dates (no name or reason) so the restriction applies again if that login comes back. Restricted or blocked accounts can’t be deleted.`,
+    ),
+    sec(
+      'rights',
+      'Your rights and contact',
+      `cyex.tv is operated from Switzerland under the Swiss Federal Act on Data Protection (FADP), and respects applicable rights under the EU GDPR and UK GDPR. Depending on where you live, you may have the right to access, export, correct, or delete your personal data, or object to certain processing. Most of these are self-service under [Account](/me/account). Your name and picture come from Twitch or Kick and update each time you sign in.
+
+If you need help with a privacy request, have questions about this policy, or want to report personal information uploaded without consent, email abuse@cyex.tv. If you email us, we use your email address only to respond to your request. You also have the right to lodge a complaint with the Swiss Federal Data Protection and Information Commissioner (FDPIC) or your local data protection authority.`,
+    ),
+  ];
+
+  // The index groups the sections like the other docs pages do.
+  const pick = (ids: string[]) => SECTIONS.filter((s) => ids.includes(s.id));
+  const GROUPS = [
+    { title: 'Your data', sections: pick(['what-we-collect', 'extension', 'cookies']) },
+    { title: 'Sharing and your rights', sections: pick(['sharing', 'retention', 'rights']) },
+  ];
+
+  let root: HTMLDivElement;
+  onMount(() => initDocs(root, { filter: false }));
+</script>
+
+<svelte:head>
+  <title>Privacy policy - cyex.tv</title>
+  <meta name="description" content="How cyex.tv handles your data: Twitch and Kick OAuth, local-only browser extension processing, no ad trackers, Paddle payments, and 30-day account deletion." />
+  <meta property="og:title" content="Privacy policy" />
+</svelte:head>
+
+{#snippet chev()}
+  <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5" /></svg>
+{/snippet}
+
+<div class="docs legal" bind:this={root}>
+  <RailLayout>
+    {#snippet rail()}
+    <aside class="docs-nav" aria-label="Privacy index">
+      <details class="nav-toc">
+        <summary>Contents</summary>
+        <nav class="nav-scroll" aria-label="Contents">
+          {#each GROUPS as g (g.title)}
+            <div class="nav-group">
+              <div class="nav-group-title"><span class="group-name" title={g.title}>{g.title}</span><span class="group-count" aria-hidden="true">{g.sections.length}</span></div>
+              {#each g.sections as s (s.id)}
+                <a class="nav-item" href="#{s.id}"><span class="nav-label">{s.title}</span></a>
+              {/each}
+            </div>
+          {/each}
+        </nav>
+      </details>
+    </aside>
+    {/snippet}
+
+    <div class="docs-split">
+    <div class="docs-body" id="privacy-body" tabindex="-1">
+      <header class="docs-title">
+        <div>
+          <h1>Privacy policy</h1>
+          <p>What cyex.tv stores, what stays on your device, and how to export or delete your data. Effective {EFFECTIVE}.</p>
+        </div>
+      </header>
+
+      {#each SECTIONS as s, i (s.id)}
+        <section class="guide rule" id={s.id} aria-labelledby="{s.id}-title">
+          <p class="num" aria-hidden="true">Section {i + 1}</p>
+          <h2 id="{s.id}-title">{s.title}</h2>
+          <Prose paras={s.paras} />
+        </section>
+      {/each}
+
+      <p class="docs-end">Manage your data and sessions under <a href="/me/account">Account</a>. Privacy questions or personal-image takedowns: <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>.</p>
+    </div>
+
+    <aside class="dp-panel" aria-label="Privacy summary">
+      <section class="dp-sec" aria-labelledby="pp-glance">
+        <h2 class="dp-label" id="pp-glance">At a glance</h2>
+        <dl class="dp-facts">
+          <div class="dp-fact"><dt>Effective</dt><dd class="mono">{EFFECTIVE}</dd></div>
+          <div class="dp-fact"><dt>Operated from</dt><dd>Switzerland</dd></div>
+          <div class="dp-fact"><dt>Primary server</dt><dd>Finland (EU)</dd></div>
+          <div class="dp-fact"><dt>Passwords stored</dt><dd>None</dd></div>
+          <div class="dp-fact"><dt>Email stored</dt><dd>None</dd></div>
+          <div class="dp-fact"><dt>Ad trackers</dt><dd>None</dd></div>
+          <div class="dp-fact"><dt>Chat messages</dt><dd>Never logged</dd></div>
+          <div class="dp-fact"><dt>Deletion window</dt><dd>30 days</dd></div>
+          <div class="dp-fact"><dt>Payments</dt><dd>Paddle</dd></div>
+        </dl>
+      </section>
+      <section class="dp-sec" aria-labelledby="pp-more">
+        <h2 class="dp-label" id="pp-more">Related</h2>
+        <ul class="dp-rows">
+          <li><a class="dp-row" href="/me/account"><span>Export or delete data</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/terms"><span>Terms of service</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/guidelines"><span>Emote guidelines</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/help"><span>Help</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/takedowns"><span>Takedowns</span>{@render chev()}</a></li>
+        </ul>
+      </section>
+    </aside>
+    </div>
+  </RailLayout>
+</div>
+
+<style>
+  .legal .rule { max-width: var(--measure); margin: 0; padding: 22px 0; border-bottom: 1px solid var(--border); }
+  .legal .rule:first-of-type { border-top: 1px solid var(--border); }
+  .legal .num { margin: 0 0 4px; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .legal .rule h2 { margin: 0 0 10px; }
+  .legal .rule :global(p:not(.num)) { margin: 0 0 10px; line-height: 1.65; color: var(--muted); }
+  .legal .rule :global(p:last-child) { margin-bottom: 0; }
+</style>

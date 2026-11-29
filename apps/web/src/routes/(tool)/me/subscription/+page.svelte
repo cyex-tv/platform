@@ -22,7 +22,7 @@
   </PanelBlock>
   <PanelBlock title="Related">
     <LinkRows items={[
-      { href: '/me/settings/billing', label: 'Billing', hint: 'What you bought, with receipts', icon: 'shopping-bag' },
+      { href: '/me/settings/billing', label: 'Billing', hint: 'Purchases and receipts', icon: 'shopping-bag' },
       { href: '/shop', label: 'Shop', icon: 'tag' },
     ]} />
   </PanelBlock>
@@ -32,7 +32,7 @@
 
 <MeFrame title="Subscription" label="About subscriptions" panel={side} {head}>
   <State bare title="No subscriptions yet">
-    Subscriptions aren’t available on cyex.tv yet. Once they are, your plan, renewals and receipts show up here.
-    {#snippet actions()}<a class="ui-btn secondary" href="/shop">Go to the shop</a>{/snippet}
+    Subscriptions aren’t available yet. Once they launch, your plan, renewals, and receipts will appear here.
+    {#snippet actions()}<a class="ui-btn secondary" href="/shop">Browse the shop</a>{/snippet}
   </State>
 </MeFrame>

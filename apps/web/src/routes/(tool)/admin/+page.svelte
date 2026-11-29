@@ -105,13 +105,13 @@
   type Quick = { href: string; label: string; icon: import('$lib/components/Icon.svelte').IconName };
   const quick = $derived.by<Quick[]>(() => {
     const q: Quick[] = [];
-    if (review) q.push({ href: '/admin/review', label: 'Review the oldest upload', icon: 'inbox' });
-    if (reports) q.push({ href: '/admin/reports', label: 'Work the reports', icon: 'flag' });
-    if (can('site.announce')) q.push({ href: '/admin/announcements', label: 'Post an announcement', icon: 'message-square' });
-    if (can('cosmetics.grant') || can('roles.assign')) q.push({ href: '/admin/grants', label: 'Give to many', icon: 'user-plus' });
-    if (can('codes.manage')) q.push({ href: '/admin/shop/codes', label: 'Make redeem codes', icon: 'key' });
-    if (cosmetics) q.push({ href: '/admin/cosmetics/paints/studio', label: 'New paint in the studio', icon: 'brush' });
-    if (globalSet && counts) q.push({ href: `/me/sets/${counts.globalSet.id}`, label: 'Edit the global set', icon: 'layers' });
+    if (review) q.push({ href: '/admin/review', label: 'Review oldest upload', icon: 'inbox' });
+    if (reports) q.push({ href: '/admin/reports', label: 'Review reports', icon: 'flag' });
+    if (can('site.announce')) q.push({ href: '/admin/announcements', label: 'Post announcement', icon: 'message-square' });
+    if (can('cosmetics.grant') || can('roles.assign')) q.push({ href: '/admin/grants', label: 'Bulk grant', icon: 'user-plus' });
+    if (can('codes.manage')) q.push({ href: '/admin/shop/codes', label: 'Create redeem codes', icon: 'key' });
+    if (cosmetics) q.push({ href: '/admin/cosmetics/paints/studio', label: 'Create paint in studio', icon: 'brush' });
+    if (globalSet && counts) q.push({ href: `/me/sets/${counts.globalSet.id}`, label: 'Edit global set', icon: 'layers' });
     return q;
   });
   const thumb = (e: Parameters<typeof size>[0]) => {
@@ -154,7 +154,7 @@
             {/each}
           </ul>
         {:else}
-          <p class="none">Nothing waiting. New uploads show up here.</p>
+          <p class="none">Nothing waiting. New uploads appear here.</p>
         {/if}
       </div>
     {/if}
@@ -194,7 +194,7 @@
       {#if recent === null}
         <p class="none" aria-busy="true">Loading…</p>
       {:else if !recent.length}
-        <p class="none">Nothing yet.</p>
+        <p class="none">No activity yet.</p>
       {:else}
         <ol class="log">
           {#each recent as r (r.id)}
@@ -211,7 +211,7 @@
   {/if}
 
   <section class="adm-flat" aria-labelledby="ov-all">
-    <header><h2 class="adm-label" id="ov-all">Every section</h2></header>
+    <header><h2 class="adm-label" id="ov-all">All sections</h2></header>
     <ul class="adm-sheet index">
       {#each groups.flatMap((g) => g.items) as s (s.href)}
         {@const n = figure(s)}
@@ -234,9 +234,9 @@
           <dl class="adm-kv">
             <dt>Orders started</dt><dd>{today ? count(today.started) : '…'}</dd>
             <dt>Paid</dt><dd>{today ? count(today.paid) : '…'}</dd>
-            <dt>Revenue, tax included</dt><dd>{today ? (today.revenue.join(' + ') || '0') : '…'}</dd>
+            <dt>Revenue (tax included)</dt><dd>{today ? (today.revenue.join(' + ') || '0') : '…'}</dd>
             <dt>Refunded</dt><dd>{today ? count(today.refunded) : '…'}</dd>
-            {#if shopCounts.items !== undefined}<dt>Items on sale</dt><dd>{count(shopCounts.items)}</dd>{/if}
+            {#if shopCounts.items !== undefined}<dt>Items available</dt><dd>{count(shopCounts.items)}</dd>{/if}
           </dl>
           <a class="more" href="/admin/shop/orders">All orders<Icon name="chevron-right" size={14} /></a>
         </section>

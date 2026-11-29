@@ -122,7 +122,7 @@ export function signedInEmotes(op, body, v, ADMIN) {
       return err(REQUESTS_RETIRED, 'transfer_requests_retired');
     case 'AccountEmotes': {
       if (!ADMIN && v.accountId !== ME_ID && !emoteGrant(v.accountId, 'EMOTE_MANAGE'))
-        return err('This needs users.view or emotes.review, or the account’s emote manage permission.', 'forbidden');
+        return err('Requires users.view, emotes.review, or the account’s emote management permission.', 'forbidden');
       const all = [...MINE, ...PENDING, ...ALL].filter((e) => e.owner?.id === v.accountId);
       const p = pageOf(all, v);
       if (!p) return badCursor();

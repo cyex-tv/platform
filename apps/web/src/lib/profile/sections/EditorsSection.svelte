@@ -66,7 +66,7 @@
     } catch (err) {
       if (mine === token) {
         results = null;
-        searchError = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'Searching didn’t work. Try again in a moment.';
+        searchError = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'Couldn’t search right now. Try again in a moment.';
       }
     } finally {
       if (mine === token) searching = false;
@@ -87,12 +87,12 @@
 
   function describe(err: unknown): string {
     const code = err instanceof ApiError ? err.code : null;
-    if (code === 'already_owner') return 'That’s you. You can do all of this already.';
-    if (code === 'already_editor') return 'They’re an editor already. Close this and change them in the list.';
-    if (code === 'too_many_editors') return `You have ${MAX_EDITORS} editors, the most an account can have. Remove one to add someone else.`;
-    if (code === 'not_found') return 'That account isn’t available any more.';
+    if (code === 'already_owner') return 'You already have full access to your own account.';
+    if (code === 'already_editor') return 'They’re already an editor. Edit their permissions from the list instead.';
+    if (code === 'too_many_editors') return `You’ve reached the limit of ${MAX_EDITORS} editors. Remove an editor before adding another.`;
+    if (code === 'not_found') return 'That account isn’t available anymore.';
     if (err instanceof ApiError) return err.message;
-    return 'Saving didn’t work. Check your connection and try again.';
+    return 'Couldn’t save changes. Check your connection and try again.';
   }
 
   async function save(who: { id: string; displayName: string }, permissions: EditorPermission[], scope: Scope) {
@@ -107,7 +107,7 @@
       const r = await gql(ADD_ACCOUNT_EDITOR, { input: { accountId: who.id, permissions, setIds: scopeInput(scope) } });
       const added = r.addAccountEditor;
       L.set({ ...L.data, accountEditors: [...L.data.accountEditors, added] });
-      notify(`${iso(added.account.displayName)} can now work on your account.`);
+      notify(`Added ${iso(added.account.displayName)} as an editor.`);
     }
   }
 
@@ -117,7 +117,7 @@
     try {
       await gql(REMOVE_ACCOUNT_EDITOR, { accountId: ed.account.id });
       L.set({ ...L.data, accountEditors: L.data.accountEditors.filter((x) => x.account.id !== ed.account.id) });
-      notify(`${iso(ed.account.displayName)} no longer works on your account.`);
+      notify(`Removed ${iso(ed.account.displayName)} as an editor.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -146,7 +146,7 @@
 
 <PageHead title="Editors" line="People who work on your sets and channels for you. You choose what each one can do and on which sets, and can take it back at any time." />
 
-  <LoadGate source={L} label="Loading your editors…">
+  <LoadGate source={L} label="Loading editors…">
   {#snippet children(data)}
   {@const editors = data.accountEditors}
   {@const full = editors.length >= MAX_EDITORS}
@@ -158,31 +158,31 @@
         {#snippet media()}<Avatar src={ed.account.avatar} name={ed.account.displayName} size={24} tone="tool" />{/snippet}
         {#snippet hint()}{effectiveLabels(ed)} · {scopeText(ed, ownSets)}{#if ed.grantedBy && ed.grantedBy.id !== session.me?.id} · added by <bdi>{clean(ed.grantedBy.displayName)}</bdi>{/if}{/snippet}
         <button class="ui-btn secondary small" type="button" onclick={() => change(ed)}
-          aria-label="Change what {iso(ed.account.displayName)} can do">Change</button>
+          aria-label="Edit permissions for {iso(ed.account.displayName)}">Edit</button>
         <Confirm small label="Remove" confirm="Click again to remove" busy={busyId === ed.account.id} onconfirm={() => remove(ed)} />
       </Row>
     {:else}
-      <State bare title="No editors yet">Find a moderator or manager below, and pick what they can do.</State>
+      <State bare title="No editors yet">Search for a moderator or manager below and choose their permissions.</State>
     {/each}
 
     {#if full}
-      <p class="note">You have {MAX_EDITORS} editors, the most an account can have. Remove one to add someone else.</p>
+      <p class="note">You’ve reached the limit of {MAX_EDITORS} editors. Remove an editor before adding another.</p>
     {:else}
       <form class="find" role="search" onsubmit={search}>
         <label class="find-l" for="find-editor">Add an editor</label>
-        <input id="find-editor" class="ui-input" type="search" bind:value={query} placeholder="Search by name" autocomplete="off" spellcheck="false"
+        <input id="find-editor" class="ui-input" type="search" bind:value={query} placeholder="Search by name…" autocomplete="off" spellcheck="false"
           maxlength="64" enterkeyhint="search" aria-describedby="find-hint" aria-invalid={shortHint || searchError ? 'true' : undefined} />
         <button class="ui-btn secondary" type="submit" disabled={searching}><Icon name="search" size={15} />{searching ? 'Searching…' : 'Search'}</button>
       </form>
       {#if shortHint}
-        <p class="ui-error" id="find-hint" role="alert">Type at least two letters of their name.</p>
+        <p class="ui-error" id="find-hint" role="alert">Enter at least two characters.</p>
       {:else}
-        <p class="note" id="find-hint">Their Twitch or Kick name. They need to have signed in to cyex.tv once. Press Enter to search.</p>
+        <p class="note" id="find-hint">Search by Twitch or Kick name. They must have signed in to cyex.tv at least once.</p>
       {/if}
       {#if searchError}
         <State bare kind="error" title="Couldn’t search">{searchError}</State>
       {:else if results && results.length === 0}
-        <State bare title="No one found">No one called {searched} has signed in to cyex.tv yet.</State>
+        <State bare title="No one found">No cyex.tv account found for “{searched}”.</State>
       {:else if results}
         <div class="results" role="group" aria-label="People found">
           {#each results as p (p.account.id)}
@@ -191,8 +191,8 @@
             <Row label={clean(p.account.displayName)} hint={logins(p)}>
               {#snippet media()}<Avatar src={p.account.avatar} name={p.account.displayName} size={24} tone="tool" />{/snippet}
               <button class="ui-btn small {already ? 'ghost' : 'secondary'}" type="button" disabled={self} onclick={() => pick(p)}
-                aria-label="{self ? 'That’s you' : already ? 'Change' : 'Add'} {iso(p.account.displayName)}">
-                {self ? 'You' : already ? 'Change' : 'Add'}
+                aria-label="{self ? 'That’s you' : already ? 'Edit' : 'Add'} {iso(p.account.displayName)}">
+                {self ? 'You' : already ? 'Edit' : 'Add'}
               </button>
             </Row>
           {/each}
@@ -208,7 +208,7 @@
       {@const can = effective(acc)}
       <Row label={clean(acc.account.displayName)}>
         {#snippet media()}<Avatar src={acc.account.avatar} name={acc.account.displayName} size={24} tone="tool" />{/snippet}
-        {#snippet hint()}You can {effectivePhrase(acc)}{acc.allSets ? '' : ` · ${acc.setIds.length === 1 ? '1 set' : `${acc.setIds.length} sets`}`}{emotePermissionsIdle(acc) ? '. Uploads, emote managing and transfers need all sets, so they’re off' : ''}{/snippet}
+        {#snippet hint()}You can {effectivePhrase(acc)}{acc.allSets ? '' : ` · ${acc.setIds.length === 1 ? '1 set' : `${acc.setIds.length} sets`}`}{emotePermissionsIdle(acc) ? '. Uploads and emote management require access to all sets, so they’re disabled' : ''}{/snippet}
         {#if acc.permissions.includes('EMOTES') || acc.permissions.includes('SETS') || acc.permissions.includes('EDITORS')}
           <a class="ui-btn secondary small" href={ownerSetsHref(acc.account.id)}>Sets</a>
         {/if}
@@ -225,7 +225,7 @@
           onconfirm={() => leave(acc.account.id, acc.account.displayName)} />
       </Row>
     {:else}
-      <State bare title="You don’t edit anyone’s account">When someone adds you as their editor, their account shows up here.</State>
+      <State bare title="You aren’t an editor for anyone yet.">Accounts that add you as an editor will appear here.</State>
     {/each}
   </Section>
   </div>

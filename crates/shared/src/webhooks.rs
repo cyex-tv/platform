@@ -55,12 +55,14 @@ pub enum UrlProblem {
 impl UrlProblem {
     pub fn message(self) -> &'static str {
         match self {
-            Self::TooLong => "That URL is too long (2000 characters at most).",
-            Self::NotAUrl => "That isn't a URL.",
+            Self::TooLong => "URL is too long (max 2.000 characters).",
+            Self::NotAUrl => "Enter a valid URL.",
             Self::NotHttps => "Webhook URLs must start with https://.",
-            Self::Credentials => "Leave the user name and password out of the URL.",
-            Self::PrivateHost => "That URL points at a private or local address.",
-            Self::Port => "Webhook URLs use the https port, 443. Leave the port out.",
+            Self::Credentials => "Webhook URLs can't include a username or password.",
+            Self::PrivateHost => "Webhook URLs can't point to a private or local address.",
+            Self::Port => {
+                "Webhook URLs must use the default HTTPS port (443). Omit the port from the URL."
+            }
         }
     }
 }

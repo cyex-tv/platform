@@ -38,17 +38,17 @@
       return;
     }
     if (next.length > 100) {
-      notify('Set names are 1 to 100 characters.', true);
+      notify('Set names must be 1 to 100 characters.', true);
       return;
     }
     busy = true;
     try {
       const r = await gql(UPDATE_SET, { id, input: { name: next } });
       finished = true;
-      notify('Renamed.');
+      notify('Set renamed.');
       ondone(r.updateSet.name);
     } catch (err) {
-      notify(err instanceof ApiError && err.message ? err.message : 'That didn’t work. Try again.', true);
+      notify(err instanceof ApiError && err.message ? err.message : 'Couldn’t rename the set. Try again.', true);
       input?.focus();
     } finally {
       busy = false;

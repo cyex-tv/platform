@@ -52,14 +52,14 @@ fn into_self() -> ApiError {
 fn unavailable() -> ApiError {
     conflict(
         "merge_target_unavailable",
-        "That emote can't take another's place: it is deleted, waiting for review, rejected or taken down.",
+        "This emote can't be the merge target because it is deleted, pending review, rejected, or taken down.",
     )
 }
 
 fn already_merged() -> ApiError {
     conflict(
         "already_merged",
-        "This emote was merged into another already.",
+        "This emote has already been merged into another emote.",
     )
 }
 

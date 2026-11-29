@@ -6,7 +6,7 @@
   import { gqlChipClass, gqlChipLong, type GqlOpPayload } from './lazy';
   let { op, known }: { op: GqlOpPayload; known: string[] } = $props();
   const accessLabel = { 'signed-in': 'Signed in', restricted: 'Restricted' } as const;
-  const accessHint = { 'signed-in': 'Needs a session', restricted: 'Needs a session and a permission' } as const;
+  const accessHint = { 'signed-in': 'Requires a session', restricted: 'Requires a session and permission' } as const;
   const args = $derived(op.args.length ? `(${op.args.map((a) => `${a.name}: ${a.type}`).join(', ')})` : '');
 </script>
 

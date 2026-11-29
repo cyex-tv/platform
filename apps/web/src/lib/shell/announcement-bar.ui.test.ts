@@ -64,7 +64,7 @@ describe('the announcement bar', () => {
     data.announcement = live;
     const user = userEvent.setup();
     render(await fresh());
-    await user.click(screen.getByRole('button', { name: 'Close the announcement' }));
+    await user.click(screen.getByRole('button', { name: 'Dismiss announcement' }));
     expect(document.cookie).toContain('cyexAnnounceClosed=ANN1');
     expect(JSON.parse(localStorage.getItem('cyex.announcement.closed') ?? '[]')).toEqual(['ANN1']);
   });

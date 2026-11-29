@@ -93,9 +93,9 @@
   let saving = $state(false);
   // A save the API refused, shown in the dialog itself.
   let problem = $state('');
-  const nameError = $derived(tried && !name.trim() ? 'Give it a name (1 to 32 characters).' : null);
-  const tipError = $derived(tried && !tooltip.trim() ? 'Give it a tooltip (1 to 64 characters).' : null);
-  const imageError = $derived(tried && !editing && !imageId && !picturing ? 'Add a picture.' : null);
+  const nameError = $derived(tried && !name.trim() ? 'Enter a name (1 to 32 characters).' : null);
+  const tipError = $derived(tried && !tooltip.trim() ? 'Enter a tooltip (1 to 64 characters).' : null);
+  const imageError = $derived(tried && !editing && !imageId && !picturing ? 'Upload a picture.' : null);
 
   function edit(b: Badge | null) {
     editing = b;
@@ -127,12 +127,12 @@
         notify(`${iso(name.trim())} saved.`);
       } else {
         await gql(CREATE_BADGE, { input: { name: name.trim(), tooltip: tooltip.trim(), imageId } });
-        notify(`${iso(name.trim())} made.`);
+        notify(`${iso(name.trim())} created.`);
       }
       dialog.close();
       await L.reload();
     } catch (err) {
-      problem = err instanceof Error ? err.message : 'That didn’t work.';
+      problem = err instanceof Error ? err.message : 'Couldn’t save badge. Try again.';
     } finally {
       saving = false;
     }
@@ -143,7 +143,7 @@
   const lacksNames = (names: string[]) => lacksLadder(names) || lacksOriginal(names);
   const originalText = (b: Badge) => {
     const o = badgeOriginal(b.image.files);
-    return o ? `${o.width} × ${o.height} px` : 'Not made yet';
+    return o ? `${o.width} × ${o.height} px` : 'Not generated yet';
   };
   const lacks = (b: Badge) => lacksNames(b.image.files.map((f) => f.name));
 
@@ -156,7 +156,7 @@
         const img = (await gql(COSMETIC_IMAGE, { id: b.image.id })).cosmeticImage;
         return img && { ...img, ready: img.ready && !lacksNames(img.files.map((f) => f.name)) };
       });
-      notify(`${iso(b.name)} has every size now.`);
+      notify(`Generated all sizes for ${iso(b.name)}.`);
       await L.reload();
     } catch (e) {
       fail(e);
@@ -193,7 +193,7 @@
       <label class="adm-find grow">
         <Icon name="search" size={15} />
         <span class="sr-only">Filter badges</span>
-        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name or tooltip" autocomplete="off" spellcheck="false" maxlength="64" />
+        <input class="ui-input" type="search" bind:value={query} placeholder="Filter by name or tooltip…" autocomplete="off" spellcheck="false" maxlength="64" />
       </label>
       {#if L.data && query.trim()}<span class="ui-hint adm-num">{count(shown.length)} of {count(L.data.length)}</span>{/if}
     {/snippet}
@@ -203,12 +203,12 @@
     {#snippet children(badges)}
       {#if !badges.length}
         <State title="No badges yet.">
-          Make the first one: a name, a tooltip and a square picture.
+          Create a badge with a name, tooltip, and square picture.
           {#snippet actions()}{#if manage}<button class="ui-btn primary" type="button" onclick={() => edit(null)}>New badge</button>{/if}{/snippet}
         </State>
       {:else}
         {#if !shown.length}
-          <State title="Nothing matches.">No badge has that name or tooltip.</State>
+          <State title="Nothing matches.">No badges match that name or tooltip.</State>
         {:else}
           <ul class="adm-sheet tiles" style="--cell: 150px" bind:this={grid} use:gridKeys aria-label="Badges">
             {#each shown as b, i (b.id)}
@@ -233,7 +233,7 @@
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Badge</span></div>
-    <p class="none">Pick a badge to see its sizes and owners, give it, or change it.</p>
+    <p class="none">Select a badge to view its sizes and owners, grant it, or edit it.</p>
   {/snippet}
 
   {#snippet panel()}
@@ -257,7 +257,7 @@
           <p class="tip">“<bdi>{clean(b.tooltip)}</bdi>”</p>
         </section>
         <section class="adm-sec">
-          <h3 class="adm-label">Facts</h3>
+          <h3 class="adm-label">Details</h3>
           <dl class="adm-kv">
             {#if grant}<dt>Owners</dt><dd>{owners[b.id] === undefined ? '…' : count(owners[b.id])}</dd>{/if}
             <dt>Original</dt><dd class="txt ui-num">{originalText(b)}</dd>
@@ -270,11 +270,11 @@
             <div class="adm-acts row">
               <button class="ui-btn secondary small" type="button" onclick={() => edit(b)}><Icon name="pencil" size={14} />Edit</button>
               {#if lacks(b)}
-                <button class="ui-btn secondary small" type="button" disabled={remaking[b.id]} title="Made before the larger sizes or the original: make them from the stored picture" onclick={() => remake(b)}>
-                  {#if remaking[b.id]}<span class="ui-spinner" aria-hidden="true"></span>Making sizes…{:else}<Icon name="refresh" size={14} />Make larger sizes{/if}
+                <button class="ui-btn secondary small" type="button" disabled={remaking[b.id]} title="Created before larger sizes or the original were stored; generate them from the stored picture." onclick={() => remake(b)}>
+                  {#if remaking[b.id]}<span class="ui-spinner" aria-hidden="true"></span>Generating sizes…{:else}<Icon name="refresh" size={14} />Generate larger sizes{/if}
                 </button>
               {/if}
-              <Confirm small label="Delete" confirm={owners[b.id] ? `Click again: ${count(owners[b.id])} ${owners[b.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete it for everyone'} {busy} onconfirm={() => remove(b)} />
+              <Confirm small label="Delete" confirm={owners[b.id] ? `Click again: ${count(owners[b.id])} ${owners[b.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete for everyone'} {busy} onconfirm={() => remove(b)} />
             </div>
           </section>
         {/if}
@@ -282,7 +282,7 @@
           <section class="adm-sec">
             <div class="sec-head">
               <h3 class="adm-label">Owners</h3>
-              <button class="ui-btn secondary small" type="button" onclick={() => { giving = b; grantDlg?.open({ id: b.id, name: b.name }); }}><Icon name="user-plus" size={14} />Give</button>
+              <button class="ui-btn secondary small" type="button" onclick={() => { giving = b; grantDlg?.open({ id: b.id, name: b.name }); }}><Icon name="user-plus" size={14} />Grant</button>
             </div>
             {#key b.id}
               <div class="owners"><Owners bind:this={ownerList} kind="BADGE" cosmeticId={b.id} name={clean(b.name)} onchange={(n) => (owners[b.id] = n)} /></div>
@@ -307,7 +307,7 @@
   </label>
   <label class="ui-field">
     <span class="ui-label">Tooltip</span>
-    <input class="ui-input" bind:value={tooltip} maxlength="64" placeholder="What chat sees on hover" aria-invalid={tipError ? 'true' : undefined} aria-describedby={tipError ? 'b-tip-err' : undefined} />
+    <input class="ui-input" bind:value={tooltip} maxlength="64" placeholder="Shown on hover in chat" aria-invalid={tipError ? 'true' : undefined} aria-describedby={tipError ? 'b-tip-err' : undefined} />
     {#if tipError}<span class="ui-error" id="b-tip-err">{tipError}</span>{/if}
   </label>
   {#key opened}
@@ -317,7 +317,7 @@
   {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? (picturing ? 'Waiting for the picture…' : 'Saving…') : editing ? 'Save' : 'Make badge'}</button>
+    <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? (picturing ? 'Waiting for picture…' : 'Saving…') : editing ? 'Save' : 'Create badge'}</button>
   {/snippet}
 </Dialog>
 

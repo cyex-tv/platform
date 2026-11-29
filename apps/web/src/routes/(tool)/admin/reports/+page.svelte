@@ -111,7 +111,7 @@
     sel = step.sel;
     if (step.refused) {
       clearTimeout(noteTimer);
-      selNote = `That’s the most at once: ${BATCH_MAX}.`;
+      selNote = `You can select up to ${BATCH_MAX} at a time.`;
       noteTimer = setTimeout(() => (selNote = ''), 3000);
     }
   }
@@ -180,7 +180,7 @@
   <LoadGate source={L} label="Loading reports…">
     {#snippet children(queue)}
       {#if queue.items.length === 0}
-        <State title="No open reports.">Reports from viewers show up here.</State>
+        <State title="No open reports.">Viewer reports appear here.</State>
       {:else}
         <ul class="adm-rows sheet" bind:this={list} use:gridKeys aria-label="Reported emotes">
           {#each groups as g (g.key)}
@@ -203,14 +203,14 @@
             </li>
           {/each}
         </ul>
-        {#if queue.total > queue.items.length}<p class="ui-hint adm-num tail">Showing the oldest {count(queue.items.length)} reports. The rest load as you work through these.</p>{/if}
+        {#if queue.total > queue.items.length}<p class="ui-hint adm-num tail">Showing the oldest {count(queue.items.length)} reports. More load as you resolve these.</p>{/if}
       {/if}
     {/snippet}
   </LoadGate>
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Report</span></div>
-    <p class="none">Pick an emote to read its reports and dismiss them or take it down.</p>
+    <p class="none">Select an emote to review its reports, dismiss them, or take it down.</p>
   {/snippet}
 
   {#snippet panel()}
@@ -252,7 +252,7 @@
               </ul>
             {/if}
             <dl class="adm-facts">
-              <div><dt>State</dt><dd>{STATE_LABEL[e.state]}</dd></div>
+              <div><dt>Status</dt><dd>{STATE_LABEL[e.state]}</dd></div>
               <div><dt>Open reports</dt><dd class="n">{count(g.reports.length)}</dd></div>
               <div><dt>Channels</dt><dd class="n">{count(e.channelCount)}</dd></div>
               <div><dt>Added</dt><dd class="n">{date(e.createdAt)}</dd></div>
@@ -300,8 +300,8 @@
   bind:this={dialog}
   title={many ? `Dismiss ${count(tickedReports.length)} ${tickedReports.length === 1 ? 'report' : 'reports'} on ${count(sel.ids.length)} ${sel.ids.length === 1 ? 'emote' : 'emotes'}` : mode === 'DISMISS' ? `Dismiss the reports on ${name(target)}` : `Take down ${name(target)}`}
   hint={mode === 'DISMISS'
-    ? 'Kept with the reports for the audit log.'
-    : 'It leaves every set, its image is blocked and deleted, and its owners are told this note. This can’t be undone.'}
+    ? 'Recorded in the audit log.'
+    : 'Removes the emote from all sets, blocks and deletes its file, and sends this note to its owners. This can’t be undone.'}
   action={mode === 'DISMISS' ? 'Dismiss' : 'Take down'}
   danger={mode === 'TAKE_DOWN'}
   optional={mode === 'DISMISS'}

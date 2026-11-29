@@ -29,7 +29,7 @@ export function quotaView(q: Quota | null | undefined, forOther = false): QuotaV
   return {
     line: `${count(q.pending)} of ${count(q.pendingMax)} waiting for review.`,
     full,
-    refusal: full ? `${who} ${emotes(q.pendingMax)} waiting for review. Upload more once some are reviewed.` : null,
+    refusal: full ? `${who} ${emotes(q.pendingMax)} waiting for review. You can upload more once some are reviewed.` : null,
     room,
   };
 }

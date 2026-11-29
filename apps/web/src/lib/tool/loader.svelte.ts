@@ -61,7 +61,7 @@ export function loader<T>(fn: (ctx: LoadCtx) => Promise<T>): Loader<T> {
         if (mine !== seq) return;
         error = e instanceof Error && !(e instanceof ApiError && e.code === 'offline' && c.signal.aborted)
           ? e.message
-          : 'That didn’t load.';
+          : 'Couldn’t load this.';
         cause = causeOfCode(e instanceof ApiError ? e.code : null);
         loading = false;
       },

@@ -29,7 +29,7 @@
 
 {#if !can('cosmetics.manage')}
   <State level={1} role="status" title="No access here.">
-    Making and changing paints needs cosmetics.manage.
+    Creating or editing paints requires the cosmetics.manage permission.
     {#snippet actions()}<a class="ui-btn secondary" href="/admin/cosmetics/paints">Back to paints</a>{/snippet}
   </State>
 {:else}

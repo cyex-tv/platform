@@ -220,17 +220,17 @@
         <!-- Reading a file: how far, and a way out. -->
         <div class="reading" role="status" aria-live="polite">
           <span class="ui-spinner" aria-hidden="true"></span>
-          <p class="lead">{progress.total ? `Reading frames… ${count(progress.done)} of ${count(progress.total)}` : 'Opening the file…'}</p>
-          <span class="bar" role="progressbar" aria-label="Reading the file" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}><span style:transform="scaleX({Math.max(0.03, pct / 100)})"></span></span>
+          <p class="lead">{progress.total ? `Reading frames… ${count(progress.done)} of ${count(progress.total)}` : 'Opening file…'}</p>
+          <span class="bar" role="progressbar" aria-label="Reading file" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}><span style:transform="scaleX({Math.max(0.03, pct / 100)})"></span></span>
           <button type="button" class="ui-btn secondary" onclick={() => ed.cancelImport()}>Cancel</button>
         </div>
       {:else}
         <EditorIcon name="film" size={28} />
-        <p class="lead">Drop a picture or a video here</p>
-        <p class="sub">PNG, JPEG, GIF, WebP, AVIF, MP4 or WebM, any size. It stays in this browser until you upload the result.</p>
-        <p class="sub">Crop, stretch and retime it freely; it uploads once it’s at most {count(ed.limits.maxSide)} px a side and between 1:{ed.limits.maxTall} and {ed.limits.maxAspect}:1.</p>
+        <p class="lead">Drop a picture or video here</p>
+        <p class="sub">PNG, JPEG, GIF, WebP, AVIF, MP4, or WebM of any size. Everything stays in your browser until you upload.</p>
+        <p class="sub">Crop, stretch, and retime freely. Upload once it’s up to {count(ed.limits.maxSide)} px per side and between 1:{ed.limits.maxTall} and {ed.limits.maxAspect}:1.</p>
         <button type="button" class="ui-btn secondary" onclick={() => input.click()}>Browse files</button>
-        {#if ed.importError}<p class="ui-error" role="alert">{ed.importError} <button type="button" class="ui-btn ghost small" onclick={() => input.click()}>Pick another file</button></p>{/if}
+        {#if ed.importError}<p class="ui-error" role="alert">{ed.importError} <button type="button" class="ui-btn ghost small" onclick={() => input.click()}>Choose another file</button></p>{/if}
       {/if}
     </div>
   {/if}
@@ -238,8 +238,8 @@
     <div class="overlay" role="status" aria-live="polite">
       <div class="reading">
         <span class="ui-spinner" aria-hidden="true"></span>
-        <p class="lead">{progress.total ? `Reading frames… ${count(progress.done)} of ${count(progress.total)}` : 'Opening the file…'}</p>
-        <span class="bar" role="progressbar" aria-label="Reading the file" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}><span style:transform="scaleX({Math.max(0.03, pct / 100)})"></span></span>
+        <p class="lead">{progress.total ? `Reading frames… ${count(progress.done)} of ${count(progress.total)}` : 'Opening file…'}</p>
+        <span class="bar" role="progressbar" aria-label="Reading file" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}><span style:transform="scaleX({Math.max(0.03, pct / 100)})"></span></span>
         <button type="button" class="ui-btn secondary" onclick={() => ed.cancelImport()}>Cancel</button>
       </div>
     </div>
@@ -248,10 +248,10 @@
     <div class="overlay">
       <div class="ask" role="alertdialog" aria-labelledby="ask-{uid}" aria-describedby="ask-line-{uid}">
         <h3 id="ask-{uid}">Open <bdi>{ed.pending.name}</bdi>?</h3>
-        <p id="ask-line-{uid}">Your edits to <bdi>{ed.name}</bdi> will be lost. {bytes(ed.pending.size)}.</p>
+        <p id="ask-line-{uid}">Your edits to <bdi>{ed.name}</bdi> will be discarded. New file size: {bytes(ed.pending.size)}.</p>
         <div class="ui-actions">
           <button type="button" class="ui-btn secondary" onclick={() => (ed.pending = null)}>Keep editing</button>
-          <button type="button" class="ui-btn primary" onclick={() => ed.pending && ed.open(ed.pending, true)}>Open it</button>
+          <button type="button" class="ui-btn primary" onclick={() => ed.pending && ed.open(ed.pending, true)}>Open file</button>
         </div>
       </div>
     </div>
@@ -261,7 +261,7 @@
   {/if}
   <input bind:this={input} class="sr-only" type="file" tabindex="-1" accept={EDITOR_ACCEPT}
     onchange={(e) => { const f = e.currentTarget.files?.[0]; if (f) ed.open(f); e.currentTarget.value = ''; }} />
-  {#if finishing}<span class="sr-only" role="status">Encoding the emote…</span>{/if}
+  {#if finishing}<span class="sr-only" role="status">Encoding emote…</span>{/if}
 </div>
 
 <style>

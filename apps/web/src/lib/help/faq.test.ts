@@ -13,7 +13,7 @@ const routed = (path: string) => {
 describe('help questions', () => {
   it('has the eight groups in order', () => {
     expect(HELP.map((g) => g.title)).toEqual([
-      'Getting started', 'The extension', 'Uploading', 'Sets and channels', 'Editors', 'Cosmetics', 'Account and privacy', 'Moderation and takedowns',
+      'Getting started', 'Browser extension', 'Uploading and review', 'Sets and channels', 'Editors', 'Cosmetics and shop', 'Account and privacy', 'Moderation and takedowns',
     ]);
   });
 
@@ -39,12 +39,12 @@ describe('help questions', () => {
     }
   });
 
-  it('describes account deletion as it ships: self-serve, hidden at once, 30 days to undo, "Deleted user"', () => {
+  it('describes account deletion as it ships: self-serve, hidden immediately, 30 days to undo, "Deleted user"', () => {
     const del = ALL_QUESTIONS.find((q) => q.id === 'delete-account')!;
     expect(del.hay).toMatch(/delete account/);
-    expect(del.hay).toMatch(/hidden at once/);
+    expect(del.hay).toMatch(/hidden immediately/);
     expect(del.hay).toMatch(/30 days/);
-    expect(del.hay).toMatch(/sign in before then to undo it/);
+    expect(del.hay).toMatch(/sign back in within 30 days to restore it/);
     expect(del.hay).toMatch(/deleted user/);
     expect(del.hay).not.toMatch(/abuse@|on its way/);
   });
@@ -74,6 +74,6 @@ describe('popular questions and status', () => {
     expect(await checkStatus('https://api.test', ok)).toBe(true);
     expect(await checkStatus('https://api.test', bad)).toBe(false);
     expect(await checkStatus('https://api.test', dead)).toBe(false);
-    expect(statusText('down')).toMatch(/isn’t answering/);
+    expect(statusText('down')).toMatch(/isn’t responding/);
   });
 });

@@ -38,10 +38,10 @@ export function readability(hex: string): Readability {
 export function hint(hex: string): string {
   const r = readability(hex);
   if (r.ok) return `Readable on both themes (${r.light.toFixed(1)}:1 light, ${r.dark.toFixed(1)}:1 dark).`;
-  if (!r.lightOk && !r.darkOk) return `Too faint on both themes (${r.light.toFixed(1)}:1 light, ${r.dark.toFixed(1)}:1 dark); pick a mid-tone.`;
+  if (!r.lightOk && !r.darkOk) return `Low contrast on both themes (${r.light.toFixed(1)}:1 light, ${r.dark.toFixed(1)}:1 dark). Pick a mid-tone.`;
   return r.lightOk
-    ? `Hard to see on the dark theme (${r.dark.toFixed(1)}:1); pick a lighter colour.`
-    : `Hard to see on the light theme (${r.light.toFixed(1)}:1); pick a darker colour.`;
+    ? `Low contrast on dark theme (${r.dark.toFixed(1)}:1). Pick a lighter color.`
+    : `Low contrast on light theme (${r.light.toFixed(1)}:1). Pick a darker color.`;
 }
 
 /** A role's colour for a dot or ring, or null when it has none or it isn't a hex colour. */

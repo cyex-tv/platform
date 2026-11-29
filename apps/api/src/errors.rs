@@ -75,37 +75,37 @@ pub fn db_error(err: DbError) -> ApiError {
         }
         DbError::InvalidSetKind => bad(
             "invalid_set_kind",
-            "Sets of this kind can't be made or changed this way.",
+            "Sets of this kind can't be created or edited this way.",
         ),
         DbError::SetFull => conflict("set_full", "The set is full."),
         DbError::CapacityTooLow => conflict(
             "capacity_too_low",
-            "The set already holds more emotes than that.",
+            "The set already contains more emotes than that.",
         ),
-        DbError::NameTaken => conflict("name_taken", "That name is already used in this set."),
+        DbError::NameTaken => conflict("name_taken", "That name is already in use in this set."),
         DbError::AlreadyInSet => conflict("already_in_set", "That emote is already in this set."),
         DbError::NotApproved => conflict(
             "not_approved",
-            "That emote isn't approved yet. Until it is, it can only go in its owner's channel sets.",
+            "This emote isn't approved yet. Until it is, it can only be added to its owner's channel sets.",
         ),
         DbError::PersonalUseNotApproved(state) => conflict(
             "personal_use_not_approved",
             if state == cyex_tv_shared::model::ApprovalState::Denied {
-                "That emote was not approved for personal use, so it can't go in a personal set."
+                "This emote wasn't approved for personal use and can't be added to a personal set."
             } else {
-                "That emote isn't approved for personal use yet. A personal set takes only emotes approved for personal use."
+                "This emote isn't approved for personal use yet. Personal sets only allow emotes approved for personal use."
             },
         ),
-        DbError::EmoteUnavailable => conflict("emote_unavailable", "That emote can't be used."),
+        DbError::EmoteUnavailable => conflict("emote_unavailable", "This emote can't be used."),
         DbError::RoleNameTaken => conflict("role_name_taken", "A role with that name exists."),
         DbError::UnknownPermission(_) => bad("unknown_permission", "Unknown permission name."),
         DbError::TooManyEditors => crate::editors::too_many_editors(),
-        DbError::AlreadyEditor => conflict("already_editor", "They are an editor already."),
+        DbError::AlreadyEditor => conflict("already_editor", "That account is already an editor."),
         DbError::CosmeticNameTaken => conflict(
             "name_taken",
             "A badge or paint with that name exists already.",
         ),
-        DbError::NotOwned => conflict("not_owned", "You can only show cosmetics the account owns."),
+        DbError::NotOwned => conflict("not_owned", "You can only use cosmetics the account owns."),
         DbError::CodeTaken => {
             tracing::error!("a new redeem code collided with an existing one");
             ApiError::internal()

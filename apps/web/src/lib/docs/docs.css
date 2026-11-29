@@ -7,7 +7,7 @@
 
 html:has(.docs) { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html:has(.docs) { scroll-behavior: auto; } }
-.docs { --docs-top: calc(var(--nav-h) + env(safe-area-inset-top, 0px)); font-family: var(--font-ui); font-size: 16px; line-height: 1.5; user-select: auto; color: var(--text); }
+.docs { --docs-top: calc(var(--top-h) + env(safe-area-inset-top, 0px)); font-family: var(--font-ui); font-size: 16px; line-height: 1.5; user-select: auto; color: var(--text); }
 .docs a { color: var(--accent-text); }
 
 .docs code {

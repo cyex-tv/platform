@@ -37,16 +37,16 @@
 
 <Box title="Sessions" count={rows ? count(rows.length) : null}>
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load sessions">
       {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
     </State>
   {:else if !rows}
     <State bare kind="loading" title="Loading sessions…" />
   {:else if rows.length === 0}
-    <p class="box-none">Not signed in anywhere.</p>
+    <p class="box-none">No active sessions.</p>
   {:else}
     <table class="adm-table stack">
-      <thead><tr><th>Device</th><th>Kind</th><th>Signed in</th><th>Last used</th><th>Ends</th></tr></thead>
+      <thead><tr><th>Device</th><th>Type</th><th>Signed in</th><th>Last used</th><th>Expires</th></tr></thead>
       <tbody>
         {#each all ? rows : rows.slice(0, LIMIT) as s (s.id)}
           <tr>

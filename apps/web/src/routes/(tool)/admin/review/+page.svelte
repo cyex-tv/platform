@@ -149,7 +149,7 @@
     sel = step.sel;
     if (step.refused) {
       clearTimeout(noteTimer);
-      selNote = 'That’s the most at once: 100.';
+      selNote = 'You can select up to 100 at a time.';
       noteTimer = setTimeout(() => (selNote = ''), 3000);
     }
   }
@@ -295,7 +295,7 @@
   function skip() {
     if (at < items.length - 1) focusCard(items[at + 1].id);
     else if (pageNo < pages) go({ page: String(pageNo + 1) });
-    else notify('That was the last one on this tab.');
+    else notify('No more uploads in this tab.');
   }
 
   // An approval is not sent at once: the card leaves, a toast offers Undo for UNDO_MS, and only
@@ -413,7 +413,7 @@
     const ids = w.es.map((e) => e.id);
     if (L.data) L.set(toEnd(L.data, ids));
     if (w.decision.listing) gql(REQUEUE_EMOTES, { ids }).catch(() => {});
-    notify(`${w.es.length === 1 ? iso(w.es[0].name) + ' is' : count(w.es.length) + ' uploads are'} back in the queue, at the end.`, false);
+    notify(`${w.es.length === 1 ? iso(w.es[0].name) + ' is' : count(w.es.length) + ' uploads are'} back at the end of the queue.`, false);
   }
   const flush = (leaving = false) => [...waiting.keys()].forEach((id) => void send(id, leaving));
   onDestroy(() => flush());
@@ -468,7 +468,7 @@
         out = (await gql(REVIEW_EMOTES, { ids: es.map((e) => e.id), verdict: 'REJECT', reason })).reviewEmotes;
       } else {
         out = (await gql(REVIEW_APPROVALS, { ids: es.map((e) => e.id), input: approvalsInput(decisionOf(action)!, reason), idempotencyKey: crypto.randomUUID() })).reviewApprovals;
-        if (es.length === 1 && out.failed.length) throw new Error(out.failed[0].message || 'That didn’t go through.');
+        if (es.length === 1 && out.failed.length) throw new Error(out.failed[0].message || 'Couldn’t submit decision. Try again.');
       }
       if (es.length > 1) sel = EMPTY;
       decided(es.filter((e) => out.done.includes(e.id)), action);
@@ -514,14 +514,14 @@
 <Split label="Upload" size="l" open={!!inspected} onclose={() => {}}>
 <Bar title="Review queue" count={left !== null ? `${count(left)} left` : null}>
   {#snippet actions()}
-    {#if editReasons}<a class="ui-btn secondary small" href="/admin/review/reasons"><Icon name="settings" size={15} />Reject reasons</a>{/if}
+    {#if editReasons}<a class="ui-btn secondary small" href="/admin/review/reasons"><Icon name="settings" size={15} />Rejection reasons</a>{/if}
   {/snippet}
   {#snippet tools()}
     <div class="tabs"><Segmented label="Queue" size="s" options={TABS} value={tab} onchange={(v) => go({ tab: v === 'public' ? null : v, sort: null, order: null })} /></div>
     <label class="adm-find grow find">
       <Icon name="search" size={15} />
       <span class="sr-only">Search by emote or uploader</span>
-      <input class="ui-input" type="search" bind:value={search} oninput={onsearch} placeholder="Emote or uploader" autocomplete="off" spellcheck="false" maxlength="100" />
+      <input class="ui-input" type="search" bind:value={search} oninput={onsearch} placeholder="Emote or uploader…" autocomplete="off" spellcheck="false" maxlength="100" />
     </label>
     <UserFilter label="Uploader" hideLabel placeholder="Any uploader" width="180px" value={uploader} onchange={(id) => go({ uploader: id || null })}
       top={topUploaders} topKey="{tab}|{p.get('q') ?? ''}" topLabel="Most uploads here" />
@@ -538,19 +538,19 @@
     <IconButton label="Refresh" icon="refresh" variant="outline" tip="bottom-end" disabled={L.loading} onclick={() => L.reload()} />
   {/snippet}
 </Bar>
-<p class="sr-only" id="queue-keys">Arrow keys move between uploads. Enter opens one. A approves both the public listing and personal use, L approves the listing, P approves personal use, D denies the listing, N denies personal use, R rejects, S skips to the next. X selects for a verdict on many. Z undoes the last approval while its notice shows.</p>
+<p class="sr-only" id="queue-keys">Arrow keys move between uploads. Enter opens one. A approves public listing and personal use, L approves listing, P approves personal use, D denies listing, N denies personal use, R rejects, and S skips. X selects uploads for bulk actions. Z undoes the last approval while the undo toast is visible.</p>
 
-<LoadGate source={L} label="Loading the queue…">
+<LoadGate source={L} label="Loading queue…">
 {#snippet children(queue)}
 {#if items.length === 0}
   {#if p.get('q') || uploader}
-    <State title="Nothing matches.">No upload in this tab has that name or uploader.</State>
+    <State title="Nothing matches.">No uploads in this tab match that search.</State>
   {:else if resolved}
-    <State title="Nothing resolved yet.">Approved and rejected uploads show up here.</State>
+    <State title="No resolved uploads yet.">Approved and rejected uploads appear here.</State>
   {:else if tab === 'personal'}
-    <State title="No personal use waiting.">Approved uploads show up here until someone decides whether they may be personal emotes.</State>
+    <State title="Nothing waiting for personal use.">Approved uploads appear here until reviewed for personal use.</State>
   {:else}
-    <State title="Nothing waiting.">New uploads show up here.</State>
+    <State title="Nothing waiting.">New uploads appear here.</State>
   {/if}
 {:else}
   <ul class="adm-sheet queue" bind:this={grid} aria-label="Uploads" aria-describedby="queue-keys" aria-busy={L.loading}>
@@ -602,7 +602,7 @@
 </LoadGate>
 {#snippet empty()}
   <div class="adm-ip-head"><span class="adm-label">Upload</span></div>
-  <p class="none">Pick an upload to see it at every size, its uploader and their history.</p>
+  <p class="none">Select an upload to inspect all sizes, uploader details, and history.</p>
 {/snippet}
 {#snippet panel()}
   {#if inspected}
@@ -656,7 +656,7 @@
 <ReasonDialog
   bind:this={reasonDialog}
   title={reasonTitle}
-  hint={asking?.es.length === 1 ? 'The uploader sees this. Be short and concrete.' : 'Every uploader sees this reason. Be short and concrete.'}
+  hint={asking?.es.length === 1 ? 'Shown to the uploader. Keep it brief and specific.' : 'Shown to each uploader. Keep it brief and specific.'}
   action={asking?.action === 'reject' ? 'Reject' : 'Deny'}
   danger
   max={500}

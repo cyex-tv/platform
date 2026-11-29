@@ -107,7 +107,7 @@
 </div>
 
 <style>
-  .stack { position: fixed; top: calc(var(--nav-h) + 10px + env(safe-area-inset-top, 0px)); z-index: var(--z-toast);
+  .stack { position: fixed; top: calc(var(--top-h) + 10px + env(safe-area-inset-top, 0px)); z-index: var(--z-toast);
     right: var(--page-pad); display: grid; gap: 8px;
     width: min(360px, calc(100vw - 2 * var(--page-pad))); pointer-events: none; }
   .toast { position: relative; display: flex; align-items: flex-start; pointer-events: auto; border: 1px solid var(--border-strong);

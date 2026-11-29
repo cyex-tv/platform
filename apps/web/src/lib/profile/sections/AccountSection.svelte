@@ -61,7 +61,7 @@
       await gql(SET_DISPLAY_PLATFORM, { platform: p });
       await refresh();
       const id = me.identities.find((i) => i.platform === p);
-      notify(`You go by your ${nameOf(p)} name${id ? `, ${id.displayName}` : ''}, now.`);
+      notify(`Display name updated to your ${nameOf(p)} name${id ? `, ${id.displayName}` : ''}.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -99,9 +99,9 @@
 
 <div class="cq"><div class="cols">
   <div class="col">
-  <Section title="Display name" lead={canChooseName(me.identities) ? 'Pick which connection is your name and picture on cyex.tv. People still find you by every login.' : undefined}>
+  <Section title="Display name" lead={canChooseName(me.identities) ? 'Choose which connected account sets your display name and profile picture. People can still find you by any connected login.' : undefined}>
     {#if currentIdentity}
-      <Row label={currentIdentity.displayName} hint={canChooseName(me.identities) ? `${nameOf(currentIdentity.platform)} · ${currentIdentity.login}` : `Your ${nameOf(currentIdentity.platform)} name. Connect another platform below to choose between them.`}>
+      <Row label={currentIdentity.displayName} hint={canChooseName(me.identities) ? `${nameOf(currentIdentity.platform)} · ${currentIdentity.login}` : `Using your ${nameOf(currentIdentity.platform)} name. Connect another platform below to switch between them.`}>
         {#snippet media()}<Avatar src={currentIdentity.avatar} name={currentIdentity.displayName} size={24} tone="tool" />{/snippet}
         {#if canChooseName(me.identities)}
           <Segmented label="Display name" options={me.identities.map((i) => ({ value: i.platform, label: nameOf(i.platform), disabled: busy !== null }))} value={current ?? ''} onchange={(v) => choose(v as Platform)} />
@@ -110,7 +110,7 @@
     {/if}
   </Section>
 
-  <Section title="Connections" count={me.identities.length} lead="Connect both to sign in with either. You always keep at least one: the last connection can’t be disconnected. cyex.tv keeps the user ID, login, display name and picture.">
+  <Section title="Connections" count={me.identities.length} lead="Connect both platforms to sign in with either. You must keep at least one connection. cyex.tv stores your user ID, login, display name, and profile picture.">
     {#each PLATFORMS as p (p.id)}
       {@const id = me.identities.find((i) => i.platform === p.id)}
       {#if id}
@@ -119,7 +119,7 @@
           {#if canDisconnect(me.identities)}
             <Confirm small label="Disconnect" confirm="Click again to disconnect" busy={busy !== null} onconfirm={() => disconnect(p.id)} />
           {:else}
-            <span class="keep" title="You always keep at least one connection.">Your only connection</span>
+            <span class="keep" title="You must keep at least one connection.">Your only connection</span>
           {/if}
         </Row>
       {:else}
@@ -133,7 +133,7 @@
   </div>
   <div class="col">
   <Section title="Sign out" id="signout-h">
-    <Row label="Sign out everywhere" hint="Ends every session: this browser, other browsers and the cyex.tv apps. You sign in again after. To sign out of this browser only, use Sign out in the account menu.">
+    <Row label="Sign out everywhere" hint="Signs you out of every browser and cyex.tv app, including this one. To sign out of this browser only, use Sign out in the account menu.">
       <Confirm small label="Sign out everywhere" confirm="Click again to sign out" busy={busy !== null} onconfirm={everywhere} />
     </Row>
   </Section>

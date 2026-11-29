@@ -69,18 +69,18 @@
 
 <div class="adm-toolbar">
   <Segmented label="Show" size="s" value={show} onchange={(v) => (show = v)}
-    options={[{ value: 'held', label: `Held now (${count(held)})` }, { value: 'ever', label: `Ever (${count(grants.length)})` }]} />
+    options={[{ value: 'held', label: `Active (${count(held)})` }, { value: 'ever', label: `All time (${count(grants.length)})` }]} />
   <label class="adm-find grow">
     <Icon name="search" size={15} />
     <span class="sr-only">Search holders by name or ID</span>
-    <input class="ui-input" type="search" bind:value={search} placeholder="Name or account ID" autocomplete="off" spellcheck="false" />
+    <input class="ui-input" type="search" bind:value={search} placeholder="Name or account ID…" autocomplete="off" spellcheck="false" />
   </label>
   <button class="ui-btn secondary small" type="button" disabled={!rows.length} onclick={download}><Icon name="download" size={15} />Export CSV</button>
 </div>
 
 {#if !rows.length}
-  <State bare title={search ? 'Nobody matches.' : show === 'held' ? 'Nobody holds it now.' : 'Nobody has held it.'}>
-    {#if show === 'held' && grants.length && !search}Switch to Ever to see who held it before.{/if}
+  <State bare title={search ? 'No matching holders.' : show === 'held' ? 'No active holders.' : 'No holders yet.'}>
+    {#if show === 'held' && grants.length && !search}Switch to All time to see previous holders.{/if}
   </State>
 {:else}
   <div class="scroll">
@@ -88,21 +88,21 @@
       <thead>
         <tr>
           <th aria-sort={aria('account')}><button type="button" class:on={sort === 'account'} onclick={() => by('account')}>Account{#if sort === 'account'}<Icon name={desc ? 'arrow-down' : 'arrow-up'} size={12} />{/if}</button></th>
-          <th aria-sort={aria('how')}><button type="button" class:on={sort === 'how'} onclick={() => by('how')}>How{#if sort === 'how'}<Icon name={desc ? 'arrow-down' : 'arrow-up'} size={12} />{/if}</button></th>
-          <th>Given by</th>
-          <th aria-sort={aria('given')}><button type="button" class:on={sort === 'given'} onclick={() => by('given')}>Given{#if sort === 'given'}<Icon name={desc ? 'arrow-down' : 'arrow-up'} size={12} />{/if}</button></th>
-          <th aria-sort={aria('ended')}><button type="button" class:on={sort === 'ended'} onclick={() => by('ended')}>Ended{#if sort === 'ended'}<Icon name={desc ? 'arrow-down' : 'arrow-up'} size={12} />{/if}</button></th>
+          <th aria-sort={aria('how')}><button type="button" class:on={sort === 'how'} onclick={() => by('how')}>Source{#if sort === 'how'}<Icon name={desc ? 'arrow-down' : 'arrow-up'} size={12} />{/if}</button></th>
+          <th>Granted by</th>
+          <th aria-sort={aria('given')}><button type="button" class:on={sort === 'given'} onclick={() => by('given')}>Granted{#if sort === 'given'}<Icon name={desc ? 'arrow-down' : 'arrow-up'} size={12} />{/if}</button></th>
+          <th aria-sort={aria('ended')}><button type="button" class:on={sort === 'ended'} onclick={() => by('ended')}>Revoked{#if sort === 'ended'}<Icon name={desc ? 'arrow-down' : 'arrow-up'} size={12} />{/if}</button></th>
           {#if onrevoke}<th class="shrink"><span class="sr-only">Actions</span></th>{/if}
         </tr>
       </thead>
       <tbody>
         {#each shown as g (g.accountId + g.source + (g.grantedAt ?? '') + (g.revokedAt ?? ''))}
           <tr class:past={!g.active}>
-            <td><span class="acc"><AccountLink id={g.accountId} /><a class="graph" href="/admin/entitlements?account={encodeURIComponent(g.accountId)}" title="Everything this account owns">Owns</a></span></td>
+            <td><span class="acc"><AccountLink id={g.accountId} /><a class="graph" href="/admin/entitlements?account={encodeURIComponent(g.accountId)}" title="Everything this account owns">Graph</a></span></td>
             <td>{how(g)}{#if g.reason}<span class="sub" title={g.reason}><bdi>{clean(g.reason)}</bdi></span>{/if}</td>
             <td>{#if g.grantedBy}<AccountLink id={g.grantedBy} />{:else}<span class="ui-hint">-</span>{/if}</td>
             <td class="when">{g.grantedAt ? dateTime(g.grantedAt) : '-'}</td>
-            <td>{#if g.revokedAt}<span class="when">{dateTime(g.revokedAt)}</span>{#if g.revokedBy}<span class="sub">by <AccountLink id={g.revokedBy} /></span>{/if}{:else}<span class="ui-hint">Held</span>{/if}</td>
+            <td>{#if g.revokedAt}<span class="when">{dateTime(g.revokedAt)}</span>{#if g.revokedBy}<span class="sub">by <AccountLink id={g.revokedBy} /></span>{/if}{:else}<span class="ui-hint">Active</span>{/if}</td>
             {#if onrevoke}<td class="shrink act">{#if g.active && g.source !== 'DEFAULT' && g.source !== 'OWNER'}<button class="ui-btn ghost small" type="button" onclick={() => onrevoke(g)}>Revoke</button>{/if}</td>{/if}
           </tr>
         {/each}

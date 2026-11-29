@@ -87,12 +87,12 @@
   // "1000" or the site's own "1.000".
   const num = parseCount;
   const errors = $derived({
-    name: tried && (!name.trim() || name.trim().length > 64) ? 'Give it a name of 1 to 64 characters. Only staff see it.' : null,
-    prefix: tried && !/^[A-Za-z0-9]{1,12}$/.test(prefix.trim()) ? 'Use 1 to 12 letters or digits.' : null,
-    amount: tried && !(num(amount) >= 1 && num(amount) <= 1000) ? 'Make 1 to 1.000 codes.' : null,
-    uses: tried && !(num(uses) >= 1 && num(uses) <= 10000) ? 'Use 1 to 10.000. Each account can use a code once.' : null,
-    expires: tried && expires && Date.parse(expires) <= Date.now() ? 'Pick a time in the future, or leave it empty.' : null,
-    gives: tried && !itemId && badgeIds.length + paintIds.length === 0 ? 'Pick what the codes give: an item, or badges and paints.' : null,
+    name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters). Visible to staff only.' : null,
+    prefix: tried && !/^[A-Za-z0-9]{1,12}$/.test(prefix.trim()) ? 'Enter 1 to 12 letters or digits.' : null,
+    amount: tried && !(num(amount) >= 1 && num(amount) <= 1000) ? 'Enter between 1 and 1.000 codes.' : null,
+    uses: tried && !(num(uses) >= 1 && num(uses) <= 10000) ? 'Enter between 1 and 10.000 uses. Each account can redeem a code once.' : null,
+    expires: tried && expires && Date.parse(expires) <= Date.now() ? 'Choose a future date and time, or leave empty.' : null,
+    gives: tried && !itemId && badgeIds.length + paintIds.length === 0 ? 'Select a shop item, or at least one badge or paint.' : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
@@ -159,7 +159,7 @@
       const r = (await gql(DISABLE_CODE_BATCH, { id: b.id })).disableCodeBatch;
       L.set(L.data ? { ...L.data, items: L.data.items.map((x) => (x.id === r.id ? r : x)) } : null);
       more = more.map((x) => (x.id === r.id ? r : x));
-      notify(`${iso(b.name)} turned off.`);
+      notify(`${iso(b.name)} disabled.`);
     } catch (e) {
       notify(staffMessage(e), true);
     } finally {
@@ -213,13 +213,13 @@
         {@const rows = appendUnique(d.items, more)}
         {#if !rows.length}
           <State title="No batches yet.">
-            Make one for a giveaway: pick what it gives and how many codes you need.
+            Create a batch for giveaways by choosing the rewards and number of codes.
             {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => make(d)}>New batch</button>{/snippet}
           </State>
         {:else}
           <table class="adm-table stack">
             <thead>
-              <tr><th>Batch</th><th class="num" style="width:64px">Codes</th><th class="num" style="width:100px">Used</th><th style="width:92px">State</th><th style="width:100px">Expires</th></tr>
+              <tr><th>Batch</th><th class="num" style="width:64px">Codes</th><th class="num" style="width:100px">Used</th><th style="width:92px">Status</th><th style="width:100px">Expires</th></tr>
             </thead>
             <tbody bind:this={body} use:gridKeys={'tr[data-item]'}>
               {#each rows as b, n (b.id)}
@@ -248,7 +248,7 @@
 
     {#snippet empty()}
       <div class="adm-ip-head"><span class="adm-label">Batch</span></div>
-      <p class="none">Pick a batch to see how much of it was used, or turn it off.</p>
+      <p class="none">Select a batch to view redemptions or disable it.</p>
     {/snippet}
 
     {#snippet panel()}
@@ -266,7 +266,7 @@
             <p class="adm-flags"><span class:ok={st === 'Active'}>{st}</span><span class="adm-num">{b.prefix}-…</span></p>
           </section>
           <section class="adm-sec">
-            <h3 class="adm-label">Uses</h3>
+            <h3 class="adm-label">Usage</h3>
             <dl class="adm-kv">
               <dt>Codes</dt><dd>{count(b.codeCount)}</dd>
               <dt>Uses per code</dt><dd>{count(b.usesPerCode)}</dd>
@@ -275,20 +275,20 @@
             </dl>
           </section>
           <section class="adm-sec">
-            <h3 class="adm-label">Facts</h3>
+            <h3 class="adm-label">Details</h3>
             <dl class="adm-kv">
-              <dt>Gives</dt><dd class="txt">{gives(b)}</dd>
+              <dt>Grants</dt><dd class="txt">{gives(b)}</dd>
               <dt>Expires</dt><dd>{b.expiresAt ? dateTime(b.expiresAt) : 'Never'}</dd>
-              {#if b.disabledAt}<dt>Turned off</dt><dd>{dateTime(b.disabledAt)}</dd>{/if}
-              <dt>Made</dt><dd>{dateTime(b.createdAt)}</dd>
-              {#if b.createdBy}<dt>Made by</dt><dd class="txt"><bdi>{clean(b.createdBy.displayName)}</bdi></dd>{/if}
+              {#if b.disabledAt}<dt>Disabled</dt><dd>{dateTime(b.disabledAt)}</dd>{/if}
+              <dt>Created</dt><dd>{dateTime(b.createdAt)}</dd>
+              {#if b.createdBy}<dt>Created by</dt><dd class="txt"><bdi>{clean(b.createdBy.displayName)}</bdi></dd>{/if}
               <dt>ID</dt><dd class="mono">{b.id}</dd>
             </dl>
           </section>
           {#if st === 'Active'}
             <section class="adm-sec">
               <div class="adm-acts row">
-                <Confirm small label="Turn off" confirm="Click again to turn off every code" {busy} onconfirm={() => disable(b)} />
+                <Confirm small label="Disable" confirm="Click again to disable all codes" {busy} onconfirm={() => disable(b)} />
               </div>
             </section>
           {/if}
@@ -327,10 +327,10 @@
             <span class="v"><input class="ui-input" type="datetime-local" bind:value={expires} aria-invalid={errors.expires ? 'true' : undefined} />{#if errors.expires}<span class="ui-error" role="alert">{errors.expires}</span>{/if}</span>
           </label>
         </div>
-        <h3 class="adm-label sect">Gives</h3>
+        <h3 class="adm-label sect">Grants</h3>
         {#if itemChoices.length}
           <label class="adm-lv">
-            <span class="l">Cosmetics of</span>
+            <span class="l">Shop item</span>
             <span class="v">
               <select class="ui-input" bind:value={itemId}>
                 <option value="">No shop item</option>
@@ -346,7 +346,7 @@
       </div>
       <footer>
         <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-        <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Making…' : 'Make codes'}</button>
+        <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Creating…' : 'Create codes'}</button>
       </footer>
     </form>
   </dialog>

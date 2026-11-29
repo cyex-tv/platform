@@ -42,9 +42,9 @@ function branchOf(g: Grant, by: 'source' | 'account'): Omit<Branch, 'grants'> {
   if (by === 'account') return { key: `a:${g.accountId}`, source: g.source, label: '', staffId: g.accountId, href: `/admin/users/${encodeURIComponent(g.accountId)}` };
   switch (g.source) {
     case 'OWNER':
-      return { key: 'owner', source: g.source, label: 'The owner list' };
+      return { key: 'owner', source: g.source, label: 'Owner list' };
     case 'DEFAULT':
-      return { key: 'default', source: g.source, label: 'The User role' };
+      return { key: 'default', source: g.source, label: 'User role' };
     case 'PURCHASE':
       return g.orderId
         ? { key: `o:${g.orderId}`, source: g.source, label: `Order: ${g.orderName ?? 'shop item'}`, href: `/admin/shop/orders?order=${encodeURIComponent(g.orderId)}` }
@@ -100,11 +100,11 @@ export function tally(grants: Grant[]) {
 
 /** How an account came to hold something, in a few words. */
 export const SOURCE_LABEL: Record<Grant['source'], string> = {
-  STAFF: 'Given by staff',
-  PURCHASE: 'Bought',
+  STAFF: 'Granted by staff',
+  PURCHASE: 'Purchased',
   CODE: 'Redeemed a code',
   EVENT: 'Event',
-  DEFAULT: 'Every account',
+  DEFAULT: 'All accounts',
   OWNER: 'Owner list',
 };
 

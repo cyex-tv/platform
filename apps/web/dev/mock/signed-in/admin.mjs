@@ -12,7 +12,7 @@ export function signedInAdmin(op, body, v, ADMIN) {
   switch (op) {
     case 'AdminAccount': {
       const a = publicAccount(v.accountId);
-      if (!ADMIN) return err('This needs users.view or users.restrict.', 'forbidden');
+      if (!ADMIN) return err('Requires users.view or users.restrict.', 'forbidden');
       if (!a) return err('Not found.', 'not_found');
       const st = statusOf(a.id);
       const idn = (platform, n) => ({ platform, platformUserId: '5550' + a.id.slice(-3) + n, login: a.displayName.toLowerCase(), displayName: a.displayName, avatar: a.avatar });

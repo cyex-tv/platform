@@ -160,8 +160,8 @@ export function reviewApprovals(v, perms, notify) {
   const reason = (input.reason ?? '').trim();
   if (!listing && !personal) return { error: [APPROVALS_BAD, 'bad_approvals'] };
   if ((listing === 'DENY' || personal === 'DENY') && (!reason || [...reason].length > 500)) return { error: [APPROVALS_BAD, 'bad_approvals'] };
-  if (listing && !perms.listing) return { error: ['This needs emotes.review.', 'forbidden'] };
-  if (personal && !perms.personal) return { error: ['This needs emotes.review_personal.', 'forbidden'] };
+  if (listing && !perms.listing) return { error: ['Requires emotes.review.', 'forbidden'] };
+  if (personal && !perms.personal) return { error: ['Requires emotes.review_personal.', 'forbidden'] };
   const onlyPending = input.onlyPending ?? true;
   const done = [], failed = [];
   for (const id of ids) {
@@ -172,7 +172,7 @@ export function reviewApprovals(v, perms, notify) {
     const doListing = listing && (!onlyPending || a.publicListing === 'PENDING') && a.publicListing !== (listing === 'APPROVE' ? 'APPROVED' : 'DENIED');
     const doPersonal = personal && (!onlyPending || a.personalUse === 'PENDING') && a.personalUse !== (personal === 'APPROVE' ? 'APPROVED' : 'DENIED');
     if (!doListing && !doPersonal) {
-      failed.push({ id, code: 'not_pending', message: onlyPending ? 'Nothing is waiting for review on that emote any more.' : 'That emote is already decided that way.' });
+      failed.push({ id, code: 'not_pending', message: onlyPending ? 'This emote has already been reviewed and has nothing left pending.' : 'That emote is already decided that way.' });
       continue;
     }
     const first = doListing && a.publicListing === 'PENDING';

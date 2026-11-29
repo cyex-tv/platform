@@ -24,11 +24,11 @@
   let filter = $state<PersonalFilter>('all');
   const FILTERS: { value: PersonalFilter; label: string }[] = [
     { value: 'all', label: 'All uploads' },
-    { value: 'APPROVED', label: 'Approved for personal use' },
-    { value: 'PENDING', label: 'Personal use waiting' },
+    { value: 'APPROVED', label: 'Personal use approved' },
+    { value: 'PENDING', label: 'Personal use pending' },
     { value: 'DENIED', label: 'Personal use denied' },
   ];
-  const WORD: Record<string, string> = { PENDING: 'waiting', APPROVED: 'approved', DENIED: 'denied' };
+  const WORD: Record<string, string> = { PENDING: 'pending', APPROVED: 'approved', DENIED: 'denied' };
 
   let rows = $state<Row[]>([]);
   const shown = $derived(byPersonal(rows, filter));
@@ -51,7 +51,7 @@
       total = r.total;
       after = r.next ?? null;
     } catch (e) {
-      if (mine === seq) problem = e instanceof Error ? e.message : 'That didn’t load.';
+      if (mine === seq) problem = e instanceof Error ? e.message : 'Couldn’t load uploads.';
     } finally {
       if (mine === seq) loading = false;
     }
@@ -72,14 +72,14 @@
     {/if}
   {/snippet}
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load uploads">
       {problem}
       {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={() => load(false)}>Try again</button>{/snippet}
     </State>
   {:else if loading && !rows.length}
     <State bare kind="loading" title="Loading uploads…" />
   {:else if !rows.length}
-    <p class="box-none">They haven’t uploaded an emote.</p>
+    <p class="box-none">No uploads yet.</p>
   {:else}
     {#if !shown.length}<p class="box-none">None of the {count(rows.length)} loaded uploads match.{#if rows.length < total} Show more to look further.{/if}</p>{/if}
     <ul class="adm-sheet" style="--cell: 150px" aria-label="Uploads">

@@ -22,7 +22,7 @@ beforeEach(() => {
 async function shown() {
   const r = render(CodesDialog);
   (r.component as unknown as { show: (n: string, c: string[]) => void }).show('Launch', ['LAUNCH-AAAA', 'LAUNCH-BBBB']);
-  await screen.findByText(/You won’t see these again/);
+  await screen.findByText(/You won’t be able to view these codes again/);
   return document.querySelector('dialog')!;
 }
 const esc = (d: HTMLDialogElement) => {

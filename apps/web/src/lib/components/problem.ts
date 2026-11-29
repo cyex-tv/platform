@@ -9,11 +9,11 @@ export type Cause = 'server' | 'offline' | 'missing' | 'forbidden' | 'payment';
 export type Copy = { title: string; body: string; retry: boolean; heading: string };
 
 export const COPY: Record<Cause, Copy> = {
-  server: { title: 'cyex.tv didn’t answer.', body: 'It’s usually back within a minute.', retry: true, heading: 'Something went wrong' },
-  offline: { title: 'You’re offline.', body: 'Check your connection, then try again.', retry: true, heading: 'You’re offline' },
-  missing: { title: 'Nothing here.', body: 'It may have been removed, or the address is off.', retry: false, heading: 'Nothing here' },
+  server: { title: 'Couldn’t reach cyex.tv.', body: 'It’s usually back within a minute.', retry: true, heading: 'Something went wrong' },
+  offline: { title: 'You’re offline.', body: 'Check your connection and try again.', retry: true, heading: 'You’re offline' },
+  missing: { title: 'Nothing here.', body: 'It may have been removed, or the link might be wrong.', retry: false, heading: 'Nothing here' },
   payment: { title: 'The payment didn’t go through.', body: 'Nothing was charged. Try again in a moment.', retry: true, heading: 'Payment failed' },
-  forbidden: { title: 'You can’t open this.', body: 'Your account doesn’t have access to it.', retry: false, heading: 'No access' },
+  forbidden: { title: 'No access.', body: 'Your account doesn’t have permission to view this.', retry: false, heading: 'No access' },
 };
 
 /** Whether the browser says it has a network. Server-side and in tests there is no navigator: online. */

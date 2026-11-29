@@ -7,7 +7,7 @@ describe('batchState', () => {
   it('is active without an end or a switch-off', () => expect(batchState({}, now)).toBe('Active'));
   it('is expired after its end', () => expect(batchState({ expiresAt: '2026-11-20T00:00:00Z' }, now)).toBe('Expired'));
   it('is active before its end', () => expect(batchState({ expiresAt: '2026-12-01T00:00:00Z' }, now)).toBe('Active'));
-  it('turned off wins over expired', () => expect(batchState({ expiresAt: '2026-11-20T00:00:00Z', disabledAt: '2026-11-19T00:00:00Z' }, now)).toBe('Turned off'));
+  it('disabled wins over expired', () => expect(batchState({ expiresAt: '2026-11-20T00:00:00Z', disabledAt: '2026-11-19T00:00:00Z' }, now)).toBe('Disabled'));
 });
 
 describe('batchUsage', () => {

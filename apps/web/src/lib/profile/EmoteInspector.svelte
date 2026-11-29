@@ -58,9 +58,9 @@
       {#if ready(e) && big}
         <img src={url(big)} width={big.width} height={big.height} alt={name} />
       {:else if failedPicture(e)}
-        <p class="dim failed" data-testid="emote-failed">We couldn’t make this emote’s image. Open it to delete it.</p>
+        <p class="dim failed" data-testid="emote-failed">Couldn’t process this emote. Open its page to delete it.</p>
       {:else}
-        <p class="dim">The files are still being made.</p>
+        <p class="dim">Processing this emote…</p>
       {/if}
     </div>
     <div class="who">

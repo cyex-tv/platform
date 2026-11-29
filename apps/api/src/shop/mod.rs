@@ -62,7 +62,7 @@ pub(crate) fn limited(state: &AppState, limit: AccountLimit, caller: &Caller) ->
             Some(caller.account_id),
         )
         .map_err(|wait| {
-            crate::errors::rate_limited_in("That's a lot of tries. Try again in a while.", wait)
+            crate::errors::rate_limited_in("Too many attempts. Try again in a while.", wait)
         })
 }
 
@@ -70,7 +70,7 @@ fn checkout_unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "checkout_unavailable",
-        "Buying isn't available yet.",
+        "Purchases aren't available yet.",
     )
 }
 
@@ -79,7 +79,7 @@ fn provider_error(err: &PaddleError) -> ApiError {
     ApiError::new(
         StatusCode::BAD_GATEWAY,
         "payment_provider_error",
-        "The payment provider didn't answer as expected. Try again in a moment.",
+        "Unexpected response from the payment provider. Try again in a moment.",
     )
 }
 
@@ -89,7 +89,7 @@ pub fn item_name(raw: &str) -> ApiResult<String> {
     let name = raw.trim();
     let len = name.chars().count();
     if len == 0 || len > NAME_MAX || text::has_unsafe(name, false) {
-        return Err(bad("bad_name", "Names are 1 to 64 characters."));
+        return Err(bad("bad_name", "Names must be 1 to 64 characters."));
     }
     Ok(name.to_owned())
 }
@@ -99,7 +99,7 @@ pub fn description(raw: Option<&str>) -> ApiResult<String> {
     if d.chars().count() > DESCRIPTION_MAX || text::has_unsafe(d, true) {
         return Err(bad(
             "bad_description",
-            "Descriptions are up to 500 characters.",
+            "Descriptions can be up to 500 characters.",
         ));
     }
     Ok(d.to_owned())
@@ -113,7 +113,7 @@ pub fn currency(raw: Option<&str>) -> ApiResult<String> {
     if c.len() != 3 || !c.bytes().all(|b| b.is_ascii_alphabetic()) {
         return Err(bad(
             "bad_currency",
-            "Currencies are three letters, like EUR.",
+            "Currency must be a 3-letter code, such as EUR.",
         ));
     }
     Ok(c.to_ascii_uppercase())
@@ -133,7 +133,7 @@ pub fn price_id(raw: Option<&str>) -> ApiResult<Option<String>> {
     if !ok {
         return Err(bad(
             "bad_price_id",
-            "Paddle price IDs look like pri_01h…, in lower case.",
+            "Paddle price IDs must be lowercase, like pri_01h...",
         ));
     }
     Ok(Some(p.to_owned()))
@@ -145,7 +145,12 @@ pub fn timestamp(raw: Option<&str>) -> ApiResult<Option<DateTime<Utc>>> {
         .map(|s| {
             DateTime::parse_from_rfc3339(s)
                 .map(|t| t.with_timezone(&Utc))
-                .map_err(|_| bad("bad_time", "Times are RFC 3339, like 2026-12-01T00:00:00Z."))
+                .map_err(|_| {
+                    bad(
+                        "bad_time",
+                        "Timestamps must be in RFC 3339 format, such as 2026-12-01T00:00:00Z.",
+                    )
+                })
         })
         .transpose()
 }
@@ -174,7 +179,7 @@ pub fn bundle(
     if (out.is_empty() && !allow_empty) || out.len() > BUNDLE_MAX {
         return Err(bad(
             "bad_cosmetics",
-            "An item holds 1 to 10 badges and paints.",
+            "An item must include 1 to 10 badges or paints.",
         ));
     }
     Ok(out)
@@ -200,14 +205,20 @@ pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
     let name = item_name(&input.name)?;
     let description = description(input.description.as_deref())?;
     if input.price_cents > PRICE_MAX {
-        return Err(bad("bad_price", "Prices are 0 to 100000 cents."));
+        return Err(bad(
+            "bad_price",
+            "Price must be between 0 and 100.000 cents.",
+        ));
     }
     let active_from = timestamp(input.active_from.as_deref())?;
     let active_to = timestamp(input.active_to.as_deref())?;
     if let (Some(from), Some(to)) = (active_from, active_to)
         && to <= from
     {
-        return Err(bad("bad_time", "The sale has to end after it starts."));
+        return Err(bad(
+            "bad_time",
+            "Sale end time must be after the start time.",
+        ));
     }
     let stock_limit = match input.stock_limit {
         None => None,
@@ -215,7 +226,7 @@ pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
         Some(_) => {
             return Err(bad(
                 "bad_stock",
-                "Stock is 1 to 1000000, or none for no limit.",
+                "Stock must be 1 to 1.000.000, or empty for unlimited.",
             ));
         }
     };
@@ -238,7 +249,10 @@ pub fn refund_reason(raw: &str) -> ApiResult<String> {
     let r = raw.trim();
     let len = r.chars().count();
     if len == 0 || len > REASON_MAX || text::has_unsafe(r, true) {
-        return Err(bad("bad_reason", "Give a reason of 1 to 500 characters."));
+        return Err(bad(
+            "bad_reason",
+            "Enter a reason between 1 and 500 characters.",
+        ));
     }
     Ok(r.to_owned())
 }
@@ -702,7 +716,7 @@ async fn recipient_of(conn: &mut PgConnection, who: &Recipient) -> ApiResult<Uui
         ApiError::new(
             StatusCode::NOT_FOUND,
             "recipient_not_found",
-            "No cyex.tv account has that login.",
+            "No cyex.tv account found with that login.",
         )
     };
     if login.is_empty() || login.len() > 64 {
@@ -723,7 +737,10 @@ async fn recipient_of(conn: &mut PgConnection, who: &Recipient) -> ApiResult<Uui
 }
 
 fn item_unavailable() -> ApiError {
-    conflict("item_unavailable", "That item isn't on sale.")
+    conflict(
+        "item_unavailable",
+        "This item isn't available for purchase.",
+    )
 }
 
 /// Whether the item, as read under its lock, can be bought at `now`: on sale, with cosmetics,
@@ -898,9 +915,9 @@ pub async fn start_checkout(
         return Err(conflict(
             "already_owned",
             if recipient_id == caller.account_id {
-                "You own everything in it already. You can still give it to someone."
+                "You already own everything in this item. You can still gift it to someone else."
             } else {
-                "They own everything in it already."
+                "That account already owns everything in this item."
             },
         ));
     }
@@ -941,7 +958,7 @@ pub async fn start_checkout(
             .copied()
             .unwrap_or(0);
         if taken >= i64::from(limit) {
-            return Err(conflict("sold_out", "That item is sold out."));
+            return Err(conflict("sold_out", "This item is sold out."));
         }
     }
     let order = db::create_order(&mut tx, caller.account_id, recipient_id, &locked, &bundle)
@@ -1001,7 +1018,7 @@ pub async fn start_checkout(
             return Err(ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "checkout_failed",
-                "The checkout couldn't be started. Nothing was charged; try again in a moment.",
+                "Couldn't start checkout. You weren't charged. Try again in a moment.",
             ));
         }
     };
@@ -1258,12 +1275,12 @@ fn refund_error(err: &PaddleError) -> ApiError {
     match err {
         PaddleError::Api { code, .. } if already_refunded(code) => conflict(
             "already_refunded",
-            "Paddle says this payment was refunded already, or a refund of it is waiting for approval. Nothing was changed here; Paddle's update will change the order.",
+            "Paddle reports this payment has already been refunded or has a refund pending approval. Nothing was changed; Paddle's webhook will update the order.",
         ),
         _ => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "refund_failed",
-            "Paddle didn't take the refund. Nothing was changed.",
+            "Paddle rejected the refund. Nothing was changed.",
         ),
     }
 }
@@ -1318,7 +1335,7 @@ pub async fn refund_order(
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "refund_unavailable",
-            "Refunds through Paddle aren't available right now. Nothing was changed.",
+            "Paddle refunds aren't available right now. Nothing was changed.",
         ));
     }
     db::mark_refund_requested(&mut tx, id, &why)
@@ -1405,22 +1422,22 @@ pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> 
         .as_ref()
         .and_then(|p| p.cfg.webhook_secret.clone())
     else {
-        return Err(ApiError::unavailable("Paddle isn't set up."));
+        return Err(ApiError::unavailable("Paddle isn't configured."));
     };
     paddle::verify_signature(&secret, signature, body, Utc::now().timestamp()).map_err(|err| {
         tracing::warn!(?err, "paddle webhook refused");
         let (code, message) = match err {
-            SignatureError::Stale => ("stale_signature", "The signature is too old."),
+            SignatureError::Stale => ("stale_signature", "Webhook signature is too old."),
             SignatureError::Malformed | SignatureError::Mismatch => {
-                ("bad_signature", "The signature doesn't match.")
+                ("bad_signature", "Invalid webhook signature.")
             }
         };
         ApiError::new(StatusCode::UNAUTHORIZED, code, message)
     })?;
     let note: paddle::Notification = serde_json::from_slice(body)
-        .map_err(|_| bad("bad_payload", "Not a Paddle notification."))?;
+        .map_err(|_| bad("bad_payload", "Invalid Paddle webhook payload."))?;
     if note.event_id.is_empty() || note.event_id.len() > 128 {
-        return Err(bad("bad_payload", "Not a Paddle notification."));
+        return Err(bad("bad_payload", "Invalid Paddle webhook payload."));
     }
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
@@ -1835,7 +1852,7 @@ async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
             return Err(ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "order_not_ready",
-                "That order isn't paid yet. Send the adjustment again later.",
+                "This order isn't paid yet. Retry the adjustment later.",
             ));
         }
         _ => return Ok(()),

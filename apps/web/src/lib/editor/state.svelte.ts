@@ -198,12 +198,12 @@ export class EditorState {
       this.encoded = null;
       this.encodeError = null;
       const notes: string[] = [];
-      if (got.scaledWidth !== got.width) notes.push(`Opened at ${got.scaledWidth} × ${got.scaledHeight} px (it’s ${got.width} × ${got.height}) so this tab doesn’t run out of memory.`);
-      if (got.bitmaps.length < got.frames) notes.push(`Only the first ${got.bitmaps.length} of its ${got.frames} frames were read.`);
+      if (got.scaledWidth !== got.width) notes.push(`Opened at ${got.scaledWidth} × ${got.scaledHeight} px (down from ${got.width} × ${got.height} px) to keep memory usage safe.`);
+      if (got.bitmaps.length < got.frames) notes.push(`Loaded the first ${got.bitmaps.length} of ${got.frames} frames.`);
       this.note = notes.join(' ') || null;
     } catch (e) {
       if (e instanceof Cancelled || this.#importer !== ctl) return;
-      this.importError = e instanceof Error && e.message ? e.message : 'The editor couldn’t open that file.';
+      this.importError = e instanceof Error && e.message ? e.message : 'Couldn’t open this file.';
     } finally {
       if (this.#importer === ctl) {
         this.#importer = null;
@@ -313,8 +313,8 @@ export class EditorState {
       if (e instanceof Error && e.message === 'no-webp') {
         this.webp = false;
         this.format = 'gif';
-        this.encodeError = 'This browser can’t make WebP files, so it makes a GIF instead.';
-      } else this.encodeError = 'Couldn’t encode the emote. Try again, or make it smaller.';
+        this.encodeError = 'Your browser doesn’t support WebP export, so a GIF will be used instead.';
+      } else this.encodeError = 'Couldn’t encode the emote. Try again or reduce its size.';
       return null;
     } finally {
       if (this.#encoder === ctl) {

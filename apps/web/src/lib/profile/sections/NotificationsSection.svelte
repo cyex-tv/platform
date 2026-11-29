@@ -51,7 +51,7 @@
 {:else if inbox.items === null}
   <State kind="loading" title="Loading notifications…" />
 {:else if all.length === 0}
-  <State title="Nothing yet">Decisions on your emotes, editor changes and cosmetics show up here.</State>
+  <State title="No notifications yet.">Emote review decisions, editor changes, and cosmetic updates appear here.</State>
 {:else}
   <div class="tb">
     <Toolbar label="Notifications">
@@ -68,7 +68,7 @@
         {#each view.items.slice(0, shown) as n (n.id)}<li><NotificationRow note={n} variant="dense" picked={n.id === pickedId} onpick={pick} /></li>{/each}
       </ul>
     {:else}
-      <p class="ui-hint none">Nothing here.</p>
+      <p class="ui-hint none">No notifications match.</p>
     {/if}
   </section>
   <div class="foot"><LoadMore hasMore={shown < view.items.length} total={view.items.length} onmore={() => (shown += PAGE)} /></div>

@@ -124,10 +124,10 @@ describe('set menu', () => {
     expect(screen.getByText('3 to 1.000 slots: it holds 3.')).toBeTruthy();
     await user.clear(field);
     await user.type(field, '1001');
-    expect(await screen.findByText('Up to 1.000.')).toBeTruthy();
+    expect(await screen.findByText('Must be 1.000 or fewer.')).toBeTruthy();
     await user.clear(field);
     await user.type(field, '2');
-    expect(await screen.findByText(/holds 3 emotes/)).toBeTruthy();
+    expect(await screen.findByText(/This set has 3 emotes/)).toBeTruthy();
     expect(gql).not.toHaveBeenCalledWith(expect.stringContaining('mutation UpdateSet'), expect.anything());
     await user.clear(field);
     await user.type(field, '500');

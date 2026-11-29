@@ -26,10 +26,10 @@
 <LoadGate source={L} label="Searching…">
   {#snippet children(r)}
     {#if r.items.length === 0}
-      <State title={`No one matches “${iso(r.text)}”.`}>Only people who have signed in are listed, and blocked accounts are not: find one by its exact login.</State>
+      <State title={`No accounts match “${iso(r.text)}”.`}>Search lists only accounts that have signed in, and not blocked ones. Look up a blocked account by its exact login.</State>
     {:else}
       {#if r.total > r.items.length}
-        <p class="ui-hint total adm-num" aria-live="polite">{count(r.items.length)} of {count(r.total)} shown. Narrow the name to see the rest.</p>
+        <p class="ui-hint total adm-num" aria-live="polite">Showing {count(r.items.length)} of {count(r.total)}. Narrow your search to see the rest.</p>
       {/if}
       <AccountList items={r.items} {onpick} compact={!!onpick} />
     {/if}

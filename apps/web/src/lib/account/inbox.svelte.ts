@@ -38,7 +38,7 @@ export async function loadInbox(): Promise<void> {
     inbox.count = list.filter((n) => !n.read).length;
     inbox.known = true;
   } catch (e) {
-    inbox.error = e instanceof Error ? e.message : 'That didn’t load.';
+    inbox.error = e instanceof Error ? e.message : 'Couldn’t load notifications.';
   } finally {
     inbox.loading = false;
   }

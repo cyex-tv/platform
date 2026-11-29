@@ -105,7 +105,7 @@ pub async fn activity_top_actors(
         _ => {
             return Err(bad(
                 "bad_scope",
-                "Give either `accountId` or `emoteId`, not both.",
+                "Provide either `accountId` or `emoteId`, not both.",
             ));
         }
     };

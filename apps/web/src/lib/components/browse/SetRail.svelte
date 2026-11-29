@@ -142,7 +142,7 @@
       <input
         id="{uid}-find"
         type="search"
-        placeholder="Set, account or channel"
+        placeholder="Set, account, or channel…"
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
@@ -162,7 +162,7 @@
   {:else if store.sets.length === 0}
     <p class="msg">You have no sets to add to yet. <a class="link" href="/me/sets">Make one</a></p>
   {:else if shown.length === 0}
-    <State bare title="No sets match">No set or channel is called “<bdi>{clean(query.trim())}</bdi>”.</State>
+    <State bare title="No matching sets.">No set or channel matches “<bdi>{clean(query.trim())}</bdi>”.</State>
   {:else}
     <div class="groups" aria-labelledby="{uid}-h">
       {#each shown as g (g.key)}
@@ -220,7 +220,7 @@
         </section>
       {/each}
     </div>
-    <p class="hint">The set you pick is where <b>+</b> adds emotes. Drag emotes onto any set to add them there. Right-click a set for more.</p>
+    <p class="hint"><b>+</b> adds emotes to the selected set. You can also drag emotes onto any set, or right-click a set for more options.</p>
   {/if}
 </div>
 <SetActions bind:this={acts} onrename={(id) => (renaming = id)} onchanged={() => void store.refresh()} />

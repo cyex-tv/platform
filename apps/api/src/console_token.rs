@@ -43,14 +43,14 @@ pub async fn mint(
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "website_only",
-            "Make an API token on cyex.tv, signed in there.",
+            "Use cyex.tv to create an API token.",
         ));
     }
     let account = ids::to_text(caller.account_id);
     limited(
         &state.limits.console_tokens,
         &account,
-        "You made a few API tokens already. Try again in an hour.",
+        "Too many API token requests. Try again in an hour.",
     )?;
 
     let token = tokens::random_token();

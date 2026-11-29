@@ -72,7 +72,7 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
         "capacity_over_limit",
         400,
         "slots a set can have (the owner's `set_capacity_max`)",
-        "Shipped as 400; kept so clients that match it keep working.",
+        "Shipped as 400 and kept for backward compatibility.",
     ),
     l(
         "too_many_sets",
@@ -108,25 +108,25 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
         "too_large",
         413,
         "bytes of an uploaded file",
-        "The standard status for a body over its cap.",
+        "Standard HTTP status for a request body exceeding its size limit.",
     ),
     l(
         "too_many_topics",
         400,
         "topics in one subscription",
-        "GraphQL subscription; the answer is a GraphQL error, 400 is its REST equivalent.",
+        "GraphQL subscription error; 400 is its REST equivalent.",
     ),
     l(
         "too_many_subscriptions",
         400,
         "subscriptions on one socket",
-        "GraphQL subscription; the answer is a GraphQL error, 400 is its REST equivalent.",
+        "GraphQL subscription error; 400 is its REST equivalent.",
     ),
     l(
         "too_many_fields",
         400,
         "root fields in one query",
-        "GraphQL query; the answer is a GraphQL error, 400 is its REST equivalent.",
+        "GraphQL query error; 400 is its REST equivalent.",
     ),
 ];
 

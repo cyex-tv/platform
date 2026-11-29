@@ -19,7 +19,7 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
   // The server asks without the session cookie, so pending, rejected and taken-down emotes come
   // back as nothing to it; the page asks again from the browser before it says
   // the emote isn't there.
-  if (!found) return { id: params.id, emote: null, more: [], channels: null, trending: null, meta: missingMeta(`/emotes/${encodeURIComponent(params.id)}`, 'No emote here') };
+  if (!found) return { id: params.id, emote: null, more: [], channels: null, trending: null, meta: missingMeta(`/emotes/${encodeURIComponent(params.id)}`, 'Emote not found') };
   // A merged emote's address answers the emote it was merged into (ADR 0040): go there, query kept.
   if (found.mergedInto) redirect(301, mergedPath(found.mergedInto, url.search));
   // An old link with the emote's ULID goes to its snowflake address (the query stays; the browser keeps the #hash).

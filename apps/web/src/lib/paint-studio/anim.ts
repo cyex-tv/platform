@@ -8,7 +8,7 @@ export const SIZES = [
   { value: '384x64', label: '384 × 64 (6:1)', width: 384, height: 64 },
   { value: '512x64', label: '512 × 64 (8:1)', width: 512, height: 64 },
   { value: '512x128', label: '512 × 128 (4:1, sharp)', width: 512, height: 128 },
-  { value: '1000x250', label: '1000 × 250 (4:1, sharpest)', width: 1000, height: 250 },
+  { value: '1000x250', label: '1.000 × 250 (4:1, sharpest)', width: 1000, height: 250 },
 ] as const;
 export const FPS = [10, 20, 25, 33, 50] as const;
 

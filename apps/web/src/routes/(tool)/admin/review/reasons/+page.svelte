@@ -70,7 +70,7 @@
       const r = (await gql(SET_REVIEW_REASONS, { reasons: cleaned })).setReviewReasons;
       saved = r;
       rows = r.map((text) => ({ key: ++seq, text }));
-      notify('Reject reasons saved.');
+      notify('Rejection reasons saved.');
     } catch (e) {
       fail(e);
     } finally {
@@ -79,24 +79,24 @@
   }
 </script>
 
-<svelte:head><title>Reject reasons - Admin - cyex.tv</title></svelte:head>
+<svelte:head><title>Rejection reasons - Admin - cyex.tv</title></svelte:head>
 
-<Bar title="Reject reasons" back={{ href: '/admin/review', label: 'Review queue' }} count={L.data ? `${count(rows.length)} of ${MAX}` : null}>
+<Bar title="Rejection reasons" back={{ href: '/admin/review', label: 'Review queue' }} count={L.data ? `${count(rows.length)} of ${MAX}` : null}>
   {#snippet actions()}
     {#if editable}
-      {#if dirty}<button class="ui-btn secondary small" type="button" disabled={busy} onclick={reset}>Undo changes</button>{/if}
+      {#if dirty}<button class="ui-btn secondary small" type="button" disabled={busy} onclick={reset}>Discard changes</button>{/if}
       <button class="ui-btn primary small" type="submit" form="reasons-form" disabled={busy || !dirty || blank}>Save</button>
     {/if}
   {/snippet}
 </Bar>
 
-<LoadGate source={L} label="Loading the reasons…">
+<LoadGate source={L} label="Loading reasons…">
 {#snippet children()}
   <form id="reasons-form" class="reasons" onsubmit={save}>
     {#if rows.length === 0}
-      <State bare title="No ready reasons.">Reviewers type every reason themselves.{#if editable} Add one to offer it in the reject dialog.{/if}</State>
+      <State bare title="No preset reasons yet.">Reviewers currently enter custom reasons manually.{#if editable} Add one to offer it in the rejection dialog.{/if}</State>
     {:else}
-      <ol class="adm-rows rows" aria-label="Reject reasons" bind:this={list}>
+      <ol class="adm-rows rows" aria-label="Rejection reasons" bind:this={list}>
         {#each rows as r, i (r.key)}
           <li>
             <span class="no ui-num" aria-hidden="true">{i + 1}</span>
@@ -118,11 +118,11 @@
     {/if}
     {#if editable}
       <footer>
-        <button class="ui-btn secondary small" type="button" disabled={rows.length >= MAX} onclick={add}><Icon name="plus" size={15} />Add a reason</button>
+        <button class="ui-btn secondary small" type="button" disabled={rows.length >= MAX} onclick={add}><Icon name="plus" size={15} />Add reason</button>
         {#if blank || repeats}<span class="ui-hint count">{#if blank}Fill in or remove the empty one{:else}Repeats are kept once{/if}</span>{/if}
       </footer>
     {:else}
-      <p class="ui-hint ro">Changing these needs the Edit reject reasons permission.</p>
+      <p class="ui-hint ro">Requires the “Edit rejection reasons” permission.</p>
     {/if}
   </form>
 {/snippet}

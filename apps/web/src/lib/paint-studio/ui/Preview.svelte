@@ -46,8 +46,8 @@
       </div>
     {:else}
       <div class="ps-row" style:justify-content="space-between">
-        <span class="ps-flabel">Ground</span>
-        <Seg label="Chat ground" value={ground} onchange={(v) => (ground = v)} options={[{ value: 'dark', label: 'Dark', icon: 'moon' }, { value: 'light', label: 'Light', icon: 'sun' }]} />
+        <span class="ps-flabel">Background</span>
+        <Seg label="Chat background" value={ground} onchange={(v) => (ground = v)} options={[{ value: 'dark', label: 'Dark', icon: 'moon' }, { value: 'light', label: 'Light', icon: 'sun' }]} />
       </div>
       {#each ['twitch', 'kick'] as platform (platform)}
         <figure class="ps-chat {platform} {ground}" aria-label="{platform === 'twitch' ? 'Twitch' : 'Kick'}-style chat preview">

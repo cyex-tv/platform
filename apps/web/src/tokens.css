@@ -102,6 +102,8 @@
   --gutter: var(--page-pad);
   --page: calc(100% - 2 * var(--page-pad)); /* the content column */
   --nav-h: 56px;               /* AppHeader, the same on every route */
+  --announce-h: 0px;           /* the announcement bar under the header; AnnouncementBar measures it */
+  --top-h: calc(var(--nav-h) + var(--announce-h)); /* what stays stuck at the top: header and bar */
   --rail-w: 240px;
   --rail-gap: 20px;
   --section-pad: clamp(88px, 12vw, 168px);
@@ -245,7 +247,7 @@
 @font-face { font-family: 'Geist Fallback'; font-weight: 600; src: local('Arial Bold'), local('Arial-BoldMT'); size-adjust: 99.7%; ascent-override: 100.71%; descent-override: 29.91%; line-gap-override: 0%; }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--bg); scroll-padding-top: calc(var(--nav-h) + 16px); -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
+html { background: var(--bg); scroll-padding-top: calc(var(--top-h) + 16px); -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 @media (prefers-reduced-motion: no-preference) { html:not([data-motion='reduce']) { scroll-behavior: smooth; } }
 body {
   margin: 0;

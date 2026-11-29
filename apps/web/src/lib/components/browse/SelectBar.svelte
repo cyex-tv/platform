@@ -83,7 +83,7 @@
     {#if !session.me && session.known}
       <a class="btn btn-s btn-primary" href={signin}>Sign in to add</a>
     {:else if session.me && addTarget.sets && !set}
-      <a class="btn btn-s" href="/me/sets">Make a set to add to</a>
+      <a class="btn btn-s" href="/me/sets">Create a set first</a>
     {:else}
       <button class="btn btn-s btn-primary add" type="button" disabled={!ids.length || !!run || !preview || preview.add.length === 0} onclick={add}>
         <span class="lbl">

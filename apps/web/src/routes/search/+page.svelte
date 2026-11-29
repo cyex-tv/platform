@@ -163,7 +163,7 @@
     if (s.sel !== sel && !s.refused) note = ''; // the cap note goes once the picks change again
     sel = s.sel;
     if (s.refused) {
-      note = `That’s ${CAP}, the most at once. Add these first, then pick more.`;
+      note = `You can select up to ${CAP} emotes at a time. Add these first, then select more.`;
       clearTimeout(noteTimer);
       noteTimer = setTimeout(() => (note = ''), 4000);
     }
@@ -273,7 +273,7 @@
 
   const countText = $derived(`${count(data.total)} ${data.total === 1 ? 'emote' : 'emotes'}`);
   const emptyTitle = $derived(
-    q ? `No emotes match “${iso(q)}”.` : trending ? `Nothing is trending, ${windowLabel}.` : 'No emotes here.',
+    q ? `No emotes match “${iso(q)}”.` : trending ? `Nothing trending in the ${windowLabel}.` : 'No emotes yet.',
   );
   const moreHref = $derived(`/search${toSearch({ ...here, pages: Math.min(pageNo + 1, MAX_PAGES) })}`);
 </script>
@@ -284,7 +284,7 @@
 </svelte:head>
 
 {#snippet field()}
-  <SearchField bind:value={text} bind:input label="Emote name or tag" placeholder="Name or tag" oninput={typed} onsubmit={submit} onclear={clearText} />
+  <SearchField bind:value={text} bind:input label="Emote name or tag" placeholder="Search by name or tag…" oninput={typed} onsubmit={submit} onclear={clearText} />
 {/snippet}
 
 <svelte:window {onkeydown} />
@@ -368,13 +368,13 @@
           {:else if view.q}
             Check the spelling, or try a shorter name or a tag.
           {:else if trending}
-            Emotes show up here once channels add them. A longer window may have some.
+            Emotes appear here once channels add them. Try a longer time range.
           {:else}
-            Approved emotes show up here.
+            Approved emotes will appear here.
           {/if}
           {#snippet actions()}
             {#if trending && !filters.length && !view.q && view.window !== 'month'}
-              <button class="btn btn-s" type="button" onclick={() => go({ window: 'month' }, true)}>Show 30 days</button>
+              <button class="btn btn-s" type="button" onclick={() => go({ window: 'month' }, true)}>Show last 30 days</button>
             {:else if filters.length}
               <button class="btn btn-s" type="button" onclick={() => go({ ...CLEARED })}>Clear filters</button>
             {:else if view.q}
@@ -416,13 +416,13 @@
       />
     {/if}
   </div>
-  <aside class="tray-col" aria-label={sets.current ? `What ${setLabel(sets.current)} holds` : 'Your set'}>
+  <aside class="tray-col" aria-label={sets.current ? `Emotes in ${setLabel(sets.current)}` : 'Your set'}>
     {#if signed}<TargetTray open={trayOpen} ontoggle={toggleTray} />{/if}
   </aside>
 </div>
 
 {#if signed}
-  <BottomSheet bind:open={railSheet} label="Add to which set">
+  <BottomSheet bind:open={railSheet} label="Choose a set to add to">
     {#if railSheet}<SetRail sheet onpicked={() => (railSheet = false)} />{/if}
   </BottomSheet>
 {/if}
@@ -435,7 +435,7 @@
   .browse { min-width: 0; padding-top: var(--rail-gap); padding-bottom: 32px; }
   @media (min-width: 900px) {
     :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr); }
-    :global(html[data-signed]) .rail-col, .signed .rail-col { display: block; position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h));
+    :global(html[data-signed]) .rail-col, .signed .rail-col { display: block; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h));
       overflow-y: auto; overscroll-behavior: contain; margin-left: calc(-1 * var(--page-pad)); padding: var(--rail-gap) 12px 24px var(--page-pad);
       border-right: 1px solid var(--border); scrollbar-width: thin; }
     .tgt { display: none; }
@@ -443,7 +443,7 @@
   @media (min-width: 1100px) {
     :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr) 300px; }
     :global(html[data-signed][data-tray='shut']) .ws, .ws.signed.shut { grid-template-columns: 248px minmax(0, 1fr) 44px; }
-    :global(html[data-signed]) .tray-col, .signed .tray-col { display: block; position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h));
+    :global(html[data-signed]) .tray-col, .signed .tray-col { display: block; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h));
       overflow-y: auto; overscroll-behavior: contain; margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
       scrollbar-width: thin; }
   }

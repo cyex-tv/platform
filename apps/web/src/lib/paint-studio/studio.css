@@ -13,7 +13,7 @@
 @media (min-width: 1100px) {
   .ps-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); grid-template-areas: 'lib stage' 'par stage'; align-items: start; }
   .ps-lib { grid-area: lib; } .ps-par { grid-area: par; }
-  .ps-stagecol { grid-area: stage; order: 0; position: sticky; top: calc(var(--nav-h) + var(--ps-bar-h, 84px) + 12px); }
+  .ps-stagecol { grid-area: stage; order: 0; position: sticky; top: calc(var(--top-h) + var(--ps-bar-h, 84px) + 12px); }
 }
 /* Wider still: library, the preview in the middle, settings on the right. */
 @media (min-width: 1600px) {
@@ -21,7 +21,7 @@
 }
 
 /* The save bar: name, actions, status. It sticks under the header. */
-.ps-savebar { position: sticky; top: var(--nav-h); z-index: var(--z-panel); display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px;
+.ps-savebar { position: sticky; top: var(--top-h); z-index: var(--z-panel); display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 12px;
   margin: 0 0 var(--ps-gap); padding: 8px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
 .ps-savebar .ps-name { flex: 1 1 260px; min-width: 0; }
 .ps-savebar .ui-actions { margin-left: auto; }
@@ -177,7 +177,7 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
   .ps-rowcard > .ps-rowhead, .ps-rowcard > .ps-msg { grid-column: 1 / -1; }
 }
 /* A slim strip that keeps the paint in view while you scroll the settings on a phone. */
-.ps-mini { position: sticky; top: calc(var(--nav-h) + var(--ps-bar-h, 84px)); z-index: var(--z-panel); display: grid; grid-template-columns: 1fr 1fr;
+.ps-mini { position: sticky; top: calc(var(--top-h) + var(--ps-bar-h, 84px)); z-index: var(--z-panel); display: grid; grid-template-columns: 1fr 1fr;
   border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
 .ps-mini > span { display: flex; align-items: center; min-width: 0; padding: 6px 12px; }
 .ps-mini > span:first-child { background: var(--stage-dark); }
@@ -190,7 +190,7 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
   .ps-item .ps-pick { flex: 1 1 100%; }
 }
 .ps .ui-check { gap: 8px; align-items: center; }
-@media (max-width: 719.98px) { .ps-savebar { position: static; } .ps-mini { top: var(--nav-h); } }
+@media (max-width: 719.98px) { .ps-savebar { position: static; } .ps-mini { top: var(--top-h); } }
 
 /* ======== Round 2: the admin language (flush sections between hairlines, uppercase labels, mono numbers) ======== */
 .ps-panel { background: none; border: 0; border-top: 1px solid var(--border); border-radius: 0; }

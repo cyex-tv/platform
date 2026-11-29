@@ -22,7 +22,7 @@
       const r = (await gql(AUDIT, { targetKind: 'account', targetId: accountId, limit: 8 })).auditLog;
       if (mine === seq) rows = r;
     } catch (e) {
-      if (mine === seq) problem = e instanceof Error ? e.message : 'That didn’t load.';
+      if (mine === seq) problem = e instanceof Error ? e.message : 'Couldn’t load audit log.';
     }
   }
   $effect(() => {
@@ -35,16 +35,16 @@
 
 <Box title="Audit log">
   {#if problem}
-    <State bare kind="error" title="That didn’t load">
+    <State bare kind="error" title="Couldn’t load audit log">
       {problem}
       {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={load}>Try again</button>{/snippet}
     </State>
   {:else if !rows}
-    <State bare kind="loading" title="Loading the log…" />
+    <State bare kind="loading" title="Loading audit log…" />
   {:else}
     {#if rows.length}
       <table class="adm-table stack">
-        <thead><tr><th>Change</th><th>When</th><th>By</th></tr></thead>
+        <thead><tr><th>Action</th><th>When</th><th>By</th></tr></thead>
         <tbody>
           {#each rows as e (e.id)}
             <tr>
@@ -56,7 +56,7 @@
         </tbody>
       </table>
     {:else}
-      <p class="box-none">Nothing has been done to this account.</p>
+      <p class="box-none">No audit entries for this account.</p>
     {/if}
     <p class="more">
       <a href="/admin/audit?kind=account&id={q}">Everything done to them</a>

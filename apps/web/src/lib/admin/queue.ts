@@ -31,7 +31,7 @@ const FIELD: Record<string, string> = {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-const VERDICT: Record<string, string> = { approved: 'approved', denied: 'denied', pending: 'back to pending' };
+const VERDICT: Record<string, string> = { approved: 'approved', denied: 'denied', pending: 'reset to pending' };
 
 /**
  * What an approvals audit row says (`emote.approved` and `emote.approvals_changed`, ADR 0039):
@@ -72,7 +72,7 @@ export function describe(e: HistoryEntry): { text: string; detail?: string } {
       return { text: vis && vis !== 'public' ? `Approved as ${vis}` : 'Approved' };
     }
     case 'emote.approvals_changed':
-      return { text: approvalText(before, after) || 'Changed the approvals' };
+      return { text: approvalText(before, after) || 'Updated approvals' };
     case 'emote.transferred':
       return { text: after.via === 'emotes.transfer' ? 'Transferred to another account by staff' : 'Transferred to another account' };
     case 'emote.merged': {
@@ -87,17 +87,17 @@ export function describe(e: HistoryEntry): { text: string; detail?: string } {
     case 'emote.rejected':
       return { text: 'Rejected', detail: reason };
     case 'emote.resubmitted':
-      return { text: 'Sent back to review after its owner changed it' };
+      return { text: 'Returned to review after owner edited it' };
     case 'emote.taken_down':
       return { text: 'Taken down', detail: reason };
     case 'emote.deleted':
       return { text: 'Deleted' };
     case 'emote.note_added':
-      return { text: 'Added a note', detail: typeof after.body === 'string' ? after.body : undefined };
+      return { text: 'Added note', detail: typeof after.body === 'string' ? after.body : undefined };
     case 'emote.note_deleted':
-      return { text: 'Deleted a note', detail: typeof before.body === 'string' ? before.body : undefined };
+      return { text: 'Deleted note', detail: typeof before.body === 'string' ? before.body : undefined };
     case 'emote.requeued':
-      return { text: 'Approval undone: back at the end of the queue' };
+      return { text: 'Approval undone; returned to the end of the queue' };
     case 'emote.flags_changed': {
       const was = typeof before.visibility === 'string' ? before.visibility : '';
       const bits = [
@@ -105,13 +105,13 @@ export function describe(e: HistoryEntry): { text: string; detail?: string } {
         'nsfw' in before && 'nsfw' in after && !same(before.nsfw, after.nsfw) ? (after.nsfw ? 'marked it NSFW' : 'took NSFW off') : '',
         'zero_width' in before && 'zero_width' in after && !same(before.zero_width, after.zero_width) ? (after.zero_width ? 'made it zero-width' : 'took zero-width off') : '',
       ].filter(Boolean);
-      return { text: bits.length ? `Flags: ${bits.join(', ')}` : 'Changed the flags' };
+      return { text: bits.length ? `Flags: ${bits.join(', ')}` : 'Updated flags' };
     }
     case 'emote.updated': {
       const changed = Object.keys(FIELD).filter((k) => k in after && !same(before[k], after[k]));
       if (changed.length === 1 && changed[0] === 'tags') {
         const tags = Array.isArray(after.tags) ? after.tags.join(', ') : '';
-        return { text: tags ? 'Set the tags' : 'Removed the tags', detail: tags || undefined };
+        return { text: tags ? 'Updated tags' : 'Cleared tags', detail: tags || undefined };
       }
       if (changed.length === 1 && changed[0] === 'name') return { text: `Renamed to ${String(after.name)}` };
       return { text: changed.length ? `Changed ${changed.map((k) => FIELD[k]).join(', ')}` : 'Edited' };
@@ -174,8 +174,8 @@ export function after(at: number, n: number): number | null {
  */
 export function approveFailure(err: unknown, name: string): string {
   const code = (err as { code?: unknown } | null)?.code;
-  if (code === 'timeout') return `cyex.tv didn’t answer in time. ${name} may have been approved: check the queue before trying again.`;
-  const why = err instanceof Error && err.message ? err.message : 'That didn’t work.';
+  if (code === 'timeout') return `Request timed out. ${name} may have been approved; check the queue before trying again.`;
+  const why = err instanceof Error && err.message ? err.message : 'Try again.';
   return `${name} wasn’t approved. ${why}`;
 }
 
@@ -297,7 +297,7 @@ export function approvalChips(e: { approvals?: Approvals | null }, resolved: boo
 }
 
 /** How an approval state reads on a fact line. */
-export const APPROVAL_LABEL: Record<string, string> = { PENDING: 'Waiting', APPROVED: 'Approved', DENIED: 'Denied' };
+export const APPROVAL_LABEL: Record<string, string> = { PENDING: 'Pending', APPROVED: 'Approved', DENIED: 'Denied' };
 
 /** An approval waiting out its undo time: what it takes out of the tab and the counts. */
 type Held = {

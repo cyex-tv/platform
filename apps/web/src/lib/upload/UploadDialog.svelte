@@ -117,7 +117,7 @@
     <header class="top">
       <div class="text">
         <h2 id="upload-title">Upload an emote</h2>
-        <p id="upload-line">{mode === 'editor' ? 'Crop, resize, cut and draw in your browser; nothing is sent until you upload.' : 'Public once a moderator approves it. You can use it in your own sets straight away.'}</p>
+        <p id="upload-line">{mode === 'editor' ? 'Crop, resize, trim, and draw in your browser. Nothing is uploaded until you upload.' : 'Becomes public once approved by a moderator. You can use it in your own sets right away.'}</p>
       </div>
       <div class="modes"><Segmented label="Mode" size="s" height={32} options={modes} value={mode} onchange={(m) => void setMode(m)} /></div>
       <button class="ui-icon close" type="button" aria-label="Close" onclick={close} disabled={busy}><Icon name="x" size={18} /></button>
@@ -139,7 +139,7 @@
               </div>
             </div>
           {:else}
-            <div class="wait" role="status"><span class="ui-spinner" aria-hidden="true"></span><span class="ui-hint">Loading the editor…</span></div>
+            <div class="wait" role="status"><span class="ui-spinner" aria-hidden="true"></span><span class="ui-hint">Loading editor…</span></div>
           {/if}
         </div>
       {/if}

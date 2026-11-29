@@ -32,7 +32,7 @@
   const scales = $derived(sizesIn(emote.files, still, format));
   const fileAt = (scale: number) => pick(emote.files, { scale, format, still });
   const label = (f: string) => (f === 'WEBP' ? 'WebP' : f === 'AVIF' ? 'AVIF' : f);
-  const hint = (f: string) => (f === 'GIF' ? 'Made in your browser' : f === 'AVIF' ? 'Smallest file' : 'Works everywhere');
+  const hint = (f: string) => (f === 'GIF' ? 'Converted in your browser' : f === 'AVIF' ? 'Smallest file' : 'Works everywhere');
 
   /** Stops a GIF still being made (the menu closed or the step changed). */
   function stop() {
@@ -144,9 +144,9 @@
           </li>
         {/each}
       </ul>
-      {#if format === 'GIF'}<p class="fine note">Made in your browser from the WebP. GIF has no soft edges.</p>{/if}
-      {#if failed}<p class="fine say err" role="alert">Couldn’t make the GIF here. Try WebP.</p>{/if}
-      {#if saying}<p class="fine say">{saying === 'saved' ? 'Saved.' : 'Opened in a new tab: save it from there.'}</p>{/if}
+      {#if format === 'GIF'}<p class="fine note">Converted in your browser from WebP. GIF doesn’t support semi-transparent edges.</p>{/if}
+      {#if failed}<p class="fine say err" role="alert">Couldn’t create the GIF. Try WebP instead.</p>{/if}
+      {#if saying}<p class="fine say">{saying === 'saved' ? 'Saved.' : 'Opened in a new tab. Save it from there.'}</p>{/if}
     {/if}
     <span class="sr-only" role="status">{saying === 'saved' ? 'Saved' : saying === 'opened' ? 'Opened in a new tab' : ''}</span>
   </div>

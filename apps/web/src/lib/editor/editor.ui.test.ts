@@ -72,7 +72,7 @@ describe('the upload dialog’s modes', () => {
     const name = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
     await fireEvent.input(name, { target: { value: 'catJAM' } });
     await fireEvent.click(mode('Editor'));
-    expect(await screen.findByText('Drop a picture or a video here')).toBeTruthy();
+    expect(await screen.findByText('Drop a picture or video here')).toBeTruthy();
     // Same dialog, same size: only the mode changes, nothing that resizes it.
     expect(document.querySelector('dialog')!.dataset.mode).toBe('editor');
     expect(document.querySelector('dialog')!.classList.contains('wide')).toBe(false);
@@ -104,7 +104,7 @@ describe('the upload dialog’s modes', () => {
   it('gates Continue on the rules, fixes them in one click, and hands the result to the form', async () => {
     const d = await dialog();
     await fireEvent.click(mode('Editor'));
-    await screen.findByText('Drop a picture or a video here');
+    await screen.findByText('Drop a picture or video here');
     await drop(d, [gif()]);
     await waitFor(() => expect(document.querySelector('.tl .pos')?.textContent?.trim()).toBe('1 / 4'));
     const cont = () => screen.getByTestId('editor-continue') as HTMLButtonElement;
@@ -113,7 +113,7 @@ describe('the upload dialog’s modes', () => {
     expect(rule('side').classList.contains('fail')).toBe(true);
     // Only the five rules are listed: the pixel budget is checked but not shown.
     expect(document.querySelector('.rule[data-rule="pixels"]')).toBeNull();
-    expect([...document.querySelectorAll('.rule .name')].map((n) => n.firstChild?.textContent)).toEqual(['Size', 'Shape', 'Frames', 'Frame rate', 'File size']);
+    expect([...document.querySelectorAll('.rule .name')].map((n) => n.firstChild?.textContent)).toEqual(['Size', 'Aspect ratio', 'Frames', 'Frame rate', 'File size']);
     expect(rule('fps').classList.contains('fail')).toBe(true);
     expect(cont().disabled).toBe(true);
     await fireEvent.click(within(rule('side') as HTMLElement).getByRole('button', { name: 'Fit to 1.000 px' }));
@@ -139,7 +139,7 @@ describe('the upload dialog’s modes', () => {
     encodedSize.n = 9 * 1024 * 1024;
     const d = await dialog();
     await fireEvent.click(mode('Editor'));
-    await screen.findByText('Drop a picture or a video here');
+    await screen.findByText('Drop a picture or video here');
     await drop(d, [mp4()]);
     await waitFor(() => expect(document.querySelector('.rule[data-rule="bytes"]')?.classList.contains('fail')).toBe(true), { timeout: 3000 });
     expect(document.querySelector('.rule[data-rule="bytes"]')?.textContent).toContain('Scale to 75%');
@@ -149,7 +149,7 @@ describe('the upload dialog’s modes', () => {
   it('asks before another file replaces the edits', async () => {
     const d = await dialog();
     await fireEvent.click(mode('Editor'));
-    await screen.findByText('Drop a picture or a video here');
+    await screen.findByText('Drop a picture or video here');
     await drop(d, [gif()]);
     await waitFor(() => expect(document.querySelector('.tl .pos')).toBeTruthy());
     await fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
@@ -163,7 +163,7 @@ describe('the upload dialog’s modes', () => {
   it('stretches freely to any shape and blocks Continue outside 1:3 to 4:1, saying why', async () => {
     const d = await dialog();
     await fireEvent.click(mode('Editor'));
-    await screen.findByText('Drop a picture or a video here');
+    await screen.findByText('Drop a picture or video here');
     await drop(d, [mp4()]);
     await waitFor(() => expect(document.querySelector('.tl .pos')?.textContent?.trim()).toBe('1 / 30'));
     const rule = (id: string) => document.querySelector(`.rule[data-rule="${id}"]`)!;
@@ -178,7 +178,7 @@ describe('the upload dialog’s modes', () => {
     expect(rule('aspect').textContent).toContain('too tall: at most 1:3');
     expect(screen.getByTestId('shape-line').textContent).toContain('can’t upload');
     expect(cont().disabled).toBe(true);
-    expect(document.querySelector('.end .state')?.textContent).toContain('Can’t continue');
+    expect(document.querySelector('.end .state')?.textContent).toContain('Fix 1 issue to continue');
     // 96 × 288 is exactly 1:3: it passes.
     await fireEvent.input(height, { target: { value: '288' } });
     await fireEvent.blur(height);
@@ -190,7 +190,7 @@ describe('the upload dialog’s modes', () => {
     await fireEvent.blur(width);
     await fireEvent.input(height, { target: { value: '100' } });
     await fireEvent.blur(height);
-    expect(rule('aspect').textContent).toContain('too wide: at most 4:1');
+    expect(rule('aspect').textContent).toContain('too wide (max 4:1)');
     await fireEvent.click(within(rule('aspect') as HTMLElement).getByRole('button', { name: 'Crop to 4:1' }));
     expect(rule('aspect').classList.contains('pass')).toBe(true);
   });
@@ -198,7 +198,7 @@ describe('the upload dialog’s modes', () => {
   it('has a speed control from 0% to 2000%, 100% by default; 0% uploads a still', async () => {
     const d = await dialog();
     await fireEvent.click(mode('Editor'));
-    await screen.findByText('Drop a picture or a video here');
+    await screen.findByText('Drop a picture or video here');
     await drop(d, [mp4()]);
     await waitFor(() => expect(document.querySelector('.tl .pos')?.textContent?.trim()).toBe('1 / 30'));
     const pct = screen.getByRole('textbox', { name: 'Speed in percent' }) as HTMLInputElement;
@@ -209,19 +209,19 @@ describe('the upload dialog’s modes', () => {
     await fireEvent.input(pct, { target: { value: '200' } });
     await fireEvent.keyDown(pct, { key: 'Enter' });
     expect(document.querySelector('.tl .len')?.textContent?.trim()).toBe('0,5 s');
-    expect(document.querySelector('.spdnote')?.textContent).toMatch(/of 30 frames upload/);
+    expect(document.querySelector('.spdnote')?.textContent).toMatch(/of 30 frames will upload/);
     expect(document.querySelector('.rule[data-rule="fps"]')?.classList.contains('pass')).toBe(true);
     // 0%: frozen, a still of the frame on show; play is off.
     await fireEvent.input(pct, { target: { value: '0' } });
     await fireEvent.keyDown(pct, { key: 'Enter' });
-    expect(document.querySelector('.spdnote')?.textContent).toContain('Uploads as a still image of frame 1');
+    expect(document.querySelector('.spdnote')?.textContent).toContain('Uploads as a still picture of frame 1');
     expect(document.querySelector('.rule[data-rule="frames"] .val')?.textContent?.trim()).toBe('1');
     expect((screen.getByRole('button', { name: 'Play' }) as HTMLButtonElement).disabled).toBe(true);
     // Over 2000% is held at 2000%; the 100% button goes back.
     await fireEvent.input(pct, { target: { value: '5000' } });
     await fireEvent.keyDown(pct, { key: 'Enter' });
     expect(pct.value).toBe('2000');
-    await fireEvent.click(screen.getByRole('button', { name: 'Speed back to 100%' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset speed to 100%' }));
     expect(pct.value).toBe('100');
   });
 });

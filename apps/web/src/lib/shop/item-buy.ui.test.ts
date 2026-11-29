@@ -56,7 +56,7 @@ describe('the item panel', () => {
     show({ gift: true });
     await fireEvent.click(screen.getByRole('button', { name: 'Give for 4,99 €' }));
     expect(buy).not.toHaveBeenCalled();
-    expect(await screen.findByText('Enter the Twitch or Kick login of who gets it.')).toBeTruthy();
+    expect(await screen.findByText('Enter the recipient’s Twitch or Kick login.')).toBeTruthy();
   });
 
   it('a gift goes to the login typed, without the @, and closes the item when the payment opens', async () => {
@@ -78,7 +78,7 @@ describe('the item panel', () => {
   it('an owned item opens on the gift and cannot be bought again for yourself', async () => {
     show({ item: item({ owned: true }) });
     expect(screen.getByRole('button', { name: 'Give for 4,99 €' })).toBeTruthy();
-    await fireEvent.click(screen.getByRole('radio', { name: 'For me' }));
+    await fireEvent.click(screen.getByRole('radio', { name: 'Myself' }));
     expect((screen.getByRole('button', { name: 'Buy for 4,99 €' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

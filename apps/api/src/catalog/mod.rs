@@ -87,12 +87,12 @@ pub async fn holds_any(conn: &mut PgConnection, caller: &Caller, any: &[&str]) -
     Ok(any.iter().any(|p| has(&held, p)))
 }
 
-/// The 403 for a caller holding none of `any`: "This needs X.", "X or Y.", "X, Y or Z.".
+/// The 403 for a caller holding none of `any`: "Requires X.", "X or Y.", "X, Y or Z.".
 fn needs(any: &[&str]) -> String {
     match any {
-        [] => "This needs a permission.".to_owned(),
-        [one] => format!("This needs {one}."),
-        [init @ .., last] => format!("This needs {} or {last}.", init.join(", ")),
+        [] => "Missing a required permission.".to_owned(),
+        [one] => format!("Requires {one}."),
+        [init @ .., last] => format!("Requires {} or {last}.", init.join(", ")),
     }
 }
 
@@ -147,7 +147,9 @@ async fn edit_grant(
         return if holds(conn, caller, permissions::GLOBAL_SET_EDIT).await? {
             Ok(Grant::Permission(permissions::GLOBAL_SET_EDIT))
         } else {
-            Err(forbidden("Changing the global set needs global_set.edit."))
+            Err(forbidden(
+                "Editing the global set requires global_set.edit.",
+            ))
         };
     }
     if set.owner_account_id == Some(account) {
@@ -167,7 +169,7 @@ async fn edit_grant(
     if holds(conn, caller, permissions::SETS_EDIT_ANY).await? {
         return Ok(Grant::Permission(permissions::SETS_EDIT_ANY));
     }
-    Err(forbidden("Only the set's owner and editors can change it."))
+    Err(forbidden("Only the set's owner and editors can edit it."))
 }
 
 /// May the caller delete `set` or manage its editors? Per-set editors may not.
@@ -336,7 +338,7 @@ fn set_name(raw: &str) -> ApiResult<String> {
     let name = raw.trim();
     let len = name.chars().count();
     if len == 0 || len > 100 || text::has_unsafe(name, false) {
-        return Err(bad("bad_name", "Set names are 1 to 100 characters."));
+        return Err(bad("bad_name", "Set names must be 1 to 100 characters."));
     }
     Ok(name.to_owned())
 }
@@ -348,7 +350,7 @@ pub(crate) fn member_name(raw: &str) -> ApiResult<&str> {
     {
         return Err(bad(
             "bad_name",
-            "Emote names are 1 to 100 characters, without spaces.",
+            "Emote names must be 1 to 100 characters with no spaces.",
         ));
     }
     Ok(raw)
@@ -587,7 +589,7 @@ pub(crate) fn distinct_ids<S: AsRef<str>>(raw: &[S]) -> Vec<Uuid> {
 pub(crate) fn too_many_ids(what: &str, max: usize, asked: usize) -> ApiError {
     ApiError::limit(
         "too_many",
-        format!("Look up at most {max} {what} at once."),
+        format!("You can request up to {max} {what} at once."),
         cyex_tv_shared::limit_errors::n(max),
         cyex_tv_shared::limit_errors::n(asked),
     )
@@ -1081,7 +1083,7 @@ pub async fn personal_sets(
     if user_ids.len() > LOOKUP_LIMIT {
         return Err(ApiError::limit(
             "too_many",
-            "Look up at most 100 users at once.",
+            "You can request up to 100 users at once.",
             LOOKUP_LIMIT as u64,
             cyex_tv_shared::limit_errors::n(user_ids.len()),
         ));
@@ -1319,7 +1321,7 @@ async fn staff_only_visibility(
 fn public_only() -> ApiError {
     bad(
         "bad_visibility",
-        "Every set is public. Only staff can take a set off the listings.",
+        "Sets are public by default. Only staff can unlist a set.",
     )
 }
 
@@ -1331,11 +1333,11 @@ async fn may_make_sets(conn: &mut PgConnection, owner: Uuid, editor: Uuid) -> Ap
     }
     if has_flag(conn, owner, editor, EditorPermission::Sets).await? {
         return Err(forbidden(
-            "You work on some of this account's sets only, so you can't make new ones for it.",
+            "You only have access to specific sets on this account, so you can't create new sets for it.",
         ));
     }
     Err(forbidden(
-        "Only the account's owner and its editors with the sets permission can make sets for it.",
+        "Only the account owner and editors with the sets permission can create sets for it.",
     ))
 }
 
@@ -1363,9 +1365,7 @@ pub async fn clone_set(
             &ids::to_text(caller.account_id),
             Some(caller.account_id),
         )
-        .map_err(|wait| {
-            rate_limited_in("That's a lot of copied sets. Try again in a while.", wait)
-        })?;
+        .map_err(|wait| rate_limited_in("Too many copied sets. Try again in a while.", wait))?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let source = load_set(&mut tx, source_id).await?;
@@ -1492,7 +1492,7 @@ pub async fn update_set(
     if input.reset_capacity == Some(true) && (!personal || input.capacity.is_some()) {
         return Err(bad(
             "bad_capacity",
-            "Only a personal set has an override to take away, and not together with a capacity.",
+            "Capacity overrides can only be reset on personal sets, and can't be combined with setting a new capacity.",
         ));
     }
     if input.capacity.is_some() || input.reset_capacity == Some(true) {
@@ -1508,7 +1508,7 @@ pub async fn update_set(
         if capacity == 0 || capacity > STAFF_CAPACITY_MAX {
             return Err(bad(
                 "bad_capacity",
-                "Capacity is a whole number from 1 to 1.000.000.",
+                "Capacity must be a whole number from 1 to 1.000.000.",
             ));
         }
         if personal && capacity > PERSONAL_OVERRIDE_MAX {
@@ -1534,7 +1534,7 @@ pub async fn update_set(
         let capacity = i32::try_from(capacity).map_err(|_| {
             bad(
                 "bad_capacity",
-                "Capacity is a whole number from 1 to 1.000.000.",
+                "Capacity must be a whole number from 1 to 1.000.000.",
             )
         })?;
         after = sets::set_capacity(&mut tx, id, capacity)
@@ -1707,7 +1707,7 @@ pub async fn add_set_emote(
     if emote.private && emote.owner_account_id != Some(caller.account_id) && !owners_own {
         return Err(conflict(
             "emote_private",
-            "Only its owner can add a private emote to sets.",
+            "Only the owner of a private emote can add it to sets.",
         ));
     }
     let added = sets::add_member(
@@ -1867,7 +1867,10 @@ pub async fn add_set_editor(
         return Err(forbidden("You can only grant permissions you hold."));
     }
     if set.owner_account_id == Some(account_id) {
-        return Err(bad("already_owner", "The set's owner can edit it already."));
+        return Err(bad(
+            "already_owner",
+            "The set's owner already has edit access.",
+        ));
     }
     let target = accounts::get(&mut tx, account_id)
         .await
@@ -1959,17 +1962,17 @@ pub async fn update_channel_settings(
         // Picking the active set is managing sets; `channels` keeps it too, as it always had it.
         if input.active_set_id.is_some() && !(sets || channels) {
             return Err(forbidden(
-                "Only the channel's owner and its account editors with the sets permission can pick its active set.",
+                "Only the channel owner and account editors with the sets permission can choose its active set.",
             ));
         }
         if input.allow_personal_emotes.is_some() && !channels {
             return Err(forbidden(
-                "Only the channel's owner and its account editors with the channel settings permission can change its settings.",
+                "Only the channel owner and account editors with the channel settings permission can change its settings.",
             ));
         }
         if !(sets || channels) {
             return Err(forbidden(
-                "Only the channel's owner and its account editors can change it.",
+                "Only the channel owner and account editors can edit it.",
             ));
         }
     }
@@ -1996,7 +1999,7 @@ pub async fn update_channel_settings(
                 .map_err(db_error)?
             {
                 return Err(forbidden(
-                    "You can only show sets you work on. Ask the owner to add this one to your sets.",
+                    "You can only activate sets you have access to. Ask the owner to grant you access to this set.",
                 ));
             }
             Some(set.id)
@@ -2087,7 +2090,7 @@ pub async fn channel_editable_sets(
         _ => {
             return Err(bad(
                 "bad_channel",
-                "Give the channel's id or its login (one of them, up to 64 characters).",
+                "Provide either the channel ID or login (up to 64 characters).",
             ));
         }
     }
@@ -2192,12 +2195,12 @@ mod tests {
         let one = forbidden(&needs(&[permissions::EMOTES_REVIEW]));
         assert_eq!(one.status, StatusCode::FORBIDDEN);
         assert_eq!(one.code, "forbidden");
-        assert_eq!(one.message, "This needs emotes.review.");
+        assert_eq!(one.message, "Requires emotes.review.");
         let two = forbidden(&needs(&[
             permissions::EMOTES_REVIEW,
             permissions::REVIEW_SETTINGS,
         ]));
-        assert_eq!(two.message, "This needs emotes.review or review.settings.");
+        assert_eq!(two.message, "Requires emotes.review or review.settings.");
         let three = needs(&[
             permissions::EMOTES_REVIEW,
             permissions::EMOTES_TAKEDOWN,
@@ -2205,7 +2208,7 @@ mod tests {
         ]);
         assert_eq!(
             three,
-            "This needs emotes.review, emotes.takedown or reports.manage."
+            "Requires emotes.review, emotes.takedown or reports.manage."
         );
         let held = vec!["emotes.review".to_owned()];
         assert!(has(&held, "emotes.review"));

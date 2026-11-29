@@ -102,6 +102,6 @@ export const personal = new Personal();
 export function listError(e: unknown): string {
   const code = (e as { code?: string } | null)?.code;
   if (code === 'limit_reached' || code === 'rate_limited' || code === 'own_account') return (e as Error).message;
-  if (code === 'not_found') return 'That emote isn’t there any more.';
-  return e instanceof Error ? e.message : 'That didn’t work.';
+  if (code === 'not_found') return 'That emote isn’t available anymore.';
+  return e instanceof Error ? e.message : 'Something went wrong. Try again.';
 }

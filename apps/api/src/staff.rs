@@ -58,7 +58,7 @@ fn note_body(raw: &str) -> ApiResult<String> {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "bad_note",
-            "Notes are 1 to 2000 characters.",
+            "Notes must be 1 to 2.000 characters.",
         ));
     }
     Ok(body.to_owned())
@@ -580,7 +580,7 @@ pub async fn holders(
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "implicit_role",
-                "Nobody is assigned this role: every account holds User, and the owners hold the top role.",
+                "This built-in role can't be assigned manually. Every account holds the User role, and owners hold the top role.",
             ));
         }
     }

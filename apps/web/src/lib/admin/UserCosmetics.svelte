@@ -41,7 +41,7 @@
       catalog = cat;
       owned = { BADGE: b.cosmeticEntitlements.items, PAINT: p.cosmeticEntitlements.items };
     } catch (e) {
-      problem = e instanceof Error ? e.message : 'That didn’t load.';
+      problem = e instanceof Error ? e.message : 'Couldn’t load cosmetics.';
     } finally {
       loading = false;
     }
@@ -69,7 +69,7 @@
     if (!r) return;
     try {
       await gql(REVOKE_COSMETIC, { accountId: account.id, kind: r.kind, cosmeticId: r.cosmeticId, reason: reason || null });
-      notify(`${iso(nameOf(r.kind, r.cosmeticId))} taken away.`);
+      notify(`Revoked ${iso(nameOf(r.kind, r.cosmeticId))}.`);
       await load();
     } catch (e) {
       fail(e);
@@ -88,7 +88,7 @@
       <div class="kind">
         <div class="kh">
           <h3 class="box-sub">{kind === 'BADGE' ? 'Badges' : 'Paints'}<span class="n">{count(owned[kind].length)}</span></h3>
-          <button class="ui-btn secondary small" type="button" onclick={() => give(kind)}>Give a {kind === 'BADGE' ? 'badge' : 'paint'}</button>
+          <button class="ui-btn secondary small" type="button" onclick={() => give(kind)}>Grant a {kind === 'BADGE' ? 'badge' : 'paint'}</button>
         </div>
         {#if owned[kind].length}
           <ul class="ui-list">
@@ -115,7 +115,7 @@
 </Box>
 
 <GrantDialog bind:this={grantDlg} kind={grantKind} {account} choices={choices(grantKind)} ongranted={load} />
-<ReasonDialog bind:this={revokeDlg} title="Take it away?" hint="If they show it, it stops at once. The reason goes in the audit log." action="Revoke" danger optional onsubmit={revoke} />
+<ReasonDialog bind:this={revokeDlg} title="Revoke cosmetic?" hint="If equipped, it’s removed immediately. The reason is recorded in the audit log." action="Revoke" danger optional onsubmit={revoke} />
 
 <style>
   .kind { border-top: 1px solid var(--border); }

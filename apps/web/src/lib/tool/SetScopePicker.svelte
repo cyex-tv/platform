@@ -41,7 +41,7 @@
     const q = query.trim().toLocaleLowerCase();
     return q ? offered.filter((s) => s.name.toLocaleLowerCase().includes(q)) : offered;
   });
-  const label = $derived(scope.all ? 'All sets' : scope.ids.length ? scopeLabel(scope, sets) : 'Pick sets');
+  const label = $derived(scope.all ? 'All sets' : scope.ids.length ? scopeLabel(scope, sets) : 'Select sets');
 
   $effect(() => {
     if (!open) query = '';
@@ -105,7 +105,7 @@
     <div class="list" bind:this={list} onkeydown={onListKey} role="presentation">
       <div class="find">
         <Icon name="search" size={13} />
-        <input type="search" placeholder="Filter sets" aria-label="Filter sets" autocomplete="off" spellcheck="false" bind:value={query} />
+        <input type="search" placeholder="Filter sets…" aria-label="Filter sets" autocomplete="off" spellcheck="false" bind:value={query} />
       </div>
       {#if mine.all}
         <label class="row" class:on={scope.all}>
@@ -120,7 +120,7 @@
           <bdi class="name">{clean(s.name)}</bdi>{#if s.kind === 'PERSONAL'}<span class="aside">Personal</span>{/if}
         </label>
       {:else}
-        <p class="none">{offered.length ? 'No set matches.' : 'No sets yet.'}</p>
+        <p class="none">{offered.length ? 'No matching sets.' : 'No sets yet.'}</p>
       {/each}
     </div>
     {#snippet footer()}

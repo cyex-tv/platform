@@ -16,7 +16,7 @@
   <div class="center">
     <section class="flat" aria-labelledby="signin-h">
       <h1 class="page-title" id="signin-h">Sign in</h1>
-      <p class="lead">With the account you stream or chat with. You can link the other one afterwards.</p>
+      <p class="lead">Use your Twitch or Kick account. You can connect the other platform later.</p>
       <h2 class="label">Continue with</h2>
       <ul class="choices">
         <li>
@@ -40,10 +40,10 @@
           </a>
         </li>
       </ul>
-      <h2 class="label">What cyex.tv keeps</h2>
+      <h2 class="label">What cyex.tv stores</h2>
       <dl class="kv">
-        <dt>From the platform</dt><dd>User ID, login, display name, picture</dd>
-        <dt>Never gets</dt><dd>Your password, email or access to your account</dd>
+        <dt>From your platform</dt><dd>User ID, login, display name, and profile picture</dd>
+        <dt>Never receives</dt><dd>Your password, email, or access to your account</dd>
       </dl>
     </section>
   </div>

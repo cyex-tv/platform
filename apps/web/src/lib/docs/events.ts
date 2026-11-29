@@ -8,20 +8,20 @@ export const socketUrl = `${baseUrl.replace(/^http/, 'ws')}/v1/events`;
 
 export const socketFrames: [dir: string, op: string, d: string][] = [
   ['server → client', 'hello', '`session_id`, `heartbeat_interval` (ms), `max_subscriptions`.'],
-  ['client → server', 'subscribe', '`topics`: the topics to add.'],
-  ['client → server', 'unsubscribe', '`topics`: the topics to drop.'],
-  ['server → client', 'ack', '`op`, `topics`, and an `error` code for each topic that was refused.'],
+  ['client → server', 'subscribe', '`topics`: topics to subscribe to.'],
+  ['client → server', 'unsubscribe', '`topics`: topics to unsubscribe from.'],
+  ['server → client', 'ack', '`op`, `topics`, and an `error` code for each rejected topic.'],
   ['server → client', 'dispatch', '`id` (the event ID), `type`, `data`.'],
-  ['both', 'heartbeat', 'Empty. Every 20 s from both sides; a client silent for 60 s is closed.'],
+  ['both', 'heartbeat', 'Empty payload. Sent every 20 s by both sides; clients silent for 60 s are disconnected.'],
   ['client → server', 'resume', '`session_id`, `last_event_id`.'],
   ['server → client', 'reconnect', 'The server is restarting: reconnect and resume.'],
   ['server → client', 'error', '`code`, `message`; then the connection closes.'],
 ];
 
 export const socketTopics: [topic: string, d: string][] = [
-  ['channel:<platform>:<id>', 'A channel: its active set, and the emotes in it. `platform` is `twitch` or `kick`.'],
-  ['set:<id>', 'One set.'],
-  ['user:<platform>:<id>', 'A user\'s personal set.'],
+  ['channel:<platform>:<id>', 'A channel’s active set and its emotes. `platform` is `twitch` or `kick`.'],
+  ['set:<id>', 'A single set.'],
+  ['user:<platform>:<id>', 'A user’s personal set.'],
 ];
 
 /** `SET_EMOTE_ADDED` is written `set.emote_added` on the socket. */

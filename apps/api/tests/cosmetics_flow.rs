@@ -1334,13 +1334,13 @@ async fn badge_pictures_follow_the_badge_upload_rules() {
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(
         r.body["message"],
-        "The animation has more than 120 frames, the most it can have."
+        "Animation exceeds the limit of 120 frames."
     );
     let r = w.upload(&owner, "badge", &gif(72, 6, 2000)).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(
         r.body["message"],
-        "The animation runs longer than 10 seconds, the most it can."
+        "Animation exceeds the maximum duration of 10 seconds."
     );
     w.db.close().await;
 }
@@ -1396,10 +1396,7 @@ async fn paint_pictures_follow_the_badge_upload_rules_and_their_own_shape() {
     let r = w.upload(&owner, "paint", &over).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(r.body["error"], "too_large");
-    assert_eq!(
-        r.body["message"],
-        "The file is over 8 MB, the most an upload can be."
-    );
+    assert_eq!(r.body["message"], "File exceeds the 8 MB upload limit.");
 
     // JPEG is a paint picture too.
     let r = w.upload(&owner, "paint", &jpeg(96)).await;
@@ -1413,13 +1410,13 @@ async fn paint_pictures_follow_the_badge_upload_rules_and_their_own_shape() {
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(
         r.body["message"],
-        "The animation has more than 120 frames, the most it can have."
+        "Animation exceeds the limit of 120 frames."
     );
     let r = w.upload(&owner, "paint", &gif(72, 6, 2000)).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(
         r.body["message"],
-        "The animation runs longer than 10 seconds, the most it can."
+        "Animation exceeds the maximum duration of 10 seconds."
     );
 
     // Paint's own shape: at least 64 px tall, at most 8:1.
@@ -1429,13 +1426,16 @@ async fn paint_pictures_follow_the_badge_upload_rules_and_their_own_shape() {
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     let r = w.upload(&owner, "paint", &png(200, 63)).await;
     assert_eq!(r.body["error"], "bad_dimensions", "{}", r.body);
-    assert_eq!(r.body["message"], "Paint pictures are at least 64 px tall.");
+    assert_eq!(
+        r.body["message"],
+        "Paint pictures must be at least 64 px tall."
+    );
     let r = w.upload(&owner, "paint", &png(520, 64)).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     assert_eq!(r.body["error"], "bad_dimensions");
     assert_eq!(
         r.body["message"],
-        "Paint pictures are at most 8 times as wide as they are tall (8:1)."
+        "Paint pictures can be at most 8 times as wide as they are tall (8:1)."
     );
     w.db.close().await;
 }

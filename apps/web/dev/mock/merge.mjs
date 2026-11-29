@@ -12,7 +12,7 @@ import { ALL_SETS, anyEmote, err } from './sets.mjs';
 /** Retired emotes: source id → the emote it was merged into (which may be merged itself later). */
 export const MERGED = new Map();
 
-const FORBIDDEN = 'This needs the emotes.merge permission.';
+const FORBIDDEN = 'Requires the emotes.merge permission.';
 const WORDS = {
   merge_into_self: 'An emote can’t be merged into itself.',
   merge_target_unavailable: 'That emote is deleted, waiting for review, rejected or taken down, so it can’t take another emote’s place.',

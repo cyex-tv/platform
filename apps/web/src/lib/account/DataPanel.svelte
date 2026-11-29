@@ -23,7 +23,7 @@
       try {
         const json = (await gql(EXPORT_MY_DATA, {})).exportMyData;
         saveJson(json, exportFilename());
-        notify('Your data was saved.');
+        notify('Data export downloaded.');
       } catch (err) {
         problem = exportMessage(err);
       } finally {
@@ -33,7 +33,7 @@
 </script>
 
 <Section title="Your data" id="data-h">
-  <Row label="Export my data" hint="A copy of everything cyex.tv holds about your account (logins, emotes, sets, channels, editors, cosmetics, notifications), as one JSON file.">
+  <Row label="Export my data" hint="Download a JSON file of your account data, including logins, emotes, sets, channels, editors, cosmetics, and notifications.">
     <button class="ui-btn secondary small" type="button" disabled={gate.busy} onclick={run}><Icon name="download" size={16} />{preparing ? 'Preparing…' : 'Export my data'}</button>
   </Row>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}

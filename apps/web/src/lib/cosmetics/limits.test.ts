@@ -23,19 +23,19 @@ describe('picture rules from the API', () => {
 
   it('use what an operator set instead', () => {
     const rules = rulesFromLimits(answer({ maxBytes: 2 * 1024 * 1024, maxSide: 1024, minSide: 36, maxFrames: 60 }).limits);
-    expect(checkFile({ type: 'image/png', size: 3 * 1024 * 1024 }, 'badge', rules)).toMatch(/at most 2 MB/);
+    expect(checkFile({ type: 'image/png', size: 3 * 1024 * 1024 }, 'badge', rules)).toMatch(/2 MB or smaller/);
     expect(checkFile({ type: 'image/png', size: 3 * 1024 * 1024 }, 'badge')).toBeNull();
     expect(checkSize('badge', 40, 40, rules)).toBeNull();
     expect(checkSize('badge', 30, 30, rules)).toMatch(/at least 36 × 36 px/);
-    expect(checkSize('badge', 2000, 2000, rules)).toMatch(/at most 1024 × 1024 px/);
-    expect(checkAnimation('badge', { frames: 61, durationMs: 1000 }, 72, 72, rules)).toMatch(/at most 60 frames/);
-    expect(pictureHint('badge', rules)).toBe('Square, at least 36 × 36 px. PNG, JPEG, GIF or WebP, up to 2 MB; animated up to 60 frames and 10 seconds.');
+    expect(checkSize('badge', 2000, 2000, rules)).toMatch(/can’t exceed 1024 × 1024 px/);
+    expect(checkAnimation('badge', { frames: 61, durationMs: 1000 }, 72, 72, rules)).toMatch(/can’t exceed 60 frames/);
+    expect(pictureHint('badge', rules)).toBe('Square, at least 36 × 36 px. PNG, JPEG, GIF, or WebP up to 2 MB (animated: up to 60 frames and 10 seconds).');
   });
 
   it('take the paint shape from the API too', () => {
     const rules = rulesFromLimits(answer({}, { minSide: 32, maxAspect: 4 }).limits);
     expect(checkSize('paint', 128, 31, rules)).toMatch(/at least 32 px tall/);
-    expect(checkSize('paint', 130, 32, rules)).toMatch(/at most 4 times as wide as they are tall, 4:1/);
+    expect(checkSize('paint', 130, 32, rules)).toMatch(/can’t exceed a 4:1 aspect ratio/);
   });
 
   it('follow the account’s own numbers when its roles set bigger ones', () => {
@@ -52,7 +52,7 @@ describe('picture rules from the API', () => {
     // What the account doesn't set is the public number.
     expect(rules.badge.maxFrames).toBe(120);
     expect(checkSize('badge', 2500, 2500, rules)).toBeNull();
-    expect(checkSize('badge', 2500, 2500)).toMatch(/at most 2048/);
+    expect(checkSize('badge', 2500, 2500)).toMatch(/can’t exceed 2048/);
     expect(pictureHint('badge', rules)).toContain('up to 12 MB');
   });
 

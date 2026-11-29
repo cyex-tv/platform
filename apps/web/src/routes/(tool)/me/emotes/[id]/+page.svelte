@@ -91,7 +91,7 @@
     const id = page.params.id ?? '';
     slow = false;
     const r = await gql(EMOTE, { id }, fetch);
-    if (!r.emote) throw new ApiError('This emote doesn’t exist, or isn’t yours to see.', 'not_found');
+    if (!r.emote) throw new ApiError('This emote doesn’t exist, or you don’t have access to it.', 'not_found');
     if (id === page.params.id) fill(r.emote);
     return r.emote;
   });
@@ -193,17 +193,17 @@
   const fileUrl = (f: { scale: number; name: string }) => (emote ? (frozen ? `${emote.host}/${f.scale}x_static.webp` : `${emote.host}/${f.name}`) : '');
 </script>
 
-<svelte:head><title>{L.cause ? problemTitle(L.cause, true, 'No emote here') : `${emote?.name ?? 'Emote'} - cyex.tv`}</title></svelte:head>
+<svelte:head><title>{L.cause ? problemTitle(L.cause, true, 'Emote not found') : `${emote?.name ?? 'Emote'} - cyex.tv`}</title></svelte:head>
 
 {#snippet side()}
   {#if emote}
-    <PanelBlock title="Facts">
+    <PanelBlock title="Details">
       <FactRows
-        label="Facts"
+        label="Details"
         items={[
           { label: 'Status', value: STATE_LABEL[emote.state], tone: emote.state === 'APPROVED' ? 'ok' : emote.state === 'PENDING' ? 'warn' : 'bad' },
           { label: 'Uploaded', value: date(emote.createdAt), mono: true },
-          { label: 'Id', value: emote.id, mono: true },
+          { label: 'ID', value: emote.id, mono: true },
           { label: 'Channels', value: count(emote.channelCount), mono: true },
           ...(emote.files.length ? [{ label: 'Size at 1x', value: `${one.width} × ${one.height} px`, mono: true }] : []),
           ...(emote.owner && !mine ? [{ label: 'Owner', value: clean(emote.owner.displayName), href: ownerHome }] : []),
@@ -213,7 +213,7 @@
     </PanelBlock>
 
     {#if emote.state !== 'REJECTED' && emote.state !== 'TAKEN_DOWN'}
-      <PanelBlock title="Add to a set">
+      <PanelBlock title="Add to set">
         {#if sets.length}
           <div class="add">
             <select class="ui-input" bind:value={target} aria-label="Set">
@@ -224,12 +224,12 @@
         {:else if setsFailed}
           <RetryNote onretry={loadSets}>Couldn’t load your sets.</RetryNote>
         {:else}
-          <p class="pb-hint">It’s in all your sets already, or you have none yet.</p>
+          <p class="pb-hint">Already in all your sets, or you don’t have any sets yet.</p>
         {/if}
       </PanelBlock>
     {/if}
 
-    <PanelBlock title="Go to">
+    <PanelBlock title="Related">
       <LinkRows
         label="Related"
         items={[
@@ -240,17 +240,17 @@
     </PanelBlock>
 
     {#if grantsFailed}
-      <RetryNote onretry={loadGrants}>Couldn’t load which accounts you edit, so some actions may be missing.</RetryNote>
+      <RetryNote onretry={loadGrants}>Couldn’t load the accounts you edit, so some actions may be unavailable.</RetryNote>
     {/if}
   {/if}
 {/snippet}
 
 <LoadGate
   source={L}
-  label="Loading the emote…"
+  label="Loading emote…"
   level={1}
   home={{ href: sectionHref(session.me?.id ?? '', 'uploads'), label: 'Your emotes' }}
-  missing={{ title: 'No emote here.', body: 'It may have been deleted, or it isn’t yours to see.' }}
+  missing={{ title: 'Emote not found', body: 'It may have been deleted, or you don’t have access to it.' }}
 >
 {#snippet children()}
 {#if emote}
@@ -262,7 +262,7 @@
         back={mine ? { href: sectionHref(session.me?.id ?? '', 'uploads'), label: 'Your emotes' } : manages ? { href: ownerHome, label: `${clean(emote.owner?.displayName ?? '')}’s emotes` } : can('emotes.review') ? { href: '/admin', label: 'Admin' } : { href: '/search', label: 'Emotes' }}
       >
         {#snippet line()}
-          <span class="ui-chip {emote!.state.toLowerCase()}">{STATE_LABEL[emote!.state]}</span> Uploaded <span class="ui-mono">{date(emote!.createdAt)}</span>{#if !mine && emote!.owner && manages}{' · '}<bdi>{clean(emote!.owner.displayName)}</bdi>’s emote, you edit their account{/if}
+          <span class="ui-chip {emote!.state.toLowerCase()}">{STATE_LABEL[emote!.state]}</span> Uploaded <span class="ui-mono">{date(emote!.createdAt)}</span>{#if !mine && emote!.owner && manages}{' · '}<bdi>{clean(emote!.owner.displayName)}</bdi>’s emote (editor access){/if}
         {/snippet}
       </PageHead>
 
@@ -280,7 +280,7 @@
             {/each}
           </ContactSheet>
         {:else}
-          <div class="stage wait"><p class="ui-hint">{slow ? 'The files are taking longer than usual. Reload in a minute.' : 'The files are still being made. This takes a few seconds.'}</p></div>
+          <div class="stage wait"><p class="ui-hint">{slow ? 'Processing is taking longer than usual. Reload in a minute.' : 'Processing emote files. This usually takes a few seconds.'}</p></div>
         {/if}
       </section>
 
@@ -294,7 +294,7 @@
             {#if nameError}<p class="ui-error err">{nameError}</p>{/if}
           </Section>
           <Section title="Tags">
-            <Row label="Tags" hint="Enter or a comma adds a tag. Up to {TAG_MAX}.">
+            <Row label="Tags" hint="Press Enter or comma to add a tag. Up to {TAG_MAX}.">
               <div class="tags">
                 <TagInput label="Tags" {tags} onchange={(t) => (tags = t)} max={TAG_MAX} clean={cleanTag} placeholder="cat, dance" disabled={saving} id="edit-tags" />
               </div>
@@ -313,8 +313,8 @@
       {/if}
 
       {#if canDelete}
-        <Section title="Danger" tone="danger">
-          <Row label="Delete this emote" hint="It leaves every set it’s in. This can’t be undone.">
+        <Section title="Danger zone" tone="danger">
+          <Row label="Delete this emote" hint="Removes it from every set it’s in. This can’t be undone.">
             <Confirm small label="Delete emote" confirm="Click again to delete" busy={deleting} onconfirm={remove} />
           </Row>
         </Section>

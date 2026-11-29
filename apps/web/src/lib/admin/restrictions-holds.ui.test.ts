@@ -22,7 +22,7 @@ describe('Restrictions as settings rows', () => {
     await screen.findByText('Never restricted.');
     expect((screen.getByRole('switch', { name: 'Uploads' }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole('switch', { name: 'Whole account' }) as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByText(/Uploads stopped until/)).toBeTruthy();
+    expect(screen.getByText(/Uploads restricted until/)).toBeTruthy();
   });
 
   it('turning a switch on asks for a reason and a length instead of restricting at once', async () => {

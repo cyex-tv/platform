@@ -90,7 +90,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_IMPLEMENTED,
             "not_implemented",
-            "This endpoint is part of the v1 API but isn't built yet.",
+            "This v1 API endpoint isn't implemented yet.",
         )
     }
 
@@ -102,7 +102,7 @@ impl ApiError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "Something went wrong on our side.",
+            "Something went wrong on our end. Try again.",
         )
     }
 }

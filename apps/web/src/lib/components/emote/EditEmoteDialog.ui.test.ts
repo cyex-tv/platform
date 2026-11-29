@@ -109,7 +109,7 @@ describe('the Edit emote pop-up', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Ana' }));
     gql.mockResolvedValueOnce({ transferEmote: {} });
     await fireEvent.click(screen.getByRole('button', { name: 'Transfer to Ana' }));
-    await fireEvent.click(screen.getByRole('button', { name: /Confirm: give to Ana/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /Confirm transfer to Ana/ }));
     expect(gql.mock.calls.at(-1)?.[1]).toEqual({ id: 'E1', toAccountId: 'A9' });
   });
 });

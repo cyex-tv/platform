@@ -59,7 +59,7 @@ export function createRenderer(): Renderer {
         if (c) {
           current = null;
           handlers.delete(c.id);
-          c.reject(new Error('The renderer stopped. Try again.'));
+          c.reject(new Error('The renderer stopped unexpectedly. Try again.'));
         }
       };
     } catch {

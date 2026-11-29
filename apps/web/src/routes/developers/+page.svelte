@@ -72,7 +72,7 @@
     <aside class="docs-nav" aria-label="API index">
       <div class="nav-search">
         <svg class="nav-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
-        <input type="search" enterkeyhint="search" placeholder="Find an endpoint" aria-label="Find an endpoint" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <input type="search" enterkeyhint="search" placeholder="Find an endpoint…" aria-label="Find an endpoint" autocomplete="off" autocapitalize="off" spellcheck="false" />
         <kbd class="nav-kbd" aria-hidden="true">Ctrl K</kbd>
         <button type="button" class="input-clear" aria-label="Clear"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8" /></svg></button>
       </div>
@@ -81,7 +81,7 @@
       <summary>Contents</summary>
       <nav class="nav-scroll" aria-label="Contents">
         <div class="nav-group" data-group="notes" data-open={defaultOpen('notes')}>
-          {@render navHead('notes', 'Notes', guides.length)}
+          {@render navHead('notes', 'Guides', guides.length)}
           <div class="collapse" id="nav-notes"><div class="collapse-inner">
           {#each guides as g}
             <a class="nav-item guide" href="#{g.id}" data-search={g.search}><span class="nav-label">{g.title}</span></a>
@@ -111,7 +111,7 @@
       <header class="docs-title">
         <div>
           <h1>API</h1>
-          <p>The cyex.tv API, as run at <code>{data.base}</code>. Reads are public.</p>
+          <p>The cyex.tv API at <code>{data.base}</code>. Reads are public.</p>
         </div>
         <span class="docs-stat">
           <span class="docs-stat-label">REST</span><span class="docs-stat-count">{data.restCount}</span>
@@ -120,7 +120,7 @@
       </header>
 
       <div class="op-group guides" data-group="notes" data-open={defaultOpen('notes')}>
-        {@render bodyHead('notes', 'Notes', guides.length)}
+        {@render bodyHead('notes', 'Guides', guides.length)}
         <div class="collapse" id="body-notes"><div class="collapse-inner">
       {#each guides as g}
         <section class="guide" id={g.id}>
@@ -175,7 +175,7 @@
                 <h3 class="op-title">Event socket</h3>
               </div>
               <div class="op-path"><span class="op-host">{wsHost}</span>/v1/events</div>
-              <p class="op-desc">One connection carries many subscriptions, changed without reconnecting. Every frame is JSON, <code>{'{'} "op": "…", "d": {'{'} … {'}'} {'}'}</code>, so a client needs no GraphQL library. GraphQL clients get the same events from <a href="#gql-subscription-events">the events subscription</a>.</p>
+              <p class="op-desc">One connection carries multiple subscriptions that you can change without reconnecting. Every frame is JSON (<code>{'{'} "op": "…", "d": {'{'} … {'}'} {'}'}</code>), so clients don’t need a GraphQL library. GraphQL clients get the same events from <a href="#gql-subscription-events">the events subscription</a>.</p>
   
               <div class="param-group">
                 <div class="param-group-title">Topics</div>
@@ -203,7 +203,7 @@
   
               <div class="param-group">
                 <div class="param-group-title">Resume</div>
-                <p class="op-desc">After a reconnect, send <code>resume</code> with the old <code>session_id</code> and the last event <code>id</code> you saw: missed events for the old topics are sent again, from the last 24 h. Anything older gets <code>resync</code>, which means fetch again what you show.</p>
+                <p class="op-desc">After reconnecting, send <code>resume</code> with your previous <code>session_id</code> and the last event <code>id</code> you received to replay missed events for those topics from the last 24 hours. Anything older returns <code>resync</code>, meaning you should refetch your current state.</p>
               </div>
   
               <div class="param-group">

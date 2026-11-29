@@ -26,7 +26,7 @@ describe('emote card', () => {
   it('names the emote, its kind, creator and channels in cyex numbers, with the still at 4x', () => {
     const m = emoteMeta(emote());
     expect(m.title).toBe('catJam');
-    expect(m.description).toBe('Animated emote by lumen_fox for Twitch and Kick chat. In 1.234 channels.');
+    expect(m.description).toBe('Animated emote by lumen_fox for Twitch and Kick chat. Used in 1.234 channels.');
     expect(m.url).toBe('https://cyex.tv/emotes/E1');
     expect(m.images).toEqual([{ url: 'https://cdn.cyex.tv/emote/E1/4x_static.webp', alt: 'catJam' }]);
     expect(m.card).toBe('summary');
@@ -69,7 +69,7 @@ describe('set card', () => {
     const m = setMeta(set(7));
     expect(m.images).toHaveLength(SET_IMAGES);
     expect(m.images[0]).toEqual({ url: 'https://cdn.cyex.tv/emote/X0/4x.webp', alt: 'e0' });
-    expect(m.description).toBe('Emote set by quietoak, 7 of 1.000 slots used. With e0, e1, e2 and more.');
+    expect(m.description).toBe('Emote set by quietoak, 7 of 1.000 slots used. Includes e0, e1, e2 and more.');
     expect(m.url).toBe('https://cyex.tv/sets/S1');
   });
 
@@ -107,9 +107,9 @@ describe('profile and channel cards', () => {
     const c = { platform: 'TWITCH', login: 'Nora_Byte', account: { displayName: 'nora_byte', avatar: null } };
     const m = channelMeta(c, { name: 'Main', emotes: [{}, {}] });
     expect(m.title).toBe('nora_byte on Twitch');
-    expect(m.description).toBe('2 emotes in nora_byte’s Twitch chat, from the set Main.');
+    expect(m.description).toBe('2 emotes in nora_byte’s Twitch chat, from “Main”.');
     expect(m.url).toBe('https://cyex.tv/channels/twitch/nora_byte');
-    expect(channelMeta(c, null).description).toBe('nora_byte hasn’t picked a set for their Twitch chat yet.');
+    expect(channelMeta(c, null).description).toBe('nora_byte hasn’t picked an emote set for their Twitch chat yet.');
   });
 });
 
