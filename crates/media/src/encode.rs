@@ -375,7 +375,12 @@ pub(crate) fn resized(frame: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
         if a <= 0.5 / 255.0 {
             dst.0 = [0, 0, 0, 0];
         } else {
-            dst.0 = [byte(src[0] / a), byte(src[1] / a), byte(src[2] / a), byte(a)];
+            dst.0 = [
+                byte(src[0] / a),
+                byte(src[1] / a),
+                byte(src[2] / a),
+                byte(a),
+            ];
         }
     }
     out

@@ -1552,11 +1552,15 @@ fn resizing_keeps_soft_edges_clean() {
             rim += 1;
         }
         // No black mixed into the rim: every visible pixel is still red.
-        assert!(p[0] >= 250 && p[1] <= 4 && p[2] <= 4, "edge pixel darkened: {p:?}");
+        assert!(
+            p[0] >= 250 && p[1] <= 4 && p[2] <= 4,
+            "edge pixel darkened: {p:?}"
+        );
     }
     assert!(rim > 8, "the rim keeps its partial alpha ({rim} pixels)");
     // The coverage (total alpha) survives within 2%.
-    let cover = |i: &RgbaImage, scale: f32| i.pixels().map(|p| f32::from(p[3])).sum::<f32>() * scale;
+    let cover =
+        |i: &RgbaImage, scale: f32| i.pixels().map(|p| f32::from(p[3])).sum::<f32>() * scale;
     let (a, b) = (cover(&src, 1.0 / 16.0), cover(&small, 1.0));
     assert!((a - b).abs() / a < 0.02, "{a} vs {b}");
 }
@@ -1566,8 +1570,14 @@ fn emote_files_keep_soft_alpha_edges() {
     let src = soft_disc(128);
     let out = encode::transcode(&png_of(&src), &Limits::default()).unwrap();
     let file = |name: &str| {
-        let v = out.webp.iter().find(|v| v.name == name).unwrap_or_else(|| panic!("no {name}"));
-        image::load_from_memory_with_format(&v.bytes, ImageFormat::WebP).unwrap().to_rgba8()
+        let v = out
+            .webp
+            .iter()
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        image::load_from_memory_with_format(&v.bytes, ImageFormat::WebP)
+            .unwrap()
+            .to_rgba8()
     };
     // 4x is the picture's own size: the alpha plane is lossless, so every edge level survives.
     let big = file("4x.webp");
@@ -1577,6 +1587,9 @@ fn emote_files_keep_soft_alpha_edges() {
     // 1x is resized: the rim stays red (lossy colour allows a little), never dark.
     let small = file("1x.webp");
     for p in small.pixels().filter(|p| p[3] >= 48) {
-        assert!(p[0] >= 200 && p[1] <= 50 && p[2] <= 50, "1x edge pixel darkened: {p:?}");
+        assert!(
+            p[0] >= 200 && p[1] <= 50 && p[2] <= 50,
+            "1x edge pixel darkened: {p:?}"
+        );
     }
 }
