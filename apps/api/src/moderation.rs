@@ -1405,7 +1405,11 @@ pub async fn update(
             Some(snap(&after, &new_tags)),
         )
         .await?;
-    } else if !owner {
+    } else if !owner
+        // The owner's own renames and retags are audited too (owner, 2026/11/30), so the emote's
+        // Activity shows them; a resubmission has its own row.
+        || (!resubmit && snap(&before, &old_tags) != snap(&after, &new_tags))
+    {
         record_audit(
             &mut tx,
             caller.account_id,
@@ -1573,7 +1577,11 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
         )
         .await?;
     }
-    if !owner {
+    // What a restore within 7 days puts back (owner, 2026/11/30).
+    emotes::keep_memberships(&mut tx, id)
+        .await
+        .map_err(db_error)?;
+    {
         let tags = emotes::tags(&mut tx, id).await.map_err(db_error)?;
         let snapshot = json!({
             "name": found.name,
@@ -1597,13 +1605,17 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
             )
             .await?;
         } else {
+            // The owner's own deletion is audited too, so its page and Activity say who and when.
+            let via = if owner {
+                json!({ "via": "owner" })
+            } else {
+                json!({ "via": permissions::EMOTES_DELETE_ANY })
+            };
             record_audit(
                 &mut tx,
                 caller.account_id,
-                Audit::new("emote.deleted", "emote", &ids::to_text(id)).change(
-                    Some(snapshot),
-                    Some(json!({ "via": permissions::EMOTES_DELETE_ANY })),
-                ),
+                Audit::new("emote.deleted", "emote", &ids::to_text(id))
+                    .change(Some(snapshot), Some(via)),
             )
             .await?;
         }

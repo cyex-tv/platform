@@ -2375,6 +2375,10 @@
                 "$ref": "#/components/schemas/AccountSummary"
               }
             ]
+          },
+          "restorable_until": {
+            "type": "string",
+            "description": "Until when staff with `emotes.restore` can restore it (7 days after `at`)."
           }
         }
       },
@@ -2840,6 +2844,8 @@
           "merge_into_self",
           "merge_target_unavailable",
           "already_merged",
+          "not_deleted",
+          "restore_window_passed",
           "transfer_staff_only",
           "transfer_requests_retired",
           "same_owner",
@@ -3555,7 +3561,19 @@
             "code": "already_merged",
             "group": "Emotes",
             "meaning": "This emote has already been merged into another emote.",
-            "when": "mergeEmote or emoteMergePreview on an emote that was merged (409, ADR 0040); its ID answers the target."
+            "when": "mergeEmote or emoteMergePreview on an emote that was merged (409, ADR 0040); its ID answers the target. Also restoreEmote on a merged emote, which can't be restored."
+          },
+          {
+            "code": "not_deleted",
+            "group": "Emotes",
+            "meaning": "This emote isn't deleted, so there is nothing to restore.",
+            "when": "restoreEmote on a live emote (409)."
+          },
+          {
+            "code": "restore_window_passed",
+            "group": "Emotes",
+            "meaning": "This emote was deleted more than 7 days ago and can no longer be restored.",
+            "when": "restoreEmote more than 7 days after the emote was deleted (409)."
           },
           {
             "code": "transfer_staff_only",

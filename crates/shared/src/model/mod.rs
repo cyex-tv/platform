@@ -804,6 +804,9 @@ pub struct EmoteDeletion {
     pub at: String,
     #[serde(default)]
     pub by: Option<AccountSummary>,
+    /// Until when staff with `emotes.restore` can restore it (7 days after `at`).
+    #[serde(default)]
+    pub restorable_until: String,
 }
 
 /// A channel whose active set holds an emote (`emoteChannelUses`): the channel, the set and the
@@ -838,6 +841,8 @@ pub enum EmoteLifecycleKind {
     Transferred,
     Deleted,
     TakenDown,
+    /// Staff restored it after a deletion.
+    Restored,
 }
 
 /// One line of an emote's history (`emoteLifecycle`): what happened to the emote itself, never

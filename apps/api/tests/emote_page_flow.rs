@@ -359,3 +359,155 @@ async fn the_migration_gives_view_deleted_to_admin() {
     drop(conn);
     w.db.close().await;
 }
+
+const RESTORE: &str = "mutation($id: String!) { restoreEmote(id: $id) { id name } }";
+const NOTICES: &str = "query { myNotifications { kind payload } }";
+
+impl World {
+    /// Moves the emote's deletion `days` back, straight in the database.
+    async fn deleted_days_ago(&self, emote: &str, days: i64) {
+        let id = self.db.row(emote).await;
+        let mut conn = self.db.conn().await;
+        sqlx::query(
+            "UPDATE emotes SET deleted_at = now() - make_interval(days => $2::int) WHERE id = $1",
+        )
+        .bind(id)
+        .bind(days as i32)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn restore_brings_an_emote_back_into_its_sets_within_7_days() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("9400", "restowner", &[]).await;
+    let chan = w.user("9401", "restchan", &[]).await;
+    let viewer = w.user("9402", "restviewer", &["emotes.view_deleted"]).await;
+    let staff = w.user("9403", "reststaff", &["emotes.restore"]).await;
+    let e = w.approved(&owner, "restPog").await;
+    w.showing(&chan, "Rest set", &e, Some("restAlias")).await;
+    w.ok(Some(&owner), DELETE, json!({ "id": e })).await;
+    assert_eq!(
+        w.ok(None, USES, json!({ "id": e })).await["emoteChannelUses"],
+        json!([])
+    );
+
+    // Seeing deleted emotes isn't restoring them.
+    let r = w.gql(Some(&viewer), RESTORE, json!({ "id": e })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    let r = w.ok(Some(&staff), RESTORE, json!({ "id": e })).await;
+    assert_eq!(r["restoreEmote"]["id"], e.as_str());
+    // Back for everyone, with its approval, and in the set it was in under the same name.
+    assert_eq!(
+        w.ok(None, EMOTE, json!({ "id": e })).await["emote"]["name"],
+        "restPog"
+    );
+    let uses = w.ok(None, USES, json!({ "id": e })).await["emoteChannelUses"].clone();
+    assert_eq!(uses[0]["alias"], "restAlias", "{uses}");
+    assert_eq!(uses[0]["setName"], "Rest set");
+    // The owner is told.
+    let notes = w.ok(Some(&owner), NOTICES, json!({})).await["myNotifications"].clone();
+    assert!(
+        notes
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["kind"] == "emote.restored"),
+        "{notes}"
+    );
+    // Activity: restored, then deleted (by its owner), then uploaded.
+    let life = w.ok(None, LIFE, json!({ "id": e })).await["emoteLifecycle"].clone();
+    let kinds: Vec<&str> = life["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["RESTORED", "DELETED", "UPLOADED"], "{life}");
+    // Twice is refused.
+    let r = w.gql(Some(&staff), RESTORE, json!({ "id": e })).await;
+    assert_eq!(code(&r), "not_deleted", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn restore_is_refused_after_7_days_and_for_merged_emotes() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("9500", "lateowner", &[]).await;
+    let staff = w
+        .user(
+            "9501",
+            "latestaff",
+            &["emotes.restore", "emotes.view_deleted"],
+        )
+        .await;
+    let late = w.approved(&owner, "latePog").await;
+    let recent = w.approved(&owner, "recentPog").await;
+    w.ok(Some(&owner), DELETE, json!({ "id": late })).await;
+    w.ok(Some(&owner), DELETE, json!({ "id": recent })).await;
+    w.deleted_days_ago(&late, 8).await;
+    w.deleted_days_ago(&recent, 6).await;
+
+    let r = w.gql(Some(&staff), RESTORE, json!({ "id": late })).await;
+    assert_eq!(code(&r), "restore_window_passed", "{r}");
+    // Still deleted, and its page says until when it could have been restored.
+    let page = w.ok(Some(&staff), EMOTE, json!({ "id": late })).await;
+    assert!(page["emote"]["deleted"]["at"].is_string(), "{page}");
+    w.ok(Some(&staff), RESTORE, json!({ "id": recent })).await;
+
+    // A merged emote answers its target and can't be restored.
+    let source = w.approved(&owner, "mergedPog").await;
+    let target = w.approved(&owner, "targetPog").await;
+    let (s, t) = (w.db.row(&source).await, w.db.row(&target).await);
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE emotes SET deleted_at = now(), merged_into = $2 WHERE id = $1")
+        .bind(s)
+        .bind(t)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let r = w.gql(Some(&staff), RESTORE, json!({ "id": source })).await;
+    assert_eq!(code(&r), "already_merged", "{r}");
+    let r = w.gql(Some(&staff), RESTORE, json!({ "id": target })).await;
+    assert_eq!(code(&r), "not_deleted", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn owner_renames_show_in_activity() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("9600", "renowner", &[]).await;
+    let e = w.approved(&owner, "renPog").await;
+    // Renaming an approved emote sends it back to review, so only its owner (and staff) see it.
+    w.ok(Some(&owner), UPDATE, json!({ "id": e, "n": "renPogged" }))
+        .await;
+    let life = w.ok(Some(&owner), LIFE, json!({ "id": e })).await["emoteLifecycle"].clone();
+    assert_eq!(life["entries"][0]["kind"], "RENAMED", "{life}");
+    assert_eq!(life["entries"][0]["previous"], "renPog");
+    assert_eq!(
+        life["entries"][0]["actor"]["id"],
+        w.db.public(owner.id).await.as_str()
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_migration_gives_restore_to_admin() {
+    let Some(w) = World::new().await else { return };
+    let mut conn = w.db.conn().await;
+    let held: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM role_permissions p JOIN roles r ON r.id = p.role_id
+         WHERE r.system = 'admin' AND p.effect = 'allow'
+           AND p.permission IN ('emotes.restore', 'emotes.view_deleted')",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(held, 2);
+    drop(conn);
+    w.db.close().await;
+}

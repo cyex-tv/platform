@@ -228,7 +228,7 @@ pub async fn emote_activity_rows(
 }
 
 /// The audit actions an emote's history is built from (see `apps/api/src/lifecycle.rs`).
-pub const EMOTE_LIFECYCLE_ACTIONS: [&str; 9] = [
+pub const EMOTE_LIFECYCLE_ACTIONS: [&str; 10] = [
     "emote.approved",
     "emote.rejected",
     "emote.approvals_changed",
@@ -238,6 +238,7 @@ pub const EMOTE_LIFECYCLE_ACTIONS: [&str; 9] = [
     "emote.deleted",
     "emote.taken_down",
     "emote.resubmitted",
+    "emote.restored",
 ];
 
 /// The rows about emote `emote_id` (ULID text) with one of [`EMOTE_LIFECYCLE_ACTIONS`], newest

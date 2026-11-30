@@ -74,6 +74,11 @@ pub const EMOTES_MERGE: &str = "emotes.merge";
 /// `emotes.review`, by whom it was deleted) and find deleted emotes in search when asking for
 /// them (`includeDeleted`). Everyone else never sees a deleted emote.
 pub const EMOTES_VIEW_DELETED: &str = "emotes.view_deleted";
+/// Restore a deleted emote within [`RESTORE_DAYS`] of its deletion, with its approvals and the
+/// set memberships that can still take it back. Not a merged emote. Audited; the owner is told.
+pub const EMOTES_RESTORE: &str = "emotes.restore";
+/// How long after its deletion an emote can be restored.
+pub const RESTORE_DAYS: i64 = 7;
 /// Add, change and remove any account's editors on its behalf, as its owner can. Audited.
 pub const EDITORS_MANAGE_ANY: &str = "editors.manage_any";
 /// Change the review queue's ready reject reasons. Audited.
@@ -143,6 +148,7 @@ pub const ALL: &[&str] = &[
     EMOTES_TRANSFER,
     EMOTES_MERGE,
     EMOTES_VIEW_DELETED,
+    EMOTES_RESTORE,
     EVENTS_MANAGE,
     EVENTS_GRANT,
     EVENTS_EDIT_HELD,

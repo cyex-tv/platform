@@ -124,6 +124,9 @@ fn emote(
             .map(|at| cyex_tv_shared::model::EmoteDeletion {
                 at: time(at),
                 by: None,
+                restorable_until: time(
+                    at + chrono::Duration::days(cyex_tv_shared::permissions::RESTORE_DAYS),
+                ),
             }),
     }
 }

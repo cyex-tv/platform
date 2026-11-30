@@ -1408,6 +1408,9 @@ async fn every_site_operation_runs_against_the_real_api() {
 
     // Cleaning up, as the site does it.
     c.op(os, "DeleteEmote", json!({ "id": e_del })).await;
+    // Staff (the owner holds every permission) restore it within 7 days, and delete it again.
+    c.op(os, "RestoreEmote", json!({ "id": e_del })).await;
+    c.op(os, "DeleteEmote", json!({ "id": e_del })).await;
     c.op(os, "DeleteSet", json!({ "id": set2 })).await;
     c.op(
         os,

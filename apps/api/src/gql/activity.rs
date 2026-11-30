@@ -144,7 +144,7 @@ impl ActivityQuery {
 
     /// An emote's history, newest first: what happened to the emote itself (uploaded, listing
     /// and personal use approved or denied, made public, unlisted or private, renamed, retagged,
-    /// transferred, deleted, taken down), never set changes (`emoteChannelUses` has those).
+    /// transferred, deleted, restored, taken down), never set changes (`emoteChannelUses` has those).
     /// Whoever may see the emote (the rule of `emote`) may read it; reasons never show, and the
     /// `actor` is named when it is the emote's owner, or to readers with `audit.view` or
     /// `emotes.review`. Page back with `next` as `before`; `limit` is 1 to 100, default 30 (audit

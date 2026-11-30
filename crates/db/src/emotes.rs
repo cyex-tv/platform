@@ -458,6 +458,86 @@ pub async fn remove_from_all_sets(
     })
 }
 
+/// Keeps the emote's set memberships in `emote_deleted_members` before a deletion removes them,
+/// so a restore can put them back. A second deletion replaces what was kept.
+pub async fn keep_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<u64> {
+    let mut tx = conn.begin().await?;
+    sqlx::query("DELETE FROM emote_deleted_members WHERE emote_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let kept = sqlx::query(
+        "INSERT INTO emote_deleted_members (emote_id, set_id, name, zero_width, added_by, added_at)
+         SELECT emote_id, set_id, name, zero_width, added_by, added_at
+         FROM emote_set_members WHERE emote_id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    Ok(kept)
+}
+
+/// A set membership kept from before a deletion ([`keep_memberships`]).
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct KeptMember {
+    pub set_id: Uuid,
+    pub name: String,
+    pub zero_width: bool,
+    pub added_by: Option<Uuid>,
+}
+
+/// The memberships kept for a deleted emote, oldest first. Rows of deleted sets are gone.
+pub async fn kept_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<Vec<KeptMember>> {
+    Ok(sqlx::query_as(
+        "SELECT set_id, name, zero_width, added_by FROM emote_deleted_members
+         WHERE emote_id = $1 ORDER BY added_at, set_id",
+    )
+    .bind(id)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Forgets what was kept for the emote (after a restore read it).
+pub async fn forget_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    sqlx::query("DELETE FROM emote_deleted_members WHERE emote_id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// A deleted emote as a restore sees it, its row locked: when it was deleted and whether it was
+/// merged. `None` when there is no such emote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, FromRow)]
+pub struct Deletion {
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub merged_into: Option<Uuid>,
+}
+
+pub async fn deletion_for_update(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Deletion>> {
+    Ok(
+        sqlx::query_as("SELECT deleted_at, merged_into FROM emotes WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
+/// Brings a deleted (not merged) emote back: its state, approvals, name and tags were never
+/// touched by the deletion. False when it wasn't deleted.
+pub async fn undelete(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE emotes SET deleted_at = NULL, updated_at = now()
+         WHERE id = $1 AND deleted_at IS NOT NULL AND merged_into IS NULL",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
 /// How many emotes an account has made since `since`, deleted ones included (for the upload rate
 /// limit, so deleting doesn't refill it). Imported emotes don't count (ADR 0043).
 pub async fn count_since(

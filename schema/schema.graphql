@@ -1413,6 +1413,10 @@ When a deleted emote was deleted, and by whom (`by` only for readers with `audit
 type EmoteDeletion {
 	at: String!
 	by: AccountSummary
+	"""
+	Until when staff with `emotes.restore` can restore it (7 days after `at`).
+	"""
+	restorableUntil: String!
 }
 
 """
@@ -1606,6 +1610,10 @@ enum EmoteLifecycleKind {
 	TRANSFERRED
 	DELETED
 	TAKEN_DOWN
+	"""
+	Staff restored it after a deletion.
+	"""
+	RESTORED
 }
 
 """
@@ -2950,6 +2958,15 @@ type Mutation {
 	"""
 	deleteEmote(id: String!): Boolean!
 	"""
+	Restore a deleted emote within 7 days of its deletion (`deleted.restorableUntil`). Needs
+	`emotes.restore`. It comes back as it was (state, approvals, name, tags, flags) and into
+	the sets it was in that still exist and can take it (name free, room left, the set's
+	rules still met); the others are skipped. `not_deleted` for a live emote, `already_merged`
+	for a merged one, `restore_window_passed` after 7 days. Audited as `emote.restored`; the
+	owner is told.
+	"""
+	restoreEmote(id: String!): Emote!
+	"""
 	Approve a pending emote's public listing (ADR 0039; personal use waits in its own queue, or
 	use `reviewApprovals`). Needs `emotes.review`. Audited. With `visibility`: `UNLISTED`
 	denies the listing instead (the emote can still be used), `PRIVATE` / `PUBLIC` also set
@@ -3962,7 +3979,7 @@ type Query {
 	"""
 	An emote's history, newest first: what happened to the emote itself (uploaded, listing
 	and personal use approved or denied, made public, unlisted or private, renamed, retagged,
-	transferred, deleted, taken down), never set changes (`emoteChannelUses` has those).
+	transferred, deleted, restored, taken down), never set changes (`emoteChannelUses` has those).
 	Whoever may see the emote (the rule of `emote`) may read it; reasons never show, and the
 	`actor` is named when it is the emote's owner, or to readers with `audit.view` or
 	`emotes.review`. Page back with `next` as `before`; `limit` is 1 to 100, default 30 (audit

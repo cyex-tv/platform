@@ -690,7 +690,19 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Emotes",
         "already_merged",
         "This emote has already been merged into another emote.",
-        "mergeEmote or emoteMergePreview on an emote that was merged (409, ADR 0040); its ID answers the target.",
+        "mergeEmote or emoteMergePreview on an emote that was merged (409, ADR 0040); its ID answers the target. Also restoreEmote on a merged emote, which can't be restored.",
+    ),
+    e(
+        "Emotes",
+        "not_deleted",
+        "This emote isn't deleted, so there is nothing to restore.",
+        "restoreEmote on a live emote (409).",
+    ),
+    e(
+        "Emotes",
+        "restore_window_passed",
+        "This emote was deleted more than 7 days ago and can no longer be restored.",
+        "restoreEmote more than 7 days after the emote was deleted (409).",
     ),
     e(
         "Transfers",

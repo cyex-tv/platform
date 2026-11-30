@@ -3,7 +3,7 @@
 //!
 //! Built from the emote's audit rows (`cyex_tv_db::audit::EMOTE_LIFECYCLE_ACTIONS`): approved or
 //! denied (listing and personal use), made public, unlisted or private, renamed, retagged,
-//! transferred, deleted, taken down. One row can make several lines (a review that approves the
+//! transferred, deleted, restored, taken down. One row can make several lines (a review that approves the
 //! listing and denies personal use). The upload itself is the oldest line, from the emote's own
 //! time; a delete by the owner (not audited) is a line from the emote's deletion time.
 //!
@@ -164,6 +164,7 @@ pub fn lines(action: &str, before: Option<&Value>, after: Option<&Value>) -> Vec
         "emote.transferred" => out.push(Line::of(K::Transferred)),
         "emote.deleted" => out.push(Line::of(K::Deleted)),
         "emote.taken_down" => out.push(Line::of(K::TakenDown)),
+        "emote.restored" => out.push(Line::of(K::Restored)),
         _ => {}
     }
     out
@@ -382,6 +383,7 @@ mod tests {
             ("emote.transferred", K::Transferred),
             ("emote.deleted", K::Deleted),
             ("emote.taken_down", K::TakenDown),
+            ("emote.restored", K::Restored),
         ] {
             assert_eq!(kinds(action, json!({}), json!({})), [kind]);
         }

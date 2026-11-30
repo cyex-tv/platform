@@ -265,4 +265,17 @@ impl EmoteMutation {
             .await
             .map_err(api_error)
     }
+
+    /// Restore a deleted emote within 7 days of its deletion (`deleted.restorableUntil`). Needs
+    /// `emotes.restore`. It comes back as it was (state, approvals, name, tags, flags) and into
+    /// the sets it was in that still exist and can take it (name free, room left, the set's
+    /// rules still met); the others are skipped. `not_deleted` for a live emote, `already_merged`
+    /// for a merged one, `restore_window_passed` after 7 days. Audited as `emote.restored`; the
+    /// owner is told.
+    async fn restore_emote(&self, ctx: &Context<'_>, id: String) -> Result<Emote> {
+        let caller = caller(ctx)?;
+        crate::restore::restore(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
 }

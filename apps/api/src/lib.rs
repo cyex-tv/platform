@@ -34,6 +34,7 @@ pub mod personal;
 pub mod public_ids;
 pub mod public_limits;
 pub mod read_cache;
+pub mod restore;
 pub mod review;
 pub mod routes;
 pub mod search;
