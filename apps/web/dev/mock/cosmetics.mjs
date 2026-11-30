@@ -243,7 +243,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
     return { data: { remakeCosmeticImage: img } };
   }
   for (const [field, perm] of [['createBadge', 'manage'], ['updateBadge', 'manage'], ['deleteBadge', 'manage'], ['createPaint', 'manage'],
-    ['updatePaint', 'manage'], ['deletePaint', 'manage'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant']]) {
+    ['updatePaint', 'manage'], ['deletePaint', 'manage'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant_all']]) {
     if (!has(field)) continue;
     const denied = staff(`cosmetics.${perm}`);
     if (denied) return denied;
