@@ -28,6 +28,11 @@ describe('Content-Security-Policy', () => {
     expect(csp['img-src']).not.toContain('*');
   });
 
+  it('allows the emote import previews from the three platforms’ CDNs only', () => {
+    expect(csp['img-src']).toEqual(expect.arrayContaining(['https://cdn.7tv.app', 'https://cdn.betterttv.net', 'https://cdn.frankerfacez.com']));
+    expect(csp['connect-src']).not.toContain('https://cdn.7tv.app');
+  });
+
   it('plays local videos (the emote editor) and runs workers only from the site or blob URLs', () => {
     expect(csp['media-src']).toEqual(['self', 'blob:']);
     expect(csp['worker-src']).toEqual(['self', 'blob:']);

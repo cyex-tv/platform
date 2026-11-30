@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '$lib/api';
+import * as F from './flow';
+
+const src = (o: Partial<F.Source>): F.Source => ({
+  provider: 'SEVEN_TV', name: '7TV', available: true, reason: null, message: null, importable: 0, alreadyImported: 0, note: null, runningJobId: null, ...o,
+});
+const em = (id: string, o: Partial<F.PreviewEmote> = {}): F.PreviewEmote => ({
+  externalId: id, name: id, tags: [], animated: false, width: 32, height: 32, originListing: 'Listed', originPersonal: 'Approved',
+  publicListing: 'APPROVED', personalUse: 'PENDING', personalReason: null, private: false, zeroWidth: false, notes: [], previewUrl: '', alreadyImported: false, emoteId: null, checked: true, ...o,
+});
+
+describe('the sign-up prompt', () => {
+  const stv = src({ importable: 57 });
+  const ffz = src({ provider: 'FFZ', name: 'FFZ', importable: 12 });
+  const bttv = src({ provider: 'BTTV', name: 'BTTV', importable: 2 });
+  it('shows when not seen and something is importable', () => {
+    expect(F.shouldPrompt(false, [stv])).toBe(true);
+  });
+  it('never shows once seen', () => {
+    expect(F.shouldPrompt(true, [stv, ffz])).toBe(false);
+  });
+  it('never shows with nothing importable (none found, all here already, unavailable)', () => {
+    expect(F.shouldPrompt(false, [])).toBe(false);
+    expect(F.shouldPrompt(false, [src({ importable: 0, alreadyImported: 9 })])).toBe(false);
+    expect(F.shouldPrompt(false, [src({ available: false, importable: 4, reason: 'PROVIDER_UNAVAILABLE' })])).toBe(false);
+  });
+  it('names the counts per platform', () => {
+    expect(F.promptText([stv, ffz])).toBe('We found 57 emotes you uploaded on 7TV and 12 on FFZ.');
+    expect(F.promptText([stv, bttv, ffz])).toBe('We found 57 emotes you uploaded on 7TV, 2 on BTTV and 12 on FFZ.');
+    expect(F.promptText([src({ importable: 1 })])).toBe('We found 1 emote you uploaded on 7TV.');
+    expect(F.promptText([src({ importable: 1200 })])).toBe('We found 1.200 emotes you uploaded on 7TV.');
+  });
+});
+
+describe('the platform choice', () => {
+  it('offers only platforms with emotes to bring in', () => {
+    const list = [src({ importable: 3 }), src({ provider: 'BTTV', name: 'BTTV', importable: 0 }), src({ provider: 'FFZ', name: 'FFZ', available: false, message: 'Link Twitch.' })];
+    expect(F.offered(list).map((s) => s.provider)).toEqual(['SEVEN_TV']);
+    expect(F.whyNot(list[2])).toBe('Link Twitch.');
+    expect(F.whyNot(list[1])).toBe('No emotes you uploaded on BTTV were found.');
+    expect(F.whyNot(src({ alreadyImported: 2 }))).toBe('Everything you uploaded on 7TV is here already (2 emotes).');
+  });
+});
+
+describe('the steps', () => {
+  const start = () => F.startPlan(['SEVEN_TV', 'BTTV', 'FFZ']);
+  it('go through the chosen platforms in order, then the summary', () => {
+    let p = start();
+    expect(p.at).toBe('SEVEN_TV');
+    p = F.next(p);
+    expect(p.at).toBe('BTTV');
+    p = F.next(F.next(p));
+    expect(p.at).toBe('summary');
+    expect(F.kept(p)).toEqual(['SEVEN_TV', 'BTTV', 'FFZ']);
+  });
+  it('skip one platform, and bring it back', () => {
+    let p = F.skip(start());
+    expect(p.at).toBe('BTTV');
+    expect(F.kept(p)).toEqual(['BTTV', 'FFZ']);
+    p = F.include(p, 'SEVEN_TV');
+    expect(p.at).toBe('SEVEN_TV');
+    expect(F.kept(p)).toEqual(['SEVEN_TV', 'BTTV', 'FFZ']);
+  });
+  it('skip all skips this and every platform not looked at yet', () => {
+    const p = F.skipAll(F.next(start()));
+    expect(p.at).toBe('summary');
+    expect(p.status).toEqual({ SEVEN_TV: 'done', BTTV: 'skipped', FFZ: 'skipped' });
+  });
+  it('jump freely; next goes on to what is still to do', () => {
+    let p = F.jump(start(), 'FFZ');
+    expect(p.at).toBe('FFZ');
+    p = F.next(p); // FFZ done: back to the first one still to do
+    expect(p.at).toBe('SEVEN_TV');
+    expect(F.jump(p, 'summary').at).toBe('summary');
+  });
+});
+
+describe('what a platform sends', () => {
+  const list = [em('a'), em('b', { private: true, checked: false }), em('c', { alreadyImported: true, checked: false }), em('d', { personalUse: 'DENIED' })];
+  it('Import all takes what is ticked by default (no private, nothing imported before)', () => {
+    expect(F.sending(list, { mode: 'all', ids: [] }, 1000)).toEqual(['a', 'd']);
+  });
+  it('Customize takes the picks in preview order, never an imported one, up to the cap', () => {
+    expect(F.sending(list, { mode: 'custom', ids: ['d', 'b', 'c'] }, 1000)).toEqual(['b', 'd']);
+    expect(F.sending(list, { mode: 'custom', ids: ['d', 'b'] }, 1)).toEqual(['b']);
+    expect(F.selectable(list)).toEqual(['a', 'b', 'd']);
+  });
+  it('the summary says the statuses', () => {
+    const t = F.tally(list, ['a', 'b', 'd']);
+    expect(t).toMatchObject({ total: 3, private: 1, listed: { APPROVED: 3, PENDING: 0, DENIED: 0 }, personal: { APPROVED: 0, PENDING: 2, DENIED: 1 } });
+    expect(F.tallyLines(t)).toEqual(['Public listing: 3 listed right away.', 'Personal use: 2 waiting for review and 1 denied.', '1 comes in private, only for you.']);
+    expect(F.tallyLines(F.tally(list, []))).toEqual([]);
+  });
+});
+
+describe('errors', () => {
+  it('each code has a title; the API’s message wins', () => {
+    for (const code of ['import_no_account', 'import_not_linked', 'import_unavailable', 'import_running', 'too_many']) {
+      const p = F.problem(new ApiError('', code));
+      expect(p.code).toBe(code);
+      expect(p.title.length).toBeGreaterThan(3);
+      expect(p.text.length).toBeGreaterThan(10);
+    }
+    expect(F.problem(new ApiError('BTTV is down.', 'import_unavailable'))).toMatchObject({ text: 'BTTV is down.', retry: true });
+    expect(F.problem(new ApiError('x', 'import_not_linked')).retry).toBe(false);
+    expect(F.problem(new Error('boom')).code).toBe('network');
+  });
+  it('sizes', () => {
+    expect(F.dims({ width: 112, height: 112 })).toBe('112 × 112 px');
+    expect(F.dims({ width: null, height: null })).toBe('Size not given');
+  });
+});
