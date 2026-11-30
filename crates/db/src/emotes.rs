@@ -337,6 +337,48 @@ pub async fn decide_personal(
     .await?)
 }
 
+/// Personal emotes can't be wider than this many times their height (ADR 0043).
+pub const PERSONAL_MAX_ASPECT: u32 = 3;
+/// What the owner reads when personal use was denied for the shape.
+pub const TOO_WIDE_FOR_PERSONAL: &str = "Personal emotes can't be wider than 3:1.";
+/// An emote enters the personal review queue once this many channels show it (ADR 0043). One
+/// place to raise it later.
+pub const PERSONAL_REVIEW_MIN_CHANNELS: i32 = crate::personal_review_min_channels!();
+
+/// [`PERSONAL_REVIEW_MIN_CHANNELS`] as a literal, for the queue's SQL (`concat!`).
+#[macro_export]
+#[doc(hidden)]
+macro_rules! personal_review_min_channels {
+    () => {
+        5
+    };
+}
+
+/// Wider than 3:1, so never a personal emote.
+pub fn too_wide_for_personal(width: u32, height: u32) -> bool {
+    u64::from(width) > u64::from(PERSONAL_MAX_ASPECT) * u64::from(height)
+}
+
+/// Denies personal use of an emote whose personal use is pending, with no reviewer and `reason`
+/// (the 3:1 rule, ADR 0043). `None` if its personal use wasn't pending.
+pub async fn deny_personal_automatically(
+    conn: &mut PgConnection,
+    id: Uuid,
+    reason: &str,
+) -> DbResult<Option<Emote>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE emotes
+         SET personal_review = 'denied', personal_reviewed_by = NULL,
+             personal_reviewed_at = now(), personal_review_reason = $2, updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND personal_review = 'pending'
+         RETURNING {EMOTE}"
+    ))
+    .bind(id)
+    .bind(reason)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Sends pending emotes to the end of the review queue (a reviewer took back an approval in its
 /// undo time, ADR 0024). Returns the ones moved: emotes that aren't pending are left alone.
 pub async fn requeue(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Uuid>> {
@@ -406,14 +448,15 @@ pub async fn remove_from_all_sets(
 }
 
 /// How many emotes an account has made since `since`, deleted ones included (for the upload rate
-/// limit, so deleting doesn't refill it).
+/// limit, so deleting doesn't refill it). Imported emotes don't count (ADR 0043).
 pub async fn count_since(
     conn: &mut PgConnection,
     owner: Uuid,
     since: DateTime<Utc>,
 ) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM emotes WHERE owner_account_id = $1 AND created_at >= $2",
+        "SELECT count(*) FROM emotes
+         WHERE owner_account_id = $1 AND created_at >= $2 AND imported_from IS NULL",
     )
     .bind(owner)
     .bind(since)
@@ -436,11 +479,13 @@ pub async fn live_for_file(
 }
 
 /// How many of an account's emotes wait for review: what the review queue lists as pending
-/// (`state = 'pending'`, not deleted), ones still transcoding included.
+/// (`state = 'pending'`, not deleted), ones still transcoding included. Imported emotes don't
+/// count (ADR 0043).
 pub async fn count_pending(conn: &mut PgConnection, owner: Uuid) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM emotes
-         WHERE owner_account_id = $1 AND state = 'pending' AND deleted_at IS NULL",
+         WHERE owner_account_id = $1 AND state = 'pending' AND deleted_at IS NULL
+           AND imported_from IS NULL",
     )
     .bind(owner)
     .fetch_one(conn)
@@ -476,7 +521,7 @@ pub async fn count_uploaded_since(
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM emotes
          WHERE ((owner_account_id = $1 AND uploaded_by IS NULL) OR uploaded_by = $1)
-           AND created_at >= $2",
+           AND created_at >= $2 AND imported_from IS NULL",
     )
     .bind(uploader)
     .bind(since)

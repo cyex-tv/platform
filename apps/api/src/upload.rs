@@ -314,6 +314,183 @@ pub async fn quota(
     })
 }
 
+/// An emote file that decoded under the emote rules.
+pub(crate) struct CheckedFile {
+    pub probe: Probe,
+    pub sha256: [u8; 32],
+    pub sha_hex: String,
+    /// The first frame's hash, as `files.dhash` keeps it.
+    pub dhash: i64,
+}
+
+/// Decodes `bytes` in full under the emote rules: what every upload and import goes through
+/// before anything is stored.
+pub(crate) async fn check_file(bytes: &Bytes) -> ApiResult<CheckedFile> {
+    // Decoding is CPU work; keep it off the request threads. The fixed emote rules apply (the
+    // worker checks the same ones again before it makes files).
+    let file = bytes.clone();
+    let limits = Limits::emote();
+    let (limits_for_error, size) = (limits, bytes.len());
+    let probe: Probe = crate::check_gate::gate()
+        .run(move || cyex_tv_media::probe(&file, &limits))
+        .await?
+        .map_err(|err| media_error_sized(err, &limits_for_error, size))?;
+    let sha256: [u8; 32] = Sha256::digest(bytes).into();
+    let sha_hex = sigv4::hex(&sha256);
+    // The first frame's hash is what `files.dhash` keeps (always the first entry).
+    let dhash = probe.frame_hashes.first().copied().unwrap_or(0);
+    // Stored as the bigint with the same bits.
+    let dhash = i64::from_ne_bytes(dhash.to_ne_bytes());
+    Ok(CheckedFile {
+        probe,
+        sha256,
+        sha_hex,
+        dhash,
+    })
+}
+
+/// Refuses a checked file the blocklist knows. Every frame counts: a blocked image can be the
+/// second frame of an animation.
+async fn check_blocklist(conn: &mut PgConnection, checked: &CheckedFile) -> ApiResult<()> {
+    let mut hashes: Vec<i64> = checked
+        .probe
+        .frame_hashes
+        .iter()
+        .map(|h| i64::from_ne_bytes(h.to_ne_bytes()))
+        .collect();
+    if !hashes.contains(&checked.dhash) {
+        hashes.push(checked.dhash);
+    }
+    if blocklist::check_frames(conn, &checked.sha256, &hashes)
+        .await
+        .map_err(db_error)?
+        .is_some()
+    {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "blocked",
+            "This image can't be uploaded to cyex.tv.",
+        ));
+    }
+    Ok(())
+}
+
+/// Stores a checked file in `tx`, refusing a blocked image first: the file row (reused when the
+/// same bytes were seen before), and the original in storage with a transcode job when it is
+/// new, was taken along by a deleted account, went missing, or failed to transcode before.
+/// Returns the file and whether it is new.
+pub(crate) async fn store_file(
+    tx: &mut PgConnection,
+    store: &cyex_tv_storage::Store,
+    checked: &CheckedFile,
+    bytes: &Bytes,
+) -> ApiResult<(Uuid, bool)> {
+    check_blocklist(tx, checked).await?;
+    let probe = &checked.probe;
+    let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+    let key = original_key(&checked.sha_hex);
+    let (file, created) = files::insert_or_get(
+        tx,
+        &NewFile {
+            sha256: &checked.sha256,
+            dhash: Some(checked.dhash),
+            mime: probe.format.mime(),
+            width: side(probe.width),
+            height: side(probe.height),
+            frame_count: side(probe.frames),
+            storage_key: &key,
+        },
+    )
+    .await
+    .map_err(db_error)?;
+    // The same bytes as a file a deleted account took along: store and transcode it again.
+    let revived = !created
+        && file.purged_at.is_some()
+        && files::revive(tx, file.id).await.map_err(db_error)?;
+    // Bytes we know whose original is gone from storage (it moved, or lost it): store it and make
+    // the files again, and forget the old files until they are.
+    let lost = !created && !revived && {
+        let gone = |err| {
+            tracing::error!(error = %err, "checking an emote file in storage failed");
+            ApiError::unavailable("Uploads aren't available right now.")
+        };
+        !store.exists(&key).await.map_err(gone)?
+    };
+    if lost {
+        files::set_variants(tx, file.id, &json!([]))
+            .await
+            .map_err(db_error)?;
+    }
+    // An earlier upload of these bytes failed to transcode: try again.
+    let retry = !created
+        && !revived
+        && !lost
+        && files::clear_failed(tx, file.id).await.map_err(db_error)?;
+    if created || revived || lost || retry {
+        store
+            .put(
+                &key,
+                bytes.clone(),
+                Put {
+                    content_type: probe.format.mime(),
+                    cache_control: None,
+                },
+            )
+            .await
+            .map_err(|err| {
+                tracing::error!(error = %err, "storing an original failed");
+                ApiError::unavailable("Uploads aren't available right now.")
+            })?;
+        jobs::enqueue(
+            tx,
+            TRANSCODE_JOB,
+            &json!({
+                "file_id": ids::to_text(file.id),
+            }),
+            5,
+        )
+        .await
+        .map_err(db_error)?;
+    }
+    Ok((file.id, created))
+}
+
+/// Denies personal use of a new emote wider than 3:1 (ADR 0043), with no reviewer, audited as
+/// `emote.approvals_changed` (`"automatic": true`, `"via": "shape"`).
+pub(crate) async fn deny_wide_personal(
+    tx: &mut PgConnection,
+    emote_id: Uuid,
+    owner: Option<Uuid>,
+) -> ApiResult<()> {
+    let Some(done) =
+        emotes::deny_personal_automatically(tx, emote_id, emotes::TOO_WIDE_FOR_PERSONAL)
+            .await
+            .map_err(db_error)?
+    else {
+        return Ok(());
+    };
+    audit::write_for(
+        tx,
+        &audit::NewEntry {
+            actor: None,
+            action: "emote.approvals_changed",
+            target_kind: "emote",
+            target_id: &ids::to_text(emote_id),
+            before: Some(json!({ "personal_use": "pending" })),
+            after: Some(json!({
+                "personal_use": done.personal_review,
+                "reason": emotes::TOO_WIDE_FOR_PERSONAL,
+                "automatic": true,
+                "via": "shape",
+            })),
+        },
+        owner,
+    )
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
 pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResult<Emote> {
     let name = member_name(input.name.trim())?.to_owned();
     let tags = clean_tags(&input.tags)?;
@@ -406,44 +583,10 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     early.rollback().await.map_err(sqlx_error)?;
     drop(conn);
 
-    // Decoding is CPU work; keep it off the request threads. The fixed emote rules apply (the
-    // worker checks the same ones again before it makes files).
-    let file = input.file.clone();
-    let limits = Limits::emote();
-    let (limits_for_error, size) = (limits, input.file.len());
-    let probe: Probe = crate::check_gate::gate()
-        .run(move || cyex_tv_media::probe(&file, &limits))
-        .await?
-        .map_err(|err| media_error_sized(err, &limits_for_error, size))?;
-    let sha256: [u8; 32] = Sha256::digest(&input.file).into();
-    let sha_hex = sigv4::hex(&sha256);
-    // The first frame's hash is what `files.dhash` keeps (always the first entry).
-    let dhash = probe.frame_hashes.first().copied().unwrap_or(0);
-    // Stored as the bigint with the same bits.
-    let dhash = i64::from_ne_bytes(dhash.to_ne_bytes());
+    let checked = check_file(&input.file).await?;
+    let probe = &checked.probe;
 
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    // Every frame counts: a blocked image can be the second frame of an animation.
-    let mut hashes: Vec<i64> = probe
-        .frame_hashes
-        .iter()
-        .map(|h| i64::from_ne_bytes(h.to_ne_bytes()))
-        .collect();
-    if !hashes.contains(&dhash) {
-        hashes.push(dhash);
-    }
-    if blocklist::check_frames(&mut conn, &sha256, &hashes)
-        .await
-        .map_err(db_error)?
-        .is_some()
-    {
-        return Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "blocked",
-            "This image can't be uploaded to cyex.tv.",
-        ));
-    }
-
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     // Two uploads at once could both pass the early check; under this lock the second one sees
     // the first.
@@ -452,78 +595,12 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         .map_err(db_error)?;
     hourly_limit(&mut tx, caller, owner, &allowed).await?;
     pending_limit(&mut tx, caller, owner, for_someone, &allowed).await?;
-    let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
-    let key = original_key(&sha_hex);
-    let (file, created) = files::insert_or_get(
-        &mut tx,
-        &NewFile {
-            sha256: &sha256,
-            dhash: Some(dhash),
-            mime: probe.format.mime(),
-            width: side(probe.width),
-            height: side(probe.height),
-            frame_count: side(probe.frames),
-            storage_key: &key,
-        },
-    )
-    .await
-    .map_err(db_error)?;
-    // The same bytes as a file a deleted account took along: store and transcode it again.
-    let revived = !created
-        && file.purged_at.is_some()
-        && files::revive(&mut tx, file.id).await.map_err(db_error)?;
-    // Bytes we know whose original is gone from storage (it moved, or lost it): store it and make
-    // the files again, and forget the old files until they are.
-    let lost = !created && !revived && {
-        let gone = |err| {
-            tracing::error!(error = %err, "checking an emote file in storage failed");
-            ApiError::unavailable("Uploads aren't available right now.")
-        };
-        !store.exists(&key).await.map_err(gone)?
-    };
-    if lost {
-        files::set_variants(&mut tx, file.id, &json!([]))
-            .await
-            .map_err(db_error)?;
-    }
-    // An earlier upload of these bytes failed to transcode: try again.
-    let retry = !created
-        && !revived
-        && !lost
-        && files::clear_failed(&mut tx, file.id)
-            .await
-            .map_err(db_error)?;
-    if created || revived || lost || retry {
-        store
-            .put(
-                &key,
-                input.file.clone(),
-                Put {
-                    content_type: probe.format.mime(),
-                    cache_control: None,
-                },
-            )
-            .await
-            .map_err(|err| {
-                tracing::error!(error = %err, "storing an original failed");
-                ApiError::unavailable("Uploads aren't available right now.")
-            })?;
-        jobs::enqueue(
-            &mut tx,
-            TRANSCODE_JOB,
-            &json!({
-                "file_id": ids::to_text(file.id),
-            }),
-            5,
-        )
-        .await
-        .map_err(db_error)?;
-    }
+    let (file_id, created) = store_file(&mut tx, &store, &checked, &input.file).await?;
     let emote = emotes::create(
         &mut tx,
         &NewEmote {
             owner_account_id: owner,
-            file_id: Some(file.id),
+            file_id: Some(file_id),
             name: &name,
             animated: probe.animated,
             zero_width: input.flags.zero_width,
@@ -538,6 +615,10 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         emotes::set_tags(&mut tx, emote.id, &tags)
             .await
             .map_err(db_error)?;
+    }
+    // Personal emotes can't be wider than 3:1 (ADR 0043): personal use is denied at once.
+    if emotes::too_wide_for_personal(probe.width, probe.height) {
+        deny_wide_personal(&mut tx, emote.id, Some(owner)).await?;
     }
     if for_someone {
         emotes::set_uploader(&mut tx, emote.id, caller.account_id)
@@ -615,7 +696,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     tx.commit().await.map_err(sqlx_error)?;
     tracing::info!(
         emote = %ids::to_text(emote.id),
-        sha256 = %sha_hex,
+        sha256 = %checked.sha_hex,
         reused = !created,
         format = probe.format.mime(),
         frames = probe.frames,

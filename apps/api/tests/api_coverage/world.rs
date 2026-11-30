@@ -9,6 +9,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::Duration;
+use cyex_tv_api::import::{Imports, StaticFetch};
 use cyex_tv_api::limits::{Limits, Rates};
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
@@ -109,6 +110,35 @@ pub fn error_code(r: &Value) -> &str {
 }
 
 /// A PNG of `w` x `h`; `seed` makes the bytes differ.
+/// 7TV as the import sees it here (no network): the owner's Twitch account has one emote of its
+/// own, and its Kick account none.
+pub fn import_fetch() -> StaticFetch {
+    let id = "01HC0V0000000000000000000A";
+    StaticFetch::new()
+        .post(
+            "https://7tv.io/v4/gql",
+            &format!("\"{OWNER}\""),
+            200,
+            json!({ "data": { "users": { "userByConnection": {
+                "id": "stv-owner",
+                "connections": [{ "platform": "TWITCH", "platformId": OWNER }],
+                "ownedEmotes": [{
+                    "id": id, "ownerId": "stv-owner", "defaultName": "covImported", "tags": [],
+                    "imagesPending": false, "deleted": false,
+                    "flags": { "publicListed": true, "approvedPersonal": true },
+                    "images": [{ "url": format!("https://cdn.7tv.app/emote/{id}/4x.png"), "mime": "image/png", "scale": 4, "width": 96, "height": 96, "frameCount": 1 }],
+                }],
+            } } } }),
+        )
+        .post(
+            "https://7tv.io/v4/gql",
+            "\"7101\"",
+            200,
+            json!({ "data": { "users": { "userByConnection": null } } }),
+        )
+        .get(&format!("https://cdn.7tv.app/emote/{id}/4x.png"), 200, png(96, 96, 77))
+}
+
 pub fn png(w: u32, h: u32, seed: u8) -> Vec<u8> {
     let mut out = Cursor::new(Vec::new());
     RgbaImage::from_fn(w, h, |x, y| {
@@ -167,7 +197,8 @@ impl World {
         let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
             .with_limits(Limits::new(open_rates(), true))
             .with_store(Store::memory())
-            .with_cdn_url("https://cdn.example.test");
+            .with_cdn_url("https://cdn.example.test")
+            .with_imports(Imports::new(Arc::new(import_fetch())).inline());
         Some(Self {
             app: cyex_tv_api::app(state.clone()),
             state,

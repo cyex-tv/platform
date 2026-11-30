@@ -1996,6 +1996,8 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("uploader_karma", "account_id", "deleted"),
         ("uploader_karma_events", "account_id", "deleted"),
         ("uploader_karma_events", "actor", "set to NULL"),
+        ("emote_imports", "account_id", "deleted"),
+        ("imported_emotes", "account_id", "deleted"),
         (
             "direct_uploads",
             "account_id",
@@ -2354,4 +2356,186 @@ async fn notification_prefs_changes_take_turns() {
     assert_eq!(seen.notify_off, ["review"]);
     drop(a);
     db.close().await;
+}
+
+// Imports (ADR 0043)
+
+#[tokio::test]
+async fn imports_remember_each_provider_emote_once() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let alice = account(&mut c, "9101").await;
+    let first = emote(&mut c, alice, "stvOne", EmoteState::Pending).await;
+    let second = emote(&mut c, alice, "stvTwo", EmoteState::Pending).await;
+    let ext = "01HS7V0000000000000000000Q".to_owned();
+
+    assert!(
+        cyex_tv_db::imports::remember(&mut c, "7tv", &ext, first, alice)
+            .await
+            .unwrap()
+    );
+    // Brought in already: a second emote for it is refused.
+    assert!(
+        !cyex_tv_db::imports::remember(&mut c, "7tv", &ext, second, alice)
+            .await
+            .unwrap()
+    );
+    // The same ID from another provider is another emote.
+    assert!(
+        cyex_tv_db::imports::remember(&mut c, "ffz", &ext, second, alice)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        cyex_tv_db::imports::already_imported(&mut c, "7tv", std::slice::from_ref(&ext))
+            .await
+            .unwrap(),
+        vec![(ext.clone(), first)]
+    );
+    // Deleting the imported emote lets it come back.
+    emotes::delete(&mut c, first).await.unwrap();
+    assert!(
+        cyex_tv_db::imports::already_imported(&mut c, "7tv", std::slice::from_ref(&ext))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let third = emote(&mut c, alice, "stvThree", EmoteState::Pending).await;
+    assert!(
+        cyex_tv_db::imports::remember(&mut c, "7tv", &ext, third, alice)
+            .await
+            .unwrap()
+    );
+
+    // Carried statuses: an approved listing counts as done for karma, a pending one doesn't, and
+    // imported emotes stay out of the pending-upload cap.
+    cyex_tv_db::imports::set_carried_status(
+        &mut c,
+        third,
+        "7tv",
+        ApprovalState::Approved,
+        ApprovalState::Denied,
+        Some("Denied for personal use on 7TV."),
+    )
+    .await
+    .unwrap();
+    let (state, counted, from, reason): (String, bool, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT state, karma_counted, imported_from, personal_review_reason FROM emotes WHERE id = $1",
+    )
+    .bind(third)
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(
+        (state.as_str(), counted, from.as_deref()),
+        ("approved", true, Some("7tv"))
+    );
+    assert_eq!(reason.as_deref(), Some("Denied for personal use on 7TV."));
+    cyex_tv_db::imports::set_carried_status(
+        &mut c,
+        second,
+        "ffz",
+        ApprovalState::Pending,
+        ApprovalState::Pending,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(emotes::count_pending(&mut c, alice).await.unwrap(), 0);
+    assert_eq!(
+        cyex_tv_db::imports::count_imported(&mut c, alice, "7tv")
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn one_import_runs_per_account_and_stale_ones_close() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let alice = account(&mut c, "9102").await;
+    let job = cyex_tv_db::imports::create(&mut c, alice, "bttv", 2)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        cyex_tv_db::imports::create(&mut c, alice, "ffz", 1)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    cyex_tv_db::imports::record(
+        &mut c,
+        job.id,
+        &cyex_tv_db::imports::Item {
+            external_id: "abc".into(),
+            name: "abc".into(),
+            outcome: "skipped".into(),
+            reason: Some("Already imported.".into()),
+            emote_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        cyex_tv_db::imports::items(&mut c, job.id)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    // Cut off: nothing moved for longer than STALE_SECS. It reads as failed, and a new one starts.
+    sqlx::query("UPDATE emote_imports SET updated_at = now() - interval '1 hour' WHERE id = $1")
+        .bind(job.id)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(
+        cyex_tv_db::imports::get(&mut c, job.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        "failed"
+    );
+    assert!(
+        cyex_tv_db::imports::running(&mut c, alice)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    cyex_tv_db::imports::close_stale(&mut c, alice)
+        .await
+        .unwrap();
+    let next = cyex_tv_db::imports::create(&mut c, alice, "ffz", 1)
+        .await
+        .unwrap()
+        .unwrap();
+    cyex_tv_db::imports::finish(&mut c, next.id, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        cyex_tv_db::imports::get(&mut c, next.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        "done"
+    );
+
+    // The website's prompt.
+    assert!(
+        !cyex_tv_db::imports::prompt_seen(&mut c, alice)
+            .await
+            .unwrap()
+    );
+    cyex_tv_db::imports::set_prompt_seen(&mut c, alice)
+        .await
+        .unwrap();
+    assert!(
+        cyex_tv_db::imports::prompt_seen(&mut c, alice)
+            .await
+            .unwrap()
+    );
 }

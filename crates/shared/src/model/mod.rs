@@ -96,6 +96,11 @@ pub struct Me {
     #[serde(default)]
     #[schema(required = false)]
     pub roles: Vec<OwnRole>,
+    /// The website showed its "bring your emotes from 7TV, BTTV or FFZ" prompt and it was
+    /// dismissed (`dismissImportPrompt`, ADR 0043): it doesn't show again.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub import_prompt_seen: bool,
 }
 
 /// A deleted account that can still be restored (ADR 0019), for the page signing in to it opens.

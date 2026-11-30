@@ -64,6 +64,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!(env = paddle.env.as_str(), "paddle");
     state = state.with_paddle(cyex_tv_api::paddle::Paddle::new(paddle)?);
+    // Emote imports reach 7TV, BTTV and FFZ (ADR 0043).
+    state = state.with_imports(cyex_tv_api::import::Imports::http()?);
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): requests still
     // open from before are withdrawn and both sides told. Finds nothing once done; a failure is
     // logged and retried at the next start.

@@ -424,6 +424,30 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Emotes",
+        "import_no_account",
+        "No account at that provider for your linked accounts.",
+        "Previewing or starting an import from 7TV, BTTV or FFZ when none of the Twitch or Kick accounts you signed in with has an account there (404, ADR 0043).",
+    ),
+    e(
+        "Emotes",
+        "import_not_linked",
+        "The provider needs a platform you haven't linked.",
+        "Previewing or starting an import from BTTV or FFZ without a linked Twitch account (409, ADR 0043).",
+    ),
+    e(
+        "Emotes",
+        "import_unavailable",
+        "The provider can't be reached right now.",
+        "Previewing or starting an import while 7TV, BTTV or FFZ doesn't answer. Try again after Retry-After (503, ADR 0043).",
+    ),
+    e(
+        "Emotes",
+        "import_running",
+        "An import of yours is still running.",
+        "Starting an import while another one of yours runs (409, ADR 0043).",
+    ),
+    e(
+        "Emotes",
         "personal_use_not_approved",
         "This emote isn't approved for personal use.",
         "Adding an emote to a personal set before its personal use is approved, or after it was denied (409, ADR 0039).",

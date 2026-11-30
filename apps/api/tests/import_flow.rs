@@ -1,0 +1,870 @@
+//! Importing your own emotes from 7TV, BTTV and FFZ (ADR 0043), through the real router against a
+//! real Postgres, with the providers answered by `StaticFetch` (no network): ownership, the status
+//! mapping per provider, private, deleted and NSFW emotes, the 3:1 rule, the 5-channel rule for
+//! the personal queue, duplicates, one running import, the audit, the notification, the prompt
+//! and erasure. Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips otherwise.
+
+mod common;
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use chrono::Duration;
+use common::TestDb;
+use cyex_tv_api::import::{Imports, StaticFetch};
+use cyex_tv_api::state::AppState;
+use cyex_tv_auth::{Auth, AuthConfig, cookies, tokens};
+use cyex_tv_db::accounts::{self, Profile};
+use cyex_tv_db::sessions::{self, SessionKind};
+use cyex_tv_db::{emotes, roles};
+use cyex_tv_shared::model::Platform;
+use cyex_tv_storage::Store;
+use http_body_util::BodyExt;
+use image::{ImageFormat, Rgba, RgbaImage};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const SITE: &str = "https://cyex.tv";
+const STV: &str = "https://7tv.io/v4/gql";
+const BOUNDARY: &str = "cyextvboundaryImport42";
+
+// The people: alice signs in with Twitch 501 (7TV user stv-alice, BTTV user b-alice, FFZ user 9
+// "alice"); bob only with Kick 601 (7TV through Kick, no BTTV or FFZ); carol with Twitch 701 and
+// no account anywhere (FFZ is down for her).
+const ALICE: &str = "501";
+const BOB_KICK: &str = "601";
+const CAROL: &str = "701";
+
+fn png(w: u32, h: u32, seed: u8) -> Vec<u8> {
+    let img = RgbaImage::from_fn(w, h, |x, y| {
+        Rgba([
+            (x as u8).wrapping_mul(7) ^ seed,
+            (y as u8).wrapping_mul(3),
+            seed,
+            255,
+        ])
+    });
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn stv_image(id: &str, w: u32, h: u32) -> Value {
+    json!([
+        { "url": format!("https://cdn.7tv.app/emote/{id}/4x.png"), "mime": "image/png", "scale": 4, "width": w, "height": h, "frameCount": 1 },
+        { "url": format!("https://cdn.7tv.app/emote/{id}/2x.webp"), "mime": "image/webp", "scale": 2, "width": w / 2, "height": h / 2, "frameCount": 1 },
+    ])
+}
+
+fn stv_emote(id: &str, owner: &str, name: &str, flags: Value, size: (u32, u32)) -> Value {
+    json!({
+        "id": id, "ownerId": owner, "defaultName": name, "tags": ["imported"],
+        "imagesPending": false, "deleted": false, "flags": flags,
+        "images": stv_image(id, size.0, size.1),
+    })
+}
+
+// 7TV IDs (ULID-shaped, letters and digits).
+const S_LISTED: &str = "01HS7V0000000000000000000A";
+const S_UNLISTED: &str = "01HS7V0000000000000000000B";
+const S_DENIED: &str = "01HS7V0000000000000000000C";
+const S_PRIVATE: &str = "01HS7V0000000000000000000D";
+const S_NSFW: &str = "01HS7V0000000000000000000E";
+const S_WIDE: &str = "01HS7V0000000000000000000F";
+const S_ZW: &str = "01HS7V0000000000000000000G";
+const S_DELETED: &str = "01HS7V0000000000000000000H";
+const S_PENDING_IMG: &str = "01HS7V0000000000000000000J";
+const S_OTHERS: &str = "01HS7V0000000000000000000K";
+const S_KICK: &str = "01HS7V0000000000000000000M";
+
+fn fake() -> StaticFetch {
+    let mut owned = vec![
+        stv_emote(
+            S_LISTED,
+            "stv-alice",
+            "aliceListed",
+            json!({ "publicListed": true, "approvedPersonal": true }),
+            (128, 128),
+        ),
+        stv_emote(
+            S_UNLISTED,
+            "stv-alice",
+            "aliceUnlisted",
+            json!({}),
+            (128, 128),
+        ),
+        stv_emote(
+            S_DENIED,
+            "stv-alice",
+            "aliceDenied",
+            json!({ "publicListed": true, "deniedPersonal": true }),
+            (128, 128),
+        ),
+        stv_emote(
+            S_PRIVATE,
+            "stv-alice",
+            "alicePrivate",
+            json!({ "private": true }),
+            (128, 128),
+        ),
+        stv_emote(
+            S_NSFW,
+            "stv-alice",
+            "aliceNsfw",
+            json!({ "publicListed": true, "nsfw": true, "approvedPersonal": true }),
+            (128, 128),
+        ),
+        stv_emote(
+            S_WIDE,
+            "stv-alice",
+            "aliceWide",
+            json!({ "publicListed": true, "approvedPersonal": true }),
+            (400, 128),
+        ),
+        stv_emote(
+            S_ZW,
+            "stv-alice",
+            "aliceHat",
+            json!({ "publicListed": true, "defaultZeroWidth": true }),
+            (128, 128),
+        ),
+        // Someone else's emote in the list: never offered.
+        stv_emote(
+            S_OTHERS,
+            "stv-mallory",
+            "malloryEmote",
+            json!({ "publicListed": true }),
+            (128, 128),
+        ),
+    ];
+    let mut deleted = stv_emote(S_DELETED, "stv-alice", "aliceGone", json!({}), (128, 128));
+    deleted["deleted"] = json!(true);
+    owned.push(deleted);
+    let mut processing = stv_emote(
+        S_PENDING_IMG,
+        "stv-alice",
+        "aliceSoon",
+        json!({}),
+        (128, 128),
+    );
+    processing["imagesPending"] = json!(true);
+    owned.push(processing);
+    let stv_user = |id: &str, platform: &str, pid: &str, emotes: Vec<Value>| {
+        json!({ "data": { "users": { "userByConnection": {
+            "id": id, "connections": [{ "platform": platform, "platformId": pid }], "ownedEmotes": emotes,
+        } } } })
+    };
+    let mut f = StaticFetch::new()
+        .post(STV, &format!("\"{ALICE}\""), 200, stv_user("stv-alice", "TWITCH", ALICE, owned))
+        .post(
+            STV,
+            &format!("\"{BOB_KICK}\""),
+            200,
+            stv_user("stv-bob", "KICK", BOB_KICK, vec![stv_emote(S_KICK, "stv-bob", "bobKick", json!({ "publicListed": true }), (128, 128))]),
+        )
+        .post(STV, &format!("\"{CAROL}\""), 200, json!({ "data": { "users": { "userByConnection": null } } }))
+        // BTTV: alice's channel emotes (one uploaded by someone else, left out) and a shared row of hers.
+        .get(
+            &format!("https://api.betterttv.net/3/cached/users/twitch/{ALICE}"),
+            200,
+            serde_json::to_vec(&json!({
+                "id": "b-alice",
+                "channelEmotes": [
+                    { "id": "5f1b0186cf6d2144653d2970", "code": "aliceBttv", "imageType": "png", "animated": false, "userId": "b-alice" },
+                    { "id": "5f1b0186cf6d2144653d2971", "code": "notHers", "imageType": "png", "animated": false, "userId": "b-mallory" },
+                ],
+                "sharedEmotes": [
+                    { "id": "5f1b0186cf6d2144653d2972", "code": "aliceShared", "imageType": "png", "animated": false, "user": { "providerId": ALICE } },
+                    { "id": "5f1b0186cf6d2144653d2973", "code": "othersShared", "imageType": "png", "animated": false, "user": { "providerId": "999" } },
+                ],
+            }))
+            .unwrap(),
+        )
+        .get(&format!("https://api.betterttv.net/3/cached/users/twitch/{CAROL}"), 404, &b"{}"[..])
+        // FFZ: alice is user 9; one emote in the list belongs to user 10.
+        .get(
+            &format!("https://api.frankerfacez.com/v1/user/id/{ALICE}"),
+            200,
+            serde_json::to_vec(&json!({ "user": { "id": 9, "name": "alice", "twitch_id": 501 } })).unwrap(),
+        )
+        .get(
+            "https://api.frankerfacez.com/v1/emotes?owner=alice&private=on&per_page=200&page=1&sort=created-desc",
+            200,
+            serde_json::to_vec(&json!({ "_pages": 1, "_total": 5, "emoticons": [
+                ffz(1001, "ffzPublic", json!({})),
+                ffz(1002, "ffzPrivate", json!({ "public": false })),
+                ffz(1003, "ffzWaiting", json!({ "status": 0 })),
+                ffz(1004, "ffzOverlay", json!({ "modifier": true })),
+                ffz(1005, "ffzHidden", json!({ "hidden": true })),
+                ffz(1006, "ffzNotHers", json!({ "owner": { "_id": 10 } })),
+            ] }))
+            .unwrap(),
+        )
+        .get(&format!("https://api.frankerfacez.com/v1/user/id/{CAROL}"), 503, &b"{}"[..]);
+    for (i, id) in [
+        S_LISTED, S_UNLISTED, S_DENIED, S_PRIVATE, S_NSFW, S_ZW, S_KICK,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        f = f.get(
+            &format!("https://cdn.7tv.app/emote/{id}/4x.png"),
+            200,
+            png(128, 128, i as u8 + 1),
+        );
+    }
+    f = f.get(
+        &format!("https://cdn.7tv.app/emote/{S_WIDE}/4x.png"),
+        200,
+        png(400, 128, 40),
+    );
+    for (i, id) in ["5f1b0186cf6d2144653d2970", "5f1b0186cf6d2144653d2972"]
+        .into_iter()
+        .enumerate()
+    {
+        f = f.get(
+            &format!("https://cdn.betterttv.net/emote/{id}/3x.png"),
+            200,
+            png(112, 112, 60 + i as u8),
+        );
+    }
+    for (i, id) in [1001, 1002, 1003, 1004].into_iter().enumerate() {
+        f = f.get(
+            &format!("https://cdn.frankerfacez.com/emote/{id}/4"),
+            200,
+            png(128, 128, 80 + i as u8),
+        );
+    }
+    f
+}
+
+fn ffz(id: u64, name: &str, extra: Value) -> Value {
+    let mut v = json!({
+        "id": id, "name": name, "width": 32, "height": 32, "public": true, "hidden": false,
+        "modifier": false, "modifier_flags": 0, "status": 1, "owner": { "_id": 9 },
+        "urls": { "1": format!("https://cdn.frankerfacez.com/emote/{id}/1"), "4": format!("https://cdn.frankerfacez.com/emote/{id}/4") },
+    });
+    for (k, val) in extra.as_object().unwrap() {
+        v[k] = val.clone();
+    }
+    v
+}
+
+struct User {
+    id: Uuid,
+    token: String,
+}
+
+struct World {
+    db: TestDb,
+    app: Router,
+}
+
+fn code(r: &Value) -> &str {
+    r["errors"][0]["extensions"]["code"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+const SOURCES: &str = "query { importSources { provider available reason importable alreadyImported note runningJobId } }";
+const PREVIEW: &str = "query($p: ImportProvider!) { importPreview(provider: $p) { emotes { externalId name publicListing personalUse personalReason private zeroWidth notes alreadyImported checked } } }";
+const START: &str = "mutation($i: StartImportInput!) { startImport(input: $i) { id state total done imported skipped failed items { externalId name outcome reason emoteId } } }";
+const JOB: &str = "query($id: String!) { importJob(id: $id) { id state done } }";
+const EMOTE: &str = "query($id: String!) { emote(id: $id) { id name state flags { private zeroWidth } approvals { publicListing personalUse } } }";
+const QUEUE: &str =
+    "query { reviewQueue(filter: { tab: PERSONAL }) { total items { id } counts { personal } } }";
+
+impl World {
+    async fn new() -> Option<Self> {
+        let db = TestDb::new().await?;
+        let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+        let state = AppState::new(db.pool.clone(), auth)
+            .with_cdn_url("https://cdn.example.test")
+            .with_store(Store::memory())
+            .with_imports(Imports::new(Arc::new(fake())).inline());
+        Some(Self {
+            app: cyex_tv_api::app(state),
+            db,
+        })
+    }
+
+    async fn user(&self, platform: Platform, id: &str, login: &str, perms: &[&str]) -> User {
+        let mut conn = self.db.conn().await;
+        let signed = accounts::sign_in(
+            &mut conn,
+            Profile {
+                platform,
+                platform_user_id: id,
+                login,
+                display_name: login,
+                avatar: None,
+            },
+        )
+        .await
+        .unwrap();
+        if !perms.is_empty() {
+            let role = roles::create(
+                &mut conn,
+                &roles::NewRole {
+                    name: &format!("staff {id}"),
+                    description: None,
+                    position: 1,
+                    permissions: perms,
+                    created_by: None,
+                },
+            )
+            .await
+            .unwrap();
+            roles::assign(&mut conn, signed.account.id, role.id, None)
+                .await
+                .unwrap();
+        }
+        let token = tokens::random_token();
+        sessions::create(
+            &mut conn,
+            &tokens::hash(&token),
+            signed.account.id,
+            SessionKind::Site,
+            Duration::days(1),
+        )
+        .await
+        .unwrap();
+        User {
+            id: signed.account.id,
+            token,
+        }
+    }
+
+    async fn gql(&self, user: &User, query: &str, variables: Value) -> Value {
+        let request = Request::post("/v1/gql")
+            .header("content-type", "application/json")
+            .header("origin", SITE)
+            .header("cookie", format!("{}={}", cookies::SESSION, user.token))
+            .body(Body::from(
+                json!({ "query": query, "variables": variables }).to_string(),
+            ))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn ok(&self, user: &User, query: &str, variables: Value) -> Value {
+        let body = self.gql(user, query, variables).await;
+        assert!(body["errors"].is_null(), "{body}");
+        body["data"].clone()
+    }
+
+    async fn import(&self, user: &User, provider: &str, ids: Option<&[&str]>) -> Value {
+        let input = match ids {
+            Some(ids) => json!({ "provider": provider, "externalIds": ids }),
+            None => json!({ "provider": provider }),
+        };
+        self.ok(user, START, json!({ "i": input })).await["startImport"].clone()
+    }
+
+    /// The emote each imported external ID became, from a finished job.
+    fn made(job: &Value, external: &str) -> String {
+        job["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["externalId"] == external)
+            .and_then(|i| i["emoteId"].as_str())
+            .unwrap_or_else(|| panic!("{external} wasn't imported: {job}"))
+            .to_owned()
+    }
+
+    async fn emote(&self, user: &User, id: &str) -> Value {
+        self.ok(user, EMOTE, json!({ "id": id })).await["emote"].clone()
+    }
+
+    async fn scalar<T>(&self, sql: &str, id: Uuid) -> T
+    where
+        T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Unpin,
+    {
+        let mut conn = self.db.conn().await;
+        sqlx::query_scalar(sql)
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap()
+    }
+}
+
+fn item<'a>(job: &'a Value, external: &str) -> &'a Value {
+    job["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["externalId"] == external)
+        .unwrap_or_else(|| panic!("no item {external}: {job}"))
+}
+
+#[tokio::test]
+async fn sources_say_where_you_have_an_account() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let bob = w.user(Platform::Kick, BOB_KICK, "bob", &[]).await;
+    let carol = w.user(Platform::Twitch, CAROL, "carol", &[]).await;
+
+    let s = w.ok(&alice, SOURCES, json!({})).await["importSources"].clone();
+    assert_eq!(s[0]["provider"], "SEVEN_TV");
+    assert_eq!(s[0]["available"], true);
+    // Seven of hers can come: not the deleted one, the one still processing, or mallory's.
+    assert_eq!(s[0]["importable"], 7);
+    assert_eq!(s[1]["importable"], 2);
+    assert!(
+        s[1]["note"]
+            .as_str()
+            .unwrap()
+            .contains("shared into other channels")
+    );
+    assert_eq!(s[2]["importable"], 4);
+
+    // Kick only: 7TV works, BTTV and FFZ need Twitch.
+    let s = w.ok(&bob, SOURCES, json!({})).await["importSources"].clone();
+    assert_eq!(s[0]["available"], true);
+    assert_eq!(s[0]["importable"], 1);
+    assert_eq!(s[1]["reason"], "NOT_LINKED");
+    assert_eq!(s[2]["reason"], "NOT_LINKED");
+
+    // No account anywhere, and FFZ down.
+    let s = w.ok(&carol, SOURCES, json!({})).await["importSources"].clone();
+    assert_eq!(s[0]["reason"], "NO_ACCOUNT");
+    assert_eq!(s[1]["reason"], "NO_ACCOUNT");
+    assert_eq!(s[2]["reason"], "PROVIDER_UNAVAILABLE");
+    let r = w.gql(&carol, PREVIEW, json!({ "p": "FFZ" })).await;
+    assert_eq!(code(&r), "import_unavailable", "{r}");
+    let r = w.gql(&carol, PREVIEW, json!({ "p": "SEVEN_TV" })).await;
+    assert_eq!(code(&r), "import_no_account", "{r}");
+    let r = w
+        .gql(&bob, START, json!({ "i": { "provider": "BTTV" } }))
+        .await;
+    assert_eq!(code(&r), "import_not_linked", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn only_your_own_emotes_are_offered_and_imported() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let p =
+        w.ok(&alice, PREVIEW, json!({ "p": "SEVEN_TV" })).await["importPreview"]["emotes"].clone();
+    let names: Vec<&str> = p
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        !names.contains(&"malloryEmote")
+            && !names.contains(&"aliceGone")
+            && !names.contains(&"aliceSoon"),
+        "{names:?}"
+    );
+    // Asking for mallory's by ID doesn't get it either.
+    let job = w
+        .import(&alice, "SEVEN_TV", Some(&[S_OTHERS, S_LISTED]))
+        .await;
+    assert_eq!(job["state"], "DONE");
+    assert_eq!(item(&job, S_OTHERS)["outcome"], "SKIPPED");
+    assert_eq!(item(&job, S_LISTED)["outcome"], "IMPORTED");
+    let mut conn = w.db.conn().await;
+    let mallory: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM imported_emotes WHERE external_id = $1")
+            .bind(S_OTHERS)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(mallory, 0);
+    let named: i64 = sqlx::query_scalar("SELECT count(*) FROM emotes WHERE name = 'malloryEmote'")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(named, 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn seventv_statuses_carry_over() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let p =
+        w.ok(&alice, PREVIEW, json!({ "p": "SEVEN_TV" })).await["importPreview"]["emotes"].clone();
+    let by = |id: &str| {
+        p.as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["externalId"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(by(S_PRIVATE)["checked"], false);
+    assert_eq!(by(S_WIDE)["personalUse"], "DENIED");
+    assert!(by(S_WIDE)["notes"].to_string().contains("3:1"));
+
+    let all = [
+        S_LISTED, S_UNLISTED, S_DENIED, S_PRIVATE, S_NSFW, S_WIDE, S_ZW,
+    ];
+    let job = w.import(&alice, "SEVEN_TV", Some(&all)).await;
+    assert_eq!(job["state"], "DONE", "{job}");
+    assert_eq!(job["imported"], 7, "{job}");
+
+    let check = |e: &Value, listing: &str, personal: &str| {
+        assert_eq!(e["approvals"]["publicListing"], listing, "{e}");
+        assert_eq!(e["approvals"]["personalUse"], personal, "{e}");
+    };
+    let listed = w.emote(&alice, &World::made(&job, S_LISTED)).await;
+    check(&listed, "APPROVED", "APPROVED");
+    assert_eq!(listed["state"], "APPROVED");
+    let unlisted = w.emote(&alice, &World::made(&job, S_UNLISTED)).await;
+    check(&unlisted, "PENDING", "PENDING");
+    assert_eq!(unlisted["state"], "PENDING");
+    check(
+        &w.emote(&alice, &World::made(&job, S_DENIED)).await,
+        "APPROVED",
+        "DENIED",
+    );
+    let private = w.emote(&alice, &World::made(&job, S_PRIVATE)).await;
+    assert_eq!(private["flags"]["private"], true);
+    check(&private, "PENDING", "PENDING");
+    // NSFW: the listing is reviewed here, never carried.
+    check(
+        &w.emote(&alice, &World::made(&job, S_NSFW)).await,
+        "PENDING",
+        "APPROVED",
+    );
+    // Wider than 3:1: approved for personal use there, denied here.
+    let wide = World::made(&job, S_WIDE);
+    check(&w.emote(&alice, &wide).await, "APPROVED", "DENIED");
+    let wide_id = w.db.row(&wide).await;
+    let reason: Option<String> = w
+        .scalar(
+            "SELECT personal_review_reason FROM emotes WHERE id = $1",
+            wide_id,
+        )
+        .await;
+    assert_eq!(
+        reason.as_deref(),
+        Some("Personal emotes can't be wider than 3:1.")
+    );
+    assert_eq!(
+        w.emote(&alice, &World::made(&job, S_ZW)).await["flags"]["zeroWidth"],
+        true
+    );
+
+    // No karma for any of it, and the pending ones don't count against the upload cap.
+    let listed_id = w.db.row(&World::made(&job, S_LISTED)).await;
+    let counted: bool = w
+        .scalar("SELECT karma_counted FROM emotes WHERE id = $1", listed_id)
+        .await;
+    assert!(counted, "an approved import must never earn");
+    let unlisted_id = w.db.row(&World::made(&job, S_UNLISTED)).await;
+    let counted: bool = w
+        .scalar(
+            "SELECT karma_counted FROM emotes WHERE id = $1",
+            unlisted_id,
+        )
+        .await;
+    assert!(
+        !counted,
+        "a pending import earns when a reviewer approves it, like any upload"
+    );
+    let points: Option<i32> = w
+        .scalar(
+            "SELECT (SELECT points FROM uploader_karma WHERE account_id = $1)",
+            alice.id,
+        )
+        .await;
+    assert_eq!(points.unwrap_or(0), 0);
+    let mut conn = w.db.conn().await;
+    assert_eq!(emotes::count_pending(&mut conn, alice.id).await.unwrap(), 0);
+    let from: String = sqlx::query_scalar("SELECT imported_from FROM emotes WHERE id = $1")
+        .bind(listed_id)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(from, "7tv");
+
+    // Audited per emote, with provider and external ID; the owner is told once.
+    let audited: Vec<Value> = sqlx::query_scalar(
+        "SELECT after_json FROM audit_log WHERE action = 'emote.imported' AND actor_account_id = $1",
+    )
+    .bind(alice.id)
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 7);
+    assert!(
+        audited
+            .iter()
+            .any(|a| a["provider"] == "7tv" && a["external_id"] == S_WIDE)
+    );
+    drop(conn);
+    let notes = w
+        .ok(
+            &alice,
+            "query { myNotifications { kind payload } }",
+            json!({}),
+        )
+        .await["myNotifications"]
+        .clone();
+    let done: Vec<&Value> = notes
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "emote.import_finished")
+        .collect();
+    assert_eq!(done.len(), 1);
+    let payload: Value = serde_json::from_str(done[0]["payload"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["imported"], 7);
+    assert_eq!(payload["provider"], "7tv");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn bttv_and_ffz_statuses_carry_over() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    // BTTV: listed, personal use waits.
+    let job = w.import(&alice, "BTTV", None).await;
+    assert_eq!(job["imported"], 2, "{job}");
+    for ext in ["5f1b0186cf6d2144653d2970", "5f1b0186cf6d2144653d2972"] {
+        let e = w.emote(&alice, &World::made(&job, ext)).await;
+        assert_eq!(
+            e["approvals"],
+            json!({ "publicListing": "APPROVED", "personalUse": "PENDING" }),
+            "{e}"
+        );
+    }
+    // FFZ without IDs takes what the preview ticks: not the private one.
+    let job = w.import(&alice, "FFZ", None).await;
+    assert_eq!(job["imported"], 3, "{job}");
+    assert!(
+        job["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["externalId"] != "1002")
+    );
+    let e = w.emote(&alice, &World::made(&job, "1001")).await;
+    assert_eq!(
+        e["approvals"],
+        json!({ "publicListing": "APPROVED", "personalUse": "PENDING" })
+    );
+    let e = w.emote(&alice, &World::made(&job, "1003")).await;
+    assert_eq!(e["approvals"]["publicListing"], "PENDING");
+    assert_eq!(
+        w.emote(&alice, &World::made(&job, "1004")).await["flags"]["zeroWidth"],
+        true
+    );
+    // The private one when asked for.
+    let job = w
+        .import(&alice, "FFZ", Some(&["1002", "1005", "1006"]))
+        .await;
+    let e = w.emote(&alice, &World::made(&job, "1002")).await;
+    assert_eq!(e["flags"]["private"], true);
+    assert_eq!(item(&job, "1005")["outcome"], "SKIPPED");
+    assert_eq!(item(&job, "1006")["outcome"], "SKIPPED");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn nothing_comes_twice_and_one_import_runs_at_a_time() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let first = w.import(&alice, "SEVEN_TV", Some(&[S_LISTED, S_ZW])).await;
+    assert_eq!(first["imported"], 2);
+    let p =
+        w.ok(&alice, PREVIEW, json!({ "p": "SEVEN_TV" })).await["importPreview"]["emotes"].clone();
+    let listed = p
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["externalId"] == S_LISTED)
+        .unwrap()
+        .clone();
+    assert_eq!(listed["alreadyImported"], true);
+    assert_eq!(listed["checked"], false);
+    let s = w.ok(&alice, SOURCES, json!({})).await["importSources"].clone();
+    assert_eq!(s[0]["alreadyImported"], 2);
+    assert_eq!(s[0]["importable"], 5);
+
+    let again = w
+        .import(&alice, "SEVEN_TV", Some(&[S_LISTED, S_UNLISTED]))
+        .await;
+    assert_eq!(item(&again, S_LISTED)["outcome"], "SKIPPED");
+    assert_eq!(item(&again, S_LISTED)["reason"], "Already imported.");
+    assert_eq!(item(&again, S_UNLISTED)["outcome"], "IMPORTED");
+    let mut conn = w.db.conn().await;
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM imported_emotes WHERE external_id = $1")
+            .bind(S_LISTED)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(rows, 1);
+
+    // A running import blocks a second one.
+    sqlx::query(
+        "INSERT INTO emote_imports (id, account_id, provider, total) VALUES ($1, $2, 'ffz', 1)",
+    )
+    .bind(cyex_tv_db::ids::new_id())
+    .bind(alice.id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let r = w
+        .gql(&alice, START, json!({ "i": { "provider": "BTTV" } }))
+        .await;
+    assert_eq!(code(&r), "import_running", "{r}");
+    // Another account's job reads as not found.
+    let bob = w.user(Platform::Kick, BOB_KICK, "bob", &[]).await;
+    let r = w.gql(&bob, JOB, json!({ "id": first["id"] })).await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    assert_eq!(
+        w.ok(&alice, JOB, json!({ "id": first["id"] })).await["importJob"]["state"],
+        "DONE"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn wide_uploads_are_denied_personal_use() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let upload = |file: Vec<u8>, name: &'static str| {
+        let mut body = format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"e.png\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(&file);
+        body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+        Request::post("/v1/emotes")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .header("cookie", format!("{}={}", cookies::SESSION, alice.token))
+            .header("origin", SITE)
+            .body(Body::from(body))
+            .unwrap()
+    };
+    for (file, name, personal) in [
+        (png(250, 64, 1), "wideOne", "denied"),
+        (png(192, 64, 2), "threeToOne", "pending"),
+    ] {
+        let response = w.app.clone().oneshot(upload(file, name)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            body["approvals"]["personal_use"], personal,
+            "{name}: {body}"
+        );
+        assert_eq!(body["approvals"]["public_listing"], "pending");
+    }
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_personal_queue_waits_for_five_channels() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let helper = w
+        .user(
+            Platform::Twitch,
+            "502",
+            "helper",
+            &["emotes.review_personal"],
+        )
+        .await;
+    let job = w
+        .import(&alice, "BTTV", Some(&["5f1b0186cf6d2144653d2970"]))
+        .await;
+    let id = World::made(&job, "5f1b0186cf6d2144653d2970");
+    let row = w.db.row(&id).await;
+    let set_count = |n: i32| {
+        let pool = w.db.pool.clone();
+        async move {
+            sqlx::query("UPDATE emotes SET channel_count = $2 WHERE id = $1")
+                .bind(row)
+                .bind(n)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    set_count(emotes::PERSONAL_REVIEW_MIN_CHANNELS - 1).await;
+    let q = w.ok(&helper, QUEUE, json!({})).await["reviewQueue"].clone();
+    assert_eq!(q["total"], 0, "{q}");
+    assert_eq!(q["counts"]["personal"], 0);
+    set_count(emotes::PERSONAL_REVIEW_MIN_CHANNELS).await;
+    let q = w.ok(&helper, QUEUE, json!({})).await["reviewQueue"].clone();
+    assert_eq!(q["total"], 1, "{q}");
+    assert_eq!(q["items"][0]["id"], id);
+    assert_eq!(q["counts"]["personal"], 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_prompt_shows_once_and_erasure_forgets_imports() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    let seen = "query { me { importPromptSeen } }";
+    assert_eq!(
+        w.ok(&alice, seen, json!({})).await["me"]["importPromptSeen"],
+        false
+    );
+    assert_eq!(
+        w.ok(&alice, "mutation { dismissImportPrompt }", json!({}))
+            .await["dismissImportPrompt"],
+        true
+    );
+    assert_eq!(
+        w.ok(&alice, seen, json!({})).await["me"]["importPromptSeen"],
+        true
+    );
+
+    w.import(&alice, "SEVEN_TV", Some(&[S_LISTED])).await;
+    let mut conn = w.db.conn().await;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, alice.id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for table in ["imported_emotes", "emote_imports"] {
+        let n: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM {table} WHERE account_id = $1"
+        ))
+        .bind(alice.id)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
+    w.db.close().await;
+}
