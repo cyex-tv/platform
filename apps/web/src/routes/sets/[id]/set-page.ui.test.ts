@@ -78,6 +78,24 @@ describe('set page', () => {
     expect((screen.getByRole('switch', { name: 'Select' }) as HTMLInputElement).checked).toBe(false);
   });
 
+  it('the tile menu: the owner may remove from this set and delete their emote; a visitor may do neither', async () => {
+    const { fireEvent } = await import('@testing-library/svelte');
+    session.me = { id: 'OWN', permissions: [], identities: [] } as unknown as typeof session.me;
+    const view = render(Page, { data });
+    const tile = () => document.querySelector('li[data-id="E1"] .tile')!;
+    await fireEvent.contextMenu(tile(), { clientX: 30, clientY: 30 });
+    expect(screen.getByRole('menuitem', { name: 'Remove from this set' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Delete emote' })).toBeTruthy();
+    view.unmount();
+
+    session.me = { id: 'VISITOR', permissions: [], identities: [] } as unknown as typeof session.me;
+    render(Page, { data });
+    await fireEvent.contextMenu(tile(), { clientX: 30, clientY: 30 });
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Remove from this set' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Delete emote' })).toBeNull();
+  });
+
   it('search inside the set narrows the grid and says how many match', async () => {
     const user = userEvent.setup();
     render(Page, { data });

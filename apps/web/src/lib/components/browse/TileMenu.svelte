@@ -4,7 +4,9 @@
   //   Add to / Remove from the target set; "Add to…", a second page listing every other set you
   //   can edit (grouped like the rail, a filter past 8 sets, each with how full it is); Remove
   //   from each other set that holds the emote; Open, Open in new tab, Copy link; Hide for me and
-  //   Hide everything by the creator (signed in, one emote); Select.
+  //   Hide everything by the creator (signed in, one emote); Select. On a set's page, "Remove from
+  //   this set" when you may take emotes out of it, and "Delete emote" (asked first, in the
+  //   confirm bubble) on emotes you may delete (MenuExtras).
   // Placed at the pointer (or under the ⋯), kept 8px inside the window, in the top layer so
   // nothing clips it. ↑ ↓ Home End move; → or Enter opens "Add to…", ← or Escape comes back from
   // it; Escape, a click outside, scrolling or Tab close the menu, and focus goes back to the tile.
@@ -21,6 +23,10 @@
   import type { CardEmote } from '../EmoteTile.svelte';
   import { FILTER_FROM, filterGroups, groupSets } from './set-filter';
   import { target as store, setLabel, type SetItem, type TargetSet } from './target.svelte';
+  import type { MenuExtras } from './menu-extras.svelte';
+  import { gql } from '$lib/api';
+  import { DELETE_EMOTE } from '$lib/queries';
+  import Confirm from '$lib/tool/Confirm.svelte';
 
   type Props = {
     /** The emote right-clicked, or every picked one. */
@@ -29,10 +35,11 @@
     y: number;
     /** Multi-select is on (the Select item is left out then). */
     selecting: boolean;
-    onselect: () => void;
+    /** Select mode; left out where the grid has none (no Select item). */
+    onselect?: () => void;
     onclose: (refocus: boolean) => void;
-  };
-  let { emotes, x, y, selecting, onselect, onclose }: Props = $props();
+  } & MenuExtras;
+  let { emotes, x, y, selecting, onselect, onclose, here, deletable, ondeleted }: Props = $props();
 
   let el = $state<HTMLDivElement>();
   let left = $state(0);
@@ -92,6 +99,29 @@
         await personal.hideEmote(id);
         notify(`Hid ${name}.`, false, { ms: 6000, action: undo(() => personal.unhideEmote(id)) });
       }
+    } catch (e) {
+      notify(listError(e), true);
+    }
+  }
+
+  function removeHere() {
+    const which = ids;
+    const run = here?.remove;
+    onclose(true);
+    void run?.(which);
+  }
+
+  const canDelete = $derived(!!one && !!session.me && !!deletable?.(one));
+  async function deleteOne() {
+    if (!one) return;
+    const id = one.id;
+    const name = clean(one.name);
+    const done = ondeleted;
+    onclose(false);
+    try {
+      await gql(DELETE_EMOTE, { id });
+      notify(`${name} deleted.`);
+      done?.(id);
     } catch (e) {
       notify(listError(e), true);
     }
@@ -256,7 +286,7 @@
           <Icon name="plus" size={14} /><span class="lbl">Add {one ? '' : `${count(notInTarget.length)} `}to <bdi>{setLabel(set)}</bdi></span>
         </button>
       {/if}
-      {#if inTarget.length}
+      {#if inTarget.length && set.id !== here?.id}
         <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={() => takeOut(set, inTarget)}>
           <Icon name="minus" size={14} /><span class="lbl">Remove {one ? '' : `${count(inTarget.length)} `}from <bdi>{setLabel(set)}</bdi></span>
         </button>
@@ -266,11 +296,16 @@
           <Icon name="folder" size={14} /><span class="lbl">Add to…</span><Icon name="chevron-right" size={14} />
         </button>
       {/if}
-      {#each holders as s (s.id)}
+      {#each holders.filter((h) => h.id !== here?.id) as s (s.id)}
         <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={() => takeOut(s, ids)}>
           <Icon name="minus" size={14} /><span class="lbl">Remove from <bdi>{setLabel(s)}</bdi></span>
         </button>
       {/each}
+    {/if}
+    {#if here}
+      <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={removeHere}>
+        <Icon name="minus" size={14} /><span class="lbl">Remove {one ? '' : `${count(ids.length)} `}from this set</span>
+      </button>
     {/if}
     <hr />
     {#if one}
@@ -289,20 +324,29 @@
         </button>
       {/if}
     {/if}
-    {#if !selecting}
+    {#if !selecting && onselect}
       <hr />
       <button role="menuitem" class="item" type="button" tabindex="-1" onclick={onselect}><Icon name="check" size={14} /><span>Select</span></button>
+    {/if}
+    {#if canDelete}
+      <hr />
+      <Confirm label="Delete emote" confirm="Click again to delete" onconfirm={deleteOne}>
+        {#snippet trigger(props)}
+          <button role="menuitem" class="item danger" type="button" tabindex="-1" {...props}><Icon name="trash" size={14} /><span>Delete emote</span></button>
+        {/snippet}
+      </Confirm>
     {/if}
   {/if}
 </div>
 
 <style>
   p { margin: 0; }
-  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 220px; max-width: min(320px, calc(100vw - 16px)); padding: 4px;
+  /* Compact, the cyex-app menu: 28px rows, 3px around, 3px separators. */
+  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); padding: 3px;
     border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
     color: var(--text); overflow: visible; transform-origin: 0 0; }
-  .item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius);
-    background: none; color: var(--text); font: inherit; font-size: var(--t-nav); text-align: left; text-decoration: none; cursor: pointer; }
+  .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius);
+    background: none; color: var(--text); font: inherit; font-size: var(--t-fine); line-height: 1.2; text-align: left; text-decoration: none; cursor: pointer; }
   .item :global(svg) { flex: none; color: var(--muted); }
   .item .lbl, .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .lbl { flex: 1; }
@@ -311,17 +355,18 @@
   .item[aria-disabled='true'] { color: var(--muted); cursor: default; }
   .danger { color: var(--red); }
   .danger :global(svg) { color: var(--red); }
+  .menu :global(.cf) { display: flex; }
   .back { color: var(--muted); font-weight: 600; }
-  hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+  hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }
 
-  .find { position: relative; display: flex; align-items: center; margin: 4px 0; }
+  .find { position: relative; display: flex; align-items: center; margin: 3px 0; }
   .find :global(svg) { position: absolute; left: 9px; color: var(--dim); pointer-events: none; }
-  .find input { width: 100%; height: 32px; padding: 0 8px 0 28px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  .find input { width: 100%; height: 28px; padding: 0 8px 0 28px; border: 1px solid var(--border-strong); border-radius: var(--radius);
     background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-small); }
   .find input::-webkit-search-cancel-button { display: none; }
   .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
   .sets { max-height: min(360px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
-  .grp { padding: 8px 8px 4px; font-size: var(--t-fine); font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grp { padding: 6px 8px 3px; font-size: var(--t-fine); font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grp span { font-weight: 400; color: var(--dim); }
   .set .lbl { display: flex; align-items: center; gap: 6px; }
   .set .lbl bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -332,5 +377,5 @@
   .meter.full i { background: var(--red); }
   .none { padding: 8px; font-size: var(--t-small); color: var(--muted); }
   @media (hover: hover) and (pointer: fine) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
-  @media (pointer: coarse) { .item { min-height: 44px; } }
+  @media (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-nav); } }
 </style>
