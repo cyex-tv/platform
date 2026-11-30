@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { EditorPermission } from '$lib/gql/graphql';
 import {
+  setGroup,
+  triState,
   ALL_SETS,
   EMOTE_PERMISSIONS,
   GROUPS,
@@ -249,5 +251,19 @@ describe('what a grant really allows', () => {
     expect(effectiveLabels(limited)).toBe('Edit set emotes');
     expect(effectivePhrase({ ...limited, allSets: true })).toContain('upload emotes');
     expect(effectivePhrase({ permissions: ['EMOTE_UPLOAD'], allSets: false })).toBe('do nothing');
+  });
+});
+
+describe('the dialog tri-state tickboxes', () => {
+  const emotes = GROUPS.find((g) => g.label === 'Emotes')!;
+  it('reads all, some or none of what you may grant', () => {
+    expect(triState([], emotes.items)).toBe('none');
+    expect(triState(['EMOTE_UPLOAD'], emotes.items)).toBe('some');
+    expect(triState(['EMOTE_UPLOAD', 'EMOTE_MANAGE', 'EMOTES'], emotes.items)).toBe('all');
+  });
+  it('a heading ticks and unticks only its group, and only what you hold', () => {
+    const held = new Set<EditorPermission>(['EMOTES', 'EMOTE_UPLOAD']);
+    expect(setGroup(['EMOTES'], emotes, held, true)).toEqual(['EMOTES', 'EMOTE_UPLOAD']);
+    expect(setGroup(['EMOTES', 'EMOTE_UPLOAD', 'EMOTE_MANAGE'], emotes, held, false)).toEqual(['EMOTES', 'EMOTE_MANAGE']);
   });
 });
