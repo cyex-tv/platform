@@ -400,7 +400,7 @@ async fn staff_removing_an_upload_costs_ten_its_owner_and_editors_do_not() {
 }
 
 #[tokio::test]
-async fn points_decay_without_uploads_and_stop_at_the_floor() {
+async fn points_decay_without_uploads_and_stop_at_zero() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -432,14 +432,18 @@ async fn points_decay_without_uploads_and_stop_at_the_floor() {
     // The next decay is a full 30 days after the upload now, not 29 after the old clock.
     assert!(next(&after["nextDecayAt"]) - next(&before) > Duration::hours(12));
 
-    // The floor: never below -50, by penalties or by time.
+    // The floor: never below -50 by penalties; time alone stops at 0 and takes nothing below it.
     w.set_karma(&alice, -45, 0, Some(1)).await;
     let id = w.emote(&alice, "floor").await;
     w.ok(&mod_, TAKEDOWN, json!({ "id": id })).await;
     assert_eq!(w.points(&alice).await, (-50, 0));
     w.set_karma(&alice, 10, 0, Some(3000)).await;
     let k = w.karma(&alice).await;
-    assert_eq!(k["points"], -50);
+    assert_eq!(k["points"], 0);
+    assert!(k["nextDecayAt"].is_null());
+    w.set_karma(&alice, -20, 0, Some(3000)).await;
+    let k = w.karma(&alice).await;
+    assert_eq!(k["points"], -20);
     assert!(k["nextDecayAt"].is_null());
     w.db.close().await;
 }
@@ -690,7 +694,7 @@ async fn in_queue(w: &World, staff: &User, id: &str) -> bool {
 }
 
 #[tokio::test]
-async fn an_upload_kept_unlisted_never_moves_karma_until_its_listing_is_asked_for() {
+async fn an_upload_kept_unlisted_is_spared_listing_verdicts_until_its_listing_is_asked_for() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -716,13 +720,13 @@ async fn an_upload_kept_unlisted_never_moves_karma_until_its_listing_is_asked_fo
     let id = r["id"].as_str().unwrap().to_owned();
     assert!(!in_queue(&w, &mod_, &id).await);
 
-    // Staff denying its listing, or deleting it, costs nothing.
+    // Staff denying its listing costs nothing; staff removing it still costs 10 (owner, 2026/11/30).
     w.ok(&mod_, DENY, json!({ "ids": [id] })).await;
     assert_eq!(w.points(&alice).await, (110, 30));
     let other = w.upload_kept(&alice, "maybeNot2", 3).await;
     let other = other["id"].as_str().unwrap().to_owned();
     w.ok(&mod_, DELETE, json!({ "id": other })).await;
-    assert_eq!(w.points(&alice).await, (110, 30));
+    assert_eq!(w.points(&alice).await, (100, 0));
 
     // Asking for the listing: only the owner, only once; then normal review and karma.
     let third = w.upload_kept(&alice, "askLater", 4).await;
@@ -741,7 +745,7 @@ async fn an_upload_kept_unlisted_never_moves_karma_until_its_listing_is_asked_fo
         "{r}"
     );
     w.ok(&mod_, DENY, json!({ "ids": [third] })).await;
-    assert_eq!(w.points(&alice).await, (107, 0));
+    assert_eq!(w.points(&alice).await, (97, 0));
     // An emote that asked for its listing can't ask again.
     let r = w.gql(&alice, REQUEST, json!({ "id": third })).await;
     assert_eq!(

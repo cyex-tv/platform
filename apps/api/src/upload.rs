@@ -138,8 +138,8 @@ pub struct Flags {
     /// taking an emote off the listings is a moderator's call, not the uploader's.
     pub unlisted: bool,
     /// Don't ask for a public listing (ADR 0041, amendment 2): only an owner with instant
-    /// approval. The emote is usable at once, stays unlisted and out of review, and never moves
-    /// the owner's karma.
+    /// approval. The emote is usable at once, stays unlisted and out of review, and no listing
+    /// verdict on it moves the owner's karma (a removal by staff still costs).
     pub keep_unlisted: bool,
 }
 
@@ -329,7 +329,8 @@ pub async fn quota(
 }
 
 /// Keeps a new upload unlisted by its owner's choice (ADR 0041, amendment 2): usable now, its
-/// listing not asked for, so it is not in the review queue and never moves karma. Personal use
+/// listing not asked for, so it is not in the review queue and no listing verdict on it moves
+/// karma (a removal by staff still costs). Personal use
 /// still waits for review. Audited as `emote.approved` by the system, `"via": "keep_unlisted"`;
 /// the owner chose it, so nobody is told.
 async fn keep_unlisted(tx: &mut PgConnection, emote: &emotes::Emote, owner: Uuid) -> ApiResult<()> {

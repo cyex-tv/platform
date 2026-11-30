@@ -4990,7 +4990,8 @@ type UploaderKarma {
 	lastApprovedAt: String
 	"""
 	When the next 10 points go if nothing is uploaded by then: every full 30 days since the
-	last upload (ADR 0041, amendment 2). Null with no upload yet, at the floor, or paused.
+	last upload or import (ADR 0041, amendment 2). Decay alone stops at 0. Null with no upload
+	yet, at or below 0, or paused.
 	"""
 	nextDecayAt: String
 	"""

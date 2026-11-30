@@ -825,7 +825,8 @@ pub struct UploadEmote {
     /// `EMOTE_UPLOAD` on every set (ADR 0014).
     pub owner_id: Option<String>,
     /// As `zero_width`. Don't ask for a public listing (ADR 0041, amendment 2): the emote is
-    /// usable at once but stays unlisted and out of review, and never moves the owner's karma.
+    /// usable at once but stays unlisted and out of review, and no listing verdict on it moves
+    /// the owner's karma (a removal by staff still costs).
     /// Only when the owner has instant approval (`uploadQuota.instantApproval`), otherwise
     /// `keep_unlisted_not_allowed`. Ask later with `requestEmoteListing`.
     pub keep_unlisted: Option<String>,
@@ -1413,7 +1414,8 @@ pub struct UploaderKarma {
     /// The last upload a reviewer approved for public listing.
     pub last_approved_at: Option<String>,
     /// When the next 10 points go if nothing is uploaded by then: every full 30 days since the
-    /// last upload (ADR 0041, amendment 2). Null with no upload yet, at the floor, or paused.
+    /// last upload or import (ADR 0041, amendment 2). Decay alone stops at 0. Null with no upload
+    /// yet, at or below 0, or paused.
     pub next_decay_at: Option<String>,
     /// Staff granted the account instant approval directly: its uploads are approved instantly
     /// whatever its points, and the rating is paused (nothing changes it, no decay) until the

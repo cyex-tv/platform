@@ -116,7 +116,7 @@ let MY_KARMA;
       streak += 1;
       points += stepFor(streak);
       last = at;
-    } else if (kind === 'DECAY') points = Math.max(-50, points - 10);
+    } else if (kind === 'DECAY') points = Math.max(0, points - 10);
     else {
       points = Math.max(-50, points - (kind === 'REMOVED' ? 10 : 3));
       streak = 0;
@@ -157,8 +157,9 @@ export function karmaHistoryOf(id, first = 50) {
     let p = k.points;
     const at = pausedAt(id) ?? Date.now();
     const periods = Math.floor((at - Date.parse(k.decayFrom)) / (30 * DAY));
-    for (let n = 1; n <= periods && p > -50; n++) {
-      const after = Math.max(-50, p - 10);
+    // Decay alone stops at 0 (ADR 0041, amendment 2).
+    for (let n = 1; n <= periods && p > 0; n++) {
+      const after = Math.max(0, p - 10);
       derived.unshift({ at: new Date(Date.parse(k.decayFrom) + n * 30 * DAY).toISOString(), kind: 'DECAY', delta: after - p, pointsAfter: after, streakAfter: k.streak, emoteId: null, emoteName: null, derived: true });
       p = after;
     }
@@ -178,8 +179,8 @@ export function karmaOf(id) {
   const paused = pausedAt(id);
   const at = paused ?? Date.now();
   const periods = k.decayFrom ? Math.floor((at - Date.parse(k.decayFrom)) / (30 * DAY)) : 0;
-  const points = Math.max(-50, k.points - 10 * periods);
-  const nextDecayAt = k.decayFrom && points > -50 && paused === null ? new Date(Date.parse(k.decayFrom) + (periods + 1) * 30 * DAY).toISOString() : null;
+  const points = k.points <= 0 ? k.points : Math.max(0, k.points - 10 * periods);
+  const nextDecayAt = k.decayFrom && points > 0 && paused === null ? new Date(Date.parse(k.decayFrom) + (periods + 1) * 30 * DAY).toISOString() : null;
   return { points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: 100, floor: -50, instantApproval: paused !== null || points >= 100, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
 }
 /** `accountInstantApproval` / `setInstantApproval`'s answer. */

@@ -103,7 +103,7 @@
   <!-- 2. The three numbers that move it. -->
   <dl class="tiles">
     <div><dt>Streak</dt><dd>{count(karma.streak)}</dd><span class="sub">Next approval {signed(karma.nextApprovalAdds)}</span></div>
-    <div><dt>Next decay</dt><dd>{#if karma.nextDecayAt}<span class="mono">{date(karma.nextDecayAt)}</span>{:else}None{/if}</dd><span class="sub">{karma.paused ? 'Paused' : karma.nextDecayAt ? '-10 unless there is an upload first' : karma.points <= karma.floor ? 'At the lowest already' : 'No upload yet'}</span></div>
+    <div><dt>Next decay</dt><dd>{#if karma.nextDecayAt}<span class="mono">{date(karma.nextDecayAt)}</span>{:else}None{/if}</dd><span class="sub">{karma.paused ? 'Paused' : karma.nextDecayAt ? '-10 unless there is an upload first' : karma.points <= 0 ? 'Time takes nothing below 0' : 'No upload yet'}</span></div>
     <div><dt>Lowest / highest</dt><dd>{range ? `${count(range.lo)} / ${count(range.hi)}` : '0 / 0'}</dd><span class="sub">Over the changes below</span></div>
   </dl>
 
@@ -171,11 +171,11 @@
       <div><dt>21st in a row and on</dt><dd class="up">+3</dd></div>
       <div><dt>Listing denied or unlisted</dt><dd class="down">-3</dd></div>
       <div><dt>Removed by staff</dt><dd class="down">-10</dd></div>
-      <div><dt>Every 30 days without an upload</dt><dd class="down">-10</dd></div>
+      <div><dt>Every 30 days without an upload or import, down to 0</dt><dd class="down">-10</dd></div>
       <div><dt>Lowest possible</dt><dd>{count(karma.floor)}</dd></div>
       <div><dt>Instant approval from</dt><dd>{count(karma.threshold)}</dd></div>
     </dl>
-    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload counts against the 30 days, approved or not, so a long review queue never costs points. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Uploads approved instantly earn nothing, each emote counts once, and an emote kept unlisted by choice never counts. While staff have granted instant approval, nothing changes the points.</p>
+    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the 30 days, approved or not, so a long review queue never costs points, and time alone never takes points below 0. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Uploads approved instantly and imports earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
   </details>
   </div>
 {/if}

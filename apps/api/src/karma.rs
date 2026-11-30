@@ -1,6 +1,7 @@
 //! Uploader karma (ADR 0041): points an account earns when a reviewer approves one of its uploads
 //! for public listing, and loses when staff deny or unlist one (-3) or remove one (-10), and by
-//! time (-10 for every full 30 days without an upload, amendment 2). At 100 or more its new
+//! time (-10 for every full 30 days without an upload or import, never below 0; amendment 2).
+//! The floor for penalties is -50. At 100 or more its new
 //! uploads get their public listing approved on upload ("instant approval"); those earn nothing.
 //! Points have no ceiling.
 //!
@@ -8,7 +9,8 @@
 //! 30-day periods since the last upload were already taken off, and every read works out the
 //! rest. Every write first folds the decay in, so it is taken once.
 //!
-//! Amendment 2: an emote its owner kept unlisted (no listing asked for) never moves karma, and
+//! Amendment 2: a listing verdict on an emote its owner kept unlisted (no listing asked for)
+//! never moves karma (a removal by staff still costs), imports never earn, and
 //! staff can grant an account instant approval directly (`accounts.instant_approval_at`), which
 //! pauses its rating: nothing changes it and no decay runs until the flag is removed, and then
 //! the decay clock goes on from where it stood.
@@ -38,8 +40,12 @@ pub const FLOOR: i32 = -50;
 pub const DENIED: i32 = 3;
 /// An emote deleted or taken down by staff.
 pub const REMOVED: i32 = 10;
-/// Lost for every full [`DECAY_DAYS`] since the last upload (any upload, approved or not).
+/// Lost for every full [`DECAY_DAYS`] since the last upload (any upload or import, approved or
+/// not), never below [`DECAY_FLOOR`].
 pub const DECAY: i32 = 10;
+/// Decay alone never takes points below this (owner, 2026/11/30): at or under it, time takes
+/// nothing. Penalties still go down to [`FLOOR`].
+pub const DECAY_FLOOR: i32 = 0;
 pub const DECAY_DAYS: i64 = 30;
 
 /// What an approval adds when it makes the streak `streak`: 1 for the 1st to 10th, 2 for the
@@ -64,12 +70,16 @@ pub fn clock(now: DateTime<Utc>, paused: Option<DateTime<Utc>>) -> DateTime<Utc>
     paused.map_or(now, |p| p.min(now))
 }
 
-/// The points now: the stored ones less the decay not yet taken off, never below [`FLOOR`].
+/// The points now: the stored ones less the decay not yet taken off. Decay stops at
+/// [`DECAY_FLOOR`], and takes nothing from points already at or below it.
 pub fn current(k: &karma::Karma, now: DateTime<Utc>) -> i32 {
+    if k.points <= DECAY_FLOOR {
+        return k.points.max(FLOOR);
+    }
     let due = (periods(k.decay_from, now) - k.decayed_periods).max(0);
     k.points
         .saturating_sub(due.saturating_mul(DECAY))
-        .max(FLOOR)
+        .max(DECAY_FLOOR)
 }
 
 /// `k` with the decay up to `now` taken off and recorded as taken.
@@ -129,7 +139,7 @@ pub fn view(k: &karma::Karma, now: DateTime<Utc>, paused: Option<DateTime<Utc>>)
     let points = current(k, at);
     let next_decay_at = k
         .decay_from
-        .filter(|_| points > FLOOR && paused.is_none())
+        .filter(|_| points > DECAY_FLOOR && paused.is_none())
         .map(|from| {
             let n = i64::from(periods(Some(from), at)) + 1;
             (from + Duration::days(DECAY_DAYS * n)).to_rfc3339()
@@ -174,19 +184,25 @@ pub async fn has_instant_approval(conn: &mut PgConnection, account: Uuid) -> Api
 }
 
 /// Whether karma moves for `owner` because of `emote` at all: not while the rating is paused by
-/// the staff flag, and never for an emote its owner kept unlisted (amendment 2).
-async fn counts(conn: &mut PgConnection, owner: Uuid, emote: Option<Uuid>) -> ApiResult<bool> {
+/// the staff flag, and, for a `listing` verdict (an approval, a denial or an unlisting), never
+/// for an emote its owner kept unlisted (amendment 2). A removal by staff counts either way.
+async fn counts(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    emote: Option<Uuid>,
+    listing: bool,
+) -> ApiResult<bool> {
     if paused_since(&mut *conn, owner).await?.is_some() {
         return Ok(false);
     }
     match emote {
-        Some(e) => karma::listing_requested(conn, e).await.map_err(db_error),
-        None => Ok(true),
+        Some(e) if listing => karma::listing_requested(conn, e).await.map_err(db_error),
+        _ => Ok(true),
     }
 }
 
 /// The decay `k` has not taken off yet at `now`, as history: one change per full period not
-/// folded in, dated at the end of it, until the floor. The same arithmetic as [`current`].
+/// folded in, dated at the end of it, until [`DECAY_FLOOR`]. The same arithmetic as [`current`].
 pub fn decay_events(k: &karma::Karma, now: DateTime<Utc>) -> Vec<karma::NewEvent> {
     let Some(from) = k.decay_from else {
         return Vec::new();
@@ -194,10 +210,10 @@ pub fn decay_events(k: &karma::Karma, now: DateTime<Utc>) -> Vec<karma::NewEvent
     let mut points = k.points;
     let mut out = Vec::new();
     for n in k.decayed_periods.saturating_add(1)..=periods(Some(from), now) {
-        if points <= FLOOR {
+        if points <= DECAY_FLOOR {
             break;
         }
-        let after = points.saturating_sub(DECAY).max(FLOOR);
+        let after = points.saturating_sub(DECAY).max(DECAY_FLOOR);
         out.push(karma::NewEvent {
             at: from + Duration::days(DECAY_DAYS * i64::from(n)),
             kind: KarmaEventKind::Decay.as_str(),
@@ -270,7 +286,7 @@ async fn reviewer_approved(
     emote: Uuid,
     actor: Uuid,
 ) -> ApiResult<()> {
-    if owner == actor || !counts(&mut *conn, owner, Some(emote)).await? {
+    if owner == actor || !counts(&mut *conn, owner, Some(emote), true).await? {
         return Ok(());
     }
     if !karma::count_emote(&mut *conn, emote)
@@ -294,7 +310,8 @@ async fn reviewer_approved(
 }
 
 /// `owner` loses `points` ([`DENIED`] or [`REMOVED`]) because of what `actor` did to `emote`
-/// (nothing when it is the owner, when the owner kept the emote unlisted, or while paused).
+/// (nothing when it is the owner, or while paused; a denial or unlisting of an emote the owner kept
+/// unlisted costs nothing, a removal costs as for any emote).
 pub async fn penalize(
     conn: &mut PgConnection,
     owner: Option<Uuid>,
@@ -305,7 +322,7 @@ pub async fn penalize(
     let Some(owner) = owner.filter(|o| *o != actor) else {
         return Ok(());
     };
-    if !counts(&mut *conn, owner, emote).await? {
+    if !counts(&mut *conn, owner, emote, points < REMOVED).await? {
         return Ok(());
     }
     let kind = if points >= REMOVED {
@@ -737,7 +754,8 @@ mod tests {
         );
         assert_eq!(current(&u, at(119)), 87);
         assert_eq!(current(&u, at(120)), 77);
-        assert_eq!(current(&k, at(3000)), FLOOR);
+        // Decay alone stops at 0.
+        assert_eq!(current(&k, at(3000)), DECAY_FLOOR);
         assert_eq!(current(&karma::Karma::default(), at(3000)), 0);
     }
 
@@ -811,12 +829,18 @@ mod tests {
                 (at(65), "denied", -3, 2, 0),
             ]
         );
-        // Already folded periods aren't written again; decay stops at the floor.
+        // Already folded periods aren't written again; decay stops at 0.
         assert!(decay_events(&after, at(89)).is_empty());
-        let low = super::tests::k(-45, 0, Some(0));
+        let low = super::tests::k(7, 0, Some(0));
         let d = decay_events(&low, at(1000));
         assert_eq!(d.len(), 1);
-        assert_eq!((d[0].delta, d[0].points_after), (-5, FLOOR));
+        assert_eq!((d[0].delta, d[0].points_after), (-7, 0));
+        // Below 0 already: time takes nothing (penalties put it there, and only they go lower).
+        let under = super::tests::k(-45, 0, Some(0));
+        assert!(decay_events(&under, at(1000)).is_empty());
+        assert_eq!(current(&under, at(1000)), -45);
+        assert_eq!(view(&under, at(1000), None).next_decay_at, None);
+        assert_eq!(penalized(&under, REMOVED, at(1000)).points, FLOOR);
         assert!(decay_events(&karma::Karma::default(), at(1000)).is_empty());
     }
 

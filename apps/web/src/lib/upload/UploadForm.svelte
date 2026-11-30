@@ -297,7 +297,7 @@
       <div class="keep" data-testid="keep-unlisted">
         <label class="keep-check" for="keep-{uid}">
           <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" bind:checked={keepUnlisted} disabled={busy} />
-          <span><strong>Keep unlisted</strong><span class="keep-hint">Don’t ask for a public listing. It works by link and in channel sets, stays out of review, and never affects {forOther ? 'their' : 'your'} upload standing.</span></span>
+          <span><strong>Keep unlisted</strong><span class="keep-hint">Don’t ask for a public listing. It works by link and in channel sets, stays out of review, and can’t be denied or unlisted against {forOther ? 'their' : 'your'} upload standing. Removal for breaking the rules still costs points.</span></span>
         </label>
         <a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>
       </div>

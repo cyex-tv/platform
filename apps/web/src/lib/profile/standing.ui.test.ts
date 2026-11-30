@@ -66,7 +66,7 @@ describe('the Upload standing tab', () => {
     gql.mockResolvedValue({ myKarma: karma({ points: 10, instantApproval: false }), myKarmaHistory: history });
     render(StandingSection, { accountId: 'ME', mine: true });
     await screen.findByText('Listing denied or unlisted');
-    expect(screen.getByText('Every 30 days without an upload')).toBeTruthy();
+    expect(screen.getByText('Every 30 days without an upload or import, down to 0')).toBeTruthy();
     expect(screen.getAllByText('-3').length).toBeGreaterThan(0);
   });
 });

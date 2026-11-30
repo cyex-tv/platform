@@ -579,8 +579,8 @@ async fn seventv_statuses_carry_over() {
         )
         .await;
     assert!(
-        !counted,
-        "a pending import earns when a reviewer approves it, like any upload"
+        counted,
+        "a pending import never earns or adds to the streak, even once approved (ADR 0041)"
     );
     let points: Option<i32> = w
         .scalar(
@@ -589,6 +589,15 @@ async fn seventv_statuses_carry_over() {
         )
         .await;
     assert_eq!(points.unwrap_or(0), 0);
+    // An import counts as an upload for the decay clock (ADR 0041, amendment 2).
+    let clock: bool = w
+        .scalar(
+            "SELECT EXISTS (SELECT 1 FROM uploader_karma WHERE account_id = $1
+                            AND decay_from > now() - interval '1 hour')",
+            alice.id,
+        )
+        .await;
+    assert!(clock, "an import starts the decay clock again");
     let mut conn = w.db.conn().await;
     assert_eq!(emotes::count_pending(&mut conn, alice.id).await.unwrap(), 0);
     let from: String = sqlx::query_scalar("SELECT imported_from FROM emotes WHERE id = $1")

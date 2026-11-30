@@ -317,7 +317,8 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
 /// with `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.
 /// `keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips
 /// asking for a public listing: the emote is usable at once, stays unlisted and out of review,
-/// and never moves the owner's karma; `requestEmoteListing` asks later.
+/// and no listing verdict on it moves the owner's karma (a removal by staff still costs);
+/// `requestEmoteListing` asks later.
 #[utoipa::path(
     post,
     path = "/v1/emotes",

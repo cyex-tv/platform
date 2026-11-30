@@ -300,7 +300,7 @@
       </dl>
       {#if notRequested && canEdit}
         <p class="ask-listing" data-testid="ask-listing">
-          <span class="ui-hint">Kept unlisted by choice: not in the review queue, and it never affects your upload standing.</span>
+          <span class="ui-hint">Kept unlisted by choice: not in the review queue, so a listing decision can’t cost upload standing.</span>
           <button type="button" class="ui-btn secondary small" disabled={asking} onclick={askListing}>Ask for public listing</button>
         </p>
       {/if}
