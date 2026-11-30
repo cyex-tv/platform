@@ -14,7 +14,9 @@
   import State from '$lib/components/State.svelte';
   import { clean, count, iso } from '$lib/format';
   import type { MyEmotesQuery } from '$lib/gql/graphql';
-  import { ACCOUNT_EMOTES, MY_EMOTES } from '$lib/queries';
+  import { ACCOUNT_EMOTES, IMPORT_SOURCES, MY_EMOTES } from '$lib/queries';
+  import { openImport } from '$lib/import/import.svelte';
+  import { whyNot, type Source } from '$lib/import/flow';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
 
@@ -56,7 +58,17 @@
       first = false;
     }
   }
-  onMount(more);
+  // Your own uploads: "Import from other platforms" (ADR 0043) when some platform can be used,
+  // otherwise a quiet line saying why. Asked together with the first page, so both appear at once.
+  let sources = $state<Source[] | null>(null);
+  const canImport = $derived(!!sources?.some((s) => s.available));
+  const importWhy = $derived(sources && sources.length && !canImport ? sources.map((s) => `${s.name}: ${whyNot(s)}`).join(' ') : '');
+  onMount(() => {
+    if (accountId) return void more();
+    first = true;
+    const asked = gql(IMPORT_SOURCES, {}).then((r) => (sources = r.importSources)).catch(() => (sources = []));
+    void Promise.all([asked, more()]);
+  });
 
   // Only what needs attention gets a note; approved emotes are the normal case.
   const note = (e: CardEmote) => {
@@ -66,8 +78,14 @@
 </script>
 
 <PageHead title="Uploaded emotes" line={first ? ' ' : `${count(total)} ${total === 1 ? 'emote' : 'emotes'}. ${accountId ? `You manage ${iso(clean(name))}’s emotes. Pending emotes are visible to them, their emote managers, and moderators.` : 'Pending emotes are only visible to you until a moderator reviews them.'}`}>
-  {#snippet actions()}{#if canUpload}<a class="btn btn-s" href={uploadHref}><Icon name="upload" size={15} />Upload</a>{/if}{/snippet}
+  {#snippet actions()}
+    <span class="acts">
+      {#if canUpload}<a class="btn btn-s" href={uploadHref}><Icon name="upload" size={15} />Upload</a>{/if}
+      {#if !accountId && canImport}<button class="btn btn-s" type="button" onclick={openImport}><Icon name="download" size={15} />Import from other platforms</button>{/if}
+    </span>
+  {/snippet}
 </PageHead>
+{#if importWhy && !first}<p class="why">Importing from other platforms isn’t possible right now. {importWhy}</p>{/if}
 
 {#if first}
   <EmoteGrid sheet items={[]} loading skeletons={12} creator={false} />
@@ -84,5 +102,9 @@
 {/if}
 
 <style>
+  /* Upload stays where it is when Import appears: the row grows away from it (left on wide screens). */
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  @media (min-width: 640px) { .acts { flex-direction: row-reverse; } }
+  .why { margin: -12px 0 20px; max-width: 72ch; color: var(--dim); font-size: var(--text-hint); }
   .foot { padding: 24px 0 0; }
 </style>

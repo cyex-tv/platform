@@ -21,6 +21,7 @@
   import { offerConsoleToken } from '$lib/account/console-token';
   import { whatsNew } from '$lib/changelog/seen.svelte';
   import { openUpload, upload, opensDialog, uploadFor, uploadParam, withoutUploadParam } from '$lib/upload/upload.svelte';
+  import { importFlow } from '$lib/import/import.svelte';
 
   let { children } = $props();
   // One shell for every route: AppHeader, main, Footer. Pages (and the signed-in group's layout)
@@ -125,6 +126,17 @@
   $effect(() => {
     if (session.me && upload.open && !UploadDialog) void import('$lib/upload/UploadDialog.svelte').then((m) => (UploadDialog = m.default));
   });
+  // The emote import (ADR 0043): the sign-up prompt asks once per page load whether to show itself
+  // (signed in, not on the sign-in pages); the import dialog is built when it first opens.
+  let ImportPrompt = $state.raw<Component | null>(null);
+  let ImportDialog = $state.raw<Component | null>(null);
+  const prompting = $derived(!!session.me && !session.ended && !/^\/(signin|authorize|restore)(\/|$)/.test(page.url.pathname));
+  $effect(() => {
+    if (prompting && !ImportPrompt) void import('$lib/import/ImportPrompt.svelte').then((m) => (ImportPrompt = m.default));
+  });
+  $effect(() => {
+    if (session.me && importFlow.open && !ImportDialog) void import('$lib/import/ImportDialog.svelte').then((m) => (ImportDialog = m.default));
+  });
   $effect(() => {
     if (shortcuts.open && !ShortcutSheet) void import('$lib/shell/ShortcutSheet.svelte').then((m) => (ShortcutSheet = m.default));
   });
@@ -176,6 +188,8 @@
 <Toasts />
 {#if ShortcutSheet}<ShortcutSheet />{/if}
 {#if session.me && UploadDialog}<UploadDialog />{/if}
+{#if session.me && ImportDialog}<ImportDialog />{/if}
+{#if ImportPrompt}<ImportPrompt />{/if}
 <SignInDialog />
 
 <style>
