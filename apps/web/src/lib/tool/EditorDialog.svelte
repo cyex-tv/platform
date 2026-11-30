@@ -1,18 +1,21 @@
 <script lang="ts">
   // The permissions dialog for an account editor (ADR 0014): which sets they may edit (a dropdown:
-  // all, new ones included, or a few), "Everything", and the permissions in small groups, two
-  // columns of one-line rows; what each one allows is a tooltip (hover, or keyboard focus) read out
+  // all, new ones included, or a few; left out when `sets` is null), "Admin" (every permission),
+  // and the permissions in small groups, each heading a tickbox for its group (Admin and the
+  // headings are tri-state: a dash when only some are ticked), two columns of one-line rows;
+  // what each one allows is a tooltip (hover, or keyboard focus) read out
   // as the box's description. It fits the window without scrolling; on phones it is a full-height
   // sheet whose body scrolls and whose footer stays put. Adding someone and changing an editor open
   // the same dialog; Save applies at once (no invitation step).
   //   <EditorDialog bind:this={d} held={held} mine={scope} sets={sets} onsave={...} />
   //   d.open(account, { permissions, scope }, 'add' | 'edit')
+  // Adding starts from a person picked in a search; the dialog never asks who.
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { clean } from '$lib/format';
   import type { EditorPermission } from '$lib/gql/graphql';
   import SetScopePicker from './SetScopePicker.svelte';
-  import { ALL_SETS, GROUPS, allOn, grantable, setAll, toggle, type Scope } from './editors';
+  import { ALL_SETS, GROUPS, grantable, setAll, setGroup, toggle, triState, type Scope } from './editors';
 
   type Who = { id: string; displayName: string; avatar?: string | null };
   type SetOption = { id: string; name: string; kind?: string };
@@ -28,8 +31,8 @@
     held: ReadonlySet<EditorPermission>;
     /** The sets the caller may grant; a limited manager can't hand out "All sets". */
     mine?: Scope;
-    /** The account's sets, for the "Sets they can edit" dropdown. */
-    sets: readonly SetOption[];
+    /** The account's sets, for the "Sets they can edit" dropdown; null leaves the dropdown out (and the sets as they are). */
+    sets: readonly SetOption[] | null;
     onsave: (who: Who, permissions: EditorPermission[], scope: Scope) => Promise<void>;
     /** A failed save as a sentence shown in the dialog. */
     describe: (e: unknown) => string;
@@ -45,8 +48,8 @@
   let problem = $state('');
 
   const offer = $derived(grantable(held));
-  const everything = $derived(allOn(picked, offer));
-  const some = $derived(picked.length > 0 && !everything);
+  const admin = $derived(triState(picked, offer));
+  const groupOffer = (g: (typeof GROUPS)[number]) => g.items.filter((p) => held.has(p.key));
 
   export function open(account: Who, start: { permissions: readonly EditorPermission[]; scope: Scope }, as: 'add' | 'edit') {
     who = account;
@@ -128,22 +131,33 @@
       <button class="ui-icon close" type="button" aria-label="Close" disabled={busy} onclick={() => dialog.close()}><Icon name="x" size={18} /></button>
     </div>
     <div class="body">
-      <div class="sets">
-        <span class="ui-label" id="ed-sets-label">Sets they can edit</span>
-        <SetScopePicker bind:scope bind:open={setsOpen} {mine} {sets} labelledby="ed-sets-label" />
-        <span class="ui-hint">{scope.all ? 'Every set, and any set made later.' : 'Only these sets; they can’t make new ones.'}</span>
-      </div>
+      {#if sets}
+        <div class="sets">
+          <span class="ui-label" id="ed-sets-label">Sets they can edit</span>
+          <SetScopePicker bind:scope bind:open={setsOpen} {mine} {sets} labelledby="ed-sets-label" />
+          <span class="ui-hint">{scope.all ? 'Every set, and any set made later.' : 'Only these sets; they can’t make new ones.'}</span>
+        </div>
+      {/if}
 
-      <label class="ui-check all" class:on={everything}>
-        <input type="checkbox" checked={everything} indeterminate={some} onchange={(e) => (picked = setAll(e.currentTarget.checked, offer))} />
-        <span class="name">Everything</span>
-        <span class="ui-hint">{held.size < GROUPS.flatMap((g) => g.items).length ? 'that you can grant' : 'on this account'}</span>
+      <label class="ui-check all" class:on={admin === 'all'}>
+        <input type="checkbox" checked={admin === 'all'} indeterminate={admin === 'some'} disabled={!offer.length}
+          onchange={(e) => (picked = setAll(e.currentTarget.checked, offer))} aria-describedby="ed-admin-hint" />
+        <span class="name">Admin</span>
+        <span class="ui-hint" id="ed-admin-hint">{held.size < GROUPS.flatMap((g) => g.items).length ? 'Every permission you can grant' : 'Every permission on this account'}</span>
       </label>
 
       <div class="groups">
         {#each GROUPS as g (g.label)}
+          {@const gOffer = groupOffer(g)}
+          {@const gState = triState(picked, gOffer)}
           <fieldset class="group">
-            <legend class="ui-label">{g.label}</legend>
+            <legend class="ui-label">
+              <label class="head-check" class:off={!gOffer.length}>
+                <input type="checkbox" checked={gState === 'all'} indeterminate={gState === 'some'} disabled={!gOffer.length}
+                  onchange={(e) => (picked = setGroup(picked, g, held, e.currentTarget.checked))} />
+                <span>{g.label}</span>
+              </label>
+            </legend>
             {#each g.items as p (p.key)}
               {@const can = held.has(p.key)}
               {@const on = picked.includes(p.key)}
@@ -199,6 +213,11 @@
   .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
   .group { margin: 0; padding: 0; border: 0; min-width: 0; }
   .group legend { padding: 0; margin-bottom: 2px; }
+  /* The group's heading is its tickbox: the label's small caps beside a box lined up with the rows'. */
+  .head-check { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+  .head-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+  .head-check input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .head-check.off { cursor: default; color: var(--dim); }
   .perm { position: relative; font-size: var(--t-small); }
   .perm label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
   .perm input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
@@ -224,7 +243,7 @@
     .perm:hover .tip { opacity: 1; transform: none; transition-delay: var(--delay-tip, .4s); }
   }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .tip { transform: none; transition: opacity var(--fast); } }
-  @media (pointer: coarse) { .perm label, .all { min-height: 44px; } }
+  @media (pointer: coarse) { .perm label, .all, .head-check { min-height: 44px; } }
 
   /* Phones: a full-height sheet; the body scrolls, the footer stays at the bottom. */
   @media (max-width: 639.98px) {
