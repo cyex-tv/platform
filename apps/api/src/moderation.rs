@@ -1299,7 +1299,9 @@ pub async fn update(
     let retagged = tags.as_ref().is_some_and(|t| {
         t.iter().collect::<BTreeSet<_>>() != old_tags.iter().collect::<BTreeSet<_>>()
     });
+    // An emote its owner kept unlisted has no listing to review again (ADR 0041, amendment 2).
     let resubmit = before.state == EmoteState::Approved
+        && before.listing_requested
         && (renamed || retagged)
         && !edit_any
         && !has(&held, permissions::EMOTES_REVIEW);
@@ -1377,6 +1379,90 @@ pub async fn update(
     if before.state == EmoteState::Approved || after.state == EmoteState::Approved {
         announce(&mut tx, id, EventType::EmoteUpdated).await?;
     }
+    tx.commit().await.map_err(sqlx_error)?;
+    build(state, &mut conn, &after).await
+}
+
+/// `409 listing_not_requestable`: the emote wasn't kept unlisted, or staff decided its listing.
+fn listing_not_requestable() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "listing_not_requestable",
+        "Only an emote kept unlisted can be sent to review for a public listing.",
+    )
+}
+
+/// The owner (or an account editor with `emote_manage`, audited as such) asks for the public
+/// listing of an emote they kept unlisted on upload (ADR 0041, amendment 2): it goes to the
+/// review queue like a new upload, with normal karma, and counts against the pending cap. It
+/// isn't approved instantly. Audited as `emote.listing_requested`.
+pub async fn request_listing(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Emote> {
+    let id = parse_id(id)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let before = row(&mut tx, id).await?.ok_or_else(not_found)?;
+    let owner = before.owner == Some(caller.account_id);
+    let editor = !owner
+        && editor_of_owner(&mut tx, caller, before.owner, EditorPermission::EmoteManage).await?;
+    if !owner && !editor {
+        return Err(forbidden("Only the emote's owner can ask for its listing."));
+    }
+    not_restricted(&mut tx, caller.account_id, YOU_RESTRICTED).await?;
+    let Some(account) = before.owner else {
+        return Err(not_found());
+    };
+    if editor {
+        not_restricted(&mut tx, account, OWNER_RESTRICTED).await?;
+    }
+    if before.listing_requested || before.state != EmoteState::Approved {
+        return Err(listing_not_requestable());
+    }
+    if !caller.owner {
+        emotes::lock_upload_quota(&mut tx, &[account])
+            .await
+            .map_err(db_error)?;
+        let max = state
+            .limits
+            .load(&state.db, account)
+            .await
+            .get(crate::limits::AccountLimit::PendingEmotes);
+        let pending = emotes::count_pending(&mut tx, account)
+            .await
+            .map_err(db_error)?;
+        if pending >= i64::from(max) {
+            return Err(crate::upload::too_many_pending(max, editor));
+        }
+    }
+    emotes::request_listing(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(listing_not_requestable)?;
+    let after = row(&mut tx, id).await?.ok_or_else(not_found)?;
+    let change = (
+        Some(json!({ "state": before.state, "listing_requested": false })),
+        Some(json!({ "state": after.state, "listing_requested": true })),
+    );
+    if editor {
+        write_editor_audit(
+            &mut tx,
+            caller,
+            "emote.listing_requested",
+            id,
+            account,
+            change.0,
+            change.1,
+        )
+        .await?;
+    } else {
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new("emote.listing_requested", "emote", &ids::to_text(id))
+                .change(change.0, change.1),
+        )
+        .await?;
+    }
+    announce(&mut tx, id, EventType::EmoteUpdated).await?;
     tx.commit().await.map_err(sqlx_error)?;
     build(state, &mut conn, &after).await
 }

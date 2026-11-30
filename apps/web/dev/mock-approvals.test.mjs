@@ -45,7 +45,7 @@ describe('uploads', () => {
   it('start unlisted with both approvals pending, and private stays private', async () => {
     const a = await (await upload({ name: 'apprA' })).json();
     expect(a.visibility).toBe('unlisted');
-    expect(a.approvals).toEqual({ public_listing: 'pending', personal_use: 'pending' });
+    expect(a.approvals).toEqual({ public_listing: 'pending', personal_use: 'pending', listing_requested: true });
     const b = await (await upload({ name: 'apprB', private: 'true' })).json();
     expect(b.visibility).toBe('private');
     // `public` means "not private": still unlisted until reviewed.

@@ -333,7 +333,7 @@ async fn an_upload_lands_unlisted_with_both_approvals_pending_and_in_the_queue()
     assert_eq!(body["visibility"], "unlisted");
     assert_eq!(
         body["approvals"],
-        json!({ "public_listing": "pending", "personal_use": "pending" })
+        json!({ "public_listing": "pending", "personal_use": "pending", "listing_requested": true })
     );
     let id = body["id"].as_str().unwrap().to_owned();
 

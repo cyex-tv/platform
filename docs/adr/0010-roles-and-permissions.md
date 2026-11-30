@@ -125,7 +125,7 @@ Owner rule: every ability described as "admins and users with the proper perms" 
 | Someone else's profile Overview and Editors tabs (read-only; `accountEditors(accountId)` with each editor's permissions) | `users.view` (website only; the API refused the list) | `accounts.view_private` | `users.view` |
 | Set the "all cosmetics" flag (`setAllCosmetics`) | `cosmetics.grant` | `cosmetics.grant_all` (reading the flag also takes `cosmetics.grant` or `entitlements.view`, as before) | `cosmetics.grant` |
 | An account's restriction history (`accountRestrictions`) | `users.view` or any restrict permission | `users.restriction_history` | `users.view`, `users.restrict`, `users.restrict_uploads`, `users.restrict_tickets`, `users.block` |
-| Someone else's upload standing and its history (`accountKarma`, `accountKarmaHistory`) | `users.view`, `users.restrict`, `users.restrict_uploads` | `users.karma` | those three |
+| Someone else's upload standing and its history beyond the public view (ADR 0041 amendment 2 made `accountKarma` and `accountKarmaHistory` public: what stays staff-only is the names of private emotes in the history and the "Instant approval" flag, `accountInstantApproval`, which `uploads.grant_instant` also reads) | `users.view`, `users.restrict`, `users.restrict_uploads` | `users.karma` | those three |
 | Reset it (`resetAccountKarma`) | `users.restrict`, `users.restrict_uploads` | `users.karma_reset` | those two |
 
 `accounts.view_private` reaches the same accounts as `editors.manage_any`: never the owners' (`owner_protected`) and only below your highest role (`not_below_you`). Where it is refused, the website shows the public names instead.

@@ -138,6 +138,15 @@ export const EMOTE_REVIEW_APPROVALS = graphql(`
   }
 `);
 
+// Ask for the public listing of an emote kept unlisted on upload (ADR 0041, amendment 2).
+export const REQUEST_EMOTE_LISTING = graphql(`
+  mutation RequestEmoteListing($id: String!) {
+    requestEmoteListing(id: $id) {
+      ...EmoteFields
+    }
+  }
+`);
+
 // Merge an emote into another (ADR 0040): what it would do, then doing it. `emotes.merge`.
 export const EMOTE_MERGE_PREVIEW = graphql(`
   query EmoteMergePreview($id: String!, $intoId: String!) {

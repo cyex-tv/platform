@@ -76,6 +76,9 @@ pub const EDITORS_MANAGE_ANY: &str = "editors.manage_any";
 pub const REVIEW_SETTINGS: &str = "review.settings";
 /// Set, change and end the site announcement under the header. Audited.
 pub const SITE_ANNOUNCE: &str = "site.announce";
+/// Give an account instant approval directly (ADR 0041, amendment 2): its uploads skip review
+/// whatever its karma, which is paused meanwhile. Audited; the account is told.
+pub const UPLOADS_GRANT_INSTANT: &str = "uploads.grant_instant";
 
 // Staff permissions of their own (ADR 0010, amendment 2026/11/30): each ability staff had
 // through a broader permission is now one a role switches on or off by itself. A migration gave
@@ -138,6 +141,7 @@ pub const ALL: &[&str] = &[
     EMOTES_REVIEW_PERSONAL,
     EMOTES_TRANSFER,
     EMOTES_MERGE,
+    UPLOADS_GRANT_INSTANT,
     EVENTS_MANAGE,
     EVENTS_GRANT,
     EVENTS_EDIT_HELD,

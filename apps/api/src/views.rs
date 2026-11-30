@@ -111,6 +111,7 @@ fn emote(
         approvals: EmoteApprovals {
             public_listing: row.listing_review,
             personal_use: row.personal_review,
+            listing_requested: row.listing_requested,
         },
         animated: row.animated,
         tags: tags.get(&row.id).cloned().unwrap_or_default(),

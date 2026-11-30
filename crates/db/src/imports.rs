@@ -222,9 +222,10 @@ pub async fn count_imported(
 }
 
 /// The approvals an imported emote starts with (ADR 0043). `listing` approved or denied makes the
-/// emote usable (`approved`), with no reviewer and counted for karma, so it never earns points;
-/// pending leaves it in the review queue, where a reviewer's verdict moves karma as for any
-/// upload. A personal-use verdict carries `personal_reason`.
+/// emote usable (`approved`), with no reviewer; pending leaves it in the review queue. Either way
+/// it is counted for karma at once, so a reviewer's approval never earns points or adds to the
+/// streak (ADR 0041, amendment 2); penalties still apply. A personal-use verdict carries
+/// `personal_reason`.
 pub async fn set_carried_status(
     conn: &mut PgConnection,
     emote_id: Uuid,
@@ -236,7 +237,7 @@ pub async fn set_carried_status(
     sqlx::query(
         "UPDATE emotes
             SET imported_from = $2,
-                karma_counted = ($3 <> 'pending'),
+                karma_counted = true,
                 state = CASE WHEN $3 = 'pending' THEN 'pending' ELSE 'approved' END,
                 listing_review = $3,
                 reviewed_by = NULL,

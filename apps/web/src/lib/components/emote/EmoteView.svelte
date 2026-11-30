@@ -15,7 +15,7 @@
   //         in the address) with a pager in the tab bar. "Edit emote" opens a pop-up (ADR 0039).
   // Under 900px the columns stack; phones get the actions in a bar fixed to the bottom.
   import { onMount } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import EmoteActions from '$lib/components/EmoteActions.svelte';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
@@ -31,7 +31,10 @@
   import ActivityTab from './ActivityTab.svelte';
   import ChannelsTab from './ChannelsTab.svelte';
   import EditEmoteDialog from './EditEmoteDialog.svelte';
-  import { approvalTone, approvalWord } from './approvals';
+  import { approvalTone, approvalWord, listingNotRequested, listingWord } from './approvals';
+  import { gql } from '$lib/api';
+  import { REQUEST_EMOTE_LISTING } from '$lib/queries';
+  import { fail, notify } from '$lib/tool/notices.svelte';
   import Pager from './Pager.svelte';
   import { canReport, chatDefault, chatWords, flagsOf, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type EmoteChannel, type PageEmote } from './emote-page';
   import type { PagerState } from './pager';
@@ -104,7 +107,23 @@
   const editHref = $derived(canEdit ? `/me/emotes/${encodeURIComponent(e.id)}` : null);
   let editDialog = $state<EditEmoteDialog>();
   const onedit = $derived(canOpenEdit ? () => editDialog?.open() : null);
-  const approvals = $derived(e.approvals ?? { publicListing: 'PENDING' as const, personalUse: 'PENDING' as const });
+  const approvals = $derived(e.approvals ?? { publicListing: 'PENDING' as const, personalUse: 'PENDING' as const, listingRequested: true });
+  // Kept unlisted on upload (ADR 0041, amendment 2): its listing reads "Not requested", and who may
+  // edit it can send it to review for a public listing.
+  const notRequested = $derived(listingNotRequested(approvals));
+  let asking = $state(false);
+  async function askListing() {
+    asking = true;
+    try {
+      await gql(REQUEST_EMOTE_LISTING, { id: e.id });
+      notify(`${clean(e.name)} went to review for a public listing.`);
+      await invalidateAll();
+    } catch (err) {
+      fail(err);
+    } finally {
+      asking = false;
+    }
+  }
 
   // Motion follows the reader's setting: the still frame under reduced motion, no pause button.
   const reduced = $derived(reducedMotion.matches);
@@ -276,9 +295,15 @@
         {#if trending}<div><dt>Added in 7 days</dt><dd class="num">+{count(trending.channels)}</dd></div>{/if}
         {#if trending}<div><dt>Trending</dt><dd class="num">#{trending.rank}</dd></div>{/if}
         {#if uploaded}<div><dt>Uploaded</dt><dd class="num"><time datetime={e.createdAt}>{uploaded}</time></dd></div>{/if}
-        <div data-fact="listing"><dt>Public listing</dt><dd class={approvalTone(approvals.publicListing)}>{#if approvals.publicListing === 'APPROVED'}<Icon name="check" size={12} stroke={2.4} />{/if}{approvalWord(approvals.publicListing)}</dd></div>
+        <div data-fact="listing"><dt>Public listing</dt><dd class={notRequested ? 'off' : approvalTone(approvals.publicListing)}>{#if approvals.publicListing === 'APPROVED'}<Icon name="check" size={12} stroke={2.4} />{/if}{listingWord(approvals)}</dd></div>
         <div data-fact="personal"><dt>Personal use</dt><dd class={approvalTone(approvals.personalUse)}>{#if approvals.personalUse === 'APPROVED'}<Icon name="check" size={12} stroke={2.4} />{/if}{approvalWord(approvals.personalUse)}</dd></div>
       </dl>
+      {#if notRequested && canEdit}
+        <p class="ask-listing" data-testid="ask-listing">
+          <span class="ui-hint">Kept unlisted by choice: not in the review queue, so a listing decision can’t cost upload standing.</span>
+          <button type="button" class="ui-btn secondary small" disabled={asking} onclick={askListing}>Ask for public listing</button>
+        </p>
+      {/if}
 
       {#if tabs.length}
         <section class="tabbed" aria-label="Channels, activity, and more by the creator">
@@ -429,6 +454,7 @@
   dd.num { font-variant-numeric: tabular-nums; }
   dd.ok :global(.icon) { color: var(--accent-text); }
   dd.wait, dd.off { color: var(--muted); }
+  .ask-listing { margin: 8px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
   /* The tabs: a strip over hairline-ruled rows. */
   .tabbed { min-width: 0; }

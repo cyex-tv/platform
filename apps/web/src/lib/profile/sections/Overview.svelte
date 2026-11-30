@@ -35,8 +35,7 @@
   import { editorsOf, libraryOf, profileOf, publicSetsOf, type Channel, type Editor, type ProfileSet } from '../data.svelte';
   import { notificationsHref, sectionHref } from '../rows';
 
-  // `karma`: whether the viewer may read this account's upload standing (their own, or users.karma).
-  let { accountId, mine = true, karma: seesKarma = true }: { accountId: string; mine?: boolean; karma?: boolean } = $props();
+  let { accountId, mine = true }: { accountId: string; mine?: boolean } = $props();
 
   type Tile<T> = { data: T | null; failed: boolean };
   const tile = <T,>(): Tile<T> => ({ data: null, failed: false });
@@ -90,7 +89,7 @@
       load(uploads, gql(SEARCH_BY_OWNER, { owner: accountId, page: 1, perPage: 6, sort: 'NEW' }).then((r) => r.searchEmotes));
       // Names only, and the manager's full list when the API allows it.
       load(editors, editorsOf(accountId, false).catch(() => profile.then((p) => (p?.editors ?? []).map((e) => ({ account: e })))));
-      if (seesKarma) load(karma, gql(ACCOUNT_KARMA, { accountId }).then((r) => r.accountKarma));
+      load(karma, gql(ACCOUNT_KARMA, { accountId }).then((r) => r.accountKarma));
       wantLooks([accountId]);
     }
     load(activity, loadActivity(accountId, null, fetch, {}).then((p) => p.items.slice(0, 5)));
@@ -124,7 +123,7 @@
     {@render stat('Paints owned', owned.data?.paints, sectionHref(accountId, 'cosmetics'), owned.failed)}
   {:else}
     {@render stat('Activity', activity.data?.length, sectionHref(accountId, 'activity'), activity.failed)}
-    {#if seesKarma}{@render stat('Karma', karma.data?.points, sectionHref(accountId, 'standing'), karma.failed)}{/if}
+    {@render stat('Karma', karma.data?.points, sectionHref(accountId, 'standing'), karma.failed)}
   {/if}
 </ul></div>
 
@@ -166,12 +165,10 @@
       {:else}{@render waiting(uploads)}{/if}
     </Section>
 
-    {#if seesKarma}
-      <Section title="Upload standing" count={karma.data?.instantApproval ? 'Instant approval' : undefined} id="ov-ka">
-        {#if karma.data}<KarmaStanding karma={karma.data} own={mine} breakdown={sectionHref(accountId, 'standing')} />
-        {:else}{@render waiting(karma)}{/if}
-      </Section>
-    {/if}
+    <Section title="Upload standing" count={karma.data?.instantApproval ? 'Instant approval' : undefined} id="ov-ka">
+      {#if karma.data}<KarmaStanding karma={karma.data} own={mine} breakdown={sectionHref(accountId, 'standing')} />
+      {:else}{@render waiting(karma)}{/if}
+    </Section>
 
     <Section title="Editors" count={editors.data ? count(editors.data.length) : undefined} id="ov-ed">
       {#snippet actions()}{@render more(sectionHref(accountId, 'editors'), 'Manage')}{/snippet}

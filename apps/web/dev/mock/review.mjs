@@ -22,7 +22,7 @@ export const PENDING = Array.from({ length: Number(process.env.MOCK_PENDING ?? 6
   if (i % 9 === 4) {
     e.files = [1, 2, 3, 4].map((k) => ({ name: `${k}x.webp`, format: 'WEBP', scale: k, width: 128 * k, height: 32 * k, size: 900 * k, isStatic: false }));
     e.flags = { ...e.flags, wide: true };
-    e.approvals = { publicListing: 'PENDING', personalUse: 'DENIED' };
+    e.approvals = { publicListing: 'PENDING', personalUse: 'DENIED', listingRequested: true };
   }
   return e;
 });
@@ -91,8 +91,9 @@ const isSub = (e) => SUBSCRIBERS.has(e.owner?.id);
 const DAY = 86_400_000;
 const stepFor = (streak) => (streak <= 10 ? 1 : streak <= 20 ? 2 : 3);
 // Its history (amendment 1), replayed from a script so the standing and the history agree: a
-// first streak, a denied listing, a second streak, a month without approvals (decay, stored when
-// the takedown folded it in), a takedown, then a long streak up to 9 days ago.
+// first streak, a denied listing (-3 since amendment 2), a second streak, a month without uploads
+// (decay, stored when the takedown folded it in), a takedown, then a long streak up to 9 days ago.
+// `decayFrom` is the last upload (amendment 2: the decay clock runs from it).
 export const KARMA_EVENTS = new Map();
 let MY_KARMA;
 {
@@ -115,29 +116,51 @@ let MY_KARMA;
       streak += 1;
       points += stepFor(streak);
       last = at;
-    } else if (kind === 'DECAY') points = Math.max(-50, points - 10);
+    } else if (kind === 'DECAY') points = Math.max(0, points - 10);
     else {
-      points = Math.max(-50, points - (kind === 'REMOVED' ? 10 : 4));
+      points = Math.max(-50, points - (kind === 'REMOVED' ? 10 : 3));
       streak = 0;
     }
     const e = kind === 'DECAY' ? null : MINE[i % MINE.length];
     out.push({ at, kind, delta: points - before, pointsAfter: points, streakAfter: streak, emoteId: e?.id ?? null, emoteName: e?.name ?? null, derived: false });
   });
   KARMA_EVENTS.set(ME_ID, out.reverse());
-  MY_KARMA = { points, streak, lastApprovedAt: last };
+  MY_KARMA = { points, streak, lastApprovedAt: last, decayFrom: new Date(NOW - 4 * DAY).toISOString() };
 }
-export const KARMA = new Map([[ME_ID, MY_KARMA]]);
+// Others' standings, public since amendment 2: OTHERS[1] above the threshold (no ceiling), and
+// OTHERS[0] (an account the mock account uploads for) with the staff flag, so its rating is paused.
+const ago = (d) => new Date(NOW - d * DAY).toISOString();
+export const KARMA = new Map([
+  [ME_ID, MY_KARMA],
+  [OTHERS[1].id, { points: 124, streak: 36, lastApprovedAt: ago(3), decayFrom: ago(2) }],
+  [OTHERS[0].id, { points: 42, streak: 5, lastApprovedAt: ago(40), decayFrom: ago(25) }],
+]);
+KARMA_EVENTS.set(OTHERS[1].id, [
+  { at: ago(3), kind: 'APPROVED', delta: 3, pointsAfter: 124, streakAfter: 36, emoteId: null, emoteName: 'peepoWave', derived: false },
+  { at: ago(9), kind: 'DENIED', delta: -3, pointsAfter: 121, streakAfter: 0, emoteId: null, emoteName: 'blurryCat', derived: false },
+]);
+// The staff "Instant approval" flag (amendment 2): account id -> { since, by }. MOCK_INSTANT=1 gives
+// it to the mock account too.
+export const INSTANT_FLAG = new Map([[OTHERS[0].id, { since: ago(20), by: OTHERS[3].id }]]);
+if (process.env.MOCK_INSTANT === '1') INSTANT_FLAG.set(ME_ID, { since: ago(1), by: OTHERS[3].id });
+const pausedAt = (id) => {
+  const f = INSTANT_FLAG.get(id);
+  return f ? Math.min(Date.now(), Date.parse(f.since)) : null;
+};
+const blank = () => ({ points: 0, streak: 0, lastApprovedAt: null, decayFrom: null });
 /** An account's history as `myKarmaHistory` / `accountKarmaHistory` answer it: the stored changes, the decay not stored yet on top, and the series. */
 export function karmaHistoryOf(id, first = 50) {
-  const k = KARMA.get(id) ?? { points: 0, streak: 0, lastApprovedAt: null };
+  const k = KARMA.get(id) ?? blank();
   const stored = KARMA_EVENTS.get(id) ?? [];
   const derived = [];
-  if (k.lastApprovedAt) {
+  if (k.decayFrom) {
     let p = k.points;
-    const periods = Math.floor((Date.now() - Date.parse(k.lastApprovedAt)) / (30 * DAY));
-    for (let n = 1; n <= periods && p > -50; n++) {
-      const after = Math.max(-50, p - 10);
-      derived.unshift({ at: new Date(Date.parse(k.lastApprovedAt) + n * 30 * DAY).toISOString(), kind: 'DECAY', delta: after - p, pointsAfter: after, streakAfter: k.streak, emoteId: null, emoteName: null, derived: true });
+    const at = pausedAt(id) ?? Date.now();
+    const periods = Math.floor((at - Date.parse(k.decayFrom)) / (30 * DAY));
+    // Decay alone stops at 0 (ADR 0041, amendment 2).
+    for (let n = 1; n <= periods && p > 0; n++) {
+      const after = Math.max(0, p - 10);
+      derived.unshift({ at: new Date(Date.parse(k.decayFrom) + n * 30 * DAY).toISOString(), kind: 'DECAY', delta: after - p, pointsAfter: after, streakAfter: k.streak, emoteId: null, emoteName: null, derived: true });
       p = after;
     }
   }
@@ -150,13 +173,23 @@ export function karmaHistoryOf(id, first = 50) {
   ];
   return { events, series };
 }
-/** An account's standing as `myKarma` / `accountKarma` answer it: decay worked out from the last approval. */
+/** An account's standing as `myKarma` / `accountKarma` answer it: decay worked out from the last upload, frozen while paused. */
 export function karmaOf(id) {
-  const k = KARMA.get(id) ?? { points: 0, streak: 0, lastApprovedAt: null };
-  const periods = k.lastApprovedAt ? Math.floor((Date.now() - Date.parse(k.lastApprovedAt)) / (30 * DAY)) : 0;
-  const points = Math.max(-50, k.points - 10 * periods);
-  const nextDecayAt = k.lastApprovedAt && points > -50 ? new Date(Date.parse(k.lastApprovedAt) + (periods + 1) * 30 * DAY).toISOString() : null;
-  return { points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: 100, floor: -50, instantApproval: points >= 100, lastApprovedAt: k.lastApprovedAt, nextDecayAt };
+  const k = KARMA.get(id) ?? blank();
+  const paused = pausedAt(id);
+  const at = paused ?? Date.now();
+  const periods = k.decayFrom ? Math.floor((at - Date.parse(k.decayFrom)) / (30 * DAY)) : 0;
+  const points = k.points <= 0 ? k.points : Math.max(0, k.points - 10 * periods);
+  const nextDecayAt = k.decayFrom && points > 0 && paused === null ? new Date(Date.parse(k.decayFrom) + (periods + 1) * 30 * DAY).toISOString() : null;
+  return { points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: 100, floor: -50, instantApproval: paused !== null || points >= 100, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
+}
+/** `accountInstantApproval` / `setInstantApproval`'s answer. */
+export const instantFlagOf = (id) => ({ accountId: id, enabled: INSTANT_FLAG.has(id), since: INSTANT_FLAG.get(id)?.since ?? null, by: INSTANT_FLAG.get(id)?.by ?? null });
+/** An upload to `id`: the decay clock starts again, unless paused. */
+export function karmaUploaded(id) {
+  if (INSTANT_FLAG.has(id)) return;
+  const now = karmaOf(id);
+  KARMA.set(id, { ...(KARMA.get(id) ?? blank()), points: now.points, decayFrom: new Date().toISOString() });
 }
 export function reviewQueueAnswer(v) {
   const f = v.filter ?? {};
@@ -209,7 +242,7 @@ const keepVisibility = (e) => {
 };
 /** Decides the public listing: the emote can be used either way (`state` approved), listed only on APPROVED. */
 export function decideListing(e, to) {
-  e.approvals = { ...(e.approvals ?? { personalUse: 'PENDING' }), publicListing: to };
+  e.approvals = { ...(e.approvals ?? { personalUse: 'PENDING', listingRequested: true }), publicListing: to };
   if (e.state === 'PENDING') {
     e.state = 'APPROVED';
     const at = PENDING.indexOf(e);
@@ -220,14 +253,14 @@ export function decideListing(e, to) {
   keepVisibility(e);
 }
 export function decidePersonal(e, to) {
-  e.approvals = { ...(e.approvals ?? { publicListing: 'PENDING' }), personalUse: to };
+  e.approvals = { ...(e.approvals ?? { publicListing: 'PENDING', listingRequested: true }), personalUse: to };
 }
 /** Refuses an emote outright: rejected, both approvals denied. */
 export function rejectOutright(e) {
   const at = PENDING.indexOf(e);
   if (at >= 0) PENDING.splice(at, 1);
   e.state = 'REJECTED';
-  e.approvals = { publicListing: 'DENIED', personalUse: 'DENIED' };
+  e.approvals = { publicListing: 'DENIED', personalUse: 'DENIED', listingRequested: true };
   keepVisibility(e);
   REVIEWED_AT.set(e.id, new Date().toISOString());
   if (!RESOLVED.includes(e)) RESOLVED.unshift(e);

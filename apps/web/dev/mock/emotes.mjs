@@ -10,7 +10,7 @@ export const DAY = 86400_000;
 // both, rejected and taken down both denied. Seeds below change a few (personal use pending or denied).
 export const approvalsOf = (state) => {
   const v = state === 'APPROVED' ? 'APPROVED' : state === 'PENDING' ? 'PENDING' : 'DENIED';
-  return { publicListing: v, personalUse: v };
+  return { publicListing: v, personalUse: v, listingRequested: true };
 };
 
 export const emote = (i, owner = OTHERS[i % OTHERS.length], state = 'APPROVED') => {
@@ -182,15 +182,18 @@ ALL[11].visibility = 'PRIVATE';
 ALL[12].visibility = 'UNLISTED';
 // The listing follows the review (ADR 0039): an unlisted emote's listing was denied, and staff look
 // at its personal use in the personal queue. A few more approved emotes wait there, one was denied.
-ALL[12].approvals = { publicListing: 'DENIED', personalUse: 'PENDING' };
-for (const i of [20, 21, 22]) ALL[i].approvals = { publicListing: 'APPROVED', personalUse: 'PENDING' };
-ALL[23].approvals = { publicListing: 'APPROVED', personalUse: 'DENIED' };
+ALL[12].approvals = { publicListing: 'DENIED', personalUse: 'PENDING', listingRequested: true };
+for (const i of [20, 21, 22]) ALL[i].approvals = { publicListing: 'APPROVED', personalUse: 'PENDING', listingRequested: true };
+ALL[23].approvals = { publicListing: 'APPROVED', personalUse: 'DENIED', listingRequested: true };
 // NSFW emotes aren't allowed (ADR 0020, amendment 2026/11/22): `flags.nsfw` is always false.
 export const MINE = Array.from({ length: 9 }, (_, i) =>
   emote(600 + i, ME_SUMMARY, i < 2 ? 'PENDING' : i === 2 ? 'REJECTED' : 'APPROVED'));
 MINE[4].visibility = 'UNLISTED';
-MINE[4].approvals = { publicListing: 'DENIED', personalUse: 'PENDING' };
-MINE[5].approvals = { publicListing: 'APPROVED', personalUse: 'PENDING' };
+MINE[4].approvals = { publicListing: 'DENIED', personalUse: 'PENDING', listingRequested: true };
+MINE[5].approvals = { publicListing: 'APPROVED', personalUse: 'PENDING', listingRequested: true };
+// Kept unlisted on upload (ADR 0041, amendment 2): usable, its listing not asked for ("Not requested").
+MINE[6].visibility = 'UNLISTED';
+MINE[6].approvals = { publicListing: 'PENDING', personalUse: 'PENDING', listingRequested: false };
 // An upload whose transcode ran out of attempts: no files, shown as failed (notification
 // `emote.failed`, see account.mjs).
 export const FAILED = { ...emote(609, ME_SUMMARY, 'PENDING'), files: [], processing: 'FAILED' };

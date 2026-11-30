@@ -78,6 +78,7 @@ export const UPLOAD_QUOTA = graphql(`
       maxFps
       maxAspect
       maxTall
+      instantApproval
     }
   }
 `);

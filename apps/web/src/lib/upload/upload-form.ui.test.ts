@@ -116,7 +116,7 @@ describe('upload form sends', () => {
     await user.click(screen.getByRole('button', { name: 'Upload' }));
     await waitFor(() => expect(uploadEmote).toHaveBeenCalled());
     const [, sentName, tags, flags] = uploadEmote.mock.calls[0];
-    expect([sentName, tags, flags]).toEqual(['cat', [], { zeroWidth: true, visibility: 'PRIVATE' }]);
+    expect([sentName, tags, flags]).toEqual(['cat', [], { zeroWidth: true, visibility: 'PRIVATE', keepUnlisted: false }]);
     await waitFor(() => expect(goto).toHaveBeenCalledWith('/me/emotes/E9'));
   });
 

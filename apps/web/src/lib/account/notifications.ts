@@ -86,6 +86,11 @@ export function describe(kind: string, payload: string | null | undefined): Line
       const text = `${name ? iso(name) : 'Your emote'}: ${states ?? 'approvals updated'}.`;
       return { icon: listing === 'denied' || personal === 'denied' ? 'x' : 'check', text: withReason(text, reason), href: emote ? `/emotes/${emote}` : null };
     }
+    // Staff turned the "Instant approval" flag on or off (ADR 0041, amendment 2).
+    case 'account.instant_approval':
+      return d.enabled === true
+        ? { icon: 'check', text: 'Staff gave your account instant approval. Your uploads are approved without waiting for review, and your upload standing is paused.', href: null }
+        : { icon: 'x', text: 'Staff removed instant approval from your account. Your upload standing counts again from where it was.', href: null };
     case 'emote.rejected':
       return {
         icon: 'x',

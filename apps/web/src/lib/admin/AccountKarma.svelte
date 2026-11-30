@@ -55,7 +55,7 @@
   }
 </script>
 
-<Box title="Upload standing" count={karma?.instantApproval ? 'Instant approval' : null}>
+<Box title="Upload standing" count={karma?.paused ? 'Paused' : karma?.instantApproval ? 'Instant approval' : null}>
   {#snippet actions()}
     {#if resetHref && can('users.karma_reset')}<a class="ui-btn ghost small" href={resetHref} data-sveltekit-noscroll>Reset in Moderation</a>{/if}
     {#if mayReset && karma}
