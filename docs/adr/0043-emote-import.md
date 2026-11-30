@@ -53,3 +53,7 @@ People arriving from 7TV, BTTV and FFZ have uploaded emotes there already. The o
 - BTTV imports miss emotes only shared elsewhere until BTTV offers a way to list them.
 - An import that dies with the api is resumed by starting it again, not automatically.
 - Tests: `apps/api/tests/import_flow.rs` (ownership, statuses per provider, private, deleted and NSFW, 3:1 at upload and import, the 5-channel rule, duplicates, one running import, audit, notification, the prompt, erasure), unit tests in `import/providers.rs`, the query tests in `crates/db/tests/queries.rs`, the contract and mock conformance entries, and `apps/web/dev/mock-imports.test.mjs`.
+
+## Amendment 2026/11/30
+
+- The 3:1 rule holds everywhere, not only at upload and import: no code path sets personal use to approved for an emote wider than 3:1. `reviewApprovals` (Approve both, the personal queue, the edit dialog with `onlyPending: false`) refuses personal use alone for such an emote with `personal_too_wide` (422; in a batch the emote is listed in `failed`, the others go through); with the listing decided in the same call, the listing goes through and personal use is denied with "Personal emotes can't be wider than 3:1." (audit and notice carry it as `personal_reason`). `approveEmote`, `reviewEmotes` and `setEmoteFlags` never touch personal use. The website disables those approvals with the reason, the dev mock does the same. The 5-channel rule stays a queue-entry rule: staff may still approve earlier.

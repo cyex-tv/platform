@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest';
-import { actionDone, actionForKey, actionLabel, actionsFor, after, approvalChips, approvalsInput, approveFailure, byPersonal, decisionOf, describe, kindOf, needsReason, partsOf, settle, sizes, step, toEnd, withheld } from './queue';
+import { actionDone, actionForKey, actionLabel, actionsFor, after, approvalChips, approvalsInput, approveFailure, blockedReason, byPersonal, decisionFor, decisionOf, describe, kindOf, needsReason, partsOf, settle, sizes, step, toEnd, tooWideForPersonal, TOO_WIDE_FOR_PERSONAL, withheld } from './queue';
 
 const entry = (action: string, before: unknown = null, afterJson: unknown = null) => ({
   id: 'x',
@@ -243,5 +243,23 @@ group('review actions (ADR 0039)', () => {
     expect(byPersonal(rows, 'APPROVED').map((r) => r.id)).toEqual(['1']);
     expect(byPersonal(rows, 'PENDING').map((r) => r.id)).toEqual(['2']);
     expect(byPersonal(rows, 'DENIED')).toEqual([]);
+  });
+});
+
+group('the 3:1 rule for personal use (ADR 0043)', () => {
+  const sized = (w: number, h: number) => ({ files: [{ name: '1x.webp', width: w, height: h }] });
+  it('is wider than 3:1 only, from the 1x file', () => {
+    expect(tooWideForPersonal(sized(96, 32))).toBe(false);
+    expect(tooWideForPersonal(sized(97, 32))).toBe(true);
+    expect(tooWideForPersonal({ files: [] })).toBe(false);
+    expect(tooWideForPersonal({})).toBe(false);
+  });
+  it('blocks the personal-only approval, and Approve both decides the listing alone', () => {
+    expect(blockedReason('personal', sized(128, 32))).toBe(TOO_WIDE_FOR_PERSONAL);
+    expect(blockedReason('personal', sized(32, 32))).toBeNull();
+    expect(blockedReason('deny-personal', sized(128, 32))).toBeNull();
+    expect(decisionFor('both', sized(128, 32))).toEqual({ listing: 'APPROVE' });
+    expect(decisionFor('both', sized(32, 32))).toEqual({ listing: 'APPROVE', personal: 'APPROVE' });
+    expect(decisionFor('listing', sized(128, 32))).toEqual({ listing: 'APPROVE' });
   });
 });

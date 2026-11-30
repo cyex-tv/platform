@@ -287,6 +287,9 @@ impl ReviewMutation {
     /// decided is skipped and an emote with nothing pending left is listed in `failed`
     /// (`not_pending`). All of it commits together, with one audit row (`emote.approved` for the
     /// first listing verdict, else `emote.approvals_changed`) and one notice per emote.
+    /// Personal use is never approved for an emote wider than 3:1 (ADR 0043): asked alone it is
+    /// listed in `failed` as `personal_too_wide`; with the listing decided in the same call the
+    /// listing goes through and personal use is denied with that reason.
     /// `idempotencyKey` (optional UUID): a retry with it within 24 hours answers the first outcome.
     async fn review_approvals(
         &self,

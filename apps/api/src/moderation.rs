@@ -865,6 +865,15 @@ async fn review_in(
     Ok(())
 }
 
+/// An approval of personal use for an emote wider than 3:1 (ADR 0043).
+fn personal_too_wide() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "personal_too_wide",
+        emotes::TOO_WIDE_FOR_PERSONAL,
+    )
+}
+
 fn approval_of(d: ApprovalDecision) -> ApprovalState {
     match d {
         ApprovalDecision::Approve => ApprovalState::Approved,
@@ -930,7 +939,11 @@ pub async fn review_approvals(
         };
         match approvals_in(&mut tx, caller, id, &verdict).await {
             Ok(()) => out.done.push(ids::to_text(id)),
-            Err(err) if err.code == "not_pending" || err.code == "not_found" => {
+            Err(err)
+                if err.code == "not_pending"
+                    || err.code == "not_found"
+                    || err.code == "personal_too_wide" =>
+            {
                 out.failed.push(batch_failure(&raw, &err));
             }
             Err(err) => return Err(err),
@@ -982,6 +995,27 @@ async fn approvals_in(
             *to != before.personal_review
         }
     });
+    // Personal emotes can't be wider than 3:1 (ADR 0043), whoever asks. With the listing decided
+    // in the same call ("Approve both") the listing goes through and personal use is denied with
+    // the shape's reason; asking for personal use alone is `personal_too_wide`.
+    let mut personal = personal;
+    let mut personal_why = v.why;
+    let mut shape_denied = false;
+    if personal == Some(ApprovalState::Approved) {
+        let wide = emotes::picture_size(&mut *conn, id)
+            .await
+            .map_err(db_error)?
+            .is_some_and(|(w, h)| emotes::too_wide_for_personal(w, h));
+        if wide {
+            if listing.is_none() {
+                return Err(personal_too_wide());
+            }
+            personal =
+                (before.personal_review != ApprovalState::Denied).then_some(ApprovalState::Denied);
+            personal_why = Some(emotes::TOO_WIDE_FOR_PERSONAL);
+            shape_denied = true;
+        }
+    }
     if listing.is_none() && personal.is_none() {
         if v.only_pending {
             return Err(not_pending(
@@ -998,7 +1032,7 @@ async fn approvals_in(
             .ok_or_else(not_found)?;
     }
     if let Some(to) = personal {
-        emotes::decide_personal(&mut *conn, id, to, caller.account_id, v.why, false)
+        emotes::decide_personal(&mut *conn, id, to, caller.account_id, personal_why, false)
             .await
             .map_err(db_error)?
             .ok_or_else(not_found)?;
@@ -1031,6 +1065,9 @@ async fn approvals_in(
     };
     let mut after_json = snap(&after);
     after_json["reason"] = json!(v.why);
+    if shape_denied {
+        after_json["personal_reason"] = json!(emotes::TOO_WIDE_FOR_PERSONAL);
+    }
     audit::write_for(
         &mut *conn,
         &audit::NewEntry {
@@ -1053,6 +1090,7 @@ async fn approvals_in(
             "public_listing": after.listing_review,
             "personal_use": after.personal_review,
             "reason": v.why,
+            "personal_reason": shape_denied.then_some(emotes::TOO_WIDE_FOR_PERSONAL),
         });
         crate::account::notify(&mut *conn, owner, action, &payload).await?;
     }

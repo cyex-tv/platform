@@ -460,6 +460,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Emotes",
+        "personal_too_wide",
+        "Personal emotes can't be wider than 3:1.",
+        "reviewApprovals approving personal use of an emote wider than 3:1 (422, ADR 0043). In a batch the emote is in `failed`; with the listing decided in the same call, the listing goes through and personal use is denied with this reason instead.",
+    ),
+    e(
+        "Emotes",
         "already_taken_down",
         "This emote has already been taken down.",
         "Taking down an emote that was already taken down.",

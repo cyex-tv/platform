@@ -359,6 +359,17 @@ pub fn too_wide_for_personal(width: u32, height: u32) -> bool {
     u64::from(width) > u64::from(PERSONAL_MAX_ASPECT) * u64::from(height)
 }
 
+/// The size of an emote's picture (the stored file), `None` while it has none.
+pub async fn picture_size(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<(u32, u32)>> {
+    let row: Option<(i32, i32)> = sqlx::query_as(
+        "SELECT f.width, f.height FROM emotes e JOIN files f ON f.id = e.file_id WHERE e.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(|(w, h)| (w.max(0).unsigned_abs(), h.max(0).unsigned_abs())))
+}
+
 /// Denies personal use of an emote whose personal use is pending, with no reviewer and `reason`
 /// (the 3:1 rule, ADR 0043). `None` if its personal use wasn't pending.
 pub async fn deny_personal_automatically(
