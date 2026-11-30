@@ -38,7 +38,6 @@
   import EmoteChatLine from './EmoteChatLine.svelte';
   import EditEmoteDialog from './EditEmoteDialog.svelte';
   import { approvalTone, approvalWord, listingNotRequested, listingWord } from './approvals';
-  import { gql } from '$lib/api';
   import { REQUEST_EMOTE_LISTING } from '$lib/queries';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import Pager from './Pager.svelte';
