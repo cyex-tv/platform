@@ -2025,6 +2025,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("account_editors", "editor_id", "deleted"),
         ("badge_entitlements", "account_id", "deleted"),
         ("paint_entitlements", "account_id", "deleted"),
+        ("event_set_holders", "account_id", "deleted"),
         ("cosmetic_selections", "account_id", "deleted"),
         ("staff_notes", "account_id", "deleted"),
         ("reports", "reporter_id", "set to NULL"),
@@ -2104,6 +2105,12 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who gave another account a paint",
         ),
         ("shop_items", "created_by", "who made a shop item"),
+        ("events", "created_by", "who made an event (ADR 0044)"),
+        (
+            "event_set_holders",
+            "granted_by",
+            "who gave another account an event set",
+        ),
         (
             "shop_orders",
             "account_id",

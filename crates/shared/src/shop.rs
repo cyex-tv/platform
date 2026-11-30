@@ -190,6 +190,9 @@ pub struct CodeBatch {
     /// Cosmetics a code gives besides the item's.
     pub badge_ids: Vec<String>,
     pub paint_ids: Vec<String>,
+    /// Events whose event set a code gives (ADR 0044).
+    #[serde(default)]
+    pub event_ids: Vec<String>,
     pub code_count: u32,
     pub uses_per_code: u32,
     /// Uses so far, over every code.
@@ -237,6 +240,10 @@ pub struct CodeBatchInput {
     #[serde(default)]
     #[cfg_attr(feature = "graphql", graphql(default))]
     pub paint_ids: Vec<String>,
+    /// Events whose event set a code gives as well (ADR 0044), with the event's badges and paints.
+    #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub event_ids: Vec<String>,
 }
 
 /// What a redeemed code gave.
@@ -248,6 +255,9 @@ pub struct RedeemResult {
     /// Newly owned.
     pub badges: Vec<Badge>,
     pub paints: Vec<Paint>,
+    /// Events whose event set is newly held (ADR 0044).
+    #[serde(default)]
+    pub events: Vec<crate::events::EventSummary>,
 }
 
 #[cfg(test)]

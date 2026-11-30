@@ -118,6 +118,11 @@ pub fn db_error(err: DbError) -> ApiError {
             "bad_visibility",
             "Personal sets can't be private, and the global set is always listed.",
         ),
+        DbError::GlobalSetInUse => conflict(
+            "set_in_use",
+            "This global set is active or scheduled. Pick another one first.",
+        ),
+        DbError::SlugTaken => conflict("slug_taken", "Another event uses that address."),
         err @ (DbError::IdentityTaken | DbError::PlatformAlreadyLinked | DbError::LastIdentity) => {
             AuthError::from(err).into()
         }
