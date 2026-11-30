@@ -3,16 +3,19 @@
   // 2026/11/22). Account editors (ADR 0014): the people who work on your sets and channels, with
   // what each one may do and on which sets, and the accounts you edit yourself (Editing for). Find
   // someone by name, pick them, and choose their permissions in the dialog; changing an editor
-  // opens the same dialog. Two flat columns on wide screens.
+  // opens the same dialog. Adding starts with the person: suggestions as you type (the site's
+  // person search), and picking one opens the dialog. Two flat columns on wide screens.
   import { ApiError, gql } from '$lib/api';
   import Avatar from '$lib/components/Avatar.svelte';
-  import Icon from '$lib/components/Icon.svelte';
+  import IconButton from '$lib/components/IconButton.svelte';
   import Row from '$lib/components/Row.svelte';
   import Section from '$lib/components/Section.svelte';
   import State from '$lib/components/State.svelte';
+  import UserFilter from '$lib/components/UserFilter.svelte';
+  import { searchPeople, type Person } from '$lib/components/user-filter';
   import { clean, iso } from '$lib/format';
-  import type { EditorPermission, EditorsQuery, FindPeopleQuery } from '$lib/gql/graphql';
-  import { ADD_ACCOUNT_EDITOR, EDITORS, REMOVE_ACCOUNT_EDITOR, SEARCH_ACCOUNTS, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
+  import type { EditorPermission, EditorsQuery } from '$lib/gql/graphql';
+  import { ADD_ACCOUNT_EDITOR, EDITORS, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import EditorDialog from '$lib/tool/EditorDialog.svelte';
   import { ALL_SETS, MAX_EDITORS, effective, effectiveLabels, effectivePhrase, emotePermissionsIdle, grantOn, ownerSetsHref, scopeInput, scopeLabel, scopeOf, type Scope } from '$lib/tool/editors';
@@ -26,56 +29,22 @@
   useToolButtons(); // the editor controls are tool buttons, as in Settings
 
   type Editor = EditorsQuery['accountEditors'][number];
-  type Person = FindPeopleQuery['searchAccounts']['items'][number];
 
   const L = loader(({ fetch }) => gql(EDITORS, {}, fetch));
   const held = $derived(grantOn([], session.me?.id, session.me?.id));
   const ownSets = $derived((L.data?.mySets ?? []).filter((s) => s.owner?.id === session.me?.id));
 
-  // Finding someone: nothing until Enter (or the button).
-  let query = $state('');
-  let searched = $state('');
-  let results = $state<Person[] | null>(null);
-  let searching = $state(false);
-  let searchError = $state<string | null>(null);
-  /** One letter typed: said under the field, not as an error card. */
-  let shortHint = $state(false);
-  let token = 0;
-
   let dialog = $state<EditorDialog>();
   let busyId = $state<string | null>(null);
 
-  async function search(e: SubmitEvent) {
-    e.preventDefault();
-    const text = query.trim().replace(/^@/, '');
-    if ([...text].length < 2) {
-      shortHint = true;
-      results = null;
-      return;
-    }
-    const mine = ++token;
-    searching = true;
-    searchError = null;
-    shortHint = false;
-    try {
-      const r = await gql(SEARCH_ACCOUNTS, { query: text, page: 1, perPage: 20 });
-      if (mine === token) {
-        results = r.searchAccounts.items;
-        searched = text;
-      }
-    } catch (err) {
-      if (mine === token) {
-        results = null;
-        searchError = err instanceof ApiError && err.code === 'rate_limited' ? err.message : 'Couldn’t search right now. Try again in a moment.';
-      }
-    } finally {
-      if (mine === token) searching = false;
-    }
-  }
+  // Finding someone: the site's person search, suggestions as you type; you are left out.
+  const findPeople = (q: string, signal: AbortSignal) =>
+    searchPeople(q, signal).then((found) => found.filter((p) => p.account.id !== session.me?.id));
 
   const editorById = $derived(new Map((L.data?.accountEditors ?? []).map((e) => [e.account.id, e])));
 
-  function pick(p: Person) {
+  function pick(p: Person | null) {
+    if (!p) return;
     const existing = editorById.get(p.account.id);
     if (existing) return change(existing);
     dialog?.open(p.account, { permissions: ['EMOTES'], scope: ALL_SETS }, 'add');
@@ -139,7 +108,6 @@
     }
   }
 
-  const logins = (p: Person) => p.identities.map((i) => `${i.platform === 'TWITCH' ? 'Twitch' : 'Kick'} ${i.login}`).join(' · ');
   const scopeText = (g: { allSets: boolean; setIds: readonly string[] }, sets: readonly { id: string; name: string }[]) =>
     g.allSets ? 'all sets' : scopeLabel(scopeOf(g), sets);
 </script>
@@ -157,47 +125,21 @@
       <Row label={clean(ed.account.displayName)}>
         {#snippet media()}<Avatar src={ed.account.avatar} name={ed.account.displayName} size={24} tone="tool" />{/snippet}
         {#snippet hint()}{effectiveLabels(ed)} · {scopeText(ed, ownSets)}{#if ed.grantedBy && ed.grantedBy.id !== session.me?.id} · added by <bdi>{clean(ed.grantedBy.displayName)}</bdi>{/if}{/snippet}
-        <button class="ui-btn secondary small" type="button" onclick={() => change(ed)}
-          aria-label="Edit permissions for {iso(ed.account.displayName)}">Edit</button>
+        <IconButton icon="pencil" size="s" label="Edit permissions for {iso(ed.account.displayName)}" onclick={() => change(ed)} />
         <Confirm small label="Remove" confirm="Click again to remove" busy={busyId === ed.account.id} onconfirm={() => remove(ed)} />
       </Row>
     {:else}
-      <State bare title="No editors yet">Search for a moderator or manager below and choose their permissions.</State>
+      <State bare title="No editors yet">Find a moderator or manager below and choose their permissions.</State>
     {/each}
 
     {#if full}
       <p class="note">You’ve reached the limit of {MAX_EDITORS} editors. Remove an editor before adding another.</p>
     {:else}
-      <form class="find" role="search" onsubmit={search}>
-        <label class="find-l" for="find-editor">Add an editor</label>
-        <input id="find-editor" class="ui-input" type="search" bind:value={query} placeholder="Search by name…" autocomplete="off" spellcheck="false"
-          maxlength="64" enterkeyhint="search" aria-describedby="find-hint" aria-invalid={shortHint || searchError ? 'true' : undefined} />
-        <button class="ui-btn secondary" type="submit" disabled={searching}><Icon name="search" size={15} />{searching ? 'Searching…' : 'Search'}</button>
-      </form>
-      {#if shortHint}
-        <p class="ui-error" id="find-hint" role="alert">Enter at least two characters.</p>
-      {:else}
-        <p class="note" id="find-hint">Search by Twitch or Kick name. They must have signed in to cyex.tv at least once.</p>
-      {/if}
-      {#if searchError}
-        <State bare kind="error" title="Couldn’t search">{searchError}</State>
-      {:else if results && results.length === 0}
-        <State bare title="No one found">No cyex.tv account found for “{searched}”.</State>
-      {:else if results}
-        <div class="results" role="group" aria-label="People found">
-          {#each results as p (p.account.id)}
-            {@const self = p.account.id === session.me?.id}
-            {@const already = editorById.has(p.account.id)}
-            <Row label={clean(p.account.displayName)} hint={logins(p)}>
-              {#snippet media()}<Avatar src={p.account.avatar} name={p.account.displayName} size={24} tone="tool" />{/snippet}
-              <button class="ui-btn small {already ? 'ghost' : 'secondary'}" type="button" disabled={self} onclick={() => pick(p)}
-                aria-label="{self ? 'That’s you' : already ? 'Edit' : 'Add'} {iso(p.account.displayName)}">
-                {self ? 'You' : already ? 'Edit' : 'Add'}
-              </button>
-            </Row>
-          {/each}
-        </div>
-      {/if}
+      <div class="find">
+        <UserFilter label="Add an editor" placeholder="Search by name…" width="100%" value="" search={findPeople}
+          flag={(p) => (editorById.has(p.account.id) ? 'Editor' : null)} onchange={(_, p) => pick(p)} />
+        <p class="note">Pick someone to choose their permissions. They must have signed in to cyex.tv at least once.</p>
+      </div>
     {/if}
   </Section>
 
@@ -248,10 +190,9 @@
     .col + .col { padding-left: 24px; border-left: 1px solid var(--border); }
     .col + .col > :global(.sec:first-child) { border-top: 0; }
   }
-  .find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0 4px; }
-  .find-l { flex: 1 1 100%; font-size: var(--t-ui); font-weight: 500; }
-  .find input { flex: 1 1 12rem; }
-  .find .ui-btn { flex: none; }
+  /* The search field: its label above it, as wide as the column up to a comfortable 420px. */
+  .find { display: grid; gap: 4px; padding: 12px 0 4px; }
+  .find :global([data-testid='user-filter']) { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: min(100%, 420px); }
+  .find :global([data-testid='user-filter'] > label) { height: auto; font-size: var(--t-ui); font-weight: 500; color: var(--text); }
   .note { margin: 4px 0 0; font-size: var(--t-small); color: var(--muted); }
-  .results { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 </style>
