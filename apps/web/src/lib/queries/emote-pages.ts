@@ -123,6 +123,16 @@ export const EMOTE_CHANNELS = graphql(`
   }
 `);
 
+// Staff with emotes.restore bring a deleted emote back within 7 days (the emote page's banner).
+export const RESTORE_EMOTE = graphql(`
+  mutation RestoreEmote($id: String!) {
+    restoreEmote(id: $id) {
+      id
+      name
+    }
+  }
+`);
+
 // The emote page's Channels tab: each channel with the set holding the emote, its name there and
 // when it was added.
 export const EMOTE_CHANNEL_USES = graphql(`

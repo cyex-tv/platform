@@ -314,6 +314,8 @@ export type EmoteLifecycleKind =
   | 'PERSONAL_APPROVED'
   | 'PERSONAL_DENIED'
   | 'RENAMED'
+  /** Staff restored it after a deletion. */
+  | 'RESTORED'
   | 'RETAGGED'
   | 'TAKEN_DOWN'
   | 'TRANSFERRED'
@@ -1533,6 +1535,13 @@ export type EmoteChannelsQueryVariables = Exact<{
 
 export type EmoteChannelsQuery = { emoteChannels: Array<{ platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } }> };
 
+export type RestoreEmoteMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type RestoreEmoteMutation = { restoreEmote: { id: string, name: string } };
+
 export type EmoteChannelUsesQueryVariables = Exact<{
   id: string;
   limit?: number | null | undefined;
@@ -1610,7 +1619,7 @@ export type EmoteQueryVariables = Exact<{
 }>;
 
 
-export type EmoteQuery = { emote: { mergedInto: string | null, id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, deleted: { at: string, by: { id: string, displayName: string, avatar: string | null } | null } | null, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null };
+export type EmoteQuery = { emote: { mergedInto: string | null, id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, deleted: { at: string, restorableUntil: string, by: { id: string, displayName: string, avatar: string | null } | null } | null, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null };
 
 export type EmoteTrendingQueryVariables = Exact<{
   id: string;
@@ -4914,6 +4923,14 @@ export const EmoteChannelsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EmoteChannelsQuery, EmoteChannelsQueryVariables>;
+export const RestoreEmoteDocument = new TypedDocumentString(`
+    mutation RestoreEmote($id: String!) {
+  restoreEmote(id: $id) {
+    id
+    name
+  }
+}
+    `) as unknown as TypedDocumentString<RestoreEmoteMutation, RestoreEmoteMutationVariables>;
 export const EmoteChannelUsesDocument = new TypedDocumentString(`
     query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {
   emoteChannelUses(id: $id, limit: $limit, offset: $offset) {
@@ -5166,6 +5183,7 @@ export const EmoteDocument = new TypedDocumentString(`
     mergedInto
     deleted {
       at
+      restorableUntil
       by {
         id
         displayName

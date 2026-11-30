@@ -14,25 +14,44 @@ import { SETS } from './set-data.mjs';
 
 const at = (base, minutes) => new Date(Date.parse(base) + minutes * 60_000).toISOString();
 
-// Two deleted emotes, made from listed ones (new IDs): one deleted by staff, one by its owner.
-export const DELETED = [0, 1]
+const DAY = 86_400_000;
+/** A deletion `at`, restorable for 7 days (as the API's `restorableUntil`). */
+const deletion = (at, by) => ({ at: new Date(at).toISOString(), by, restorableUntil: new Date(at + 7 * DAY).toISOString() });
+
+// Three deleted emotes, made from listed ones (new IDs): one deleted by staff, one by its owner,
+// both restorable, and one deleted 9 days ago (too late to restore).
+export const DELETED = [0, 1, 2]
   .filter((i) => ALL[i])
   .map((i) => {
     const src = ALL[i];
     const by = i === 0 ? OTHERS[1] ?? null : src.owner;
     return {
       ...structuredClone(src),
-      id: `01JDDE7E7ED00000000000000${'AB'[i]}`,
+      id: `01JDDE7E7ED00000000000000${'ABC'[i]}`,
       name: `${src.name}Old`,
       channelCount: 0,
-      deleted: { at: new Date(Date.now() - (i + 2) * 86_400_000).toISOString(), by },
+      deleted: deletion(Date.now() - (i === 2 ? 9 : i + 2) * DAY, by),
     };
   });
 
 /** Marks an emote deleted (the mock's DeleteEmote): staff can still open it. */
 export function rememberDeleted(e, by) {
   if (!e || DELETED.some((d) => d.id === e.id)) return;
-  DELETED.push({ ...e, channelCount: 0, deleted: { at: new Date().toISOString(), by: by ?? null } });
+  DELETED.push({ ...e, channelCount: 0, deleted: deletion(Date.now(), by ?? null) });
+}
+
+/** `restoreEmote(id)` as the API: staff only, deleted ones only, within 7 days. `back` puts it back in the live list. */
+export function restoreAnswer(v, staff, back) {
+  const fail = (message, code) => ({ data: null, errors: [{ message, extensions: { code } }] });
+  if (!staff) return fail('Requires emotes.restore.', 'forbidden');
+  const i = DELETED.findIndex((d) => d.id === v.id);
+  if (i < 0) return fail('This emote isn’t deleted, so there is nothing to restore.', 'not_deleted');
+  const e = DELETED[i];
+  if (Date.parse(e.deleted.restorableUntil) <= Date.now()) return fail('This emote was deleted more than 7 days ago and can no longer be restored.', 'restore_window_passed');
+  DELETED.splice(i, 1);
+  const { deleted: _gone, ...live } = e;
+  back(live);
+  return { data: { restoreEmote: { id: live.id, name: live.name } } };
 }
 
 const FORBIDDEN = { data: null, errors: [{ message: 'Requires emotes.view_deleted.', extensions: { code: 'forbidden' } }] };

@@ -195,6 +195,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   EmoteChannels: (c) => ({ id: c.emoteId }),
   EmoteChannelUses: (c) => ({ id: c.emoteId }),
   EmoteLifecycle: (c) => ({ emoteId: c.emoteId }),
+  RestoreEmote: () => ({ id: '01JDDE7E7ED00000000000000A' }),
   PublicAccount: (c) => ({ id: c.otherAccount }),
   Set: (c) => ({ id: c.setId }),
   PublicSet: (c) => ({ id: c.setId }),

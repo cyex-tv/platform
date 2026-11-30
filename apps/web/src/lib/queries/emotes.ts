@@ -111,6 +111,7 @@ export const EMOTE = graphql(`
       mergedInto
       deleted {
         at
+        restorableUntil
         by {
           id
           displayName

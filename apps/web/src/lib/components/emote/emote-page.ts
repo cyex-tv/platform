@@ -25,7 +25,11 @@ export type EmoteChannel = {
 };
 
 /** When a deleted emote was deleted, and by whom when the reader may know (staff only). */
-export type Deletion = { at: string; by?: { id: string; displayName: string; avatar?: string | null } | null };
+export type Deletion = { at: string; restorableUntil?: string | null; by?: { id: string; displayName: string; avatar?: string | null } | null };
+
+/** Whether a deleted emote can still be restored (7 days after its deletion; the API checks again). */
+export const restorable = (d: Pick<Deletion, 'restorableUntil'>, now = Date.now()): boolean =>
+  !!d.restorableUntil && Date.parse(d.restorableUntil) > now;
 
 /**
  * The emote page's tab from the address (`?tab=activity`): one of `ids`, else the first (the

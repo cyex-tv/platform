@@ -18,7 +18,9 @@
   // changes: no edit, delete, report or add.
   // Under 900px the columns stack; phones get the actions in a bar fixed to the bottom.
   import { onMount } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { goto, invalidateAll } from '$app/navigation';
+  import { ApiError, gql } from '$lib/api';
+  import { RESTORE_EMOTE } from '$lib/queries';
   import { page } from '$app/state';
   import EmoteActions from '$lib/components/EmoteActions.svelte';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
@@ -37,7 +39,7 @@
   import EditEmoteDialog from './EditEmoteDialog.svelte';
   import { approvalTone, approvalWord } from './approvals';
   import Pager from './Pager.svelte';
-  import { canReport, flagsOf, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
+  import { canReport, flagsOf, restorable, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
   import type { PagerState } from './pager';
   import { Viewer } from './viewer.svelte';
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
@@ -61,6 +63,23 @@
   onMount(() => void viewer.load());
 
   const deleted = $derived(e.deleted ?? null);
+  // Staff with emotes.restore bring it back within 7 days; after that the button is gone.
+  const canRestore = $derived(!!deleted && can('emotes.restore') && restorable(deleted));
+  let restoring = $state(false);
+  let restoreError = $state('');
+  async function restore() {
+    if (restoring) return;
+    restoring = true;
+    restoreError = '';
+    try {
+      await gql(RESTORE_EMOTE, { id: e.id });
+      await invalidateAll();
+    } catch (err) {
+      restoreError = err instanceof ApiError ? err.message : 'Couldn’t restore this emote. Try again.';
+    } finally {
+      restoring = false;
+    }
+  }
   const public_ = $derived(e.state === 'APPROVED' && !deleted);
   const t = $derived(trust(e.state, failed(e)));
   const name = $derived(clean(e.name));
@@ -169,9 +188,13 @@
   </nav>
 
   {#if deleted}
-    <p class="notice deleted" role="status" data-testid="emote-deleted">
-      <Icon name="trash" size={16} /><span><strong>Deleted</strong> <time datetime={deleted.at}>{dateTime(deleted.at)}</time>{#if deleted.by}{' by '}<a href="/users/{encodeURIComponent(deleted.by.id)}"><bdi>{clean(deleted.by.displayName)}</bdi></a>{/if}. Only staff can open this page; it is in no set and nobody else can find it.</span>
-    </p>
+    <div class="notice deleted" role="status" data-testid="emote-deleted">
+      <Icon name="trash" size={16} /><span class="what"><strong>Deleted</strong> <time datetime={deleted.at}>{dateTime(deleted.at)}</time>{#if deleted.by}{' by '}<a href="/users/{encodeURIComponent(deleted.by.id)}"><bdi>{clean(deleted.by.displayName)}</bdi></a>{/if}. Only staff can open this page; it is in no set and nobody else can find it.{#if canRestore && deleted.restorableUntil}{' '}It can be restored until <time datetime={deleted.restorableUntil}>{dateTime(deleted.restorableUntil)}</time>.{/if}</span>
+      {#if canRestore}
+        <button class="btn btn-s restore" type="button" disabled={restoring} aria-busy={restoring} onclick={restore}><Icon name="refresh" size={14} />{restoring ? 'Restoring…' : 'Restore emote'}</button>
+      {/if}
+    </div>
+    {#if restoreError}<p class="restore-error" role="alert">{restoreError}</p>{/if}
   {:else if !public_}
     <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> Only you and moderators can open this page.</p>
   {/if}
@@ -328,7 +351,10 @@
   .notice { margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface);
     font-size: var(--t-small); max-width: 72ch; }
   .notice strong { font-weight: 600; }
-  .notice.deleted { display: flex; align-items: flex-start; gap: 10px; border-color: var(--red); color: var(--text); }
+  .notice.deleted { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; border-color: var(--red); color: var(--text); }
+  .notice.deleted .what { flex: 1 1 24ch; min-width: 0; }
+  .notice.deleted .restore { flex: none; margin-left: auto; }
+  .restore-error { margin: -8px 0 16px; color: var(--red); font-size: var(--t-small); }
   .notice.deleted :global(.icon) { flex: none; margin-top: 2px; color: var(--red); }
   .notice.deleted time { font-variant-numeric: tabular-nums; }
   .notice.deleted a { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

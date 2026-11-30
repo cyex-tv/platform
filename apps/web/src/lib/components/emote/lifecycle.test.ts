@@ -14,6 +14,7 @@ describe('emote lifecycle lines', () => {
     expect(sentence(line({ kind: 'RETAGGED', detail: '' }))).toBe('Tags removed');
     expect(sentence(line({ kind: 'TRANSFERRED', detail: 'nora' }))).toBe('Transferred to nora');
     expect(sentence(line({ kind: 'TAKEN_DOWN' }))).toBe('Taken down');
+    expect(sentence(line({ kind: 'RESTORED' }))).toBe('Restored');
   });
 
   it('marks removals and picks an icon for every kind', () => {

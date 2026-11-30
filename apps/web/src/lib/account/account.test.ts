@@ -57,6 +57,8 @@ suite('describe', () => {
     expect(strip(describe('emote.merged', j({ ...p, role: 'target' })).text)).toBe('Pogg was merged into your emote Pog. Sets using it now use yours.');
     expect(strip(describe('emote.merged', j({ ...p, role: 'both' })).text)).toBe('Pogg was merged into Pog.');
     expect(describe('emote.merged', j({ ...p, role: 'source' })).href).toBe('/emotes/T1');
+    expect(strip(describe('emote.restored', j({ emote_id: 'E1', name: 'Pog', sets: 2 })).text)).toBe('Staff restored Pog. It is back in 2 sets.');
+    expect(describe('emote.restored', j({ emote_id: 'E1', name: 'Pog', sets: 0 })).href).toBe('/emotes/E1');
   });
   it('emote.taken_down is understood too', () => {
     expect(strip(describe('emote.taken_down', j({ name: 'X', reason: 'Copy' })).text)).toBe('X was taken down. Reason: Copy');

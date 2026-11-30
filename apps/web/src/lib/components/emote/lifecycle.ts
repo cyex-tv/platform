@@ -42,6 +42,8 @@ export function sentence(l: LifecycleLine): string {
       return 'Deleted';
     case 'TAKEN_DOWN':
       return 'Taken down';
+    case 'RESTORED':
+      return 'Restored';
     default:
       return unreachable(l.kind);
   }
@@ -69,6 +71,8 @@ export function iconOf(kind: EmoteLifecycleKind): IconName {
       return 'pencil';
     case 'TRANSFERRED':
       return 'arrow-right';
+    case 'RESTORED':
+      return 'refresh';
     case 'DELETED':
       return 'trash';
     case 'TAKEN_DOWN':
