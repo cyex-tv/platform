@@ -3,7 +3,8 @@
   // An account's restrictions on its staff page: uploads, reports and tickets, the whole account.
   // Each row says what holds now and until when, and places one (a reason and a length: 1 hour,
   // 1 day, 7 days, 30 days, until a day you pick, or for good) or lifts it. The API ends a timed
-  // one on its own; below, every restriction placed, with who, why and when it ended.
+  // one on its own; below, for staff with users.restriction_history, every restriction placed,
+  // with who, why and when it ended.
   import { gql } from '$lib/api';
   import type { AccountRestrictionsQuery } from '$lib/gql/graphql';
   import { ACCOUNT_RESTRICTIONS, LIFT_RESTRICTION, PLACE_RESTRICTION } from '$lib/queries';
@@ -47,7 +48,10 @@
   const FIRST = 8;
   let seq = 0;
 
+  const seesHistory = can('users.restriction_history');
+
   async function loadHistory() {
+    if (!seesHistory) return;
     const mine = ++seq;
     problem = false;
     try {
@@ -157,6 +161,7 @@
   {/each}
   {#if self}<p class="box-none">You can’t restrict your own account.</p>{/if}
 
+  {#if seesHistory}
   <h3 class="box-sub">History</h3>
   {#if problem}
     <State bare kind="error" title="Couldn’t load history">
@@ -197,6 +202,7 @@
       {/each}
     </ul>
     <More total={history.length} limit={FIRST} bind:expanded={showAll} />
+  {/if}
   {/if}
 </Box>
 

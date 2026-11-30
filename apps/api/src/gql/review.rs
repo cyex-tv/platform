@@ -115,7 +115,7 @@ impl ReviewQuery {
     }
 
     /// An account's "Instant approval" flag (ADR 0041, amendment 2; see `setInstantApproval`).
-    /// Needs `uploads.grant_instant`, `users.view`, `users.restrict` or `users.restrict_uploads`.
+    /// Needs `uploads.grant_instant` or `users.karma`.
     async fn account_instant_approval(
         &self,
         ctx: &Context<'_>,
@@ -142,7 +142,7 @@ impl ReviewQuery {
 
     /// An account's recent karma changes and its points over that time. Public, as
     /// `accountKarma`; the names of private emotes only for the account itself and staff with
-    /// `users.view`, `users.restrict` or `users.restrict_uploads`. `first` is 1 to 200, default 50.
+    /// `users.karma`. `first` is 1 to 200, default 50.
     async fn account_karma_history(
         &self,
         ctx: &Context<'_>,
@@ -208,7 +208,7 @@ impl ReviewMutation {
     }
 
     /// Reset an account's uploader standing (ADR 0041) to 0 points and no streak. Needs
-    /// `users.restrict` or `users.restrict_uploads`. Audited (`account.karma_reset`).
+    /// `users.karma_reset`. Audited (`account.karma_reset`).
     async fn reset_account_karma(
         &self,
         ctx: &Context<'_>,

@@ -1,7 +1,7 @@
 <script lang="ts">
   // A profile → Upload standing (?s=standing; ADR 0041, amendments 1 and 2): public, on every
-  // profile (the API leaves private emotes unnamed for anyone but the owner and staff, and never says
-  // who did what). While staff have granted instant approval the rating is paused: the tab shows it
+  // profile (the API leaves private emotes unnamed for anyone but the owner and staff with
+  // users.karma, and never says who did what). While staff have granted instant approval the rating is paused: the tab shows it
   // greyed out under "Paused: instant approval granted by staff". In layers, the most
   // important first: the points of 100 with one bar and one sentence; three tiles (streak, next
   // decay, lowest and highest); the points over time as steps with the 100 line (each change a dot:

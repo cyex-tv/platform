@@ -17,7 +17,7 @@ export function signedInEditors(op, body, v, ADMIN) {
       return { data: { editorOf: editorOfOut() } };
     case 'AccountEditors': {
       if (!v.accountId || v.accountId === ME_ID) return { data: { accountEditors: ACCOUNT_EDITORS } };
-      if (ADMIN) return { data: { accountEditors: (STAFF_EDITORS[v.accountId] ??= []) } }; // editors.manage_any
+      if (ADMIN) return { data: { accountEditors: (STAFF_EDITORS[v.accountId] ??= []) } }; // editors.manage_any or accounts.view_private
       if (!flagsOn(v.accountId).includes('EDITORS')) return err('Requires the editors permission on that account.', 'forbidden');
       return { data: { accountEditors: [] } };
     }

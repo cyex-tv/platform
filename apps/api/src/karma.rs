@@ -28,7 +28,7 @@ use serde_json::json;
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::catalog::{db_error, forbidden, holds_any, not_found, parse_id, require_any};
+use crate::catalog::{db_error, holds_any, not_found, parse_id, require_any};
 use crate::errors::{Audit, record_audit, sqlx_error};
 use crate::state::AppState;
 
@@ -370,17 +370,10 @@ pub async fn mine(state: &AppState, caller: &Caller) -> ApiResult<UploaderKarma>
     Ok(view(&k, Utc::now(), paused))
 }
 
-/// Who may read everything of someone else's standing (the names of private emotes in its
-/// history too), and who may reset it.
-const READ: &[&str] = &[
-    permissions::USERS_VIEW,
-    permissions::USERS_RESTRICT,
-    permissions::USERS_RESTRICT_UPLOADS,
-];
-const RESET: &[&str] = &[
-    permissions::USERS_RESTRICT,
-    permissions::USERS_RESTRICT_UPLOADS,
-];
+/// Who may read everything of someone else's standing beyond the public view (the names of
+/// private emotes in its history too): staff with `users.karma` (ADR 0010, amendment
+/// 2026/11/30). Resetting needs `users.karma_reset`.
+const READ: &[&str] = &[permissions::USERS_KARMA];
 
 async fn account_of(conn: &mut PgConnection, raw: &str) -> ApiResult<Uuid> {
     let id = parse_id(raw)?;
@@ -497,8 +490,7 @@ pub async fn my_history(
 }
 
 /// An account's karma history. Public (amendment 2); the account itself and staff who may read
-/// karma (`users.view`, `users.restrict`, `users.restrict_uploads`) also see the names of its
-/// private emotes. Never who did what.
+/// karma (`users.karma`) also see the names of its private emotes. Never who did what.
 pub async fn account_history(
     state: &AppState,
     caller: Option<&Caller>,
@@ -516,8 +508,8 @@ pub async fn account_history(
 }
 
 /// Staff reset an account's standing to nothing: 0 points, no streak, no approval or upload to
-/// decay from. Needs `users.restrict` or `users.restrict_uploads`. Audited
-/// (`account.karma_reset`, the standing before and after).
+/// decay from. Needs `users.karma_reset`. Audited (`account.karma_reset`, the standing before
+/// and after).
 pub async fn reset(
     state: &AppState,
     caller: &Caller,
@@ -525,11 +517,7 @@ pub async fn reset(
 ) -> ApiResult<UploaderKarma> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    if !holds_any(&mut tx, caller, RESET).await? {
-        return Err(forbidden(
-            "Requires users.restrict or users.restrict_uploads.",
-        ));
-    }
+    require_any(&mut tx, caller, &[permissions::USERS_KARMA_RESET]).await?;
     let id = account_of(&mut tx, account_id).await?;
     let now = Utc::now();
     let paused = paused_since(&mut tx, id).await?;
@@ -564,12 +552,7 @@ pub async fn reset(
 }
 
 /// Who may read the staff flag: who sets it, and who reads karma.
-const FLAG_READ: &[&str] = &[
-    permissions::UPLOADS_GRANT_INSTANT,
-    permissions::USERS_VIEW,
-    permissions::USERS_RESTRICT,
-    permissions::USERS_RESTRICT_UPLOADS,
-];
+const FLAG_READ: &[&str] = &[permissions::UPLOADS_GRANT_INSTANT, permissions::USERS_KARMA];
 
 fn flag_view(account: Uuid, flag: Option<(DateTime<Utc>, Option<Uuid>)>) -> InstantApprovalFlag {
     InstantApprovalFlag {
@@ -581,7 +564,7 @@ fn flag_view(account: Uuid, flag: Option<(DateTime<Utc>, Option<Uuid>)>) -> Inst
 }
 
 /// An account's "Instant approval" flag. Needs `uploads.grant_instant`, or a permission that
-/// reads karma (`users.view`, `users.restrict`, `users.restrict_uploads`).
+/// reads karma (`users.karma`).
 pub async fn instant_flag(
     state: &AppState,
     caller: &Caller,

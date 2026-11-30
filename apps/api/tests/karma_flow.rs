@@ -517,10 +517,18 @@ async fn staff_see_and_reset_karma() {
     let Some(w) = World::new().await else {
         return;
     };
-    let viewer = w.user("1", &["users.view"]).await;
-    let keeper = w.user("2", &["users.restrict_uploads"]).await;
+    let viewer = w.user("1", &["users.karma"]).await;
+    let keeper = w.user("2", &["users.karma_reset"]).await;
     let alice = w.user("3", &[]).await;
     let bob = w.user("4", &[]).await;
+    // Owner rule 2026/11/30: reading and resetting are permissions of their own; the broader ones
+    // they used to ride on no longer do it.
+    let broad = w
+        .user(
+            "5",
+            &["users.view", "users.restrict", "users.restrict_uploads"],
+        )
+        .await;
     w.set_karma(&alice, 80, 12, Some(2)).await;
     let a = w.db.public(alice.id).await;
 
@@ -535,6 +543,13 @@ async fn staff_see_and_reset_karma() {
         w.ok(&bob, STAFF_KARMA, json!({ "a": a })).await["accountKarma"]["points"],
         80
     );
+    // The broad permissions read the public rating like anyone, but no longer reset it.
+    assert_eq!(
+        w.ok(&broad, STAFF_KARMA, json!({ "a": a })).await["accountKarma"]["points"],
+        80
+    );
+    let r = w.gql(&broad, RESET, json!({ "a": a })).await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden", "{r}");
     // Reading isn't resetting.
     let r = w.gql(&viewer, RESET, json!({ "a": a })).await;
     assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
@@ -580,11 +595,14 @@ async fn every_change_is_in_the_history_and_the_series() {
         return;
     };
     let mod_ = w
-        .user("1", &["emotes.review", "emotes.takedown", "users.restrict"])
+        .user(
+            "1",
+            &["emotes.review", "emotes.takedown", "users.karma_reset"],
+        )
         .await;
     let alice = w.user("2", &[]).await;
     let bob = w.user("3", &[]).await;
-    let viewer = w.user("4", &["users.view"]).await;
+    let viewer = w.user("4", &["users.karma"]).await;
 
     // Nothing yet: no changes, one point (now, 0).
     let h = w.ok(&alice, HISTORY, json!({})).await["myKarmaHistory"].clone();
@@ -657,7 +675,9 @@ async fn the_public_history_leaves_private_emotes_unnamed() {
     let mod_ = w.user("1", &["emotes.review"]).await;
     let alice = w.user("2", &[]).await;
     let bob = w.user("3", &[]).await;
-    let viewer = w.user("4", &["users.view"]).await;
+    let viewer = w.user("4", &["users.karma"]).await;
+    // users.view alone no longer reads beyond the public view (ADR 0010, amendment 2026/11/30).
+    let broad = w.user("5", &["users.view", "users.restrict"]).await;
     let id = w.emote(&alice, "secretOne").await;
     w.ok(&mod_, APPROVE, json!({ "ids": [id] })).await;
     let row = w.db.row(&id).await;
@@ -669,11 +689,13 @@ async fn the_public_history_leaves_private_emotes_unnamed() {
         .unwrap();
     drop(conn);
     let a = w.db.public(alice.id).await;
-    let public = w.ok(&bob, NAMES, json!({ "a": a })).await;
-    assert_eq!(
-        public["accountKarmaHistory"]["events"][0],
-        json!({ "emoteId": null, "emoteName": null })
-    );
+    for reader in [&bob, &broad] {
+        let public = w.ok(reader, NAMES, json!({ "a": a })).await;
+        assert_eq!(
+            public["accountKarmaHistory"]["events"][0],
+            json!({ "emoteId": null, "emoteName": null })
+        );
+    }
     for reader in [&alice, &viewer] {
         let full = w.ok(reader, NAMES, json!({ "a": a })).await;
         assert_eq!(
@@ -758,6 +780,8 @@ async fn an_upload_kept_unlisted_is_spared_listing_verdicts_until_its_listing_is
 }
 
 const SET_FLAG: &str = "mutation($a: String!, $e: Boolean!) { setInstantApproval(accountId: $a, enabled: $e) { enabled since by } }";
+const READ_FLAG: &str =
+    "query($a: String!) { accountInstantApproval(accountId: $a) { enabled by } }";
 
 #[tokio::test]
 async fn staff_grant_instant_approval_which_pauses_the_rating() {
@@ -781,6 +805,16 @@ async fn staff_grant_instant_approval_which_pauses_the_rating() {
     let r = w.ok(&granter, SET_FLAG, json!({ "a": a, "e": true })).await;
     assert_eq!(r["setInstantApproval"]["enabled"], true);
     assert_eq!(r["setInstantApproval"]["by"], w.db.public(granter.id).await);
+    // The flag (and who set it) reads with uploads.grant_instant or users.karma, not users.view.
+    let karma_reader = w.user("5", &["users.karma"]).await;
+    for reader in [&granter, &karma_reader] {
+        let r = w.ok(reader, READ_FLAG, json!({ "a": a })).await;
+        assert_eq!(r["accountInstantApproval"]["enabled"], true, "{r}");
+    }
+    for reader in [&mod_, &bob] {
+        let r = w.gql(reader, READ_FLAG, json!({ "a": a })).await;
+        assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden", "{r}");
+    }
 
     // Paused at 10 (the decay due was taken first), with instant approval, for everyone to see.
     let k = w.karma_of(&bob, &alice).await;

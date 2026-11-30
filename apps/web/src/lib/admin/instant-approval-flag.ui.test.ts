@@ -43,7 +43,7 @@ describe('the Instant approval toggle', () => {
   });
 
   it('is read-only for staff who only read karma', async () => {
-    perms.add('users.view');
+    perms.add('users.karma');
     gql.mockResolvedValue({ accountInstantApproval: flag(true) });
     render(InstantApprovalFlag, { accountId: 'A' });
     const box = (await screen.findByTestId('instant-approval-flag')) as HTMLInputElement;

@@ -115,3 +115,19 @@ Owner request: a role can switch a permission on or off on its own, so a role pl
 ### Invisible roles
 - `roles.invisible` (migration `role_deny_invisible`), separate from `public`. An invisible role is never shown publicly (`accountProfile.roles`, so profiles and user cards), even when `public` is on; its holders (`me.roles`, with `invisible`) and staff (`roles`, `accountRoles`) still see it. The owners' top role is invisible.
 - Ordering: any public ordering by role must use `roles::display_rank`, which skips invisible and non-public roles. Today no public list orders by role at all: the emote page's channels (`emoteChannels`) are ordered by when the emote was added to the channel's active set (newest first, then channel id), and the other channel and editor lists by time or id. Seniority checks (`may_act_on`, "below your highest role") are authorisation, not display, and still count invisible roles.
+
+## Amendment 2026/11/30: staff abilities are permissions of their own
+
+Owner rule: every ability described as "admins and users with the proper perms" is its own permission, switched on or off per role in the role editor; not a hard-coded staff or owner check, and not a ride on a broader permission. An audit of the features merged 2026/11/29-30 found four that rode on broader permissions. Each now has its own (`permissions.rs`, labels in `apps/web/src/lib/admin/permissions.ts`), checked by the API and followed by the website. Migration `staff_permissions` gives each to every role that had the ability before, with the same Allow or Deny, so nobody gains or loses anything.
+
+| Ability | Was | Now | Migration gives it to roles holding |
+|---|---|---|---|
+| Someone else's profile Overview and Editors tabs (read-only; `accountEditors(accountId)` with each editor's permissions) | `users.view` (website only; the API refused the list) | `accounts.view_private` | `users.view` |
+| Set the "all cosmetics" flag (`setAllCosmetics`) | `cosmetics.grant` | `cosmetics.grant_all` (reading the flag also takes `cosmetics.grant` or `entitlements.view`, as before) | `cosmetics.grant` |
+| An account's restriction history (`accountRestrictions`) | `users.view` or any restrict permission | `users.restriction_history` | `users.view`, `users.restrict`, `users.restrict_uploads`, `users.restrict_tickets`, `users.block` |
+| Someone else's upload standing and its history beyond the public view (ADR 0041 amendment 2 made `accountKarma` and `accountKarmaHistory` public: what stays staff-only is the names of private emotes in the history and the "Instant approval" flag, `accountInstantApproval`, which `uploads.grant_instant` also reads) | `users.view`, `users.restrict`, `users.restrict_uploads` | `users.karma` | those three |
+| Reset it (`resetAccountKarma`) | `users.restrict`, `users.restrict_uploads` | `users.karma_reset` | those two |
+
+`accounts.view_private` reaches the same accounts as `editors.manage_any`: never the owners' (`owner_protected`) and only below your highest role (`not_below_you`). Where it is refused, the website shows the public names instead.
+
+Already compliant, unchanged: managing another account's editors and the editor permissions dialog (`editors.manage_any`), staff notes (`users.notes`; deleting someone else's note stays the author's or the owners', as decided in part 2), the admin account Overview (each tile follows its own permission), and the emote import (no staff-only part). The profile Activity feed's full history for staff (2026/11/22) still follows `users.view`; it was not part of this audit.

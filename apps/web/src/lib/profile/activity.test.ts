@@ -178,7 +178,7 @@ describe('staff on someone else\'s profile', () => {
   const managerOnly: Relation = { mine: false, perms: new Set(), staff: { view: false, editors: true } };
   const labels = (r: Relation) => profileTabs('a1', r, 'uploads', '/users/a1', true).map((t) => t.label);
 
-  it('opens Overview and Editors with users.view, Editors alone with editors.manage_any', () => {
+  it('opens Overview and Editors with accounts.view_private, Editors alone with editors.manage_any', () => {
     expect(sectionsFor(viewer, true)).toEqual(['overview', 'cosmetics', 'uploads', 'standing', 'sets', 'editors', 'activity']);
     expect(sectionsFor(manager, true)).toEqual(sectionsFor(viewer, true));
     expect(sectionsFor(managerOnly, true)).toEqual(['cosmetics', 'uploads', 'standing', 'sets', 'editors', 'activity']);
@@ -190,6 +190,7 @@ describe('staff on someone else\'s profile', () => {
     expect(labels(viewer)).toEqual(['Overview', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Editors', 'Activity']);
     expect(labels(managerOnly)).toEqual(['Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Editors', 'Activity']);
     expect(labels(NOBODY)).toEqual(['Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Activity']);
+    expect(labels({ ...viewer, staff: { view: true, editors: false, karma: true } })).toEqual(labels(viewer));
   });
   it('asked by address, staff without the permission fall back to Uploaded emotes', () => {
     expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(NOBODY, true))).toBe('uploads');
@@ -203,10 +204,10 @@ describe('staff on someone else\'s profile', () => {
 
 describe('the Upload standing tab', () => {
   const viewer: Relation = { mine: false, perms: new Set(), staff: { view: true, editors: false } };
-  const restricter: Relation = { mine: false, perms: new Set(), staff: { view: false, editors: false, karma: true } };
+  const reader: Relation = { mine: false, perms: new Set(), staff: { view: false, editors: false, karma: true } };
   const editorsOnly: Relation = { mine: false, perms: new Set(), staff: { view: false, editors: true } };
   it('is on every profile, for everyone (public, ADR 0041 amendment 2), after Uploaded emotes', () => {
-    for (const r of [mine, viewer, restricter, NOBODY, editor, profiler, editorsOnly]) {
+    for (const r of [mine, viewer, reader, NOBODY, editor, profiler, editorsOnly]) {
       const keys = sectionsFor(r, true);
       expect(keys.indexOf('standing')).toBe(keys.indexOf('uploads') + 1);
     }

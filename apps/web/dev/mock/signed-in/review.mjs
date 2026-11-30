@@ -180,7 +180,7 @@ export function signedInReview(op, body, v, ADMIN) {
       return { data: { myKarma: karmaOf(ME_ID), myKarmaHistory: karmaHistoryOf(ME_ID, v.first) } };
     // The staff "Instant approval" flag (amendment 2): the mock admin holds uploads.grant_instant.
     case 'AccountInstantApproval':
-      if (!ADMIN) return err('Requires uploads.grant_instant, users.view, users.restrict, or users.restrict_uploads.', 'forbidden');
+      if (!ADMIN) return err('Requires uploads.grant_instant or users.karma.', 'forbidden');
       return { data: { accountInstantApproval: instantFlagOf(v.accountId) } };
     case 'SetInstantApproval':
       if (!ADMIN) return err('Requires uploads.grant_instant.', 'forbidden');
@@ -191,7 +191,7 @@ export function signedInReview(op, body, v, ADMIN) {
       }
       return { data: { setInstantApproval: instantFlagOf(v.accountId) } };
     case 'ResetAccountKarma':
-      if (!ADMIN) return err('Requires users.restrict or users.restrict_uploads.', 'forbidden');
+      if (!ADMIN) return err('Requires users.karma_reset.', 'forbidden');
       {
         const before = karmaOf(v.accountId).points;
         KARMA.set(v.accountId, { points: 0, streak: 0, lastApprovedAt: null, decayFrom: null });

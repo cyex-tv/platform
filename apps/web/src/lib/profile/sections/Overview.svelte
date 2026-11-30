@@ -7,7 +7,7 @@
   // editors (names), cosmetics (what you show, how many you own), your sets, and your upload
   // standing (karma, ADR 0041: points, streak, the way to instant approval). Every tile loads on
   // its own and fails on its own (one tile's error never empties the page).
-  // Staff with users.view open it on someone else's profile (`mine` false): the same tiles with
+  // Staff with accounts.view_private open it on someone else's profile (`mine` false): the same tiles with
   // that account's data (public sets, uploads, channels' active sets, names of editors, karma
   // through accountKarma, activity); what is only the owner's (notifications, owned cosmetics)
   // is left out.

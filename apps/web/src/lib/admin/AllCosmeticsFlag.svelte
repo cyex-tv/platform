@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The "All cosmetics" flag on an account (cosmetics.grant, audited): while it is on the account
+  // The "All cosmetics" flag on an account (changed with cosmetics.grant_all, audited; read-only
+  // for staff who only read ownership: cosmetics.grant, entitlements.view): while it is on the account
   // is entitled to every badge and paint, including ones made later. It is one more source that
   // is worked out when ownership is asked, so turning it off leaves anything the account holds
   // another way (a grant, a purchase, a code, an event) and unequips what it only had through the flag.
@@ -10,8 +11,8 @@
   import AccountLink from './AccountLink.svelte';
   import Box from './ui/Box.svelte';
 
-  type Props = { accountId: string; onchange?: () => void };
-  let { accountId, onchange }: Props = $props();
+  type Props = { accountId: string; canChange?: boolean; onchange?: () => void };
+  let { accountId, canChange = true, onchange }: Props = $props();
 
   let flag = $state<{ enabled: boolean; since?: string | null; by?: string | null } | null>(null);
   let busy = $state(false);
@@ -54,7 +55,7 @@
   {:else}
     <div class="row">
       <label class="ui-check">
-        <input type="checkbox" checked={flag.enabled} disabled={busy} onchange={(e) => set(e.currentTarget.checked)} />
+        <input type="checkbox" checked={flag.enabled} disabled={busy || !canChange} onchange={(e) => set(e.currentTarget.checked)} />
         <span>Entitled to every badge and paint</span>
       </label>
       {#if flag.enabled && flag.since}

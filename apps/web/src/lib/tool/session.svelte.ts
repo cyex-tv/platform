@@ -120,6 +120,11 @@ export const ADMIN_PERMISSIONS = [
   'emotes.transfer',
   'emotes.merge',
   'uploads.grant_instant',
+  'accounts.view_private',
+  'cosmetics.grant_all',
+  'users.restriction_history',
+  'users.karma',
+  'users.karma_reset',
 ];
 
 /** Whether the account may open any part of the admin pages. */

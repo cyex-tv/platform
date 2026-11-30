@@ -820,7 +820,7 @@ pub async fn lift(
 }
 
 /// Every restriction placed on an account, newest first (the latest 100), running or over.
-/// Needs `users.view`, `users.restrict` or one of the narrower restrict permissions.
+/// Needs `users.restriction_history`.
 pub async fn restrictions(
     state: &AppState,
     caller: &Caller,
@@ -828,11 +828,7 @@ pub async fn restrictions(
 ) -> ApiResult<Vec<Restriction>> {
     let account_id = parse_id(account_id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    if !sees_restrictions(&mut conn, caller).await? {
-        return Err(forbidden(
-            "Requires users.view or a users.restrict permission.",
-        ));
-    }
+    require_any(&mut conn, caller, &[permissions::USERS_RESTRICTION_HISTORY]).await?;
     let account = accounts::get(&mut conn, account_id)
         .await
         .map_err(db_error)?
