@@ -105,8 +105,9 @@
             {/each}
           </div>
           <div class="nav-group">
-            <div class="nav-group-title"><span class="group-name">Review &amp; enforcement</span><span class="group-count" aria-hidden="true">2</span></div>
+            <div class="nav-group-title"><span class="group-name">Review &amp; enforcement</span><span class="group-count" aria-hidden="true">3</span></div>
             <a class="nav-item" href="#review"><span class="nav-label">How review works</span></a>
+            <a class="nav-item" href="#personal"><span class="nav-label">Personal emotes</span></a>
             <a class="nav-item" href="#after"><span class="nav-label">Rule violations</span></a>
           </div>
         </nav>
@@ -133,8 +134,15 @@
 
       <section class="guide rule" id="review" aria-labelledby="review-title">
         <h2 id="review-title">How review works</h2>
-        <p>Every new upload starts unlisted and enters the review queue. Moderators make two separate decisions: whether the emote may be listed publicly (in search, browse, and on your profile) and whether it may be used as a personal emote across channels. Because personal emotes appear in other streamers’ chats, they’re held to a stricter readability and safety bar. An emote can pass one check without the other, and denials include a reason in your notifications.</p>
+        <p>Every new upload starts unlisted and enters the review queue. Moderators make two separate decisions: whether the emote may be listed publicly (in search, browse, and on your profile) and whether it may be used as a personal emote across channels. Because personal emotes appear in other streamers’ chats, they’re held to a much stricter bar (see Personal emotes below). An emote can pass one check without the other, and denials include a reason in your notifications.</p>
         <p>Unlisted emotes still work via direct link and in channel sets, while only emotes approved for personal use can go in a personal set. Ownership transfers are handled by staff only; if an emote needs to move to another account, contact support.</p>
+      </section>
+
+      <section class="guide rule" id="personal" aria-labelledby="personal-title">
+        <h2 id="personal-title">Personal emotes</h2>
+        <p>Personal emotes are approved much more strictly than public ones, similar to how Twitch approves subscriber emotes. A personal emote shows in every chat you talk in, so it has to read clearly at small sizes and suit any channel.</p>
+        <p>An emote is only reviewed for personal use once it’s in at least 5 channels’ emote sets. Until then its personal use stays pending, and it works in channel sets as usual.</p>
+        <p>Personal emotes can’t be wider than 3:1. A wider emote is denied for personal use straight away, though it can still be listed publicly and used in channel sets.</p>
       </section>
 
       <section class="guide rule after" id="after" aria-labelledby="after-title">
