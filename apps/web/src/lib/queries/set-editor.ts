@@ -6,6 +6,7 @@ export const SET_FIELDS = graphql(`
     id
     name
     kind
+    isDefault
     visibility
     capacity
     owner {
@@ -49,6 +50,7 @@ export const EDIT_SET = graphql(`
       id
       name
       kind
+      isDefault
       visibility
       capacity
       capacityOverride

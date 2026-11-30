@@ -28,7 +28,7 @@
 
   let { accountId, mine, canCreate, name = '' }: { accountId: string; mine: boolean; canCreate: boolean; name?: string } = $props();
 
-  type Card = { id: string; name: string; kind: string; used: number; capacity: number; thumbs: Picture[]; chat: string | null; visibility?: SetVisibility };
+  type Card = { id: string; name: string; kind: string; used: number; capacity: number; thumbs: Picture[]; chat: string | null; visibility?: SetVisibility; isDefault?: boolean };
   type Shown = { cards: Card[]; hasPersonal: boolean };
 
   const managed = $derived(mine || canCreate);
@@ -42,7 +42,7 @@
     const active = new Map(lib.channels.filter((c) => c.activeSetId).map((c) => [c.activeSetId!, c.platform]));
     return {
       hasPersonal: lib.sets.some((s) => s.kind === 'PERSONAL'),
-      cards: lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, used: s.emotes.length, capacity: s.capacity, thumbs: s.emotes.map((m) => m.emote), visibility: s.visibility,
+      cards: lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, isDefault: s.isDefault, used: s.emotes.length, capacity: s.capacity, thumbs: s.emotes.map((m) => m.emote), visibility: s.visibility,
         chat: active.has(s.id) ? platformLabel(active.get(s.id)!) : null })),
     };
   });
@@ -54,7 +54,7 @@
   // ---- The set menu, and renaming in place.
   let acts = $state<SetActions>();
   let renaming = $state<string | null>(null);
-  const menuSet = (s: Card) => ({ id: s.id, name: s.name, kind: s.kind, ownerId: accountId, capacity: s.capacity });
+  const menuSet = (s: Card) => ({ id: s.id, name: s.name, kind: s.kind, ownerId: accountId, capacity: s.capacity, isDefault: s.isDefault });
   function openMenu(e: MouseEvent, s: Card) {
     if (renaming === s.id) return;
     e.preventDefault();
@@ -112,8 +112,8 @@
           <li oncontextmenu={(e) => openMenu(e, s)} onkeydown={(e) => {
             if (renaming !== s.id && isMenuKey(e)) { e.preventDefault(); acts?.open(menuSet(s), e.target as HTMLElement); }
           }}>
-            <svelte:element this={renaming === s.id ? 'div' : 'a'} class="card" href={renaming === s.id ? undefined : `${managed ? '/me/sets' : '/sets'}/${s.id}`} data-set-card={s.id}>
-              <EmoteThumbs emotes={s.thumbs} />
+            <svelte:element this={renaming === s.id ? 'div' : 'a'} class="card" class:personal={s.kind === 'PERSONAL'} class:active={!!s.chat} href={renaming === s.id ? undefined : `${managed ? '/me/sets' : '/sets'}/${s.id}`} data-set-card={s.id}>
+              <EmoteThumbs emotes={s.thumbs} capacity={s.capacity} />
               <span class="row">
                 {#if renaming === s.id}
                   <span class="nm"><InlineRename id={s.id} name={s.name} ondone={(n) => renamed(s.id, n)} /></span>
@@ -121,6 +121,7 @@
                   <strong class="nm"><bdi>{clean(s.name)}</bdi></strong>
                 {/if}
                 {#if mark}<span class="vis" title={mark.label}><Icon name={mark.icon} size={14} /><span class="sr-only">{mark.label}</span></span>{/if}
+                {#if s.kind === 'PERSONAL'}<span class="star" title="Personal set: shown wherever you chat"><Icon name="star" size={15} /><span class="sr-only">Personal set</span></span>{/if}
                 {#if s.chat}<span class="on" title={s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}><Icon name="zap" size={15} /><span class="sr-only">{s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}</span></span>{/if}
               </span>
               <span class="meta">{kindLabel(s.kind)}</span>
@@ -166,6 +167,14 @@
   .card { display: grid; gap: 8px; height: 100%; padding: 14px; color: var(--text); text-decoration: none;
     transition: background-color var(--fast); }
   .card:active { opacity: .7; transition: none; }
+  /* The set a channel shows in the accent and the personal set in pink: a 1px outline inside the card and the name in
+     that colour, each with its own icon (lightning, star). */
+  .card.active { box-shadow: inset 0 0 0 1px var(--accent); }
+  .card.active .nm, .card.active .on { color: var(--accent-text); }
+  .card.personal { box-shadow: inset 0 0 0 1px var(--pink); }
+  .card.personal .nm, .card.personal .star { color: var(--pink); }
+  .star { display: inline-grid; }
+  @media (forced-colors: active) { .card.personal, .card.active { outline: 1px solid Highlight; outline-offset: -1px; } }
   .card:focus-visible { outline-offset: -2px; }
   .row { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
   .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
