@@ -1083,7 +1083,10 @@ async fn all_cosmetics_is_a_computed_source_that_leaves_other_sources_alone() {
         .gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": true }))
         .await;
     assert_eq!(r["data"]["setAllCosmetics"]["enabled"], true, "{r}");
-    assert_eq!(r["data"]["setAllCosmetics"]["by"], owner.tid().as_str());
+    assert_eq!(
+        r["data"]["setAllCosmetics"]["by"],
+        w.db.public(owner.id).await.as_str()
+    );
     let later = w.badge(&owner, "Later").await;
     let mine = w.gql(Some(&fan), MINE, json!({})).await;
     let badges = owned_ids(&mine, "badges");
