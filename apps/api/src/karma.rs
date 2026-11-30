@@ -19,7 +19,7 @@ use serde_json::json;
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::catalog::{db_error, forbidden, holds_any, not_found, parse_id};
+use crate::catalog::{db_error, not_found, parse_id, require_any};
 use crate::errors::{Audit, record_audit, sqlx_error};
 use crate::state::AppState;
 
@@ -267,16 +267,13 @@ pub async fn mine(state: &AppState, caller: &Caller) -> ApiResult<UploaderKarma>
     Ok(view(&k, Utc::now()))
 }
 
-/// Who may read someone else's standing, and who may reset it.
-const READ: &[&str] = &[
-    permissions::USERS_VIEW,
-    permissions::USERS_RESTRICT,
-    permissions::USERS_RESTRICT_UPLOADS,
-];
-const RESET: &[&str] = &[
-    permissions::USERS_RESTRICT,
-    permissions::USERS_RESTRICT_UPLOADS,
-];
+/// Whether the caller may read `account_id`'s standing: their own, or staff with `users.karma`.
+async fn may_read(conn: &mut PgConnection, caller: &Caller, account_id: &str) -> ApiResult<()> {
+    if parse_id(account_id)? == caller.account_id {
+        return Ok(());
+    }
+    require_any(conn, caller, &[permissions::USERS_KARMA]).await
+}
 
 async fn account_of(conn: &mut PgConnection, raw: &str) -> ApiResult<Uuid> {
     let id = parse_id(raw)?;
@@ -290,20 +287,14 @@ async fn account_of(conn: &mut PgConnection, raw: &str) -> ApiResult<Uuid> {
     Ok(id)
 }
 
-/// An account's standing: the account itself, or staff with `users.view`, `users.restrict` or
-/// `users.restrict_uploads`.
+/// An account's standing: the account itself, or staff with `users.karma`.
 pub async fn of_account(
     state: &AppState,
     caller: &Caller,
     account_id: &str,
 ) -> ApiResult<UploaderKarma> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let own = parse_id(account_id)? == caller.account_id;
-    if !own && !holds_any(&mut conn, caller, READ).await? {
-        return Err(forbidden(
-            "Requires users.view, users.restrict, or users.restrict_uploads.",
-        ));
-    }
+    may_read(&mut conn, caller, account_id).await?;
     let id = account_of(&mut conn, account_id).await?;
     let k = karma::get(&mut conn, id).await.map_err(db_error)?;
     Ok(view(&k, Utc::now()))
@@ -398,18 +389,13 @@ pub async fn account_history(
     first: Option<i32>,
 ) -> ApiResult<KarmaHistory> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let own = parse_id(account_id)? == caller.account_id;
-    if !own && !holds_any(&mut conn, caller, READ).await? {
-        return Err(forbidden(
-            "Requires users.view, users.restrict, or users.restrict_uploads.",
-        ));
-    }
+    may_read(&mut conn, caller, account_id).await?;
     let id = account_of(&mut conn, account_id).await?;
     history_for(&mut conn, id, first).await
 }
 
 /// Staff reset an account's standing to nothing: 0 points, no streak, no approval to decay
-/// from. Needs `users.restrict` or `users.restrict_uploads`. Audited (`account.karma_reset`, the
+/// from. Needs `users.karma_reset`. Audited (`account.karma_reset`, the
 /// standing before and after).
 pub async fn reset(
     state: &AppState,
@@ -418,11 +404,7 @@ pub async fn reset(
 ) -> ApiResult<UploaderKarma> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    if !holds_any(&mut tx, caller, RESET).await? {
-        return Err(forbidden(
-            "Requires users.restrict or users.restrict_uploads.",
-        ));
-    }
+    require_any(&mut tx, caller, &[permissions::USERS_KARMA_RESET]).await?;
     let id = account_of(&mut tx, account_id).await?;
     let now = Utc::now();
     let before = karma::lock(&mut tx, id).await.map_err(db_error)?;

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Your profile → Upload standing (?s=standing; ADR 0041, amendment 1): the owner's, and staff's
-  // who may read karma (users.view, users.restrict, users.restrict_uploads). In layers, the most
+  // who may read karma (users.karma). In layers, the most
   // important first: the points of 100 with one bar and one sentence; three tiles (streak, next
   // decay, lowest and highest); the points over time as steps with the 100 line (each change a dot:
   // hover or focus it for what happened); the recent changes (10, then Show more); and the rules,
