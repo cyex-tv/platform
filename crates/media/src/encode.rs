@@ -348,11 +348,49 @@ fn encode_err(err: impl std::fmt::Debug) -> MediaError {
     MediaError::Encode(format!("{err:?}"))
 }
 
-fn resized(frame: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
+/// A frame at another size, with its alpha kept: the colour is premultiplied by alpha before
+/// the filter and divided back after it. Resizing straight RGBA mixes the colour of see-through
+/// pixels (often black) into the edge, which drew dark, ragged outlines around soft edges
+/// (2026/11/30). The filter's overshoot is clamped, so no halo comes back either.
+pub(crate) fn resized(frame: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
     if frame.dimensions() == (w, h) {
-        frame.clone()
-    } else {
-        image::imageops::resize(frame, w, h, FilterType::Lanczos3)
+        return frame.clone();
+    }
+    let (sw, sh) = frame.dimensions();
+    let mut pre = image::Rgba32FImage::new(sw, sh);
+    for (src, dst) in frame.pixels().zip(pre.pixels_mut()) {
+        let a = f32::from(src[3]) / 255.0;
+        dst.0 = [
+            f32::from(src[0]) / 255.0 * a,
+            f32::from(src[1]) / 255.0 * a,
+            f32::from(src[2]) / 255.0 * a,
+            a,
+        ];
+    }
+    let small = image::imageops::resize(&pre, w, h, FilterType::Lanczos3);
+    let mut out = RgbaImage::new(w, h);
+    for (src, dst) in small.pixels().zip(out.pixels_mut()) {
+        let a = src[3].clamp(0.0, 1.0);
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        if a <= 0.5 / 255.0 {
+            dst.0 = [0, 0, 0, 0];
+        } else {
+            dst.0 = [byte(src[0] / a), byte(src[1] / a), byte(src[2] / a), byte(a)];
+        }
+    }
+    out
+}
+
+/// Lossy WebP for emote art: libwebp's "drawing" tuning (little noise shaping and deblocking,
+/// which smear flat colour and hard outlines), sharp RGB to YUV (colour stays put at edges), and
+/// the alpha plane lossless with the best predictor, so edges keep every level of alpha.
+fn lossy_config() -> LossyEncodingConfig {
+    LossyEncodingConfig {
+        alpha_compression: true,
+        alpha_filtering: 2,
+        alpha_quality: 100,
+        use_sharp_yuv: true,
+        ..LossyEncodingConfig::new_from_drawing_preset()
     }
 }
 
@@ -367,7 +405,7 @@ fn webp_encoder((w, h): (u32, u32), lossless: bool) -> Result<Encoder, MediaErro
                 encoding_type: if lossless {
                     EncodingType::Lossless
                 } else {
-                    EncodingType::Lossy(LossyEncodingConfig::default())
+                    EncodingType::Lossy(lossy_config())
                 },
             }),
             ..EncoderOptions::default()
