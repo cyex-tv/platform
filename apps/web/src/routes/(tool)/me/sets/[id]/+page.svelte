@@ -60,7 +60,8 @@
   const staff = $derived(can('sets.edit_any') || (set?.kind === 'GLOBAL' && can('global_set.edit')));
   const access = $derived(setAccess({ owner, setEditor, staff, held }));
   const canRename = $derived(access.rename);
-  const canDelete = $derived(access.manage);
+  // The default set and the personal set can't be deleted (the API refuses them too).
+  const canDelete = $derived(access.manage && set?.kind !== 'PERSONAL' && !set?.isDefault);
   // Channels (yours or the ones you change) that show this set right now: it can't be deleted then.
   const shownOn = $derived(channels.filter((c) => c.activeSetId === set?.id));
   // The channels this set can be shown on: the owner's, when you may pick their active set

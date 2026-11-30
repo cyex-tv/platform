@@ -676,6 +676,9 @@ async fn default_sets_are_backfilled_once_for_accounts_without_one() {
     let long = "x".repeat(150);
     let made = sets::create_default(&mut conn, plain, &long).await.unwrap();
     assert_eq!(made.name.chars().count(), 100);
+    // It is marked as the account's default set, which can't be deleted.
+    assert!(made.is_default);
+    assert!(!later.is_default);
     drop(conn);
     w.db.close().await;
 }

@@ -6,7 +6,7 @@
 import type { EditorPermission, SetMenuQuery } from '$lib/gql/graphql';
 import { covers, grantOn, scopeOf } from '$lib/tool/editors';
 
-export type MenuSet = { id: string; name: string; kind: string; ownerId: string | null; capacity?: number };
+export type MenuSet = { id: string; name: string; kind: string; ownerId: string | null; capacity?: number; isDefault?: boolean };
 
 export type ChannelChoice = { platform: string; platformChannelId: string; login: string; active: boolean };
 
@@ -37,7 +37,8 @@ export function menuRights(set: MenuSet, data: SetMenuQuery | null | undefined, 
   const covered = !!grant && covers(scopeOf(grant), set.id);
   const held: ReadonlySet<EditorPermission> = owner ? grantOn([], me, me) : covered ? grantOn(data.editorOf, set.ownerId, me) : new Set();
   const range = !!data.setCapacityRange;
-  const remove = set.kind !== 'GLOBAL' && (owner || staff || held.has('SETS'));
+  // The default set and the personal set can't be deleted (the API refuses them too).
+  const remove = set.kind !== 'GLOBAL' && set.kind !== 'PERSONAL' && !set.isDefault && (owner || staff || held.has('SETS'));
   const canPick = set.kind === 'CHANNEL' && (owner || held.has('SETS') || held.has('CHANNELS'));
   const seen = new Set<string>();
   const channels: ChannelChoice[] = [];

@@ -972,6 +972,10 @@ pub struct EmoteSet {
     pub slots_used: u32,
     #[serde(default)]
     pub created_at: String,
+    /// The account's default set, made at sign-up and named after it. It can't be deleted, and
+    /// neither can a personal set.
+    #[serde(default)]
+    pub is_default: bool,
     /// Goes up by one or more with every change to what the set shows: a member added, removed
     /// or renamed, the set renamed, an emote in it changed (ADR 0035). Keep it with your copy
     /// and ask `setChanges` (or `GET /v1/sets/{id}?since=`) for what changed after it.

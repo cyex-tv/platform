@@ -2432,6 +2432,10 @@
             "type": "string",
             "description": "The set's Snowflake ID, as decimal digits (ADR 0027). Its old ULID is still taken as input."
           },
+          "is_default": {
+            "type": "boolean",
+            "description": "The account's default set, made at sign-up and named after it. It can't be deleted, and\nneither can a personal set."
+          },
           "kind": {
             "$ref": "#/components/schemas/SetKind"
           },

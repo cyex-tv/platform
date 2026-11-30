@@ -1648,6 +1648,18 @@ pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResul
         return Err(db_error(DbError::InvalidSetKind));
     }
     let grant = owner_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+    if set.kind == SetKind::Personal {
+        return Err(conflict(
+            "set_protected",
+            "A personal set can't be deleted. Remove its emotes instead.",
+        ));
+    }
+    if set.is_default {
+        return Err(conflict(
+            "set_protected",
+            "The default set can't be deleted. Remove its emotes or rename it instead.",
+        ));
+    }
     if !channels::using_set(&mut tx, id)
         .await
         .map_err(db_error)?

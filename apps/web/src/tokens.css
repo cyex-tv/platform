@@ -48,6 +48,7 @@
   --red: #ff6b6b;
   --yellow: #ffb545;
   --green: #33d68f;
+  --pink: #ff6fb5;     /* personal sets */
   --cyan: #4fd6ff;
   --purple: #b083ff;
   --danger-solid: #e81123;
@@ -221,6 +222,7 @@
   --red: #a82b26;     /* ≥ 4.5:1 as chip text on its own 18% tint, on white and on surface */
   --yellow: #844e00;
   --green: #0a6b41;
+  --pink: #b0236e;     /* personal sets; ≥ 4.5:1 on white and surface */
   --cyan: #0b6d8a;
   --purple: #6b34c9;
   --danger-solid: #c42b1c;

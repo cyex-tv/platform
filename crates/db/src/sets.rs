@@ -49,6 +49,8 @@ pub struct Set {
     pub version: i64,
     /// The newest version whose change rows were pruned: a delta from before it is a full resync.
     pub change_floor: i64,
+    /// The account's default set, made at sign-up and named after it. It can't be deleted.
+    pub is_default: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
@@ -93,7 +95,7 @@ const SET: &str = "id, owner_account_id, name, kind,
                    CASE WHEN kind = 'personal'
                         THEN personal_set_capacity(owner_account_id, capacity_override)
                         ELSE capacity END AS capacity,
-                   capacity_override, created_at, updated_at, visibility, version, change_floor";
+                   capacity_override, created_at, updated_at, visibility, version, change_floor, is_default";
 const MEMBER: &str = "set_id, emote_id, name, zero_width, added_by, added_at";
 const EDITOR: &str = "set_id, account_id, granted_by, granted_at";
 
@@ -186,7 +188,13 @@ pub async fn create_default(conn: &mut PgConnection, owner: Uuid, name: &str) ->
     } else {
         name
     };
-    create_with(conn, owner, &name, SetKind::Channel, None).await
+    let set = create_with(conn, owner, &name, SetKind::Channel, None).await?;
+    Ok(sqlx::query_as(&format!(
+        "UPDATE emote_sets SET is_default = true WHERE id = $1 RETURNING {SET}"
+    ))
+    .bind(set.id)
+    .fetch_one(conn)
+    .await?)
 }
 
 /// The global set (D12), made on first use.
@@ -269,7 +277,7 @@ pub async fn list_editable(conn: &mut PgConnection, account_id: Uuid) -> DbResul
                      THEN personal_set_capacity(s.owner_account_id, s.capacity_override)
                      ELSE s.capacity END AS capacity,
                 s.capacity_override, s.created_at, s.updated_at,
-                s.visibility, s.version, s.change_floor
+                s.visibility, s.version, s.change_floor, s.is_default
          FROM emote_sets s
          JOIN set_editors e ON e.set_id = s.id
          WHERE e.account_id = $1
@@ -302,7 +310,7 @@ pub async fn personal_for_users(
                      THEN personal_set_capacity(s.owner_account_id, s.capacity_override)
                      ELSE s.capacity END AS capacity,
                 s.capacity_override, s.created_at, s.updated_at,
-                s.visibility, s.version, s.change_floor
+                s.visibility, s.version, s.change_floor, s.is_default
          FROM identities i
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
          JOIN emote_sets s ON s.owner_account_id = i.account_id AND s.kind = 'personal'

@@ -934,6 +934,16 @@ async fn personal_sets_and_the_chatter_lookup() {
         json!([{ "platformUserId": "501", "set": { "kind": "PERSONAL" } }])
     );
     assert_eq!(r["data"]["personalSet"], Value::Null);
+
+    // A personal set can't be deleted.
+    let r = w
+        .gql(
+            Some(&alice),
+            "mutation($id: String!) { deleteSet(id: $id) }",
+            json!({ "id": personal }),
+        )
+        .await;
+    assert_eq!(code(&r), "set_protected");
     w.db.close().await;
 }
 
