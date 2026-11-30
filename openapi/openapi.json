@@ -1146,7 +1146,7 @@
           "emotes"
         ],
         "summary": "Upload an emote. It starts `pending`: usable in your own sets, hidden from everyone else until a\nmoderator approves it. Manage it afterwards through GraphQL.",
-        "description": "PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.",
+        "description": "PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.\n`keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips\nasking for a public listing: the emote is usable at once, stays unlisted and out of review,\nand never moves the owner's karma; `requestEmoteListing` asks later.",
         "operationId": "upload_emote",
         "requestBody": {
           "content": {
@@ -1190,7 +1190,7 @@
             }
           },
           "403": {
-            "description": "`restricted` (you or the owner you upload for), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), or `bad_origin` for a cookie from another site.",
+            "description": "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), or `bad_origin` for a cookie from another site.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2289,6 +2289,10 @@
           "personal_use"
         ],
         "properties": {
+          "listing_requested": {
+            "type": "boolean",
+            "description": "Whether the owner asked for a public listing (ADR 0041, amendment 2). False for an emote\nkept unlisted on upload: `publicListing` stays `PENDING` but it is not in the review\nqueue (\"not requested\") until the owner asks with `requestEmoteListing`."
+          },
           "personal_use": {
             "$ref": "#/components/schemas/ApprovalState",
             "description": "Whether it may go in a personal set (shown in chat everywhere its owner chats). A personal\nset takes only emotes whose personal use is `APPROVED`."
@@ -2591,6 +2595,8 @@
           "confirm_mismatch",
           "nothing_to_restore",
           "bad_visibility",
+          "keep_unlisted_not_allowed",
+          "listing_not_requestable",
           "nsfw_not_allowed",
           "bad_tag",
           "too_many_tags",
@@ -3013,6 +3019,18 @@
             "group": "Emotes",
             "meaning": "That visibility isn't allowed.",
             "when": "Making a set private, or unlisting an emote without the emotes.flags permission."
+          },
+          {
+            "code": "keep_unlisted_not_allowed",
+            "group": "Emotes",
+            "meaning": "Only accounts with instant approval can keep an upload unlisted.",
+            "when": "Uploading with keep_unlisted when the owner doesn't have instant approval (ADR 0041)."
+          },
+          {
+            "code": "listing_not_requestable",
+            "group": "Emotes",
+            "meaning": "This emote's public listing can't be asked for.",
+            "when": "requestEmoteListing on an emote that wasn't kept unlisted, or was decided since."
           },
           {
             "code": "nsfw_not_allowed",
@@ -4649,6 +4667,13 @@
           "file": {
             "type": "string",
             "format": "binary"
+          },
+          "keep_unlisted": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As `zero_width`. Don't ask for a public listing (ADR 0041, amendment 2): the emote is\nusable at once but stays unlisted and out of review, and never moves the owner's karma.\nOnly when the owner has instant approval (`uploadQuota.instantApproval`), otherwise\n`keep_unlisted_not_allowed`. Ask later with `requestEmoteListing`."
           },
           "name": {
             "type": "string"

@@ -64,6 +64,9 @@ pub const EDITORS_MANAGE_ANY: &str = "editors.manage_any";
 pub const REVIEW_SETTINGS: &str = "review.settings";
 /// Set, change and end the site announcement under the header. Audited.
 pub const SITE_ANNOUNCE: &str = "site.announce";
+/// Give an account instant approval directly (ADR 0041, amendment 2): its uploads skip review
+/// whatever its karma, which is paused meanwhile. Audited; the account is told.
+pub const UPLOADS_GRANT_INSTANT: &str = "uploads.grant_instant";
 
 // Everyday permissions (ADR 0010, amendment 2026/11/22). The built-in User role allows them, so
 // every account has them until a more senior role denies them (a "Muted" role, say).
@@ -109,6 +112,7 @@ pub const ALL: &[&str] = &[
     EMOTES_REVIEW_PERSONAL,
     EMOTES_TRANSFER,
     EMOTES_MERGE,
+    UPLOADS_GRANT_INSTANT,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

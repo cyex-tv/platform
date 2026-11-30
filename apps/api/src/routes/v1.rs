@@ -315,6 +315,9 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
 /// `bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't
 /// allowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit
 /// with `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.
+/// `keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips
+/// asking for a public listing: the emote is usable at once, stays unlisted and out of review,
+/// and never moves the owner's karma; `requestEmoteListing` asks later.
 #[utoipa::path(
     post,
     path = "/v1/emotes",
@@ -324,7 +327,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
         (status = 202, description = "Accepted. Files are processing and the emote is `pending`. `id`, `state`, `files`, and `limits_used` match the `POST /v1/cosmetics/images` response (`UploadResult`).", body = EmoteUploaded),
         (status = 400, description = "`bad_form`, or for emotes `bad_name`, `bad_tag`, `too_many_tags` (with `details`), `bad_visibility` (`unlisted` without `emotes.flags`) or `nsfw_not_allowed`; for pictures `bad_kind` (kind is badge or paint).", body = ErrorBody),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
-        (status = 403, description = "`restricted` (you or the owner you upload for), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), or `bad_origin` for a cookie from another site.", body = ErrorBody),
+        (status = 403, description = "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), or `bad_origin` for a cookie from another site.", body = ErrorBody),
         (status = 409, description = "`too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG (AVIF isn't taken yet).", body = ErrorBody),
@@ -385,13 +388,14 @@ async fn upload_emote(
                     tags = Some(text);
                 }
             }
-            Some(key @ ("zero_width" | "private" | "nsfw")) => {
+            Some(key @ ("zero_width" | "private" | "nsfw" | "keep_unlisted")) => {
                 let key = key.to_owned();
                 let text = capped_text(&mut field, 16).await?;
                 let on = upload::parse_flag(&text)
                     .ok_or_else(|| bad_form("A flag is true or false."))?;
                 match key.as_str() {
                     "zero_width" => flags.zero_width = on,
+                    "keep_unlisted" => flags.keep_unlisted = on,
                     "private" => private = Some(on),
                     // Kept so old clients sending `nsfw=false` still work; NSFW isn't allowed.
                     _ if on => return Err(upload::nsfw_not_allowed()),
@@ -411,7 +415,7 @@ async fn upload_emote(
             }
             _ => {
                 return Err(bad_form(
-                    "Unknown form field. Allowed fields: name, tags, zero_width, private, visibility, owner_id, and file.",
+                    "Unknown form field. Allowed fields: name, tags, zero_width, private, keep_unlisted, visibility, owner_id, and file.",
                 ));
             }
         }

@@ -47,6 +47,8 @@ const PUBLIC: &[&str] = &[
     "permissions",
     "activeAnnouncement",
     "accountCollection",
+    "accountKarma",
+    "accountKarmaHistory",
     "limits",
     "meta",
 ];
@@ -83,7 +85,7 @@ const STAFF: &[&str] = &[
     "orderTopBuyers",
     "reviewTopUploaders",
     "entitlementTopHolders",
-    "accountKarma",
+    "accountInstantApproval",
     // Mutations.
     "createBadge",
     "updateBadge",
@@ -128,6 +130,7 @@ const STAFF: &[&str] = &[
     "updateAnnouncement",
     "endAnnouncement",
     "resetAccountKarma",
+    "setInstantApproval",
 ];
 
 /// Staff mutations that check their input before the caller's permission (cheap checks first):

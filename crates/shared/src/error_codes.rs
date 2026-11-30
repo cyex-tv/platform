@@ -352,6 +352,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Emotes",
+        "keep_unlisted_not_allowed",
+        "Only accounts with instant approval can keep an upload unlisted.",
+        "Uploading with keep_unlisted when the owner doesn't have instant approval (ADR 0041).",
+    ),
+    e(
+        "Emotes",
+        "listing_not_requestable",
+        "This emote's public listing can't be asked for.",
+        "requestEmoteListing on an emote that wasn't kept unlisted, or was decided since.",
+    ),
+    e(
+        "Emotes",
         "nsfw_not_allowed",
         "NSFW emotes are not allowed on cyex.tv.",
         "Requesting an NSFW flag on upload; NSFW emotes aren't supported.",

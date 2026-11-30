@@ -1,5 +1,7 @@
 //! Uploader karma (ADR 0041): the steps of a streak, what denials, unlistings, removals and time
-//! take, the floor, instant approval at the threshold, and that automatic approvals earn nothing.
+//! take, the floor, instant approval at the threshold, and that automatic approvals earn nothing;
+//! amendment 2: decay from the last upload, -3, public reads, kept-unlisted uploads and the staff
+//! flag that pauses the rating.
 //! Through the real router against a real Postgres and the in-memory store; runs when
 //! `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it), skips otherwise.
 
@@ -37,7 +39,7 @@ struct World {
     app: Router,
 }
 
-const KARMA: &str = "{ myKarma { points streak nextApprovalAdds threshold floor instantApproval lastApprovedAt nextDecayAt } }";
+const KARMA: &str = "{ myKarma { points streak nextApprovalAdds threshold floor instantApproval lastApprovedAt nextDecayAt paused } }";
 const APPROVE: &str = "mutation($ids: [String!]!) { reviewEmotes(ids: $ids, verdict: APPROVE) { done failed { id code } } }";
 const DENY: &str = "mutation($ids: [String!]!) { reviewApprovals(ids: $ids, input: { publicListing: DENY, reason: \"Not for the listings\", onlyPending: false }) { done failed { id code } } }";
 const UNLIST: &str = "mutation($id: String!) { setEmoteFlags(id: $id, input: { visibility: UNLISTED }) { visibility } }";
@@ -203,29 +205,55 @@ impl World {
         .await
     }
 
-    /// Writes an account's karma row straight in the database.
-    async fn set_karma(
-        &self,
-        user: &User,
-        points: i32,
-        streak: i32,
-        approved_days_ago: Option<i32>,
-    ) {
+    /// Writes an account's karma row straight in the database: the last upload and approval
+    /// `days_ago` (the decay clock runs from the upload, amendment 2).
+    async fn set_karma(&self, user: &User, points: i32, streak: i32, days_ago: Option<i32>) {
         let mut conn = self.db.conn().await;
         sqlx::query(
-            "INSERT INTO uploader_karma (account_id, points, streak, last_approved_at)
-             VALUES ($1, $2, $3, now() - make_interval(days => $4))
+            "INSERT INTO uploader_karma (account_id, points, streak, last_approved_at, decay_from)
+             VALUES ($1, $2, $3, now() - make_interval(days => $4),
+                     now() - make_interval(days => $4))
              ON CONFLICT (account_id) DO UPDATE
              SET points = $2, streak = $3, last_approved_at = now() - make_interval(days => $4),
-                 decayed_periods = 0",
+                 decay_from = now() - make_interval(days => $4), decayed_periods = 0",
         )
         .bind(user.id)
         .bind(points)
         .bind(streak)
-        .bind(approved_days_ago)
+        .bind(days_ago)
         .execute(&mut *conn)
         .await
         .unwrap();
+    }
+
+    /// Uploads through the form with `keep_unlisted=true`.
+    async fn upload_kept(&self, user: &User, name: &str, seed: u8) -> Value {
+        let mut body = format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"keep_unlisted\"\r\n\r\ntrue\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(&form(name, &png(seed)));
+        self.send(
+            user,
+            Request::post("/v1/emotes").header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            ),
+            Body::from(body),
+        )
+        .await
+    }
+
+    /// Reads a query as someone else (a signed-in account with no role).
+    async fn karma_of(&self, reader: &User, of: &User) -> Value {
+        let a = self.db.public(of.id).await;
+        self.ok(
+            reader,
+            "query($a: String!) { accountKarma(accountId: $a) { points streak instantApproval paused nextDecayAt } }",
+            json!({ "a": a }),
+        )
+        .await["accountKarma"]
+            .clone()
     }
 }
 
@@ -240,7 +268,7 @@ async fn a_streak_earns_more_as_it_grows() {
     assert_eq!(
         k,
         json!({ "points": 0, "streak": 0, "nextApprovalAdds": 1, "threshold": 100, "floor": -50,
-                "instantApproval": false, "lastApprovedAt": null, "nextDecayAt": null })
+                "instantApproval": false, "lastApprovedAt": null, "nextDecayAt": null, "paused": false })
     );
 
     // The 1st to 10th approval in a row add 1 each.
@@ -269,7 +297,7 @@ async fn a_streak_earns_more_as_it_grows() {
 }
 
 #[tokio::test]
-async fn a_denial_or_an_unlisting_costs_four_and_the_streak() {
+async fn a_denial_or_an_unlisting_costs_three_and_the_streak() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -281,21 +309,21 @@ async fn a_denial_or_an_unlisting_costs_four_and_the_streak() {
 
     // A pending upload's listing denied.
     w.ok(&mod_, DENY, json!({ "ids": [ids[3]] })).await;
-    assert_eq!(w.points(&alice).await, (-1, 0));
+    assert_eq!(w.points(&alice).await, (0, 0));
     // An approved one unlisted by a moderator.
     let r = w.ok(&mod_, UNLIST, json!({ "id": ids[0] })).await;
     assert_eq!(r["setEmoteFlags"]["visibility"], "UNLISTED");
-    assert_eq!(w.points(&alice).await, (-5, 0));
+    assert_eq!(w.points(&alice).await, (-3, 0));
     // Unlisting it again changes nothing; approving it again earns nothing (it counted once).
     w.ok(&mod_, UNLIST, json!({ "id": ids[0] })).await;
-    assert_eq!(w.points(&alice).await, (-5, 0));
+    assert_eq!(w.points(&alice).await, (-3, 0));
     w.ok(
         &mod_,
         "mutation($ids: [String!]!) { reviewApprovals(ids: $ids, input: { publicListing: APPROVE, onlyPending: false }) { done } }",
         json!({ "ids": [ids[0]] }),
     )
     .await;
-    assert_eq!(w.points(&alice).await, (-5, 0));
+    assert_eq!(w.points(&alice).await, (-3, 0));
     // A rejection is a denied listing too.
     let other = w.emote(&alice, "rejected").await;
     w.ok(
@@ -304,7 +332,7 @@ async fn a_denial_or_an_unlisting_costs_four_and_the_streak() {
         json!({ "id": other }),
     )
     .await;
-    assert_eq!(w.points(&alice).await, (-9, 0));
+    assert_eq!(w.points(&alice).await, (-6, 0));
     w.db.close().await;
 }
 
@@ -372,14 +400,14 @@ async fn staff_removing_an_upload_costs_ten_its_owner_and_editors_do_not() {
 }
 
 #[tokio::test]
-async fn points_decay_without_approvals_and_stop_at_the_floor() {
+async fn points_decay_without_uploads_and_stop_at_the_floor() {
     let Some(w) = World::new().await else {
         return;
     };
     let mod_ = w.user("1", &["emotes.review", "emotes.takedown"]).await;
     let alice = w.user("2", &[]).await;
 
-    // Two full 30-day periods since the last approval: -20.
+    // Two full 30-day periods since the last upload: -20.
     w.set_karma(&alice, 50, 7, Some(61)).await;
     let k = w.karma(&alice).await;
     assert_eq!(k["points"], 30);
@@ -390,10 +418,19 @@ async fn points_decay_without_approvals_and_stop_at_the_floor() {
     w.ok(&mod_, TAKEDOWN, json!({ "id": id })).await;
     assert_eq!(w.points(&alice).await, (20, 0));
     assert_eq!(w.points(&alice).await, (20, 0));
-    // An approval starts the clock again.
+    // An approval doesn't start the clock again (amendment 2): only an upload does.
+    let before = w.karma(&alice).await["nextDecayAt"].clone();
     let id = w.emote(&alice, "fresh").await;
     w.ok(&mod_, APPROVE, json!({ "ids": [id] })).await;
     assert_eq!(w.points(&alice).await, (21, 1));
+    assert_eq!(w.karma(&alice).await["nextDecayAt"], before);
+    let r = w.upload(&alice, "keepsItUp", 9).await;
+    assert_eq!(r["state"], "pending", "{r}");
+    let after = w.karma(&alice).await;
+    assert_eq!(after["points"], 21);
+    let next = |v: &Value| chrono::DateTime::parse_from_rfc3339(v.as_str().unwrap()).unwrap();
+    // The next decay is a full 30 days after the upload now, not 29 after the old clock.
+    assert!(next(&after["nextDecayAt"]) - next(&before) > Duration::hours(12));
 
     // The floor: never below -50, by penalties or by time.
     w.set_karma(&alice, -45, 0, Some(1)).await;
@@ -457,12 +494,12 @@ async fn the_threshold_grants_instant_approval_which_earns_nothing() {
             .any(|e| e["id"] == id)
     );
 
-    // A moderator unlisting it still costs 4, and below 100 the status goes.
+    // A moderator unlisting it still costs 3, and below 100 the status goes.
     w.ok(&mod_, UNLIST, json!({ "id": id })).await;
     let k = w.karma(&alice).await;
     assert_eq!(
         (k["points"].clone(), k["instantApproval"].clone()),
-        (json!(96), json!(false))
+        (json!(97), json!(false))
     );
     let r = w.upload(&alice, "waitsAgain", 3).await;
     assert_eq!(r["state"], "pending", "{r}");
@@ -483,13 +520,15 @@ async fn staff_see_and_reset_karma() {
 
     let r = w.ok(&viewer, STAFF_KARMA, json!({ "a": a })).await;
     assert_eq!(r["accountKarma"], json!({ "points": 80, "streak": 12 }));
-    // The account itself may read its own; someone else may not.
+    // Ratings are public (amendment 2): the account itself and anyone else read it.
     assert_eq!(
         w.ok(&alice, STAFF_KARMA, json!({ "a": a })).await["accountKarma"]["points"],
         80
     );
-    let r = w.gql(&bob, STAFF_KARMA, json!({ "a": a })).await;
-    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
+    assert_eq!(
+        w.ok(&bob, STAFF_KARMA, json!({ "a": a })).await["accountKarma"]["points"],
+        80
+    );
     // Reading isn't resetting.
     let r = w.gql(&viewer, RESET, json!({ "a": a })).await;
     assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
@@ -552,15 +591,15 @@ async fn every_change_is_in_the_history_and_the_series() {
     w.ok(&mod_, DENY, json!({ "ids": [ids[2]] })).await;
     let gone = w.emote(&alice, "gone").await;
     w.ok(&mod_, TAKEDOWN, json!({ "id": gone })).await;
-    assert_eq!(w.points(&alice).await, (-12, 0));
+    assert_eq!(w.points(&alice).await, (-11, 0));
 
     let h = w.ok(&alice, HISTORY, json!({})).await["myKarmaHistory"].clone();
     // Newest first, each with what it did and the points after.
     assert_eq!(
         kinds(&h),
         vec![
-            ("REMOVED".into(), false, -10, -12),
-            ("DENIED".into(), false, -4, -2),
+            ("REMOVED".into(), false, -10, -11),
+            ("DENIED".into(), false, -3, -1),
             ("APPROVED".into(), false, 1, 2),
             ("APPROVED".into(), false, 1, 1),
         ]
@@ -577,7 +616,7 @@ async fn every_change_is_in_the_history_and_the_series() {
         .iter()
         .map(|p| p["points"].as_i64().unwrap())
         .collect();
-    assert_eq!(series, vec![0, 1, 2, -2, -12, -12]);
+    assert_eq!(series, vec![0, 1, 2, -1, -11, -11]);
     // `first` keeps the latest.
     let h = w.ok(&alice, HISTORY, json!({ "first": 1 })).await["myKarmaHistory"].clone();
     assert_eq!(h["events"].as_array().unwrap().len(), 1);
@@ -589,15 +628,210 @@ async fn every_change_is_in_the_history_and_the_series() {
     let h = w.ok(&viewer, STAFF_HISTORY, json!({ "a": a })).await["accountKarmaHistory"].clone();
     assert_eq!(
         h["events"][0],
-        json!({ "kind": "RESET", "delta": 12, "pointsAfter": 0 })
+        json!({ "kind": "RESET", "delta": 11, "pointsAfter": 0 })
     );
-    // The account itself may read its own that way; someone else may not.
+    // The account itself reads its own that way, and so does anyone else (public, amendment 2).
     assert!(
         w.ok(&alice, STAFF_HISTORY, json!({ "a": a })).await["accountKarmaHistory"]["events"]
             .is_array()
     );
-    let r = w.gql(&bob, STAFF_HISTORY, json!({ "a": a })).await;
-    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
+    let h = w.ok(&bob, STAFF_HISTORY, json!({ "a": a })).await["accountKarmaHistory"].clone();
+    assert_eq!(h["events"][0]["kind"], "RESET");
+    w.db.close().await;
+}
+
+const NAMES: &str =
+    "query($a: String!) { accountKarmaHistory(accountId: $a) { events { emoteId emoteName } } }";
+
+#[tokio::test]
+async fn the_public_history_leaves_private_emotes_unnamed() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w.user("1", &["emotes.review"]).await;
+    let alice = w.user("2", &[]).await;
+    let bob = w.user("3", &[]).await;
+    let viewer = w.user("4", &["users.view"]).await;
+    let id = w.emote(&alice, "secretOne").await;
+    w.ok(&mod_, APPROVE, json!({ "ids": [id] })).await;
+    let row = w.db.row(&id).await;
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE emotes SET private = true WHERE id = $1")
+        .bind(row)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let a = w.db.public(alice.id).await;
+    let public = w.ok(&bob, NAMES, json!({ "a": a })).await;
+    assert_eq!(
+        public["accountKarmaHistory"]["events"][0],
+        json!({ "emoteId": null, "emoteName": null })
+    );
+    for reader in [&alice, &viewer] {
+        let full = w.ok(reader, NAMES, json!({ "a": a })).await;
+        assert_eq!(
+            full["accountKarmaHistory"]["events"][0]["emoteName"],
+            "secretOne"
+        );
+    }
+    w.db.close().await;
+}
+
+const REQUEST: &str = "mutation($id: String!) { requestEmoteListing(id: $id) { state approvals { publicListing listingRequested } } }";
+const QUEUE: &str = "{ reviewQueue { items { id } } }";
+
+async fn in_queue(w: &World, staff: &User, id: &str) -> bool {
+    w.ok(staff, QUEUE, json!({})).await["reviewQueue"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["id"] == id)
+}
+
+#[tokio::test]
+async fn an_upload_kept_unlisted_never_moves_karma_until_its_listing_is_asked_for() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let mod_ = w
+        .user("1", &["emotes.review", "emotes.flags", "emotes.delete_any"])
+        .await;
+    let alice = w.user("2", &[]).await;
+    let bob = w.user("3", &[]).await;
+
+    // Below the threshold it isn't allowed.
+    w.set_karma(&alice, 99, 30, Some(1)).await;
+    let r = w.upload_kept(&alice, "notYet", 1).await;
+    assert_eq!(r["error"], "keep_unlisted_not_allowed", "{r}");
+
+    // At it: usable now, unlisted, its listing not asked for, out of the queue.
+    w.set_karma(&alice, 110, 30, Some(1)).await;
+    let r = w.upload_kept(&alice, "maybeNot", 2).await;
+    assert_eq!(r["state"], "approved", "{r}");
+    assert_eq!(r["visibility"], "unlisted");
+    assert_eq!(r["approvals"]["public_listing"], "pending");
+    assert_eq!(r["approvals"]["listing_requested"], false);
+    assert_eq!(r["approvals"]["personal_use"], "pending");
+    let id = r["id"].as_str().unwrap().to_owned();
+    assert!(!in_queue(&w, &mod_, &id).await);
+
+    // Staff denying its listing, or deleting it, costs nothing.
+    w.ok(&mod_, DENY, json!({ "ids": [id] })).await;
+    assert_eq!(w.points(&alice).await, (110, 30));
+    let other = w.upload_kept(&alice, "maybeNot2", 3).await;
+    let other = other["id"].as_str().unwrap().to_owned();
+    w.ok(&mod_, DELETE, json!({ "id": other })).await;
+    assert_eq!(w.points(&alice).await, (110, 30));
+
+    // Asking for the listing: only the owner, only once; then normal review and karma.
+    let third = w.upload_kept(&alice, "askLater", 4).await;
+    let third = third["id"].as_str().unwrap().to_owned();
+    let r = w.gql(&bob, REQUEST, json!({ "id": third })).await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden", "{r}");
+    let r = w.ok(&alice, REQUEST, json!({ "id": third })).await;
+    assert_eq!(
+        r["requestEmoteListing"],
+        json!({ "state": "PENDING", "approvals": { "publicListing": "PENDING", "listingRequested": true } })
+    );
+    assert!(in_queue(&w, &mod_, &third).await);
+    let r = w.gql(&alice, REQUEST, json!({ "id": third })).await;
+    assert_eq!(
+        r["errors"][0]["extensions"]["code"], "listing_not_requestable",
+        "{r}"
+    );
+    w.ok(&mod_, DENY, json!({ "ids": [third] })).await;
+    assert_eq!(w.points(&alice).await, (107, 0));
+    // An emote that asked for its listing can't ask again.
+    let r = w.gql(&alice, REQUEST, json!({ "id": third })).await;
+    assert_eq!(
+        r["errors"][0]["extensions"]["code"], "listing_not_requestable",
+        "{r}"
+    );
+    w.db.close().await;
+}
+
+const SET_FLAG: &str = "mutation($a: String!, $e: Boolean!) { setInstantApproval(accountId: $a, enabled: $e) { enabled since by } }";
+
+#[tokio::test]
+async fn staff_grant_instant_approval_which_pauses_the_rating() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let granter = w.user("1", &["uploads.grant_instant"]).await;
+    let mod_ = w
+        .user("2", &["emotes.review", "emotes.takedown", "users.view"])
+        .await;
+    let alice = w.user("3", &[]).await;
+    let bob = w.user("4", &[]).await;
+    let a = w.db.public(alice.id).await;
+    // 20 points, the last upload 40 days ago: one period of decay due.
+    w.set_karma(&alice, 20, 3, Some(40)).await;
+    let waiting = w.emote(&alice, "waiting").await;
+
+    // Only with uploads.grant_instant.
+    let r = w.gql(&mod_, SET_FLAG, json!({ "a": a, "e": true })).await;
+    assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden", "{r}");
+    let r = w.ok(&granter, SET_FLAG, json!({ "a": a, "e": true })).await;
+    assert_eq!(r["setInstantApproval"]["enabled"], true);
+    assert_eq!(r["setInstantApproval"]["by"], w.db.public(granter.id).await);
+
+    // Paused at 10 (the decay due was taken first), with instant approval, for everyone to see.
+    let k = w.karma_of(&bob, &alice).await;
+    assert_eq!(
+        k,
+        json!({ "points": 10, "streak": 3, "instantApproval": true, "paused": true, "nextDecayAt": null })
+    );
+    // Uploads are approved instantly; nothing moves the points meanwhile.
+    let r = w.upload(&alice, "flagged", 5).await;
+    assert_eq!(r["state"], "approved", "{r}");
+    assert_eq!(r["approvals"]["public_listing"], "approved");
+    w.ok(&mod_, APPROVE, json!({ "ids": [waiting] })).await;
+    let gone = w.emote(&alice, "gone").await;
+    w.ok(&mod_, TAKEDOWN, json!({ "id": gone })).await;
+    assert_eq!(w.points(&alice).await, (10, 3));
+    // Kept unlisted works with the flag too.
+    let r = w.upload_kept(&alice, "flaggedKept", 6).await;
+    assert_eq!(r["approvals"]["listing_requested"], false, "{r}");
+
+    // Audited, and alice is told.
+    let mut conn = w.db.conn().await;
+    let (actions, notes): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM audit_log WHERE action = 'account.instant_approval_granted'),
+                (SELECT count(*) FROM notifications WHERE account_id = $1
+                    AND kind = 'account.instant_approval')",
+    )
+    .bind(alice.id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!((actions, notes), (1, 1));
+
+    // Removed: the rating resumes where it was; the paused time isn't charged.
+    let r = w
+        .ok(&granter, SET_FLAG, json!({ "a": a, "e": false }))
+        .await;
+    assert_eq!(r["setInstantApproval"]["enabled"], false);
+    let k = w.karma_of(&bob, &alice).await;
+    assert_eq!(k["points"], 10);
+    assert_eq!(k["paused"], false);
+    assert_eq!(k["instantApproval"], false);
+    assert!(k["nextDecayAt"].is_string());
+    // Turning it off again changes nothing.
+    w.ok(&granter, SET_FLAG, json!({ "a": a, "e": false }))
+        .await;
+
+    // The built-in Admin role holds uploads.grant_instant (the migration gives it).
+    let mut conn = w.db.conn().await;
+    let admin: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM role_permissions p JOIN roles r ON r.id = p.role_id
+                        WHERE r.system = 'admin' AND p.permission = 'uploads.grant_instant')",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert!(admin);
     w.db.close().await;
 }
 

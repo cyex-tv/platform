@@ -137,6 +137,19 @@ pub struct Flags {
     /// Never with `private` (ADR 0020). Staff only (`emotes.flags` or `emotes.edit_any`):
     /// taking an emote off the listings is a moderator's call, not the uploader's.
     pub unlisted: bool,
+    /// Don't ask for a public listing (ADR 0041, amendment 2): only an owner with instant
+    /// approval. The emote is usable at once, stays unlisted and out of review, and never moves
+    /// the owner's karma.
+    pub keep_unlisted: bool,
+}
+
+/// `403 keep_unlisted_not_allowed`: keeping an upload unlisted needs instant approval.
+pub fn keep_unlisted_not_allowed() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "keep_unlisted_not_allowed",
+        "Only accounts with instant approval can keep an upload unlisted. Upload it normally and it goes to review.",
+    )
 }
 
 /// `400 bad_visibility`: uploaders don't choose listed or unlisted (ADR 0039). Every emote is
@@ -311,7 +324,48 @@ pub async fn quota(
         max_fps: int(i64::from(EmoteRules::MAX_FPS)),
         max_aspect: int(i64::from(EmoteRules::MAX_ASPECT)),
         max_tall: int(i64::from(EmoteRules::MAX_TALL)),
+        instant_approval: crate::karma::has_instant_approval(&mut conn, owner).await?,
     })
+}
+
+/// Keeps a new upload unlisted by its owner's choice (ADR 0041, amendment 2): usable now, its
+/// listing not asked for, so it is not in the review queue and never moves karma. Personal use
+/// still waits for review. Audited as `emote.approved` by the system, `"via": "keep_unlisted"`;
+/// the owner chose it, so nobody is told.
+async fn keep_unlisted(tx: &mut PgConnection, emote: &emotes::Emote, owner: Uuid) -> ApiResult<()> {
+    let Some(done) = emotes::keep_unlisted(&mut *tx, emote.id)
+        .await
+        .map_err(db_error)?
+    else {
+        return Ok(());
+    };
+    audit::write_for(
+        tx,
+        &audit::NewEntry {
+            actor: None,
+            action: "emote.approved",
+            target_kind: "emote",
+            target_id: &ids::to_text(emote.id),
+            before: Some(json!({
+                "state": emote.state,
+                "public_listing": emote.listing_review,
+                "personal_use": emote.personal_review,
+            })),
+            after: Some(json!({
+                "state": done.state,
+                "visibility": EmoteVisibility::of(done.private, done.unlisted),
+                "public_listing": done.listing_review,
+                "listing_requested": false,
+                "personal_use": done.personal_review,
+                "automatic": true,
+                "via": "keep_unlisted",
+            })),
+        },
+        Some(owner),
+    )
+    .await
+    .map_err(db_error)?;
+    Ok(())
 }
 
 /// An emote file that decoded under the emote rules.
@@ -565,6 +619,9 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
             "That account can't upload right now, so editors can't upload for it either.",
         ));
     }
+    if input.flags.keep_unlisted && !crate::karma::has_instant_approval(&mut conn, owner).await? {
+        return Err(keep_unlisted_not_allowed());
+    }
     let allowed = Allowed {
         mine: state.limits.load(&state.db, caller.account_id).await,
         theirs: state.limits.load(&state.db, owner).await,
@@ -644,10 +701,20 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         .await
         .map_err(db_error)?;
     }
-    // Instant approval (ADR 0041): an owner whose karma is at the threshold gets the public
-    // listing approved now, with no reviewer (it earns nothing); personal use still waits for
-    // review. Audited as `emote.approved` by the system, `"via": "karma"`.
-    if crate::karma::has_instant_approval(&mut tx, owner).await?
+    // Any upload starts the owner's decay clock again (ADR 0041, amendment 2).
+    crate::karma::upload_made(&mut tx, owner).await?;
+    let via = crate::karma::instant_approval_via(&mut tx, owner).await?;
+    if input.flags.keep_unlisted {
+        if via.is_none() {
+            return Err(keep_unlisted_not_allowed());
+        }
+        keep_unlisted(&mut tx, &emote, owner).await?;
+    }
+    // Instant approval (ADR 0041): an owner whose karma is at the threshold, or whom staff gave
+    // the flag, gets the public listing approved now, with no reviewer (it earns nothing);
+    // personal use still waits for review. Audited as `emote.approved` by the system, `"via":
+    // "karma"` or `"instant_approval"`.
+    else if let Some(via) = via
         && let Some(done) = emotes::auto_approve_listing(&mut tx, emote.id)
             .await
             .map_err(db_error)?
@@ -671,7 +738,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
                     "public_listing": done.listing_review,
                     "personal_use": done.personal_review,
                     "automatic": true,
-                    "via": "karma",
+                    "via": via,
                 })),
             },
             Some(owner),
@@ -767,6 +834,7 @@ mod tests {
                 zero_width: false,
                 private: false,
                 unlisted: false,
+                keep_unlisted: false,
             }
         );
     }
