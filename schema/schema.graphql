@@ -2748,7 +2748,7 @@ type Mutation {
 	badge and paint, including ones made later (a computed source, no rows copied). Turning
 	it off takes back only that: anything it holds through a grant, purchase, code or event
 	stays, and a badge or paint it showed but no longer owns is unequipped. Needs
-	`cosmetics.grant`. Audited.
+	`cosmetics.grant_all`. Audited.
 	"""
 	setAllCosmetics(accountId: String!, enabled: Boolean!): AllCosmetics!
 	"""
@@ -2871,7 +2871,7 @@ type Mutation {
 	approveEmote(id: String!, visibility: EmoteVisibility, idempotencyKey: String): Emote!
 	"""
 	Reset an account's uploader standing (ADR 0041) to 0 points and no streak. Needs
-	`users.restrict` or `users.restrict_uploads`. Audited (`account.karma_reset`).
+	`users.karma_reset`. Audited (`account.karma_reset`).
 	"""
 	resetAccountKarma(accountId: String!): UploaderKarma!
 	"""
@@ -3976,7 +3976,8 @@ type Query {
 	channelEditableSets(platform: Platform!, id: String, login: String): ChannelEditableSets
 	"""
 	An account's editors (ADR 0014): yours, or, with `accountId`, those of an account you edit
-	with the `EDITORS` permission, or anyone's with `editors.manage_any`.
+	with the `EDITORS` permission, or anyone's with `editors.manage_any` (to change them) or
+	`accounts.view_private` (to read them).
 	"""
 	accountEditors(accountId: String): [AccountEditor!]!
 	"""
@@ -4140,7 +4141,7 @@ type Query {
 	myKarma: UploaderKarma!
 	"""
 	An account's standing as an uploader (ADR 0041). The account itself, or staff with
-	`users.view`, `users.restrict` or `users.restrict_uploads`.
+	`users.karma`.
 	"""
 	accountKarma(accountId: String!): UploaderKarma!
 	"""
@@ -4246,8 +4247,7 @@ type Query {
 	myNotifications(unreadOnly: Boolean): [Notification!]!
 	"""
 	Every restriction placed on an account, newest first (the latest 100), running or over,
-	with its reason and end. Needs `users.view`, `users.restrict` or a narrower restrict
-	permission.
+	with its reason and end. Needs `users.restriction_history`.
 	"""
 	accountRestrictions(accountId: String!): [Restriction!]!
 	"""
@@ -4271,8 +4271,8 @@ type Query {
 	"""
 	accountSubscriptions(accountId: String!): [AccountSubscription!]!
 	"""
-	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant` or
-	`entitlements.view`.
+	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
+	`cosmetics.grant` or `entitlements.view`.
 	"""
 	accountAllCosmetics(accountId: String!): AllCosmetics!
 	"""

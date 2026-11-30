@@ -77,6 +77,23 @@ pub const REVIEW_SETTINGS: &str = "review.settings";
 /// Set, change and end the site announcement under the header. Audited.
 pub const SITE_ANNOUNCE: &str = "site.announce";
 
+// Staff permissions of their own (ADR 0010, amendment 2026/11/30): each ability staff had
+// through a broader permission is now one a role switches on or off by itself. A migration gave
+// each to every role that had the ability before, so nobody lost anything.
+
+/// See someone else's private profile tabs: their Overview and their Editors with each editor's
+/// permissions, read-only (`editors.manage_any` changes them).
+pub const ACCOUNTS_VIEW_PRIVATE: &str = "accounts.view_private";
+/// Turn an account's "all cosmetics" flag on or off (every badge and paint, later ones too).
+/// Audited.
+pub const COSMETICS_GRANT_ALL: &str = "cosmetics.grant_all";
+/// See an account's restriction history: every hold placed and lifted, by whom and why.
+pub const USERS_RESTRICTION_HISTORY: &str = "users.restriction_history";
+/// See someone else's upload standing (karma, ADR 0041) and its history.
+pub const USERS_KARMA: &str = "users.karma";
+/// Reset someone's upload standing to nothing. Audited.
+pub const USERS_KARMA_RESET: &str = "users.karma_reset";
+
 // Everyday permissions (ADR 0010, amendment 2026/11/22). The built-in User role allows them, so
 // every account has them until a more senior role denies them (a "Muted" role, say).
 
@@ -126,6 +143,11 @@ pub const ALL: &[&str] = &[
     EVENTS_EDIT_HELD,
     EVENTS_REVOKE,
     GLOBAL_SET_SWITCH,
+    ACCOUNTS_VIEW_PRIVATE,
+    COSMETICS_GRANT_ALL,
+    USERS_RESTRICTION_HISTORY,
+    USERS_KARMA,
+    USERS_KARMA_RESET,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

@@ -1500,7 +1500,8 @@ fn all_cosmetics_view(
     }
 }
 
-/// An account's "all cosmetics" flag. Needs `cosmetics.grant` or `entitlements.view`.
+/// An account's "all cosmetics" flag. Needs `cosmetics.grant_all`, `cosmetics.grant` or
+/// `entitlements.view`.
 pub async fn all_cosmetics(
     state: &AppState,
     caller: &Caller,
@@ -1511,7 +1512,11 @@ pub async fn all_cosmetics(
     require_any(
         &mut conn,
         caller,
-        &[permissions::COSMETICS_GRANT, permissions::ENTITLEMENTS_VIEW],
+        &[
+            permissions::COSMETICS_GRANT_ALL,
+            permissions::COSMETICS_GRANT,
+            permissions::ENTITLEMENTS_VIEW,
+        ],
     )
     .await?;
     let flag = db::all_cosmetics(&mut conn, account)
@@ -1523,7 +1528,8 @@ pub async fn all_cosmetics(
 /// Turns an account's "all cosmetics" on or off. It makes the account entitled to every badge
 /// and paint (a computed source: no rows are copied). Turning it off takes back only what it
 /// gave: a badge or paint the account also holds through a grant, a purchase, a code or an event
-/// stays, and what it showed but no longer owns is unequipped. Needs `cosmetics.grant`. Audited.
+/// stays, and what it showed but no longer owns is unequipped. Needs `cosmetics.grant_all` (its
+/// own permission: `cosmetics.grant` alone grants single items). Audited.
 pub async fn set_all_cosmetics(
     state: &AppState,
     caller: &Caller,
@@ -1532,7 +1538,7 @@ pub async fn set_all_cosmetics(
 ) -> ApiResult<AllCosmetics> {
     let account = parse_id(account_id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
+    require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT_ALL]).await?;
     rate_limited(state, caller)?;
     let live = accounts::get(&mut conn, account)
         .await

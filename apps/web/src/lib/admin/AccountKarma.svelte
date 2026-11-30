@@ -1,7 +1,7 @@
 <script lang="ts">
   // An account's upload standing (karma, ADR 0041) as staff see it: the same figures as the
   // owner's Overview tile, and Reset (0 points, no streak; audited) for staff with
-  // users.restrict or users.restrict_uploads. Reset asks once more on the button itself.
+  // users.karma_reset. Reset asks once more on the button itself.
   import { gql } from '$lib/api';
   import State from '$lib/components/State.svelte';
   import type { KarmaFieldsFragment } from '$lib/gql/graphql';
@@ -13,7 +13,7 @@
 
   // `resetHref` makes it a read-only summary (the Overview tab): no Reset, a link to where it lives.
   let { accountId, resetHref = null }: { accountId: string; resetHref?: string | null } = $props();
-  const mayReset = $derived(!resetHref && (can('users.restrict') || can('users.restrict_uploads')));
+  const mayReset = $derived(!resetHref && can('users.karma_reset'));
   let karma = $state<KarmaFieldsFragment | null>(null);
   let problem = $state(false);
   let sure = $state(false);
@@ -57,7 +57,7 @@
 
 <Box title="Upload standing" count={karma?.instantApproval ? 'Instant approval' : null}>
   {#snippet actions()}
-    {#if resetHref && (can('users.restrict') || can('users.restrict_uploads'))}<a class="ui-btn ghost small" href={resetHref} data-sveltekit-noscroll>Reset in Moderation</a>{/if}
+    {#if resetHref && can('users.karma_reset')}<a class="ui-btn ghost small" href={resetHref} data-sveltekit-noscroll>Reset in Moderation</a>{/if}
     {#if mayReset && karma}
       <button class="ui-btn {sure ? 'danger' : 'ghost'} small" type="button" disabled={busy} onclick={reset} onblur={() => (sure = false)}>{sure ? 'Confirm reset' : 'Reset'}</button>
     {/if}

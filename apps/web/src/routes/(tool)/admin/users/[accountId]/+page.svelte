@@ -125,7 +125,9 @@
   const me = $derived(session.me?.id);
   const canNotes = can('users.notes');
   const canSessions = can('users.sessions');
-  const canKarma = can('users.view') || can('users.restrict') || can('users.restrict_uploads');
+  const canKarma = can('users.karma');
+  // "All cosmetics": changed with cosmetics.grant_all, read by it or by what reads ownership.
+  const canAllCosmetics = can('cosmetics.grant_all') || can('cosmetics.grant') || can('entitlements.view');
   const canBilling = can('billing.view') || can('shop.orders');
   const canGraph = can('entitlements.view') || can('cosmetics.grant');
   // Sessions end when the account is blocked: ask again after a change.
@@ -137,7 +139,7 @@
       { id: 'overview', label: 'Overview', icon: 'circle-user' as const, show: true },
       { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions || canKarma },
       { id: 'roles', label: 'Roles', icon: 'key' as const, show: canRoles },
-      { id: 'cosmetics', label: 'Cosmetics', icon: 'brush' as const, show: canGraph },
+      { id: 'cosmetics', label: 'Cosmetics', icon: 'brush' as const, show: canGraph || canAllCosmetics },
       { id: 'billing', label: 'Billing', icon: 'shopping-bag' as const, show: canBilling },
       { id: 'content', label: 'Content', icon: 'folder' as const, show: canUploads || canReports || canEditors },
       { id: 'activity', label: 'Activity', icon: 'activity' as const, show: can('audit.view') },
@@ -248,13 +250,13 @@
           <AccountPermissions accountId={account.id} refresh={roles.map((r) => r.id).join()} />
         {/if}
       {:else if section === 'cosmetics'}
-        {#if can('cosmetics.grant')}
-          <AllCosmeticsFlag accountId={account.id} onchange={() => (attached += 1)} />
-          {#key attached}<UserCosmetics account={account} />{/key}
+        {#if canAllCosmetics}<AllCosmeticsFlag accountId={account.id} canChange={can('cosmetics.grant_all')} onchange={() => (attached += 1)} />{/if}
+        {#if can('cosmetics.grant')}{#key attached}<UserCosmetics account={account} />{/key}{/if}
+        {#if canGraph}
+          <Box title="How each is attached">
+            {#key attached}<AccountEntitlements accountId={account.id} />{/key}
+          </Box>
         {/if}
-        <Box title="How each is attached">
-          {#key attached}<AccountEntitlements accountId={account.id} />{/key}
-        </Box>
       {:else if section === 'billing'}
         <AccountBilling accountId={account.id} />
       {:else if section === 'content'}

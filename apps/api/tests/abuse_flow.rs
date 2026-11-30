@@ -717,7 +717,9 @@ const HISTORY: &str = "query($a: String!) { accountRestrictions(accountId: $a) {
 #[tokio::test]
 async fn timed_restrictions_end_on_their_own() {
     let Some(w) = World::new().await else { return };
-    let mods = w.user("41", &["users.restrict"]).await;
+    let mods = w
+        .user("41", &["users.restrict", "users.restriction_history"])
+        .await;
     let erin = w.user("42", &[]).await;
     let erin_id = w.db.public(erin.id).await;
     let soon = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
@@ -846,7 +848,12 @@ async fn a_ticket_ban_stops_reports_until_lifted() {
     let alice = w.user("51", &[]).await;
     let frank = w.user("52", &[]).await;
     let reviewer = w.user("53", &["emotes.review"]).await;
-    let ticket_mod = w.user("54", &["users.restrict_tickets"]).await;
+    let ticket_mod = w
+        .user(
+            "54",
+            &["users.restrict_tickets", "users.restriction_history"],
+        )
+        .await;
     let (emote, _) = w.live_emote(&alice, &reviewer, "aliceTix", &png(70)).await;
     let frank_id = ids::to_text(frank.id);
 
@@ -884,6 +891,11 @@ async fn a_ticket_ban_stops_reports_until_lifted() {
 
     let h = w.gql(&reviewer, HISTORY, json!({ "a": frank_id })).await;
     assert_eq!(code(&h), "forbidden");
+    // The history is a permission of its own (owner rule 2026/11/30): restricting or viewing
+    // users doesn't bring it.
+    let broad = w.user("55", &["users.restrict", "users.view"]).await;
+    let h = w.gql(&broad, HISTORY, json!({ "a": frank_id })).await;
+    assert_eq!(code(&h), "forbidden", "{h}");
     let h = w.gql(&ticket_mod, HISTORY, json!({ "a": frank_id })).await;
     let rows = &h["data"]["accountRestrictions"];
     assert_eq!(rows[0]["kind"], "TICKETS", "{h}");
