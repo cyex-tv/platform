@@ -91,7 +91,7 @@ describe('apiSort and apiVars', () => {
     expect(apiSort(u('sort=trending').sort)).toBe('TRENDING');
   });
   it('sends every filter to the API', () => {
-    expect(apiVars(u('q=pog&kind=still&zw=1&wide=1&tag=cat&exact=1&sort=trending&t=day'), 2)).toEqual({
+    expect(apiVars(u('q=pog&kind=still&zw=1&wide=1&tag=cat&exact=1&deleted=1&sort=trending&t=day'), 2)).toEqual({
       query: 'pog',
       animated: false,
       sort: 'TRENDING',
@@ -99,6 +99,7 @@ describe('apiSort and apiVars', () => {
       flags: ['ZERO_WIDTH', 'WIDE'],
       tags: ['cat'],
       exact: true,
+      includeDeleted: true,
       page: 2,
       perPage: 48,
     });
@@ -112,10 +113,23 @@ describe('apiSort and apiVars', () => {
       flags: null,
       tags: null,
       exact: null,
+      includeDeleted: null,
       page: 1,
       perPage: 48,
     });
     expect(apiVars(u('kind=animated&sort=new&t=day'), 1)).toMatchObject({ animated: true, window: null });
+  });
+});
+
+describe('include deleted (staff)', () => {
+  it('is off by default, round trips, shows a chip, and clears with the rest', () => {
+    expect(u('').deleted).toBe(false);
+    const b = u('q=pog&deleted=1');
+    expect(b.deleted).toBe(true);
+    expect(toSearch(b)).toBe('?q=pog&deleted=1');
+    expect(active(b).map((a) => a.label)).toEqual(['Including deleted']);
+    expect(without(b, 'deleted')).toEqual({ deleted: false });
+    expect(toSearch(change(b, CLEARED))).toBe('?q=pog');
   });
 });
 

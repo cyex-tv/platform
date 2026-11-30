@@ -50,6 +50,10 @@
   import { BROWSE_KEYS, SELECT_KEYS } from '$lib/components/browse/keys';
 
   let { data } = $props();
+  // Rendered on the server without deleted emotes (no session there): ask again from the browser.
+  $effect(() => {
+    if (data.late) void invalidateAll();
+  });
 
   // The keys of the emote grid and of Select mode, in the shortcut sheet.
   $effect(() => {
@@ -86,7 +90,7 @@
   // What you hid for yourself ("Hide for me") drops out here; the API answers the same for everyone.
   $effect(() => personal.ensure());
   const shown = $derived(personal.visible(loaded));
-  const switching = $derived(!!navigating.to);
+  const switching = $derived(!!navigating.to || !!data.late);
   const trending = $derived(view.sort === 'trending');
 
   const sorts = $derived<{ value: Sort; label: string; icon: IconName }[]>([

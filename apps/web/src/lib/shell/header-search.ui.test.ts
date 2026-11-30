@@ -168,3 +168,38 @@ describe('HeaderSearch: the empty field lists the channels you edit', () => {
     expect(screen.getByRole('listbox').classList.contains('list')).toBe(true);
   });
 });
+
+// Deleted emotes in the suggestions (owner request 2026/11/30): only staff with
+// emotes.view_deleted get the "Include deleted" switch (off by default); with it on the search
+// asks for them, and a deleted one says so.
+describe('HeaderSearch deleted emotes', () => {
+  const staff = (permissions: string[]) => {
+    session.me = { id: 'A1', permissions, identities: [] } as unknown as typeof session.me;
+    session.known = true;
+  };
+
+  it('offers no switch and never asks for deleted emotes without the permission', async () => {
+    staff(['emotes.review']);
+    const user = userEvent.setup();
+    await search(user);
+    expect(screen.queryByRole('switch', { name: 'Include deleted' })).toBeNull();
+    expect(gql.mock.calls.at(-1)?.[1]).toEqual({ query: 'pog' });
+  });
+
+  it('with the permission, the switch (off at first) adds deleted emotes, flagged', async () => {
+    localStorage.removeItem('cyex.search.deleted');
+    staff(['emotes.view_deleted']);
+    const user = userEvent.setup();
+    await search(user);
+    const sw = screen.getByRole('switch', { name: 'Include deleted' }) as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    expect(gql.mock.calls.at(-1)?.[1]).toEqual({ query: 'pog' });
+    gql.mockResolvedValue({ quickSearch: { emotes: [{ ...emote('E9', 'PogOld'), deleted: { at: '2026-11-25T08:30:00Z' } }], users: [] } });
+    await user.click(sw);
+    await vi.waitFor(() => expect(gql.mock.calls.at(-1)?.[1]).toEqual({ query: 'pog', includeDeleted: true }), { timeout: 2000 });
+    await vi.waitFor(() => expect(screen.getByText('PogOld')).toBeTruthy(), { timeout: 2000 });
+    expect(screen.getByText('Deleted')).toBeTruthy();
+    expect(screen.getAllByRole('option').at(-1)?.getAttribute('href')).toBe('/search?q=pog&deleted=1');
+    localStorage.removeItem('cyex.search.deleted');
+  });
+});
