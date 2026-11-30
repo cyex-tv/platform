@@ -79,7 +79,7 @@
   const pct = $derived(s ? fillPercent(used, capacity) : 0);
   // Every set is public; staff can still take one off the listings (moderation).
   const unlisted = $derived(s?.visibility === 'UNLISTED');
-  const KIND: Record<string, string> = { CHANNEL: 'Channel set', PERSONAL: 'Personal set', GLOBAL: 'Global set' };
+  const KIND: Record<string, string> = { CHANNEL: 'Channel set', PERSONAL: 'Personal set', GLOBAL: 'Global set', EVENT: 'Event set' };
 
   const members = $derived(s?.emotes ?? []);
   let query = $state('');

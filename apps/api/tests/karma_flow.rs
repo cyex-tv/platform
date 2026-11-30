@@ -474,10 +474,18 @@ async fn staff_see_and_reset_karma() {
     let Some(w) = World::new().await else {
         return;
     };
-    let viewer = w.user("1", &["users.view"]).await;
-    let keeper = w.user("2", &["users.restrict_uploads"]).await;
+    let viewer = w.user("1", &["users.karma"]).await;
+    let keeper = w.user("2", &["users.karma_reset"]).await;
     let alice = w.user("3", &[]).await;
     let bob = w.user("4", &[]).await;
+    // Owner rule 2026/11/30: reading and resetting are permissions of their own; the broader ones
+    // they used to ride on no longer do it.
+    let broad = w
+        .user(
+            "5",
+            &["users.view", "users.restrict", "users.restrict_uploads"],
+        )
+        .await;
     w.set_karma(&alice, 80, 12, Some(2)).await;
     let a = w.db.public(alice.id).await;
 
@@ -490,6 +498,10 @@ async fn staff_see_and_reset_karma() {
     );
     let r = w.gql(&bob, STAFF_KARMA, json!({ "a": a })).await;
     assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
+    for q in [STAFF_KARMA, RESET] {
+        let r = w.gql(&broad, q, json!({ "a": a })).await;
+        assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden", "{r}");
+    }
     // Reading isn't resetting.
     let r = w.gql(&viewer, RESET, json!({ "a": a })).await;
     assert_eq!(r["errors"][0]["extensions"]["code"], "forbidden");
@@ -535,11 +547,14 @@ async fn every_change_is_in_the_history_and_the_series() {
         return;
     };
     let mod_ = w
-        .user("1", &["emotes.review", "emotes.takedown", "users.restrict"])
+        .user(
+            "1",
+            &["emotes.review", "emotes.takedown", "users.karma_reset"],
+        )
         .await;
     let alice = w.user("2", &[]).await;
     let bob = w.user("3", &[]).await;
-    let viewer = w.user("4", &["users.view"]).await;
+    let viewer = w.user("4", &["users.karma"]).await;
 
     // Nothing yet: no changes, one point (now, 0).
     let h = w.ok(&alice, HISTORY, json!({})).await["myKarmaHistory"].clone();

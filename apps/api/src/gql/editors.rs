@@ -66,7 +66,8 @@ impl EditorQuery {
     }
 
     /// An account's editors (ADR 0014): yours, or, with `accountId`, those of an account you edit
-    /// with the `EDITORS` permission, or anyone's with `editors.manage_any`.
+    /// with the `EDITORS` permission, or anyone's with `editors.manage_any` (to change them) or
+    /// `accounts.view_private` (to read them).
     async fn account_editors(
         &self,
         ctx: &Context<'_>,

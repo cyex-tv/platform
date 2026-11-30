@@ -107,7 +107,7 @@ impl ReviewQuery {
     }
 
     /// An account's standing as an uploader (ADR 0041). The account itself, or staff with
-    /// `users.view`, `users.restrict` or `users.restrict_uploads`.
+    /// `users.karma`.
     async fn account_karma(&self, ctx: &Context<'_>, account_id: String) -> Result<UploaderKarma> {
         let caller = caller(ctx)?;
         karma::of_account(state(ctx), caller, &account_id)
@@ -196,7 +196,7 @@ impl ReviewMutation {
     }
 
     /// Reset an account's uploader standing (ADR 0041) to 0 points and no streak. Needs
-    /// `users.restrict` or `users.restrict_uploads`. Audited (`account.karma_reset`).
+    /// `users.karma_reset`. Audited (`account.karma_reset`).
     async fn reset_account_karma(
         &self,
         ctx: &Context<'_>,

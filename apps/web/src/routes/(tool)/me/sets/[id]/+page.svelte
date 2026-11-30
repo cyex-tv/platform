@@ -49,7 +49,7 @@
   let deleting = $state(false);
 
   const id = $derived(page.params.id ?? '');
-  const owner = $derived(set?.owner?.id === session.me?.id);
+  const owner = $derived(!!set?.owner && set.owner.id === session.me?.id);
   // What you may do here: as the owner, a per-set editor, or the owner's account editor (ADR 0014)
   // whose grant covers this set.
   const grant = $derived(grants.find((g) => g.account.id === set?.owner?.id));
@@ -57,7 +57,7 @@
   const held = $derived(owner || !covered ? new Set<EditorPermission>() : grantOn(grants, set?.owner?.id, session.me?.id));
   const setEditor = $derived(editors.some((e) => e.id === session.me?.id));
   // Staff may edit any set, and the global set with its own permission.
-  const staff = $derived(can('sets.edit_any') || (set?.kind === 'GLOBAL' && can('global_set.edit')));
+  const staff = $derived(can('sets.edit_any') || (set?.kind === 'GLOBAL' && can('global_set.edit')) || (set?.kind === 'EVENT' && can('events.manage')));
   const access = $derived(setAccess({ owner, setEditor, staff, held }));
   const canRename = $derived(access.rename);
   // The default set and the personal set can't be deleted (the API refuses them too).
@@ -235,11 +235,15 @@
   const taken = $derived(members.ids);
   const names = $derived(members.names);
   const full = $derived(set ? set.slotsUsed >= set.capacity : false);
-  const kindName = $derived(set?.kind === 'GLOBAL' ? 'Global' : set?.kind === 'PERSONAL' ? 'Personal' : 'Channel');
+  const kindName = $derived(set?.kind === 'GLOBAL' ? 'Global' : set?.kind === 'EVENT' ? 'Event' : set?.kind === 'PERSONAL' ? 'Personal' : 'Channel');
+  // Global and event sets have no owner: staff edit them, and the owner-only actions are hidden.
+  const unowned = $derived(set?.kind === 'GLOBAL' || set?.kind === 'EVENT');
   // Back to the sets of whoever owns it (yours, or the account you edit); staff on the global set go to Admin.
   const setsHome = $derived(
     set?.kind === 'GLOBAL'
-      ? { href: '/admin', label: 'Admin' }
+      ? { href: '/admin/global-sets', label: 'Global sets' }
+      : set?.kind === 'EVENT'
+        ? { href: '/admin', label: 'Admin' }
       : { href: sectionHref(set?.owner?.id ?? session.me?.id ?? '', 'sets'), label: owner || !set?.owner ? 'Your sets' : `${clean(set.owner.displayName)}’s sets` },
   );
   $effect(() => {
@@ -253,7 +257,7 @@
           { label: 'Emotes', key: 'cap', meter: { used: set.slotsUsed, capacity: set.capacity } },
           ...(set.owner ? [{ label: 'Owner', key: 'owner' }] : []),
           ...(showing.length ? [{ label: 'Active on', value: showing.map((c) => `${platformName(c.platform)} ${c.login}`).join(', ') }] : []),
-          ...(set.kind !== 'GLOBAL' && owner ? [{ label: 'Editors', value: editors.length }] : []),
+          ...(!unowned && owner ? [{ label: 'Editors', value: editors.length }] : []),
           ...(held.size ? [{ label: 'Permissions', value: permissionLabels([...held]), tone: 'muted' as const }] : []),
           { label: 'ID', value: set.id, mono: true },
         ]
@@ -292,6 +296,11 @@
         <CapacityForm setId={set.id} capacity={set.capacity} range={capRange} onsaved={capacitySaved} />
       </PanelBlock>
     {/if}
+    {#if set.kind === 'EVENT'}
+      <PanelBlock title="Event set">
+        <p class="pb-hint">Only emotes approved for personal use can be added. Holders see changes in chat.</p>
+      </PanelBlock>
+    {/if}
     {#if usable.length}
       <PanelBlock title={usable.length === 1 ? 'Use on channel' : 'Use on channels'}>
         <ul class="chans">
@@ -320,7 +329,7 @@
         {/snippet}
       </FactRows>
     </PanelBlock>
-    {#if owner && set.kind !== 'GLOBAL'}
+    {#if owner && !unowned}
       <PanelBlock title="Editors" count={editors.length || undefined} more={{ href: '/me/editors', label: 'Manage' }}>
         {#if editors.length}
           <ul class="eds">
@@ -334,7 +343,7 @@
         {/if}
       </PanelBlock>
     {/if}
-    {#if set.kind !== 'GLOBAL' && (canDelete || setEditor)}
+    {#if !unowned && (canDelete || setEditor)}
       <PanelBlock title={canDelete ? 'Delete set' : 'Stop editing'}>
         {#if canDelete}
           {#if shownOn.length}
@@ -376,8 +385,8 @@
         {/snippet}
       </PageHead>
     {/snippet}
-    <SetEmotes setId={set.id} capacity={set.capacity} used={set.slotsUsed} {rev} onchange={load} personal={set.kind === 'PERSONAL'} />
-    <AddEmotes setId={set.id} personal={set.kind === 'PERSONAL'} {taken} {names} {full} onadded={added} />
+    <SetEmotes setId={set.id} capacity={set.capacity} used={set.slotsUsed} {rev} onchange={load} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} />
+    <AddEmotes setId={set.id} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} {taken} {names} {full} onadded={added} />
   </MeFrame>
 {/if}
 {/snippet}

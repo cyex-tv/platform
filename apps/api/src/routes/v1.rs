@@ -74,6 +74,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_limits))
         .routes(routes!(get_emote))
         .routes(routes!(lookup_personal_sets))
+        .routes(routes!(get_event))
         .routes(routes!(get_cosmetics))
         .routes(routes!(get_user_cosmetics))
 }
@@ -1088,7 +1089,14 @@ async fn merged_redirect(state: &AppState, target: uuid::Uuid) -> ApiResult<Resp
     Ok(response)
 }
 
-/// Personal sets for up to 100 chatters at once, for clients rendering a chat.
+/// Personal and event sets for up to 100 chatters at once, for clients rendering a chat.
+///
+/// `sets` holds each chatter's non-empty personal set, as before. `event_holders` lists the
+/// event sets each chatter earned (ADR 0044), newest first, by ID; `event_sets` has each of those
+/// sets once. Show a chatter's personal set first, then their event sets in that order (the
+/// first name wins), and none of them where the channel turned personal emotes off. Event sets
+/// carry a `version`: keep them by ID and refresh them with `POST /v1/sets/lookup` or
+/// `GET /v1/sets/{id}?since=` on `set.*` events of their `set:` topic.
 #[utoipa::path(
     post,
     path = "/v1/personal-sets/lookup",
@@ -1103,10 +1111,43 @@ async fn lookup_personal_sets(
     State(state): State<AppState>,
     Json(lookup): Json<PersonalLookup>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let sets = catalog::personal_sets(&state, lookup.platform, &lookup.user_ids).await?;
+    let found = catalog::chatter_emote_sets(&state, lookup.platform, &lookup.user_ids).await?;
     Ok(Json(
-        crate::public_ids::publish(&state, &PersonalLookupResult { sets }).await?,
+        crate::public_ids::publish(
+            &state,
+            &PersonalLookupResult {
+                sets: found.sets,
+                event_holders: found.event_holders,
+                event_sets: found.event_sets,
+            },
+        )
+        .await?,
     ))
+}
+
+/// A live or ended event (ADR 0044) by its slug: its set, badges and paints, and how many hold
+/// it (never who). Drafts answer `not_found`.
+#[utoipa::path(
+    get,
+    path = "/v1/events/{slug}",
+    tag = "reads",
+    params(("slug" = String, Path, description = "The event's address, for example `winter-2026`.")),
+    responses(
+        (status = 200, body = cyex_tv_shared::events::EmoteEvent),
+        (status = 304, description = "Not modified."),
+        (status = 404, description = "`not_found`: no such event.", body = ErrorBody)
+    )
+)]
+async fn get_event(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let event = crate::event_sets::event(&state, None, &slug)
+        .await?
+        .ok_or_else(catalog::not_found)?;
+    let value = crate::public_ids::publish(&state, &event).await?;
+    cached(&headers, &value, ReadCache::SET)
 }
 
 /// The cyex.tv chat badges and name paints that are for sale in the shop or held by at least one

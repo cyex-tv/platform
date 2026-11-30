@@ -3,6 +3,7 @@ import { BASE, ME_ID, ME_SUMMARY, OTHERS, linkedChatter } from './config.mjs';
 import { flagsOn } from './editors.mjs';
 import { SHOP_ITEMS } from './shop.mjs';
 import { publicAccount } from './directory.mjs';
+import { dropEventCosmetic } from './admin-events.mjs';
 import { err } from './sets.mjs';
 
 // ---- Chat cosmetics (ADR 0015) ----------------------------------------------------------
@@ -243,7 +244,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
     return { data: { remakeCosmeticImage: img } };
   }
   for (const [field, perm] of [['createBadge', 'manage'], ['updateBadge', 'manage'], ['deleteBadge', 'manage'], ['createPaint', 'manage'],
-    ['updatePaint', 'manage'], ['deletePaint', 'manage'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant']]) {
+    ['updatePaint', 'manage'], ['deletePaint', 'manage'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant_all']]) {
     if (!has(field)) continue;
     const denied = staff(`cosmetics.${perm}`);
     if (denied) return denied;
@@ -329,6 +330,8 @@ export function cosmeticsAnswer(q, v, session, admin) {
       case 'revokeCosmetic': {
         const owned = C_OWNED[v.accountId];
         const had = Boolean(owned?.[v.kind]?.includes(v.cosmeticId));
+        // An event holder's list of the event's cosmetics (dev/mock/admin-events.mjs) follows.
+        const fromEvent = dropEventCosmetic(v.accountId, v.kind, v.cosmeticId);
         if (had) {
           owned[v.kind] = owned[v.kind].filter((id) => id !== v.cosmeticId);
           const i = C_GRANTS.findIndex((g) => g.accountId === v.accountId && g.kind === v.kind && g.cosmeticId === v.cosmeticId);
@@ -337,7 +340,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
           const key = v.kind === 'BADGE' ? 'badgeId' : 'paintId';
           if (sel?.[key] === v.cosmeticId && !ALL_FLAG.has(v.accountId)) sel[key] = null;
         }
-        return { data: { revokeCosmetic: had } };
+        return { data: { revokeCosmetic: had || fromEvent } };
       }
     }
   }

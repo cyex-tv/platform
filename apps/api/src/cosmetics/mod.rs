@@ -1426,20 +1426,44 @@ pub async fn revoke(
     require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    let before = db::selection(&mut tx, account).await.map_err(db_error)?;
-    let Some(removed) = db::revoke(&mut tx, kind, account, cosmetic)
+    let done = revoke_in(
+        &mut tx,
+        caller.account_id,
+        account,
+        kind,
+        cosmetic,
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(done)
+}
+
+/// Takes a badge or paint away in the caller's transaction: the entitlement, a selection of it
+/// (published), the audit row and the notification. False when the account didn't own it. The
+/// permission is the caller's check.
+pub(crate) async fn revoke_in(
+    tx: &mut PgConnection,
+    actor: Uuid,
+    account: Uuid,
+    kind: CosmeticKind,
+    cosmetic: Uuid,
+    why: Option<&str>,
+) -> ApiResult<bool> {
+    let before = db::selection(&mut *tx, account).await.map_err(db_error)?;
+    let Some(removed) = db::revoke(&mut *tx, kind, account, cosmetic)
         .await
         .map_err(db_error)?
     else {
         return Ok(false);
     };
-    let after = db::selection(&mut tx, account).await.map_err(db_error)?;
+    let after = db::selection(&mut *tx, account).await.map_err(db_error)?;
     if after != before {
-        publish_selection(&mut tx, account, after).await?;
+        publish_selection(&mut *tx, account, after).await?;
     }
     record_audit(
-        &mut tx,
-        caller.account_id,
+        &mut *tx,
+        actor,
         Audit::new("cosmetic.revoked", "account", &ids::to_text(account)).change(
             Some(json!({
                 "kind": kind.as_str(),
@@ -1451,17 +1475,16 @@ pub async fn revoke(
         ),
     )
     .await?;
-    let name = cosmetic_display_name(&mut tx, kind, cosmetic).await?;
+    let name = cosmetic_display_name(&mut *tx, kind, cosmetic).await?;
     let mut note = json!({
         "kind": kind.as_str(),
         "cosmetic_id": ids::to_text(cosmetic),
         "name": name,
     });
-    if let Some(why) = &why {
+    if let Some(why) = why {
         note["reason"] = json!(why);
     }
-    crate::account::notify(&mut tx, account, "cosmetic.revoked", &note).await?;
-    tx.commit().await.map_err(sqlx_error)?;
+    crate::account::notify(&mut *tx, account, "cosmetic.revoked", &note).await?;
     Ok(true)
 }
 
@@ -1477,7 +1500,8 @@ fn all_cosmetics_view(
     }
 }
 
-/// An account's "all cosmetics" flag. Needs `cosmetics.grant` or `entitlements.view`.
+/// An account's "all cosmetics" flag. Needs `cosmetics.grant_all`, `cosmetics.grant` or
+/// `entitlements.view`.
 pub async fn all_cosmetics(
     state: &AppState,
     caller: &Caller,
@@ -1488,7 +1512,11 @@ pub async fn all_cosmetics(
     require_any(
         &mut conn,
         caller,
-        &[permissions::COSMETICS_GRANT, permissions::ENTITLEMENTS_VIEW],
+        &[
+            permissions::COSMETICS_GRANT_ALL,
+            permissions::COSMETICS_GRANT,
+            permissions::ENTITLEMENTS_VIEW,
+        ],
     )
     .await?;
     let flag = db::all_cosmetics(&mut conn, account)
@@ -1500,7 +1528,8 @@ pub async fn all_cosmetics(
 /// Turns an account's "all cosmetics" on or off. It makes the account entitled to every badge
 /// and paint (a computed source: no rows are copied). Turning it off takes back only what it
 /// gave: a badge or paint the account also holds through a grant, a purchase, a code or an event
-/// stays, and what it showed but no longer owns is unequipped. Needs `cosmetics.grant`. Audited.
+/// stays, and what it showed but no longer owns is unequipped. Needs `cosmetics.grant_all` (its
+/// own permission: `cosmetics.grant` alone grants single items). Audited.
 pub async fn set_all_cosmetics(
     state: &AppState,
     caller: &Caller,
@@ -1509,7 +1538,7 @@ pub async fn set_all_cosmetics(
 ) -> ApiResult<AllCosmetics> {
     let account = parse_id(account_id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
+    require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT_ALL]).await?;
     rate_limited(state, caller)?;
     let live = accounts::get(&mut conn, account)
         .await

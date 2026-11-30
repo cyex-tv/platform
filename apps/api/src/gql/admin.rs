@@ -83,8 +83,7 @@ impl AdminQuery {
     }
 
     /// Every restriction placed on an account, newest first (the latest 100), running or over,
-    /// with its reason and end. Needs `users.view`, `users.restrict` or a narrower restrict
-    /// permission.
+    /// with its reason and end. Needs `users.restriction_history`.
     async fn account_restrictions(
         &self,
         ctx: &Context<'_>,

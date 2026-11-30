@@ -1053,11 +1053,30 @@ async fn all_cosmetics_is_a_computed_source_that_leaves_other_sources_alone() {
     let bought = w.badge(&owner, "Bought").await;
     let glow = w.paint(&owner, "Glow").await;
 
-    // Only staff with cosmetics.grant set it.
+    // Only staff with cosmetics.grant_all set it (owner rule 2026/11/30: its own permission;
+    // cosmetics.grant alone grants single items).
     let r = w
         .gql(Some(&nobody), SET_ALL, json!({ "a": fan.tid(), "e": true }))
         .await;
     assert_eq!(code(&r), "forbidden", "{r}");
+    let granter = w.staff("43", &["cosmetics.grant"]).await;
+    let r = w
+        .gql(
+            Some(&granter),
+            SET_ALL,
+            json!({ "a": fan.tid(), "e": true }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let setter = w.staff("44", &["cosmetics.grant_all"]).await;
+    let r = w
+        .gql(
+            Some(&setter),
+            SET_ALL,
+            json!({ "a": fan.tid(), "e": false }),
+        )
+        .await;
+    assert_eq!(r["data"]["setAllCosmetics"]["enabled"], false, "{r}");
 
     // On: every badge and paint, and one made afterwards. No rows are copied.
     let r = w

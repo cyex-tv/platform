@@ -2,7 +2,7 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
-    EmotePage, EmoteSet, HiddenCreator, HiddenEmote, PersonalSetEntry, Platform,
+    ChatterEmoteSets, EmotePage, EmoteSet, HiddenCreator, HiddenEmote, PersonalSetEntry, Platform,
 };
 
 use super::{api_error, caller, state};
@@ -33,6 +33,21 @@ impl PersonalQuery {
         user_ids: Vec<String>,
     ) -> Result<Vec<PersonalSetEntry>> {
         catalog::personal_sets(state(ctx), platform, &user_ids)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Personal and event sets for up to 100 chatters at once (ADR 0044): `sets` as
+    /// `personalSets` answers, each chatter's event sets (newest earned first) and each of those
+    /// sets once. Show the personal set first, then the event sets in order; none of them where
+    /// the channel turned personal emotes off.
+    async fn chatter_emote_sets(
+        &self,
+        ctx: &Context<'_>,
+        platform: Platform,
+        user_ids: Vec<String>,
+    ) -> Result<ChatterEmoteSets> {
+        catalog::chatter_emote_sets(state(ctx), platform, &user_ids)
             .await
             .map_err(api_error)
     }

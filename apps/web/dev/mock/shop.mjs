@@ -3,6 +3,7 @@ import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK } from './
 import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { err } from './sets.mjs';
+import { eventExists } from './admin-events.mjs';
 
 // ---- Shop and redeem codes (ADR 0016) ---------------------------------------------------
 // SAMPLE DATA ONLY: four made-up shop items (bundles of the sample badges and paints above, one of
@@ -77,7 +78,7 @@ const batchCosmetics = (b) => {
   return { badgeIds: [...new Set([...(item?.badgeIds ?? []), ...b.badgeIds])], paintIds: [...new Set([...(item?.paintIds ?? []), ...b.paintIds])] };
 };
 const batchOut = (b) => ({ id: b.id, name: b.name, prefix: b.prefix, itemId: b.itemId, itemName: b.itemId ? itemOf(b.itemId)?.name ?? null : null,
-  badgeIds: b.badgeIds, paintIds: b.paintIds, codeCount: b.codes.length, usesPerCode: b.usesPerCode,
+  badgeIds: b.badgeIds, paintIds: b.paintIds, eventIds: b.eventIds ?? [], codeCount: b.codes.length, usesPerCode: b.usesPerCode,
   redemptions: REDEMPTIONS.filter((r) => r.batchId === b.id).length, expiresAt: b.expiresAt, disabledAt: b.disabledAt, createdBy: b.createdBy, createdAt: b.createdAt });
 // Gives the account what it does not own yet; returns the new cosmetics.
 function grantAll(accountId, badgeIds, paintIds, source, reason) {
@@ -223,8 +224,10 @@ export function shopAnswer(q, v, session, admin) {
         if (!Number.isInteger(input.usesPerCode) || input.usesPerCode < 1 || input.usesPerCode > 10000) return err('A code can be used 1 to 10000 times.', 'bad_uses');
         const badgeIds = input.badgeIds ?? [];
         const paintIds = input.paintIds ?? [];
+        const eventIds = input.eventIds ?? [];
+        if (!eventIds.every(eventExists)) return err('Pick existing events.', 'bad_events');
         if (input.itemId && !itemOf(input.itemId)) return err('Not found.', 'not_found');
-        if ((!input.itemId && !badgeIds.length && !paintIds.length) || !badgeIds.every((id) => BADGES.some((b) => b.id === id))
+        if ((!input.itemId && !badgeIds.length && !paintIds.length && !eventIds.length) || !badgeIds.every((id) => BADGES.some((b) => b.id === id))
           || !paintIds.every((id) => PAINTS.some((p) => p.id === id))) return err('Pick an item or 1 or more existing badges and paints.', 'bad_cosmetics');
         const group = () => Array.from({ length: 4 }, () => CODE_ALPHABET[Math.floor(Math.random() * 32)]).join('');
         const taken = new Set(CODE_BATCHES.flatMap((b) => b.codes));
@@ -234,7 +237,7 @@ export function shopAnswer(q, v, session, admin) {
           if (!taken.has(normCode(code))) { taken.add(normCode(code)); shown.push(code); }
         }
         const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: input.usesPerCode, itemId: input.itemId ?? null,
-          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, codes: shown.map(normCode), createdAt: new Date().toISOString() });
+          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map(normCode), createdAt: new Date().toISOString() });
         CODE_BATCHES.push(batch);
         return { data: { createCodeBatch: { batch: batchOut(batch), codes: shown } } };
       }

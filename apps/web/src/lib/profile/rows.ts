@@ -35,8 +35,9 @@ export type Relation = {
   mine: boolean;
   perms: ReadonlySet<EditorPermission>;
   /**
-   * Staff looking at someone else's account: `view` (users.view) opens that account's Overview and Editors;
-   * `editors` (editors.manage_any) lets them change its editors. Never set on your own account.
+   * Staff looking at someone else's account: `view` (accounts.view_private) opens that account's Overview and
+   * Editors; `editors` (editors.manage_any) lets them change its editors; `karma` (users.karma) opens its
+   * Upload standing. Never set on your own account.
    */
   staff?: { view: boolean; editors: boolean; karma?: boolean };
 };
@@ -47,8 +48,8 @@ export const NOBODY: Relation = { mine: false, perms: new Set() };
 export const manages = (r: Relation) => r.mine || r.perms.size > 0;
 /** Staff who may see this (someone else's) account's Overview. */
 export const staffView = (r: Relation) => !r.mine && !!r.staff?.view;
-/** Staff who may read this (someone else's) account's upload standing (users.view, users.restrict or users.restrict_uploads). */
-export const staffKarma = (r: Relation) => !r.mine && !!(r.staff?.karma ?? r.staff?.view);
+/** Staff who may read this (someone else's) account's upload standing (users.karma). */
+export const staffKarma = (r: Relation) => !r.mine && !!r.staff?.karma;
 /** Staff who may open this (someone else's) account's Editors: to read them, or with `editors` to change them. */
 export const staffEditors = (r: Relation) => !r.mine && !!(r.staff?.view || r.staff?.editors);
 export const canProfile = (r: Relation) => r.mine || r.perms.has('PROFILE');

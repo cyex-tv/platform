@@ -943,7 +943,12 @@ pub struct EmoteFlagsInput {
 pub enum SetKind {
     Channel,
     Personal,
+    /// A global set (D12). Staff may keep several (seasonal versions, ADR 0045); exactly one is
+    /// active, and that one is what `globalSet` and `GET /v1/sets/global` answer.
     Global,
+    /// An event set (ADR 0044): staff-made, no owner, shown in chat for every account that earned
+    /// it.
+    Event,
 }
 
 impl SetKind {
@@ -952,6 +957,7 @@ impl SetKind {
             Self::Channel => "channel",
             Self::Personal => "personal",
             Self::Global => "global",
+            Self::Event => "event",
         }
     }
 }
@@ -968,6 +974,7 @@ impl FromStr for SetKind {
             "channel" => Ok(Self::Channel),
             "personal" => Ok(Self::Personal),
             "global" => Ok(Self::Global),
+            "event" => Ok(Self::Event),
             other => Err(UnknownSetKind(other.to_owned())),
         }
     }
@@ -1262,6 +1269,33 @@ pub struct ChannelsLookupResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct PersonalLookupResult {
     pub sets: Vec<PersonalSetEntry>,
+    /// Each asked chatter that holds event sets (ADR 0044), with their IDs, newest earned
+    /// first. Look the sets up in `event_sets`. Chatters without one are left out.
+    #[serde(default)]
+    pub event_holders: Vec<EventHolderEntry>,
+    /// Every event set named in `event_holders`, once each, as chat shows it.
+    #[serde(default)]
+    pub event_sets: Vec<EmoteSet>,
+}
+
+/// The event sets one chatter holds (ADR 0044), newest earned first: shown after their personal
+/// set, in this order, wherever personal emotes are allowed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EventHolderEntry {
+    pub platform_user_id: String,
+    pub set_ids: Vec<String>,
+}
+
+/// `chatterEmoteSets`: the personal and event sets of chatters in one answer (ADR 0044). The
+/// same shape as `POST /v1/personal-sets/lookup`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ChatterEmoteSets {
+    /// As `personalSets` answers.
+    pub sets: Vec<PersonalSetEntry>,
+    pub event_holders: Vec<EventHolderEntry>,
+    pub event_sets: Vec<EmoteSet>,
 }
 
 // Search
@@ -2353,6 +2387,10 @@ pub enum EventType {
     /// The badge or paint a user shows changed (their `user:` topics).
     #[serde(rename = "user.cosmetics_updated")]
     UserCosmeticsUpdated,
+    /// Another global set is active now (ADR 0045), on the `global` topic and the topic of the
+    /// set that was active: refetch `GET /v1/sets/global`. `set_id` is the new one.
+    #[serde(rename = "global.set_changed")]
+    GlobalSetChanged,
     /// Too much was missed: refetch what you show.
     #[serde(rename = "resync")]
     Resync,
@@ -2478,7 +2516,12 @@ mod tests {
             let json = serde_json::to_string(&state).unwrap();
             assert_eq!(json, format!("\"{}\"", state.as_str()));
         }
-        for kind in [SetKind::Channel, SetKind::Personal, SetKind::Global] {
+        for kind in [
+            SetKind::Channel,
+            SetKind::Personal,
+            SetKind::Global,
+            SetKind::Event,
+        ] {
             assert_eq!(kind.as_str().parse::<SetKind>().unwrap(), kind);
             let json = serde_json::to_string(&kind).unwrap();
             assert_eq!(json, format!("\"{}\"", kind.as_str()));
@@ -2573,6 +2616,8 @@ pub enum GrantKind {
     Badge,
     Paint,
     Role,
+    /// An event set (ADR 0044): `itemId` is the set, `itemName` its event's title.
+    EventSet,
 }
 
 /// How an account came to hold something.

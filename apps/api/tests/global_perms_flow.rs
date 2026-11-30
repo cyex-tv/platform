@@ -336,6 +336,33 @@ async fn editors_manage_any_manages_anyones_editors_and_is_audited() {
     }
     assert_eq!(w.audit_rows("account.editor_updated").await.len(), 0);
 
+    // accounts.view_private reads the list, with each editor's permissions, and changes nothing.
+    let reader = w.user("7106", &["accounts.view_private"]).await;
+    let r = w.gql(&reader, LIST, json!({ "o": o })).await;
+    let perms = r["data"]["accountEditors"][0]["permissions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(perms.contains(&json!("EDITORS")) && perms.len() == 2, "{r}");
+    assert_eq!(
+        code(
+            &w.gql(
+                &reader,
+                ADD,
+                json!({ "o": o, "a": nobody.tid(), "f": ["EMOTES"] })
+            )
+            .await
+        ),
+        "forbidden"
+    );
+    assert_eq!(
+        code(
+            &w.gql(&reader, REMOVE, json!({ "o": o, "a": helper.tid() }))
+                .await
+        ),
+        "forbidden"
+    );
+
     // Allow: list, add (every flag, as the owner could), change and remove on the owner's behalf.
     let r = w.gql(&staff, LIST, json!({ "o": o })).await;
     assert_eq!(

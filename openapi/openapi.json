@@ -1310,6 +1310,51 @@
         }
       }
     },
+    "/v1/events/{slug}": {
+      "get": {
+        "tags": [
+          "reads"
+        ],
+        "summary": "A live or ended event (ADR 0044) by its slug: its set, badges and paints, and how many hold\nit (never who). Drafts answer `not_found`.",
+        "operationId": "get_event",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "The event's address, for example `winter-2026`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmoteEvent"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "description": "`not_found`: no such event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/limits": {
       "get": {
         "tags": [
@@ -1360,7 +1405,8 @@
         "tags": [
           "reads"
         ],
-        "summary": "Personal sets for up to 100 chatters at once, for clients rendering a chat.",
+        "summary": "Personal and event sets for up to 100 chatters at once, for clients rendering a chat.",
+        "description": "`sets` holds each chatter's non-empty personal set, as before. `event_holders` lists the\nevent sets each chatter earned (ADR 0044), newest first, by ID; `event_sets` has each of those\nsets once. Show a chatter's personal set first, then their event sets in that order (the\nfirst name wins), and none of them where the channel turned personal emotes off. Event sets\ncarry a `version`: keep them by ID and refresh them with `POST /v1/sets/lookup` or\n`GET /v1/sets/{id}?since=` on `set.*` events of their `set:` topic.",
         "operationId": "lookup_personal_sets",
         "requestBody": {
           "content": {
@@ -2332,6 +2378,119 @@
           }
         }
       },
+      "EmoteEvent": {
+        "type": "object",
+        "description": "An event: a staff campaign that gives one event set, and optionally badges and paints.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "description",
+          "state",
+          "claim_open",
+          "set",
+          "badges",
+          "paints",
+          "holder_count",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Badge"
+            }
+          },
+          "banner": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CosmeticImage",
+                "description": "A wide picture for the event page (a cosmetic image staff uploaded)."
+              }
+            ]
+          },
+          "claim_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When Claim opens; empty: from when the event is live."
+          },
+          "claim_open": {
+            "type": "boolean",
+            "description": "Claim is possible now: the event is live and the window is open."
+          },
+          "claim_role_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only accounts holding this role may claim. Empty: anyone signed in."
+          },
+          "claim_role_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "claim_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When Claim closes; empty: no claim window unless `claimFrom` is set (then open-ended)."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "held": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The signed-in caller holds the set; empty when signed out."
+          },
+          "holder_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many accounts hold the set. Never who.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "paints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Paint"
+            }
+          },
+          "set": {
+            "$ref": "#/components/schemas/EmoteSet",
+            "description": "The event set everyone who earns the event holds. Staff edit it with the set mutations."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The event page is `/events/<slug>`."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EventState"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
       "EmoteFile": {
         "type": "object",
         "description": "One file of an emote, served at `{host}/{name}`.",
@@ -2655,6 +2814,15 @@
           "name_taken",
           "already_in_set",
           "set_in_use",
+          "bad_slug",
+          "slug_taken",
+          "bad_role",
+          "bad_events",
+          "bad_event_state",
+          "event_has_holders",
+          "claim_closed",
+          "claim_role_required",
+          "already_held",
           "set_protected",
           "invalid_set_kind",
           "invalid_active_set",
@@ -3230,14 +3398,68 @@
           {
             "code": "set_in_use",
             "group": "Sets",
-            "meaning": "A channel shows this set.",
-            "when": "Deleting a channel's active set. Switch to another active set first."
+            "meaning": "A channel shows this set, or it is the active or a scheduled global set.",
+            "when": "Deleting a channel's active set, or the active or a scheduled global set (ADR 0045). Switch to another set first."
+          },
+          {
+            "code": "bad_slug",
+            "group": "Sets",
+            "meaning": "That event address isn't valid.",
+            "when": "An event's slug isn't 1 to 48 lowercase letters, digits and dashes (ADR 0044)."
+          },
+          {
+            "code": "slug_taken",
+            "group": "Sets",
+            "meaning": "Another event uses that address.",
+            "when": "Making or renaming an event with a slug another event has (409, ADR 0044)."
+          },
+          {
+            "code": "bad_role",
+            "group": "Sets",
+            "meaning": "That role doesn't exist.",
+            "when": "An event's claim role names no role (ADR 0044)."
+          },
+          {
+            "code": "bad_events",
+            "group": "Sets",
+            "meaning": "One of the events doesn't exist.",
+            "when": "A code batch names an unknown event (ADR 0044)."
+          },
+          {
+            "code": "bad_event_state",
+            "group": "Sets",
+            "meaning": "The event can't go to that state.",
+            "when": "Setting a published event back to draft (409, ADR 0044)."
+          },
+          {
+            "code": "event_has_holders",
+            "group": "Sets",
+            "meaning": "People hold this event's set.",
+            "when": "Deleting an event someone holds; end it instead (409, ADR 0044)."
+          },
+          {
+            "code": "claim_closed",
+            "group": "Sets",
+            "meaning": "The event can't be claimed now.",
+            "when": "Claiming outside the event's claim window, or an event that isn't live (409, ADR 0044)."
+          },
+          {
+            "code": "claim_role_required",
+            "group": "Sets",
+            "meaning": "Claiming this event needs a role.",
+            "when": "Claiming an event with a role condition without that role (403, ADR 0044)."
+          },
+          {
+            "code": "already_held",
+            "group": "Sets",
+            "meaning": "You hold this event set already.",
+            "when": "Claiming an event set you hold (409, ADR 0044)."
           },
           {
             "code": "set_protected",
             "group": "Sets",
             "meaning": "This set can't be deleted.",
-            "when": "Deleting an account's default set or its personal set. Remove its emotes instead."
+            "when": "Deleting an account's default set or its personal set (remove its emotes instead), or an event set (delete its event)."
           },
           {
             "code": "invalid_set_kind",
@@ -3833,6 +4055,34 @@
           }
         }
       },
+      "EventHolderEntry": {
+        "type": "object",
+        "description": "The event sets one chatter holds (ADR 0044), newest earned first: shown after their personal\nset, in this order, wherever personal emotes are allowed.",
+        "required": [
+          "platform_user_id",
+          "set_ids"
+        ],
+        "properties": {
+          "platform_user_id": {
+            "type": "string"
+          },
+          "set_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "EventState": {
+        "type": "string",
+        "description": "Where an event is in its life. Drafts are for staff only; live and ended events have a\npublic page. Holders keep their event set whatever the state.",
+        "enum": [
+          "draft",
+          "live",
+          "ended"
+        ]
+      },
       "Health": {
         "type": "object",
         "description": "`GET /health` and `GET /health/ready`.",
@@ -4213,6 +4463,20 @@
           "sets"
         ],
         "properties": {
+          "event_holders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventHolderEntry"
+            },
+            "description": "Each asked chatter that holds event sets (ADR 0044), with their IDs, newest earned\nfirst. Look the sets up in `event_sets`. Chatters without one are left out."
+          },
+          "event_sets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmoteSet"
+            },
+            "description": "Every event set named in `event_holders`, once each, as chat shows it."
+          },
           "sets": {
             "type": "array",
             "items": {
@@ -4479,7 +4743,8 @@
         "enum": [
           "channel",
           "personal",
-          "global"
+          "global",
+          "event"
         ]
       },
       "SetOrChanges": {

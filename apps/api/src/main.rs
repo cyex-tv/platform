@@ -107,6 +107,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    // A scheduled switch of the active global set (ADR 0045), written down within a minute.
+    let globals = state.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            if let Err(err) = cyex_tv_api::global_sets::apply_due(&globals).await {
+                tracing::warn!(error = %err.message, "applying a global set schedule failed");
+            }
+        }
+    });
     let flush_at_exit = state.clone();
     let app = cyex_tv_api::app(state);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;

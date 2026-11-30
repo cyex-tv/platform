@@ -4,7 +4,7 @@
 //! - a set holds at most `capacity` emotes (D20, D21);
 //! - names are unique within a set;
 //! - a pending emote only goes in its owner's own sets (D10);
-//! - a personal set takes approved emotes only (D21);
+//! - a personal set takes approved emotes only (D21), and so does an event set (ADR 0044);
 //! - rejected, taken-down and deleted emotes go nowhere.
 //!
 //! Who may edit a set is the api's check; `can_edit` answers the owner-or-editor part.
@@ -28,11 +28,15 @@ pub const PERSONAL_CAPACITY: i32 = 3;
 pub const SUBSCRIBER_PERSONAL_CAPACITY: i32 = 10;
 /// Capacity of the global set when it's first made.
 pub const GLOBAL_CAPACITY: i32 = 1000;
+/// Default capacity of an event set (ADR 0044); staff pick 1 to [`EVENT_CAPACITY_MAX`].
+pub const EVENT_CAPACITY: i32 = 20;
+/// The most slots an event set may have: it shows for each holder in chat.
+pub const EVENT_CAPACITY_MAX: i32 = 100;
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct Set {
     pub id: Uuid,
-    /// `None` only for the global set.
+    /// `None` only for global and event sets (ADR 0044): never read "no owner" as "global".
     pub owner_account_id: Option<Uuid>,
     pub name: String,
     pub kind: SetKind,
@@ -117,12 +121,12 @@ pub fn default_visibility(_kind: SetKind) -> SetVisibility {
 }
 
 /// Whether a set of `kind` may have `visibility`: personal sets are shown in chat to everyone,
-/// so never private; the global set is always listed.
+/// so never private; global and event sets are always listed.
 pub fn visibility_allowed(kind: SetKind, visibility: SetVisibility) -> bool {
     match kind {
         SetKind::Channel => true,
         SetKind::Personal => visibility != SetVisibility::Private,
-        SetKind::Global => visibility == SetVisibility::Listed,
+        SetKind::Global | SetKind::Event => visibility == SetVisibility::Listed,
     }
 }
 
@@ -137,7 +141,7 @@ pub async fn create_with(
     let capacity = match kind {
         SetKind::Channel => CHANNEL_CAPACITY,
         SetKind::Personal => PERSONAL_CAPACITY,
-        SetKind::Global => return Err(DbError::InvalidSetKind),
+        SetKind::Global | SetKind::Event => return Err(DbError::InvalidSetKind),
     };
     let visibility = visibility.unwrap_or_else(|| default_visibility(kind));
     if !visibility_allowed(kind, visibility) {
@@ -197,21 +201,42 @@ pub async fn create_default(conn: &mut PgConnection, owner: Uuid, name: &str) ->
     .await?)
 }
 
-/// The global set (D12), made on first use.
+/// The active global set (D12; ADR 0045: one of several global sets, picked by staff, or by a
+/// schedule whose time has come), made on first use.
 pub async fn ensure_global(conn: &mut PgConnection) -> DbResult<Set> {
-    let select = format!("SELECT {SET} FROM emote_sets WHERE kind = 'global'");
+    let select = format!(
+        "SELECT {SET} FROM emote_sets
+         WHERE id = (SELECT {} FROM global_set_state)",
+        crate::global_sets::EFFECTIVE
+    );
     if let Some(set) = sqlx::query_as(&select).fetch_optional(&mut *conn).await? {
         return Ok(set);
     }
+    // First use: a set and the state row naming it. Two first uses at once: the state row's key
+    // keeps one, and the other set is removed again.
+    let mut tx = conn.begin().await?;
+    let id = new_id();
     sqlx::query(
         "INSERT INTO emote_sets (id, name, kind, capacity)
-         VALUES ($1, 'Global', 'global', $2)
-         ON CONFLICT DO NOTHING",
+         VALUES ($1, 'Global', 'global', $2)",
     )
-    .bind(new_id())
+    .bind(id)
     .bind(GLOBAL_CAPACITY)
-    .execute(&mut *conn)
+    .execute(&mut *tx)
     .await?;
+    let made = sqlx::query(
+        "INSERT INTO global_set_state (active_set_id) VALUES ($1) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if made.rows_affected() == 0 {
+        sqlx::query("DELETE FROM emote_sets WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     Ok(sqlx::query_as(&select).fetch_one(conn).await?)
 }
 
@@ -258,7 +283,7 @@ pub async fn list_for_owners(conn: &mut PgConnection, owners: &[Uuid]) -> DbResu
     .await?)
 }
 
-/// Which of `ids` are sets `owner` owns (any kind but global).
+/// Which of `ids` are sets `owner` owns (never a global or event set: they have no owner).
 pub async fn owned_ids(conn: &mut PgConnection, owner: Uuid, ids: &[Uuid]) -> DbResult<Vec<Uuid>> {
     Ok(sqlx::query_scalar(
         "SELECT id FROM emote_sets WHERE owner_account_id = $1 AND id = ANY($2) ORDER BY id",
@@ -361,7 +386,7 @@ pub async fn set_visibility(
     Ok(set)
 }
 
-/// An account's listed sets (not the global set), oldest first, at most `limit`.
+/// An account's listed sets (never a global or event set), oldest first, at most `limit`.
 pub async fn list_listed(conn: &mut PgConnection, owner: Uuid, limit: i64) -> DbResult<Vec<Set>> {
     Ok(sqlx::query_as(&format!(
         "SELECT {SET} FROM emote_sets
@@ -439,11 +464,13 @@ pub async fn set_capacity_or_reset(
 }
 
 /// Deletes a set with its members and editors. Channels using it fall back to no active set.
+/// Never a global set (`global_sets::delete`) or an event set (deleting its event does).
 pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
-    let done = sqlx::query("DELETE FROM emote_sets WHERE id = $1 AND kind <> 'global'")
-        .bind(id)
-        .execute(conn)
-        .await?;
+    let done =
+        sqlx::query("DELETE FROM emote_sets WHERE id = $1 AND kind NOT IN ('global', 'event')")
+            .bind(id)
+            .execute(conn)
+            .await?;
     Ok(done.rows_affected() > 0)
 }
 
@@ -524,15 +551,18 @@ async fn add_member_once(
         EmoteState::Pending => {
             let own_set =
                 set.owner_account_id.is_some() && set.owner_account_id == emote.owner_account_id;
-            if set.kind == SetKind::Personal || !own_set {
+            if matches!(set.kind, SetKind::Personal | SetKind::Event) || !own_set {
                 return Err(DbError::NotApproved);
             }
         }
         EmoteState::Rejected | EmoteState::TakenDown => return Err(DbError::EmoteUnavailable),
     }
     // A personal set shows in chat everywhere its owner chats: it takes only emotes approved for
-    // personal use (ADR 0039). Members added before that rule stay.
-    if set.kind == SetKind::Personal && emote.personal_review != ApprovalState::Approved {
+    // personal use (ADR 0039). Members added before that rule stay. An event set shows wherever
+    // its holders chat, so the same rule holds (ADR 0044).
+    if matches!(set.kind, SetKind::Personal | SetKind::Event)
+        && emote.personal_review != ApprovalState::Approved
+    {
         return Err(DbError::PersonalUseNotApproved(emote.personal_review));
     }
 

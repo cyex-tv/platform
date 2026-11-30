@@ -202,7 +202,7 @@ impl CosmeticMutation {
     /// badge and paint, including ones made later (a computed source, no rows copied). Turning
     /// it off takes back only that: anything it holds through a grant, purchase, code or event
     /// stays, and a badge or paint it showed but no longer owns is unequipped. Needs
-    /// `cosmetics.grant`. Audited.
+    /// `cosmetics.grant_all`. Audited.
     async fn set_all_cosmetics(
         &self,
         ctx: &Context<'_>,

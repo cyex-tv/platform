@@ -24,8 +24,8 @@ impl EntitlementQuery {
             .map_err(api_error)
     }
 
-    /// An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant` or
-    /// `entitlements.view`.
+    /// An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
+    /// `cosmetics.grant` or `entitlements.view`.
     async fn account_all_cosmetics(
         &self,
         ctx: &Context<'_>,

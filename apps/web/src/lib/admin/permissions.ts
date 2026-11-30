@@ -30,7 +30,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Sets',
     items: [
       p('sets.edit_any', 'Edit any set', 'Add, remove, and rename emotes in any user’s emote sets.'),
-      p('global_set.edit', 'Edit global set', 'Manage the global emotes available in every channel.'),
+      p('global_set.edit', 'Edit global sets', 'Manage the global emotes available in every channel, and make seasonal global sets.'),
+      p('global_set.switch', 'Switch the global set', 'Pick which global set every channel shows, now or on a schedule.'),
     ],
   },
   {
@@ -40,6 +41,10 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('users.view', 'View users', 'Open user pages: linked accounts, restrictions, uploads, and roles.'),
       p('users.sessions', 'View sign-in sessions', 'View a user’s active sessions and last-used times. Session tokens are never shown.'),
       p('users.notes', 'Staff notes', 'Read and add staff-only notes on user accounts.'),
+      p('accounts.view_private', 'View private profile tabs', 'Open another user’s Overview and Editors tabs, including each editor’s permissions. View only.'),
+      p('users.restriction_history', 'View restriction history', 'View every restriction placed on and lifted from an account, with who did it and why.'),
+      p('users.karma', 'View upload standing', 'View another user’s upload standing (karma) and its history.'),
+      p('users.karma_reset', 'Reset upload standing', 'Reset a user’s upload standing to 0 points with no streak.'),
       p('editors.manage_any', "Manage any user’s editors", "Add, edit, and remove editors on any user’s account on their behalf."),
     ],
   },
@@ -67,7 +72,18 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       p('cosmetics.manage', 'Manage cosmetics', 'Upload pictures and create, edit, or delete badges and paints.'),
       p('cosmetics.grant', 'Grant cosmetics', 'Grant and revoke badges and paints, and view cosmetic ownership.'),
+      p('cosmetics.grant_all', 'Grant all cosmetics', 'Turn “All cosmetics” on or off for an account, giving it every badge and paint, including future ones.'),
       p('entitlements.view', 'View entitlements', 'View the entitlement graph showing how and by whom each cosmetic and role was granted.'),
+    ],
+  },
+  {
+    id: 'events',
+    label: 'Events',
+    items: [
+      p('events.manage', 'Manage events', 'Make, change, and end events and edit their emote sets.'),
+      p('events.edit_held', 'Edit held event sets', 'Change an event set people already hold. Every holder sees the change in chat.'),
+      p('events.grant', 'Grant event sets', 'Give event sets to people, and see who holds them.'),
+      p('events.revoke', 'Revoke event sets', 'Take an event set back from someone.'),
     ],
   },
   {
@@ -159,6 +175,9 @@ export const USER_PAGE_PERMISSIONS = [
   'users.block',
   'users.sessions',
   'users.notes',
+  'users.restriction_history',
+  'users.karma',
+  'users.karma_reset',
   'editors.manage_any',
   'emotes.edit_any',
   'emotes.delete_any',
@@ -166,6 +185,7 @@ export const USER_PAGE_PERMISSIONS = [
   'roles.manage',
   'roles.assign',
   'cosmetics.grant',
+  'cosmetics.grant_all',
   'entitlements.view',
   'billing.view',
 ];

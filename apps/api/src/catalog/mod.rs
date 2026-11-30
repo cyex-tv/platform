@@ -1,7 +1,8 @@
 //! Channels, sets, set members and editors: the rules, shared by GraphQL and the REST reads.
 //!
 //! Who may change a set:
-//! - the global set: holders of `global_set.edit`;
+//! - a global set (any of them, ADR 0045): holders of `global_set.edit`;
+//! - an event set (ADR 0044): holders of `events.manage`, audited; holders of the set can't;
 //! - any other set: its owner, its editors, and the owner's account editors holding the flag the
 //!   change needs whose grant covers the set (every set, or a list naming it; ADR 0014); anyone
 //!   else needs `sets.edit_any`;
@@ -25,10 +26,10 @@ use cyex_tv_db::sets::{self, NewMember, Set};
 use cyex_tv_db::{DbError, accounts, channels, emotes, ids, outbox, reads, roles};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, AddSetEmote, Channel, ClonedSet, CreateSet, EditorPermission, EmotePage,
-    EmoteSet, EmoteState, EventType, PersonalSetEntry, Platform, SetChanges, SetEmote,
-    SetEmotePage, SetKind, SetSummary, SetVisibility, UpdateChannelSettings, UpdateSet,
-    UpdateSetEmote,
+    AccountSummary, AddSetEmote, Channel, ChatterEmoteSets, ClonedSet, CreateSet, EditorPermission,
+    EmotePage, EmoteSet, EmoteState, EventHolderEntry, EventType, PersonalSetEntry, Platform,
+    SetChanges, SetEmote, SetEmotePage, SetKind, SetSummary, SetVisibility, UpdateChannelSettings,
+    UpdateSet, UpdateSetEmote,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
@@ -151,6 +152,25 @@ async fn edit_grant(
                 "Editing the global set requires global_set.edit.",
             ))
         };
+    }
+    // An event set has no owner and no editors: staff edit it, and every holder sees it.
+    // A set people hold already shows in their chat: changing it needs `events.edit_held` too.
+    if set.kind == SetKind::Event {
+        let held = permissions_of(conn, caller).await?;
+        if !has(&held, permissions::EVENTS_MANAGE) {
+            return Err(forbidden("Editing an event set requires events.manage."));
+        }
+        let holders = cyex_tv_db::events::holder_counts(conn, &[set.id])
+            .await
+            .map_err(db_error)?;
+        if holders.get(&set.id).copied().unwrap_or(0) > 0
+            && !has(&held, permissions::EVENTS_EDIT_HELD)
+        {
+            return Err(forbidden(
+                "People hold this event set. Changing it requires events.edit_held.",
+            ));
+        }
+        return Ok(Grant::Permission(permissions::EVENTS_MANAGE));
     }
     if set.owner_account_id == Some(account) {
         return Ok(Grant::Owner);
@@ -361,6 +381,7 @@ fn default_capacity(kind: SetKind) -> i32 {
         SetKind::Channel => sets::CHANNEL_CAPACITY,
         SetKind::Personal => sets::PERSONAL_CAPACITY,
         SetKind::Global => sets::GLOBAL_CAPACITY,
+        SetKind::Event => sets::EVENT_CAPACITY,
     }
 }
 
@@ -422,6 +443,16 @@ pub async fn set_capacity_range(
     let used = sets::count(&mut conn, id).await.map_err(db_error)?;
     let used = u32::try_from(used).unwrap_or(u32::MAX);
     let owner_max = user_capacity_max(state, &set).await;
+    // An event set: staff with `events.manage` (edit_grant checked it) pick 1 to 100.
+    if set.kind == SetKind::Event {
+        return Ok(Some(cyex_tv_shared::model::SetCapacityRange {
+            min: used.max(1),
+            max: sets::EVENT_CAPACITY_MAX as u32,
+            owner_max: sets::EVENT_CAPACITY_MAX as u32,
+            used,
+            staff: true,
+        }));
+    }
     let staff =
         set.kind == SetKind::Global || holds(&mut conn, caller, permissions::SETS_EDIT_ANY).await?;
     // A personal set's owner can't change its slots; only staff set an override (ADR 0038).
@@ -1131,21 +1162,7 @@ pub async fn personal_sets(
     platform: Platform,
     user_ids: &[String],
 ) -> ApiResult<Vec<PersonalSetEntry>> {
-    if user_ids.len() > LOOKUP_LIMIT {
-        return Err(ApiError::limit(
-            "too_many",
-            "You can request up to 100 users at once.",
-            LOOKUP_LIMIT as u64,
-            cyex_tv_shared::limit_errors::n(user_ids.len()),
-        ));
-    }
-    let mut seen = HashSet::new();
-    let wanted: Vec<String> = user_ids
-        .iter()
-        .map(|id| id.trim().to_owned())
-        .filter(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()))
-        .filter(|id| seen.insert(id.clone()))
-        .collect();
+    let wanted = lookup_ids(user_ids)?;
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
@@ -1166,6 +1183,90 @@ pub async fn personal_sets(
             set,
         })
         .collect())
+}
+
+/// The chatter IDs a lookup takes: trimmed, digits only, each once. At most [`LOOKUP_LIMIT`].
+fn lookup_ids(user_ids: &[String]) -> ApiResult<Vec<String>> {
+    if user_ids.len() > LOOKUP_LIMIT {
+        return Err(ApiError::limit(
+            "too_many",
+            "You can request up to 100 users at once.",
+            LOOKUP_LIMIT as u64,
+            cyex_tv_shared::limit_errors::n(user_ids.len()),
+        ));
+    }
+    let mut seen = HashSet::new();
+    Ok(user_ids
+        .iter()
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()))
+        .filter(|id| seen.insert(id.clone()))
+        .collect())
+}
+
+/// The personal and event sets of chatters (ADR 0044): `personal_sets` as it was, plus each
+/// chatter's event sets (newest earned first) and every event set named, once. Event sets
+/// whose event is a draft, and empty ones, are left out. As chat clients see them.
+pub async fn chatter_emote_sets(
+    state: &AppState,
+    platform: Platform,
+    user_ids: &[String],
+) -> ApiResult<ChatterEmoteSets> {
+    let sets = personal_sets(state, platform, user_ids).await?;
+    let wanted = lookup_ids(user_ids)?;
+    if wanted.is_empty() {
+        return Ok(ChatterEmoteSets {
+            sets,
+            event_holders: Vec::new(),
+            event_sets: Vec::new(),
+        });
+    }
+    let mut conn = conn(state).await?;
+    let rows = cyex_tv_db::events::held_by_users(&mut conn, platform, &wanted)
+        .await
+        .map_err(db_error)?;
+    let mut set_ids: Vec<Uuid> = Vec::new();
+    for (_, set) in &rows {
+        if !set_ids.contains(set) {
+            set_ids.push(*set);
+        }
+    }
+    let found = sets::get_many(&mut conn, &set_ids)
+        .await
+        .map_err(db_error)?;
+    let built = views::sets(&mut conn, &found, &Viewer::public(), &state.cdn_url)
+        .await
+        .map_err(db_error)?;
+    // Sets whose emotes are all hidden from the public (pending, taken down) show nothing.
+    let shown: HashMap<Uuid, EmoteSet> = found
+        .iter()
+        .zip(built)
+        .filter(|(_, set)| !set.emotes.is_empty())
+        .map(|(row, set)| (row.id, set))
+        .collect();
+    let mut holders: Vec<EventHolderEntry> = Vec::new();
+    for (user, set) in rows {
+        if !shown.contains_key(&set) {
+            continue;
+        }
+        let id = ids::to_text(set);
+        match holders.last_mut() {
+            Some(h) if h.platform_user_id == user => h.set_ids.push(id),
+            _ => holders.push(EventHolderEntry {
+                platform_user_id: user,
+                set_ids: vec![id],
+            }),
+        }
+    }
+    let event_sets = set_ids
+        .iter()
+        .filter_map(|id| shown.get(id).cloned())
+        .collect();
+    Ok(ChatterEmoteSets {
+        sets,
+        event_holders: holders,
+        event_sets,
+    })
 }
 
 /// One user's personal set, as chat clients see it.
@@ -1307,7 +1408,7 @@ pub async fn create_set(
     input: &CreateSet,
 ) -> ApiResult<EmoteSet> {
     let name = set_name(&input.name)?;
-    if input.kind == SetKind::Global {
+    if matches!(input.kind, SetKind::Global | SetKind::Event) {
         return Err(db_error(DbError::InvalidSetKind));
     }
     let owner = match input.owner_id.as_deref().map(str::trim) {
@@ -1571,7 +1672,12 @@ pub async fn update_set(
         let staff = holds(&mut tx, caller, permissions::SETS_EDIT_ANY).await?;
         let mine = user_capacity_max(state, &set).await;
         let mut grant_used = grant;
-        if personal || (capacity > mine && set.kind != SetKind::Global) {
+        if set.kind == SetKind::Event {
+            // Shown for every holder in chat, so it stays small (ADR 0044).
+            if capacity > sets::EVENT_CAPACITY_MAX as u32 {
+                return Err(bad("bad_capacity", "An event set takes 1 to 100 slots."));
+            }
+        } else if personal || (capacity > mine && set.kind != SetKind::Global) {
             if !staff {
                 return Err(ApiError::limit(
                     "capacity_over_limit",
@@ -1623,7 +1729,7 @@ pub async fn update_set(
     if let Some(visibility) = input.visibility
         && visibility != set.visibility
     {
-        if set.kind == SetKind::Global {
+        if matches!(set.kind, SetKind::Global | SetKind::Event) {
             return Err(db_error(DbError::InvalidVisibility));
         }
         // Every set is public: only staff with `sets.edit_any` change it (hiding a set, or
@@ -1696,7 +1802,32 @@ pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResul
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, id).await?;
     if set.kind == SetKind::Global {
-        return Err(db_error(DbError::InvalidSetKind));
+        // Another global set than the active or a scheduled one (ADR 0045).
+        let grant = edit_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+        let deleted = cyex_tv_db::global_sets::delete(&mut tx, id)
+            .await
+            .map_err(db_error)?;
+        let forget = forget_set_reads(&mut tx, &set).await?;
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant,
+            "set.deleted",
+            &set,
+            Some(json!({ "name": set.name, "kind": set.kind })),
+            None,
+        )
+        .await?;
+        tx.commit().await.map_err(sqlx_error)?;
+        state.forget_cached(&forget);
+        return Ok(deleted);
+    }
+    if set.kind == SetKind::Event {
+        edit_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+        return Err(conflict(
+            "set_protected",
+            "An event set can't be deleted on its own. Delete its event instead.",
+        ));
     }
     let grant = owner_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
     if set.kind == SetKind::Personal {
@@ -1767,6 +1898,13 @@ pub async fn add_set_emote(
     let owners_own = matches!(grant, Grant::AccountEditor(_))
         && emote.owner_account_id.is_some()
         && emote.owner_account_id == set.owner_account_id;
+    // An event set shows in every holder's chat: never a private emote (ADR 0044).
+    if emote.private && set.kind == SetKind::Event {
+        return Err(conflict(
+            "emote_private",
+            "Private emotes can't be added to event sets.",
+        ));
+    }
     if emote.private && emote.owner_account_id != Some(caller.account_id) && !owners_own {
         return Err(conflict(
             "emote_private",
@@ -1919,7 +2057,7 @@ pub async fn add_set_editor(
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, set_id).await?;
-    if set.kind == SetKind::Global {
+    if matches!(set.kind, SetKind::Global | SetKind::Event) {
         return Err(db_error(DbError::InvalidSetKind));
     }
     let grant = owner_grant(&mut tx, caller, &set, EditorPermission::Editors).await?;
@@ -2168,7 +2306,7 @@ pub async fn channel_editable_sets(
     let mut rows = sets::list_for_owner(&mut conn, ch.account_id)
         .await
         .map_err(db_error)?;
-    rows.retain(|s| s.kind != SetKind::Global);
+    rows.retain(|s| !matches!(s.kind, SetKind::Global | SetKind::Event));
     rows.truncate(CHANNEL_EDITABLE_SETS_MAX);
     let mut editable = Vec::new();
     let mut access = Vec::new();

@@ -306,6 +306,7 @@ async fn grants(
     };
     let want_cosmetics = item.is_none() || cosmetic.is_some();
     let want_roles = item.is_none() || matches!(item, Some((GrantKind::Role, _)));
+    let want_events = item.is_none() || matches!(item, Some((GrantKind::EventSet, _)));
 
     // Held now.
     if want_cosmetics {
@@ -425,6 +426,50 @@ async fn grants(
             {
                 out.push(implicit(&root, account, GrantSource::Owner));
             }
+        }
+    }
+
+    // Event sets held now (ADR 0044): `itemId` is the set, `itemName` its event's title.
+    if want_events {
+        let held = match (account, item) {
+            (Some(a), _) => cyex_tv_db::events::all_held_by(conn, a)
+                .await
+                .map_err(db_error)?,
+            (None, Some((GrantKind::EventSet, set))) => {
+                cyex_tv_db::events::holders_page(conn, set, None, LIMIT, 0)
+                    .await
+                    .map_err(db_error)?
+                    .0
+            }
+            _ => Vec::new(),
+        };
+        for h in held {
+            out.push(EntitlementGrant {
+                kind: GrantKind::EventSet,
+                item_id: ids::to_text(h.set_id),
+                item_name: String::new(),
+                account_id: ids::to_text(h.account_id),
+                source: match h.source.as_str() {
+                    "code" => GrantSource::Code,
+                    "claim" => GrantSource::Event,
+                    _ => GrantSource::Staff,
+                },
+                reason: h.reason,
+                granted_by: h.granted_by.map(ids::to_text),
+                granted_at: Some(views::time(h.granted_at)),
+                order_id: None,
+                order_name: None,
+                order_status: None,
+                code_batch_id: h
+                    .source_ref
+                    .filter(|_| h.source == "code")
+                    .map(ids::to_text),
+                code_batch_name: None,
+                revoked_at: None,
+                revoked_by: None,
+                revoke_reason: None,
+                active: true,
+            });
         }
     }
 
@@ -612,6 +657,10 @@ async fn item_name(
             .await
             .map_err(db_error)?
             .map(|r| r.name)),
+        GrantKind::EventSet => Ok(cyex_tv_db::events::by_set(conn, id)
+            .await
+            .map_err(db_error)?
+            .map(|e| e.title)),
     }
 }
 
