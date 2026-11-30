@@ -178,6 +178,8 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM imported_emotes WHERE account_id = $1",
         "UPDATE reports SET reporter_id = NULL WHERE reporter_id = $1",
         "UPDATE emote_set_members SET added_by = NULL WHERE added_by = $1",
+        // The memberships kept for restoring a deleted emote (7 days) forget who added them too.
+        "UPDATE emote_deleted_members SET added_by = NULL WHERE added_by = $1",
         "DELETE FROM sessions WHERE account_id = $1",
         "DELETE FROM api_keys WHERE account_id = $1",
         "DELETE FROM webhooks WHERE channel_id IN (SELECT id FROM channels WHERE account_id = $1)",
