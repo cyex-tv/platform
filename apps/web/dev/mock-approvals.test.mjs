@@ -98,6 +98,21 @@ describe('reviewApprovals', () => {
     expect((await gql(EMOTE, { id: two.id })).data.emote).toMatchObject({ state: 'APPROVED', visibility: 'UNLISTED', approvals: { publicListing: 'DENIED', personalUse: 'APPROVED' } });
   });
 
+  it('never approves personal use for an emote wider than 3:1', async () => {
+    const res = await gql(`query ReviewQueue($filter: ReviewQueueFilter) { reviewQueue(filter: $filter, perPage: 100) { items { id files { name width height } } } }`, { filter: { tab: "PENDING" } });
+    const q = res.data?.reviewQueue ?? expect.fail(JSON.stringify(res));
+    const wide = q.items.filter((e) => e.files.some((f) => f.name === '1x.webp' && f.width > 3 * f.height));
+    expect(wide.length).toBeGreaterThan(1);
+    const [a, b] = wide;
+    // Personal use alone, even over a decision made already (the edit dialog): refused per emote.
+    let r = await gql(REVIEW, { ids: [a.id], input: { personalUse: 'APPROVE', onlyPending: false } });
+    expect(r.data.reviewApprovals).toEqual({ done: [], failed: [{ id: a.id, code: 'personal_too_wide' }] });
+    // With the listing in the same call, the listing goes through and personal use stays denied.
+    r = await gql(REVIEW, { ids: [b.id], input: { publicListing: 'APPROVE', personalUse: 'APPROVE' } });
+    expect(r.data.reviewApprovals).toEqual({ done: [b.id], failed: [] });
+    expect((await gql(EMOTE, { id: b.id })).data.emote.approvals).toEqual({ publicListing: 'APPROVED', personalUse: 'DENIED' });
+  });
+
   it('filters any tab by personal use', async () => {
     const r = (await gql(QUEUE, { filter: { tab: 'PERSONAL', personalUse: 'APPROVED' } })).data.reviewQueue;
     expect(r.items).toEqual([]);

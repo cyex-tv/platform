@@ -11,10 +11,10 @@
   import { REVIEW_APPROVALS } from '$lib/queries';
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
-  import { APPROVAL_LABEL, approvalsInput, type Approvals, type Decision } from './queue';
+  import { APPROVAL_LABEL, approvalsInput, TOO_WIDE_FOR_PERSONAL, tooWideForPersonal, type Approvals, type Decision } from './queue';
 
   type Props = {
-    emote: { id: string; name: string; state: string; approvals?: Approvals | null };
+    emote: { id: string; name: string; state: string; approvals?: Approvals | null; files?: readonly { name: string; width: number; height: number }[] | null };
     /** The API took the change: the emote's approvals now. */
     onsaved?: (a: Approvals) => void;
     id?: string;
@@ -31,6 +31,7 @@
   $effect(() => {
     if (emote.approvals) now = { ...emote.approvals };
   });
+  const wide = $derived(tooWideForPersonal(emote));
   const locked = $derived(emote.state === 'REJECTED' || emote.state === 'TAKEN_DOWN');
 
   let saving = $state(false);
@@ -83,10 +84,12 @@
         </div>
         <p class="ui-hint">{p.hint}</p>
         {#if !locked && can(p.perm)}
+          {@const blocked = p.key === 'personal' && wide}
           <div class="acts">
-            {#if value !== 'APPROVED'}<button class="ui-btn secondary small" type="button" disabled={saving} onclick={() => approve(p.key)}>Approve</button>{/if}
+            {#if value !== 'APPROVED'}<button class="ui-btn secondary small" type="button" disabled={saving || blocked} title={blocked ? TOO_WIDE_FOR_PERSONAL : undefined} aria-describedby={blocked ? `${id}-wide` : undefined} onclick={() => approve(p.key)}>Approve</button>{/if}
             {#if value !== 'DENIED'}<button class="ui-btn secondary small" type="button" disabled={saving} aria-expanded={denying === p.key} aria-controls="{id}-deny" onclick={() => ((denying = denying === p.key ? null : p.key), (reason = ''))}>Deny</button>{/if}
           </div>
+          {#if p.key === 'personal' && wide && value !== 'APPROVED'}<p class="ui-hint" id="{id}-wide">{TOO_WIDE_FOR_PERSONAL}</p>{/if}
         {/if}
       </li>
     {/each}

@@ -27,7 +27,7 @@
   import NoteList from './NoteList.svelte';
   import ApprovalsPanel from './ApprovalsPanel.svelte';
   import { can } from '$lib/tool/session.svelte';
-  import { actionLabel, actionsFor, APPROVAL_LABEL, describe, kindOf, sizes, type Action, type Approvals, type Mode, type Reviewer } from './queue';
+  import { actionLabel, blockedReason, actionsFor, APPROVAL_LABEL, describe, kindOf, sizes, type Action, type Approvals, type Mode, type Reviewer } from './queue';
 
   type Props = {
     emote: EmoteFieldsFragment & { approvals?: Approvals | null };
@@ -306,10 +306,10 @@
       <span class="mid">
         <IconButton label="Skip to the next, no verdict" icon="arrow-right" variant="outline" tip="top" disabled={!hasNext} onclick={onskip} />
         {#each singles as a (a)}
-          <IconButton label={actionLabel(a, reviewer, mode)} icon={a === 'listing' ? 'eye' : a === 'personal' ? 'user' : a === 'deny-listing' ? 'eye-off' : 'user-x'} variant="outline" tip="top" disabled={busy || (!a.startsWith('deny') && !ready(e))} onclick={() => onact(a)} />
+          <IconButton label={blockedReason(a, e) ? `${actionLabel(a, reviewer, mode)} (${blockedReason(a, e)})` : actionLabel(a, reviewer, mode)} icon={a === 'listing' ? 'eye' : a === 'personal' ? 'user' : a === 'deny-listing' ? 'eye-off' : 'user-x'} variant="outline" tip="top" disabled={busy || !!blockedReason(a, e) || (!a.startsWith('deny') && !ready(e))} onclick={() => onact(a)} />
         {/each}
       </span>
-      <button class="ui-btn primary small" type="button" disabled={busy || !ready(e)} onclick={() => onact(primary)}><Icon name="check" size={15} />{actionLabel(primary, reviewer, mode)}</button>
+      <button class="ui-btn primary small" type="button" disabled={busy || !ready(e) || !!blockedReason(primary, e)} title={blockedReason(primary, e) ?? undefined} onclick={() => onact(primary)}><Icon name="check" size={15} />{actionLabel(primary, reviewer, mode)}</button>
     </footer>
   {/if}
 </div>

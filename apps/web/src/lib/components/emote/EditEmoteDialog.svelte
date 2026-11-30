@@ -19,6 +19,7 @@
   import { TAG_MAX, cleanTag, nameProblem, tagsProblem } from '$lib/rules';
   import { can } from '$lib/tool/session.svelte';
   import { notify } from '$lib/tool/notices.svelte';
+  import { TOO_WIDE_FOR_PERSONAL, tooWideForPersonal } from '$lib/admin/queue';
   import { accountIdFromLink, approvalWord, approvalTone, type Approvals } from './approvals';
   import type { PageEmote } from './emote-page';
 
@@ -112,6 +113,7 @@
       busyPart = null;
     }
   }
+  const wide = $derived(tooWideForPersonal(emote));
   const rows = $derived<{ part: Part; label: string; show: boolean; state: ApprovalState }[]>([
     { part: 'publicListing', label: 'Public listing', show: canListing, state: current.publicListing },
     { part: 'personalUse', label: 'Personal use', show: canPersonal, state: current.personalUse },
@@ -204,13 +206,14 @@
                 <span class="k">{r.label}</span>
                 <span class="state {approvalTone(r.state)}">{#if r.state === 'APPROVED'}<Icon name="check" size={12} stroke={2.4} />{/if}{approvalWord(r.state)}</span>
                 <span class="btns">
-                  <button class="ui-btn small secondary" type="button" disabled={busyPart !== null || r.state === 'APPROVED'} onclick={() => decide(r.part, 'APPROVE')}>
+                  <button class="ui-btn small secondary" type="button" disabled={busyPart !== null || r.state === 'APPROVED' || (r.part === 'personalUse' && wide)} title={r.part === 'personalUse' && wide ? TOO_WIDE_FOR_PERSONAL : undefined} aria-describedby={r.part === 'personalUse' && wide ? `${uid}-wide` : undefined} onclick={() => decide(r.part, 'APPROVE')}>
                     {busyPart === r.part && asking !== r.part ? 'Approving…' : 'Approve'}
                   </button>
                   <button class="ui-btn small danger" type="button" disabled={busyPart !== null || r.state === 'DENIED'} aria-expanded={asking === r.part}
                     onclick={() => { asking = asking === r.part ? null : r.part; reason = ''; }}>Deny</button>
                 </span>
               </div>
+              {#if r.part === 'personalUse' && wide && r.state !== 'APPROVED'}<p class="ui-hint" id="{uid}-wide">{TOO_WIDE_FOR_PERSONAL}</p>{/if}
               {#if asking === r.part}
                 <div class="deny">
                   <label class="k" for="{uid}-reason-{r.part}">Reason (visible to the owner)</label>
