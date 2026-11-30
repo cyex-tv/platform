@@ -128,7 +128,7 @@
 </div>
 
 <style>
-  .acct { --row: 36px; display: grid; font-size: var(--t-nav); }
+  .acct { --row: 30px; display: grid; font-size: var(--t-small); }
   .touch { --row: 48px; font-size: var(--t-ui); }
   .head { position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 8px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border);
     border-radius: var(--radius) var(--radius) 0 0; color: var(--text); text-decoration: none; transition: background-color var(--fast); }
@@ -157,7 +157,7 @@
   /* New: a small accent dot at the row's end (the text says it too, for screen readers). */
   .dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--accent); }
   @media (forced-colors: active) { .dot { background: Highlight; } }
-  hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+  hr { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--border); }
   @media (hover: hover) and (pointer: fine) {
     .head:hover { background: var(--row-hover); }
     .head:hover > :global(svg) { color: var(--text); transform: translateX(2px); }

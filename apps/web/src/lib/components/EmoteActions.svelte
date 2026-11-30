@@ -260,6 +260,10 @@
     text-align: left; cursor: pointer; transition: background-color var(--dur-color), transform var(--dur-press) ease-out;
     touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .set { min-height: 44px; padding-block: 4px; }
+  /* The More menu's rows: compact, like every cyex menu (28px rows; 44px on touch). */
+  .item { min-height: 28px; gap: 8px; padding: 0 8px; border-radius: var(--radius); font-size: var(--t-fine); }
+  .item :global(svg) { width: 14px; height: 14px; }
+  @media (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-ui); } }
   .item :global(.icon) { color: var(--muted); }
   .item :global(.swap) { color: var(--muted); }
   .item.danger, .item.danger :global(.icon) { color: var(--red); }

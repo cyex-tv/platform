@@ -3,13 +3,17 @@
   // note in the tile's corner), each tile opening its edit page. Others see the public Uploads.
   // An editor with Manage on the account (ADR 0014) gets the same list of the owner's emotes
   // (`accountId`, through accountEmotes), and Upload links to "Upload as" them when they may.
-  import { appendUnique } from '$lib/tool/paging';
-  import { onMount } from 'svelte';
+  // Numbered pages of 50 (?page=, 2026/11/30), and the tile menu with Delete emote (asked first).
+  import { onMount, tick, untrack } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page as here } from '$app/state';
   import { gql } from '$lib/api';
+  import Pagination from '$lib/components/Pagination.svelte';
+  import { pageCount, readPage, UPLOADS_PER_PAGE as PER_PAGE } from '$lib/components/pagination';
+  import { deleteRule, type MenuExtras } from '$lib/components/browse/menu-extras.svelte';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import type { CardEmote } from '$lib/components/EmoteTile.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import LoadMore from '$lib/components/LoadMore.svelte';
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count, iso } from '$lib/format';
@@ -21,7 +25,6 @@
   import { STATE_LABEL } from '$lib/tool/state';
 
   type Item = MyEmotesQuery['myEmotes']['items'][number];
-  const PER_PAGE = 60;
 
   type Props = {
     /** Someone else's account you manage emotes on; yours when left out. */
@@ -35,22 +38,25 @@
 
   let items = $state<Item[]>([]);
   let total = $state(0);
-  let next = $state(1);
   let first = $state(true);
   let busy = $state(false);
   let problem = $state('');
 
-  async function more() {
-    if (busy) return;
+  // The page shown, and the one the address asks for (clamped once the total is known).
+  let shownPage = $state(0);
+  const last = $derived(pageCount(total, PER_PAGE));
+  const wanted = $derived(readPage(here.url.searchParams.get('page'), first ? undefined : last));
+
+  async function load(p: number) {
     busy = true;
     problem = '';
     try {
       const r = accountId
-        ? (await gql(ACCOUNT_EMOTES, { accountId, page: next, perPage: PER_PAGE })).accountEmotes
-        : (await gql(MY_EMOTES, { page: next, perPage: PER_PAGE })).myEmotes;
-      items = appendUnique(items, r.items);
+        ? (await gql(ACCOUNT_EMOTES, { accountId, page: p, perPage: PER_PAGE })).accountEmotes
+        : (await gql(MY_EMOTES, { page: p, perPage: PER_PAGE })).myEmotes;
+      items = r.items;
       total = r.total;
-      next += 1;
+      shownPage = p;
     } catch (e) {
       problem = e instanceof Error ? e.message : 'Couldn’t load uploads. Try again.';
     } finally {
@@ -58,6 +64,36 @@
       first = false;
     }
   }
+  const more = () => load(wanted);
+  // Back and forward (or a page link) change the address: read that page.
+  $effect(() => {
+    const p = wanted;
+    if (untrack(() => first || busy) || p === untrack(() => shownPage)) return;
+    void untrack(() => load(p));
+  });
+
+  let top = $state<HTMLElement>();
+  const hrefFor = (p: number) => {
+    const url = new URL(here.url);
+    if (p > 1) url.searchParams.set('page', String(p));
+    else url.searchParams.delete('page');
+    return `${url.pathname}${url.search}${url.hash}`;
+  };
+  async function toPage(p: number) {
+    await goto(hrefFor(p), { noScroll: true, keepFocus: true });
+    await tick();
+    top?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    top?.querySelector<HTMLElement>('.tile')?.focus({ preventScroll: true });
+  }
+
+  const mayDelete = deleteRule();
+  const extras: MenuExtras = {
+    deletable: (e) => mayDelete(e),
+    ondeleted: (id) => {
+      items = items.filter((e) => e.id !== id);
+      total = Math.max(0, total - 1);
+    },
+  };
   // Your own uploads: "Import from other platforms" (ADR 0043) when some platform can be used,
   // otherwise a quiet line saying why. Asked together with the first page, so both appear at once.
   let sources = $state<Source[] | null>(null);
@@ -97,8 +133,11 @@
     {#snippet actions()}{#if canUpload}<a class="btn btn-s btn-primary" href={uploadHref}><Icon name="upload" size={15} />Upload an emote</a>{/if}{/snippet}
   </State>
 {:else}
-  <EmoteGrid sheet {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} href={(e) => `/me/emotes/${e.id}`} {note} loading={busy} skeletons={6} />
-  <div class="foot"><LoadMore hasMore={items.length < total} {busy} error={problem} {total} onmore={more} /></div>
+  <div class="grid-top" class:dim={busy} bind:this={top}>
+    <EmoteGrid sheet {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} href={(e) => `/me/emotes/${e.id}`} {note} menu={extras} />
+  </div>
+  {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
+  <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} label="Upload pages" /></div>
 {/if}
 
 <style>
@@ -107,4 +146,7 @@
   @media (min-width: 640px) { .acts { flex-direction: row-reverse; } }
   .why { margin: -12px 0 20px; max-width: 72ch; color: var(--dim); font-size: var(--text-hint); }
   .foot { padding: 24px 0 0; }
+  .foot:empty { display: none; }
+  .grid-top { scroll-margin-top: calc(var(--top-h) + 16px); }
+  .dim { opacity: .6; transition: opacity var(--fast); }
 </style>

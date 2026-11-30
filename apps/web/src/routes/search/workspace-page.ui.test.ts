@@ -15,7 +15,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), repla
 
 const items = [{ id: 'E1', name: 'fernYawn', host: 'https://cdn.example/1', animated: false, tags: [], files: [{ name: '1x.webp', width: 32, height: 32, isStatic: false }],
   owner: { id: 'X', displayName: 'kiwi_rae' }, flags: { zeroWidth: false } }];
-const data = () => ({ view: parse(new URLSearchParams()), total: 1, items, pages: 1, error: null }) as never;
+const data = () => ({ view: parse(new URLSearchParams()), total: 1, items, error: null }) as never;
 
 beforeEach(() => {
   gql.mockReset();

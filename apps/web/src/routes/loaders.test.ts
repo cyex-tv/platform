@@ -39,24 +39,21 @@ describe('/search', () => {
     expect(out.error).toBeNull();
   });
 
-  it('a shared link with n=3 loads three pages, but never more than exist', async () => {
+  it('a link with page=3 loads that one page of 100, with the total', async () => {
     gql.mockImplementation(async (_d: unknown, v: { page: number }) => ({ searchEmotes: { total: PER_PAGE * 2 + 1, items: [{ id: `p${v.page}` }] } }));
-    const out = await call(await page(), { url: at('/search?q=a&n=3') });
-    expect(gql.mock.calls.map(([, v]) => v.page)).toEqual([1, 2, 3]);
-    expect(out.pages).toBe(3);
-    expect(out.items.map((i: { id: string }) => i.id)).toEqual(['p1', 'p2', 'p3']);
-
-    gql.mockClear();
-    gql.mockImplementation(async (_d: unknown, v: { page: number }) => ({ searchEmotes: { total: PER_PAGE, items: [{ id: `p${v.page}` }] } }));
-    const small = await call(await page(), { url: at('/search?q=a&n=9') });
-    expect(gql).toHaveBeenCalledTimes(1);
-    expect(small.pages).toBe(1);
+    const out = await call(await page(), { url: at('/search?q=a&page=3') });
+    expect(PER_PAGE).toBe(100);
+    expect(gql.mock.calls.map(([, v]) => v.page)).toEqual([3]);
+    expect(gql.mock.calls[0][1]).toMatchObject({ perPage: 100 });
+    expect(out.view.page).toBe(3);
+    expect(out.total).toBe(201);
+    expect(out.items.map((i: { id: string }) => i.id)).toEqual(['p3']);
   });
 
   it('clamps nonsense in the address instead of passing it on', async () => {
     gql.mockResolvedValue(emotes(0, 0));
-    const out = await call(await page(), { url: at('/search?q=a&n=999&sort=bogus&kind=nope') });
-    expect(out.view.pages).toBeLessThanOrEqual(10);
+    const out = await call(await page(), { url: at('/search?q=a&page=99999&sort=bogus&kind=nope') });
+    expect(out.view.page).toBeLessThanOrEqual(1000);
     expect(gql.mock.calls[0][1]).toMatchObject({ sort: 'RELEVANCE', animated: null });
   });
 
@@ -70,7 +67,7 @@ describe('/search', () => {
   });
 
   it('an old Users tab link lands on the emote search, the name kept, without asking for people', async () => {
-    for (const [from, to] of [['/search?tab=users&q=ana&n=2', '/search?q=ana&n=2'], ['/search?tab=users', '/search']]) {
+    for (const [from, to] of [['/search?tab=users&q=ana&page=2', '/search?q=ana&page=2'], ['/search?tab=users', '/search']]) {
       try {
         await call(await page(), { url: at(from) });
         expect.unreachable();

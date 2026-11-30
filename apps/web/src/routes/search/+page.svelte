@@ -9,9 +9,9 @@
   import { goto, invalidateAll, replaceState } from '$app/navigation';
   import { navigating, page } from '$app/state';
   import { tick, untrack } from 'svelte';
-  import { ApiError, gql } from '$lib/api';
   import Chip from '$lib/components/Chip.svelte';
-  import LoadMore from '$lib/components/LoadMore.svelte';
+  import Pagination from '$lib/components/Pagination.svelte';
+  import { pageCount } from '$lib/components/pagination';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import Popover from '$lib/components/Popover.svelte';
@@ -29,7 +29,6 @@
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
   import {
-    apiVars,
     CLEARED,
     MAX_PAGES,
     PER_PAGE,
@@ -44,7 +43,6 @@
     type Sort,
   } from '$lib/components/browse/params';
   import { clean, count, iso } from '$lib/format';
-  import { SEARCH } from '$lib/queries';
   import SearchField from '$lib/components/browse/SearchField.svelte';
   import { registerShortcuts } from '$lib/shell/shortcuts.svelte';
   import { BROWSE_KEYS, SELECT_KEYS } from '$lib/components/browse/keys';
@@ -71,22 +69,10 @@
   });
   const filters = $derived(activeOf(view));
 
-  // ---- Results: the pages the server rendered, plus the ones loaded here.
-  let loaded = $state.raw(untrack(() => data.items));
-  let pageNo = $state(untrack(() => data.pages));
-  // Where the next page starts (cursor paging, ADR 0030); null when there is none.
-  let after = $state(untrack(() => data.next));
-  let busy = $state(false);
-  let moreError = $state('');
-  $effect.pre(() => {
-    loaded = data.items;
-    pageNo = data.pages;
-    after = data.next;
-    moreError = '';
-  });
-
-  const totalPages = $derived(Math.ceil(data.total / PER_PAGE));
-  const hasMore = $derived(pageNo < totalPages && after !== null);
+  // ---- Results: one numbered page (?page=, PER_PAGE emotes), read by the load.
+  const loaded = $derived(data.items);
+  const pageNo = $derived(view.page);
+  const totalPages = $derived(Math.min(MAX_PAGES, pageCount(data.total, PER_PAGE)));
   // What you hid for yourself ("Hide for me") drops out here; the API answers the same for everyone.
   $effect(() => personal.ensure());
   const shown = $derived(personal.visible(loaded));
@@ -154,8 +140,8 @@
   }
 
   /** Puts the local view state into the address without loading anything again. */
-  function sync(pages = pageNo) {
-    replaceState(`/search${toSearch({ ...here, pages: Math.min(pages, MAX_PAGES) })}`, page.state);
+  function sync(at = pageNo) {
+    replaceState(`/search${toSearch({ ...here, page: at })}`, page.state);
   }
 
   // ---- Multi-select (up to CAP): picked ids in the order picked, kept while filters change.
@@ -176,7 +162,7 @@
     selecting = on;
     if (!on) sel = EMPTY;
     else if (id && !sel.ids.includes(id)) step(toggle(sel, id));
-    sync(on ? pageNo : 1); // leaving Select mode leaves a plain address: no ?select=, no ?n=
+    sync(pageNo); // leaving Select mode leaves the address without ?select= (the page stays)
   }
   function unpick(done: string[]) {
     note = '';
@@ -227,47 +213,15 @@
     }
   }
 
-  // ---- Load more: button, and automatically when the end comes near. The page count goes into
-  // the URL (n=) only for loads the reader asked for: the button, or scrolling down to the end.
-  // Loads that only fill a tall window leave the address as it was.
-  async function loadMore(asked = true) {
-    if (busy || !hasMore) return;
-    const from = data;
-    busy = true;
-    moreError = '';
-    try {
-      const r = await gql(
-        SEARCH,
-        { ...apiVars(view, pageNo + 1), after },
-        fetch,
-      );
-      if (from !== data) return; // the view changed while this loaded
-      const seen = new Set(loaded.map((e) => e.id));
-      loaded = [...loaded, ...r.searchEmotes.items.filter((e) => !seen.has(e.id))];
-      pageNo += 1;
-      after = r.searchEmotes.next ?? null;
-      if (asked || scrollY > 0) replaceState(`/search${toSearch({ ...here, pages: Math.min(pageNo, MAX_PAGES) })}`, page.state);
-    } catch (e) {
-      moreError = e instanceof ApiError ? e.message : 'Couldn’t load more emotes.';
-    } finally {
-      busy = false;
-    }
+  // ---- Numbered pages: a page change is a navigation (pushed, so Back returns to the page before),
+  // and the grid's top comes into view; focus goes to the grid so keyboard users carry on there.
+  const pageHref = (n: number) => `/search${toSearch({ ...here, page: n })}`;
+  async function toPage(n: number) {
+    await goto(pageHref(n), { keepFocus: true, noScroll: true });
+    await tick();
+    gridTop?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    document.querySelector<HTMLElement>('.results .tile')?.focus({ preventScroll: true });
   }
-
-  let end = $state<HTMLElement>();
-  $effect(() => {
-    if (!end || !hasMore || moreError) return;
-    // A new observer per page: it reports at once, so a tall screen keeps filling.
-    void pageNo;
-    const io = new IntersectionObserver(
-      (hits) => {
-        if (hits.some((h) => h.isIntersecting)) void loadMore(false);
-      },
-      { rootMargin: '0px 0px 800px 0px' },
-    );
-    io.observe(end);
-    return () => io.disconnect();
-  });
 
   // ---- Back navigation brings the scroll position back (the URL already holds the page count).
   export const snapshot = {
@@ -279,7 +233,6 @@
   const emptyTitle = $derived(
     q ? `No emotes match “${iso(q)}”.` : trending ? `Nothing trending in the ${windowLabel}.` : 'No emotes yet.',
   );
-  const moreHref = $derived(`/search${toSearch({ ...here, pages: Math.min(pageNo + 1, MAX_PAGES) })}`);
 </script>
 
 <svelte:head>
@@ -364,7 +317,7 @@
       <div class="state">
         <Problem cause="server" onretry={() => invalidateAll()} />
       </div>
-    {:else if shown.length === 0 && !hasMore && !switching}
+    {:else if shown.length === 0 && pageNo === 1 && !switching}
       <div class="state">
         <State title={emptyTitle}>
           {#if filters.length}
@@ -392,7 +345,7 @@
         <BrowseGrid
           items={shown}
           eager={12}
-          loading={busy || (switching && shown.length === 0)}
+          loading={switching && shown.length === 0}
           skeletons={10}
           label={trending ? `Trending emotes, ${windowLabel}` : 'Emotes'}
           ranked={trending}
@@ -403,8 +356,8 @@
           onstop={() => setSelecting(false)}
         />
       </div>
-      <div class="more" bind:this={end}>
-        <LoadMore {hasMore} {busy} error={moreError} total={shown.length > 0 ? data.total : 0} onmore={loadMore} href={moreHref} />
+      <div class="more">
+        <Pagination page={pageNo} last={totalPages} href={pageHref} onpage={toPage} busy={switching} label="Emote pages" />
       </div>
     {/if}
     {#if selecting && !data.error}
@@ -506,7 +459,7 @@
 
   .results { margin-top: 16px; transition: opacity var(--dur-color) ease-out; }
   .results.dim { opacity: .55; transition-delay: .15s; }
-  .more { padding: 32px 0 8px; min-height: 96px; }
+  .more { padding: 32px 0 8px; }
   .state { margin-top: 16px; }
 
   /* Narrow: the field takes its own row first, the rest wraps under it. */

@@ -6,7 +6,7 @@ const u = (s: string) => parse(new URLSearchParams(s));
 describe('browse params', () => {
   it('defaults', () => {
     const b = u('');
-    expect(b).toMatchObject({ q: '', sort: 'top', window: 'week', kind: 'all', pages: 1, tags: [] });
+    expect(b).toMatchObject({ q: '', sort: 'top', window: 'week', kind: 'all', page: 1, tags: [] });
     expect(b).not.toHaveProperty('nsfw');
     expect(toSearch(b)).toBe('');
   });
@@ -16,7 +16,7 @@ describe('browse params', () => {
     expect(u('q=pog&sort=new').sort).toBe('new');
   });
   it('round trips', () => {
-    const s = '?q=pog&sort=new&kind=animated&zw=1&wide=1&personal=1&tag=cat&tag=happy&n=3';
+    const s = '?q=pog&sort=new&kind=animated&zw=1&wide=1&personal=1&tag=cat&tag=happy&page=3';
     expect(toSearch(u(s.slice(1)))).toBe(s);
   });
   it('filters on personal use: the PERSONAL_USE flag, a chip, and cleared with the rest', () => {
@@ -32,15 +32,17 @@ describe('browse params', () => {
     expect(active(b).map((a) => a.label)).toEqual(['#cat']);
     expect(apiVars(b, 1).flags).toBeNull();
   });
-  it('clamps pages and junk', () => {
-    expect(u('n=99').pages).toBe(10);
-    expect(u('n=-4').pages).toBe(1);
-    expect(u('n=x&kind=zzz').kind).toBe('all');
+  it('clamps pages and junk; an old n= is dropped', () => {
+    expect(u('page=99999').page).toBe(1000);
+    expect(u('page=-4').page).toBe(1);
+    expect(u('page=x&kind=zzz').kind).toBe('all');
+    expect(u('n=3').page).toBe(1);
+    expect(toSearch(u('q=a&n=3'))).toBe('?q=a');
     expect(u('sort=zzz').sort).toBe('top');
   });
   it('a change resets the page count and follows the query', () => {
-    const b = change(u('n=4'), { q: 'cat' });
-    expect(b).toMatchObject({ q: 'cat', sort: 'relevance', pages: 1 });
+    const b = change(u('page=4'), { q: 'cat' });
+    expect(b).toMatchObject({ q: 'cat', sort: 'relevance', page: 1 });
     expect(change(b, { q: '' }).sort).toBe('top');
   });
   it('lists active filters, one chip per tag', () => {
@@ -101,7 +103,7 @@ describe('apiSort and apiVars', () => {
       exact: true,
       includeDeleted: true,
       page: 2,
-      perPage: 48,
+      perPage: 100,
     });
   });
   it('leaves out what is off', () => {
@@ -115,7 +117,7 @@ describe('apiSort and apiVars', () => {
       exact: null,
       includeDeleted: null,
       page: 1,
-      perPage: 48,
+      perPage: 100,
     });
     expect(apiVars(u('kind=animated&sort=new&t=day'), 1)).toMatchObject({ animated: true, window: null });
   });
@@ -148,15 +150,15 @@ describe('exact and select', () => {
     expect(active(u('q=KEKW&exact=1')).map((a) => a.key)).toEqual(['exact']);
   });
   it('a change keeps select mode but starts at page one', () => {
-    const next = change(u('select=1&n=3'), { kind: 'animated' });
-    expect(next).toMatchObject({ select: true, pages: 1 });
+    const next = change(u('select=1&page=3'), { kind: 'animated' });
+    expect(next).toMatchObject({ select: true, page: 1 });
   });
 });
 
 describe('browse params: emotes only (people are found from the header search)', () => {
   it('has no tab: an old ?tab=users address reads as the emote search', () => {
     expect('tab' in u('tab=users')).toBe(false);
-    expect(toSearch(u('tab=users&q=fox&n=2'))).toBe('?q=fox&n=2');
+    expect(toSearch(u('tab=users&q=fox&page=2'))).toBe('?q=fox&page=2');
     expect(toSearch(u('tab=users'))).toBe('');
   });
 });

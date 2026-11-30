@@ -2383,7 +2383,7 @@ type ImportPreviewEmote {
 	"""
 	emoteId: String
 	"""
-	Ticked by default (not private, not imported yet).
+	Ticked by default: everything not imported yet (private ones too, which come in private).
 	"""
 	checked: Boolean!
 }

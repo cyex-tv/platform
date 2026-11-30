@@ -1,5 +1,5 @@
 // The browse page's whole state lives in the URL: q, sort, t (the trending window), kind, zw, wide, personal,
-// tag (repeated, one per tag), exact, deleted (staff with emotes.view_deleted: deleted emotes too), select (multi-select on) and n (pages loaded). A reload
+// tag (repeated, one per tag), exact, deleted (staff with emotes.view_deleted: deleted emotes too), select (multi-select on) and page (the page shown). A reload
 // or a shared link gives the same view. Every filter is the API's, so the total is always the real
 // one. Pure, so it is unit tested. NSFW emotes aren't allowed, so there is no NSFW filter (an old
 // `nsfw=1` in a link is ignored and dropped).
@@ -31,12 +31,14 @@ export type Browse = {
   deleted: boolean;
   /** Multi-select is on. */
   select: boolean;
-  /** How many pages are loaded (1 to MAX_PAGES). */
-  pages: number;
+  /** The page shown (1 to MAX_PAGES; numbered pages, 2026/11/30). */
+  page: number;
 };
 
-export const PER_PAGE = 48;
-export const MAX_PAGES = 10;
+/** 100 emotes a page (the API's largest page). */
+export const PER_PAGE = 100;
+/** The deepest numbered page the API serves (`paging::MAX_PAGE`). */
+export const MAX_PAGES = 1000;
 /** The API looks at ten tags at most. */
 export const MAX_TAGS = 10;
 
@@ -67,7 +69,8 @@ export function parse(p: URLSearchParams): Browse {
   const sort: Sort = s && (SORTS.includes(s) || (s === 'relevance' && q)) ? s : defaultSort(q);
   const k = p.get('kind');
   const t = p.get('t');
-  const n = Number.parseInt(p.get('n') ?? '1', 10);
+  // An old `n=` (pages loaded by Load more) is dropped: such a link opens the first page.
+  const n = Number.parseInt(p.get('page') ?? '1', 10);
   return {
     q,
     sort,
@@ -80,7 +83,7 @@ export function parse(p: URLSearchParams): Browse {
     exact: p.get('exact') === '1' && !!q,
     deleted: p.get('deleted') === '1',
     select: p.get('select') === '1',
-    pages: Math.min(MAX_PAGES, Math.max(1, Number.isFinite(n) ? n : 1)),
+    page: Math.min(MAX_PAGES, Math.max(1, Number.isFinite(n) ? n : 1)),
   };
 }
 
@@ -98,14 +101,14 @@ export function toSearch(b: Browse): string {
   if (b.exact && b.q) p.set('exact', '1');
   if (b.deleted) p.set('deleted', '1');
   if (b.select) p.set('select', '1');
-  if (b.pages > 1) p.set('n', String(b.pages));
+  if (b.page > 1) p.set('page', String(b.page));
   const s = p.toString();
   return s ? `?${s}` : '';
 }
 
 /** A change to the view (query, sort or filters) starts again at the first page. */
 export function change(b: Browse, over: Partial<Browse>): Browse {
-  const next = { ...b, ...over, pages: over.pages ?? 1 };
+  const next = { ...b, ...over, page: over.page ?? 1 };
   if (over.tags) next.tags = cleanTags(over.tags);
   if (next.sort === 'relevance' && !next.q) next.sort = 'top';
   if (!next.q) next.exact = false;
