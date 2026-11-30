@@ -142,6 +142,50 @@ impl ActivityQuery {
         .map_err(api_error)
     }
 
+    /// An emote's history, newest first: what happened to the emote itself (uploaded, listing
+    /// and personal use approved or denied, made public, unlisted or private, renamed, retagged,
+    /// transferred, deleted, restored, taken down), never set changes (`emoteChannelUses` has those).
+    /// Whoever may see the emote (the rule of `emote`) may read it; reasons never show, and the
+    /// `actor` is named when it is the emote's owner, or to readers with `audit.view` or
+    /// `emotes.review`. Page back with `next` as `before`; `limit` is 1 to 100, default 30 (audit
+    /// rows: one can make several lines). Empty for an unknown, hidden or merged emote. A heavy
+    /// read, as `emoteActivity`.
+    #[graphql(complexity = "100 + child_complexity")]
+    async fn emote_lifecycle(
+        &self,
+        ctx: &Context<'_>,
+        emote_id: String,
+        before: Option<String>,
+        limit: Option<u32>,
+    ) -> Result<cyex_tv_shared::model::EmoteLifecyclePage> {
+        heavy_read(ctx)?;
+        crate::lifecycle::emote_lifecycle(
+            state(ctx),
+            caller_opt(ctx),
+            &emote_id,
+            before.as_deref(),
+            limit,
+        )
+        .await
+        .map_err(api_error)
+    }
+
+    /// `emoteChannels` with each channel's set (`setId`, `setName`), the emote's name there
+    /// (`alias`) and when it was added (`addedAt`), most recently added first. Only listed sets
+    /// show; channels of deleted or blocked accounts never do. `limit` is 1 to 50, default 8;
+    /// `offset` 0 to 10000. Empty when the emote is unknown or not public.
+    async fn emote_channel_uses(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<Vec<cyex_tv_shared::model::EmoteChannelUse>> {
+        catalog::emote_channel_uses(state(ctx), &id, limit, offset)
+            .await
+            .map_err(api_error)
+    }
+
     /// Channels whose active set holds the emote, most recently added first. `limit` is 1 to 50,
     /// default 8; `offset` skips that many (0 to 10000, default 0) for paging. Empty when the
     /// emote is unknown or not public.

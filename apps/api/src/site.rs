@@ -407,6 +407,8 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("emote.transfer_cancelled", false),
     // Staff merged an emote of yours into another, or another into yours (ADR 0040).
     ("emote.merged", false),
+    // Staff restored a deleted emote of yours.
+    ("emote.restored", false),
     // An import of your emotes from 7TV, BTTV or FFZ finished (ADR 0043).
     ("emote.import_finished", false),
     ("editor.added", false),

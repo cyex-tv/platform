@@ -8,6 +8,7 @@ import { publicAccount } from '../directory.mjs';
 import { anyEmote, emoteGrant, err, findEmote, managed } from '../sets.mjs';
 import { badCursor, pageOf } from '../cursor.mjs';
 import { emoteAs, mergeAnswer } from '../merge.mjs';
+import { deletedEmote, rememberDeleted, restoreAnswer } from '../emote-page.mjs';
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 const STAFF_ONLY = 'Only cyex.tv staff can change who owns an emote. Ownership can’t be requested or given away; contact support if an emote should move.';
@@ -67,6 +68,7 @@ export function signedInEmotes(op, body, v, ADMIN) {
         return { data: { deleteEmote: true } };
       }
       if (i < 0 && j < 0) return err(findEmote(v.id) ? 'Only the emote’s owner can delete it.' : 'Not found.', findEmote(v.id) ? 'forbidden' : 'not_found');
+      rememberDeleted(i >= 0 ? MINE[i] : ALL[j], ME_SUMMARY);
       if (i >= 0) MINE.splice(i, 1);
       else ALL.splice(j, 1);
       for (const s of SETS) s.emotes = s.emotes.filter((m) => m.emote.id !== v.id);
@@ -77,7 +79,9 @@ export function signedInEmotes(op, body, v, ADMIN) {
       return { data: { reportEmote: { id: 'R' + Date.now() } } };
     // setEditors: the owner, its editors and staff; anyone else is refused (as the API).
     case 'Emote':
-      return { data: { emote: emoteAs(v.id, (id) => findEmote(id) ?? PENDING.find((e) => e.id === id) ?? RESOLVED.find((e) => e.id === id)) } };
+      return { data: { emote: emoteAs(v.id, (id) => findEmote(id) ?? PENDING.find((e) => e.id === id) ?? RESOLVED.find((e) => e.id === id) ?? deletedEmote(id, ADMIN)) } };
+    case 'RestoreEmote':
+      return restoreAnswer(v, ADMIN, (e) => ALL.unshift(e));
     case 'EmoteMergePreview':
     case 'MergeEmote':
       return mergeAnswer(op, v, ADMIN);

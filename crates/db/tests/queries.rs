@@ -2010,6 +2010,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("emotes", "uploaded_by", "set to NULL"),
         ("emote_sets", "owner_account_id", "the sets are deleted"),
         ("emote_set_members", "added_by", "set to NULL"),
+        ("emote_deleted_members", "added_by", "set to NULL"),
         ("set_editors", "account_id", "deleted"),
         ("channels", "account_id", "deleted"),
         ("account_roles", "account_id", "deleted"),

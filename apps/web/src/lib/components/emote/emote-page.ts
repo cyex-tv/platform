@@ -17,7 +17,19 @@ export type EmoteChannel = {
   login: string;
   displayName: string;
   avatar?: string | null;
+  /** The set holding the emote there, the emote's name in it, and when it was added. */
+  setId?: string;
+  setName?: string;
+  alias?: string;
+  addedAt?: string;
 };
+
+/** When a deleted emote was deleted, and by whom when the reader may know (staff only). */
+export type Deletion = { at: string; restorableUntil?: string | null; by?: { id: string; displayName: string; avatar?: string | null } | null };
+
+/** Whether a deleted emote can still be restored (7 days after its deletion; the API checks again). */
+export const restorable = (d: Pick<Deletion, 'restorableUntil'>, now = Date.now()): boolean =>
+  !!d.restorableUntil && Date.parse(d.restorableUntil) > now;
 
 /**
  * The emote page's tab from the address (`?tab=activity`): one of `ids`, else the first (the
@@ -128,14 +140,6 @@ export function chatLines(e: PageEmote, pool: SetEmote[]): ChatLine[] {
     lines.push({ user: 'quietoak', parts: [{ emote: me }, { text: ' ' }, { emote: me }] });
   }
   return lines;
-}
-
-/** The chat preview's message, split as chat does: each word that is exactly the emote's name is the emote. */
-export function chatWords(text: string, name: string): ({ text: string } | { emote: true })[] {
-  return text
-    .split(/(\s+)/)
-    .filter((w) => w !== '')
-    .map((w) => (w === name ? { emote: true as const } : { text: w }));
 }
 
 /** What the chat preview says until the reader changes it. */

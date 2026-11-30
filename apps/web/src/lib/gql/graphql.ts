@@ -304,6 +304,25 @@ export type EmoteFlagsInput = {
   zeroWidth?: boolean | null | undefined;
 };
 
+/** What an [`EmoteLifecycleEntry`] says happened. */
+export type EmoteLifecycleKind =
+  /** Its public listing was approved. */
+  | 'APPROVED'
+  | 'DELETED'
+  /** Its public listing was denied (or the upload rejected). */
+  | 'DENIED'
+  | 'PERSONAL_APPROVED'
+  | 'PERSONAL_DENIED'
+  | 'RENAMED'
+  /** Staff restored it after a deletion. */
+  | 'RESTORED'
+  | 'RETAGGED'
+  | 'TAKEN_DOWN'
+  | 'TRANSFERRED'
+  | 'UPLOADED'
+  /** Made public, unlisted or private (`detail`). */
+  | 'VISIBILITY_CHANGED';
+
 /**
  * Whether an emote's image is made. Separate from [`EmoteState`] (review), so adding it
  * breaks nobody: a client that doesn't know it keeps showing `Processing` as before.
@@ -1466,7 +1485,7 @@ export type SearchByOwnerQueryVariables = Exact<{
 }>;
 
 
-export type SearchByOwnerQuery = { searchEmotes: { total: number, page: number, perPage: number, next: string | null, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+export type SearchByOwnerQuery = { searchEmotes: { total: number, page: number, perPage: number, next: string | null, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
 
 export type AdminAccountQueryVariables = Exact<{
   accountId: string;
@@ -1481,7 +1500,7 @@ export type TransferEmoteMutationVariables = Exact<{
 }>;
 
 
-export type TransferEmoteMutation = { transferEmote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
+export type TransferEmoteMutation = { transferEmote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
 
 export type AccountEmotesQueryVariables = Exact<{
   accountId: string;
@@ -1491,14 +1510,14 @@ export type AccountEmotesQueryVariables = Exact<{
 }>;
 
 
-export type AccountEmotesQuery = { accountEmotes: { total: number, next: string | null, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+export type AccountEmotesQuery = { accountEmotes: { total: number, next: string | null, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
 
 export type AccountReportsQueryVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type AccountReportsQuery = { accountReports: { about: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }>, by: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }> } };
+export type AccountReportsQuery = { accountReports: { about: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }>, by: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }> } };
 
 export type PublicAccountQueryVariables = Exact<{
   id: string;
@@ -1516,6 +1535,31 @@ export type EmoteChannelsQueryVariables = Exact<{
 
 export type EmoteChannelsQuery = { emoteChannels: Array<{ platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } }> };
 
+export type RestoreEmoteMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type RestoreEmoteMutation = { restoreEmote: { id: string, name: string } };
+
+export type EmoteChannelUsesQueryVariables = Exact<{
+  id: string;
+  limit?: number | null | undefined;
+  offset?: number | null | undefined;
+}>;
+
+
+export type EmoteChannelUsesQuery = { emoteChannelUses: Array<{ setId: string, setName: string, alias: string, addedAt: string, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } } }> };
+
+export type EmoteLifecycleQueryVariables = Exact<{
+  emoteId: string;
+  before?: string | null | undefined;
+  limit?: number | null | undefined;
+}>;
+
+
+export type EmoteLifecycleQuery = { emoteLifecycle: { next: string | null, entries: Array<{ id: string, kind: EmoteLifecycleKind, at: string, detail: string | null, previous: string | null, actor: { id: string, displayName: string, avatar: string | null } | null }> } };
+
 export type EmoteReviewApprovalsMutationVariables = Exact<{
   ids: Array<string> | string;
   input: ApprovalsInput;
@@ -1530,7 +1574,7 @@ export type RequestEmoteListingMutationVariables = Exact<{
 }>;
 
 
-export type RequestEmoteListingMutation = { requestEmoteListing: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
+export type RequestEmoteListingMutation = { requestEmoteListing: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
 
 export type EmoteMergePreviewQueryVariables = Exact<{
   id: string;
@@ -1538,7 +1582,7 @@ export type EmoteMergePreviewQueryVariables = Exact<{
 }>;
 
 
-export type EmoteMergePreviewQuery = { emoteMergePreview: { followed: boolean, moves: number, source: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, target: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, collapses: Array<{ setId: string, setName: string, keptName: string, droppedName: string }> } };
+export type EmoteMergePreviewQuery = { emoteMergePreview: { followed: boolean, moves: number, source: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, target: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, collapses: Array<{ setId: string, setName: string, keptName: string, droppedName: string }> } };
 
 export type MergeEmoteMutationVariables = Exact<{
   id: string;
@@ -1546,9 +1590,9 @@ export type MergeEmoteMutationVariables = Exact<{
 }>;
 
 
-export type MergeEmoteMutation = { mergeEmote: { sourceId: string, moved: number, target: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, collapsed: Array<{ setId: string, setName: string, keptName: string, droppedName: string }> } };
+export type MergeEmoteMutation = { mergeEmote: { sourceId: string, moved: number, target: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }, collapsed: Array<{ setId: string, setName: string, keptName: string, droppedName: string }> } };
 
-export type EmoteFieldsFragment = { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> };
+export type EmoteFieldsFragment = { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> };
 
 export type SearchQueryVariables = Exact<{
   query: string;
@@ -1561,10 +1605,11 @@ export type SearchQueryVariables = Exact<{
   exact?: boolean | null | undefined;
   window?: TrendingWindow | null | undefined;
   after?: string | null | undefined;
+  includeDeleted?: boolean | null | undefined;
 }>;
 
 
-export type SearchQuery = { searchEmotes: { total: number, page: number, perPage: number, next: string | null, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+export type SearchQuery = { searchEmotes: { total: number, page: number, perPage: number, next: string | null, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
 
 export type FindPeopleQueryVariables = Exact<{
   query: string;
@@ -1581,7 +1626,7 @@ export type EmoteQueryVariables = Exact<{
 }>;
 
 
-export type EmoteQuery = { emote: { mergedInto: string | null, id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null };
+export type EmoteQuery = { emote: { mergedInto: string | null, id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, deleted: { at: string, restorableUntil: string, by: { id: string, displayName: string, avatar: string | null } | null } | null, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null };
 
 export type EmoteTrendingQueryVariables = Exact<{
   id: string;
@@ -1596,14 +1641,14 @@ export type EventPageQueryVariables = Exact<{
 }>;
 
 
-export type EventPageQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, held: boolean | null, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, set: { id: string, name: string, capacity: number, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }, badges: Array<{ id: string, name: string, tooltip: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
+export type EventPageQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, held: boolean | null, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, set: { id: string, name: string, capacity: number, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }, badges: Array<{ id: string, name: string, tooltip: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
 
 export type AccountEventSetsQueryVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type AccountEventSetsQuery = { accountEventSets: Array<{ source: EventSetSource, earnedAt: string, event: { id: string, slug: string, title: string, state: EventState }, set: { id: string, name: string, kind: SetKind, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } }> };
+export type AccountEventSetsQuery = { accountEventSets: Array<{ source: EventSetSource, earnedAt: string, event: { id: string, slug: string, title: string, state: EventState }, set: { id: string, name: string, kind: SetKind, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } }> };
 
 export type ClaimEventMutationVariables = Exact<{
   eventId: string;
@@ -1706,7 +1751,7 @@ export type MyEmotesQueryVariables = Exact<{
 }>;
 
 
-export type MyEmotesQuery = { myEmotes: { total: number, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+export type MyEmotesQuery = { myEmotes: { total: number, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
 
 export type UpdateEmoteMutationVariables = Exact<{
   id: string;
@@ -1714,7 +1759,7 @@ export type UpdateEmoteMutationVariables = Exact<{
 }>;
 
 
-export type UpdateEmoteMutation = { updateEmote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
+export type UpdateEmoteMutation = { updateEmote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
 
 export type DeleteEmoteMutationVariables = Exact<{
   id: string;
@@ -1731,7 +1776,7 @@ export type PersonalListsQuery = { hiddenEmotes: Array<{ emoteId: string }>, hid
 export type HiddenListsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type HiddenListsQuery = { hiddenEmotes: Array<{ emoteId: string, hiddenAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }>, hiddenCreators: Array<{ accountId: string, hiddenAt: string, account: { id: string, displayName: string, avatar: string | null } | null }> };
+export type HiddenListsQuery = { hiddenEmotes: Array<{ emoteId: string, hiddenAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }>, hiddenCreators: Array<{ accountId: string, hiddenAt: string, account: { id: string, displayName: string, avatar: string | null } | null }> };
 
 export type HideEmoteMutationVariables = Exact<{
   id: string;
@@ -1785,19 +1830,19 @@ export type AccountSetsQueryVariables = Exact<{
 }>;
 
 
-export type AccountSetsQuery = { accountSets: Array<{ id: string, name: string, kind: SetKind, capacity: number, slotsUsed: number, active: boolean, preview: Array<{ emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }> };
+export type AccountSetsQuery = { accountSets: Array<{ id: string, name: string, kind: SetKind, capacity: number, slotsUsed: number, active: boolean, preview: Array<{ emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }> };
 
 export type ProfileMineQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ProfileMineQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null }>, mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }> };
+export type ProfileMineQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null }>, mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }> };
 
 export type ProfileEditedQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ProfileEditedQuery = { editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }> };
+export type ProfileEditedQuery = { editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }> };
 
-export type ReportFieldsFragment = { id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null };
+export type ReportFieldsFragment = { id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null };
 
 export type ReportQueueQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -1805,7 +1850,7 @@ export type ReportQueueQueryVariables = Exact<{
 }>;
 
 
-export type ReportQueueQuery = { reportQueue: { total: number, items: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, createdAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }> } };
+export type ReportQueueQuery = { reportQueue: { total: number, items: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, createdAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }> } };
 
 export type ResolveReportMutationVariables = Exact<{
   id: string;
@@ -1848,7 +1893,7 @@ export type SetEmoteFlagsMutationVariables = Exact<{
 }>;
 
 
-export type SetEmoteFlagsMutation = { setEmoteFlags: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
+export type SetEmoteFlagsMutation = { setEmoteFlags: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } };
 
 export type DismissReportsMutationVariables = Exact<{
   ids: Array<string> | string;
@@ -1863,7 +1908,7 @@ export type EmoteDuplicatesQueryVariables = Exact<{
 }>;
 
 
-export type EmoteDuplicatesQuery = { emoteDuplicates: Array<{ sameFile: boolean, similarity: number, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
+export type EmoteDuplicatesQuery = { emoteDuplicates: Array<{ sameFile: boolean, similarity: number, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
 
 export type ReviewReasonsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1908,7 +1953,7 @@ export type ReviewQueueQueryVariables = Exact<{
 }>;
 
 
-export type ReviewQueueQuery = { reviewQueue: { total: number, subscriberIds: Array<string>, counts: { pending: number, public: number, limited: number, personal: number }, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+export type ReviewQueueQuery = { reviewQueue: { total: number, subscriberIds: Array<string>, counts: { pending: number, public: number, limited: number, personal: number }, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
 
 export type ApproveMutationVariables = Exact<{
   id: string;
@@ -2075,22 +2120,23 @@ export type DeleteRoleMutation = { deleteRole: boolean };
 
 export type QuickSearchQueryVariables = Exact<{
   query: string;
+  includeDeleted?: boolean | null | undefined;
 }>;
 
 
-export type QuickSearchQuery = { quickSearch: { emotes: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }>, users: Array<{ account: { id: string, displayName: string, avatar: string | null }, identities: Array<{ platform: Platform, login: string, displayName: string }> }> } };
+export type QuickSearchQuery = { quickSearch: { emotes: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }>, users: Array<{ account: { id: string, displayName: string, avatar: string | null }, identities: Array<{ platform: Platform, login: string, displayName: string }> }> } };
 
 export type EditableChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
 export type EditableChannelsQuery = { myEditableChannels: Array<{ role: ChannelRole, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } } }> };
 
-export type SetFieldsFragment = { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
+export type SetFieldsFragment = { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
 
 export type MySetsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MySetsQuery = { mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string, displayName: string } }> };
+export type MySetsQuery = { mySets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string, displayName: string } }> };
 
 export type EditSetQueryVariables = Exact<{
   id: string;
@@ -2107,7 +2153,7 @@ export type SetEmotesQueryVariables = Exact<{
 }>;
 
 
-export type SetEmotesQuery = { setEmotes: { total: number, items: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } };
+export type SetEmotesQuery = { setEmotes: { total: number, items: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } };
 
 export type SetMembersQueryVariables = Exact<{
   id: string;
@@ -2193,7 +2239,7 @@ export type PublicSetQueryVariables = Exact<{
 }>;
 
 
-export type PublicSetQuery = { set: { id: string, name: string, kind: SetKind, visibility: SetVisibility, capacity: number, slotsUsed: number, createdAt: string, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } | null };
+export type PublicSetQuery = { set: { id: string, name: string, kind: SetKind, visibility: SetVisibility, capacity: number, slotsUsed: number, createdAt: string, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } | null };
 
 export type SetEditorsQueryVariables = Exact<{
   id: string;
@@ -2709,6 +2755,9 @@ export const EmoteFieldsFragmentDoc = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -2758,6 +2807,9 @@ export const ReportFieldsFragmentDoc = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -2887,6 +2939,9 @@ export const SetFieldsFragmentDoc = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -4679,6 +4734,9 @@ export const SearchByOwnerDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -4744,6 +4802,9 @@ export const TransferEmoteDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -4795,6 +4856,9 @@ export const AccountEmotesDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -4842,6 +4906,9 @@ export const AccountReportsDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -4886,6 +4953,52 @@ export const EmoteChannelsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EmoteChannelsQuery, EmoteChannelsQueryVariables>;
+export const RestoreEmoteDocument = new TypedDocumentString(`
+    mutation RestoreEmote($id: String!) {
+  restoreEmote(id: $id) {
+    id
+    name
+  }
+}
+    `) as unknown as TypedDocumentString<RestoreEmoteMutation, RestoreEmoteMutationVariables>;
+export const EmoteChannelUsesDocument = new TypedDocumentString(`
+    query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {
+  emoteChannelUses(id: $id, limit: $limit, offset: $offset) {
+    setId
+    setName
+    alias
+    addedAt
+    channel {
+      platform
+      login
+      account {
+        id
+        displayName
+        avatar
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<EmoteChannelUsesQuery, EmoteChannelUsesQueryVariables>;
+export const EmoteLifecycleDocument = new TypedDocumentString(`
+    query EmoteLifecycle($emoteId: String!, $before: String, $limit: Int) {
+  emoteLifecycle(emoteId: $emoteId, before: $before, limit: $limit) {
+    next
+    entries {
+      id
+      kind
+      at
+      detail
+      previous
+      actor {
+        id
+        displayName
+        avatar
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<EmoteLifecycleQuery, EmoteLifecycleQueryVariables>;
 export const EmoteReviewApprovalsDocument = new TypedDocumentString(`
     mutation EmoteReviewApprovals($ids: [String!]!, $input: ApprovalsInput!, $idempotencyKey: String) {
   reviewApprovals(ids: $ids, input: $input, idempotencyKey: $idempotencyKey) {
@@ -4929,6 +5042,9 @@ export const RequestEmoteListingDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -4985,6 +5101,9 @@ export const EmoteMergePreviewDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -5037,6 +5156,9 @@ export const MergeEmoteDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -5048,7 +5170,7 @@ export const MergeEmoteDocument = new TypedDocumentString(`
   }
 }`) as unknown as TypedDocumentString<MergeEmoteMutation, MergeEmoteMutationVariables>;
 export const SearchDocument = new TypedDocumentString(`
-    query Search($query: String!, $animated: Boolean, $page: Int, $perPage: Int, $sort: EmoteSort, $flags: [EmoteFlag!], $tags: [String!], $exact: Boolean, $window: TrendingWindow, $after: String) {
+    query Search($query: String!, $animated: Boolean, $page: Int, $perPage: Int, $sort: EmoteSort, $flags: [EmoteFlag!], $tags: [String!], $exact: Boolean, $window: TrendingWindow, $after: String, $includeDeleted: Boolean) {
   searchEmotes(
     query: $query
     animated: $animated
@@ -5060,6 +5182,7 @@ export const SearchDocument = new TypedDocumentString(`
     exact: $exact
     window: $window
     after: $after
+    includeDeleted: $includeDeleted
   ) {
     total
     page
@@ -5095,6 +5218,9 @@ export const SearchDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -5133,6 +5259,15 @@ export const EmoteDocument = new TypedDocumentString(`
   emote(id: $id) {
     ...EmoteFields
     mergedInto
+    deleted {
+      at
+      restorableUntil
+      by {
+        id
+        displayName
+        avatar
+      }
+    }
   }
 }
     fragment EmoteFields on Emote {
@@ -5160,6 +5295,9 @@ export const EmoteDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -5289,6 +5427,9 @@ fragment EmoteFields on Emote {
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -5350,6 +5491,9 @@ export const AccountEventSetsDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -5671,6 +5815,9 @@ export const MyEmotesDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -5712,6 +5859,9 @@ export const UpdateEmoteDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -5782,6 +5932,9 @@ export const HiddenListsDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -5890,6 +6043,9 @@ export const AccountSetsDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -5937,6 +6093,9 @@ export const ProfileMineDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -6010,6 +6169,9 @@ export const ProfileEditedDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -6082,6 +6244,9 @@ export const ReportQueueDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -6174,6 +6339,9 @@ export const SetEmoteFlagsDocument = new TypedDocumentString(`
     displayName
     avatar
   }
+  deleted {
+    at
+  }
   files {
     name
     format
@@ -6231,6 +6399,9 @@ export const EmoteDuplicatesDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -6337,6 +6508,9 @@ export const ReviewQueueDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -6735,8 +6909,8 @@ export const DeleteRoleDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<DeleteRoleMutation, DeleteRoleMutationVariables>;
 export const QuickSearchDocument = new TypedDocumentString(`
-    query QuickSearch($query: String!) {
-  quickSearch(query: $query) {
+    query QuickSearch($query: String!, $includeDeleted: Boolean) {
+  quickSearch(query: $query, includeDeleted: $includeDeleted) {
     emotes {
       ...EmoteFields
     }
@@ -6779,6 +6953,9 @@ export const QuickSearchDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -6847,6 +7024,9 @@ export const MySetsDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -6968,6 +7148,9 @@ export const SetEmotesDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name
@@ -7138,6 +7321,9 @@ export const PublicSetDocument = new TypedDocumentString(`
     id
     displayName
     avatar
+  }
+  deleted {
+    at
   }
   files {
     name

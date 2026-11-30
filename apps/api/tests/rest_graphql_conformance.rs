@@ -69,6 +69,10 @@ const DIFFERENCES: &[Difference] = &[
         reason: "REST reads always answer as signed out (approved emotes only, `account` limits empty), as chat clients and CDNs need; GraphQL answers for the caller. The test reads both signed out.",
     },
     Difference {
+        key: "type:EmoteDeletion",
+        reason: "`Emote.deleted` (website only, see `field:Emote.deleted`) is null for every live emote, so it is never compared with a value here.",
+    },
+    Difference {
         key: "type:EffectiveLimit",
         reason: "`limits.account` lists the signed-in caller's own limits; signed out (REST always) it is empty, so no item is ever compared.",
     },
@@ -83,6 +87,10 @@ const DIFFERENCES: &[Difference] = &[
     Difference {
         key: "field:Emote.mergedInto",
         reason: "Only a merged emote's ID has it (ADR 0040). REST answers that ID with a `301` to the target instead of a body, so its emotes never carry it; GraphQL answers the target under the old ID with `mergedInto`, null everywhere else.",
+    },
+    Difference {
+        key: "field:Emote.deleted",
+        reason: "Deleted emotes are for the website's staff only (owner decision 2026/11/30): REST never answers a deleted emote, so its emotes never carry `deleted`; GraphQL has it, null for every live emote.",
     },
     Difference {
         key: "errors",
@@ -907,9 +915,10 @@ async fn rest_and_graphql_answer_the_same() {
     // Every type the selections reach held a value at least once, so none was compared only as an
     // empty list.
     let _ = intentional("type:EffectiveLimit");
+    let _ = intentional("type:EmoteDeletion");
     let unseen: Vec<_> = reached
         .difference(&cmp.seen)
-        .filter(|t| t.as_str() != "EffectiveLimit")
+        .filter(|t| t.as_str() != "EffectiveLimit" && t.as_str() != "EmoteDeletion")
         .collect();
     assert!(unseen.is_empty(), "never compared with a value: {unseen:?}");
     w.db.close().await;

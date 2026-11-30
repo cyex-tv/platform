@@ -123,6 +123,59 @@ export const EMOTE_CHANNELS = graphql(`
   }
 `);
 
+// Staff with emotes.restore bring a deleted emote back within 7 days (the emote page's banner).
+export const RESTORE_EMOTE = graphql(`
+  mutation RestoreEmote($id: String!) {
+    restoreEmote(id: $id) {
+      id
+      name
+    }
+  }
+`);
+
+// The emote page's Channels tab: each channel with the set holding the emote, its name there and
+// when it was added.
+export const EMOTE_CHANNEL_USES = graphql(`
+  query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {
+    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {
+      setId
+      setName
+      alias
+      addedAt
+      channel {
+        platform
+        login
+        account {
+          id
+          displayName
+          avatar
+        }
+      }
+    }
+  }
+`);
+
+// The emote page's Activity tab: what happened to the emote itself (never set changes).
+export const EMOTE_LIFECYCLE = graphql(`
+  query EmoteLifecycle($emoteId: String!, $before: String, $limit: Int) {
+    emoteLifecycle(emoteId: $emoteId, before: $before, limit: $limit) {
+      next
+      entries {
+        id
+        kind
+        at
+        detail
+        previous
+        actor {
+          id
+          displayName
+          avatar
+        }
+      }
+    }
+  }
+`);
+
 // Decide an emote's public listing and/or personal use (ADR 0039). The edit dialog changes a
 // decision already made, so it sends onlyPending: false.
 export const EMOTE_REVIEW_APPROVALS = graphql(`

@@ -227,6 +227,46 @@ pub async fn emote_activity_rows(
         .await?)
 }
 
+/// The audit actions an emote's history is built from (see `apps/api/src/lifecycle.rs`).
+pub const EMOTE_LIFECYCLE_ACTIONS: [&str; 10] = [
+    "emote.approved",
+    "emote.rejected",
+    "emote.approvals_changed",
+    "emote.flags_changed",
+    "emote.updated",
+    "emote.transferred",
+    "emote.deleted",
+    "emote.taken_down",
+    "emote.resubmitted",
+    "emote.restored",
+];
+
+/// The rows about emote `emote_id` (ULID text) with one of [`EMOTE_LIFECYCLE_ACTIONS`], newest
+/// first, `limit` of them before `before_id`. One read of the `audit_log_target` index.
+pub async fn emote_lifecycle_rows(
+    conn: &mut PgConnection,
+    emote_id: &str,
+    before_id: Option<Uuid>,
+    limit: i64,
+) -> DbResult<Vec<Entry>> {
+    Ok(sqlx::query_as(
+        "SELECT id, actor_account_id, action, target_kind, target_id, before_json, after_json,
+                created_at
+         FROM audit_log
+         WHERE target_kind = 'emote' AND target_id = $1
+           AND action = ANY($2)
+           AND ($3::uuid IS NULL OR id < $3)
+         ORDER BY id DESC
+         LIMIT $4",
+    )
+    .bind(emote_id)
+    .bind(EMOTE_LIFECYCLE_ACTIONS.to_vec())
+    .bind(before_id)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Candidate rows for `subject`'s public activity feed, newest first. The rows pass the checks
 /// that fit in SQL: they are about the account, are one of `ACTIVITY_ACTIONS`, were made by the
 /// account itself or through an account editor grant (never by staff acting on their own

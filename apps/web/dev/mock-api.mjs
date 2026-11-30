@@ -42,6 +42,7 @@ import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
+import { DELETED, deletedHits, emoteChannelUses, lifecycleAnswer, deletedEmote } from './mock/emote-page.mjs';
 function newFields(q, v, session, admin = false) {
   if (/\b(mySessions|myConsoleToken|createConsoleToken|unreadNotificationCount|revokeSession|revokeOtherSessions|signOutEverywhere|exportMyData|deleteAccount|markNotificationsRead)\b/.test(q))
     if (!session) return err('Sign in to use this.', 'signed_out');
@@ -72,7 +73,27 @@ function newFields(q, v, session, admin = false) {
   }
   if (/\blimits\s*\{/.test(q)) parts.push({ data: { limits: limitsAnswer(session) } });
   if (has('searchAccounts')) parts.push(searchAccounts(v));
-  if (has('quickSearch')) parts.push(quickSearch(v));
+  if (has('quickSearch')) {
+    const staff = !!session && admin;
+    const extra = deletedHits(v, staff, (e) => e.name.toLowerCase().includes(String(v.query ?? '').trim().toLowerCase()));
+    if (extra.refused) return extra.refused;
+    const out = quickSearch(v);
+    if (extra.hits.length && String(v.query ?? '').trim()) out.data.quickSearch.emotes = [...out.data.quickSearch.emotes, ...extra.hits].slice(0, 5);
+    parts.push(out);
+  }
+  if (has('emoteChannelUses')) {
+    const e = findEmote(v.id);
+    const limit = Math.min(50, Math.max(1, v.limit ?? 8));
+    const offset = Math.max(0, v.offset ?? 0);
+    parts.push({ data: { emoteChannelUses: e && e.state === 'APPROVED' && !e.flags.private && offset <= 10000 ? emoteChannelUses(e, limit, offset) : [] } });
+  }
+  if (has('emoteLifecycle')) {
+    const staff = !!session && admin;
+    const e = findEmote(v.emoteId) ?? deletedEmote(v.emoteId, staff);
+    // Pending emotes are their owner's and staff's only (as `emote`).
+    const visible = e && (e.state === 'APPROVED' || (session && (staff || e.owner?.id === ME_ID)));
+    parts.push(lifecycleAnswer(visible ? e : null, v, staff));
+  }
   const top = topPeopleAnswer(q, v, session, admin);
   if (top?.errors) return top;
   if (top) parts.push(top);
@@ -151,7 +172,9 @@ function baseAnswer(body, session, admin) {
     const flags = new Set(v.flags ?? []);
     const tags = [...new Set((v.tags ?? []).map((t) => t.trim().replace(/^#+/, '').toLowerCase()).filter(Boolean))].slice(0, 10);
     // Unlisted and private emotes are never in search or browse (ADR 0020).
-    let hits = ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC');
+    const extra = deletedHits(v, !!session && admin, (e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC');
+    if (extra.refused) return extra.refused;
+    let hits = [...ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC'), ...extra.hits];
     hits = v.exact && text
       ? hits.filter((e) => e.name.toLowerCase() === text)
       : hits.filter((e) => terms.every((t) => e.name.toLowerCase().includes(t) || e.tags.some((g) => g.includes(t))));
@@ -203,7 +226,7 @@ function siteOf(req) {
 }
 
 // Ids of emotes, accounts and sets are snowflakes on the wire (dev/snowflake.mjs); everything here is keyed by their ULIDs.
-registerAll(ALL, MINE, PENDING, SETS, SHARED_SETS, PUBLIC_SETS, OWNERS, CHANNELS, EDITOR_CHANNELS, EDITOR_OF, ACCOUNT_EDITORS);
+registerAll(ALL, DELETED, MINE, PENDING, SETS, SHARED_SETS, PUBLIC_SETS, OWNERS, CHANNELS, EDITOR_CHANNELS, EDITOR_OF, ACCOUNT_EDITORS);
 
 createServer(async (req, res) => {
   const SITE = siteOf(req);

@@ -53,6 +53,10 @@ impl EmoteQuery {
     /// the same order, with nothing shown twice or skipped when emotes are added meanwhile; `page`
     /// is ignored then and there is no depth limit. `next` is null on the last page. A cursor only
     /// works with the same `query`, filters and `sort` (`bad_cursor` otherwise).
+    ///
+    /// `includeDeleted: true` lets deleted emotes in too (by the same filters, each with
+    /// `deleted` set), for staff with `emotes.view_deleted` only (`forbidden` for anyone else);
+    /// default false.
     #[allow(clippy::too_many_arguments)]
     #[graphql(complexity = "50 + child_complexity")]
     async fn search_emotes(
@@ -71,7 +75,14 @@ impl EmoteQuery {
         exact: Option<bool>,
         window: Option<TrendingWindow>,
         after: Option<String>,
+        include_deleted: Option<bool>,
     ) -> Result<SearchResults> {
+        let include_deleted = include_deleted.unwrap_or(false);
+        if include_deleted {
+            search::require_view_deleted(state(ctx), caller_opt(ctx))
+                .await
+                .map_err(api_error)?;
+        }
         // Retired: taken so old clients keep working, and ignored.
         let _ = nsfw;
         let flags: Vec<EmoteFlag> =
@@ -99,6 +110,7 @@ impl EmoteQuery {
                 page,
                 per_page,
                 after: after.as_deref(),
+                include_deleted,
             },
         )
         .await
@@ -261,6 +273,19 @@ impl EmoteMutation {
     async fn delete_emote(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         moderation::delete(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Restore a deleted emote within 7 days of its deletion (`deleted.restorableUntil`). Needs
+    /// `emotes.restore`. It comes back as it was (state, approvals, name, tags, flags) and into
+    /// the sets it was in that still exist and can take it (name free, room left, the set's
+    /// rules still met); the others are skipped. `not_deleted` for a live emote, `already_merged`
+    /// for a merged one, `restore_window_passed` after 7 days. Audited as `emote.restored`; the
+    /// owner is told.
+    async fn restore_emote(&self, ctx: &Context<'_>, id: String) -> Result<Emote> {
+        let caller = caller(ctx)?;
+        crate::restore::restore(state(ctx), caller, &id)
             .await
             .map_err(api_error)
     }

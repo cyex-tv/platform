@@ -803,6 +803,91 @@ pub struct Emote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub merged_into: Option<String>,
+    /// Set only on a deleted emote, which only staff with `emotes.view_deleted` ever see (its
+    /// page, and search with `includeDeleted`): when it was deleted, and by whom when the reader
+    /// may know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub deleted: Option<EmoteDeletion>,
+}
+
+/// When a deleted emote was deleted, and by whom (`by` only for readers with `audit.view` or
+/// `emotes.review`, and only when the account still exists).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EmoteDeletion {
+    pub at: String,
+    #[serde(default)]
+    pub by: Option<AccountSummary>,
+    /// Until when staff with `emotes.restore` can restore it (7 days after `at`).
+    #[serde(default)]
+    pub restorable_until: String,
+}
+
+/// A channel whose active set holds an emote (`emoteChannelUses`): the channel, the set and the
+/// name the emote has there, and when it was added.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EmoteChannelUse {
+    pub channel: Channel,
+    pub set_id: String,
+    pub set_name: String,
+    /// What the emote is typed as in that set (its own name unless renamed there).
+    pub alias: String,
+    pub added_at: String,
+}
+
+/// What an [`EmoteLifecycleEntry`] says happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EmoteLifecycleKind {
+    Uploaded,
+    /// Its public listing was approved.
+    Approved,
+    /// Its public listing was denied (or the upload rejected).
+    Denied,
+    PersonalApproved,
+    PersonalDenied,
+    /// Made public, unlisted or private (`detail`).
+    VisibilityChanged,
+    Renamed,
+    Retagged,
+    Transferred,
+    Deleted,
+    TakenDown,
+    /// Staff restored it after a deletion.
+    Restored,
+}
+
+/// One line of an emote's history (`emoteLifecycle`): what happened to the emote itself, never
+/// set changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EmoteLifecycleEntry {
+    pub id: String,
+    pub kind: EmoteLifecycleKind,
+    pub at: String,
+    /// Who did it: shown when it was the emote's owner, or to readers with `audit.view` or
+    /// `emotes.review`. Null otherwise (staff stay unnamed to the public).
+    #[serde(default)]
+    pub actor: Option<AccountSummary>,
+    /// For `VISIBILITY_CHANGED`: `PUBLIC`, `UNLISTED` or `PRIVATE`. For `RENAMED`: the new name.
+    /// For `RETAGGED`: the new tags, comma-separated. For `TRANSFERRED`: the new owner's name.
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// For `RENAMED`: the old name.
+    #[serde(default)]
+    pub previous: Option<String>,
+}
+
+/// A page of [`EmoteLifecycleEntry`], newest first; `next` is the `before` for the page after it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EmoteLifecyclePage {
+    pub entries: Vec<EmoteLifecycleEntry>,
+    #[serde(default)]
+    pub next: Option<String>,
 }
 
 /// Multipart upload (REST only): the image file, its name, and optionally its tags and flags.

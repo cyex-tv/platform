@@ -19,6 +19,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('emotes.flags', 'Edit emote flags', 'Change visibility (including unlisting) and zero-width flags on any emote after review. The owner is notified when visibility changes.'),
       p('emotes.transfer', 'Transfer emotes', 'Transfer any emote directly to another account without confirmation. Both the previous and new owners are notified.'),
       p('emotes.merge', 'Merge emotes', 'Merge one emote into another, moving its set entries and redirecting links to the target. Both owners are notified. This can’t be undone.'),
+      p('emotes.view_deleted', 'See deleted emotes', 'Open deleted emotes’ pages and find them in search with “Include deleted”. Everyone else never sees deleted emotes.'),
+      p('emotes.restore', 'Restore deleted emotes', 'Bring a deleted emote back within 7 days, with its approvals and the sets that can still take it. The owner is notified.'),
       p('emotes.delete_any', 'Delete any emote', 'Delete any user’s emotes and remove them from all emote sets.'),
       p('emotes.takedown', 'Take down emotes', 'Remove an emote everywhere it’s used and block the file from being re-uploaded.'),
       p('review.settings', 'Edit rejection reasons', 'Manage preset reasons reviewers can pick when rejecting an upload.'),

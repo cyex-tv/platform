@@ -170,6 +170,11 @@ export function describe(kind: string, payload: string | null | undefined): Line
             : `${s} was merged into ${t}.`;
       return { icon: 'arrow-right', text, href: emote ? `/emotes/${emote}` : null };
     }
+    case 'emote.restored': {
+      const n = typeof d.sets === 'number' && Number.isFinite(d.sets) && d.sets > 0 ? Math.floor(d.sets) : 0;
+      const text = `Staff restored ${name ? iso(name) : 'your deleted emote'}${n ? `. It is back in ${n === 1 ? '1 set' : `${n} sets`}` : ''}.`;
+      return { icon: 'check', text, href: emote ? `/emotes/${emote}` : null };
+    }
     case 'emote.transfer_declined':
       return {
         icon: 'x',

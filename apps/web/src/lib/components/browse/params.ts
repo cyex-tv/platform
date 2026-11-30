@@ -1,5 +1,5 @@
 // The browse page's whole state lives in the URL: q, sort, t (the trending window), kind, zw, wide, personal,
-// tag (repeated, one per tag), exact, select (multi-select on) and page (the page shown). A reload
+// tag (repeated, one per tag), exact, deleted (staff with emotes.view_deleted: deleted emotes too), select (multi-select on) and page (the page shown). A reload
 // or a shared link gives the same view. Every filter is the API's, so the total is always the real
 // one. Pure, so it is unit tested. NSFW emotes aren't allowed, so there is no NSFW filter (an old
 // `nsfw=1` in a link is ignored and dropped).
@@ -27,6 +27,8 @@ export type Browse = {
   tags: string[];
   /** The emote's name must equal the query (any case), not just contain it. */
   exact: boolean;
+  /** Deleted emotes are listed too (staff with `emotes.view_deleted` only; off by default). */
+  deleted: boolean;
   /** Multi-select is on. */
   select: boolean;
   /** The page shown (1 to MAX_PAGES; numbered pages, 2026/11/30). */
@@ -79,6 +81,7 @@ export function parse(p: URLSearchParams): Browse {
     personal: p.get('personal') === '1',
     tags: cleanTags(p.getAll('tag')),
     exact: p.get('exact') === '1' && !!q,
+    deleted: p.get('deleted') === '1',
     select: p.get('select') === '1',
     page: Math.min(MAX_PAGES, Math.max(1, Number.isFinite(n) ? n : 1)),
   };
@@ -96,6 +99,7 @@ export function toSearch(b: Browse): string {
   if (b.personal) p.set('personal', '1');
   for (const t of b.tags) p.append('tag', t);
   if (b.exact && b.q) p.set('exact', '1');
+  if (b.deleted) p.set('deleted', '1');
   if (b.select) p.set('select', '1');
   if (b.page > 1) p.set('page', String(b.page));
   const s = p.toString();
@@ -116,7 +120,7 @@ export function change(b: Browse, over: Partial<Browse>): Browse {
   return next;
 }
 
-export type Active = { key: 'kind' | Flag | 'exact' | `tag:${string}`; label: string };
+export type Active = { key: 'kind' | Flag | 'exact' | 'deleted' | `tag:${string}`; label: string };
 
 /** The filters that are on, for chips: one per tag, so each can be removed alone. */
 export function active(b: Browse): Active[] {
@@ -127,6 +131,7 @@ export function active(b: Browse): Active[] {
   if (b.personal) out.push({ key: 'personal', label: 'Personal use' });
   for (const t of b.tags) out.push({ key: `tag:${t}`, label: `#${t}` });
   if (b.exact && b.q) out.push({ key: 'exact', label: 'Exact name' });
+  if (b.deleted) out.push({ key: 'deleted', label: 'Including deleted' });
   return out;
 }
 
@@ -137,7 +142,7 @@ export function without(b: Browse, key: Active['key']): Partial<Browse> {
   return { [key]: false } as Partial<Browse>;
 }
 
-export const CLEARED: Partial<Browse> = { kind: 'all', zeroWidth: false, wide: false, personal: false, tags: [], exact: false };
+export const CLEARED: Partial<Browse> = { kind: 'all', zeroWidth: false, wide: false, personal: false, tags: [], exact: false, deleted: false };
 
 /** A tag as the URL keeps it: the one rule uploads, edits and search share (lib/rules). */
 export { cleanTag };
@@ -158,6 +163,7 @@ export function apiVars(b: Browse, page: number) {
     flags: flags.length ? flags : null,
     tags: b.tags.length ? b.tags : null,
     exact: b.exact && !!b.q ? true : null,
+    includeDeleted: b.deleted ? true : null,
     page,
     perPage: PER_PAGE,
   };

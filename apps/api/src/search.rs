@@ -11,6 +11,7 @@ use cyex_tv_shared::model::{
     AccountHit, AccountResults, AccountSummary, EmoteFlag, EmoteSort, EmoteTrending,
     PublicIdentity, QuickSearch, SearchResults, TrendingWindow,
 };
+use cyex_tv_shared::permissions;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -41,6 +42,33 @@ pub struct Params<'a> {
     pub per_page: Option<u32>,
     /// A cursor (`next` of the page before); `page` is ignored with it.
     pub after: Option<&'a str>,
+    /// Deleted emotes match too. The caller must hold `emotes.view_deleted`
+    /// ([`require_view_deleted`] before searching).
+    pub include_deleted: bool,
+}
+
+/// Passes when `caller` may see deleted emotes (`emotes.view_deleted`), `403 forbidden`
+/// otherwise (signed out included).
+pub async fn require_view_deleted(state: &AppState, caller: Option<&Caller>) -> ApiResult<()> {
+    let Some(caller) = caller else {
+        return Err(crate::catalog::forbidden("Requires emotes.view_deleted."));
+    };
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    crate::catalog::require_any(&mut conn, caller, &[permissions::EMOTES_VIEW_DELETED]).await
+}
+
+/// The emotes `ids`, deleted ones too when `include_deleted`, in no particular order.
+async fn emote_rows(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+    include_deleted: bool,
+) -> ApiResult<Vec<reads::EmoteRow>> {
+    if include_deleted {
+        reads::emotes_with_deleted(conn, ids).await
+    } else {
+        reads::emotes(conn, ids).await
+    }
+    .map_err(db_error)
 }
 
 /// `searchAccounts`: live accounts by Twitch or Kick login or display name, public fields only.
@@ -152,13 +180,17 @@ pub async fn quick(
     caller: Option<&Caller>,
     ip: &str,
     text: &str,
+    include_deleted: bool,
 ) -> ApiResult<QuickSearch> {
     limits::quick_search(state, caller, ip)?;
+    if include_deleted {
+        require_view_deleted(state, caller).await?;
+    }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let ids = cyex_tv_db::search::quick(&mut conn, text, QUICK_EMOTES)
+    let ids = cyex_tv_db::search::quick_with(&mut conn, text, QUICK_EMOTES, include_deleted)
         .await
         .map_err(db_error)?;
-    let rows = reads::emotes(&mut conn, &ids).await.map_err(db_error)?;
+    let rows = emote_rows(&mut conn, &ids, include_deleted).await?;
     let mut by_id: HashMap<_, _> = rows.into_iter().map(|r| (r.id, r)).collect();
     let ordered: Vec<reads::EmoteRow> = ids.iter().filter_map(|id| by_id.remove(id)).collect();
     let emotes = views::emotes(&mut conn, &ordered, &state.cdn_url)
@@ -185,13 +217,15 @@ fn search_scope(p: &Params<'_>) -> String {
         String::new()
     };
     format!(
-        "searchEmotes|{:?}|{window}|{text}|{:?}|{}|{:?}|{:?}|{}",
+        "searchEmotes|{:?}|{window}|{text}|{:?}|{}|{:?}|{:?}|{}{}",
         p.sort,
         p.animated,
         p.owner.map(str::trim).unwrap_or_default(),
         p.flags,
         p.tags,
-        p.exact
+        p.exact,
+        // Only when set, so cursors made before it still work.
+        if p.include_deleted { "|deleted" } else { "" }
     )
 }
 
@@ -237,6 +271,7 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
             limit: if past_end { 1 } else { i64::from(per_page) },
             offset: if after.is_some() { 0 } else { paged.offset },
             after: after.as_deref(),
+            include_deleted: p.include_deleted,
         })
         .await
         .map_err(db_error)?;
@@ -248,9 +283,7 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
     }
 
     let mut conn = state.db.acquire().await.map_err(|e| db_error(e.into()))?;
-    let rows = reads::emotes(&mut conn, &hits.ids)
-        .await
-        .map_err(db_error)?;
+    let rows = emote_rows(&mut conn, &hits.ids, p.include_deleted).await?;
     // Back into rank order.
     let mut by_id: HashMap<_, _> = rows.into_iter().map(|r| (r.id, r)).collect();
     let ordered: Vec<reads::EmoteRow> = hits.ids.iter().filter_map(|id| by_id.remove(id)).collect();

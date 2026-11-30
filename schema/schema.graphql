@@ -1367,6 +1367,12 @@ type Emote {
 	carries. Go to that ID. REST answers a merged ID with `301` to the target instead.
 	"""
 	mergedInto: String
+	"""
+	Set only on a deleted emote, which only staff with `emotes.view_deleted` ever see (its
+	page, and search with `includeDeleted`): when it was deleted, and by whom when the reader
+	may know.
+	"""
+	deleted: EmoteDeletion
 }
 
 """
@@ -1389,6 +1395,34 @@ type EmoteApprovals {
 	queue ("not requested") until the owner asks with `requestEmoteListing`.
 	"""
 	listingRequested: Boolean!
+}
+
+"""
+A channel whose active set holds an emote (`emoteChannelUses`): the channel, the set and the
+name the emote has there, and when it was added.
+"""
+type EmoteChannelUse {
+	channel: Channel!
+	setId: String!
+	setName: String!
+	"""
+	What the emote is typed as in that set (its own name unless renamed there).
+	"""
+	alias: String!
+	addedAt: String!
+}
+
+"""
+When a deleted emote was deleted, and by whom (`by` only for readers with `audit.view` or
+`emotes.review`, and only when the account still exists).
+"""
+type EmoteDeletion {
+	at: String!
+	by: AccountSummary
+	"""
+	Until when staff with `emotes.restore` can restore it (7 days after `at`).
+	"""
+	restorableUntil: String!
 }
 
 """
@@ -1532,6 +1566,68 @@ input EmoteFlagsInput {
 	"""
 	nsfw: Boolean @deprecated(reason: "NSFW emotes aren't allowed on cyex.tv. true is refused (nsfw_not_allowed); saving flags clears an old NSFW flag.")
 	zeroWidth: Boolean
+}
+
+"""
+One line of an emote's history (`emoteLifecycle`): what happened to the emote itself, never
+set changes.
+"""
+type EmoteLifecycleEntry {
+	id: String!
+	kind: EmoteLifecycleKind!
+	at: String!
+	"""
+	Who did it: shown when it was the emote's owner, or to readers with `audit.view` or
+	`emotes.review`. Null otherwise (staff stay unnamed to the public).
+	"""
+	actor: AccountSummary
+	"""
+	For `VISIBILITY_CHANGED`: `PUBLIC`, `UNLISTED` or `PRIVATE`. For `RENAMED`: the new name.
+	For `RETAGGED`: the new tags, comma-separated. For `TRANSFERRED`: the new owner's name.
+	"""
+	detail: String
+	"""
+	For `RENAMED`: the old name.
+	"""
+	previous: String
+}
+
+"""
+What an [`EmoteLifecycleEntry`] says happened.
+"""
+enum EmoteLifecycleKind {
+	UPLOADED
+	"""
+	Its public listing was approved.
+	"""
+	APPROVED
+	"""
+	Its public listing was denied (or the upload rejected).
+	"""
+	DENIED
+	PERSONAL_APPROVED
+	PERSONAL_DENIED
+	"""
+	Made public, unlisted or private (`detail`).
+	"""
+	VISIBILITY_CHANGED
+	RENAMED
+	RETAGGED
+	TRANSFERRED
+	DELETED
+	TAKEN_DOWN
+	"""
+	Staff restored it after a deletion.
+	"""
+	RESTORED
+}
+
+"""
+A page of [`EmoteLifecycleEntry`], newest first; `next` is the `before` for the page after it.
+"""
+type EmoteLifecyclePage {
+	entries: [EmoteLifecycleEntry!]!
+	next: String
 }
 
 """
@@ -2892,6 +2988,15 @@ type Mutation {
 	"""
 	deleteEmote(id: String!): Boolean!
 	"""
+	Restore a deleted emote within 7 days of its deletion (`deleted.restorableUntil`). Needs
+	`emotes.restore`. It comes back as it was (state, approvals, name, tags, flags) and into
+	the sets it was in that still exist and can take it (name free, room left, the set's
+	rules still met); the others are skipped. `not_deleted` for a live emote, `already_merged`
+	for a merged one, `restore_window_passed` after 7 days. Audited as `emote.restored`; the
+	owner is told.
+	"""
+	restoreEmote(id: String!): Emote!
+	"""
 	Approve a pending emote's public listing (ADR 0039; personal use waits in its own queue, or
 	use `reviewApprovals`). Needs `emotes.review`. Audited. With `visibility`: `UNLISTED`
 	denies the listing instead (the emote can still be used), `PRIVATE` / `PUBLIC` also set
@@ -3804,8 +3909,12 @@ type Query {
 	the same order, with nothing shown twice or skipped when emotes are added meanwhile; `page`
 	is ignored then and there is no depth limit. `next` is null on the last page. A cursor only
 	works with the same `query`, filters and `sort` (`bad_cursor` otherwise).
+	
+	`includeDeleted: true` lets deleted emotes in too (by the same filters, each with
+	`deleted` set), for staff with `emotes.view_deleted` only (`forbidden` for anyone else);
+	default false.
 	"""
-	searchEmotes(query: String!, animated: Boolean, owner: String, nsfw: Boolean @deprecated(reason: "NSFW emotes aren't allowed on cyex.tv; this changes nothing."), page: Int, perPage: Int, sort: EmoteSort, flags: [EmoteFlag!], tags: [String!], exact: Boolean, window: TrendingWindow, after: String): SearchResults!
+	searchEmotes(query: String!, animated: Boolean, owner: String, nsfw: Boolean @deprecated(reason: "NSFW emotes aren't allowed on cyex.tv; this changes nothing."), page: Int, perPage: Int, sort: EmoteSort, flags: [EmoteFlag!], tags: [String!], exact: Boolean, window: TrendingWindow, after: String, includeDeleted: Boolean): SearchResults!
 	"""
 	What merging emote `id` into `intoId` would do (ADR 0040), without doing it: both emotes
 	as they read now (a target that was merged itself is followed to the final one,
@@ -3835,9 +3944,11 @@ type Query {
 	`PepePoint`, substring, then similar names for 3+ characters; most used first within a
 	tier), and the top 3 accounts (`searchAccounts` ranking, a leading `@` ignored, under 2
 	characters finds none). Approved, listed, non-NSFW emotes only. 240 searches a minute per
-	account, or per IP signed out (`rate_limited`).
+	account, or per IP signed out (`rate_limited`). `includeDeleted: true` lets deleted
+	emotes in too (each with `deleted` set), for staff with `emotes.view_deleted` only
+	(`forbidden` for anyone else); default false.
 	"""
-	quickSearch(query: String!): QuickSearch!
+	quickSearch(query: String!, includeDeleted: Boolean): QuickSearch!
 	"""
 	An account's public profile: linked Twitch and Kick logins (no IDs), roles marked public,
 	and each channel's active set ("Active emotes"). Listed sets: `accountSets`. Null when the
@@ -3902,6 +4013,24 @@ type Query {
 	feed is. `limit` 1 to 10, default 5. A heavy read, as the feed.
 	"""
 	activityTopActors(accountId: String, emoteId: String, filter: ActivityFilter, limit: Int): [PersonCount!]!
+	"""
+	An emote's history, newest first: what happened to the emote itself (uploaded, listing
+	and personal use approved or denied, made public, unlisted or private, renamed, retagged,
+	transferred, deleted, restored, taken down), never set changes (`emoteChannelUses` has those).
+	Whoever may see the emote (the rule of `emote`) may read it; reasons never show, and the
+	`actor` is named when it is the emote's owner, or to readers with `audit.view` or
+	`emotes.review`. Page back with `next` as `before`; `limit` is 1 to 100, default 30 (audit
+	rows: one can make several lines). Empty for an unknown, hidden or merged emote. A heavy
+	read, as `emoteActivity`.
+	"""
+	emoteLifecycle(emoteId: String!, before: String, limit: Int): EmoteLifecyclePage!
+	"""
+	`emoteChannels` with each channel's set (`setId`, `setName`), the emote's name there
+	(`alias`) and when it was added (`addedAt`), most recently added first. Only listed sets
+	show; channels of deleted or blocked accounts never do. `limit` is 1 to 50, default 8;
+	`offset` 0 to 10000. Empty when the emote is unknown or not public.
+	"""
+	emoteChannelUses(id: String!, limit: Int, offset: Int): [EmoteChannelUse!]!
 	"""
 	Channels whose active set holds the emote, most recently added first. `limit` is 1 to 50,
 	default 8; `offset` skips that many (0 to 10000, default 0) for paging. Empty when the

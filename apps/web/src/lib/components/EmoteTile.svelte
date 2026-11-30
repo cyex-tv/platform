@@ -15,20 +15,23 @@
     approvals?: { publicListing?: string; personalUse?: string } | null;
     /** The name it has in a set, when that differs from its own. */
     shownName?: string;
+    /** Set on a deleted emote (only staff with `emotes.view_deleted` ever get one). */
+    deleted?: { at: string } | null;
   };
   export type Density = 'comfortable' | 'compact';
   /** The art box's height per density (keep in step with the tile CSS below). */
   export const TILE_ART = { comfortable: 88, compact: 60 } as const;
 
   /** A status note's tint: the emote states get their colour, anything else stays neutral. */
-  export type TileFlag = { key: 'zero-width' | 'unlisted' | 'private' | 'no-personal'; label: string; icon: IconName; tip: string };
+  export type TileFlag = { key: 'deleted' | 'zero-width' | 'unlisted' | 'private' | 'no-personal'; label: string; icon: IconName; tip: string };
   /**
    * The flags in a tile's top-left corner after the rank, icons only (the words are the tip and the link's
    * name), in this order, as many as apply: it overlays the emote before it, who can find it
-   * (the emote page's words), and personal use turned down.
+   * (the emote page's words), and personal use turned down. A deleted emote (staff only) says so first.
    */
   export function tileFlags(e: CardEmote): TileFlag[] {
     const out: TileFlag[] = [];
+    if (e.deleted) out.push({ key: 'deleted', label: 'Deleted', icon: 'trash', tip: 'Deleted: only staff can see it' });
     if (e.flags?.zeroWidth) out.push({ key: 'zero-width', label: 'Zero-width', icon: 'layers', tip: 'Zero-width: overlays the emote before it in chat' });
     if (e.visibility === 'PRIVATE' || e.flags?.private) out.push({ key: 'private', label: 'Private', icon: 'shield', tip: 'Private: only for the creator’s channel' });
     else if (e.visibility === 'UNLISTED') out.push({ key: 'unlisted', label: 'Unlisted', icon: 'link', tip: 'Unlisted: hidden from search, open with the link' });
@@ -158,7 +161,7 @@
      it means in a small tip under it, at once (a title would wait and then be the tile's). */
   .flag { position: relative; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); }
-  .flag.no-personal { color: var(--red); }
+  .flag.no-personal, .flag.deleted { color: var(--red); }
   .flag::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: -1px; z-index: 5; width: max-content; max-width: 220px;
     padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
     color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal;

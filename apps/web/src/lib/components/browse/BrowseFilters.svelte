@@ -8,6 +8,7 @@
   import type { Snippet } from 'svelte';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import TagInput from '$lib/components/TagInput.svelte';
+  import { can } from '$lib/tool/session.svelte';
   import { cleanTag, MAX_TAGS, type Browse, type Flag, type Kind } from './params';
 
   type Props = {
@@ -31,13 +32,13 @@
     { key: 'personal', label: 'Approved for personal use', icon: 'user', hint: 'Approved by moderators for personal sets' },
   ];
 
-  type Section = 'search' | 'match' | 'type' | 'flags' | 'tags';
+  type Section = 'search' | 'match' | 'type' | 'flags' | 'tags' | 'staff';
   const KEY = 'cyex.browse.closed';
   let closed = $state<Section[]>([]);
   $effect(() => {
     try {
       const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-      if (Array.isArray(v)) closed = v.filter((s) => ['search', 'match', 'type', 'flags', 'tags'].includes(s));
+      if (Array.isArray(v)) closed = v.filter((s) => ['search', 'match', 'type', 'flags', 'tags', 'staff'].includes(s));
     } catch {
       /* private mode or junk: all open */
     }
@@ -110,12 +111,23 @@
   </div>
 {/snippet}
 
+{#snippet staffBody()}
+  <div class="opts">
+    <label class="opt check" class:on={view.deleted}>
+      <input type="checkbox" checked={view.deleted} onchange={(e) => onchange({ deleted: e.currentTarget.checked })} />
+      <span class="box" aria-hidden="true"><Icon name="check" size={12} /></span>
+      <span class="lbl"><span>Include deleted</span><small>Deleted emotes too, marked with a bin. Only staff see them.</small></span>
+    </label>
+  </div>
+{/snippet}
+
 <div class="filters">
   {#if search}{@render section('search', 'Search', searchBody)}{/if}
   {#if view.q}{@render section('match', 'Match', matchBody)}{/if}
   {@render section('type', 'Type', typeBody)}
   {@render section('flags', 'Flags', flagsBody)}
   {#if !failed || view.tags.length}{@render section('tags', 'Tags', tagsBody)}{/if}
+  {#if can('emotes.view_deleted') || view.deleted}{@render section('staff', 'Staff', staffBody)}{/if}
 </div>
 
 <style>

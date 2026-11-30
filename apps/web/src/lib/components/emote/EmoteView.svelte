@@ -6,22 +6,27 @@
   //         real pixel size, nothing to pick (owner, 2026/11/22): the largest is the focus, the
   //         smaller ones stand beside it on one baseline with just their dimensions; then a line
   //         of chat with the emote in it at chat size, sent by you (your name, paint and badge;
-  //         a made-up viewer when signed out), with the message yours to change: every word that is
-  //         the emote's name shows the emote. Animated emotes play, or show their still frame under
-  //         reduced motion (no pause button);
+  //         a made-up viewer when signed out), with the message yours to change in place (the
+  //         pencil; the emote stays one locked token, EmoteChatLine). Animated emotes play, or show
+  //         their still frame under reduced motion (no pause button);
   //   right the name, the creator in their paint and the upload date, flags and tags, the
   //         actions (add to set, edit, more), a grid of facts (channels, trending, public listing and
-  //         personal use), then the tabs (Channels using it, Activity, More by the creator; `?tab=`
-  //         in the address) with a pager in the tab bar. "Edit emote" opens a pop-up (ADR 0039).
+  //         personal use), then the tabs (Channels, the default: the channels using it with their
+  //         set; Activity: what happened to the emote itself; More by the creator; `?tab=` in the
+  //         address) with a pager in the tab bar. "Edit emote" opens a pop-up (ADR 0039).
+  // A deleted emote (staff with emotes.view_deleted only) says so in a banner, and offers no
+  // changes: no edit, delete, report or add.
   // Under 900px the columns stack; phones get the actions in a bar fixed to the bottom.
   import { onMount } from 'svelte';
   import { goto, invalidateAll } from '$app/navigation';
+  import { ApiError, gql } from '$lib/api';
+  import { RESTORE_EMOTE } from '$lib/queries';
   import { page } from '$app/state';
   import EmoteActions from '$lib/components/EmoteActions.svelte';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
-  import { clean, count, date } from '$lib/format';
+  import { clean, count, date, dateTime } from '$lib/format';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, NO_LOOK, wantLooks } from '$lib/cosmetics/store.svelte';
   import { failed, ready } from '$lib/emote';
@@ -30,13 +35,13 @@
   import { emoteCan } from '$lib/tool/editors';
   import ActivityTab from './ActivityTab.svelte';
   import ChannelsTab from './ChannelsTab.svelte';
+  import EmoteChatLine from './EmoteChatLine.svelte';
   import EditEmoteDialog from './EditEmoteDialog.svelte';
   import { approvalTone, approvalWord, listingNotRequested, listingWord } from './approvals';
-  import { gql } from '$lib/api';
   import { REQUEST_EMOTE_LISTING } from '$lib/queries';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import Pager from './Pager.svelte';
-  import { canReport, chatDefault, chatWords, flagsOf, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type EmoteChannel, type PageEmote } from './emote-page';
+  import { canReport, flagsOf, restorable, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
   import type { PagerState } from './pager';
   import { Viewer } from './viewer.svelte';
   import { bottomBar } from '$lib/tool/bottom-bars.svelte';
@@ -44,7 +49,7 @@
   import { EMOTE_KEYS } from './keys';
 
   type Props = {
-    emote: PageEmote;
+    emote: PageEmote & { deleted?: Deletion | null };
     more: PageEmote[];
     channels: EmoteChannel[] | null;
     channelCount: number | null;
@@ -59,7 +64,25 @@
   const viewer = new Viewer(e.id);
   onMount(() => void viewer.load());
 
-  const public_ = $derived(e.state === 'APPROVED');
+  const deleted = $derived(e.deleted ?? null);
+  // Staff with emotes.restore bring it back within 7 days; after that the button is gone.
+  const canRestore = $derived(!!deleted && can('emotes.restore') && restorable(deleted));
+  let restoring = $state(false);
+  let restoreError = $state('');
+  async function restore() {
+    if (restoring) return;
+    restoring = true;
+    restoreError = '';
+    try {
+      await gql(RESTORE_EMOTE, { id: e.id });
+      await invalidateAll();
+    } catch (err) {
+      restoreError = err instanceof ApiError ? err.message : 'Couldn’t restore this emote. Try again.';
+    } finally {
+      restoring = false;
+    }
+  }
+  const public_ = $derived(e.state === 'APPROVED' && !deleted);
   const t = $derived(trust(e.state, failed(e)));
   const name = $derived(clean(e.name));
   const ownerName = $derived(e.owner ? clean(e.owner.displayName) : '');
@@ -84,9 +107,6 @@
   });
   const sender = $derived(me ? clean(me.identities[0]?.displayName) || 'you' : 'nora_byte');
   const senderLook = $derived((me && looks[me.id]) || NO_LOOK);
-  // svelte-ignore state_referenced_locally
-  let message = $state(chatDefault(e.name));
-  const words = $derived(chatWords(message, e.name));
   // Edit: the owner, editors of the owner's account with Manage on every set (ADR 0014), and staff
   // who may change any emote (the API checks again).
   let grants = $state<readonly Grant[] | null>(null);
@@ -97,12 +117,12 @@
       .then((g) => (grants = g))
       .catch(() => {});
   });
-  const canEdit = $derived(!!session.me && (emoteCan(grants, e.owner?.id, session.me.id, 'EMOTE_MANAGE') || can('emotes.edit_any')));
+  const canEdit = $derived(!deleted && !!session.me && (emoteCan(grants, e.owner?.id, session.me.id, 'EMOTE_MANAGE') || can('emotes.edit_any')));
   // The pop-up is for who may change the emote and for staff who review or transfer it.
-  const canOpenEdit = $derived(canEdit || can('emotes.review') || can('emotes.review_personal') || can('emotes.transfer'));
+  const canOpenEdit = $derived(!deleted && (canEdit || can('emotes.review') || can('emotes.review_personal') || can('emotes.transfer')));
   // Delete, in the More menu: the owner, editors with Manage, and staff with emotes.delete_any (the
   // API checks again). Afterwards the page goes back to where the reader came from.
-  const canDelete = $derived(!!session.me && (emoteCan(grants, e.owner?.id, session.me.id, 'EMOTE_MANAGE') || can('emotes.delete_any')));
+  const canDelete = $derived(!deleted && !!session.me && (emoteCan(grants, e.owner?.id, session.me.id, 'EMOTE_MANAGE') || can('emotes.delete_any')));
   // Where an owner deletes a broken emote (the editor page keeps Delete).
   const editHref = $derived(canEdit ? `/me/emotes/${encodeURIComponent(e.id)}` : null);
   let editDialog = $state<EditEmoteDialog>();
@@ -129,13 +149,12 @@
   const reduced = $derived(reducedMotion.matches);
   const frozen = $derived(hasStillFiles && reduced);
 
-  // Activity is only for listed emotes: pending, rejected, taken-down and private ones have none.
-  const listed = $derived(public_ && !e.flags.private);
-
+  // Channels is always first (the default) and Activity always there (owner, 2026/11/30): an
+  // emote no channel uses says so in its tab.
   type TabId = 'channels' | 'activity' | 'more';
   const tabs = $derived<{ id: TabId; label: string; short?: string; icon: IconName; n?: string }[]>([
-    ...(channels ? [{ id: 'channels' as const, label: 'Channels', icon: 'tv' as const, n: channelCount !== null ? count(channelCount) : undefined }] : []),
-    ...(listed ? [{ id: 'activity' as const, label: 'Activity', icon: 'activity' as const }] : []),
+    { id: 'channels' as const, label: 'Channels', icon: 'tv' as const, n: count(channelCount ?? 0) },
+    { id: 'activity' as const, label: 'Activity', icon: 'activity' as const },
     ...(more.length && e.owner ? [{ id: 'more' as const, label: `More by ${ownerName}`, short: 'More', icon: 'grid' as const }] : []),
   ]);
   // The tab lives in the address (`?tab=activity`; the first tab has none), so a link or a reload
@@ -186,7 +205,15 @@
     <span class="here" aria-current="page"><bdi>{name}</bdi></span>
   </nav>
 
-  {#if !public_}
+  {#if deleted}
+    <div class="notice deleted" role="status" data-testid="emote-deleted">
+      <Icon name="trash" size={16} /><span class="what"><strong>Deleted</strong> <time datetime={deleted.at}>{dateTime(deleted.at)}</time>{#if deleted.by}{' by '}<a href="/users/{encodeURIComponent(deleted.by.id)}"><bdi>{clean(deleted.by.displayName)}</bdi></a>{/if}. Only staff can open this page; it is in no set and nobody else can find it.{#if canRestore && deleted.restorableUntil}{' '}It can be restored until <time datetime={deleted.restorableUntil}>{dateTime(deleted.restorableUntil)}</time>.{/if}</span>
+      {#if canRestore}
+        <button class="btn btn-s restore" type="button" disabled={restoring} aria-busy={restoring} onclick={restore}><Icon name="refresh" size={14} />{restoring ? 'Restoring…' : 'Restore emote'}</button>
+      {/if}
+    </div>
+    {#if restoreError}<p class="restore-error" role="alert">{restoreError}</p>{/if}
+  {:else if !public_}
     <p class="notice {t.tone}" role="status"><strong>{t.status}.</strong> Only you and moderators can open this page.</p>
   {/if}
 
@@ -226,30 +253,7 @@
 
       {#if ready(e) && files.length}
         {#if chatFile}
-          <div class="chat">
-            <p class="chatline" aria-live="off">
-              <span class="sr-only">How it looks in chat: </span><span class="viewer"
-                >{#if senderLook.paint || senderLook.badge}<PaintedName name={sender} paint={senderLook.paint} badge={senderLook.badge} badgeSize={16} />{:else}<bdi
-                    >{sender}</bdi
-                  >{/if}</span
-              >{#each words as w, i (i)}{#if 'emote' in w}<img
-                    class="inline"
-                    src={fileUrl(chatFile, frozen)}
-                    alt={name}
-                    height="28"
-                    style:aspect-ratio="{chatFile.width} / {chatFile.height}"
-                  />{:else if w.text.trim()}<span>{w.text}</span>{/if}{/each}
-            </p>
-            <label class="say">
-              <span class="sr-only">Chat preview message</span>
-              <input type="text" bind:value={message} maxlength="200" autocomplete="off" spellcheck="false" placeholder="Type a message with {name} in it" />
-              {#if message !== chatDefault(e.name)}
-                <button type="button" class="reset" title="Back to the example" aria-label="Back to the example" onclick={() => (message = chatDefault(e.name))}
-                  ><Icon name="x" size={14} /></button
-                >
-              {/if}
-            </label>
-          </div>
+          <EmoteChatLine {sender} {senderLook} emoteName={e.name} src={fileUrl(chatFile, frozen)} alt={name} width={chatFile.width} height={chatFile.height} />
         {/if}
       {/if}
     </section>
@@ -287,7 +291,7 @@
       </header>
 
       <div class="head-actions">
-        <EmoteActions emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={public_} reportable={canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
+        <EmoteActions emoteId={e.id} {name} {viewer} picture={e} {onedit} {approvals} addable={public_} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
       </div>
 
       <dl class="facts">
@@ -332,12 +336,10 @@
               </a>
             {/if}
           </div>
-          {#if channels}
-            <div role="tabpanel" id="panel-channels" aria-labelledby="tab-channels" hidden={tab !== 'channels'}>
-              <ChannelsTab emoteId={e.id} first={channels} total={channelCount} bind:pager={channelPager} />
-            </div>
-          {/if}
-          {#if listed && seen}
+          <div role="tabpanel" id="panel-channels" aria-labelledby="tab-channels" hidden={tab !== 'channels'}>
+            <ChannelsTab emoteId={e.id} name={e.name} first={channels} total={channelCount ?? 0} bind:pager={channelPager} />
+          </div>
+          {#if seen}
             <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden={tab !== 'activity'}>
               <ActivityTab emoteId={e.id} name={e.name} owner={e.owner ?? null} bind:pager={activityPager} />
             </div>
@@ -355,7 +357,7 @@
   {#if canOpenEdit}<EditEmoteDialog bind:this={editDialog} emote={e} {canEdit} />{/if}
 
   <div class="bar" use:bottomBar>
-    <EmoteActions emoteId={e.id} {name} {viewer} variant="bar" picture={e} {onedit} {approvals} addable={public_} reportable={canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
+    <EmoteActions emoteId={e.id} {name} {viewer} variant="bar" picture={e} {onedit} {approvals} addable={public_} reportable={!deleted && canReport(e, session.me?.id)} owner={e.owner} deletable={canDelete} afterDelete={back.href} />
   </div>
 </div>
 
@@ -373,6 +375,13 @@
   .notice { margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface);
     font-size: var(--t-small); max-width: 72ch; }
   .notice strong { font-weight: 600; }
+  .notice.deleted { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; border-color: var(--red); color: var(--text); }
+  .notice.deleted .what { flex: 1 1 24ch; min-width: 0; }
+  .notice.deleted .restore { flex: none; margin-left: auto; }
+  .restore-error { margin: -8px 0 16px; color: var(--red); font-size: var(--t-small); }
+  .notice.deleted :global(.icon) { flex: none; margin-top: 2px; color: var(--red); }
+  .notice.deleted time { font-variant-numeric: tabular-nums; }
+  .notice.deleted a { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
   .cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 32px; align-items: start; }
   .left { display: grid; gap: 12px; min-width: 0; position: sticky; top: calc(var(--top-h) + 16px); }
@@ -404,24 +413,6 @@
   .trend :global(.icon) { color: var(--accent-text); }
   .trend .rank { font-variant-numeric: tabular-nums; color: var(--accent-text); }
 
-  /* One line of chat with the emote at chat size (28px tall). */
-  /* The line, and under it the message to type, in one frame. */
-  .chat { border: 1px solid var(--border); border-radius: var(--radius-card); }
-  .chatline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 50px; margin: 0; padding: 10px 14px;
-    font-size: var(--t-small); color: var(--text); overflow-wrap: anywhere; min-width: 0; }
-  .viewer { display: inline-flex; align-items: center; font-weight: 700; color: var(--accent-text); min-width: 0; }
-  .viewer::after { content: ':'; color: var(--muted); font-weight: 400; }
-  .say { position: relative; display: flex; align-items: center; border-top: 1px solid var(--border); }
-  .say input { flex: 1; min-width: 0; height: 40px; padding: 0 40px 0 14px; border: 0; background: none; color: var(--text);
-    font: inherit; font-size: var(--t-small); }
-  .say input::placeholder { color: var(--dim); }
-  .say input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (pointer: coarse) { .say input { font-size: 16px; height: 44px; } }
-  .reset { position: absolute; right: 6px; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0;
-    border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer; }
-  .reset:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .reset:hover { background: var(--surface-hover); color: var(--text); } }
-  .inline { display: block; height: 28px; width: auto; }
 
   /* The right column. */
   .head { display: grid; gap: 10px; min-width: 0; }

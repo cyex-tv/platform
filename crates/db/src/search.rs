@@ -61,6 +61,9 @@ pub struct Query<'a> {
     pub offset: i64,
     /// Read the page after this position (in [`emote_keys`] order) instead of at `offset`.
     pub after: Option<&'a [Value]>,
+    /// Deleted emotes match too (not merged ones), by the same rule otherwise. Only for staff
+    /// with `emotes.view_deleted`; the api checks.
+    pub include_deleted: bool,
 }
 
 /// Matching IDs in rank order, and how many match in all.
@@ -121,9 +124,10 @@ fn trending_join(q: &Query<'_>) -> String {
 
 /// The count of every match for `q` (its page can't always carry it).
 fn count_sql(q: &Query<'_>) -> String {
+    let filter = search_where(q.include_deleted);
     format!(
         "SELECT count(*) FROM emotes e {}
-         WHERE {SEARCH_WHERE}
+         WHERE {filter}
            AND $6::bigint IS NOT NULL AND $7::bigint IS NOT NULL",
         trending_join(q)
     )
@@ -226,6 +230,25 @@ pub const SEARCH_WHERE: &str = concat!(
                                  SELECT t.emote_id FROM emote_tags t WHERE t.tag LIKE $5 || '%')))"
 );
 
+/// [`SEARCH_WHERE`], or with deleted (not merged) emotes let in. The default statement is the
+/// constant itself, so its plans don't change.
+fn search_where(include_deleted: bool) -> String {
+    if include_deleted {
+        with_deleted(SEARCH_WHERE)
+    } else {
+        SEARCH_WHERE.to_owned()
+    }
+}
+
+/// `filter` (built on [`LISTED_EMOTE`]) with its "not deleted" test widened to "not merged".
+fn with_deleted(filter: &str) -> String {
+    filter.replacen(
+        "e.deleted_at IS NULL",
+        "(e.deleted_at IS NULL OR e.merged_into IS NULL)",
+        1,
+    )
+}
+
 /// Binds `$1` to `$13` of [`SEARCH_WHERE`] and the page statements, in order.
 macro_rules! bind_search {
     ($query:expr, $text:expr, $pattern:expr, $tags:expr, $q:expr) => {
@@ -249,6 +272,7 @@ macro_rules! bind_search {
 /// The statement that reads one page of ids (and, for trending, the total).
 fn page_sql(q: &Query<'_>, text_is_empty: bool) -> String {
     let keys = emote_keys(q.sort, text_is_empty);
+    let filter = search_where(q.include_deleted);
     let cols = keyset::columns(&keys);
     if q.after.is_some() {
         // After a position: the rows past it in key order, one more than a page to know whether
@@ -257,7 +281,7 @@ fn page_sql(q: &Query<'_>, text_is_empty: bool) -> String {
             "SELECT e.id{cols}
              FROM emotes e
              {}
-             WHERE {SEARCH_WHERE}
+             WHERE {filter}
                AND $7::bigint IS NOT NULL
                AND {}
              ORDER BY {}
@@ -300,7 +324,7 @@ fn page_sql(q: &Query<'_>, text_is_empty: bool) -> String {
         "SELECT e.id, {total_col} AS total{cols}
          FROM emotes e
          {join}
-         WHERE {SEARCH_WHERE}
+         WHERE {filter}
          ORDER BY {order}
          LIMIT $6 OFFSET $7"
     )
@@ -393,6 +417,22 @@ pub async fn search(conn: &mut PgConnection, q: &Query<'_>) -> DbResult<Hits> {
 /// (`PepePoint` is found by `point` and `pp`), substring, then, from 3 characters, similar names.
 /// Within a tier: most used, shorter name, name, ID; similar names by similarity first.
 pub async fn quick(conn: &mut PgConnection, text: &str, limit: i64) -> DbResult<Vec<Uuid>> {
+    quick_with(conn, text, limit, false).await
+}
+
+/// [`quick`], with deleted (not merged) emotes let in when `include_deleted` (staff with
+/// `emotes.view_deleted`; the api checks).
+pub async fn quick_with(
+    conn: &mut PgConnection,
+    text: &str,
+    limit: i64,
+    include_deleted: bool,
+) -> DbResult<Vec<Uuid>> {
+    let listed = if include_deleted {
+        with_deleted(LISTED_EMOTE)
+    } else {
+        LISTED_EMOTE.to_owned()
+    };
     let text: String = text.trim().chars().take(100).collect();
     if text.is_empty() {
         return Ok(Vec::new());
@@ -411,7 +451,7 @@ pub async fn quick(conn: &mut PgConnection, text: &str, limit: i64) -> DbResult<
                          ELSE 6 END AS tier,
                     similarity(e.name, $1) AS sim
              FROM emotes e
-             WHERE {LISTED_EMOTE}
+             WHERE {listed}
                AND (e.name ILIKE '%' || $3 || '%'
                     OR (' ' || e.name_words) LIKE '% ' || $3 || '%'
                     OR e.name_initials LIKE $3 || '%'

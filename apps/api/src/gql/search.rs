@@ -46,11 +46,19 @@ impl SearchQuery {
     /// `PepePoint`, substring, then similar names for 3+ characters; most used first within a
     /// tier), and the top 3 accounts (`searchAccounts` ranking, a leading `@` ignored, under 2
     /// characters finds none). Approved, listed, non-NSFW emotes only. 240 searches a minute per
-    /// account, or per IP signed out (`rate_limited`).
+    /// account, or per IP signed out (`rate_limited`). `includeDeleted: true` lets deleted
+    /// emotes in too (each with `deleted` set), for staff with `emotes.view_deleted` only
+    /// (`forbidden` for anyone else); default false.
     #[graphql(complexity = "20 + child_complexity")]
-    async fn quick_search(&self, ctx: &Context<'_>, query: String) -> Result<QuickSearch> {
+    async fn quick_search(
+        &self,
+        ctx: &Context<'_>,
+        query: String,
+        include_deleted: Option<bool>,
+    ) -> Result<QuickSearch> {
         let ip = client_ip(ctx);
-        search::quick(state(ctx), caller_opt(ctx), ip, &query)
+        let include_deleted = include_deleted.unwrap_or(false);
+        search::quick(state(ctx), caller_opt(ctx), ip, &query, include_deleted)
             .await
             .map_err(api_error)
     }

@@ -24,7 +24,7 @@
   import { personal } from '$lib/personal/lists.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import { session } from '$lib/tool/session.svelte';
+  import { can, session } from '$lib/tool/session.svelte';
   import { ROLE_LABEL, sortChannels, type ChannelRole } from './nav';
   import { announce, emptyText, move, searchHref } from './search';
   import { onMount } from 'svelte';
@@ -67,6 +67,27 @@
 
   const me = $derived(session.me);
   const text = $derived(headerSearch.query.trim());
+  // Staff with emotes.view_deleted can let deleted emotes into the suggestions: a switch under the
+  // list, off by default, remembered on this device.
+  const DELETED_KEY = 'cyex.search.deleted';
+  const staff = $derived(can('emotes.view_deleted'));
+  let deletedOn = $state(false);
+  onMount(() => {
+    try {
+      deletedOn = localStorage.getItem(DELETED_KEY) === '1';
+    } catch {
+      /* not remembered */
+    }
+  });
+  const withDeleted = $derived(staff && deletedOn);
+  function setDeleted(on: boolean) {
+    deletedOn = on;
+    try {
+      localStorage.setItem(DELETED_KEY, on ? '1' : '0');
+    } catch {
+      /* not remembered */
+    }
+  }
   const rows = $derived.by<Row[]>(() => {
     if (!text) {
       const out: Row[] = [];
@@ -85,7 +106,7 @@
     const out: Row[] = [];
     for (const e of emotes) out.push({ kind: 'emote', id: `${uid}-e-${e.id}`, href: `/emotes/${e.id}`, emote: e });
     for (const p of people) out.push({ kind: 'user', id: `${uid}-u-${p.account.id}`, href: `/users/${encodeURIComponent(p.account.id)}`, person: p });
-    out.push({ kind: 'all', id: `${uid}-all`, href: searchHref(text) });
+    out.push({ kind: 'all', id: `${uid}-all`, href: searchHref(text) + (withDeleted ? '&deleted=1' : '') });
     return out;
   });
   const emoteRows = $derived(rows.filter((r) => r.kind === 'emote'));
@@ -112,6 +133,7 @@
   // Live search, 150ms after the last key; a newer request aborts the one before.
   $effect(() => {
     const q = text;
+    const includeDeleted = withDeleted;
     clearTimeout(timer);
     active = -1;
     if (!q) {
@@ -132,7 +154,7 @@
       inflight = ctl;
       try {
         const signal = fetchWith(ctl.signal);
-        const r = await gql(QUICK_SEARCH, { query: q }, signal);
+        const r = await gql(QUICK_SEARCH, includeDeleted ? { query: q, includeDeleted: true } : { query: q }, signal);
         if (ctl.signal.aborted) return;
         emotes = personal.visible(r.quickSearch.emotes).slice(0, 5);
         people = r.quickSearch.users.slice(0, 3);
@@ -326,6 +348,7 @@
                     {/if}
                   </span>
                   <span class="label"><bdi>{clean(r.emote.name)}</bdi></span>
+                  {#if r.emote.deleted}<span class="gone" title="Deleted: only staff can see it"><Icon name="trash" size={13} /><span>Deleted</span></span>{/if}
                   {#if r.emote.owner}<span class="hint"><span>by <bdi>{clean(r.emote.owner.displayName)}</bdi></span></span>{/if}
                 {/if}
               {/snippet}
@@ -389,6 +412,12 @@
         <p class="line">Search emotes by name or people by login.</p>
       {/if}
     </div>
+    {#if staff && text}
+      <label class="deleted-switch">
+        <input type="checkbox" role="switch" checked={deletedOn} onchange={(e) => setDeleted(e.currentTarget.checked)} />
+        <span>Include deleted</span>
+      </label>
+    {/if}
   </div>
   <p class="sr-only" role="status">{status}</p>
 </div>
@@ -411,6 +440,11 @@
     z-index: var(--z-pop); border: 1px solid var(--border-strong); border-radius: var(--radius-m); background: var(--surface);
     box-shadow: var(--shadow-pop); overflow: hidden; transform-origin: 50% 0; }
   .drop[hidden] { display: none; }
+  .gone { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--red); font-size: var(--t-fine); font-weight: 500; }
+  .deleted-switch { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-top: 1px solid var(--border);
+    color: var(--muted); font-size: var(--t-fine); cursor: pointer; }
+  .deleted-switch input { margin: 0; accent-color: var(--accent); }
+  @media (pointer: coarse) { .deleted-switch { min-height: 44px; } }
   .list { max-height: min(520px, calc(100dvh - var(--top-h) - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
   .group + .group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
   .group-name { margin: 0; padding: 8px 10px 6px; font-size: var(--t-fine); font-weight: 500; color: var(--muted); }
