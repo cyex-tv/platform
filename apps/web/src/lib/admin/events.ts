@@ -1,4 +1,4 @@
-// The admin events pages' pure parts: the slug suggested from a title, the claim window as days,
+// The admin events pages' pure parts: the slug suggested from a title, the reader's time zone,
 // the words for each error code and each way a set was earned.
 import { ApiError } from '$lib/api';
 
@@ -21,33 +21,14 @@ export function slugify(title: string): string {
 
 export const validSlug = (s: string): boolean => s.length >= 1 && s.length <= SLUG_MAX && /^[a-z0-9]+(?:-+[a-z0-9]+)*$/.test(s);
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-/** `YYYY-MM-DD` to the start of that day in the reader's time zone, as RFC 3339; null for nothing. */
-export function dayStart(day: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toISOString() : null;
+/** The reader's time zone (`Europe/Berlin`), which the claim window's times are read and shown in. */
+export function zoneName(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
+  } catch {
+    return 'local time';
+  }
 }
-
-/** The claim window closes after the whole last day: the start of the day after it. */
-export function dayEnd(day: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1).toISOString() : null;
-}
-
-/** The day a claim window opens, as `YYYY-MM-DD` ('' for none). */
-export function fromDay(iso: string | null | undefined): string {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? dayOf(d) : '';
-}
-
-/** The last day a claim window is open (the closing time is the start of the day after). */
-export function untilDay(iso: string | null | undefined): string {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? dayOf(new Date(d.getTime() - 1)) : '';
-}
-
 const MESSAGES: Record<string, string> = {
   bad_slug: 'The address is 1 to 48 lowercase letters, digits and dashes, not starting or ending with a dash.',
   slug_taken: 'Another event uses that address.',

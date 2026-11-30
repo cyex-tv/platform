@@ -1028,28 +1028,28 @@ export type EmoteActivityQueryVariables = Exact<{
 
 export type EmoteActivityQuery = { emoteActivityPage: { next: string | null, entries: Array<{ id: string, kind: ActivityKind, fromName: string | null, toName: string | null, createdAt: string, actor: { id: string, displayName: string, avatar: string | null }, set: { id: string, name: string } | null, emote: { id: string, name: string, host: string, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badge: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null, paint: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null }> } };
 
-export type AdminEventFieldsFragment = { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> };
+export type AdminEventFieldsFragment = { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> };
 
 export type AdminEventsQueryVariables = Exact<{
   state?: EventState | null | undefined;
 }>;
 
 
-export type AdminEventsQuery = { events: Array<{ id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> }> };
+export type AdminEventsQuery = { events: Array<{ id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> }> };
 
 export type AdminEventQueryVariables = Exact<{
   slug: string;
 }>;
 
 
-export type AdminEventQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } | null };
+export type AdminEventQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } | null };
 
 export type CreateEventMutationVariables = Exact<{
   input: CreateEvent;
 }>;
 
 
-export type CreateEventMutation = { createEvent: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } };
+export type CreateEventMutation = { createEvent: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } };
 
 export type UpdateEventMutationVariables = Exact<{
   id: string;
@@ -1057,7 +1057,7 @@ export type UpdateEventMutationVariables = Exact<{
 }>;
 
 
-export type UpdateEventMutation = { updateEvent: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } };
+export type UpdateEventMutation = { updateEvent: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } };
 
 export type DeleteEventMutationVariables = Exact<{
   id: string;
@@ -1092,6 +1092,15 @@ export type RevokeEventSetMutationVariables = Exact<{
 
 export type RevokeEventSetMutation = { revokeEventSet: boolean };
 
+export type RevokeEventEverythingMutationVariables = Exact<{
+  eventId: string;
+  accountId: string;
+  reason?: string | null | undefined;
+}>;
+
+
+export type RevokeEventEverythingMutation = { revokeEventEverything: { set: boolean, badgeIds: Array<string>, paintIds: Array<string> } };
+
 export type EventHoldersQueryVariables = Exact<{
   eventId: string;
   search?: string | null | undefined;
@@ -1100,7 +1109,7 @@ export type EventHoldersQueryVariables = Exact<{
 }>;
 
 
-export type EventHoldersQuery = { eventHolders: { total: number, items: Array<{ source: EventSetSource, reason: string | null, grantedAt: string, account: { id: string, displayName: string }, grantedBy: { id: string, displayName: string } | null }> } };
+export type EventHoldersQuery = { eventHolders: { total: number, items: Array<{ source: EventSetSource, reason: string | null, grantedAt: string, badgeIds: Array<string>, paintIds: Array<string>, account: { id: string, displayName: string }, grantedBy: { id: string, displayName: string } | null }> } };
 
 export type UserQueryVariables = Exact<{
   platform: Platform;
@@ -2510,6 +2519,23 @@ export const StudioPaintFieldsFragmentDoc = new TypedDocumentString(`
   updatedAt
 }
     `, {"fragmentName":"StudioPaintFields"}) as unknown as TypedDocumentString<StudioPaintFieldsFragment, unknown>;
+export const CosmeticImageFieldsFragmentDoc = new TypedDocumentString(`
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+    `, {"fragmentName":"CosmeticImageFields"}) as unknown as TypedDocumentString<CosmeticImageFieldsFragment, unknown>;
 export const AdminEventFieldsFragmentDoc = new TypedDocumentString(`
     fragment AdminEventFields on EmoteEvent {
   id
@@ -2538,6 +2564,9 @@ export const AdminEventFieldsFragmentDoc = new TypedDocumentString(`
       }
     }
   }
+  banner {
+    ...CosmeticImageFields
+  }
   badges {
     id
     name
@@ -2547,7 +2576,21 @@ export const AdminEventFieldsFragmentDoc = new TypedDocumentString(`
     name
   }
 }
-    `, {"fragmentName":"AdminEventFields"}) as unknown as TypedDocumentString<AdminEventFieldsFragment, unknown>;
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}`, {"fragmentName":"AdminEventFields"}) as unknown as TypedDocumentString<AdminEventFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
     fragment WebhookFields on Webhook {
   id
@@ -2829,23 +2872,6 @@ export const SetFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"SetFields"}) as unknown as TypedDocumentString<SetFieldsFragment, unknown>;
-export const CosmeticImageFieldsFragmentDoc = new TypedDocumentString(`
-    fragment CosmeticImageFields on CosmeticImage {
-  id
-  kind
-  host
-  animated
-  ready
-  width
-  height
-  files {
-    name
-    width
-    height
-    isStatic
-  }
-}
-    `, {"fragmentName":"CosmeticImageFields"}) as unknown as TypedDocumentString<CosmeticImageFieldsFragment, unknown>;
 export const BadgeFieldsFragmentDoc = new TypedDocumentString(`
     fragment BadgeFields on Badge {
   id
@@ -3508,6 +3534,9 @@ export const AdminEventsDocument = new TypedDocumentString(`
       }
     }
   }
+  banner {
+    ...CosmeticImageFields
+  }
   badges {
     id
     name
@@ -3515,6 +3544,21 @@ export const AdminEventsDocument = new TypedDocumentString(`
   paints {
     id
     name
+  }
+}
+fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
   }
 }`) as unknown as TypedDocumentString<AdminEventsQuery, AdminEventsQueryVariables>;
 export const AdminEventDocument = new TypedDocumentString(`
@@ -3550,6 +3594,9 @@ export const AdminEventDocument = new TypedDocumentString(`
       }
     }
   }
+  banner {
+    ...CosmeticImageFields
+  }
   badges {
     id
     name
@@ -3557,6 +3604,21 @@ export const AdminEventDocument = new TypedDocumentString(`
   paints {
     id
     name
+  }
+}
+fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
   }
 }`) as unknown as TypedDocumentString<AdminEventQuery, AdminEventQueryVariables>;
 export const CreateEventDocument = new TypedDocumentString(`
@@ -3592,6 +3654,9 @@ export const CreateEventDocument = new TypedDocumentString(`
       }
     }
   }
+  banner {
+    ...CosmeticImageFields
+  }
   badges {
     id
     name
@@ -3599,6 +3664,21 @@ export const CreateEventDocument = new TypedDocumentString(`
   paints {
     id
     name
+  }
+}
+fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
   }
 }`) as unknown as TypedDocumentString<CreateEventMutation, CreateEventMutationVariables>;
 export const UpdateEventDocument = new TypedDocumentString(`
@@ -3634,6 +3714,9 @@ export const UpdateEventDocument = new TypedDocumentString(`
       }
     }
   }
+  banner {
+    ...CosmeticImageFields
+  }
   badges {
     id
     name
@@ -3641,6 +3724,21 @@ export const UpdateEventDocument = new TypedDocumentString(`
   paints {
     id
     name
+  }
+}
+fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
   }
 }`) as unknown as TypedDocumentString<UpdateEventMutation, UpdateEventMutationVariables>;
 export const DeleteEventDocument = new TypedDocumentString(`
@@ -3667,6 +3765,15 @@ export const RevokeEventSetDocument = new TypedDocumentString(`
   revokeEventSet(eventId: $eventId, accountId: $accountId, reason: $reason)
 }
     `) as unknown as TypedDocumentString<RevokeEventSetMutation, RevokeEventSetMutationVariables>;
+export const RevokeEventEverythingDocument = new TypedDocumentString(`
+    mutation RevokeEventEverything($eventId: String!, $accountId: String!, $reason: String) {
+  revokeEventEverything(eventId: $eventId, accountId: $accountId, reason: $reason) {
+    set
+    badgeIds
+    paintIds
+  }
+}
+    `) as unknown as TypedDocumentString<RevokeEventEverythingMutation, RevokeEventEverythingMutationVariables>;
 export const EventHoldersDocument = new TypedDocumentString(`
     query EventHolders($eventId: String!, $search: String, $page: Int, $perPage: Int) {
   eventHolders(eventId: $eventId, search: $search, page: $page, perPage: $perPage) {
@@ -3683,6 +3790,8 @@ export const EventHoldersDocument = new TypedDocumentString(`
         displayName
       }
       grantedAt
+      badgeIds
+      paintIds
     }
   }
 }

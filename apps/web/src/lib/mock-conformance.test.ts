@@ -207,6 +207,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   GrantEventSet: (c) => ({ eventId: '01JD8XEVA00000000000000001', accountId: c.otherAccount }),
   GrantEventSetList: () => ({ eventId: '01JD8XEVA00000000000000001', input: { platform: 'TWITCH', users: ['pixelmoth', 'nobody_here'] } }),
   RevokeEventSet: (c) => ({ eventId: '01JD8XEVA00000000000000001', accountId: c.otherAccount }),
+  RevokeEventEverything: (c) => ({ eventId: '01JD8XEVA00000000000000001', accountId: c.otherAccount }),
   EventHolders: () => ({ eventId: '01JD8XEVA00000000000000001', page: 1, perPage: 5 }),
   CloneSet: (c) => ({ id: c.setId, name: 'Cloned mock set', visibility: 'LISTED' }),
   UpdateEmote: (c) => ({ id: c.myEmoteId, input: { name: 'MockRenamed', tags: ['cat'], zeroWidth: false } }),

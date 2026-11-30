@@ -30,6 +30,9 @@ export const ADMIN_EVENT_FIELDS = graphql(`
         }
       }
     }
+    banner {
+      ...CosmeticImageFields
+    }
     badges {
       id
       name
@@ -102,6 +105,17 @@ export const REVOKE_EVENT_SET = graphql(`
   }
 `);
 
+/** Takes back the set and every badge and paint the event gave one account, in one go. */
+export const REVOKE_EVENT_EVERYTHING = graphql(`
+  mutation RevokeEventEverything($eventId: String!, $accountId: String!, $reason: String) {
+    revokeEventEverything(eventId: $eventId, accountId: $accountId, reason: $reason) {
+      set
+      badgeIds
+      paintIds
+    }
+  }
+`);
+
 export const EVENT_HOLDERS = graphql(`
   query EventHolders($eventId: String!, $search: String, $page: Int, $perPage: Int) {
     eventHolders(eventId: $eventId, search: $search, page: $page, perPage: $perPage) {
@@ -118,6 +132,8 @@ export const EVENT_HOLDERS = graphql(`
           displayName
         }
         grantedAt
+        badgeIds
+        paintIds
       }
     }
   }

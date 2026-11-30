@@ -1,11 +1,15 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The claim window is typed and read in the reader's time zone; fix it so the UTC instants are known.
+process.env.TZ = 'Europe/Berlin';
+
 const calls: { op: string; vars: any }[] = [];
+const IMAGE = { id: 'IMG1', kind: 'PAINT', host: 'https://cdn.example.com/cosmetics/IMG1', animated: false, ready: true, width: 800, height: 200, files: [{ name: '1x.webp', width: 800, height: 200, isStatic: false }] };
 const ev = (o: Record<string, unknown>) => ({
   description: '', state: 'LIVE', claimFrom: null, claimUntil: null, claimRoleId: null, claimRoleName: null, claimOpen: false, holderCount: 0, createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-20T10:00:00Z',
-  set: { id: 'S1', name: 'x', capacity: 20, slotsUsed: 0, emotes: [] }, badges: [], paints: [], ...o,
+  set: { id: 'S1', name: 'x', capacity: 20, slotsUsed: 0, emotes: [] }, banner: null, badges: [], paints: [], ...o,
 });
 const EVENTS = [ev({ id: 'E1', slug: 'winter-fest', title: 'Winter fest', holderCount: 1234, set: { id: 'S1', name: 'Winter fest', capacity: 20, slotsUsed: 3, emotes: [] } }), ev({ id: 'E2', slug: 'spring', title: 'Spring', state: 'DRAFT' })];
 
@@ -14,7 +18,8 @@ const nav = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto, beforeNavigate: vi.fn(), afterNavigate: vi.fn(), invalidateAll: vi.fn() }));
 const state = vi.hoisted(() => ({ url: new URL('http://localhost/admin/events') }));
 vi.mock('$app/state', () => ({ page: { get url() { return state.url; }, params: {}, route: { id: '/' } } }));
-vi.mock('$lib/cosmetics/store.svelte', () => ({ loadCatalog: async () => ({ badges: new Map(), paints: new Map() }) }));
+vi.mock('$lib/cosmetics/store.svelte', () => ({ loadCatalog: async () => ({ badges: new Map([['B1', { id: 'B1', name: 'Frost', tooltip: '', image: IMAGE }]]), paints: new Map() }) }));
+vi.mock('$lib/cosmetics/limits', async () => ({ loadPictureRules: async () => (await import('$lib/cosmetics/upload')).PICTURE_RULES }));
 vi.mock('$lib/api', async (orig) => ({
   ...(await orig<typeof import('$lib/api')>()),
   onSignedOut: () => () => {},
@@ -77,8 +82,23 @@ describe('the new event form', () => {
     await user.type(within(dialog).getByLabelText(/Set size/), '30');
     await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
     await waitFor(() => expect(sent('CreateEvent')).toBeTruthy());
-    expect(sent('CreateEvent').input).toMatchObject({ title: 'Winter Fest 2026!', slug: 'winter-fest-2026', capacity: 30, claimFrom: null, claimUntil: null, claimRoleId: null, badgeIds: [], paintIds: [] });
+    expect(sent('CreateEvent').input).toMatchObject({ title: 'Winter Fest 2026!', slug: 'winter-fest-2026', capacity: 30, claimFrom: null, claimUntil: null, claimRoleId: null, bannerImageId: null, badgeIds: [], paintIds: [] });
     await waitFor(() => expect(nav.goto).toHaveBeenCalledWith('/admin/events/NEW'));
+  });
+
+  it('sends a picked banner and the claim window as UTC instants', async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await user.click(await screen.findByRole('button', { name: /New event/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'New event' });
+    await user.type(within(dialog).getByLabelText('Title'), 'Winter');
+    expect(within(dialog).getByText(/Times are in your time zone \(Europe\/Berlin\)/)).toBeTruthy();
+    await fireEvent.input(within(dialog).getByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
+    await fireEvent.input(within(dialog).getByLabelText(/Closes/), { target: { value: '2027-01-02T08:05' } });
+    await user.click(await within(dialog).findByRole('radio', { name: 'Frost' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create draft' }));
+    await waitFor(() => expect(sent('CreateEvent')).toBeTruthy());
+    expect(sent('CreateEvent').input).toMatchObject({ bannerImageId: 'IMG1', claimFrom: '2026-12-24T17:30:00.000Z', claimUntil: '2027-01-02T07:05:00.000Z' });
   });
 
   it('keeps an edited address and refuses a bad one', async () => {

@@ -2,20 +2,20 @@
   // Admin: events (events.manage, or events.grant to look). A dense table of every event, newest
   // first, filtered by state (draft, live, ended) with the holder and emote counts; a row opens
   // the event. New event (events.manage) makes a draft with an empty event set: title, address
-  // (suggested from the title until it is edited), description, a claim window by day, an
+  // (suggested from the title until it is edited), description, a claim window to the minute, a banner picture, an
   // optional claim role, how many emotes the set holds and the badges and paints it gives.
   import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { page as route } from '$app/state';
   import { gql } from '$lib/api';
-  import { DESCRIPTION_MAX, dayEnd, dayStart, eventMessage, slugify, STATE_LABEL, TITLE_MAX, validSlug, type EventState } from '$lib/admin/events';
+  import BannerPicker from '$lib/admin/BannerPicker.svelte';
+  import { DESCRIPTION_MAX, eventMessage, slugify, STATE_LABEL, TITLE_MAX, validSlug, zoneName, type EventState } from '$lib/admin/events';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { withParam } from '$lib/admin/ui/pick';
-  import DateField from '$lib/components/DateField.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
   import { loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
-  import { clean, count, date } from '$lib/format';
+  import { clean, count, dateTime, fromLocalInput } from '$lib/format';
   import { ADMIN_EVENTS, ALL_ROLES, CREATE_EVENT } from '$lib/queries';
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
@@ -44,6 +44,8 @@
   let capacity = $state('20');
   let badgeIds = $state<string[]>([]);
   let paintIds = $state<string[]>([]);
+  let bannerId = $state('');
+  let bannerBusy = $state(false);
   let tried = $state(false);
   let saving = $state(false);
   let problem = $state<string | null>(null);
@@ -53,7 +55,7 @@
     title: tried && (!title.trim() || title.trim().length > TITLE_MAX) ? 'Enter a title (1 to 64 characters).' : null,
     slug: tried && !validSlug(slug) ? 'Use 1 to 48 lowercase letters, digits and dashes, not starting or ending with a dash.' : null,
     description: description.length > DESCRIPTION_MAX ? 'Up to 1.000 characters.' : null,
-    window: from && until && from > until ? 'The last day can’t be before the first day.' : null,
+    window: from && until && from >= until ? 'The claim must end after it starts.' : null,
     capacity: tried && !(cap >= 1 && cap <= 100) ? 'Enter between 1 and 100.' : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
@@ -64,6 +66,7 @@
     capacity = '20';
     badgeIds = [];
     paintIds = [];
+    bannerId = '';
     tried = false;
     problem = null;
     dialog.showModal();
@@ -83,7 +86,7 @@
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || bannerBusy) return;
     tried = true;
     if (invalid) {
       await tick();
@@ -99,8 +102,9 @@
             title: title.trim(),
             slug,
             description: description.trim() || null,
-            claimFrom: dayStart(from),
-            claimUntil: dayEnd(until),
+            bannerImageId: bannerId || null,
+            claimFrom: fromLocalInput(from),
+            claimUntil: fromLocalInput(until),
             claimRoleId: roleId || null,
             capacity: cap,
             badgeIds,
@@ -118,7 +122,7 @@
   }
 
   const claimWindow = (e: { claimFrom?: string | null; claimUntil?: string | null }) =>
-    e.claimFrom || e.claimUntil ? `${e.claimFrom ? date(e.claimFrom) : 'Live'} to ${e.claimUntil ? date(e.claimUntil) : 'open'}` : 'No claim';
+    e.claimFrom || e.claimUntil ? `${e.claimFrom ? dateTime(e.claimFrom) : 'Live'} to ${e.claimUntil ? dateTime(e.claimUntil) : 'open'}` : 'No claim';
 </script>
 
 <svelte:head><title>Events - Admin - cyex.tv</title></svelte:head>
@@ -146,7 +150,7 @@
     {:else}
       <table class="adm-table stack">
         <thead>
-          <tr><th>Event</th><th style="width:84px">State</th><th class="num" style="width:84px">Holders</th><th class="num" style="width:96px">Emotes</th><th style="width:170px">Claim window</th></tr>
+          <tr><th>Event</th><th style="width:84px">State</th><th class="num" style="width:84px">Holders</th><th class="num" style="width:96px">Emotes</th><th style="width:300px">Claim window</th></tr>
         </thead>
         <tbody>
           {#each rows as e (e.id)}
@@ -184,13 +188,16 @@
         </label>
       </div>
       <h3 class="adm-label sect">Claim</h3>
-      <p class="ui-hint">Anyone allowed can claim the set from the event page during these days, while the event is live. Leave both empty for no claim; staff grants and codes still work.</p>
-      <div class="days">
-        <DateField label="First day" value={from} onchange={(d) => (from = d)} />
-        <DateField label="Last day" value={until} onchange={(d) => (until = d)} />
-      </div>
-      {#if errors.window}<span class="ui-error" role="alert">{errors.window}</span>{/if}
+      <p class="ui-hint">Anyone allowed can claim the set from the event page during this window, while the event is live. Times are in your time zone ({zoneName()}). Leave both empty for no claim; staff grants and codes still work.</p>
       <div>
+        <label class="adm-lv">
+          <span class="l">Opens<small>Empty: when live</small></span>
+          <span class="v"><input class="ui-input mono" type="datetime-local" bind:value={from} /></span>
+        </label>
+        <label class="adm-lv">
+          <span class="l">Closes<small>Empty: open-ended</small></span>
+          <span class="v"><input class="ui-input mono" type="datetime-local" bind:value={until} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error" role="alert">{errors.window}</span>{/if}</span>
+        </label>
         <label class="adm-lv">
           <span class="l">Claim role<small>Empty: anyone signed in</small></span>
           <span class="v">
@@ -205,6 +212,8 @@
           <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={capacity} aria-invalid={errors.capacity ? 'true' : undefined} />{#if errors.capacity}<span class="ui-error" role="alert">{errors.capacity}</span>{/if}</span>
         </label>
       </div>
+      <h3 class="adm-label sect">Banner</h3>
+      <BannerPicker bind:bannerId bind:busy={bannerBusy} {catalog} />
       <h3 class="adm-label sect">Also gives</h3>
       {#if catalog}
         <CosmeticsPick badges={[...catalog.badges.values()]} paints={[...catalog.paints.values()]} bind:badgeIds bind:paintIds />
@@ -213,7 +222,7 @@
     </div>
     <footer>
       <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Creating…' : 'Create draft'}</button>
+      <button class="ui-btn primary" type="submit" disabled={saving || bannerBusy}>{saving ? 'Creating…' : 'Create draft'}</button>
     </footer>
   </form>
 </dialog>
@@ -239,7 +248,6 @@
   .body { overflow-y: auto; overscroll-behavior: contain; }
   h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
   .sect { padding-top: 12px; border-top: 1px solid var(--border); }
-  .days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .ui-hint { margin: 0; }
   .adm-lv.top { align-items: start; }
   .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }

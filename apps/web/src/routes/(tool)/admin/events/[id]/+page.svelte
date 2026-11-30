@@ -64,7 +64,7 @@
       {:else if section === 'grant'}
         <GrantTab {event} ongranted={() => { holdersVersion += 1; void L.reload(); }} />
       {:else}
-        <HoldersTab eventId={event.id} version={holdersVersion} onrevoked={() => void L.reload()} />
+        <HoldersTab {event}version={holdersVersion} onrevoked={() => void L.reload()} />
       {/if}
     </div>
   {/snippet}

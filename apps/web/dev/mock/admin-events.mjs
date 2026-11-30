@@ -1,6 +1,6 @@
 // Mock API: admin events (ADR 0044). See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OTHERS } from './config.mjs';
-import { BADGES, PAINTS } from './cosmetics.mjs';
+import { BADGES, C_IMAGES, PAINTS } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { ALL } from './emotes.mjs';
 import { err } from './sets.mjs';
@@ -20,15 +20,16 @@ let state = null;
 function init() {
   const mk = (n, rest) => ({
     id: eid(n), description: 'Sample event (mock data)', claimFrom: null, claimUntil: null, claimRoleId: null, claimRoleName: null,
-    capacity: 20, badgeIds: [], paintIds: [], emoteIds: [], holders: [], createdAt: T, updatedAt: T, ...rest,
+    capacity: 20, bannerImageId: null, badgeIds: [], paintIds: [], emoteIds: [], holders: [], createdAt: T, updatedAt: T, ...rest,
   });
   const people = [ME_SUMMARY, ...OTHERS];
-  const holder = (i, source, by, at) => ({ accountId: people[i % people.length].id, source, reason: source === 'GRANT' ? 'Sample prize (mock data)' : null, grantedBy: by, grantedAt: at });
+  // adges and paints are the event's cosmetics this holder still has because of it.
+  const holder = (i, source, by, at, badges = [], paints = []) => ({ accountId: people[i % people.length].id, source, reason: source === 'GRANT' ? 'Sample prize (mock data)' : null, grantedBy: by, grantedAt: at, badgeIds: badges, paintIds: paints });
   state = {
     events: [
       mk(1, { slug: 'winter-fest', title: 'Winter fest', state: 'LIVE', claimFrom: '2026-11-25T00:00:00.000Z', claimUntil: '2026-12-20T00:00:00.000Z',
         badgeIds: [BADGES[0].id], paintIds: [PAINTS[0].id], emoteIds: ALL.slice(0, 3).map((e) => e.id),
-        holders: [holder(0, 'GRANT', ME_ID, '2026-11-26T09:00:00.000Z'), holder(1, 'CLAIM', null, '2026-11-27T09:00:00.000Z'), holder(2, 'CODE', null, '2026-11-28T09:00:00.000Z'),
+        holders: [holder(0, 'GRANT', ME_ID, '2026-11-26T09:00:00.000Z', [BADGES[0].id], [PAINTS[0].id]), holder(1, 'CLAIM', null, '2026-11-27T09:00:00.000Z', [BADGES[0].id]), holder(2, 'CODE', null, '2026-11-28T09:00:00.000Z'),
           holder(3, 'LIST', ME_ID, '2026-11-29T09:00:00.000Z')] }),
       mk(2, { slug: 'spring-bloom', title: 'Spring bloom (draft)', state: 'DRAFT', capacity: 12 }),
       mk(3, { slug: 'summer-2026', title: 'Summer 2026', state: 'ENDED', claimFrom: '2026-06-01T00:00:00.000Z', claimUntil: '2026-08-31T00:00:00.000Z',
@@ -44,10 +45,25 @@ const find = (key) => events().find((e) => e.id === key || e.slug === key);
 /** Whether an event ID exists (the code batch mock checks its `eventIds`). */
 export const eventExists = (id) => events().some((e) => e.id === id);
 /** The event's title, for tests and other mocks. */
+/** Taking one badge or paint back (evokeCosmetic) also drops it from that account's event holds. */
+export function dropEventCosmetic(accountId, kind, cosmeticId) {
+  const key = kind === 'BADGE' ? 'badgeIds' : 'paintIds';
+  let dropped = false;
+  for (const e of events()) {
+    for (const h of e.holders) {
+      if (h.accountId === accountId && h[key]?.includes(cosmeticId)) {
+        h[key] = h[key].filter((id) => id !== cosmeticId);
+        dropped = true;
+      }
+    }
+  }
+  return dropped;
+}
+
 export const eventTitle = (id) => find(id)?.title ?? null;
 
 const out = (e) => ({
-  id: e.id, slug: e.slug, title: e.title, description: e.description, banner: null, state: e.state, claimFrom: e.claimFrom, claimUntil: e.claimUntil,
+  id: e.id, slug: e.slug, title: e.title, description: e.description, banner: e.bannerImageId ? (C_IMAGES.find((i) => i.id === e.bannerImageId) ?? null) : null, state: e.state, claimFrom: e.claimFrom, claimUntil: e.claimUntil,
   claimRoleId: e.claimRoleId, claimRoleName: e.claimRoleName, claimOpen: e.state === 'LIVE' && !!e.claimFrom, holderCount: e.holders.length, held: false,
   createdAt: e.createdAt, updatedAt: e.updatedAt,
   set: {
@@ -60,6 +76,8 @@ const out = (e) => ({
 
 const forbidden = (perm) => err(`Requires ${perm}.`, 'forbidden');
 const checkCosmetics = (b, p) => (b ?? []).every((id) => BADGES.some((x) => x.id === id)) && (p ?? []).every((id) => PAINTS.some((x) => x.id === id));
+/** A picture ID the catalog knows (the banner is any badge or paint picture); '' or nothing is none. */
+const bannerOk = (id) => !id || C_IMAGES.some((i) => i.id === id);
 const dayOrNull = (s) => (s === '' || s == null ? null : s);
 const person = (id) => publicAccount(id) ?? { id, displayName: id, avatar: null };
 
@@ -87,9 +105,10 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       const capacity = i.capacity ?? 20;
       if (!Number.isInteger(capacity) || capacity < 1 || capacity > 100) return err('The set holds 1 to 100 emotes.', 'bad_capacity');
       if (!checkCosmetics(i.badgeIds, i.paintIds)) return err('Pick existing badges and paints.', 'bad_cosmetics');
+      if (!bannerOk(i.bannerImageId)) return err('That picture doesn’t exist.', 'bad_image');
       const now = new Date().toISOString();
       const e = { id: eid(++state.seq), slug: i.slug, title, description: i.description ?? '', state: 'DRAFT', claimFrom: dayOrNull(i.claimFrom), claimUntil: dayOrNull(i.claimUntil),
-        claimRoleId: i.claimRoleId ?? null, claimRoleName: i.claimRoleId ? 'Role' : null, capacity, badgeIds: i.badgeIds ?? [], paintIds: i.paintIds ?? [],
+        claimRoleId: i.claimRoleId ?? null, claimRoleName: i.claimRoleId ? 'Role' : null, capacity, bannerImageId: i.bannerImageId || null, badgeIds: i.badgeIds ?? [], paintIds: i.paintIds ?? [],
         emoteIds: [], holders: [], createdAt: now, updatedAt: now };
       events().push(e);
       return { data: { createEvent: out(e) } };
@@ -110,6 +129,8 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
         if (!ok) return err('An event goes from draft to live to ended.', 'bad_event_state');
       }
       if (!checkCosmetics(i.badgeIds, i.paintIds)) return err('Pick existing badges and paints.', 'bad_cosmetics');
+      if (!bannerOk(i.bannerImageId)) return err('That picture doesn’t exist.', 'bad_image');
+      if (i.bannerImageId !== undefined) e.bannerImageId = i.bannerImageId || null;
       if (i.title != null) e.title = i.title.trim();
       if (i.slug != null) e.slug = i.slug;
       if (i.description != null) e.description = i.description;
@@ -167,6 +188,15 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       e.holders.splice(at, 1);
       return { data: { revokeEventSet: true } };
     }
+    case 'RevokeEventEverything': {
+      if (!ADMIN) return forbidden('events.revoke');
+      const e = find(v.eventId);
+      if (!e) return err('Not found.', 'not_found');
+      const at = e.holders.findIndex((h) => h.accountId === v.accountId);
+      if (at < 0) return { data: { revokeEventEverything: { set: false, badgeIds: [], paintIds: [] } } };
+      const [h] = e.holders.splice(at, 1);
+      return { data: { revokeEventEverything: { set: true, badgeIds: h.badgeIds ?? [], paintIds: h.paintIds ?? [] } } };
+    }
     case 'EventHolders': {
       if (!ADMIN) return forbidden('events.manage or events.grant');
       const e = find(v.eventId);
@@ -176,7 +206,8 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       const per = Math.min(100, Math.max(1, v.perPage ?? 25));
       const page = Math.max(1, v.page ?? 1);
       return { data: { eventHolders: { total: rows.length, items: rows.slice((page - 1) * per, page * per).map((h) => ({
-        account: person(h.accountId), source: h.source, reason: h.reason, grantedBy: h.grantedBy ? person(h.grantedBy) : null, grantedAt: h.grantedAt })) } } };
+        account: person(h.accountId), source: h.source, reason: h.reason, grantedBy: h.grantedBy ? person(h.grantedBy) : null, grantedAt: h.grantedAt,
+        badgeIds: h.badgeIds ?? [], paintIds: h.paintIds ?? [] })) } } };
     }
     default:
       return null;
