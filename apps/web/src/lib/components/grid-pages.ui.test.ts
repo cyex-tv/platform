@@ -43,24 +43,35 @@ afterEach(() => {
 describe('Pagination', () => {
   const props = (page: number, last: number) => ({ page, last, href: (p: number) => `/search?page=${p}`, onpage: vi.fn(), label: 'Emote pages' });
 
-  it('shows first, previous, the pages around, next, last and the max page', () => {
-    render(Pagination, props(5, 25));
+  it('shows previous, the pages around (with the first and last), next, the range and the max page', () => {
+    render(Pagination, { ...props(5, 25), total: 2490, perPage: 100 });
     const nav = screen.getByRole('navigation', { name: 'Emote pages' });
     const pages = within(nav).getAllByRole('link', { name: /^Page \d+$/ }).map((a) => a.textContent);
     expect(pages).toEqual(['1', '4', '5', '6', '25']);
     expect(within(nav).getByRole('link', { name: 'Page 5' }).getAttribute('aria-current')).toBe('page');
-    for (const n of ['First page', 'Previous page', 'Next page', 'Last page']) expect(within(nav).getByRole('link', { name: n })).toBeTruthy();
+    for (const n of ['Previous page', 'Next page']) expect(within(nav).getByRole('link', { name: n })).toBeTruthy();
+    expect(within(nav).queryByRole('link', { name: 'First page' })).toBeNull();
     expect(within(nav).getByRole('link', { name: 'Next page' }).getAttribute('href')).toBe('/search?page=6');
-    expect(nav.textContent).toContain('Page 5 of 25');
+    expect(nav.textContent).toContain('401–500 of 2.490');
+    expect(nav.textContent).toContain('of 25');
   });
 
   it('a click goes through onpage; the ends have nowhere to go on the first page', async () => {
     const p = props(1, 3);
     render(Pagination, p);
     expect(screen.queryByRole('link', { name: 'Previous page' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'First page' })).toBeNull();
     await fireEvent.click(screen.getByRole('link', { name: 'Page 3' }));
     expect(p.onpage).toHaveBeenCalledWith(3);
+  });
+
+  it('the arrow keys turn the page while focus is in the row', async () => {
+    const p = props(2, 4);
+    render(Pagination, p);
+    const link = screen.getByRole('link', { name: 'Page 3' });
+    await fireEvent.keyDown(link, { key: 'ArrowRight' });
+    expect(p.onpage).toHaveBeenLastCalledWith(3);
+    await fireEvent.keyDown(link, { key: 'ArrowLeft' });
+    expect(p.onpage).toHaveBeenLastCalledWith(1);
   });
 
   it('Go to page jumps, clamped to the last page', async () => {
