@@ -29,7 +29,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Sets',
     items: [
       p('sets.edit_any', 'Edit any set', 'Add, remove, and rename emotes in any user’s emote sets.'),
-      p('global_set.edit', 'Edit global set', 'Manage the global emotes available in every channel.'),
+      p('global_set.edit', 'Edit global sets', 'Manage the global emotes available in every channel, and make seasonal global sets.'),
+      p('global_set.switch', 'Switch the global set', 'Pick which global set every channel shows, now or on a schedule.'),
     ],
   },
   {
@@ -72,6 +73,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('cosmetics.grant', 'Grant cosmetics', 'Grant and revoke badges and paints, and view cosmetic ownership.'),
       p('cosmetics.grant_all', 'Grant all cosmetics', 'Turn “All cosmetics” on or off for an account, giving it every badge and paint, including future ones.'),
       p('entitlements.view', 'View entitlements', 'View the entitlement graph showing how and by whom each cosmetic and role was granted.'),
+    ],
+  },
+  {
+    id: 'events',
+    label: 'Events',
+    items: [
+      p('events.manage', 'Manage events', 'Make, change, and end events and edit their emote sets.'),
+      p('events.edit_held', 'Edit held event sets', 'Change an event set people already hold. Every holder sees the change in chat.'),
+      p('events.grant', 'Grant event sets', 'Give event sets to people, and see who holds them.'),
+      p('events.revoke', 'Revoke event sets', 'Take an event set back from someone.'),
     ],
   },
   {

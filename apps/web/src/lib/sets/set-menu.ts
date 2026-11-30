@@ -38,7 +38,7 @@ export function menuRights(set: MenuSet, data: SetMenuQuery | null | undefined, 
   const held: ReadonlySet<EditorPermission> = owner ? grantOn([], me, me) : covered ? grantOn(data.editorOf, set.ownerId, me) : new Set();
   const range = !!data.setCapacityRange;
   // The default set and the personal set can't be deleted (the API refuses them too).
-  const remove = set.kind !== 'GLOBAL' && set.kind !== 'PERSONAL' && !set.isDefault && (owner || staff || held.has('SETS'));
+  const remove = set.kind !== 'GLOBAL' && set.kind !== 'EVENT' && set.kind !== 'PERSONAL' && !set.isDefault && (owner || staff || held.has('SETS'));
   const canPick = set.kind === 'CHANNEL' && (owner || held.has('SETS') || held.has('CHANNELS'));
   const seen = new Set<string>();
   const channels: ChannelChoice[] = [];

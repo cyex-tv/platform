@@ -16,7 +16,7 @@
   const holdersView = $derived(!graph.byId.get(graph.root)?.accountId);
   // Grants are shown in full on the item (account view) or the holder (holders view); a source
   // node shows what came from it as counts instead.
-  const detailed = $derived(!node.root && ((isItem && !holdersView) || (node.kind === 'account' && holdersView)));
+  const detailed = $derived(!node.root && (((isItem || node.kind === 'event_set') && !holdersView) || (node.kind === 'account' && holdersView)));
   const links = $derived(graph.edges.filter((e) => e.source === node.id || e.target === node.id).length);
   const out = $derived.by(() => {
     const c: Record<string, number> = {};
@@ -38,7 +38,7 @@
 </div>
 <div class="adm-ip-body">
   <section class="adm-sec">
-    <h2 class="adm-name"><bdi>{labelOf(node) || 'Unknown'}</bdi></h2>
+    <h2 class="adm-name">{#if node.kind === 'event_set'}<Icon name="sparkles" size={16} />{' '}{/if}<bdi>{labelOf(node) || 'Unknown'}</bdi></h2>
     {#if !node.root}<p class="adm-flags"><span class:ok={node.active} class:warn={!node.active}>{node.active ? 'Active' : 'Revoked'}</span></p>{/if}
   </section>
   <section class="adm-sec">

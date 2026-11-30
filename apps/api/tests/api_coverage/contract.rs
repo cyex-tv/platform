@@ -820,6 +820,135 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(ts, "RedeemCode", json!({ "code": code })).await;
     c.op(os, "DisableCodeBatch", json!({ "id": batch })).await;
 
+    // Events and event sets (ADR 0044): made, filled, published, granted, claimed, revoked.
+    let from = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+    let until = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    let data = c
+        .op(
+            os,
+            "CreateEvent",
+            json!({ "input": { "title": "Cov event", "slug": "cov-event", "claimFrom": from, "claimUntil": until } }),
+        )
+        .await;
+    let event = data["createEvent"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let event_set = data["createEvent"]["set"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    c.check(
+        !event.is_empty() && !event_set.is_empty(),
+        format!("CreateEvent: {data}"),
+    );
+    c.op(
+        os,
+        "AddSetEmote",
+        json!({ "setId": event_set, "emoteId": e3 }),
+    )
+    .await;
+    c.op(
+        os,
+        "UpdateEvent",
+        json!({ "id": event, "input": { "state": "LIVE", "description": "Contract test" } }),
+    )
+    .await;
+    c.op(os, "AdminEvents", json!({ "state": "LIVE" })).await;
+    c.op(os, "AdminEvent", json!({ "slug": event })).await;
+    c.op(
+        os,
+        "GrantEventSet",
+        json!({ "eventId": event, "accountId": f.tid(), "reason": "contract test" }),
+    )
+    .await;
+    let data = c
+        .op(
+            os,
+            "GrantEventSetList",
+            json!({ "eventId": event, "input": { "platform": "TWITCH", "users": [t.login.clone(), "nobody-cov"] } }),
+        )
+        .await;
+    c.check(
+        data["grantEventSetList"]["granted"] == json!([t.login.clone()]),
+        format!("GrantEventSetList: {data}"),
+    );
+    c.op(
+        os,
+        "EventHolders",
+        json!({ "eventId": event, "search": "user", "page": 1, "perPage": 20 }),
+    )
+    .await;
+    c.op(os, "ClaimEvent", json!({ "eventId": event })).await;
+    let data = c.op(ts, "EventPage", json!({ "slug": "cov-event" })).await;
+    c.check(
+        data["event"]["held"] == json!(true),
+        format!("EventPage: the list grant shows as held: {data}"),
+    );
+    let data = c
+        .op(ts, "AccountEventSets", json!({ "accountId": t.tid() }))
+        .await;
+    c.check(
+        data["accountEventSets"][0]["event"]["slug"] == "cov-event",
+        format!("AccountEventSets: {data}"),
+    );
+    c.op(
+        os,
+        "RevokeEventSet",
+        json!({ "eventId": event, "accountId": f.tid(), "reason": "contract test" }),
+    )
+    .await;
+    let data = c
+        .op(
+            os,
+            "RevokeEventEverything",
+            json!({ "eventId": event, "accountId": t.tid(), "reason": "contract test" }),
+        )
+        .await;
+    c.check(
+        data["revokeEventEverything"]["set"] == json!(true),
+        format!("RevokeEventEverything: {data}"),
+    );
+    let draft = c
+        .id(
+            os,
+            "CreateEvent",
+            json!({ "input": { "title": "Cov draft", "slug": "cov-draft" } }),
+            "/createEvent/id",
+        )
+        .await;
+    c.op(os, "DeleteEvent", json!({ "id": draft })).await;
+
+    // Switchable global sets (ADR 0045).
+    let data = c.op(os, "GlobalSets", json!({})).await;
+    let first_global = data["globalSets"]["activeId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let winter = c
+        .id(
+            os,
+            "CreateGlobalSet",
+            json!({ "name": "Cov winter", "copyFrom": first_global }),
+            "/createGlobalSet/id",
+        )
+        .await;
+    c.op(os, "SetActiveGlobalSet", json!({ "id": winter }))
+        .await;
+    c.op(
+        os,
+        "ScheduleGlobalSet",
+        json!({
+            "id": first_global,
+            "startsAt": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(),
+            "endsAt": (chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339(),
+        }),
+    )
+    .await;
+    c.op(os, "CancelGlobalSetSchedule", json!({})).await;
+    c.op(os, "SetActiveGlobalSet", json!({ "id": first_global }))
+        .await;
+
     // Review and reports.
     c.op(
         os,

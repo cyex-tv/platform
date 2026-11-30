@@ -83,6 +83,12 @@ suite('describe', () => {
     expect(strip(describe('cosmetic.revoked', j({ kind: 'badge', name: 'Early' })).text)).toBe('The Early badge was removed from your account.');
     expect(describe('cosmetic.granted', j({ kind: 'paint' })).href).toBe('/me/cosmetics');
   });
+  it('an earned event set names the event and opens its page', () => {
+    const n = describe('event_set.earned', j({ event_id: 'E1', slug: 'winter-26', title: 'Winter 26', set_id: 'S1', source: 'claim' }));
+    expect(strip(n.text)).toBe('You earned the event set from Winter 26. Its emotes now show wherever you chat.');
+    expect(n.href).toBe('/events/winter-26');
+    expect(describe('event_set.earned', j({})).href).toBeNull();
+  });
   it('old transfer requests read as what happened, with nothing to answer (requests are retired)', () => {
     const p = { emote_id: 'E1', name: 'Pog', request_id: 'R1', from_name: 'Ana', to_name: 'Bo', actor_name: 'Bo' };
     const asked = describe('emote.transfer_requested', j({ ...p, role: 'owner' }));

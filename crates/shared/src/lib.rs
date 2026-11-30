@@ -6,6 +6,7 @@ pub mod cosmetics;
 pub mod developers;
 pub mod error;
 pub mod error_codes;
+pub mod events;
 pub mod limit_errors;
 pub mod logging;
 pub mod metrics;

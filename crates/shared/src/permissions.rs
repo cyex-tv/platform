@@ -19,6 +19,18 @@ pub const SHOP_MANAGE: &str = "shop.manage";
 pub const SHOP_ORDERS: &str = "shop.orders";
 /// Make and disable redeem code batches (ADR 0016).
 pub const CODES_MANAGE: &str = "codes.manage";
+/// Make, change and end events and edit their event sets (ADR 0044). Audited.
+pub const EVENTS_MANAGE: &str = "events.manage";
+/// Give and take back event sets, and see who holds them (ADR 0044). Audited.
+pub const EVENTS_GRANT: &str = "events.grant";
+/// Change an event set people already hold (ADR 0044): every holder sees the change in chat.
+/// Needs `events.manage` as well. Audited.
+pub const EVENTS_EDIT_HELD: &str = "events.edit_held";
+/// Take an event set back from an account (ADR 0044). Audited.
+pub const EVENTS_REVOKE: &str = "events.revoke";
+/// Pick the active global set, now or by a schedule (ADR 0045). Editing global sets and making
+/// new ones stays `global_set.edit`. Audited.
+pub const GLOBAL_SET_SWITCH: &str = "global_set.switch";
 
 // Finer permissions (ADR 0010, amendment 2026/11/19). Each one is a narrower way to do part of
 // what an older, broader permission does; the broad one keeps working.
@@ -126,6 +138,11 @@ pub const ALL: &[&str] = &[
     EMOTES_REVIEW_PERSONAL,
     EMOTES_TRANSFER,
     EMOTES_MERGE,
+    EVENTS_MANAGE,
+    EVENTS_GRANT,
+    EVENTS_EDIT_HELD,
+    EVENTS_REVOKE,
+    GLOBAL_SET_SWITCH,
     ACCOUNTS_VIEW_PRIVATE,
     COSMETICS_GRANT_ALL,
     USERS_RESTRICTION_HISTORY,

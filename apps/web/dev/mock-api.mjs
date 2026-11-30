@@ -33,6 +33,7 @@ import { channelByLogin, emoteChannels, publicAccount, sorted } from './mock/dir
 import { accountSets, cloneSet, emoteGrant, err, findEmote, findSet, mayView, setOut } from './mock/sets.mjs';
 import { accountCosmetics, accountProfile, quickSearch, searchAccounts } from './mock/people.mjs';
 import { PERSONAL_FIELDS, personalLists } from './mock/personal.mjs';
+import { eventsAnswer } from './mock/events.mjs';
 import { topPeopleAnswer } from './mock/top-people.mjs';
 import { META, noteOff, siteAnswer } from './mock/site.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
@@ -78,6 +79,9 @@ function newFields(q, v, session, admin = false) {
   if (/\bmyEditableChannels\b/.test(q)) parts.push(session ? { data: { myEditableChannels: myEditableChannels() } } : err('Sign in to use this.', 'signed_out'));
   if (has('cloneSet')) parts.push(session ? cloneSet(v, session, admin) : err('Sign in to use this.', 'signed_out'));
   if (has('accountSets')) parts.push({ data: { accountSets: accountSets(id, v.preview) } });
+  const events = eventsAnswer(q, v, session);
+  if (events?.errors) return events;
+  if (events) parts.push(events);
   const site = siteAnswer(q, v, session, admin);
   if (site?.errors) return site;
   if (site) parts.push(site);

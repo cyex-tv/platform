@@ -843,6 +843,19 @@ enum ChannelRole {
 }
 
 """
+`chatterEmoteSets`: the personal and event sets of chatters in one answer (ADR 0044). The
+same shape as `POST /v1/personal-sets/lookup`.
+"""
+type ChatterEmoteSets {
+	"""
+	As `personalSets` answers.
+	"""
+	sets: [PersonalSetEntry!]!
+	eventHolders: [EventHolderEntry!]!
+	eventSets: [EmoteSet!]!
+}
+
+"""
 What `startCheckout` gives: open Paddle's checkout for this transaction (Paddle.js
 `Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to `checkoutUrl`). The
 order turns `PAID` when Paddle's webhook says so; poll `order(id)`.
@@ -900,6 +913,10 @@ type CodeBatch {
 	"""
 	badgeIds: [String!]!
 	paintIds: [String!]!
+	"""
+	Events whose event set a code gives (ADR 0044).
+	"""
+	eventIds: [String!]!
 	codeCount: Int!
 	usesPerCode: Int!
 	"""
@@ -939,6 +956,10 @@ input CodeBatchInput {
 	itemId: String
 	badgeIds: [String!]! = []
 	paintIds: [String!]! = []
+	"""
+	Events whose event set a code gives as well (ADR 0044), with the event's badges and paints.
+	"""
+	eventIds: [String!]! = []
 }
 
 type CodeBatchPage {
@@ -1054,6 +1075,40 @@ input CreateBadgeInput {
 	imageId: String!
 }
 
+"""
+`createEvent`. The event starts as a draft with an empty event set.
+"""
+input CreateEvent {
+	"""
+	1 to 64 characters.
+	"""
+	title: String!
+	"""
+	1 to 48 lowercase letters, digits and dashes, not starting or ending with a dash.
+	"""
+	slug: String!
+	"""
+	Up to 1.000 characters.
+	"""
+	description: String
+	bannerImageId: String
+	"""
+	RFC 3339.
+	"""
+	claimFrom: String
+	"""
+	RFC 3339, after `claimFrom`.
+	"""
+	claimUntil: String
+	claimRoleId: String
+	"""
+	The event set's slots, 1 to 100 (default 20).
+	"""
+	capacity: Int
+	badgeIds: [String!]! = []
+	paintIds: [String!]! = []
+}
+
 input CreateRoleInput {
 	name: String!
 	description: String
@@ -1153,6 +1208,16 @@ type DuplicateCandidate {
 	How alike the names are, 0 to 1.
 	"""
 	similarity: Float!
+}
+
+"""
+An event set an account holds, as its profile shows it (`accountEventSets`).
+"""
+type EarnedEventSet {
+	event: EventSummary!
+	set: EmoteSet!
+	source: EventSetSource!
+	earnedAt: String!
 }
 
 """
@@ -1318,6 +1383,57 @@ type EmoteApprovals {
 	set takes only emotes whose personal use is `APPROVED`.
 	"""
 	personalUse: ApprovalState!
+}
+
+"""
+An event: a staff campaign that gives one event set, and optionally badges and paints.
+"""
+type EmoteEvent {
+	id: String!
+	"""
+	The event page is `/events/<slug>`.
+	"""
+	slug: String!
+	title: String!
+	description: String!
+	"""
+	A wide picture for the event page (a cosmetic image staff uploaded).
+	"""
+	banner: CosmeticImage
+	state: EventState!
+	"""
+	When Claim opens; empty: from when the event is live.
+	"""
+	claimFrom: String
+	"""
+	When Claim closes; empty: no claim window unless `claimFrom` is set (then open-ended).
+	"""
+	claimUntil: String
+	"""
+	Only accounts holding this role may claim. Empty: anyone signed in.
+	"""
+	claimRoleId: String
+	claimRoleName: String
+	"""
+	Claim is possible now: the event is live and the window is open.
+	"""
+	claimOpen: Boolean!
+	"""
+	The event set everyone who earns the event holds. Staff edit it with the set mutations.
+	"""
+	set: EmoteSet!
+	badges: [Badge!]!
+	paints: [Paint!]!
+	"""
+	How many accounts hold the set. Never who.
+	"""
+	holderCount: Int!
+	"""
+	The signed-in caller holds the set; empty when signed out.
+	"""
+	held: Boolean
+	createdAt: String!
+	updatedAt: String!
 }
 
 """
@@ -1752,6 +1868,124 @@ type Event {
 }
 
 """
+What a list grant did, each login or ID as it was given.
+"""
+type EventGrantOutcome {
+	"""
+	Now hold the set.
+	"""
+	granted: [String!]!
+	"""
+	Held it already.
+	"""
+	already: [String!]!
+	"""
+	No cyex.tv account for it on that platform.
+	"""
+	notFound: [String!]!
+}
+
+"""
+One holder of an event set, as staff see it.
+"""
+type EventHolder {
+	account: AccountSummary!
+	source: EventSetSource!
+	reason: String
+	grantedBy: AccountSummary
+	grantedAt: String!
+	"""
+	The event's badges this account still holds because of the event: each can be taken
+	back on its own (`revokeCosmetic`), or with everything (`revokeEventEverything`).
+	"""
+	badgeIds: [String!]!
+	"""
+	The event's paints this account still holds because of the event.
+	"""
+	paintIds: [String!]!
+}
+
+"""
+The event sets one chatter holds (ADR 0044), newest earned first: shown after their personal
+set, in this order, wherever personal emotes are allowed.
+"""
+type EventHolderEntry {
+	platformUserId: String!
+	setIds: [String!]!
+}
+
+type EventHolderPage {
+	items: [EventHolder!]!
+	total: Int!
+}
+
+"""
+`grantEventSetList`: the platform the logins or IDs are on.
+"""
+input EventListGrant {
+	platform: Platform!
+	"""
+	Up to 1.000 logins or numeric platform user IDs.
+	"""
+	users: [String!]!
+	reason: String
+}
+
+"""
+What `revokeEventEverything` took back from one account.
+"""
+type EventRevokeOutcome {
+	"""
+	The event set was taken back (false: the account didn't hold it).
+	"""
+	set: Boolean!
+	badgeIds: [String!]!
+	paintIds: [String!]!
+}
+
+"""
+How an account came to hold an event set.
+"""
+enum EventSetSource {
+	"""
+	Staff gave it to the account (`grantEventSet`).
+	"""
+	GRANT
+	"""
+	Staff gave it with a list of logins or IDs (`grantEventSetList`).
+	"""
+	LIST
+	"""
+	A redeemed code.
+	"""
+	CODE
+	"""
+	The account claimed it during the event's claim window.
+	"""
+	CLAIM
+}
+
+"""
+Where an event is in its life. Drafts are for staff only; live and ended events have a
+public page. Holders keep their event set whatever the state.
+"""
+enum EventState {
+	DRAFT
+	LIVE
+	ENDED
+}
+
+"""
+An event, briefly: what a holder's set card and a code's answer name.
+"""
+type EventSummary {
+	id: String!
+	slug: String!
+	title: String!
+	state: EventState!
+}
+
+"""
 What changed. On the event WebSocket these are written `set.emote_added` and so on.
 """
 enum EventType {
@@ -1780,9 +2014,51 @@ enum EventType {
 	"""
 	USER_COSMETICS_UPDATED
 	"""
+	Another global set is active now (ADR 0045), on the `global` topic and the topic of the
+	set that was active: refetch `GET /v1/sets/global`. `set_id` is the new one.
+	"""
+	GLOBAL_SET_CHANGED
+	"""
 	Too much was missed: refetch what you show.
 	"""
 	RESYNC
+}
+
+type GlobalSetEntry {
+	id: String!
+	name: String!
+	emoteCount: Int!
+	capacity: Int!
+	active: Boolean!
+	createdAt: String!
+}
+
+"""
+A switch to another global set at a set time, and optionally back.
+"""
+type GlobalSetSchedule {
+	"""
+	The set that becomes active at `startsAt`.
+	"""
+	setId: String!
+	startsAt: String!
+	"""
+	When the set active before (`revertSetId`) comes back; empty: it stays.
+	"""
+	endsAt: String
+	revertSetId: String
+}
+
+"""
+Every global set, which is active, and what is scheduled.
+"""
+type GlobalSets {
+	"""
+	Oldest first.
+	"""
+	sets: [GlobalSetEntry!]!
+	activeId: String!
+	schedule: GlobalSetSchedule
 }
 
 input GrantCosmeticInput {
@@ -1802,6 +2078,10 @@ enum GrantKind {
 	BADGE
 	PAINT
 	ROLE
+	"""
+	An event set (ADR 0044): `itemId` is the set, `itemName` its event's title.
+	"""
+	EVENT_SET
 }
 
 """
@@ -2710,6 +2990,68 @@ type Mutation {
 	"""
 	unhideCreator(accountId: String!): Boolean!
 	"""
+	Make a draft event with an empty event set (`events.manage`). Fill the set with
+	`addSetEmote`: only emotes approved for personal use go in. `bad_slug`, `slug_taken`,
+	`bad_name`, `bad_time`, `bad_capacity`, `bad_cosmetics`, `bad_role`, `bad_image`.
+	"""
+	createEvent(input: CreateEvent!): EmoteEvent!
+	"""
+	Change, publish (`state: LIVE`) or end (`state: ENDED`) an event (`events.manage`).
+	Ending keeps every holder's set. Audited.
+	"""
+	updateEvent(id: String!, input: UpdateEvent!): EmoteEvent!
+	"""
+	Delete an event nobody holds, with its set (`events.manage`). `event_has_holders`
+	otherwise: end it instead.
+	"""
+	deleteEvent(id: String!): Boolean!
+	"""
+	Give one account the event's set and its badges and paints (`events.grant`). False when
+	it held the set already. Audited; the account is told.
+	"""
+	grantEventSet(eventId: String!, accountId: String!, reason: String): Boolean!
+	"""
+	Give the event's set to up to 1.000 Twitch or Kick logins or IDs at once
+	(`events.grant`). Says who got it, who had it and who has no account. Safe to repeat.
+	"""
+	grantEventSetList(eventId: String!, input: EventListGrant!): EventGrantOutcome!
+	"""
+	Take the event's set back from an account (`events.revoke`). False when it didn't hold
+	it. The event's badges and paints stay (revoke them like any cosmetic). Audited.
+	"""
+	revokeEventSet(eventId: String!, accountId: String!, reason: String): Boolean!
+	"""
+	Take back everything the event gave an account: its set (`events.revoke`) and each badge
+	and paint it holds because of the event (also `cosmetics.grant`). Cosmetics held through
+	another source stay. One transaction; each part audited and the account told. Single
+	cosmetics are taken back with `revokeCosmetic`.
+	"""
+	revokeEventEverything(eventId: String!, accountId: String!, reason: String): EventRevokeOutcome!
+	"""
+	Claim the event's set while its claim window is open. `claim_closed`,
+	`claim_role_required`, `already_held`.
+	"""
+	claimEvent(eventId: String!): EmoteEvent!
+	"""
+	Make a new global set (`global_set.edit`), empty or a copy of another global set. It
+	isn't active until `setActiveGlobalSet` or a schedule makes it so.
+	"""
+	createGlobalSet(name: String!, copyFrom: String): EmoteSet!
+	"""
+	Make a global set the active one now (`global_set.switch`): every client reading the
+	global set gets it. Drops a pending schedule. Audited.
+	"""
+	setActiveGlobalSet(id: String!): GlobalSets!
+	"""
+	Switch to a global set at `startsAt` (RFC 3339, in the future) and, with `endsAt`, back
+	to the set active now (`global_set.switch`). Replaces a pending schedule. Audited.
+	"""
+	scheduleGlobalSet(id: String!, startsAt: String!, endsAt: String): GlobalSets!
+	"""
+	Drop a pending global set switch (`global_set.switch`).
+	"""
+	cancelGlobalSetSchedule: GlobalSets!
+	"""
 	Imports your own emotes from `input.provider` in the background; read `importJob` for its
 	progress, and you get the `emote.import_finished` notification when it is done. Who owns
 	what is looked up again now. Statuses carry over as ADR 0043 says; imports never earn
@@ -3538,6 +3880,13 @@ type Query {
 	"""
 	personalSets(platform: Platform!, userIds: [String!]!): [PersonalSetEntry!]!
 	"""
+	Personal and event sets for up to 100 chatters at once (ADR 0044): `sets` as
+	`personalSets` answers, each chatter's event sets (newest earned first) and each of those
+	sets once. Show the personal set first, then the event sets in order; none of them where
+	the channel turned personal emotes off.
+	"""
+	chatterEmoteSets(platform: Platform!, userIds: [String!]!): ChatterEmoteSets!
+	"""
 	The sets you own, then the ones you edit. Pending emotes included.
 	"""
 	mySets: [EmoteSet!]!
@@ -3558,6 +3907,31 @@ type Query {
 	Only you can read it.
 	"""
 	hiddenCreators: [HiddenCreator!]!
+	"""
+	An event by its slug (or ID): live and ended ones for everyone, drafts for staff with
+	`events.manage` or `events.grant`. `held` says whether you hold its set.
+	"""
+	event(slug: String!): EmoteEvent
+	"""
+	Events, newest first, of one state or all (at most 200). Staff with `events.manage` or
+	`events.grant`.
+	"""
+	events(state: EventState): [EmoteEvent!]!
+	"""
+	The event sets an account earned, newest first. They show in its chat after its personal
+	set, wherever the channel allows personal emotes.
+	"""
+	accountEventSets(accountId: String!): [EarnedEventSet!]!
+	"""
+	Who holds an event's set, newest first, narrowed by a login or name. `perPage` is 1 to
+	100. Staff with `events.manage` or `events.grant`.
+	"""
+	eventHolders(eventId: String!, search: String, page: Int, perPage: Int): EventHolderPage!
+	"""
+	Every global set, which one is active, and a scheduled switch (ADR 0045). Staff with
+	`global_set.edit` or `global_set.switch`.
+	"""
+	globalSets: GlobalSets!
 	"""
 	Where you can import your own emotes from: 7TV (Twitch and Kick), BTTV and FFZ (Twitch).
 	For each: whether an account of yours was found there (looked up by the Twitch and Kick
@@ -3986,6 +4360,10 @@ type RedeemResult {
 	"""
 	badges: [Badge!]!
 	paints: [Paint!]!
+	"""
+	Events whose event set is newly held (ADR 0044).
+	"""
+	events: [EventSummary!]!
 }
 
 type Report {
@@ -4486,7 +4864,16 @@ type SetEmotePage {
 enum SetKind {
 	CHANNEL
 	PERSONAL
+	"""
+	A global set (D12). Staff may keep several (seasonal versions, ADR 0045); exactly one is
+	active, and that one is what `globalSet` and `GET /v1/sets/global` answer.
+	"""
 	GLOBAL
+	"""
+	An event set (ADR 0044): staff-made, no owner, shown in chat for every account that earned
+	it.
+	"""
+	EVENT
 }
 
 """
@@ -4785,6 +5172,28 @@ input UpdateEmoteInput {
 	`emotes.edit_any`: a moderator takes an emote off the listings, not its owner.
 	"""
 	visibility: EmoteVisibility
+}
+
+"""
+`updateEvent`. What is left out stays; an empty string clears an optional field.
+"""
+input UpdateEvent {
+	title: String
+	slug: String
+	description: String
+	bannerImageId: String
+	claimFrom: String
+	claimUntil: String
+	claimRoleId: String
+	"""
+	`LIVE` publishes a draft; `ENDED` ends it (holders keep their set). Never back to draft.
+	"""
+	state: EventState
+	"""
+	The whole new list, when given.
+	"""
+	badgeIds: [String!]
+	paintIds: [String!]
 }
 
 input UpdateRoleInput {

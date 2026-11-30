@@ -111,7 +111,7 @@
     if (can('cosmetics.grant') || can('roles.assign')) q.push({ href: '/admin/grants', label: 'Bulk grant', icon: 'user-plus' });
     if (can('codes.manage')) q.push({ href: '/admin/shop/codes', label: 'Create redeem codes', icon: 'key' });
     if (cosmetics) q.push({ href: '/admin/cosmetics/paints/studio', label: 'Create paint in studio', icon: 'brush' });
-    if (globalSet && counts) q.push({ href: `/me/sets/${counts.globalSet.id}`, label: 'Edit global set', icon: 'layers' });
+    if (globalSet) q.push({ href: '/admin/global-sets', label: 'Global sets', icon: 'layers' });
     return q;
   });
   const thumb = (e: Parameters<typeof size>[0]) => {

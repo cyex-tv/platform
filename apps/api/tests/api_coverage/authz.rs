@@ -40,6 +40,9 @@ const PUBLIC: &[&str] = &[
     "emoteChannels",
     "personalSet",
     "personalSets",
+    "chatterEmoteSets",
+    "event",
+    "accountEventSets",
     "cosmetics",
     "userCosmetics",
     "shopItems",
@@ -84,6 +87,9 @@ const STAFF: &[&str] = &[
     "reviewTopUploaders",
     "entitlementTopHolders",
     "accountKarma",
+    "events",
+    "eventHolders",
+    "globalSets",
     // Mutations.
     "createBadge",
     "updateBadge",
@@ -128,6 +134,17 @@ const STAFF: &[&str] = &[
     "updateAnnouncement",
     "endAnnouncement",
     "resetAccountKarma",
+    "createEvent",
+    "updateEvent",
+    "deleteEvent",
+    "grantEventSet",
+    "grantEventSetList",
+    "revokeEventSet",
+    "revokeEventEverything",
+    "createGlobalSet",
+    "setActiveGlobalSet",
+    "scheduleGlobalSet",
+    "cancelGlobalSetSchedule",
 ];
 
 /// Staff mutations that check their input before the caller's permission (cheap checks first):

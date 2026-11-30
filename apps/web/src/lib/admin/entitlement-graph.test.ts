@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Grant } from './graph';
-import { buildGraph, findCatalog, findNodes, fitView, kindCounts, neighbourhood, radialLayout, stepFrom, visible, type GNode } from './entitlement-graph';
+import { NODE_LABEL, buildGraph, findCatalog, findNodes, fitView, kindCounts, neighbourhood, radialLayout, stepFrom, visible, type GNode } from './entitlement-graph';
 
 const g = (over: Partial<Grant>): Grant => ({ kind: 'PAINT', itemId: 'P1', itemName: 'Tide', accountId: 'A1', source: 'STAFF', active: true, ...over });
 const ROOT = { kind: 'ACCOUNT' as const, id: 'A1', name: 'nora' };
@@ -164,5 +164,15 @@ describe('layout helpers', () => {
     expect(v.k).toBeCloseTo(2);
     expect(v.x).toBeCloseTo(220);
     expect(v.y).toBeCloseTo(120);
+  });
+});
+
+describe('event sets', () => {
+  it('an EVENT_SET grant is a leaf labelled "Event set"', () => {
+    const G = buildGraph([g({ source: 'EVENT', kind: 'EVENT_SET', itemId: 'ES1', itemName: 'Halloween 2026', reason: 'Halloween 2026' })], ROOT);
+    const n = G.byId.get('event_set:ES1')!;
+    expect(n.kind).toBe('event_set');
+    expect(NODE_LABEL[n.kind]).toBe('Event set');
+    expect(kindCounts(G.nodes).event_set).toBe(1);
   });
 });

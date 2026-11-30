@@ -59,7 +59,7 @@
   let colours: Record<string, string> = {};
 
   const still = stillNow;
-  const baseR = (n: GNode) => (n.root ? 10 : n.kind === 'role' || n.kind === 'badge' || n.kind === 'paint' || (n.kind === 'account' && !n.root) ? 4.5 : 7);
+  const baseR = (n: GNode) => (n.root ? 10 : n.kind === 'role' || n.kind === 'badge' || n.kind === 'paint' || n.kind === 'event_set' || (n.kind === 'account' && !n.root) ? 4.5 : 7);
   const radius = (n: GNode) => baseR(n) * (0.4 + size * 0.15);
 
   function readColours() {
@@ -136,7 +136,7 @@
     } else kick();
   }
 
-  const isLeaf = (n: GNode) => n.kind === 'role' || n.kind === 'badge' || n.kind === 'paint' || (n.kind === 'account' && !n.root);
+  const isLeaf = (n: GNode) => n.kind === 'role' || n.kind === 'badge' || n.kind === 'paint' || n.kind === 'event_set' || (n.kind === 'account' && !n.root);
 
   function toRadial() {
     for (const s of nodes) {

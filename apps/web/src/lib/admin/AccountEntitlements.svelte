@@ -25,7 +25,7 @@
   });
   let show = $state<'held' | 'ever'>('held');
 
-  const ORDER = { ROLE: 0, BADGE: 1, PAINT: 2 } as const;
+  const ORDER = { ROLE: 0, BADGE: 1, PAINT: 2, EVENT_SET: 3 } as const;
   const rows = $derived.by(() => {
     const all = L.data ?? [];
     const time = (g: Grant) => g.grantedAt ?? '';
@@ -39,13 +39,13 @@
     lookUp((L.data ?? []).flatMap((g) => [g.grantedBy, g.revokedBy]));
   });
 
-  const direct = (g: Grant) => g.active && g.source === 'STAFF' && g.kind !== 'ROLE';
+  const direct = (g: Grant) => g.active && g.source === 'STAFF' && g.kind !== 'ROLE' && g.kind !== 'EVENT_SET';
 
   let target = $state<Grant | null>(null);
   let dialog = $state<ReasonDialog>();
   async function revoke(reason: string) {
     const g = target;
-    if (!g || g.kind === 'ROLE') return;
+    if (!g || g.kind === 'ROLE' || g.kind === 'EVENT_SET') return;
     try {
       await gql(REVOKE_COSMETIC, { accountId, kind: g.kind, cosmeticId: g.itemId, reason: reason || null });
       notify(`Revoked ${iso(g.itemName)}.`);
