@@ -22,7 +22,6 @@
   // Everything goes through the pure model in ./selection, which keeps the cap.
   // Tiles load their emote's page on tap, not on hover (each page is four queries, and a drag
   // across the grid would fetch dozens), and not at all while Select mode is on.
-  import { isWide } from '$lib/emote';
   import { clean } from '$lib/format';
   import EmoteSkeleton from '../EmoteSkeleton.svelte';
   import EmoteTile, { type CardEmote } from '../EmoteTile.svelte';
@@ -34,6 +33,7 @@
   import { endDrag, startDrag } from './drag';
   // Not imported as `target`: the test runner's module rewrite would also rename Svelte's `new.target`.
   import { target as store, setLabel, type SetItem } from './target.svelte';
+  import type { MenuExtras } from './menu-extras.svelte';
 
   type Props = {
     items: CardEmote[];
@@ -52,8 +52,10 @@
     onstop?: () => void;
     /** A contact sheet (redesign round 2): the tiles share hairlines, no gaps and no cards. */
     sheet?: boolean;
+    /** What the tile menu adds here (a set's Remove, Delete emote). */
+    extras?: MenuExtras;
   };
-  let { items, label, loading = false, skeletons = 10, eager = 0, ranked = false, selecting, sel, onstep, onstart, onstop, sheet = false }: Props = $props();
+  let { items, label, loading = false, skeletons = 10, eager = 0, ranked = false, selecting, sel, onstep, onstart, onstop, sheet = false, extras }: Props = $props();
   // The set Add goes to: emotes already in it get an "In set" mark (the tile menu says Remove for them).
   const held = $derived.by(() => {
     const t = store.current;
@@ -371,7 +373,7 @@
   {#if long}<a class="skip" href="#{endId}" onclick={skip}>Skip results</a>{/if}
   <ul class="grid" class:contact-sheet={sheet} class:sheet aria-label={label} aria-busy={loading}>
     {#each items as e, i (e.id)}
-      <li class:wide={isWide(e)} data-id={e.id}>
+      <li data-id={e.id}>
         <EmoteTile
           emote={e}
           eager={i < eager}
@@ -428,6 +430,9 @@
     x={menu.x}
     y={menu.y}
     {selecting}
+    here={extras?.here}
+    deletable={extras?.deletable}
+    ondeleted={extras?.ondeleted}
     onclose={closeMenu}
     onselect={() => {
       const id = menu?.id;
@@ -441,8 +446,7 @@
   .pick-area { position: relative; }
   .end { position: absolute; width: 0; height: 0; outline: none; }
   .grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px;
-    grid-template-columns: repeat(auto-fill, minmax(var(--emote-tile), 1fr)); grid-auto-flow: row dense; }
-  .wide { grid-column: span 2; }
+    grid-template-columns: repeat(auto-fill, minmax(var(--emote-tile), 1fr)); }
   li { position: relative; min-width: 0; }
   /* Long-press is ours on touch: no link callout, no text selection. */
   .pick-area :global(.tile) { -webkit-touch-callout: none; }

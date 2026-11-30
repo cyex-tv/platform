@@ -78,8 +78,9 @@ describe('the steps', () => {
 
 describe('what a platform sends', () => {
   const list = [em('a'), em('b', { private: true, checked: false }), em('c', { alreadyImported: true, checked: false }), em('d', { personalUse: 'DENIED' })];
-  it('Import all takes what is ticked by default (no private, nothing imported before)', () => {
-    expect(F.sending(list, { mode: 'all', ids: [] }, 1000)).toEqual(['a', 'd']);
+  it('Import all takes everything not imported before, private ones too', () => {
+    expect(F.sending(list, { mode: 'all', ids: [] }, 1000)).toEqual(['a', 'b', 'd']);
+    expect(F.defaults(list)).toEqual(F.selectable(list));
   });
   it('Customize takes the picks in preview order, never an imported one, up to the cap', () => {
     expect(F.sending(list, { mode: 'custom', ids: ['d', 'b', 'c'] }, 1000)).toEqual(['b', 'd']);

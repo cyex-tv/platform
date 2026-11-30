@@ -10,7 +10,7 @@
   // menu (SetActions): rename in place, copy link, set active, capacity, editor, delete.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { gql } from '$lib/api';
+  import { ApiError, gql } from '$lib/api';
   import Avatar from '$lib/components/Avatar.svelte';
   import LoadMore from '$lib/components/LoadMore.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -38,6 +38,12 @@
   import SetActions, { type SetChange } from '$lib/sets/SetActions.svelte';
   import { sectionHref } from '$lib/profile/rows';
   import { forgetProfile } from '$lib/profile/data.svelte';
+  import { deleteRule, staffEditsSet, type MenuExtras } from '$lib/components/browse/menu-extras.svelte';
+  import { target as sets } from '$lib/components/browse/target.svelte';
+  import { notify } from '$lib/tool/notices.svelte';
+  import { REMOVE_SET_EMOTE } from '$lib/queries';
+
+  import { SvelteSet } from 'svelte/reactivity';
 
   type PageSet = NonNullable<PublicSetQuery['set']>;
   let { data } = $props();
@@ -79,9 +85,11 @@
   const pct = $derived(s ? fillPercent(used, capacity) : 0);
   // Every set is public; staff can still take one off the listings (moderation).
   const unlisted = $derived(s?.visibility === 'UNLISTED');
-  const KIND: Record<string, string> = { CHANNEL: 'Channel set', PERSONAL: 'Personal set', GLOBAL: 'Global set' };
+  const KIND: Record<string, string> = { CHANNEL: 'Channel set', PERSONAL: 'Personal set', GLOBAL: 'Global set', EVENT: 'Event set' };
 
-  const members = $derived(s?.emotes ?? []);
+  // Emotes taken out of the set or deleted from the tile menu, until the page is read again.
+  const gone = new SvelteSet<string>();
+  const members = $derived((s?.emotes ?? []).filter((m) => !gone.has(m.emote.id)));
   let query = $state('');
   const needle = $derived(query.trim());
   const shown = $derived(filterMembers(members, query));
@@ -114,6 +122,41 @@
   const editorList = $derived(editors && editors.id === s?.id ? editors.list : null);
   $effect(() => {
     if (editorList?.length) wantLooks(editorList.slice(0, 10).map((e) => e.id));
+  });
+
+  // ---- The tile menu here: "Remove from this set" for whoever may change its emotes (the owner,
+  // its editors: the set is among the ones you can add to; staff with the set's permission), and
+  // "Delete emote" for who may delete the emote. The API checks both again.
+  const mayDelete = deleteRule();
+  const asTarget = $derived(s ? sets.sets?.find((x) => x.id === s.id) : undefined);
+  $effect(() => {
+    if (session.me) sets.ensure();
+  });
+  const canChange = $derived(!!s && !!session.me && (mine || !!asTarget || staffEditsSet(s.kind)));
+  async function removeHere(ids: string[]) {
+    if (!s) return;
+    if (asTarget) {
+      for (const id of await sets.take(asTarget, ids)) gone.add(id);
+      return;
+    }
+    let failed = '';
+    let n = 0;
+    for (const emoteId of ids) {
+      try {
+        await gql(REMOVE_SET_EMOTE, { setId: s.id, emoteId });
+        gone.add(emoteId);
+        n += 1;
+      } catch (e) {
+        failed = e instanceof ApiError ? e.message : 'Couldn’t remove the emote. Try again.';
+      }
+    }
+    if (n) notify(n === 1 ? `Removed from ${name}.` : `Removed ${count(n)} from ${name}.`);
+    if (failed) notify(failed, true);
+  }
+  const extras = $derived<MenuExtras>({
+    here: canChange && s ? { id: s.id, remove: removeHere } : null,
+    deletable: mayDelete,
+    ondeleted: (id) => gone.add(id),
   });
 
   // ---- Select mode (the browse grid's): picked ids in the order picked, up to CAP.
@@ -321,7 +364,7 @@
           {/snippet}
         </State>
       {:else}
-        <BrowseGrid sheet items={cards} eager={12} label="Emotes in {name}" {selecting} {sel} onstep={step} onstart={(id) => setSelecting(true, id)} onstop={() => setSelecting(false)} />
+        <BrowseGrid sheet items={cards} eager={12} label="Emotes in {name}" {extras} {selecting} {sel} onstep={step} onstart={(id) => setSelecting(true, id)} onstop={() => setSelecting(false)} />
       {/if}
       {#if shown.length > STEP}
         <div class="more"><LoadMore hasMore={shown.length > limit} total={shown.length} onmore={() => (limit += STEP)} /></div>

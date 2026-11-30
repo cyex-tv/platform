@@ -53,6 +53,9 @@ pub fn set_topic(set_id: Uuid) -> String {
 /// The cosmetics catalog's topic (ADR 0015): badge and paint changes.
 pub const COSMETICS_TOPIC: &str = "cosmetics";
 
+/// The global set's topic (ADR 0045): `global.set_changed` when another global set is active.
+pub const GLOBAL_TOPIC: &str = "global";
+
 pub fn user_topic(platform: Platform, platform_user_id: &str) -> String {
     format!("user:{platform}:{platform_user_id}")
 }

@@ -140,7 +140,7 @@ describe('the platform choice', () => {
     await openFlow();
     await fireEvent.click(screen.getByRole('checkbox', { name: /FFZ/ }));
     await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim().split(/\s+/)[0])).toEqual(['7TV', 'Summary']);
+    expect(screen.getAllByRole('tab').map((t) => t.querySelector('.tab-name')?.textContent)).toEqual(['7TV', 'Summary']);
   });
 
   it('with nothing importable, it says so and has no Continue', async () => {
@@ -166,14 +166,17 @@ describe('the platform choice', () => {
 async function toSteps() {
   await openFlow();
   await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  await screen.findByRole('radio', { name: /Import all \(3\)/ });
+  await screen.findByRole('radio', { name: /Import all \(4\)/ });
 }
 
 describe('switching and skipping', () => {
-  it('Import all counts what is ticked by default and says what is left out', async () => {
+  it('Import all takes the private ones too, and every count agrees', async () => {
     await toSteps();
-    expect(screen.getByText(/1 private emote is/)).toBeTruthy();
+    expect(document.querySelector('.all b')?.textContent).toBe('4 emotes');
+    expect(screen.getByText(/1 comes in private/)).toBeTruthy();
+    expect(screen.queryByText(/private emotes? (is|are) left out/)).toBeNull();
     expect(screen.getByText(/1 is here already/)).toBeTruthy();
+    expect(tab(/7TV/).textContent).toContain('4');
   });
 
   it('Next goes to the next platform, the tabs jump freely', async () => {
@@ -196,7 +199,7 @@ describe('switching and skipping', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Include again' }));
     expect(tab(/7TV/).getAttribute('aria-selected')).toBe('true');
     await fireEvent.click(tab(/Summary/));
-    expect(screen.getByRole('button', { name: 'Start import (5)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start import (6)' })).toBeTruthy();
   });
 
   it('Skip all goes to the summary with nothing to start', async () => {
@@ -217,10 +220,10 @@ describe('customize', () => {
   const box = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`^${name}`) });
   const checked = () => screen.getAllByRole('checkbox').filter((c) => c.getAttribute('aria-checked') === 'true').map((c) => c.textContent?.trim().split(/\s|,/)[0]);
 
-  it('starts with the API’s ticks; imported ones can’t be picked', async () => {
+  it('starts with everything ticked, private ones too; imported ones can’t be picked', async () => {
     const list = await custom();
-    expect(checked()).toEqual(['a', 'b', 'd']);
-    expect(document.querySelector('.count')?.textContent?.trim()).toBe('3 of 4 selected');
+    expect(checked()).toEqual(['a', 'b', 'c', 'd']);
+    expect(document.querySelector('.count')?.textContent?.trim()).toBe('4 of 4 selected');
     expect(within(list).queryByRole('checkbox', { name: /^old/ })).toBeNull();
     expect(within(list).getByText(/Already imported/)).toBeTruthy();
   });
@@ -242,7 +245,7 @@ describe('customize', () => {
   it('Space toggles the focused one; Ctrl+A picks all', async () => {
     const list = await custom();
     await fireEvent.keyDown(box('a'), { key: ' ' });
-    expect(checked()).toEqual(['b', 'd']);
+    expect(checked()).toEqual(['b', 'c', 'd']);
     await fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
     expect(checked()).toEqual(['a', 'b', 'c', 'd']);
   });
@@ -263,8 +266,6 @@ describe('customize', () => {
 describe('progress', () => {
   it('starts each platform after the one before and reads it until it is done', async () => {
     await toSteps();
-    await fireEvent.click(screen.getByRole('radio', { name: 'Customize' }));
-    await fireEvent.click(screen.getByRole('checkbox', { name: /^c/ })); // the private one, by hand
     await fireEvent.click(screen.getByRole('button', { name: 'Next: FFZ' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Review' }));
     expect(screen.getByText(/1 comes in private/)).toBeTruthy();

@@ -1,5 +1,5 @@
 //! Redeem codes (ADR 0016). Staff with `codes.manage` make a batch of up to 1000 codes that each
-//! give a shop item's cosmetics and/or chosen badges and paints; the plain codes are shown once,
+//! give a shop item's cosmetics and/or chosen badges and paints and/or event sets (ADR 0044); the plain codes are shown once,
 //! in the answer that makes them, and only their sha256 is stored. Anyone signed in redeems a
 //! code; entitlements get source `code`.
 //!
@@ -109,6 +109,9 @@ pub fn batch_name(raw: &str) -> ApiResult<String> {
 async fn batch_views(conn: &mut PgConnection, rows: &[BatchRow]) -> ApiResult<Vec<CodeBatch>> {
     let ids_: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let bundles = db::batch_bundles(conn, &ids_).await.map_err(db_error)?;
+    let events = cyex_tv_db::events::batch_events(conn, &ids_)
+        .await
+        .map_err(db_error)?;
     let people: Vec<Uuid> = rows.iter().filter_map(|r| r.created_by).collect();
     let summaries = reads::summaries(conn, &people).await.map_err(db_error)?;
     let mut out = Vec::with_capacity(rows.len());
@@ -136,6 +139,10 @@ async fn batch_views(conn: &mut PgConnection, rows: &[BatchRow]) -> ApiResult<Ve
             item_name,
             badge_ids: of(CosmeticKind::Badge),
             paint_ids: of(CosmeticKind::Paint),
+            event_ids: events
+                .get(&r.id)
+                .map(|e| e.iter().map(|id| ids::to_text(*id)).collect())
+                .unwrap_or_default(),
             code_count: u32::try_from(r.code_count).unwrap_or(0),
             uses_per_code: u32::try_from(r.uses_per_code).unwrap_or(0),
             redemptions: u64::try_from(r.redemptions).unwrap_or(0),
@@ -194,7 +201,11 @@ pub async fn create_batch(
         .filter(|s| !s.is_empty())
         .map(parse_id)
         .transpose()?;
-    let direct = bundle(&input.badge_ids, &input.paint_ids, item_id.is_some())?;
+    let direct = bundle(
+        &input.badge_ids,
+        &input.paint_ids,
+        item_id.is_some() || !input.event_ids.is_empty(),
+    )?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
     staff_rate_limited(state, caller)?;
@@ -208,6 +219,7 @@ pub async fn create_batch(
         return Err(bad("bad_item", "No shop item found with that ID."));
     }
     check_exist(&mut tx, &direct).await?;
+    let events = crate::event_sets::existing(&mut tx, &input.event_ids).await?;
     let mut seen = HashSet::new();
     let mut codes = Vec::new();
     while codes.len() < input.count as usize {
@@ -235,6 +247,9 @@ pub async fn create_batch(
     )
     .await
     .map_err(db_error)?;
+    cyex_tv_db::events::link_batch(&mut tx, row.id, &events)
+        .await
+        .map_err(db_error)?;
     let batch = one_batch(&mut tx, &row).await?;
     // Never the codes themselves.
     record_audit(
@@ -412,7 +427,26 @@ pub async fn redeem(
     let owned = shop_db::owned_of(&mut tx, caller.account_id, &gives)
         .await
         .map_err(db_error)?;
-    if owned.len() == gives.len() {
+    // Event sets the code gives (ADR 0044) and the caller lacks.
+    let event_ids = cyex_tv_db::events::batch_events(&mut tx, &[batch.id])
+        .await
+        .map_err(db_error)?
+        .remove(&batch.id)
+        .unwrap_or_default();
+    let mut new_events = Vec::new();
+    for e in cyex_tv_db::events::get_many(&mut tx, &event_ids)
+        .await
+        .map_err(db_error)?
+    {
+        if !cyex_tv_db::events::holds(&mut tx, caller.account_id, e.set_id)
+            .await
+            .map_err(db_error)?
+        {
+            new_events.push(e);
+        }
+    }
+    new_events.sort_by_key(|e| e.id);
+    if owned.len() == gives.len() && new_events.is_empty() {
         return Err(conflict(
             "already_owned",
             "You already own everything in this code.",
@@ -440,6 +474,21 @@ pub async fn redeem(
     for (kind, cosmetic) in &granted {
         crate::cosmetics::announce_release(&mut tx, &state.cdn_url, *kind, *cosmetic, true).await?;
     }
+    for e in &new_events {
+        crate::event_sets::give(
+            state,
+            &mut tx,
+            e,
+            caller.account_id,
+            cyex_tv_db::events::Grant {
+                source: "code",
+                source_ref: Some(batch.id),
+                reason: Some(&reason),
+                granted_by: None,
+            },
+        )
+        .await?;
+    }
     db::record_redemption(&mut tx, code.id, caller.account_id)
         .await
         .map_err(db_error)?;
@@ -454,6 +503,7 @@ pub async fn redeem(
                     .iter()
                     .map(|(k, c)| json!({ "kind": k.as_str(), "cosmetic_id": ids::to_text(*c) }))
                     .collect::<Vec<_>>(),
+                "event_ids": new_events.iter().map(|e| ids::to_text(e.id)).collect::<Vec<_>>(),
             })),
         ),
     )
@@ -475,6 +525,7 @@ pub async fn redeem(
         name: batch.name,
         badges,
         paints,
+        events: new_events.iter().map(crate::event_sets::summary).collect(),
     })
 }
 

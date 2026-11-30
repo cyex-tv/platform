@@ -17,6 +17,8 @@ pub mod developers;
 pub mod direct_upload;
 pub mod editors;
 pub mod errors;
+pub mod event_sets;
+pub mod global_sets;
 pub mod gql;
 pub mod idempotency;
 pub mod import;

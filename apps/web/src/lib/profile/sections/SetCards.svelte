@@ -5,7 +5,9 @@
   // the public set page (/sets/<id>). Built for hundreds of sets: the first SETS_STEP cards, then
   // "Show more" with how many show of how many, and a name filter once there are more than a few.
   // Each card has the set menu (SetActions): right-click, Shift+F10 or its ⋯ button; Rename
-  // renames the card's name in place.
+  // renames the card's name in place. Earned event sets (ADR 0044) follow the personal set with a
+  // yellow outline and the sparkles icon and open the event page; they are fixed and always active
+  // in chat, so they have no menu, switch or order, and visitors see them too.
   import EmoteThumbs from './EmoteThumbs.svelte';
   import InlineRename from '$lib/sets/InlineRename.svelte';
   import SetActions from '$lib/sets/SetActions.svelte';
@@ -21,35 +23,43 @@
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { loader } from '$lib/tool/loader.svelte';
-  import { libraryOf, publicSetsOf } from '../data.svelte';
+  import { eventSetsOf, libraryOf, publicSetsOf } from '../data.svelte';
   import NewSetDialog from '../NewSetDialog.svelte';
   import { byName, moreText, SETS_FILTER_FROM, SETS_STEP, shown, showing } from '../scale';
   import type { Picture } from '$lib/emote';
 
   let { accountId, mine, canCreate, name = '' }: { accountId: string; mine: boolean; canCreate: boolean; name?: string } = $props();
 
-  type Card = { id: string; name: string; kind: string; used: number; capacity: number; thumbs: Picture[]; chat: string | null; visibility?: SetVisibility; isDefault?: boolean };
+  type Card = { id: string; name: string; kind: string; used: number; capacity: number; thumbs: Picture[]; chat: string | null; visibility?: SetVisibility; isDefault?: boolean; event?: { slug: string; title: string } };
   type Shown = { cards: Card[]; hasPersonal: boolean };
 
   const managed = $derived(mine || canCreate);
   const platformLabel = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
+  // The earned event sets as cards, newest earned first; they go right after the personal set (else first).
+  const withEvents = (cards: Card[], earned: Awaited<ReturnType<typeof eventSetsOf>>): Card[] => {
+    const events: Card[] = earned.map((h) => ({ id: h.set.id, name: h.set.name, kind: 'EVENT', used: h.set.slotsUsed, capacity: h.set.capacity, thumbs: h.set.emotes.map((m) => m.emote), chat: null,
+      event: { slug: h.event.slug, title: h.event.title } }));
+    const at = cards.findIndex((c) => c.kind === 'PERSONAL') + 1;
+    return [...cards.slice(0, at), ...events, ...cards.slice(at)];
+  };
   const L = loader<Shown>(async () => {
+    const earned = eventSetsOf(accountId);
     if (!(mine || canCreate)) {
       const sets = await publicSetsOf(accountId);
-      return { hasPersonal: false, cards: sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, used: s.slotsUsed, capacity: s.capacity, thumbs: s.preview.map((m) => m.emote), chat: s.active ? 'chat' : null })) };
+      return { hasPersonal: false, cards: withEvents(sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, used: s.slotsUsed, capacity: s.capacity, thumbs: s.preview.map((m) => m.emote), chat: s.active ? 'chat' : null })), await earned) };
     }
     const lib = await libraryOf(accountId, mine);
     const active = new Map(lib.channels.filter((c) => c.activeSetId).map((c) => [c.activeSetId!, c.platform]));
     return {
       hasPersonal: lib.sets.some((s) => s.kind === 'PERSONAL'),
-      cards: lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, isDefault: s.isDefault, used: s.emotes.length, capacity: s.capacity, thumbs: s.emotes.map((m) => m.emote), visibility: s.visibility,
-        chat: active.has(s.id) ? platformLabel(active.get(s.id)!) : null })),
+      cards: withEvents(lib.sets.map((s) => ({ id: s.id, name: s.name, kind: s.kind, isDefault: s.isDefault, used: s.emotes.length, capacity: s.capacity, thumbs: s.emotes.map((m) => m.emote), visibility: s.visibility,
+        chat: active.has(s.id) ? platformLabel(active.get(s.id)!) : null })), await earned),
     };
   });
   let dlg = $state<NewSetDialog>();
   let steps = $state(1);
   let find = $state('');
-  const kindLabel = (k: string) => (k === 'PERSONAL' ? 'Personal' : k === 'GLOBAL' ? 'Global' : 'Channel');
+  const kindLabel = (k: string) => (k === 'PERSONAL' ? 'Personal' : k === 'GLOBAL' ? 'Global' : k === 'EVENT' ? 'Event' : 'Channel');
 
   // ---- The set menu, and renaming in place.
   let acts = $state<SetActions>();
@@ -109,10 +119,10 @@
           {@const mark = setMark(s.visibility)}
           <!-- The card's link and ⋯ button take focus; this only catches their right-click and Shift+F10. -->
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-          <li oncontextmenu={(e) => openMenu(e, s)} onkeydown={(e) => {
-            if (renaming !== s.id && isMenuKey(e)) { e.preventDefault(); acts?.open(menuSet(s), e.target as HTMLElement); }
+          <li oncontextmenu={(e) => { if (!s.event) openMenu(e, s); }} onkeydown={(e) => {
+            if (!s.event && renaming !== s.id && isMenuKey(e)) { e.preventDefault(); acts?.open(menuSet(s), e.target as HTMLElement); }
           }}>
-            <svelte:element this={renaming === s.id ? 'div' : 'a'} class="card" class:personal={s.kind === 'PERSONAL'} class:active={!!s.chat} href={renaming === s.id ? undefined : `${managed ? '/me/sets' : '/sets'}/${s.id}`} data-set-card={s.id}>
+            <svelte:element this={renaming === s.id ? 'div' : 'a'} class="card" class:personal={s.kind === 'PERSONAL'} class:event={!!s.event} class:active={!!s.chat} href={renaming === s.id ? undefined : s.event ? `/events/${encodeURIComponent(s.event.slug)}` : `${managed ? '/me/sets' : '/sets'}/${s.id}`} data-set-card={s.id}>
               <EmoteThumbs emotes={s.thumbs} capacity={s.capacity} />
               <span class="row">
                 {#if renaming === s.id}
@@ -122,6 +132,7 @@
                 {/if}
                 {#if mark}<span class="vis" title={mark.label}><Icon name={mark.icon} size={14} /><span class="sr-only">{mark.label}</span></span>{/if}
                 {#if s.kind === 'PERSONAL'}<span class="star" title="Personal set: shown wherever you chat"><Icon name="star" size={15} /><span class="sr-only">Personal set</span></span>{/if}
+                {#if s.event}<span class="spark" title="Event set: earned in {clean(s.event.title)}"><Icon name="sparkles" size={15} /><span class="sr-only">Event set: earned in {clean(s.event.title)}</span></span>{/if}
                 {#if s.chat}<span class="on" title={s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}><Icon name="zap" size={15} /><span class="sr-only">{s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}</span></span>{/if}
               </span>
               <span class="meta">{kindLabel(s.kind)}</span>
@@ -132,8 +143,10 @@
                 <span class="n"><Capacity used={s.used} capacity={s.capacity} /></span>
               </span>
             </svelte:element>
-            <button class="ui-icon menu-btn" type="button" aria-label="Set actions for {clean(s.name)}" aria-haspopup="menu"
-              onclick={(e) => acts?.open(menuSet(s), e.currentTarget)}><Icon name="more" size={16} /></button>
+            {#if !s.event}
+              <button class="ui-icon menu-btn" type="button" aria-label="Set actions for {clean(s.name)}" aria-haspopup="menu"
+                onclick={(e) => acts?.open(menuSet(s), e.currentTarget)}><Icon name="more" size={16} /></button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -174,7 +187,11 @@
   .card.personal { box-shadow: inset 0 0 0 1px var(--pink); }
   .card.personal .nm, .card.personal .star { color: var(--pink); }
   .star { display: inline-grid; }
-  @media (forced-colors: active) { .card.personal, .card.active { outline: 1px solid Highlight; outline-offset: -1px; } }
+  /* An earned event set: the same outline in yellow, with the sparkles. */
+  .card.event { box-shadow: inset 0 0 0 1px var(--yellow); }
+  .card.event .nm, .card.event .spark { color: var(--yellow); }
+  .spark { display: inline-grid; }
+  @media (forced-colors: active) { .card.personal, .card.event, .card.active { outline: 1px solid Highlight; outline-offset: -1px; } }
   .card:focus-visible { outline-offset: -2px; }
   .row { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
   .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

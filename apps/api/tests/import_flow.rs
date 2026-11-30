@@ -511,7 +511,8 @@ async fn seventv_statuses_carry_over() {
             .unwrap()
             .clone()
     };
-    assert_eq!(by(S_PRIVATE)["checked"], false);
+    // Private ones are ticked too (they come in private).
+    assert_eq!(by(S_PRIVATE)["checked"], true);
     assert_eq!(by(S_WIDE)["personalUse"], "DENIED");
     assert!(by(S_WIDE)["notes"].to_string().contains("3:1"));
 
@@ -660,15 +661,12 @@ async fn bttv_and_ffz_statuses_carry_over() {
             "{e}"
         );
     }
-    // FFZ without IDs takes what the preview ticks: not the private one.
+    // FFZ without IDs takes what the preview ticks: the private one too, imported private.
     let job = w.import(&alice, "FFZ", None).await;
-    assert_eq!(job["imported"], 3, "{job}");
-    assert!(
-        job["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|i| i["externalId"] != "1002")
+    assert_eq!(job["imported"], 4, "{job}");
+    assert_eq!(
+        w.emote(&alice, &World::made(&job, "1002")).await["flags"]["private"],
+        true
     );
     let e = w.emote(&alice, &World::made(&job, "1001")).await;
     assert_eq!(
@@ -681,12 +679,11 @@ async fn bttv_and_ffz_statuses_carry_over() {
         w.emote(&alice, &World::made(&job, "1004")).await["flags"]["zeroWidth"],
         true
     );
-    // The private one when asked for.
+    // Hidden ones and other people's never come, even when asked for.
     let job = w
         .import(&alice, "FFZ", Some(&["1002", "1005", "1006"]))
         .await;
-    let e = w.emote(&alice, &World::made(&job, "1002")).await;
-    assert_eq!(e["flags"]["private"], true);
+    assert_eq!(item(&job, "1002")["outcome"], "SKIPPED");
     assert_eq!(item(&job, "1005")["outcome"], "SKIPPED");
     assert_eq!(item(&job, "1006")["outcome"], "SKIPPED");
     w.db.close().await;

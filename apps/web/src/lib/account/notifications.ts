@@ -196,6 +196,11 @@ export function describe(kind: string, payload: string | null | undefined): Line
       const n = noun(str(d, 'kind', 20));
       return { icon: 'brush', text: withReason(`${name ? `The ${iso(name)} ${n}` : `A ${n}`} was removed from your account.`, reason), href: '/me/cosmetics' };
     }
+    case 'event_set.earned': {
+      const title = str(d, 'title', 64);
+      const slug = str(d, 'slug', 48);
+      return { icon: 'sparkles', text: `You earned the event set${title ? ` from ${iso(title)}` : ''}. Its emotes now show wherever you chat.`, href: slug ? `/events/${encodeURIComponent(slug)}` : null };
+    }
     case 'webhook.disabled': {
       const login = str(d, 'login', 64);
       return {

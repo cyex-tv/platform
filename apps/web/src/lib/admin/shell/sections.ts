@@ -44,6 +44,14 @@ export const SECTIONS: SectionGroup[] = [
     ],
   },
   {
+    label: 'Events',
+    icon: 'sparkles',
+    items: [
+      { href: '/admin/events', label: 'Events', icon: 'sparkles', text: 'Make events, fill their emote sets, and give or take back earned sets.', any: ['events.manage', 'events.grant', 'events.revoke'] },
+      { href: '/admin/global-sets', label: 'Global sets', icon: 'layers', text: 'Choose and schedule which global emote set is active.', any: ['global_set.edit', 'global_set.switch'] },
+    ],
+  },
+  {
     label: 'Shop',
     icon: 'shopping-bag',
     items: [

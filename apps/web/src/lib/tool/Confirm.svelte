@@ -36,7 +36,7 @@
   let tail = $state(20);
 
   const EDGE = 8;
-  const GAP = 10;
+  const GAP = 8;
   const topLayer = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
 
   function close(refocus = false) {
@@ -74,7 +74,7 @@
     }
     const x = Math.min(Math.max(t.left + t.width / 2 - w / 2, EDGE), Math.max(EDGE, innerWidth - EDGE - w));
     left = Math.round(x);
-    tail = Math.round(Math.min(Math.max(t.left + t.width / 2 - x, 14), Math.max(14, w - 14)));
+    tail = Math.round(Math.min(Math.max(t.left + t.width / 2 - x, 10), Math.max(10, w - 10)));
     top = Math.round(Math.max(EDGE, Math.min(above ? t.top - GAP - h : t.bottom + GAP, innerHeight - EDGE - h)));
   }
 
@@ -150,15 +150,20 @@
 
 <style>
   .cf { display: inline-flex; }
-  .bubble { position: fixed; inset: auto; margin: 0; padding: 8px; z-index: var(--z-pop); display: grid; gap: 8px; justify-items: stretch;
-    max-width: calc(100vw - 16px); overflow: visible; border: 1px solid var(--border-strong); border-radius: var(--radius-card);
+  /* Sleek: one hairline box that just fits its one line (the note, if any, then the action), 3px
+     around the button, which has no frame of its own inside it (only its red tint), and the tail. */
+  .bubble { position: fixed; inset: auto; margin: 0; padding: 3px; z-index: var(--z-pop); display: flex; align-items: center; gap: 8px;
+    max-width: calc(100vw - 16px); overflow: visible; border: 1px solid var(--border-strong); border-radius: var(--radius);
     background: var(--elevated); box-shadow: var(--shadow-pop); color: var(--text); transform-origin: var(--tail) 0; }
   .bubble.above { transform-origin: var(--tail) 100%; }
   .bubble:focus { outline: none; }
-  .note { margin: 0; padding: 2px 4px 0; font-size: var(--t-fine); color: var(--muted); max-width: 240px; }
-  /* The tail: a square turned 45 degrees, its two outer edges drawn, on the side facing the button. */
-  .tail { position: absolute; left: var(--tail); top: -6px; width: 10px; height: 10px; translate: -50% 0; rotate: 45deg;
+  .note { margin: 0; padding-left: 6px; font-size: var(--t-fine); color: var(--muted); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bubble .yes.yes { height: 28px; padding: 0 10px; border-color: transparent; white-space: nowrap; }
+  .bubble .yes.yes::after { inset: -6px -3px; }
+  .yes:focus-visible { outline-offset: 1px; }
+  /* The tail: a small square turned 45 degrees, its two outer edges drawn, on the side facing the button. */
+  .tail { position: absolute; left: var(--tail); top: -5px; width: 8px; height: 8px; translate: -50% 0; rotate: 45deg;
     background: var(--elevated); border-left: 1px solid var(--border-strong); border-top: 1px solid var(--border-strong); }
-  .above .tail { top: auto; bottom: -6px; border: 0; border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
-  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .bubble { border-color: var(--muted); } }
+  .above .tail { top: auto; bottom: -5px; border: 0; border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .bubble { border-color: var(--muted); } .bubble .yes.yes { border-color: var(--red); } }
 </style>

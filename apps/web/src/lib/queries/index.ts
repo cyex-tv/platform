@@ -27,3 +27,6 @@ export * from './personal';
 export * from './top-people';
 export * from './developers';
 export * from './imports';
+export * from './global-sets';
+export * from './events';
+export * from './admin-events';

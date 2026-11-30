@@ -281,7 +281,9 @@ pub struct Candidate {
     pub preview_url: String,
     /// The best original, downloaded at import time.
     pub image_url: String,
-    /// Ticked in the preview unless something says otherwise (private ones aren't).
+    /// The next best sources, tried in order when `image_url` can't be downloaded or read.
+    pub fallback_urls: Vec<String>,
+    /// Ticked in the preview: every emote that can come (private ones too, imported private).
     pub checked: bool,
 }
 
@@ -495,21 +497,39 @@ async fn seventv(fetch: &dyn Fetch, linked: &[Linked]) -> Result<Lookup, LookupE
     })
 }
 
-/// The best original of a 7TV emote: scale 4, an animated WebP or GIF for animations, else PNG.
-fn seventv_image(images: &[StvImage], animated: bool) -> Option<&StvImage> {
-    let top: Vec<&StvImage> = images.iter().filter(|i| i.scale == 4).collect();
-    let pick = |mime: &str, moving: bool| {
-        top.iter().copied().find(|i| {
-            i.mime == mime
+/// The sources of a 7TV emote, best first. 7TV keeps no original: v4 `images` lists its own
+/// encodes at scales 1 to 4 (GIF, WebP and AVIF for animations, `_static` PNG, WebP and AVIF
+/// first frames). For an animation the 4x animated WebP is the best (8-bit alpha; its GIF has
+/// 1-bit alpha, so its edges are jagged), then the 4x GIF, then the same at 3x; for a still image
+/// the 4x PNG (lossless), then the 4x WebP. AVIF isn't read here, so it is never picked.
+fn seventv_images(images: &[StvImage], animated: bool) -> Vec<&StvImage> {
+    let pick = |scale: u32, mime: &str, moving: bool| {
+        images.iter().find(|i| {
+            i.scale == scale
+                && i.mime == mime
                 && (i.frame_count > 1) == moving
                 && !(moving && i.url.contains("_static"))
         })
     };
-    if animated {
-        pick("image/webp", true).or_else(|| pick("image/gif", true))
+    let order: &[(u32, &str)] = if animated {
+        &[
+            (4, "image/webp"),
+            (4, "image/gif"),
+            (3, "image/webp"),
+            (3, "image/gif"),
+        ]
     } else {
-        pick("image/png", false).or_else(|| pick("image/webp", false))
-    }
+        &[
+            (4, "image/png"),
+            (4, "image/webp"),
+            (3, "image/png"),
+            (3, "image/webp"),
+        ]
+    };
+    order
+        .iter()
+        .filter_map(|(scale, mime)| pick(*scale, mime, animated))
+        .collect()
 }
 
 pub(crate) fn seventv_candidate(e: StvEmote) -> Option<Candidate> {
@@ -517,10 +537,12 @@ pub(crate) fn seventv_candidate(e: StvEmote) -> Option<Candidate> {
         return None;
     }
     let animated = e.flags.animated || e.images.iter().any(|i| i.frame_count > 1);
-    let image = seventv_image(&e.images, animated)?;
-    if !allowed(&image.url, IMAGE_HOSTS) {
-        return None;
-    }
+    let sources: Vec<&StvImage> = seventv_images(&e.images, animated)
+        .into_iter()
+        .filter(|i| allowed(&i.url, IMAGE_HOSTS))
+        .collect();
+    let (&image, rest) = sources.split_first()?;
+    let fallback_urls: Vec<String> = rest.iter().map(|i| i.url.clone()).collect();
     let preview = e
         .images
         .iter()
@@ -590,7 +612,8 @@ pub(crate) fn seventv_candidate(e: StvEmote) -> Option<Candidate> {
         notes,
         preview_url: preview,
         image_url: image.url.clone(),
-        checked: !f.private,
+        fallback_urls,
+        checked: true,
     };
     c.apply_shape(image.width, image.height);
     Some(c)
@@ -669,11 +692,13 @@ pub(crate) fn bttv_candidate(e: BttvEmote) -> Option<Candidate> {
     if !safe_id(&e.id) {
         return None;
     }
-    let ext = match e.image_type.as_str() {
-        "gif" | "png" | "webp" => format!(".{}", e.image_type),
-        _ => String::new(),
+    // `3x` with no extension is the upload as BTTV keeps it, in its own type; `3x.gif` and the
+    // like are BTTV's re-encodes. The re-encode of the emote's own type is the fallback.
+    let image_url = format!("https://cdn.betterttv.net/emote/{}/3x", e.id);
+    let fallback_urls = match e.image_type.as_str() {
+        "gif" | "png" | "webp" => vec![format!("{image_url}.{}", e.image_type)],
+        _ => Vec::new(),
     };
-    let image_url = format!("https://cdn.betterttv.net/emote/{}/3x{ext}", e.id);
     let mut c = Candidate {
         external_id: e.id,
         name: e.code,
@@ -691,6 +716,7 @@ pub(crate) fn bttv_candidate(e: BttvEmote) -> Option<Candidate> {
         notes: Vec::new(),
         preview_url: image_url.clone(),
         image_url,
+        fallback_urls,
         checked: true,
     };
     if let (Some(w), Some(h)) = (e.width, e.height) {
@@ -820,12 +846,35 @@ pub(crate) fn ffz_candidate(e: FfzEmote) -> Option<Candidate> {
     if e.hidden {
         return None;
     }
-    let animated_url = e.animated.as_ref().and_then(|a| ffz_url(a.get("4")));
+    // An animated emote's moving picture (an animated WebP) wins over its still one at any scale:
+    // FFZ only makes the scales an upload was big enough for, so `animated["4"]` can be missing
+    // while `urls["4"]` (the still first frame) is there.
+    let animated_at = |scale: &str| e.animated.as_ref().and_then(|a| ffz_url(a.get(scale)));
+    let animated_url = animated_at("4")
+        .or_else(|| animated_at("2"))
+        .or_else(|| animated_at("1"));
     let static_url = ffz_url(e.urls.get("4"))
         .or_else(|| ffz_url(e.urls.get("2")))
         .or_else(|| ffz_url(e.urls.get("1")));
     let image_url = animated_url.clone().or_else(|| static_url.clone())?;
     let animated = animated_url.is_some();
+    // Should the moving picture not come or not read, the still one still makes an emote.
+    let mut fallback_urls: Vec<String> = Vec::new();
+    for u in [animated_at("2"), animated_at("1"), static_url.clone()]
+        .into_iter()
+        .flatten()
+    {
+        if u != image_url && !fallback_urls.contains(&u) {
+            fallback_urls.push(u);
+        }
+    }
+    // The preview moves too for an animated emote (scale 2 is enough for a tile).
+    let preview_url = if animated {
+        animated_at("2").or_else(|| animated_url.clone())
+    } else {
+        static_url.clone()
+    }
+    .unwrap_or_else(|| image_url.clone());
     let approved = e.public && e.status == 1;
     let mut notes = Vec::new();
     if !e.public {
@@ -874,9 +923,10 @@ pub(crate) fn ffz_candidate(e: FfzEmote) -> Option<Candidate> {
         private: !e.public,
         zero_width,
         notes,
-        preview_url: static_url.unwrap_or_else(|| image_url.clone()),
+        preview_url,
         image_url,
-        checked: e.public,
+        fallback_urls,
+        checked: true,
     };
     if let (Some(w), Some(h)) = (e.width, e.height) {
         c.apply_shape(w, h);
@@ -947,7 +997,7 @@ mod tests {
             square(),
         ))
         .unwrap();
-        assert!(c.private && !c.checked);
+        assert!(c.private && c.checked);
 
         let c = seventv_candidate(stv(
             json!({ "publicListed": true, "nsfw": true, "approvedPersonal": true }),
@@ -988,6 +1038,21 @@ mod tests {
         .unwrap();
         assert!(c.animated);
         assert_eq!(c.image_url, "https://cdn.7tv.app/emote/x/4x.webp");
+        // The GIF (1-bit alpha) only when the WebP can't be read; never the still PNG or an AVIF.
+        assert_eq!(c.fallback_urls, ["https://cdn.7tv.app/emote/x/4x.gif"]);
+
+        // A still emote: the lossless PNG first, the WebP after it, never the AVIF.
+        let c = seventv_candidate(stv(
+            json!({}),
+            json!([
+                { "url": "https://cdn.7tv.app/emote/x/4x.avif", "mime": "image/avif", "scale": 4, "width": 128, "height": 128, "frameCount": 1 },
+                { "url": "https://cdn.7tv.app/emote/x/4x.webp", "mime": "image/webp", "scale": 4, "width": 128, "height": 128, "frameCount": 1 },
+                { "url": "https://cdn.7tv.app/emote/x/4x.png", "mime": "image/png", "scale": 4, "width": 128, "height": 128, "frameCount": 1 },
+            ]),
+        ))
+        .unwrap();
+        assert_eq!(c.image_url, "https://cdn.7tv.app/emote/x/4x.png");
+        assert_eq!(c.fallback_urls, ["https://cdn.7tv.app/emote/x/4x.webp"]);
     }
 
     #[test]
@@ -1016,9 +1081,14 @@ mod tests {
             (c.listing, c.personal),
             (ApprovalState::Approved, ApprovalState::Pending)
         );
+        // The upload as BTTV keeps it (no extension), then BTTV's own GIF of it.
         assert_eq!(
             c.image_url,
-            "https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2970/3x.gif"
+            "https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2970/3x"
+        );
+        assert_eq!(
+            c.fallback_urls,
+            ["https://cdn.betterttv.net/emote/5f1b0186cf6d2144653d2970/3x.gif"]
         );
         assert!(c.animated && c.checked && !c.private);
     }
@@ -1043,7 +1113,7 @@ mod tests {
         );
         assert_eq!(c.image_url, "https://cdn.frankerfacez.com/emote/12345/4");
         let c = ffz_candidate(base(json!({ "public": false }))).unwrap();
-        assert!(c.private && !c.checked);
+        assert!(c.private && c.checked);
         assert_eq!(c.listing, ApprovalState::Pending);
         let c = ffz_candidate(base(json!({ "status": 0 }))).unwrap();
         assert_eq!(c.listing, ApprovalState::Pending);
@@ -1063,6 +1133,67 @@ mod tests {
         );
         let c = ffz_candidate(base(json!({ "width": 100, "height": 32 }))).unwrap();
         assert_eq!(c.personal, ApprovalState::Denied);
+    }
+
+    /// An animated FFZ emote as `/v1/emotes` sends it (catJAM's shape): it comes in as its
+    /// animated WebP, and the preview moves too.
+    #[test]
+    fn ffz_animated_emotes_come_in_animated() {
+        let e: FfzEmote = serde_json::from_value(json!({
+            "id": 720564, "name": "catJAM", "height": 28, "width": 28, "public": true, "hidden": false,
+            "modifier": false, "modifier_flags": 0, "offset": null, "margins": null, "css": null,
+            "owner": { "_id": 739296, "name": "zonianmidian", "display_name": "ZonianMidian" }, "artist": null,
+            "urls": { "1": "https://cdn.frankerfacez.com/emote/720564/1", "2": "https://cdn.frankerfacez.com/emote/720564/2", "4": "https://cdn.frankerfacez.com/emote/720564/4" },
+            "animated": { "1": "https://cdn.frankerfacez.com/emote/720564/animated/1", "2": "https://cdn.frankerfacez.com/emote/720564/animated/2", "4": "https://cdn.frankerfacez.com/emote/720564/animated/4" },
+            "status": 1, "usage_count": 1512,
+        }))
+        .unwrap();
+        let c = ffz_candidate(e).unwrap();
+        assert!(c.animated);
+        assert_eq!(
+            c.image_url,
+            "https://cdn.frankerfacez.com/emote/720564/animated/4"
+        );
+        assert_eq!(
+            c.fallback_urls[0],
+            "https://cdn.frankerfacez.com/emote/720564/animated/2"
+        );
+        assert_eq!(
+            c.fallback_urls.last().unwrap(),
+            "https://cdn.frankerfacez.com/emote/720564/4"
+        );
+        assert_eq!(
+            c.preview_url,
+            "https://cdn.frankerfacez.com/emote/720564/animated/2"
+        );
+
+        // Uploaded small: only scale 1 moves, and that beats the still scale 4.
+        let e: FfzEmote = serde_json::from_value(json!({
+            "id": 5, "name": "tiny", "public": true, "status": 1, "owner": { "_id": 9 },
+            "urls": { "1": "//cdn.frankerfacez.com/emote/5/1", "4": "//cdn.frankerfacez.com/emote/5/4" },
+            "animated": { "1": "//cdn.frankerfacez.com/emote/5/animated/1", "2": null, "4": null },
+        }))
+        .unwrap();
+        let c = ffz_candidate(e).unwrap();
+        assert!(c.animated);
+        assert_eq!(
+            c.image_url,
+            "https://cdn.frankerfacez.com/emote/5/animated/1"
+        );
+        assert_eq!(
+            c.preview_url,
+            "https://cdn.frankerfacez.com/emote/5/animated/1"
+        );
+
+        // Still emotes send `animated: null`.
+        let e: FfzEmote = serde_json::from_value(json!({
+            "id": 6, "name": "still", "public": false, "status": 1, "owner": { "_id": 9 },
+            "urls": { "1": "https://cdn.frankerfacez.com/emote/6/1" }, "animated": null,
+        }))
+        .unwrap();
+        let c = ffz_candidate(e).unwrap();
+        assert!(!c.animated && c.private && c.checked);
+        assert_eq!(c.image_url, "https://cdn.frankerfacez.com/emote/6/1");
     }
 
     #[test]

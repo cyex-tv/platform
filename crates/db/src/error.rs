@@ -62,6 +62,12 @@ pub enum DbError {
     /// Personal sets can't be private, and the global set is always listed.
     #[error("sets of this kind can't have that visibility")]
     InvalidVisibility,
+    /// The global set is active or named by the schedule (ADR 0045).
+    #[error("the global set is active or scheduled")]
+    GlobalSetInUse,
+    /// An event's slug is taken (ADR 0044).
+    #[error("the slug is taken")]
+    SlugTaken,
 }
 
 pub type DbResult<T> = Result<T, DbError>;

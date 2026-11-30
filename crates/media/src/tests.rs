@@ -1515,3 +1515,81 @@ mod role_overrides {
         ));
     }
 }
+
+/// A red disc with a soft (partly transparent) rim on a fully transparent black ground: the
+/// shape that showed dark, ragged outlines once resized as straight RGBA (2026/11/30).
+fn soft_disc(side: u32) -> RgbaImage {
+    let c = side as f32 / 2.0;
+    let r = side as f32 * 0.4;
+    let rim = side as f32 * 0.06;
+    RgbaImage::from_fn(side, side, |x, y| {
+        let d = ((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt();
+        let a = ((r - d) / rim + 0.5).clamp(0.0, 1.0);
+        if a == 0.0 {
+            Rgba([0, 0, 0, 0])
+        } else {
+            Rgba([255, 0, 0, (a * 255.0).round() as u8])
+        }
+    })
+}
+
+fn png_of(img: &RgbaImage) -> Vec<u8> {
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn resizing_keeps_soft_edges_clean() {
+    let src = soft_disc(128);
+    let small = encode::resized(&src, (32, 32));
+    let mut rim = 0;
+    for p in small.pixels() {
+        if p[3] == 0 {
+            continue;
+        }
+        if p[3] < 250 {
+            rim += 1;
+        }
+        // No black mixed into the rim: every visible pixel is still red.
+        assert!(
+            p[0] >= 250 && p[1] <= 4 && p[2] <= 4,
+            "edge pixel darkened: {p:?}"
+        );
+    }
+    assert!(rim > 8, "the rim keeps its partial alpha ({rim} pixels)");
+    // The coverage (total alpha) survives within 2%.
+    let cover =
+        |i: &RgbaImage, scale: f32| i.pixels().map(|p| f32::from(p[3])).sum::<f32>() * scale;
+    let (a, b) = (cover(&src, 1.0 / 16.0), cover(&small, 1.0));
+    assert!((a - b).abs() / a < 0.02, "{a} vs {b}");
+}
+
+#[test]
+fn emote_files_keep_soft_alpha_edges() {
+    let src = soft_disc(128);
+    let out = encode::transcode(&png_of(&src), &Limits::default()).unwrap();
+    let file = |name: &str| {
+        let v = out
+            .webp
+            .iter()
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        image::load_from_memory_with_format(&v.bytes, ImageFormat::WebP)
+            .unwrap()
+            .to_rgba8()
+    };
+    // 4x is the picture's own size: the alpha plane is lossless, so every edge level survives.
+    let big = file("4x.webp");
+    for (s, o) in src.pixels().zip(big.pixels()) {
+        assert!(s[3].abs_diff(o[3]) <= 2, "alpha {} became {}", s[3], o[3]);
+    }
+    // 1x is resized: the rim stays red (lossy colour allows a little), never dark.
+    let small = file("1x.webp");
+    for p in small.pixels().filter(|p| p[3] >= 48) {
+        assert!(
+            p[0] >= 200 && p[1] <= 50 && p[2] <= 50,
+            "1x edge pixel darkened: {p:?}"
+        );
+    }
+}

@@ -1,9 +1,13 @@
 //! Topic names (ADR 0005): `channel:<platform>:<id>`, `set:<id>` (the set's Snowflake; its ULID
 //! is still taken on subscribe, ADR 0027), `user:<platform>:<id>`, and
-//! `cosmetics` for the cosmetics catalog (ADR 0015).
+//! `cosmetics` for the cosmetics catalog (ADR 0015), and `global` for switches of the active
+//! global set (ADR 0045).
 
 /// The topic badge and paint changes go out on.
 pub const COSMETICS: &str = cyex_tv_db::outbox::COSMETICS_TOPIC;
+
+/// The topic a switch of the active global set goes out on.
+pub const GLOBAL: &str = cyex_tv_db::outbox::GLOBAL_TOPIC;
 
 /// Topics one connection or subscription may hold.
 pub const MAX_TOPICS: usize = 500;
@@ -35,7 +39,7 @@ fn platform_id(rest: &str) -> bool {
 
 /// Whether `topic` is a well-formed topic name.
 pub fn is_valid(topic: &str) -> bool {
-    if topic == COSMETICS {
+    if topic == COSMETICS || topic == GLOBAL {
         return true;
     }
     if let Some(rest) = topic.strip_prefix("channel:") {
@@ -69,6 +73,7 @@ mod tests {
             format!("set:{set}"),
             "set:1314628736410763264".to_owned(),
             "cosmetics".to_owned(),
+            "global".to_owned(),
         ] {
             assert!(is_valid(&ok), "{ok}");
         }

@@ -83,7 +83,7 @@
   let dialog = $state<ReasonDialog>();
   async function revoke(reason: string) {
     const g = target;
-    if (!g || g.kind === 'ROLE') return;
+    if (!g || g.kind === 'ROLE' || g.kind === 'EVENT_SET') return;
     try {
       await gql(REVOKE_COSMETIC, { accountId: g.accountId, kind: g.kind, cosmeticId: g.itemId, reason: reason || null });
       notify(`Revoked ${iso(current?.name ?? g.itemName)}.`);

@@ -416,6 +416,8 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("cosmetic.revoked", false),
     // Staff turned instant approval for your uploads on or off (ADR 0041, amendment 2).
     ("account.instant_approval", false),
+    // You earned an event set (ADR 0044).
+    ("event_set.earned", false),
     // A channel webhook was turned off after repeated failed deliveries (ADR 0034).
     ("webhook.disabled", true),
 ];

@@ -49,7 +49,7 @@ describe('mock imports', () => {
     const r = await gql(PREVIEW, { provider: 'SEVEN_TV' });
     const by = Object.fromEntries(r.data.importPreview.emotes.map((e) => [e.name, e]));
     expect(by.longCatWide).toMatchObject({ publicListing: 'APPROVED', personalUse: 'DENIED', personalReason: "Personal emotes can't be wider than 3:1." });
-    expect(by.myDraft).toMatchObject({ private: true, checked: false });
+    expect(by.myDraft).toMatchObject({ private: true, checked: true });
     expect(by.spicyOne.publicListing).toBe('PENDING');
     expect(by.oldFriend).toMatchObject({ alreadyImported: true, checked: false });
     expect(by.overlayHat.zeroWidth).toBe(true);

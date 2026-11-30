@@ -42,7 +42,7 @@
   .win:active { transform: scale(var(--press)); }
   .win:focus-visible { outline-offset: -2px; }
   .menu { display: grid; gap: 1px; }
-  .item { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius);
+  .item { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius);
     background: none; color: var(--muted); font: inherit; font-size: var(--t-nav); font-weight: 500; text-align: left; cursor: pointer;
     transition: background-color var(--fast), color var(--fast); }
   .tick { display: inline-flex; color: var(--accent-text); visibility: hidden; }

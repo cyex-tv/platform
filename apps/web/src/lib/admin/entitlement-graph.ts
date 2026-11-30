@@ -6,10 +6,10 @@
 import { date } from '$lib/format';
 import type { Grant } from './graph';
 
-export type NodeKind = 'account' | 'staff' | 'product' | 'order' | 'code' | 'event' | 'builtin' | 'role' | 'badge' | 'paint';
+export type NodeKind = 'account' | 'staff' | 'product' | 'order' | 'code' | 'event' | 'builtin' | 'role' | 'badge' | 'paint' | 'event_set';
 
 /** Legend order: the root, the sources, then the items. */
-export const NODE_KINDS: NodeKind[] = ['account', 'product', 'order', 'code', 'event', 'staff', 'builtin', 'role', 'badge', 'paint'];
+export const NODE_KINDS: NodeKind[] = ['account', 'product', 'order', 'code', 'event', 'staff', 'builtin', 'role', 'badge', 'paint', 'event_set'];
 
 export const NODE_LABEL: Record<NodeKind, string> = {
   account: 'Account',
@@ -22,6 +22,7 @@ export const NODE_LABEL: Record<NodeKind, string> = {
   role: 'Role',
   badge: 'Badge',
   paint: 'Paint',
+  event_set: 'Event set',
 };
 
 export type GNode = {
