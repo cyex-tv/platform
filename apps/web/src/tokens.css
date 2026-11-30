@@ -182,6 +182,7 @@
   --node-role: #33d68f;
   --node-badge: #a6e35a;
   --node-paint: #ff5c5c;
+  --node-event_set: #ffb84d;
 }
 
 [data-theme="light"] {
@@ -237,6 +238,7 @@
   --node-role: #0a7a48;
   --node-badge: #4d7a00;
   --node-paint: #c42b2b;
+  --node-event_set: #a35f00;
 
   --shadow: 0 40px 80px -40px rgb(13 15 20 / .3);
   --scrim: rgb(13 15 20 / .32);

@@ -40,7 +40,7 @@ describe('entitlement graph', () => {
   });
 
   it('counts what is held and what was taken away', () => {
-    expect(tally(grants)).toEqual({ roles: 2, badges: 2, paints: 1, gone: 2 });
+    expect(tally(grants)).toEqual({ roles: 2, badges: 2, paints: 1, eventSets: 0, gone: 2 });
   });
 });
 

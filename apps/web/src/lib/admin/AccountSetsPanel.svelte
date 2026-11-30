@@ -51,7 +51,7 @@
         {#each all ? rows : rows.slice(0, LIMIT) as s (s.id)}
           <tr>
             <td class="pk ell"><a href="/sets/{encodeURIComponent(s.id)}"><bdi>{clean(s.name)}</bdi></a></td>
-            <td data-l="Kind">{s.kind === 'PERSONAL' ? 'Personal' : 'Channel'}</td>
+            <td data-l="Kind">{s.kind === 'PERSONAL' ? 'Personal' : s.kind === 'EVENT' ? 'Event' : 'Channel'}</td>
             <td data-l="Slots" class="num">{count(s.slotsUsed)}/{count(s.capacity)}</td>
             <td data-l="State">{#if s.active}<span class="adm-flags"><span class="ok">Active</span></span>{/if}</td>
           </tr>

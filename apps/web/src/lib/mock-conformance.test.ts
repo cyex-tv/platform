@@ -187,6 +187,8 @@ function valueFor(type: GraphQLInputType, name: string, depth = 0): unknown {
 // Per-operation variables where the generic guess is not enough (the mock is a stateful fake).
 const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   Search: () => ({ query: 'cat' }),
+  SetActiveGlobalSet: (c) => ({ id: c.globalSetId }),
+  ScheduleGlobalSet: (c) => ({ id: c.globalSetId, startsAt: '2099-01-01T12:00:00.000Z', endsAt: '2099-01-02T12:00:00.000Z' }),
   FindPeople: () => ({ query: 'lumen' }),
   Emote: (c) => ({ id: c.emoteId }),
   EmoteTrending: (c) => ({ id: c.emoteId }),
@@ -196,6 +198,16 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   PublicSet: (c) => ({ id: c.setId }),
   EditSet: (c) => ({ id: c.setId }),
   SetEditors: (c) => ({ id: c.setId }),
+  ClaimEvent: () => ({ eventId: '01JD8XEVT000000000000000001' }),
+  // The staff events (dev/mock/admin-events.mjs): the live one with holders, and the draft to delete.
+  AdminEvent: () => ({ slug: '01JD8XEVA00000000000000001' }),
+  CreateEvent: () => ({ input: { title: 'Conformance event', slug: 'conformance-event', capacity: 10 } }),
+  UpdateEvent: () => ({ id: '01JD8XEVA00000000000000001', input: { title: 'Winter fest renamed', description: 'Changed.' } }),
+  DeleteEvent: () => ({ id: '01JD8XEVA00000000000000002' }),
+  GrantEventSet: (c) => ({ eventId: '01JD8XEVA00000000000000001', accountId: c.otherAccount }),
+  GrantEventSetList: () => ({ eventId: '01JD8XEVA00000000000000001', input: { platform: 'TWITCH', users: ['pixelmoth', 'nobody_here'] } }),
+  RevokeEventSet: (c) => ({ eventId: '01JD8XEVA00000000000000001', accountId: c.otherAccount }),
+  EventHolders: () => ({ eventId: '01JD8XEVA00000000000000001', page: 1, perPage: 5 }),
   CloneSet: (c) => ({ id: c.setId, name: 'Cloned mock set', visibility: 'LISTED' }),
   UpdateEmote: (c) => ({ id: c.myEmoteId, input: { name: 'MockRenamed', tags: ['cat'], zeroWidth: false } }),
   SetEmoteFlags: (c) => ({ id: c.emoteId, input: { visibility: 'PUBLIC', zeroWidth: false } }),
@@ -528,6 +540,7 @@ const SEEDS: { op: string; take: (d: any, c: Ctx) => void }[] = [
   { op: 'MyNotifications', take: (d, c) => { const it = pick(d, 'myNotifications.items') ?? pick(d, 'notifications.items') ?? []; c.noteId = it[0]?.id; } },
   { op: 'MySessions', take: (d, c) => { const it = pick(d, 'mySessions') ?? []; c.otherSessionId = it.find((s: any) => !s.current)?.id ?? it[0]?.id; } },
   { op: 'MyOrders', take: (d, c) => { const it = pick(d, 'myOrders.items') ?? []; c.orderId = it[0]?.id; } },
+  { op: 'GlobalSets', take: (d, c) => (c.globalSetId = d.globalSets.sets.find((x: any) => !x.active)?.id) },
   { op: 'CodeBatches', take: (d, c) => { const it = pick(d, 'codeBatches.items') ?? []; c.batchId = it[0]?.id; } },
   { op: 'Cosmetics', take: (d, c) => (c.imageId ??= d.cosmetics.badges[0]?.image?.id) },
 ];
@@ -544,7 +557,7 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
   EmoteTransferRequests: (d, c) => (c.transferId = d.emoteTransferRequests?.[0]?.id),
 };
 // Order matters for state: the ones that make things first, the destructive ones last.
-const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches'];
+const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches', 'GlobalSets'];
 const LAST = ['EndAnnouncement', 'DeleteEmote', 'DeleteSet', 'SignOutEverywhere', 'RevokeOtherSessions', 'Unlink', 'DeleteAccount', 'RestoreAccount'];
 const AFTER_CREATE = ['RedeemCode', 'EmoteMergePreview', 'MergeEmote', 'TransferEmote', 'EmoteTransferRequests', 'DeclineEmoteTransfer', 'AcceptEmoteTransfer', 'CancelEmoteTransfer'];
 

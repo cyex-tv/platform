@@ -33,10 +33,10 @@ export type Branch = {
   grants: Grant[];
 };
 
-const KIND_ORDER: Grant['kind'][] = ['ROLE', 'BADGE', 'PAINT'];
+const KIND_ORDER: Grant['kind'][] = ['ROLE', 'BADGE', 'PAINT', 'EVENT_SET'];
 const SOURCE_ORDER: Grant['source'][] = ['OWNER', 'DEFAULT', 'ALL_COSMETICS', 'STAFF', 'PURCHASE', 'CODE', 'EVENT'];
 
-export const KIND_LABEL: Record<Grant['kind'], string> = { ROLE: 'Role', BADGE: 'Badge', PAINT: 'Paint' };
+export const KIND_LABEL: Record<Grant['kind'], string> = { ROLE: 'Role', BADGE: 'Badge', PAINT: 'Paint', EVENT_SET: 'Event set' };
 
 function branchOf(g: Grant, by: 'source' | 'account'): Omit<Branch, 'grants'> {
   if (by === 'account') return { key: `a:${g.accountId}`, source: g.source, label: '', staffId: g.accountId, href: `/admin/users/${encodeURIComponent(g.accountId)}` };
@@ -96,6 +96,7 @@ export function tally(grants: Grant[]) {
     roles: held.filter((g) => g.kind === 'ROLE').length,
     badges: held.filter((g) => g.kind === 'BADGE').length,
     paints: held.filter((g) => g.kind === 'PAINT').length,
+    eventSets: held.filter((g) => g.kind === 'EVENT_SET').length,
     gone: grants.length - held.length,
   };
 }

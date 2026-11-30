@@ -320,7 +320,7 @@
           <h3 class="adm-label">Active</h3>
           <dl class="adm-kv">
             {#if L.data.by === 'source'}
-              <dt>Roles</dt><dd>{sum.roles}</dd><dt>Badges</dt><dd>{sum.badges}</dd><dt>Paints</dt><dd>{sum.paints}</dd>
+              <dt>Roles</dt><dd>{sum.roles}</dd><dt>Badges</dt><dd>{sum.badges}</dd><dt>Paints</dt><dd>{sum.paints}</dd>{#if sum.eventSets}<dt>Event sets</dt><dd>{sum.eventSets}</dd>{/if}
             {:else}
               <dt>Holders</dt><dd>{L.data.grants.length - sum.gone}</dd>
             {/if}

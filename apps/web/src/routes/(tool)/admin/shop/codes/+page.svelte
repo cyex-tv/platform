@@ -18,7 +18,7 @@
   import { loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, count, date, dateTime, iso } from '$lib/format';
   import type { CodeBatchFieldsFragment } from '$lib/gql/graphql';
-  import { CODE_BATCHES, CREATE_CODE_BATCH, DISABLE_CODE_BATCH, SHOP_ITEMS } from '$lib/queries';
+  import { ADMIN_EVENTS, CODE_BATCHES, CREATE_CODE_BATCH, DISABLE_CODE_BATCH, SHOP_ITEMS } from '$lib/queries';
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import CodesDialog from '$lib/shop/CodesDialog.svelte';
   import Gate from '$lib/shop/Gate.svelte';
@@ -44,8 +44,14 @@
     more = [];
     page = 1;
     loadingMore = false;
-    const [batches, items, catalog] = await Promise.all([gql(CODE_BATCHES, { page: 1, perPage: PER }, fetch), canItems() ? gql(SHOP_ITEMS, { all: true }, fetch) : null, loadCatalog()]);
-    return { ...batches.codeBatches, shopItems: items?.shopItems ?? [], catalog };
+    const [batches, items, catalog, events] = await Promise.all([
+      gql(CODE_BATCHES, { page: 1, perPage: PER }, fetch),
+      canItems() ? gql(SHOP_ITEMS, { all: true }, fetch) : null,
+      loadCatalog(),
+      // Event choices need events.manage or events.grant; without either a batch gives no event set.
+      can('events.manage') || can('events.grant') ? gql(ADMIN_EVENTS, { state: null }, fetch).then((r) => r.events.filter((e) => e.state !== 'ENDED')).catch(() => []) : [],
+    ]);
+    return { ...batches.codeBatches, shopItems: items?.shopItems ?? [], catalog, events: events.map((e) => ({ id: e.id, title: e.title })) };
   });
   // Item choices need shop.manage; without it the batch just gives picked cosmetics.
   const canItems = () => can('shop.manage');
@@ -80,6 +86,8 @@
   let itemId = $state('');
   let badgeIds = $state<string[]>([]);
   let paintIds = $state<string[]>([]);
+  let eventChoices = $state<{ id: string; title: string }[]>([]);
+  let eventIds = $state<string[]>([]);
   let tried = $state(false);
   let saving = $state(false);
   let problem = $state<string | null>(null);
@@ -92,13 +100,17 @@
     amount: tried && !(num(amount) >= 1 && num(amount) <= 1000) ? 'Enter between 1 and 1.000 codes.' : null,
     uses: tried && !(num(uses) >= 1 && num(uses) <= 10000) ? 'Enter between 1 and 10.000 uses. Each account can redeem a code once.' : null,
     expires: tried && expires && Date.parse(expires) <= Date.now() ? 'Choose a future date and time, or leave empty.' : null,
-    gives: tried && !itemId && badgeIds.length + paintIds.length === 0 ? 'Select a shop item, or at least one badge or paint.' : null,
+    gives: tried && !itemId && badgeIds.length + paintIds.length + eventIds.length === 0 ? 'Select a shop item, an event, or at least one badge or paint.' : null,
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
-  function make(d: { shopItems: { id: string; name: string }[]; catalog: Catalog }) {
+  function make(d: { shopItems: { id: string; name: string }[]; catalog: Catalog; events: { id: string; title: string }[] }) {
     catalog = d.catalog;
     itemChoices = d.shopItems;
+    eventChoices = d.events;
+    // The event's Grant tab links here with ?event=<id>.
+    const asked = route.url.searchParams.get('event');
+    eventIds = asked && d.events.some((e) => e.id === asked) ? [asked] : [];
     name = '';
     prefix = '';
     amount = '10';
@@ -111,6 +123,14 @@
     problem = null;
     dialog.showModal();
   }
+
+  // Arriving from an event's Grant tab (?event=<id>) opens the form with that event picked.
+  let opened = false;
+  $effect(() => {
+    if (opened || !L.data || !dialog || !route.url.searchParams.get('event')) return;
+    opened = true;
+    make(L.data);
+  });
 
   // The one view of the plain codes.
   let codesDialog: CodesDialog;
@@ -139,6 +159,7 @@
             itemId: itemId || null,
             badgeIds,
             paintIds,
+            eventIds,
           },
         })
       ).createCodeBatch;
@@ -191,7 +212,7 @@
     }
   }
   const gives = (b: CodeBatchFieldsFragment) =>
-    [b.itemName ? clean(b.itemName) : '', b.badgeIds.length ? `${count(b.badgeIds.length)} ${b.badgeIds.length === 1 ? 'badge' : 'badges'}` : '', b.paintIds.length ? `${count(b.paintIds.length)} ${b.paintIds.length === 1 ? 'paint' : 'paints'}` : '']
+    [b.itemName ? clean(b.itemName) : '', b.eventIds.length ? `${count(b.eventIds.length)} ${b.eventIds.length === 1 ? 'event set' : 'event sets'}` : '', b.badgeIds.length ? `${count(b.badgeIds.length)} ${b.badgeIds.length === 1 ? 'badge' : 'badges'}` : '', b.paintIds.length ? `${count(b.paintIds.length)} ${b.paintIds.length === 1 ? 'paint' : 'paints'}` : '']
       .filter(Boolean)
       .join(' + ') || 'Nothing';
 </script>
@@ -339,6 +360,16 @@
             </span>
           </label>
         {/if}
+        {#if eventChoices.length}
+          <div class="adm-lv top">
+            <span class="l">Events<small>Each gives its set, badges and paints</small></span>
+            <div class="v evs" role="group" aria-label="Events">
+              {#each eventChoices as ev (ev.id)}
+                <label class="ev"><input type="checkbox" value={ev.id} checked={eventIds.includes(ev.id)} onchange={(e) => (eventIds = e.currentTarget.checked ? [...eventIds, ev.id] : eventIds.filter((x) => x !== ev.id))} /><bdi>{clean(ev.title)}</bdi></label>
+              {/each}
+            </div>
+          </div>
+        {/if}
         {#if catalog}
           <CosmeticsPick badges={[...catalog.badges.values()]} paints={[...catalog.paints.values()]} bind:badgeIds bind:paintIds error={errors.gives} />
         {/if}
@@ -370,5 +401,8 @@
   .mono { font-family: var(--font-mono); }
   .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }
   .adm-lv .v .ui-error { flex-basis: 100%; }
+  .evs { display: grid; gap: 4px; }
+  .ev { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: var(--t-small); }
+  .adm-lv.top { align-items: start; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
 </style>
