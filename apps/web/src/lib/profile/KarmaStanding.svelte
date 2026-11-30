@@ -47,7 +47,7 @@
         {points(toGo)} to go. At {count(karma.threshold)}, new uploads are listed without waiting for review.
       {/if}
     </p>
-    <p class="ui-hint line">Lowered by: unlisted -4, removed -10, and -10 for every 30 days without an approved upload{karma.nextDecayAt ? ` (next on ${date(karma.nextDecayAt)})` : ''}.</p>
+    <p class="ui-hint line">{#if karma.paused}Paused: instant approval granted by staff.{:else}Lowered by: unlisted -3, removed -10, and -10 for every 30 days without an upload{karma.nextDecayAt ? ` (next on ${date(karma.nextDecayAt)})` : ''}.{/if}</p>
   </div>
 {/if}
 

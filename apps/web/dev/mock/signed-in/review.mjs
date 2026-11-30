@@ -1,7 +1,7 @@
 // Mock API: signed in/review. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OWNERS } from '../config.mjs';
 import { GLOBAL } from '../set-data.mjs';
-import { CLOSED_REPORTS, FILE_EMOTES, KARMA, KARMA_EVENTS, NSFW_REFUSAL, karmaHistoryOf, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, setReviewReasons } from '../review.mjs';
+import { CLOSED_REPORTS, FILE_EMOTES, INSTANT_FLAG, KARMA, KARMA_EVENTS, NSFW_REFUSAL, instantFlagOf, karmaHistoryOf, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, setReviewReasons } from '../review.mjs';
 import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
@@ -11,6 +11,11 @@ import { anyEmote, err } from '../sets.mjs';
 function settle(e, visibility) {
   if (visibility === 'PRIVATE') Object.assign(e, { visibility: 'PRIVATE', flags: { ...e.flags, private: true } });
   decideListing(e, visibility === 'UNLISTED' ? 'DENIED' : 'APPROVED');
+}
+// A notification to the mock account.
+function tellAccount(kind, payload) {
+  if (noteOff(kind)) return;
+  NOTES.unshift({ id: `01JD8XREV${String(Date.now()).padStart(17, '0')}`, kind, payload: JSON.stringify(payload), createdAt: new Date().toISOString(), read: false });
 }
 // The owner's notification, when the owner is the mock account (the others have no inbox here).
 function tell(e, kind, payload) {
@@ -170,19 +175,26 @@ export function signedInReview(op, body, v, ADMIN) {
     // Uploader karma (ADR 0041): the mock account's own, and staff reading and resetting anyone's.
     case 'MyKarma':
       return { data: { myKarma: karmaOf(ME_ID) } };
-    case 'AccountKarma':
-      if (!ADMIN && v.accountId !== ME_ID) return err('Requires users.view, users.restrict, or users.restrict_uploads.', 'forbidden');
-      return { data: { accountKarma: karmaOf(v.accountId) } };
+    // accountKarma and accountKarmaHistory are public (amendment 2): answered in mock-api.mjs.
     case 'MyKarmaHistory':
       return { data: { myKarma: karmaOf(ME_ID), myKarmaHistory: karmaHistoryOf(ME_ID, v.first) } };
-    case 'AccountKarmaHistory':
-      if (!ADMIN && v.accountId !== ME_ID) return err('Requires users.view, users.restrict, or users.restrict_uploads.', 'forbidden');
-      return { data: { accountKarma: karmaOf(v.accountId), accountKarmaHistory: karmaHistoryOf(v.accountId, v.first) } };
+    // The staff "Instant approval" flag (amendment 2): the mock admin holds uploads.grant_instant.
+    case 'AccountInstantApproval':
+      if (!ADMIN) return err('Requires uploads.grant_instant, users.view, users.restrict, or users.restrict_uploads.', 'forbidden');
+      return { data: { accountInstantApproval: instantFlagOf(v.accountId) } };
+    case 'SetInstantApproval':
+      if (!ADMIN) return err('Requires uploads.grant_instant.', 'forbidden');
+      if (!!v.enabled !== INSTANT_FLAG.has(v.accountId)) {
+        if (v.enabled) INSTANT_FLAG.set(v.accountId, { since: new Date().toISOString(), by: ME_ID });
+        else INSTANT_FLAG.delete(v.accountId);
+        if (v.accountId === ME_ID) tellAccount('account.instant_approval', { enabled: !!v.enabled });
+      }
+      return { data: { setInstantApproval: instantFlagOf(v.accountId) } };
     case 'ResetAccountKarma':
       if (!ADMIN) return err('Requires users.restrict or users.restrict_uploads.', 'forbidden');
       {
         const before = karmaOf(v.accountId).points;
-        KARMA.set(v.accountId, { points: 0, streak: 0, lastApprovedAt: null });
+        KARMA.set(v.accountId, { points: 0, streak: 0, lastApprovedAt: null, decayFrom: null });
         KARMA_EVENTS.set(v.accountId, [{ at: new Date().toISOString(), kind: 'RESET', delta: -before, pointsAfter: 0, streakAfter: 0, emoteId: null, emoteName: null, derived: false }, ...(KARMA_EVENTS.get(v.accountId) ?? [])]);
       }
       return { data: { resetAccountKarma: karmaOf(v.accountId) } };

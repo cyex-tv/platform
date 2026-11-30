@@ -26,7 +26,7 @@ export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
 export const OWNER_SECTIONS = ['account', 'editors', 'notifications'] as const satisfies readonly SectionKey[];
 /** The sections in the rail, for everyone. */
-export const RAIL_SECTIONS = ['cosmetics', 'uploads', 'sets', 'activity'] as const satisfies readonly SectionKey[];
+export const RAIL_SECTIONS = ['cosmetics', 'uploads', 'standing', 'sets', 'activity'] as const satisfies readonly SectionKey[];
 /** A profile section, or a /me page that sits in the profile's rail. */
 export type RailKey = SectionKey | 'channels' | null;
 
@@ -68,7 +68,8 @@ export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   if (manages(r)) out.push('active');
   out.push('cosmetics');
   out.push('uploads');
-  if (r.mine || staffKarma(r)) out.push('standing');
+  // Upload standing is public (ADR 0041, amendment 2): every profile has it.
+  out.push('standing');
   out.push('sets');
   if (r.mine) out.push(...OWNER_SECTIONS);
   else if (staffEditors(r)) out.push('editors');
@@ -122,7 +123,8 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
 /** The profile's rail: the same public rows for every viewer (Cosmetics, Uploaded emotes, Emote sets, Activity), the current one marked. */
 export function profileRail(accountId: string, current: RailKey, activity: boolean): RailGroup[] {
   const item = (k: SectionKey): RailItem => ({ href: sectionHref(accountId, k), label: LABEL[k], icon: ICON[k], current: current === k });
-  const keys: SectionKey[] = activity ? ['cosmetics', 'uploads', 'sets', 'activity'] : ['cosmetics', 'uploads', 'sets'];
+  // Upload standing is public (ADR 0041, amendment 2), right after Uploaded emotes.
+  const keys: SectionKey[] = activity ? ['cosmetics', 'uploads', 'standing', 'sets', 'activity'] : ['cosmetics', 'uploads', 'standing', 'sets'];
   return [{ items: keys.map(item) }];
 }
 
@@ -160,7 +162,7 @@ export function staffTabs(accountId: string, r: Relation, current: SectionKey | 
 
 /**
  * The profile's tab row, in this order: the owner's Overview, Cosmetics, Uploaded emotes, Upload
- * standing (the owner and staff who read karma), Emote sets, the off-row section you are on (Active emotes), the owner's Account, Editors and
+ * standing (public), Emote sets, the off-row section you are on (Active emotes), the owner's Account, Editors and
  * Notifications, then Activity last. Everyone else gets the public rows in that same order.
  * Exactly one tab is current.
  */
@@ -169,11 +171,8 @@ export function profileTabs(accountId: string, r: Relation, section: SectionKey,
   const overview: RailItem[] = r.mine || staffView(r) ? [{ href: sectionHref(accountId, 'overview'), label: LABEL.overview, icon: ICON.overview, current: section === 'overview' }] : [];
   const extra = stripExtra(path, section === 'overview' ? null : section);
   const own = [...ownerTabs(accountId, r, section), ...staffTabs(accountId, r, section)];
-  const rest = stripTabs(profileRail(accountId, section, activity), extra);
-  // Upload standing (the owner's, and staff who read karma) right after Uploaded emotes.
-  const standing: RailItem[] = r.mine || staffKarma(r) ? [{ href: sectionHref(accountId, 'standing'), label: LABEL.standing, icon: ICON.standing, current: section === 'standing' }] : [];
-  const at = rest.findIndex((t) => t.href === sectionHref(accountId, 'uploads')) + 1;
-  const row = [...rest.slice(0, at), ...standing, ...rest.slice(at)];
+  // Upload standing is one of the public rows (amendment 2), right after Uploaded emotes.
+  const row = stripTabs(profileRail(accountId, section, activity), extra);
   // Activity is the last tab, after the owner's own.
   const last = row.filter((t) => t.href === sectionHref(accountId, 'activity'));
   return [...overview, ...row.filter((t) => !last.includes(t)), ...own, ...last];

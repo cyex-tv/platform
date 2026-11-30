@@ -63,13 +63,13 @@ export function stepChart(series: readonly Point[], threshold: number, box: Box)
   return { line, area, y, x, dots, ticks: ticks.sort((a, b) => a - b), from, to };
 }
 
-/** What a change was, in a short phrase. */
+/** What a change was, in a short, plain phrase: the tab is public (amendment 2), so nothing names staff. */
 export const KIND_LABEL: Record<KarmaEventKind, string> = {
   APPROVED: 'Emote approved',
-  DENIED: 'Unlisted by staff',
-  REMOVED: 'Removed by staff',
-  RESET: 'Reset by staff',
-  DECAY: 'Inactivity',
+  DENIED: 'Unlisted',
+  REMOVED: 'Removed',
+  RESET: 'Reset',
+  DECAY: 'No uploads for 30 days',
 };
 
 /** What an approval adds when it makes the streak `streak` (ADR 0041): +1 to the 10th, +2 to the 20th, +3 after. */

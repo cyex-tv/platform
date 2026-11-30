@@ -83,6 +83,11 @@ suite('describe', () => {
     expect(strip(describe('cosmetic.revoked', j({ kind: 'badge', name: 'Early' })).text)).toBe('The Early badge was removed from your account.');
     expect(describe('cosmetic.granted', j({ kind: 'paint' })).href).toBe('/me/cosmetics');
   });
+
+  it('words the staff instant approval flag both ways', () => {
+    expect(describe('account.instant_approval', j({ enabled: true })).text).toMatch(/^Staff gave your account instant approval\./);
+    expect(describe('account.instant_approval', j({ enabled: false })).text).toMatch(/^Staff removed instant approval/);
+  });
   it('old transfer requests read as what happened, with nothing to answer (requests are retired)', () => {
     const p = { emote_id: 'E1', name: 'Pog', request_id: 'R1', from_name: 'Ana', to_name: 'Bo', actor_name: 'Bo' };
     const asked = describe('emote.transfer_requested', j({ ...p, role: 'owner' }));

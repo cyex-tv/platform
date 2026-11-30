@@ -179,5 +179,31 @@ export const KARMA_FIELDS = graphql(`
     instantApproval
     lastApprovedAt
     nextDecayAt
+    paused
+  }
+`);
+
+// The staff-set "Instant approval" flag (ADR 0041, amendment 2): uploads approved instantly
+// whatever the points, the rating paused. Read with uploads.grant_instant or a karma reader's
+// permission; set with uploads.grant_instant.
+export const ACCOUNT_INSTANT_APPROVAL = graphql(`
+  query AccountInstantApproval($accountId: String!) {
+    accountInstantApproval(accountId: $accountId) {
+      accountId
+      enabled
+      since
+      by
+    }
+  }
+`);
+
+export const SET_INSTANT_APPROVAL = graphql(`
+  mutation SetInstantApproval($accountId: String!, $enabled: Boolean!) {
+    setInstantApproval(accountId: $accountId, enabled: $enabled) {
+      accountId
+      enabled
+      since
+      by
+    }
   }
 `);

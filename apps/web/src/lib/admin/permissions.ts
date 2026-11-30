@@ -40,6 +40,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('users.sessions', 'View sign-in sessions', 'View a user’s active sessions and last-used times. Session tokens are never shown.'),
       p('users.notes', 'Staff notes', 'Read and add staff-only notes on user accounts.'),
       p('editors.manage_any', "Manage any user’s editors", "Add, edit, and remove editors on any user’s account on their behalf."),
+      p('uploads.grant_instant', 'Grant instant approval', 'Give an account instant approval directly: its uploads skip review whatever its upload standing, which is paused meanwhile. The account is notified.'),
     ],
   },
   {
@@ -167,4 +168,5 @@ export const USER_PAGE_PERMISSIONS = [
   'cosmetics.grant',
   'entitlements.view',
   'billing.view',
+  'uploads.grant_instant',
 ];

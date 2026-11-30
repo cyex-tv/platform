@@ -19,6 +19,7 @@ export const KIND_GROUPS: KindGroup[] = [
       k('emote.taken_down', 'Taken down', 'Staff removed one of your emotes from cyex.tv. Always on.'),
       k('emote.merged', 'Merged', 'Your emote was merged into another, or another was merged into yours.'),
       k('emote.import_finished', 'Import finished', 'Bringing in your emotes from 7TV, BTTV or FFZ is done.'),
+      k('account.instant_approval', 'Instant approval', 'Staff turned instant approval for your uploads on or off.'),
     ],
   },
   {

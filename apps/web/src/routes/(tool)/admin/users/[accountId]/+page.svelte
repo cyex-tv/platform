@@ -33,6 +33,7 @@
   import UserCosmetics from '$lib/admin/UserCosmetics.svelte';
   import AccountEntitlements from '$lib/admin/AccountEntitlements.svelte';
   import AllCosmeticsFlag from '$lib/admin/AllCosmeticsFlag.svelte';
+  import InstantApprovalFlag from '$lib/admin/InstantApprovalFlag.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { lookFor, NO_LOOK, type Look } from '$lib/cosmetics/store.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
@@ -126,6 +127,9 @@
   const canNotes = can('users.notes');
   const canSessions = can('users.sessions');
   const canKarma = can('users.view') || can('users.restrict') || can('users.restrict_uploads');
+  // The staff "Instant approval" flag (ADR 0041, amendment 2): set with uploads.grant_instant, read by karma readers too.
+  const canInstant = canKarma || can('uploads.grant_instant');
+  let karmaKey = $state(0);
   const canBilling = can('billing.view') || can('shop.orders');
   const canGraph = can('entitlements.view') || can('cosmetics.grant');
   // Sessions end when the account is blocked: ask again after a change.
@@ -135,7 +139,7 @@
   const groups = $derived(
     [
       { id: 'overview', label: 'Overview', icon: 'circle-user' as const, show: true },
-      { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions || canKarma },
+      { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions || canInstant },
       { id: 'roles', label: 'Roles', icon: 'key' as const, show: canRoles },
       { id: 'cosmetics', label: 'Cosmetics', icon: 'brush' as const, show: canGraph },
       { id: 'billing', label: 'Billing', icon: 'shopping-bag' as const, show: canBilling },
@@ -217,7 +221,8 @@
           href={tabHref} tabs={groups.map((g) => g.id)} can={{ uploads: canUploads, reports: canReports, notes: canNotes, sessions: canSessions, karma: canKarma }} />
       {:else if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
-        {#if canKarma}<AccountKarma accountId={account.id} />{/if}
+        {#if canKarma}{#key karmaKey}<AccountKarma accountId={account.id} />{/key}{/if}
+        {#if canInstant}<InstantApprovalFlag accountId={account.id} onchange={() => (karmaKey += 1)} />{/if}
         <div class="cols">
           {#if canNotes}<StaffNotes accountId={account.id} />{/if}
           {#if canSessions}<AccountSessions accountId={account.id} refresh={sessionKey} />{/if}

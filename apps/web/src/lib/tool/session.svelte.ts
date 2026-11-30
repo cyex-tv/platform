@@ -119,6 +119,7 @@ export const ADMIN_PERMISSIONS = [
   'emotes.review_personal',
   'emotes.transfer',
   'emotes.merge',
+  'uploads.grant_instant',
 ];
 
 /** Whether the account may open any part of the admin pages. */

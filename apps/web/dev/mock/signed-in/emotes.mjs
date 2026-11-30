@@ -45,6 +45,18 @@ export function signedInEmotes(op, body, v, ADMIN) {
       e.flags.private = e.visibility === 'PRIVATE';
       return { data: { updateEmote: e } };
     }
+    // An emote kept unlisted on upload asks for its public listing (ADR 0041, amendment 2): back to
+    // review like a new upload. The owner, or an editor with EMOTE_MANAGE.
+    case 'RequestEmoteListing': {
+      const e = MINE.find((x) => x.id === v.id) ?? (managed(anyEmote(v.id)) ? anyEmote(v.id) : null);
+      if (!e) return err(findEmote(v.id) ? 'Only the emote’s owner can ask for its listing.' : 'Not found.', findEmote(v.id) ? 'forbidden' : 'not_found');
+      if (e.approvals?.listingRequested !== false || e.state !== 'APPROVED')
+        return err('Only an emote kept unlisted can be sent to review for a public listing.', 'listing_not_requestable');
+      e.state = 'PENDING';
+      e.approvals = { ...e.approvals, listingRequested: true };
+      logEmote(e.id, 'emote.listing_requested', { state: 'pending', listing_requested: true });
+      return { data: { requestEmoteListing: e } };
+    }
     case 'DeleteEmote': {
       const i = MINE.findIndex((x) => x.id === v.id);
       // Staff with emotes.delete_any (the mock admin), and editors with EMOTE_MANAGE, delete others'.
