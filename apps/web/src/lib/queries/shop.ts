@@ -175,6 +175,7 @@ export const CODE_BATCH_FIELDS = graphql(`
     itemName
     badgeIds
     paintIds
+    eventIds
     codeCount
     usesPerCode
     redemptions

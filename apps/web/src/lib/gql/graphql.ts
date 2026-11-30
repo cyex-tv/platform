@@ -164,6 +164,8 @@ export type CodeBatchInput = {
   badgeIds?: Array<string>;
   /** 1 to 1000 codes. */
   count: number;
+  /** Events whose event set a code gives as well (ADR 0044), with the event's badges and paints. */
+  eventIds?: Array<string>;
   /** RFC 3339, in the future. */
   expiresAt?: string | null | undefined;
   /** A shop item whose cosmetics a code gives. */
@@ -189,6 +191,26 @@ export type CreateBadgeInput = {
   name: string;
   /** 1 to 64 characters. */
   tooltip: string;
+};
+
+/** `createEvent`. The event starts as a draft with an empty event set. */
+export type CreateEvent = {
+  badgeIds?: Array<string>;
+  bannerImageId?: string | null | undefined;
+  /** The event set's slots, 1 to 100 (default 20). */
+  capacity?: number | null | undefined;
+  /** RFC 3339. */
+  claimFrom?: string | null | undefined;
+  claimRoleId?: string | null | undefined;
+  /** RFC 3339, after `claimFrom`. */
+  claimUntil?: string | null | undefined;
+  /** Up to 1.000 characters. */
+  description?: string | null | undefined;
+  paintIds?: Array<string>;
+  /** 1 to 48 lowercase letters, digits and dashes, not starting or ending with a dash. */
+  slug: string;
+  /** 1 to 64 characters. */
+  title: string;
 };
 
 export type CreateRoleInput = {
@@ -334,6 +356,34 @@ export type EntitlementSource =
   | 'GRANT'
   | 'PURCHASE';
 
+/** `grantEventSetList`: the platform the logins or IDs are on. */
+export type EventListGrant = {
+  platform: Platform;
+  reason?: string | null | undefined;
+  /** Up to 1.000 logins or numeric platform user IDs. */
+  users: Array<string>;
+};
+
+/** How an account came to hold an event set. */
+export type EventSetSource =
+  /** The account claimed it during the event's claim window. */
+  | 'CLAIM'
+  /** A redeemed code. */
+  | 'CODE'
+  /** Staff gave it to the account (`grantEventSet`). */
+  | 'GRANT'
+  /** Staff gave it with a list of logins or IDs (`grantEventSetList`). */
+  | 'LIST';
+
+/**
+ * Where an event is in its life. Drafts are for staff only; live and ended events have a
+ * public page. Holders keep their event set whatever the state.
+ */
+export type EventState =
+  | 'DRAFT'
+  | 'ENDED'
+  | 'LIVE';
+
 /** What changed. On the event WebSocket these are written `set.emote_added` and so on. */
 export type EventType =
   | 'CHANNEL_ACTIVE_SET_CHANGED'
@@ -343,6 +393,11 @@ export type EventType =
   | 'COSMETIC_DELETED'
   | 'COSMETIC_UPDATED'
   | 'EMOTE_UPDATED'
+  /**
+   * Another global set is active now (ADR 0045), on the `global` topic and the topic of the
+   * set that was active: refetch `GET /v1/sets/global`. `set_id` is the new one.
+   */
+  | 'GLOBAL_SET_CHANGED'
   | 'PERSONAL_UPDATED'
   /** Too much was missed: refetch what you show. */
   | 'RESYNC'
@@ -368,6 +423,8 @@ export type GrantCosmeticInput = {
 /** What an entitlement is of. */
 export type GrantKind =
   | 'BADGE'
+  /** An event set (ADR 0044): `itemId` is the set, `itemName` its event's title. */
+  | 'EVENT_SET'
   | 'PAINT'
   | 'ROLE';
 
@@ -652,6 +709,15 @@ export type SessionKind =
 
 export type SetKind =
   | 'CHANNEL'
+  /**
+   * An event set (ADR 0044): staff-made, no owner, shown in chat for every account that earned
+   * it.
+   */
+  | 'EVENT'
+  /**
+   * A global set (D12). Staff may keep several (seasonal versions, ADR 0045); exactly one is
+   * active, and that one is what `globalSet` and `GET /v1/sets/global` answer.
+   */
   | 'GLOBAL'
   | 'PERSONAL';
 
@@ -751,6 +817,22 @@ export type UpdateEmoteInput = {
    */
   visibility?: EmoteVisibility | null | undefined;
   zeroWidth?: boolean | null | undefined;
+};
+
+/** `updateEvent`. What is left out stays; an empty string clears an optional field. */
+export type UpdateEvent = {
+  /** The whole new list, when given. */
+  badgeIds?: Array<string> | null | undefined;
+  bannerImageId?: string | null | undefined;
+  claimFrom?: string | null | undefined;
+  claimRoleId?: string | null | undefined;
+  claimUntil?: string | null | undefined;
+  description?: string | null | undefined;
+  paintIds?: Array<string> | null | undefined;
+  slug?: string | null | undefined;
+  /** `LIVE` publishes a draft; `ENDED` ends it (holders keep their set). Never back to draft. */
+  state?: EventState | null | undefined;
+  title?: string | null | undefined;
 };
 
 export type UpdateRoleInput = {
@@ -945,6 +1027,80 @@ export type EmoteActivityQueryVariables = Exact<{
 
 
 export type EmoteActivityQuery = { emoteActivityPage: { next: string | null, entries: Array<{ id: string, kind: ActivityKind, fromName: string | null, toName: string | null, createdAt: string, actor: { id: string, displayName: string, avatar: string | null }, set: { id: string, name: string } | null, emote: { id: string, name: string, host: string, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, badge: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null, paint: { fromId: string | null, fromName: string | null, toId: string | null, toName: string | null } | null }> } };
+
+export type AdminEventFieldsFragment = { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> };
+
+export type AdminEventsQueryVariables = Exact<{
+  state?: EventState | null | undefined;
+}>;
+
+
+export type AdminEventsQuery = { events: Array<{ id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> }> };
+
+export type AdminEventQueryVariables = Exact<{
+  slug: string;
+}>;
+
+
+export type AdminEventQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } | null };
+
+export type CreateEventMutationVariables = Exact<{
+  input: CreateEvent;
+}>;
+
+
+export type CreateEventMutation = { createEvent: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } };
+
+export type UpdateEventMutationVariables = Exact<{
+  id: string;
+  input: UpdateEvent;
+}>;
+
+
+export type UpdateEventMutation = { updateEvent: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleId: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, createdAt: string, updatedAt: string, set: { id: string, name: string, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string } }> }, badges: Array<{ id: string, name: string }>, paints: Array<{ id: string, name: string }> } };
+
+export type DeleteEventMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteEventMutation = { deleteEvent: boolean };
+
+export type GrantEventSetMutationVariables = Exact<{
+  eventId: string;
+  accountId: string;
+  reason?: string | null | undefined;
+}>;
+
+
+export type GrantEventSetMutation = { grantEventSet: boolean };
+
+export type GrantEventSetListMutationVariables = Exact<{
+  eventId: string;
+  input: EventListGrant;
+}>;
+
+
+export type GrantEventSetListMutation = { grantEventSetList: { granted: Array<string>, already: Array<string>, notFound: Array<string> } };
+
+export type RevokeEventSetMutationVariables = Exact<{
+  eventId: string;
+  accountId: string;
+  reason?: string | null | undefined;
+}>;
+
+
+export type RevokeEventSetMutation = { revokeEventSet: boolean };
+
+export type EventHoldersQueryVariables = Exact<{
+  eventId: string;
+  search?: string | null | undefined;
+  page?: number | null | undefined;
+  perPage?: number | null | undefined;
+}>;
+
+
+export type EventHoldersQuery = { eventHolders: { total: number, items: Array<{ source: EventSetSource, reason: string | null, grantedAt: string, account: { id: string, displayName: string }, grantedBy: { id: string, displayName: string } | null }> } };
 
 export type UserQueryVariables = Exact<{
   platform: Platform;
@@ -1418,6 +1574,63 @@ export type EmoteTrendingQueryVariables = Exact<{
 
 
 export type EmoteTrendingQuery = { emoteTrending: { rank: number, channels: number, window: TrendingWindow } | null };
+
+export type EventPageQueryVariables = Exact<{
+  slug: string;
+}>;
+
+
+export type EventPageQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, held: boolean | null, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, set: { id: string, name: string, capacity: number, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }, badges: Array<{ id: string, name: string, tooltip: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
+
+export type AccountEventSetsQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountEventSetsQuery = { accountEventSets: Array<{ source: EventSetSource, earnedAt: string, event: { id: string, slug: string, title: string, state: EventState }, set: { id: string, name: string, kind: SetKind, capacity: number, slotsUsed: number, emotes: Array<{ name: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } }> };
+
+export type ClaimEventMutationVariables = Exact<{
+  eventId: string;
+}>;
+
+
+export type ClaimEventMutation = { claimEvent: { id: string, held: boolean | null, holderCount: number, claimOpen: boolean } };
+
+export type GlobalSetsFieldsFragment = { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null };
+
+export type GlobalSetsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type GlobalSetsQuery = { globalSets: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
+
+export type CreateGlobalSetMutationVariables = Exact<{
+  name: string;
+  copyFrom?: string | null | undefined;
+}>;
+
+
+export type CreateGlobalSetMutation = { createGlobalSet: { id: string, name: string } };
+
+export type SetActiveGlobalSetMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type SetActiveGlobalSetMutation = { setActiveGlobalSet: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
+
+export type ScheduleGlobalSetMutationVariables = Exact<{
+  id: string;
+  startsAt: string;
+  endsAt?: string | null | undefined;
+}>;
+
+
+export type ScheduleGlobalSetMutation = { scheduleGlobalSet: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
+
+export type CancelGlobalSetScheduleMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CancelGlobalSetScheduleMutation = { cancelGlobalSetSchedule: { activeId: string, sets: Array<{ id: string, name: string, emoteCount: number, capacity: number, active: boolean, createdAt: string }>, schedule: { setId: string, startsAt: string, endsAt: string | null, revertSetId: string | null } | null } };
 
 export type ImportJobFieldsFragment = { id: string, provider: ImportProvider, state: ImportJobState, total: number, done: number, imported: number, skipped: number, failed: number, error: string | null, createdAt: string, finishedAt: string | null, items: Array<{ externalId: string, name: string, outcome: ImportOutcome, reason: string | null, emoteId: string | null }> };
 
@@ -2058,7 +2271,7 @@ export type RefundOrderMutationVariables = Exact<{
 
 export type RefundOrderMutation = { refundOrder: { providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null } };
 
-export type CodeBatchFieldsFragment = { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null };
+export type CodeBatchFieldsFragment = { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null };
 
 export type CodeBatchesQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -2066,21 +2279,21 @@ export type CodeBatchesQueryVariables = Exact<{
 }>;
 
 
-export type CodeBatchesQuery = { codeBatches: { total: number, items: Array<{ id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null }> } };
+export type CodeBatchesQuery = { codeBatches: { total: number, items: Array<{ id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null }> } };
 
 export type CreateCodeBatchMutationVariables = Exact<{
   input: CodeBatchInput;
 }>;
 
 
-export type CreateCodeBatchMutation = { createCodeBatch: { codes: Array<string>, batch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null } } };
+export type CreateCodeBatchMutation = { createCodeBatch: { codes: Array<string>, batch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null } } };
 
 export type DisableCodeBatchMutationVariables = Exact<{
   id: string;
 }>;
 
 
-export type DisableCodeBatchMutation = { disableCodeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null } };
+export type DisableCodeBatchMutation = { disableCodeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, createdBy: { id: string, displayName: string } | null } };
 
 export type ShopCountsQueryVariables = Exact<{
   items: boolean;
@@ -2297,6 +2510,44 @@ export const StudioPaintFieldsFragmentDoc = new TypedDocumentString(`
   updatedAt
 }
     `, {"fragmentName":"StudioPaintFields"}) as unknown as TypedDocumentString<StudioPaintFieldsFragment, unknown>;
+export const AdminEventFieldsFragmentDoc = new TypedDocumentString(`
+    fragment AdminEventFields on EmoteEvent {
+  id
+  slug
+  title
+  description
+  state
+  claimFrom
+  claimUntil
+  claimRoleId
+  claimRoleName
+  claimOpen
+  holderCount
+  createdAt
+  updatedAt
+  set {
+    id
+    name
+    capacity
+    slotsUsed
+    emotes {
+      name
+      emote {
+        id
+        name
+      }
+    }
+  }
+  badges {
+    id
+    name
+  }
+  paints {
+    id
+    name
+  }
+}
+    `, {"fragmentName":"AdminEventFields"}) as unknown as TypedDocumentString<AdminEventFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
     fragment WebhookFields on Webhook {
   id
@@ -2325,6 +2576,25 @@ export const AccountEditorFieldsFragmentDoc = new TypedDocumentString(`
   grantedAt
 }
     `, {"fragmentName":"AccountEditorFields"}) as unknown as TypedDocumentString<AccountEditorFieldsFragment, unknown>;
+export const GlobalSetsFieldsFragmentDoc = new TypedDocumentString(`
+    fragment GlobalSetsFields on GlobalSets {
+  activeId
+  sets {
+    id
+    name
+    emoteCount
+    capacity
+    active
+    createdAt
+  }
+  schedule {
+    setId
+    startsAt
+    endsAt
+    revertSetId
+  }
+}
+    `, {"fragmentName":"GlobalSetsFields"}) as unknown as TypedDocumentString<GlobalSetsFieldsFragment, unknown>;
 export const ImportJobFieldsFragmentDoc = new TypedDocumentString(`
     fragment ImportJobFields on ImportJob {
   id
@@ -2744,6 +3014,7 @@ export const CodeBatchFieldsFragmentDoc = new TypedDocumentString(`
   itemName
   badgeIds
   paintIds
+  eventIds
   codeCount
   usesPerCode
   redemptions
@@ -3204,6 +3475,218 @@ export const EmoteActivityDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EmoteActivityQuery, EmoteActivityQueryVariables>;
+export const AdminEventsDocument = new TypedDocumentString(`
+    query AdminEvents($state: EventState) {
+  events(state: $state) {
+    ...AdminEventFields
+  }
+}
+    fragment AdminEventFields on EmoteEvent {
+  id
+  slug
+  title
+  description
+  state
+  claimFrom
+  claimUntil
+  claimRoleId
+  claimRoleName
+  claimOpen
+  holderCount
+  createdAt
+  updatedAt
+  set {
+    id
+    name
+    capacity
+    slotsUsed
+    emotes {
+      name
+      emote {
+        id
+        name
+      }
+    }
+  }
+  badges {
+    id
+    name
+  }
+  paints {
+    id
+    name
+  }
+}`) as unknown as TypedDocumentString<AdminEventsQuery, AdminEventsQueryVariables>;
+export const AdminEventDocument = new TypedDocumentString(`
+    query AdminEvent($slug: String!) {
+  event(slug: $slug) {
+    ...AdminEventFields
+  }
+}
+    fragment AdminEventFields on EmoteEvent {
+  id
+  slug
+  title
+  description
+  state
+  claimFrom
+  claimUntil
+  claimRoleId
+  claimRoleName
+  claimOpen
+  holderCount
+  createdAt
+  updatedAt
+  set {
+    id
+    name
+    capacity
+    slotsUsed
+    emotes {
+      name
+      emote {
+        id
+        name
+      }
+    }
+  }
+  badges {
+    id
+    name
+  }
+  paints {
+    id
+    name
+  }
+}`) as unknown as TypedDocumentString<AdminEventQuery, AdminEventQueryVariables>;
+export const CreateEventDocument = new TypedDocumentString(`
+    mutation CreateEvent($input: CreateEvent!) {
+  createEvent(input: $input) {
+    ...AdminEventFields
+  }
+}
+    fragment AdminEventFields on EmoteEvent {
+  id
+  slug
+  title
+  description
+  state
+  claimFrom
+  claimUntil
+  claimRoleId
+  claimRoleName
+  claimOpen
+  holderCount
+  createdAt
+  updatedAt
+  set {
+    id
+    name
+    capacity
+    slotsUsed
+    emotes {
+      name
+      emote {
+        id
+        name
+      }
+    }
+  }
+  badges {
+    id
+    name
+  }
+  paints {
+    id
+    name
+  }
+}`) as unknown as TypedDocumentString<CreateEventMutation, CreateEventMutationVariables>;
+export const UpdateEventDocument = new TypedDocumentString(`
+    mutation UpdateEvent($id: String!, $input: UpdateEvent!) {
+  updateEvent(id: $id, input: $input) {
+    ...AdminEventFields
+  }
+}
+    fragment AdminEventFields on EmoteEvent {
+  id
+  slug
+  title
+  description
+  state
+  claimFrom
+  claimUntil
+  claimRoleId
+  claimRoleName
+  claimOpen
+  holderCount
+  createdAt
+  updatedAt
+  set {
+    id
+    name
+    capacity
+    slotsUsed
+    emotes {
+      name
+      emote {
+        id
+        name
+      }
+    }
+  }
+  badges {
+    id
+    name
+  }
+  paints {
+    id
+    name
+  }
+}`) as unknown as TypedDocumentString<UpdateEventMutation, UpdateEventMutationVariables>;
+export const DeleteEventDocument = new TypedDocumentString(`
+    mutation DeleteEvent($id: String!) {
+  deleteEvent(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteEventMutation, DeleteEventMutationVariables>;
+export const GrantEventSetDocument = new TypedDocumentString(`
+    mutation GrantEventSet($eventId: String!, $accountId: String!, $reason: String) {
+  grantEventSet(eventId: $eventId, accountId: $accountId, reason: $reason)
+}
+    `) as unknown as TypedDocumentString<GrantEventSetMutation, GrantEventSetMutationVariables>;
+export const GrantEventSetListDocument = new TypedDocumentString(`
+    mutation GrantEventSetList($eventId: String!, $input: EventListGrant!) {
+  grantEventSetList(eventId: $eventId, input: $input) {
+    granted
+    already
+    notFound
+  }
+}
+    `) as unknown as TypedDocumentString<GrantEventSetListMutation, GrantEventSetListMutationVariables>;
+export const RevokeEventSetDocument = new TypedDocumentString(`
+    mutation RevokeEventSet($eventId: String!, $accountId: String!, $reason: String) {
+  revokeEventSet(eventId: $eventId, accountId: $accountId, reason: $reason)
+}
+    `) as unknown as TypedDocumentString<RevokeEventSetMutation, RevokeEventSetMutationVariables>;
+export const EventHoldersDocument = new TypedDocumentString(`
+    query EventHolders($eventId: String!, $search: String, $page: Int, $perPage: Int) {
+  eventHolders(eventId: $eventId, search: $search, page: $page, perPage: $perPage) {
+    total
+    items {
+      account {
+        id
+        displayName
+      }
+      source
+      reason
+      grantedBy {
+        id
+        displayName
+      }
+      grantedAt
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<EventHoldersQuery, EventHoldersQueryVariables>;
 export const UserDocument = new TypedDocumentString(`
     query User($platform: Platform!, $login: String!) {
   channelByLogin(platform: $platform, login: $login) {
@@ -4512,6 +4995,295 @@ export const EmoteTrendingDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EmoteTrendingQuery, EmoteTrendingQueryVariables>;
+export const EventPageDocument = new TypedDocumentString(`
+    query EventPage($slug: String!) {
+  event(slug: $slug) {
+    id
+    slug
+    title
+    description
+    banner {
+      ...CosmeticImageFields
+    }
+    state
+    claimFrom
+    claimUntil
+    claimRoleName
+    claimOpen
+    holderCount
+    held
+    set {
+      id
+      name
+      capacity
+      emotes {
+        name
+        zeroWidth
+        addedAt
+        emote {
+          ...EmoteFields
+        }
+      }
+    }
+    badges {
+      ...BadgeFields
+    }
+    paints {
+      ...PaintFields
+    }
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}`) as unknown as TypedDocumentString<EventPageQuery, EventPageQueryVariables>;
+export const AccountEventSetsDocument = new TypedDocumentString(`
+    query AccountEventSets($accountId: String!) {
+  accountEventSets(accountId: $accountId) {
+    event {
+      id
+      slug
+      title
+      state
+    }
+    set {
+      id
+      name
+      kind
+      capacity
+      slotsUsed
+      emotes {
+        name
+        emote {
+          ...EmoteFields
+        }
+      }
+    }
+    source
+    earnedAt
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}`) as unknown as TypedDocumentString<AccountEventSetsQuery, AccountEventSetsQueryVariables>;
+export const ClaimEventDocument = new TypedDocumentString(`
+    mutation ClaimEvent($eventId: String!) {
+  claimEvent(eventId: $eventId) {
+    id
+    held
+    holderCount
+    claimOpen
+  }
+}
+    `) as unknown as TypedDocumentString<ClaimEventMutation, ClaimEventMutationVariables>;
+export const GlobalSetsDocument = new TypedDocumentString(`
+    query GlobalSets {
+  globalSets {
+    ...GlobalSetsFields
+  }
+}
+    fragment GlobalSetsFields on GlobalSets {
+  activeId
+  sets {
+    id
+    name
+    emoteCount
+    capacity
+    active
+    createdAt
+  }
+  schedule {
+    setId
+    startsAt
+    endsAt
+    revertSetId
+  }
+}`) as unknown as TypedDocumentString<GlobalSetsQuery, GlobalSetsQueryVariables>;
+export const CreateGlobalSetDocument = new TypedDocumentString(`
+    mutation CreateGlobalSet($name: String!, $copyFrom: String) {
+  createGlobalSet(name: $name, copyFrom: $copyFrom) {
+    id
+    name
+  }
+}
+    `) as unknown as TypedDocumentString<CreateGlobalSetMutation, CreateGlobalSetMutationVariables>;
+export const SetActiveGlobalSetDocument = new TypedDocumentString(`
+    mutation SetActiveGlobalSet($id: String!) {
+  setActiveGlobalSet(id: $id) {
+    ...GlobalSetsFields
+  }
+}
+    fragment GlobalSetsFields on GlobalSets {
+  activeId
+  sets {
+    id
+    name
+    emoteCount
+    capacity
+    active
+    createdAt
+  }
+  schedule {
+    setId
+    startsAt
+    endsAt
+    revertSetId
+  }
+}`) as unknown as TypedDocumentString<SetActiveGlobalSetMutation, SetActiveGlobalSetMutationVariables>;
+export const ScheduleGlobalSetDocument = new TypedDocumentString(`
+    mutation ScheduleGlobalSet($id: String!, $startsAt: String!, $endsAt: String) {
+  scheduleGlobalSet(id: $id, startsAt: $startsAt, endsAt: $endsAt) {
+    ...GlobalSetsFields
+  }
+}
+    fragment GlobalSetsFields on GlobalSets {
+  activeId
+  sets {
+    id
+    name
+    emoteCount
+    capacity
+    active
+    createdAt
+  }
+  schedule {
+    setId
+    startsAt
+    endsAt
+    revertSetId
+  }
+}`) as unknown as TypedDocumentString<ScheduleGlobalSetMutation, ScheduleGlobalSetMutationVariables>;
+export const CancelGlobalSetScheduleDocument = new TypedDocumentString(`
+    mutation CancelGlobalSetSchedule {
+  cancelGlobalSetSchedule {
+    ...GlobalSetsFields
+  }
+}
+    fragment GlobalSetsFields on GlobalSets {
+  activeId
+  sets {
+    id
+    name
+    emoteCount
+    capacity
+    active
+    createdAt
+  }
+  schedule {
+    setId
+    startsAt
+    endsAt
+    revertSetId
+  }
+}`) as unknown as TypedDocumentString<CancelGlobalSetScheduleMutation, CancelGlobalSetScheduleMutationVariables>;
 export const ImportSourcesDocument = new TypedDocumentString(`
     query ImportSources {
   importSources {
@@ -6732,6 +7504,7 @@ export const CodeBatchesDocument = new TypedDocumentString(`
   itemName
   badgeIds
   paintIds
+  eventIds
   codeCount
   usesPerCode
   redemptions
@@ -6760,6 +7533,7 @@ export const CreateCodeBatchDocument = new TypedDocumentString(`
   itemName
   badgeIds
   paintIds
+  eventIds
   codeCount
   usesPerCode
   redemptions
@@ -6785,6 +7559,7 @@ export const DisableCodeBatchDocument = new TypedDocumentString(`
   itemName
   badgeIds
   paintIds
+  eventIds
   codeCount
   usesPerCode
   redemptions

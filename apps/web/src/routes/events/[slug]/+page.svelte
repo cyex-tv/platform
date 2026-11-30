@@ -1,0 +1,234 @@
+<script lang="ts">
+  // An event (ADR 0044): a staff campaign that gives one event set, and maybe badges and paints.
+  // Public: the banner, the title and description, how to earn it (the claim window and its role),
+  // the set's emotes in the browse grid, the badges and paints it gives, and how many people hold
+  // it (a count, never names). Claim shows for a signed-in viewer who doesn't hold it while the
+  // window is open; a holder sees "You have this", a signed-out viewer a sign-in link. The server
+  // answers without the session, so once the viewer is known the page asks again from the browser
+  // for `held` (and for a draft, which only staff may open).
+  import { page } from '$app/state';
+  import { ApiError, gql } from '$lib/api';
+  import BrowseGrid from '$lib/components/browse/BrowseGrid.svelte';
+  import { EMPTY } from '$lib/components/browse/selection';
+  import FactRows from '$lib/components/FactRows.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import PanelBlock from '$lib/components/PanelBlock.svelte';
+  import State from '$lib/components/State.svelte';
+  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
+  import { safeUrl } from '$lib/cosmetics/paint';
+  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
+  import { reduced } from '$lib/cosmetics/reduced.svelte';
+  import { forgetProfile } from '$lib/profile/data.svelte';
+  import { clean, count, date } from '$lib/format';
+  import { CLAIM_EVENT, EVENT_PAGE } from '$lib/queries';
+  import type { EventPageQuery } from '$lib/gql/graphql';
+  import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
+  import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
+  import { session } from '$lib/tool/session.svelte';
+
+  type Event = NonNullable<EventPageQuery['event']>;
+  let { data } = $props();
+
+  // What the browser read once the viewer was known (`held` is only answered to a signed-in caller).
+  let late = $state<{ slug: string; event: Event | null } | null>(null);
+  $effect(() => {
+    if (!session.me) return;
+    const slug = data.slug;
+    let gone = false;
+    gql(EVENT_PAGE, { slug })
+      .then((r) => {
+        if (!gone) late = { slug, event: r.event ?? null };
+      })
+      .catch(() => {
+        if (!gone) late = { slug, event: null };
+      });
+    return () => (gone = true);
+  });
+  const asked = $derived(late?.slug === data.slug ? late : null);
+  // Signed in with nothing found yet: wait for the browser's own read before saying "not found".
+  const checking = $derived(!data.event && !!session.me && !asked);
+  // What a claim changed, until the page is read again.
+  let claimed = $state<{ id: string; held: boolean; holderCount: number; claimOpen: boolean } | null>(null);
+  const base = $derived<Event | null>(asked?.event ?? data.event ?? null);
+  const ev = $derived(base && claimed?.id === base.id ? { ...base, ...claimed } : base);
+  const title = $derived(ev ? clean(ev.title) : '');
+  // Signed in but the browser's read hasn't come back: `held` isn't known yet, so Claim waits.
+  const knownHeld = $derived(!session.me || !!asked || claimed?.id === ev?.id);
+
+  // The widest picture file of the banner (its still frame under reduced motion).
+  const banner = $derived.by(() => {
+    const img = ev?.banner;
+    if (!img) return null;
+    const stills = reduced.on && img.animated ? img.files.filter((f) => f.isStatic) : img.files.filter((f) => !f.isStatic);
+    const pool = stills.length ? stills : img.files;
+    const f = pool.reduce<(typeof pool)[number] | null>((a, b) => (!a || b.width > a.width ? b : a), null);
+    const url = f ? safeUrl(`${img.host.replace(/\/+$/, '')}/${f.name}`) : null;
+    return url && f ? { url, width: f.width, height: f.height } : null;
+  });
+
+  const members = $derived(ev?.set.emotes ?? []);
+  const cards = $derived(members.map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined })));
+
+  const span = $derived.by(() => {
+    if (!ev) return '';
+    const { claimFrom: from, claimUntil: until } = ev;
+    if (from && until) return `Claim from ${date(from)} to ${date(until)}.`;
+    if (from) return `Claim from ${date(from)}, with no end date.`;
+    if (until) return `Claim until ${date(until)}.`;
+    return '';
+  });
+  const hasClaim = $derived(!!ev && !!(ev.claimFrom || ev.claimUntil));
+  const stateLabel = $derived(ev?.state === 'LIVE' ? 'Live' : ev?.state === 'ENDED' ? 'Ended' : 'Draft');
+
+  let busy = $state(false);
+  let failure = $state('');
+  const MESSAGES: Record<string, string> = {
+    claim_closed: 'The claim for this event is closed.',
+    claim_role_required: 'Only accounts with the required role can claim this event set.',
+    already_held: 'You already have this event set.',
+  };
+  async function claim() {
+    if (!ev || busy) return;
+    const { id, holderCount, claimOpen } = ev;
+    busy = true;
+    failure = '';
+    try {
+      const r = (await gql(CLAIM_EVENT, { eventId: id })).claimEvent;
+      claimed = { id: r.id, held: !!r.held, holderCount: r.holderCount, claimOpen: r.claimOpen };
+      forgetProfile('library:events:');
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : '';
+      failure = MESSAGES[code] ?? (e instanceof ApiError ? e.message : 'Couldn’t claim it. Try again.');
+      if (code === 'already_held') claimed = { id, held: true, holderCount, claimOpen };
+    } finally {
+      busy = false;
+    }
+  }
+  const signin = $derived(`/signin?back=${encodeURIComponent(page.url.pathname)}`);
+</script>
+
+<svelte:head>
+  {#if ev}
+    <title>{title} - cyex.tv</title>
+  {:else}
+    <title>{checking ? 'Loading event' : 'Event not found'} - cyex.tv</title>
+  {/if}
+</svelte:head>
+
+{#snippet side(e: Event)}
+  <PanelBlock title="Claim">
+    <div class="claim">
+      {#if e.held}
+        <p class="have" data-testid="event-held"><Icon name="check" size={16} />You have this</p>
+        <p class="pb-hint">Its emotes show wherever you chat.</p>
+      {:else if !session.me}
+        {#if e.claimOpen}
+          {#if session.known}
+            <a class="btn btn-s btn-primary" href={signin}><Icon name="sparkles" size={16} />Sign in to claim</a>
+          {:else}
+            <button class="btn btn-s btn-primary" type="button" disabled><Icon name="sparkles" size={16} />Claim</button>
+          {/if}
+        {:else}
+          <p class="pb-hint">{hasClaim ? 'The claim is closed.' : 'This event set can’t be claimed.'}</p>
+        {/if}
+      {:else if e.claimOpen}
+        <button class="btn btn-s btn-primary" type="button" disabled={busy || !knownHeld} onclick={claim}><Icon name="sparkles" size={16} />Claim</button>
+      {:else}
+        <p class="pb-hint">{hasClaim ? 'The claim is closed.' : 'This event set can’t be claimed.'}</p>
+      {/if}
+      {#if failure}<p class="fail" role="alert">{failure}</p>{/if}
+    </div>
+  </PanelBlock>
+  <PanelBlock title="Details">
+    <FactRows label="Details" items={[
+      { label: 'Status', value: stateLabel },
+      { label: 'Held by', value: `${count(e.holderCount)} ${e.holderCount === 1 ? 'person' : 'people'}` },
+      { label: 'Emotes', value: `${count(members.length)} of ${count(e.set.capacity)}` },
+    ]} />
+  </PanelBlock>
+  <PanelBlock title="How to earn">
+    <ul class="how">
+      {#if hasClaim}
+        <li>{span}{e.claimRoleName ? ` Open to accounts with the ${clean(e.claimRoleName)} role.` : ' Open to anyone signed in.'}</li>
+      {:else}
+        <li>Not open to claim.</li>
+      {/if}
+      <li>Staff can give it to you, and a redeem code can include it.</li>
+    </ul>
+  </PanelBlock>
+  {#if e.badges.length || e.paints.length}
+    <PanelBlock title="Also gives">
+      <ul class="gives">
+        {#each e.badges as b (b.id)}
+          <li><BadgeIcon badge={b} size={28} label /><span><span class="sr-only">Badge: </span>{clean(b.name)}</span></li>
+        {/each}
+        {#each e.paints as p (p.id)}
+          <li class="paint"><span class="sr-only">Paint: </span><PaintedName name={clean(p.name)} paint={p} /></li>
+        {/each}
+      </ul>
+    </PanelBlock>
+  {/if}
+{/snippet}
+
+{#if ev}
+  {#key ev.id}
+    <InspectorLayout title="Event" label="About {title}" testid="event-panel">
+      {#snippet panel()}{@render side(ev)}{/snippet}
+      {#snippet head()}
+        <header class="head" aria-labelledby="event-h">
+          {#if banner}
+            <img class="banner" src={banner.url} width={banner.width} height={banner.height} alt="" />
+          {/if}
+          <h1 class="page-title" id="event-h"><bdi>{title}</bdi></h1>
+          <p class="meta">
+            <span class="state" class:live={ev.state === 'LIVE'}>{stateLabel}</span>
+            <span><span class="ui-num">{count(ev.holderCount)}</span> {ev.holderCount === 1 ? 'person has' : 'people have'} this set</span>
+          </p>
+          {#if ev.description.trim()}<p class="about">{clean(ev.description)}</p>{/if}
+        </header>
+      {/snippet}
+      <h2 class="sec">Emotes in {clean(ev.set.name)}</h2>
+      {#if members.length}
+        <BrowseGrid sheet items={cards} eager={12} label="Emotes in {title}" selecting={false} sel={EMPTY} onstep={() => {}} onstart={() => {}} />
+      {:else}
+        <State title="No emotes yet.">Staff haven’t added any emotes to this set.</State>
+      {/if}
+    </InspectorLayout>
+  {/key}
+{:else if checking}
+  <ColumnLayout top>
+    <div class="missing"><State kind="loading" title="Loading event…" /></div>
+  </ColumnLayout>
+{:else}
+  <ColumnLayout top>
+    <div class="missing">
+      <State level={1} role="status" title="Event not found.">
+        The link may be wrong, or the event isn’t public yet.
+        {#snippet actions()}
+          <a class="btn btn-s btn-primary" href="/search">Browse emotes</a>
+          <a class="btn btn-s" href="/">Home</a>
+        {/snippet}
+      </State>
+    </div>
+  </ColumnLayout>
+{/if}
+
+<style>
+  .head { display: grid; gap: 10px; margin-bottom: 20px; }
+  .head h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .banner { display: block; width: 100%; height: auto; max-height: 240px; object-fit: cover; border-radius: var(--radius); background: var(--surface); }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0; font-size: var(--t-small); color: var(--muted); }
+  .state { padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--t-fine); }
+  .state.live { color: var(--green); border-color: currentColor; }
+  .about { margin: 0; max-width: var(--measure); color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+  .sec { margin: 0 0 12px; font-size: var(--t-small); font-weight: 600; color: var(--muted); }
+  .claim { display: grid; gap: 10px; justify-items: start; }
+  .claim .btn { width: 100%; }
+  .have { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; color: var(--green); }
+  .fail { margin: 0; font-size: var(--t-small); color: var(--red); }
+  .how { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: var(--t-small); color: var(--muted); }
+  .gives { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .gives li { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--t-small); font-weight: 600; }
+  .gives .paint { font-size: var(--t-body); }
+  .missing { display: grid; gap: 16px; min-height: 50svh; align-content: start; padding-bottom: 40px; }
+</style>

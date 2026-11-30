@@ -5,6 +5,7 @@
 import { gql } from '$lib/api';
 import type {
   AccountEditorsQuery,
+  AccountEventSetsQuery,
   AccountProfileQuery,
   AccountRolesQuery,
   EditorOfQuery,
@@ -12,7 +13,7 @@ import type {
   ProfileEditedQuery,
   ProfileMineQuery,
 } from '$lib/gql/graphql';
-import { ACCOUNT_EDITORS, ACCOUNT_PROFILE, ACCOUNT_ROLES, ACCOUNT_SETS, EDITOR_OF, MY_ROLES, PROFILE_EDITED, PROFILE_MINE } from '$lib/queries';
+import { ACCOUNT_EDITORS, ACCOUNT_EVENT_SETS, ACCOUNT_PROFILE, ACCOUNT_ROLES, ACCOUNT_SETS, EDITOR_OF, MY_ROLES, PROFILE_EDITED, PROFILE_MINE } from '$lib/queries';
 import { session, type Me } from '$lib/tool/session.svelte';
 import { effective } from '$lib/tool/editors';
 import { NOBODY, type Relation } from './rows';
@@ -81,6 +82,14 @@ export const editorsOf = (accountId: string, mine: boolean) =>
 /** An account's listed sets as cards: what anyone sees on its profile. */
 export const publicSetsOf = (accountId: string) =>
   once(`library:public:${accountId}`, () => gql(ACCOUNT_SETS, { accountId }).then((r) => r.accountSets));
+
+/** The event sets an account earned, newest first (public: they show in chat anyway); [] when the read fails. */
+export const eventSetsOf = (accountId: string) =>
+  once(`library:events:${accountId}`, () =>
+    gql(ACCOUNT_EVENT_SETS, { accountId })
+      .then((r) => r.accountEventSets ?? [])
+      .catch(() => [] as AccountEventSetsQuery['accountEventSets']),
+  );
 
 /** The account's channels and sets: your own, or (from what you edit) the account's. */
 export function libraryOf(accountId: string, mine: boolean): Promise<{ channels: Channel[]; sets: ProfileSet[] }> {

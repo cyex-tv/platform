@@ -90,7 +90,7 @@ export function extensionRead(method, pathname, body, query = new URLSearchParam
     }
     if (ids.length > 100) return { status: 400, body: { error: 'too_many', message: 'Look up at most 100 users at once.' } };
     const mine = [...new Set(ids)].filter((id) => linkedChatter(platform, id) || (platform === 'TWITCH' && id === CHANNELS[0].platformChannelId));
-    return { status: 200, body: { sets: mine.map((id) => ({ platformUserId: id, set: setBody(myPersonal()) })) } };
+    return { status: 200, body: { sets: mine.map((id) => ({ platformUserId: id, set: setBody(myPersonal()) })), event_holders: [], event_sets: [] } };
   }
   return null;
 }
