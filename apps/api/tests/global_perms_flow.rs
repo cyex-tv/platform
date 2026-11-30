@@ -266,11 +266,18 @@ async fn edit_any_and_delete_any_work_on_anyones_emotes_and_are_audited() {
         "emotes.delete_any"
     );
 
-    // The owner deleting their own emote is not a staff action.
+    // The owner deleting their own emote is no staff action, but it is audited too (owner
+    // decision 2026/11/30: the emote page's Activity shows owner changes), marked `via: owner`.
     let own = w.emote(&owner, "ownDelete").await;
     let r = w.gql(&owner, DELETE_EMOTE, json!({ "id": own })).await;
     assert_eq!(r["data"]["deleteEmote"], true, "{r}");
-    assert_eq!(w.audit_rows("emote.deleted").await.len(), 1);
+    let deleted = w.audit_rows("emote.deleted").await;
+    assert_eq!(deleted.len(), 2);
+    let by_owner = deleted
+        .iter()
+        .find(|row| row.actor_account_id == Some(owner.id))
+        .expect("the owner's deletion is audited");
+    assert_eq!(by_owner.after_json.as_ref().unwrap()["via"], "owner");
     w.db.close().await;
 }
 
