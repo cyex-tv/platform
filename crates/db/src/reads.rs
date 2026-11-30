@@ -114,7 +114,8 @@ pub enum QueueTab {
     Limited,
     /// Approved or rejected by a reviewer.
     Resolved,
-    /// The personal queue (ADR 0039): approved, personal use pending.
+    /// The personal queue (ADR 0039): approved, personal use pending, and in at least
+    /// `emotes::PERSONAL_REVIEW_MIN_CHANNELS` channels (ADR 0043).
     Personal,
 }
 
@@ -302,7 +303,13 @@ fn queue_tab(tab: QueueTab) -> &'static str {
         QueueTab::Public => "e.state = 'pending' AND NOT e.private",
         QueueTab::Limited => "e.state = 'pending' AND e.private",
         QueueTab::Resolved => "e.state IN ('approved', 'rejected') AND e.reviewed_at IS NOT NULL",
-        QueueTab::Personal => "e.state = 'approved' AND e.personal_review = 'pending'",
+        // Only once enough channels show it (ADR 0043, `PERSONAL_REVIEW_MIN_CHANNELS`).
+        QueueTab::Personal => {
+            concat!(
+                "e.state = 'approved' AND e.personal_review = 'pending' AND e.channel_count >= ",
+                crate::personal_review_min_channels!()
+            )
+        }
     }
 }
 
@@ -340,16 +347,18 @@ pub async fn queue_top_uploaders(
 /// How many emotes are pending (and of those, how many are not private and how many private),
 /// and how many wait in the personal queue (ADR 0039).
 pub async fn queue_counts(conn: &mut PgConnection) -> DbResult<QueueCounts> {
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(concat!(
         "SELECT count(*) FILTER (WHERE state = 'pending') AS pending,
                 count(*) FILTER (WHERE state = 'pending' AND NOT private) AS public,
                 count(*) FILTER (WHERE state = 'pending' AND private) AS limited,
-                count(*) FILTER (WHERE state = 'approved' AND personal_review = 'pending')
-                    AS personal
+                count(*) FILTER (WHERE state = 'approved' AND personal_review = 'pending'
+                                   AND channel_count >= ",
+        crate::personal_review_min_channels!(),
+        ") AS personal
          FROM emotes
          WHERE deleted_at IS NULL
            AND (state = 'pending' OR (state = 'approved' AND personal_review = 'pending'))",
-    )
+    ))
     .fetch_one(conn)
     .await?)
 }

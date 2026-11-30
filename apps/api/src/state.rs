@@ -42,6 +42,9 @@ pub struct AppState {
     pub key_usage: Arc<crate::developers::Usage>,
     /// Developer API key lookups, found or not (`developers::KeyCache`).
     pub key_cache: Arc<crate::developers::KeyCache>,
+    /// Emote imports from 7TV, BTTV and FFZ (ADR 0043): how the providers are reached. Offline
+    /// unless `with_imports` says otherwise (`main` sets the real one).
+    pub imports: Arc<crate::import::Imports>,
 }
 
 impl AppState {
@@ -59,6 +62,7 @@ impl AppState {
             announcement: Arc::default(),
             key_usage: Arc::default(),
             key_cache: Arc::default(),
+            imports: Arc::new(crate::import::Imports::offline()),
         }
     }
 
@@ -102,6 +106,11 @@ impl AppState {
 
     pub fn with_store(mut self, store: Store) -> Self {
         self.store = Some(store);
+        self
+    }
+
+    pub fn with_imports(mut self, imports: crate::import::Imports) -> Self {
+        self.imports = Arc::new(imports);
         self
     }
 

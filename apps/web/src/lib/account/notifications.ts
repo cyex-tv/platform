@@ -138,6 +138,19 @@ export function describe(kind: string, payload: string | null | undefined): Line
             : `${what} was transferred to ${who('to_name')}.`;
       return { icon: 'arrow-right', text, href: emote && role !== 'from' ? `/emotes/${emote}` : null };
     }
+    case 'emote.import_finished': {
+      const from = { '7tv': '7TV', bttv: 'BTTV', ffz: 'FFZ' }[str(d, 'provider', 10) ?? ''] ?? 'another site';
+      const count = (key: string) => {
+        const v = d[key];
+        return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+      };
+      const n = count('imported');
+      const missed = count('skipped') + count('failed');
+      const text =
+        `Your import from ${from} is done: ${n === 1 ? '1 emote' : `${n} emotes`} came in.` +
+        (missed ? ` ${missed === 1 ? '1 was' : `${missed} were`} left out.` : '');
+      return { icon: 'check', text, href: '/me/emotes' };
+    }
     case 'emote.merged': {
       const src = str(d, 'source_name', 100);
       const tgt = str(d, 'target_name', 100);

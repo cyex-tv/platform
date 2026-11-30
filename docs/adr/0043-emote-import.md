@@ -1,0 +1,55 @@
+# 0043: Importing your own emotes from 7TV, BTTV and FFZ, and stricter personal use
+
+- Status: accepted (owner decisions of 2026/11/30)
+- Date: 2026/11/30
+- Builds on: 0039 (two approvals per emote), 0041 (uploader karma), 0042 (review queue order), 0038 (personal set slots)
+
+## Context
+People arriving from 7TV, BTTV and FFZ have uploaded emotes there already. The owner wants them to bring their own emotes in at sign-up without uploading each again, keeping what those sites decided where it maps. With more emotes coming in at once, the owner also tightened personal use for every emote.
+
+## Decision
+
+**Whose emotes**
+- An account imports only emotes it uploaded on the provider. Ownership: the provider's owner record is linked to a Twitch or Kick account the account signed in with here (its verified identities). It is looked up again when an import starts (no cached answer), and each emote's owner field is checked against the provider user found. Nothing about other people's emotes is stored: anything else in a provider's answer is dropped while it is read.
+- **7TV** (Twitch and Kick): `POST https://7tv.io/v4/gql`, `users.userByConnection(platform, platformId) { id connections ownedEmotes {...} }` for every linked identity; the connection must be listed on the user, and an emote counts when its `ownerId` is that user.
+- **BTTV** (Twitch only): `GET https://api.betterttv.net/3/cached/users/twitch/<id>`, `channelEmotes` uploaded by the channel's own BTTV user, and `sharedEmotes` rows whose uploader's `providerId` is the same Twitch account. Emotes someone uploaded and only shared into other channels aren't reachable without BTTV's private API; the source says so in a plain note.
+- **FFZ** (Twitch only): `GET https://api.frankerfacez.com/v1/user/id/<twitchId>`, then `/v1/emotes?owner=<name>&private=on&per_page=200&page=N` (at most 6 pages); an emote counts when `owner._id` is that FFZ user.
+- Calls are made by the api, never the browser: a descriptive User-Agent, 10 s timeouts, no redirects, only those hosts over HTTPS, answers read up to 4 MB. Lookups go one account at a time and are reused for 5 minutes for the sources list and the preview. A 429 or 5xx reads as "provider unavailable".
+
+**Status carry-over**
+- 7TV: `publicListed` → public listing approved; not listed (public or private) → listing pending; `approvedPersonal` → personal use approved, `deniedPersonal` → denied ("Denied for personal use on 7TV."), neither → pending. `private` → offered, unticked by default, imported private. `deleted`, `imagesPending` or no usable image → not offered. `nsfw` → listing pending, never carried. `defaultZeroWidth` → zero-width.
+- BTTV: listing approved. FFZ: `public && status == 1` → listing approved; `public = false` → private (listing pending); `status != 1` → listing pending; `hidden` → not offered. Personal use is always pending for both (they have no such decision).
+- FFZ modifiers: a modifier with no effect flags lays itself over the emote before it, so it comes in zero-width; one with effect flags (flip, rainbow, ...) has no match here and comes in plain, with a note. The flag meanings weren't verified against FFZ; this is the conservative reading.
+- A carried approval has no reviewer and counts as done for karma (`karma_counted`), so it never earns. An emote whose listing is pending goes through normal review, and its verdict moves karma as for any upload.
+
+**Pictures**
+- The best original is downloaded from the provider's CDN only (`cdn.7tv.app`, `cdn.betterttv.net`, `cdn.frankerfacez.com`): 7TV scale 4 (animated WebP, else GIF, for animations; PNG for still ones), BTTV `3x` with the type's extension, FFZ `animated["4"]` else `urls["4"]`. The download is capped at the upload cap (8 MB) and the timeout, then runs through the same checks and storage as an upload (`upload::check_file` and `upload::store_file`: full decode under the emote rules, the blocklist, the original stored, the transcode queued).
+
+**Jobs**
+- `startImport` checks the account may upload (not held, holds `emotes.upload`), looks up ownership, makes a job (`emote_imports`) and runs it in the background on the api; `importJob` reads its progress from `emote_import_items` (one row per emote: imported, skipped or failed, with a plain reason). One running import per account (a partial unique index, `import_running`), at most 1000 emotes (`too_many`), two running at once per api instance. A job that hasn't moved for 10 minutes (the api restarted) reads as failed and frees the slot; starting again skips what came in. The account gets `emote.import_finished` with the counts.
+- Imports don't count against the pending-upload cap or the hourly upload limit (`emotes.imported_from` is set, and those counts leave such emotes out).
+- No duplicates: `imported_emotes (provider, external_id)` is the primary key. A second import skips them ("Already imported."), and the preview marks them. Deleting the imported emote here lets it come again.
+- Every imported emote is audited as `emote.imported` (actor and subject the account; `provider`, `external_id`, name and the statuses given).
+
+**Personal use, for every emote**
+- An emote enters the personal review queue only once it is in at least 5 channels' sets (`emotes::PERSONAL_REVIEW_MIN_CHANNELS`, the stored channel count, ADR 0039's `PERSONAL` tab and `counts.personal`). One constant, so it can be raised later.
+- Personal emotes can't be wider than 3:1. An emote wider than that whose personal use is pending is denied at once with the reason "Personal emotes can't be wider than 3:1.": at upload (audited `emote.approvals_changed`, `"via": "shape"`), at import (also over a provider's approval: our rule wins, and the preview says so), and for existing pending emotes by the migration. The listing isn't touched.
+- The guidelines page says personal emotes are approved much more strictly, similar to how Twitch approves sub emotes, with both rules.
+
+**The model**
+- Migration `20270102000101_emote_import.sql`: `emotes.imported_from`, `account_prefs.import_prompt_seen`, tables `emote_imports`, `emote_import_items`, `imported_emotes`, and the one-off 3:1 denial. Queries in `crates/db/src/imports.rs`; providers in `apps/api/src/import/providers.rs` behind a `Fetch` trait (`HttpFetch` in production, `StaticFetch` in tests, with no network).
+- Erasing an account deletes its `emote_imports` (with their items) and `imported_emotes` rows (`privacy::erase`, listed in `every_reference_to_an_account_is_handled_by_erase`).
+
+**API (additive)**
+- `importSources: [ImportSource!]!` (`provider`, `name`, `available`, `reason` `NO_ACCOUNT` / `NOT_LINKED` / `PROVIDER_UNAVAILABLE`, `message`, `importable`, `alreadyImported`, `note`, `runningJobId`).
+- `importPreview(provider: ImportProvider!): ImportPreview!` (`emotes: [ImportPreviewEmote!]!` with `externalId`, `name`, `tags`, `animated`, `width`, `height`, `originListing`, `originPersonal`, `publicListing`, `personalUse`, `personalReason`, `private`, `zeroWidth`, `notes`, `previewUrl`, `alreadyImported`, `emoteId`, `checked`; `note`; `maxPerImport`).
+- `startImport(input: { provider, externalIds })` and `importJob(id): ImportJob!` (`state` `RUNNING` / `DONE` / `FAILED`, `total`, `done`, `imported`, `skipped`, `failed`, `error`, `items`).
+- `Me.importPromptSeen` and `dismissImportPrompt: Boolean!`, so the website shows its sign-up prompt once.
+- Error codes `import_no_account` (404), `import_not_linked` (409), `import_unavailable` (503), `import_running` (409). Notification kind `emote.import_finished`.
+
+## Consequences
+- New accounts can bring a library in one step, with the decisions 7TV and FFZ already made kept where they map; nothing is listed here that wasn't public there, except BTTV channel emotes, which are public by nature.
+- The personal queue gets smaller: emotes nobody uses wait outside it, and wide ones never reach it. A reviewer can still approve personal use in the edit dialog or with Approve both on a pending upload; the 5-channel rule is about the queue.
+- BTTV imports miss emotes only shared elsewhere until BTTV offers a way to list them.
+- An import that dies with the api is resumed by starting it again, not automatically.
+- Tests: `apps/api/tests/import_flow.rs` (ownership, statuses per provider, private, deleted and NSFW, 3:1 at upload and import, the 5-channel rule, duplicates, one running import, audit, notification, the prompt, erasure), unit tests in `import/providers.rs`, the query tests in `crates/db/tests/queries.rs`, the contract and mock conformance entries, and `apps/web/dev/mock-imports.test.mjs`.

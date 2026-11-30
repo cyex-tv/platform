@@ -392,6 +392,39 @@ export type ImageFormat =
   | 'AVIF'
   | 'WEBP';
 
+/** Where an import job stands. */
+export type ImportJobState =
+  | 'DONE'
+  /** It stopped: `error` says why. What was imported stays. */
+  | 'FAILED'
+  | 'RUNNING';
+
+/** What happened to one emote of an import. */
+export type ImportOutcome =
+  /** It couldn't be brought in: `reason` says why (the picture, the name, ...). */
+  | 'FAILED'
+  | 'IMPORTED'
+  /** Left out on purpose: `reason` says why (already imported, not yours any more, ...). */
+  | 'SKIPPED';
+
+/** A provider emotes can be imported from. */
+export type ImportProvider =
+  /** BetterTTV, for Twitch accounts. */
+  | 'BTTV'
+  /** FrankerFaceZ, for Twitch accounts. */
+  | 'FFZ'
+  /** 7TV, for Twitch and Kick accounts. */
+  | 'SEVEN_TV';
+
+/** Why a provider can't be used right now. */
+export type ImportUnavailableReason =
+  /** The provider needs a platform you haven't linked (BTTV and FFZ: Twitch). */
+  | 'NOT_LINKED'
+  /** None of your linked accounts has an account there. */
+  | 'NO_ACCOUNT'
+  /** The provider couldn't be reached. Try again later. */
+  | 'PROVIDER_UNAVAILABLE';
+
 /** What changed an account's uploader karma (ADR 0041, amendment 1). */
 export type KarmaEventKind =
   /** A reviewer approved one of its uploads for public listing. */
@@ -659,6 +692,15 @@ export type ShopItemInput = {
   stockLimit?: number | null | undefined;
   /** Default false. */
   visible?: boolean | null | undefined;
+};
+
+export type StartImportInput = {
+  /**
+   * The emotes to bring in, by `externalId` (at most 1000). Left out: every emote the preview
+   * ticks by default.
+   */
+  externalIds?: Array<string> | null | undefined;
+  provider: ImportProvider;
 };
 
 /** Where a subscription is in time. */
@@ -1376,6 +1418,44 @@ export type EmoteTrendingQueryVariables = Exact<{
 
 
 export type EmoteTrendingQuery = { emoteTrending: { rank: number, channels: number, window: TrendingWindow } | null };
+
+export type ImportJobFieldsFragment = { id: string, provider: ImportProvider, state: ImportJobState, total: number, done: number, imported: number, skipped: number, failed: number, error: string | null, createdAt: string, finishedAt: string | null, items: Array<{ externalId: string, name: string, outcome: ImportOutcome, reason: string | null, emoteId: string | null }> };
+
+export type ImportSourcesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ImportSourcesQuery = { importSources: Array<{ provider: ImportProvider, name: string, available: boolean, reason: ImportUnavailableReason | null, message: string | null, importable: number, alreadyImported: number, note: string | null, runningJobId: string | null }> };
+
+export type ImportPreviewQueryVariables = Exact<{
+  provider: ImportProvider;
+}>;
+
+
+export type ImportPreviewQuery = { importPreview: { provider: ImportProvider, note: string | null, maxPerImport: number, emotes: Array<{ externalId: string, name: string, tags: Array<string>, animated: boolean, width: number | null, height: number | null, originListing: string, originPersonal: string, publicListing: ApprovalState, personalUse: ApprovalState, personalReason: string | null, private: boolean, zeroWidth: boolean, notes: Array<string>, previewUrl: string, alreadyImported: boolean, emoteId: string | null, checked: boolean }> } };
+
+export type StartImportMutationVariables = Exact<{
+  input: StartImportInput;
+}>;
+
+
+export type StartImportMutation = { startImport: { id: string, provider: ImportProvider, state: ImportJobState, total: number, done: number, imported: number, skipped: number, failed: number, error: string | null, createdAt: string, finishedAt: string | null, items: Array<{ externalId: string, name: string, outcome: ImportOutcome, reason: string | null, emoteId: string | null }> } };
+
+export type ImportJobQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type ImportJobQuery = { importJob: { id: string, provider: ImportProvider, state: ImportJobState, total: number, done: number, imported: number, skipped: number, failed: number, error: string | null, createdAt: string, finishedAt: string | null, items: Array<{ externalId: string, name: string, outcome: ImportOutcome, reason: string | null, emoteId: string | null }> } };
+
+export type ImportPromptSeenQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ImportPromptSeenQuery = { me: { id: string, importPromptSeen: boolean } };
+
+export type DismissImportPromptMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type DismissImportPromptMutation = { dismissImportPrompt: boolean };
 
 export type MyChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -2245,6 +2325,28 @@ export const AccountEditorFieldsFragmentDoc = new TypedDocumentString(`
   grantedAt
 }
     `, {"fragmentName":"AccountEditorFields"}) as unknown as TypedDocumentString<AccountEditorFieldsFragment, unknown>;
+export const ImportJobFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ImportJobFields on ImportJob {
+  id
+  provider
+  state
+  total
+  done
+  imported
+  skipped
+  failed
+  error
+  createdAt
+  finishedAt
+  items {
+    externalId
+    name
+    outcome
+    reason
+    emoteId
+  }
+}
+    `, {"fragmentName":"ImportJobFields"}) as unknown as TypedDocumentString<ImportJobFieldsFragment, unknown>;
 export const EmoteFieldsFragmentDoc = new TypedDocumentString(`
     fragment EmoteFields on Emote {
   id
@@ -4409,6 +4511,115 @@ export const EmoteTrendingDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EmoteTrendingQuery, EmoteTrendingQueryVariables>;
+export const ImportSourcesDocument = new TypedDocumentString(`
+    query ImportSources {
+  importSources {
+    provider
+    name
+    available
+    reason
+    message
+    importable
+    alreadyImported
+    note
+    runningJobId
+  }
+}
+    `) as unknown as TypedDocumentString<ImportSourcesQuery, ImportSourcesQueryVariables>;
+export const ImportPreviewDocument = new TypedDocumentString(`
+    query ImportPreview($provider: ImportProvider!) {
+  importPreview(provider: $provider) {
+    provider
+    note
+    maxPerImport
+    emotes {
+      externalId
+      name
+      tags
+      animated
+      width
+      height
+      originListing
+      originPersonal
+      publicListing
+      personalUse
+      personalReason
+      private
+      zeroWidth
+      notes
+      previewUrl
+      alreadyImported
+      emoteId
+      checked
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ImportPreviewQuery, ImportPreviewQueryVariables>;
+export const StartImportDocument = new TypedDocumentString(`
+    mutation StartImport($input: StartImportInput!) {
+  startImport(input: $input) {
+    ...ImportJobFields
+  }
+}
+    fragment ImportJobFields on ImportJob {
+  id
+  provider
+  state
+  total
+  done
+  imported
+  skipped
+  failed
+  error
+  createdAt
+  finishedAt
+  items {
+    externalId
+    name
+    outcome
+    reason
+    emoteId
+  }
+}`) as unknown as TypedDocumentString<StartImportMutation, StartImportMutationVariables>;
+export const ImportJobDocument = new TypedDocumentString(`
+    query ImportJob($id: String!) {
+  importJob(id: $id) {
+    ...ImportJobFields
+  }
+}
+    fragment ImportJobFields on ImportJob {
+  id
+  provider
+  state
+  total
+  done
+  imported
+  skipped
+  failed
+  error
+  createdAt
+  finishedAt
+  items {
+    externalId
+    name
+    outcome
+    reason
+    emoteId
+  }
+}`) as unknown as TypedDocumentString<ImportJobQuery, ImportJobQueryVariables>;
+export const ImportPromptSeenDocument = new TypedDocumentString(`
+    query ImportPromptSeen {
+  me {
+    id
+    importPromptSeen
+  }
+}
+    `) as unknown as TypedDocumentString<ImportPromptSeenQuery, ImportPromptSeenQueryVariables>;
+export const DismissImportPromptDocument = new TypedDocumentString(`
+    mutation DismissImportPrompt {
+  dismissImportPrompt
+}
+    `) as unknown as TypedDocumentString<DismissImportPromptMutation, DismissImportPromptMutationVariables>;
 export const MyChannelsDocument = new TypedDocumentString(`
     query MyChannels {
   myChannels {

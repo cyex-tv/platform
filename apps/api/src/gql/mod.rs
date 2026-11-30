@@ -24,6 +24,7 @@ mod editors;
 mod emotes;
 mod entitlements;
 mod extensions;
+mod imports;
 mod moderation;
 mod persisted;
 mod personal;
@@ -55,6 +56,7 @@ pub struct Query(
     profile::ProfileQuery,
     activity::ActivityQuery,
     personal::PersonalQuery,
+    imports::ImportQuery,
     editors::EditorQuery,
     cosmetics::CosmeticQuery,
     developers::DeveloperQuery,
@@ -83,6 +85,7 @@ pub struct Mutation(
     review::ReviewMutation,
     moderation::ModerationMutation,
     personal::PersonalMutation,
+    imports::ImportMutation,
     account::AccountSessionMutation,
     developers::DeveloperMutation,
     roles::RoleMutation,

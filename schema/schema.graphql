@@ -1872,6 +1872,226 @@ enum ImageFormat {
 }
 
 """
+An import and its progress.
+"""
+type ImportJob {
+	id: String!
+	provider: ImportProvider!
+	state: ImportJobState!
+	"""
+	Emotes in this import.
+	"""
+	total: Int!
+	"""
+	Emotes handled so far: `imported + skipped + failed`.
+	"""
+	done: Int!
+	imported: Int!
+	skipped: Int!
+	failed: Int!
+	"""
+	Why it stopped, when `FAILED`.
+	"""
+	error: String
+	"""
+	Every emote handled so far, in order.
+	"""
+	items: [ImportJobItem!]!
+	createdAt: String!
+	finishedAt: String
+}
+
+type ImportJobItem {
+	externalId: String!
+	name: String!
+	outcome: ImportOutcome!
+	reason: String
+	"""
+	The emote made, for imported ones.
+	"""
+	emoteId: String
+}
+
+"""
+Where an import job stands.
+"""
+enum ImportJobState {
+	RUNNING
+	DONE
+	"""
+	It stopped: `error` says why. What was imported stays.
+	"""
+	FAILED
+}
+
+"""
+What happened to one emote of an import.
+"""
+enum ImportOutcome {
+	IMPORTED
+	"""
+	Left out on purpose: `reason` says why (already imported, not yours any more, ...).
+	"""
+	SKIPPED
+	"""
+	It couldn't be brought in: `reason` says why (the picture, the name, ...).
+	"""
+	FAILED
+}
+
+"""
+What `importPreview` found.
+"""
+type ImportPreview {
+	provider: ImportProvider!
+	emotes: [ImportPreviewEmote!]!
+	note: String
+	"""
+	The most emotes one import takes (1000).
+	"""
+	maxPerImport: Int!
+}
+
+"""
+One emote you could bring in.
+"""
+type ImportPreviewEmote {
+	"""
+	Its ID at the provider; pass it to `startImport`.
+	"""
+	externalId: String!
+	name: String!
+	tags: [String!]!
+	animated: Boolean!
+	"""
+	The size of the provider's picture, when it says (BTTV often doesn't).
+	"""
+	width: Int
+	height: Int
+	"""
+	Where its listing stands there, in plain words ("Listed publicly on 7TV").
+	"""
+	originListing: String!
+	"""
+	Where its personal use stands there, in plain words.
+	"""
+	originPersonal: String!
+	"""
+	The public listing it gets here.
+	"""
+	publicListing: ApprovalState!
+	"""
+	The personal use it gets here.
+	"""
+	personalUse: ApprovalState!
+	"""
+	Why personal use is decided already (denied there, or wider than 3:1).
+	"""
+	personalReason: String
+	"""
+	It comes in private.
+	"""
+	private: Boolean!
+	zeroWidth: Boolean!
+	"""
+	Plain notes to show with it.
+	"""
+	notes: [String!]!
+	"""
+	A picture of it on the provider's CDN.
+	"""
+	previewUrl: String!
+	"""
+	It came in before; a new import skips it.
+	"""
+	alreadyImported: Boolean!
+	"""
+	The emote it became here, when already imported.
+	"""
+	emoteId: String
+	"""
+	Ticked by default (not private, not imported yet).
+	"""
+	checked: Boolean!
+}
+
+"""
+A provider emotes can be imported from.
+"""
+enum ImportProvider {
+	"""
+	7TV, for Twitch and Kick accounts.
+	"""
+	SEVEN_TV
+	"""
+	BetterTTV, for Twitch accounts.
+	"""
+	BTTV
+	"""
+	FrankerFaceZ, for Twitch accounts.
+	"""
+	FFZ
+}
+
+"""
+One provider, as the import page lists it.
+"""
+type ImportSource {
+	provider: ImportProvider!
+	"""
+	How people write it: `7TV`, `BTTV`, `FFZ`.
+	"""
+	name: String!
+	"""
+	It can be used: an account was found there.
+	"""
+	available: Boolean!
+	"""
+	Why not, when it can't.
+	"""
+	reason: ImportUnavailableReason
+	"""
+	The same in plain words, for the page.
+	"""
+	message: String
+	"""
+	Emotes you could bring in now (yours there, not imported yet).
+	"""
+	importable: Int!
+	"""
+	Emotes you already brought in from it.
+	"""
+	alreadyImported: Int!
+	"""
+	Something to know about this provider (BTTV: emotes only shared into other channels can't
+	be found).
+	"""
+	note: String
+	"""
+	Your import from it that is still running, if any.
+	"""
+	runningJobId: String
+}
+
+"""
+Why a provider can't be used right now.
+"""
+enum ImportUnavailableReason {
+	"""
+	None of your linked accounts has an account there.
+	"""
+	NO_ACCOUNT
+	"""
+	The provider needs a platform you haven't linked (BTTV and FFZ: Twitch).
+	"""
+	NOT_LINKED
+	"""
+	The provider couldn't be reached. Try again later.
+	"""
+	PROVIDER_UNAVAILABLE
+}
+
+"""
 One change to an account's uploader karma.
 """
 type KarmaEvent {
@@ -2009,6 +2229,11 @@ type Me {
 	that aren't public: your profile marks them hidden; others see `AccountProfile.roles`.
 	"""
 	roles: [OwnRole!]!
+	"""
+	The website showed its "bring your emotes from 7TV, BTTV or FFZ" prompt and it was
+	dismissed (`dismissImportPrompt`, ADR 0043): it doesn't show again.
+	"""
+	importPromptSeen: Boolean!
 }
 
 """
@@ -2476,6 +2701,19 @@ type Mutation {
 	Show a creator's emotes again. False when they weren't hidden.
 	"""
 	unhideCreator(accountId: String!): Boolean!
+	"""
+	Imports your own emotes from `input.provider` in the background; read `importJob` for its
+	progress, and you get the `emote.import_finished` notification when it is done. Who owns
+	what is looked up again now. Statuses carry over as ADR 0043 says; imports never earn
+	karma and don't count against your pending uploads. One import of yours runs at a time
+	(`import_running`), with at most 1000 emotes (`too_many`). Emotes imported before are
+	skipped.
+	"""
+	startImport(input: StartImportInput!): ImportJob!
+	"""
+	The website showed you its import prompt: it won't again (`Me.importPromptSeen`).
+	"""
+	dismissImportPrompt: Boolean!
 	"""
 	Sign out one of your sessions, the current one too (then the cookie is cleared). False
 	when you have none with that ID.
@@ -3312,6 +3550,25 @@ type Query {
 	Only you can read it.
 	"""
 	hiddenCreators: [HiddenCreator!]!
+	"""
+	Where you can import your own emotes from: 7TV (Twitch and Kick), BTTV and FFZ (Twitch).
+	For each: whether an account of yours was found there (looked up by the Twitch and Kick
+	accounts you signed in with), why not, how many of your emotes could come and how many
+	came already. Lookups are reused for 5 minutes.
+	"""
+	importSources: [ImportSource!]!
+	"""
+	The emotes you uploaded on `provider` that could come here, with where each stands there
+	and what it gets here. Only your own: an emote counts when the provider's owner is linked
+	to a Twitch or Kick account you signed in with. Deleted, still processing and hidden
+	emotes aren't offered. `import_no_account`, `import_not_linked` or `import_unavailable`
+	when the provider can't be used.
+	"""
+	importPreview(provider: ImportProvider!): ImportPreview!
+	"""
+	One of your imports and its progress.
+	"""
+	importJob(id: String!): ImportJob!
 	"""
 	A set's editors. For its owner, its editors and `sets.edit_any`.
 	"""
@@ -4396,6 +4653,15 @@ type StaffNote {
 	authorId: String
 	body: String!
 	createdAt: String!
+}
+
+input StartImportInput {
+	provider: ImportProvider!
+	"""
+	The emotes to bring in, by `externalId` (at most 1000). Left out: every emote the preview
+	ticks by default.
+	"""
+	externalIds: [String!]
 }
 
 type Subscription {

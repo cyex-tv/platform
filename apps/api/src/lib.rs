@@ -19,6 +19,7 @@ pub mod editors;
 pub mod errors;
 pub mod gql;
 pub mod idempotency;
+pub mod import;
 pub mod karma;
 pub mod limits;
 pub mod merge;

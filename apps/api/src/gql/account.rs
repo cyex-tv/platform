@@ -78,6 +78,9 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
             .created_at
             .to_rfc3339_opts(SecondsFormat::Millis, true),
         display_platform,
+        import_prompt_seen: cyex_tv_db::imports::prompt_seen(&mut conn, account.id)
+            .await
+            .map_err(internal)?,
     })
 }
 

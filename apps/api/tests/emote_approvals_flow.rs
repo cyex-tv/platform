@@ -260,6 +260,19 @@ impl World {
             .collect()
     }
 
+    /// Shows the emote in enough channels for the personal queue (ADR 0043), as the worker's
+    /// stored count would after it was added to them.
+    async fn in_channels(&self, emote: &str) {
+        let id = self.db.row(emote).await;
+        let mut conn = self.db.conn().await;
+        sqlx::query("UPDATE emotes SET channel_count = $2 WHERE id = $1")
+            .bind(id)
+            .bind(emotes::PERSONAL_REVIEW_MIN_CHANNELS)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+
     /// The account's personal set (every account has one, ADR 0038).
     async fn personal_set(&self, user: &User) -> String {
         let mut conn = self.db.conn().await;
@@ -537,6 +550,14 @@ async fn the_personal_queue_and_its_permission() {
         json!({ "ids": [id], "i": { "publicListing": "APPROVE" } }),
     )
     .await;
+    // Not in enough channels yet: it waits outside the personal queue (ADR 0043).
+    let q = w
+        .ok(&helper, QUEUE, json!({ "f": { "tab": "PERSONAL" } }))
+        .await["reviewQueue"]
+        .clone();
+    assert_eq!(q["total"], 0);
+    assert_eq!(q["counts"]["personal"], 0);
+    w.in_channels(&id).await;
     let q = w
         .ok(&helper, QUEUE, json!({ "f": { "tab": "PERSONAL" } }))
         .await["reviewQueue"]
@@ -836,6 +857,7 @@ async fn the_rail_count_for_personal_use_follows_its_permission() {
         json!({ "ids": [id], "i": { "publicListing": "APPROVE" } }),
     )
     .await;
+    w.in_channels(&id).await;
 
     // Only the personal permission: the personal count, and the main queue stays closed.
     let r = w
