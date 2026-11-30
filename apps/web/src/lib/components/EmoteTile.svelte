@@ -98,8 +98,10 @@
   }
   const wide = $derived(isWide(e));
   const dims = $derived(size(e));
-  // The picture fills 80% of the box height; its shown width picks the right file.
-  const shownW = $derived(Math.round((TILE_ART[density] * 0.8 * dims.width) / dims.height));
+  // The picture fits a square of 80% of the box height (one tile for every emote: a wide one is
+  // scaled down to the square's width, centred, its shape kept); its shown width picks the file.
+  const side = $derived(TILE_ART[density] * 0.8);
+  const shownW = $derived(Math.round(dims.width >= dims.height ? side : (side * dims.width) / dims.height));
   // Type marks (animated, zero-width, wide) are in the link's name only; nothing is drawn over the
   // picture (every emote plays anyway, and a label over the art read as a stray tag).
   const kinds = $derived(
@@ -110,7 +112,6 @@
 
 <a
   class="tile {density}"
-  class:wide
   class:picked={selected}
   role={onpick ? 'checkbox' : undefined}
   aria-checked={onpick ? selected : undefined}
@@ -165,10 +166,11 @@
   @media (hover: hover) and (pointer: fine) { .flag:hover::after { opacity: 1; translate: 0 0; transition-delay: 120ms; } }
   @media (prefers-reduced-motion: reduce) { .flag::after { translate: none; } }
   .compact .flag { width: 18px; height: 18px; }
-  /* A fixed art box: however wide the picture, it fits inside (contain) and never widens the tile. */
+  /* A fixed art box with a square in it: however wide the picture, it fits the square (contain,
+     centred) and never widens the tile. */
   .art { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 100%; min-width: 0;
     height: var(--art); margin-bottom: 8px; overflow: hidden; }
-  .art :global(.pic) { grid-area: 1 / 1; display: block; height: calc(var(--art) * .8); width: auto; min-width: 0; max-width: 100%; object-fit: contain; }
+  .art :global(.pic) { grid-area: 1 / 1; display: block; width: calc(var(--art) * .8); height: calc(var(--art) * .8); min-width: 0; max-width: 100%; object-fit: contain; }
   .art :global(.pic.fade) { opacity: 0; }
   .art :global(.pic:not(.fade)) { transition: opacity var(--dur-color); }
   /* The rank: plain tabular text on the tile's ground; the top three in the accent. */
