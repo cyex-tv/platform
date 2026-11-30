@@ -1340,7 +1340,7 @@ pub async fn grant(
     let account = parse_id(&input.account_id)?;
     let cosmetic = parse_id(&input.cosmetic_id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT_ALL]).await?;
+    require_any(&mut conn, caller, &[permissions::COSMETICS_GRANT]).await?;
     rate_limited(state, caller)?;
     let live = accounts::get(&mut conn, account)
         .await
