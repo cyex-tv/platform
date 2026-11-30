@@ -19,8 +19,8 @@ use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, cookies, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::emotes::{self, NewEmote};
-use cyex_tv_db::roles;
 use cyex_tv_db::sessions::{self, SessionKind};
+use cyex_tv_db::{channels, roles};
 use cyex_tv_shared::model::{EmoteState, Platform};
 use cyex_tv_storage::Store;
 use http_body_util::BodyExt;
@@ -74,7 +74,7 @@ impl World {
         })
     }
 
-    /// A Twitch user named `login` with a website session and the given permissions (one role).
+    /// A Twitch user named `login` with a channel, a website session and the given permissions (one role).
     async fn user(&self, twitch_id: &str, login: &str, perms: &[&str]) -> User {
         let mut conn = self.db.conn().await;
         let signed = accounts::sign_in(
@@ -86,6 +86,15 @@ impl World {
                 display_name: login,
                 avatar: None,
             },
+        )
+        .await
+        .unwrap();
+        channels::upsert(
+            &mut conn,
+            signed.account.id,
+            Platform::Twitch,
+            twitch_id,
+            login,
         )
         .await
         .unwrap();
@@ -323,12 +332,15 @@ async fn deleted_emotes_are_for_staff_with_view_deleted_only() {
     let r = w
         .ok(Some(&holder), QUICK, json!({ "q": "goneZ", "d": true }))
         .await;
-    assert_eq!(ids(&r, "quickSearch"), std::slice::from_ref(&e));
+    // Live results plus the deleted one: `goneZap` first (name prefix), then `goneKeep` (a
+    // similar name, from 3 characters on).
+    assert_eq!(ids(&r, "quickSearch"), [e.clone(), kept.clone()]);
     assert!(r["quickSearch"]["emotes"][0]["deleted"]["at"].is_string());
+    assert!(r["quickSearch"]["emotes"][1]["deleted"].is_null());
     let r = w
         .ok(Some(&holder), QUICK, json!({ "q": "goneZ", "d": false }))
         .await;
-    assert!(ids(&r, "quickSearch").is_empty());
+    assert_eq!(ids(&r, "quickSearch"), std::slice::from_ref(&kept));
     for user in [None, Some(&plain)] {
         for query in [SEARCH, QUICK] {
             let r = w.gql(user, query, json!({ "q": "gone", "d": true })).await;
