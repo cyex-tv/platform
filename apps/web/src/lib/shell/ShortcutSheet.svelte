@@ -34,15 +34,12 @@
   }
 
   // A click on the backdrop (the dialog box itself, outside its content) closes it.
-  function onclick(e: MouseEvent) {
-    if (e.target === dialog) shortcuts.open = false;
-  }
 </script>
 
 <svelte:window onkeydown={onwindowkey} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog class="ui-dialog keys" bind:this={dialog} aria-labelledby="keys-title" {onclose} {onclick}>
+<dialog class="ui-dialog keys" bind:this={dialog} aria-labelledby="keys-title" {onclose}>
   <div class="inner">
     <header class="head">
       <h2 id="keys-title">Keyboard shortcuts</h2>

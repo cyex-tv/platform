@@ -100,9 +100,6 @@
     e.preventDefault();
     close();
   }
-  function backdrop(e: MouseEvent) {
-    if (e.target === dialog) close();
-  }
 
   // ---- Choose.
   function toggleChosen(p: F.Provider, on: boolean) {
@@ -195,7 +192,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog class="ui-dialog import-dialog" bind:this={dialog} aria-labelledby="import-title" aria-describedby="import-line" oncancel={cancel} onclose={closed} onclick={backdrop}>
+<dialog class="ui-dialog import-dialog" bind:this={dialog} aria-labelledby="import-title" aria-describedby="import-line" oncancel={cancel} onclose={closed}>
   <div class="panel">
     <header class="top">
       <div class="text">

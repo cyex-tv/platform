@@ -62,7 +62,8 @@ describe('Dialog', () => {
     const undo = installDialogRules();
     // jsdom lays nothing out: the dialog's box is 0 by 0 at the corner, so (300, 300) is outside it.
     const clickAt = async (d: HTMLElement, x: number, from = x) => {
-      await fireEvent.mouseDown(d, { clientX: from, clientY: from });
+      // The test DOM has no PointerEvent: a mouse event named pointerdown carries the place.
+      d.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: from, clientY: from }));
       await fireEvent.click(d, { clientX: x, clientY: x, detail: 1 });
     };
     const plain = setup();

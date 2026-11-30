@@ -189,7 +189,7 @@
       {/snippet}
       <h2 class="sec">Emotes in {clean(ev.set.name)}</h2>
       {#if members.length}
-        <BrowseGrid sheet items={cards} eager={12} label="Emotes in {title}" selecting={false} sel={EMPTY} onstep={() => {}} onstart={() => {}} />
+        <BrowseGrid items={cards} eager={12} label="Emotes in {title}" selecting={false} sel={EMPTY} onstep={() => {}} onstart={() => {}} />
       {:else}
         <State title="No emotes yet.">Staff haven’t added any emotes to this set.</State>
       {/if}

@@ -65,9 +65,10 @@ export function installDialogRules(): () => void {
   });
   mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
 
-  // The press that started the click: a click only closes when it began outside too.
+  // The press that started the click: a click only closes when it began outside too. A pointer
+  // event, so a press whose mouse events were cancelled (drag-select in a grid) still counts.
   let start: { d: HTMLDialogElement; out: boolean } | null = null;
-  const down = (e: MouseEvent) => {
+  const down = (e: PointerEvent) => {
     const d = e.target instanceof HTMLDialogElement && e.target.open ? e.target : null;
     start = d ? { d, out: outside(d, e.clientX, e.clientY) } : null;
   };
@@ -81,11 +82,11 @@ export function installDialogRules(): () => void {
     if (e.detail === 0) return; // a keyboard "click" (Enter/Space) has no place on the page
     requestClose(d);
   };
-  document.addEventListener('mousedown', down, true);
+  document.addEventListener('pointerdown', down, true);
   document.addEventListener('click', click, true);
   return () => {
     mo.disconnect();
-    document.removeEventListener('mousedown', down, true);
+    document.removeEventListener('pointerdown', down, true);
     document.removeEventListener('click', click, true);
   };
 }

@@ -73,10 +73,6 @@
     close();
   }
 
-  function onclick(e: MouseEvent) {
-    // The panel fills the dialog, so a click that lands on the dialog itself was on the backdrop.
-    if (e.target === dialog) close();
-  }
 
   // Drag to dismiss: follows the finger 1:1 downwards, resists upwards.
   let drag: { y: number; t: number; dy: number; v: number } | null = null;
@@ -113,7 +109,7 @@
   }
 </script>
 
-<dialog class="sheet" bind:this={dialog} aria-label={label} {oncancel} {onclick}>
+<dialog class="sheet" bind:this={dialog} aria-label={label} {oncancel}>
   <div class="panel" bind:this={panel}>
     <div class="grab" onpointerdown={down} onpointermove={moveDrag} onpointerup={up} onpointercancel={up} role="presentation">
       <span class="handle" aria-hidden="true"></span>

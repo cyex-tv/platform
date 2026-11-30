@@ -142,7 +142,7 @@
 {#if importWhy && !first}<p class="why">Importing from other platforms isn’t possible right now. {importWhy}</p>{/if}
 
 {#if first}
-  <EmoteGrid sheet items={[]} loading skeletons={12} creator={false} />
+  <EmoteGrid items={[]} loading skeletons={12} creator={false} />
 {:else if problem && !items.length}
   <Problem cause="server" onretry={more} />
 {:else if !items.length}
@@ -152,7 +152,7 @@
   </State>
 {:else}
   <div class="grid-top" class:dim={busy} bind:this={top}>
-    <EmoteGrid sheet {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} href={(e) => `/me/emotes/${e.id}`} {note} menu={extras} />
+    <EmoteGrid {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} href={(e) => `/me/emotes/${e.id}`} {note} menu={extras} />
   </div>
   {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
   <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} {total} perPage={PER_PAGE} label="Upload pages" /></div>
