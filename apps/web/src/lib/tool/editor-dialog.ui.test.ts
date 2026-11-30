@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EditorDialog from './EditorDialog.svelte';
 
@@ -86,7 +87,7 @@ describe('the sets dropdown', () => {
     openDialog();
     await fireEvent.click(trigger());
     expect(panel()).not.toBeNull();
-    await fireEvent.pointerDown(screen.getByText('Everything'));
+    await fireEvent.pointerDown(screen.getByText('Admin'));
     await vi.waitFor(() => expect(panel()).toBeNull());
     expect(document.querySelector('dialog')!.hasAttribute('open')).toBe(true);
   });
@@ -153,5 +154,69 @@ describe('the permissions', () => {
     const tip = document.getElementById(sets.getAttribute('aria-describedby')!)!;
     expect(tip.getAttribute('role')).toBe('tooltip');
     expect(tip.textContent).toMatch(/resize/);
+  });
+});
+
+describe('Admin and the group headings', () => {
+  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+  const admin = () => screen.getByRole('checkbox', { name: /^Admin/ }) as HTMLInputElement;
+
+  it('a group heading ticks every permission in its group, and is tri-state', async () => {
+    openDialog({}, { permissions: [] });
+    const emotes = box('Emotes');
+    expect(emotes.checked).toBe(false);
+    expect(emotes.indeterminate).toBe(false);
+    await fireEvent.click(box('Upload'));
+    expect(emotes.checked).toBe(false);
+    expect(emotes.indeterminate).toBe(true);
+    await fireEvent.click(emotes);
+    expect(box('Upload').checked).toBe(true);
+    expect(box('Manage').checked).toBe(true);
+    expect(emotes.checked).toBe(true);
+    expect(emotes.indeterminate).toBe(false);
+    // Other groups are left as they were.
+    expect(box('Edit set emotes').checked).toBe(false);
+    await fireEvent.click(emotes);
+    expect(box('Upload').checked).toBe(false);
+    expect(box('Manage').checked).toBe(false);
+  });
+
+  it('Admin ticks everything, unticks everything, and shows a dash when only some are ticked', async () => {
+    openDialog({}, { permissions: ['EMOTES'] });
+    await tick();
+    expect(admin().checked).toBe(false);
+    expect(admin().indeterminate).toBe(true);
+    await fireEvent.click(admin());
+    expect(screen.getAllByRole('checkbox', { name: /^(?!Admin)/ }).filter((b) => !(b as HTMLInputElement).closest('.sets')).every((b) => (b as HTMLInputElement).checked)).toBe(true);
+    expect(box('Billing and subscription').checked).toBe(true);
+    expect(admin().indeterminate).toBe(false);
+    await fireEvent.click(admin());
+    expect(box('Edit set emotes').checked).toBe(false);
+    expect(admin().checked).toBe(false);
+    expect(admin().indeterminate).toBe(false);
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('with only some permissions held, the heading and Admin count only those', async () => {
+    openDialog({ held: new Set(['EMOTES', 'EMOTE_UPLOAD']) }, { permissions: [] });
+    expect(box('Channels').disabled).toBe(true);
+    await fireEvent.click(box('Emotes'));
+    expect(box('Upload').checked).toBe(true);
+    expect(box('Manage').checked).toBe(false);
+    expect(box('Emotes').checked).toBe(true);
+    await fireEvent.click(admin());
+    expect(box('Edit set emotes').checked).toBe(true);
+    expect(admin().checked).toBe(true);
+  });
+
+  it('opens pre-filled for an editor, and leaves the sets out when there are none to pick', async () => {
+    openDialog({ sets: null }, { permissions: ['SETS', 'CHANNELS'] });
+    await tick();
+    expect(box('Create and manage sets').checked).toBe(true);
+    expect(box('Channel settings').checked).toBe(true);
+    expect(box('Edit set emotes').checked).toBe(false);
+    expect(box('Emote sets').indeterminate).toBe(true);
+    expect(box('Channels').checked).toBe(true);
+    expect(screen.queryByRole('button', { name: /Sets they can edit/ })).toBeNull();
   });
 });

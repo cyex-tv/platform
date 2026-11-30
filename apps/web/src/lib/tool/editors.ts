@@ -108,6 +108,22 @@ export function setAll(on: boolean, offer: readonly PermissionInfo[]): EditorPer
   return on ? ordered(offer.map((p) => p.key)) : [];
 }
 
+/** A tickbox over several permissions: all ticked, some (indeterminate), or none. */
+export type Tri = 'all' | 'some' | 'none';
+
+/** Where a set of tickboxes stands, counting only the ones you may grant. */
+export function triState(perms: readonly EditorPermission[], offer: readonly PermissionInfo[]): Tri {
+  const on = offer.filter((p) => perms.includes(p.key)).length;
+  if (on === 0) return 'none';
+  return on === offer.length ? 'all' : 'some';
+}
+
+/** A group's heading tickbox: ticks or unticks every permission in it that you may grant, leaving the rest. */
+export function setGroup(perms: readonly EditorPermission[], group: PermissionGroup, held: ReadonlySet<EditorPermission>, on: boolean): EditorPermission[] {
+  const keys = group.items.filter((p) => held.has(p.key)).map((p) => p.key);
+  return ordered(on ? [...perms, ...keys] : perms.filter((k) => !keys.includes(k)));
+}
+
 type Grant = { account: { id: string }; permissions: readonly EditorPermission[]; allSets?: boolean; setIds?: readonly string[] };
 
 /** What you may do on `ownerId`'s account: every permission when it's yours. */

@@ -102,6 +102,13 @@ type Documents = {
     "\n  query FindPeople($query: String!, $page: Int, $perPage: Int, $after: String) {\n    searchAccounts(query: $query, page: $page, perPage: $perPage, after: $after) {\n      total\n      page\n      perPage\n      next\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": typeof types.FindPeopleDocument,
     "\n  query Emote($id: String!) {\n    emote(id: $id) {\n      ...EmoteFields\n      mergedInto\n    }\n  }\n": typeof types.EmoteDocument,
     "\n  query EmoteTrending($id: String!, $window: TrendingWindow) {\n    emoteTrending(id: $id, window: $window) {\n      rank\n      channels\n      window\n    }\n  }\n": typeof types.EmoteTrendingDocument,
+    "\n  fragment ImportJobFields on ImportJob {\n    id\n    provider\n    state\n    total\n    done\n    imported\n    skipped\n    failed\n    error\n    createdAt\n    finishedAt\n    items {\n      externalId\n      name\n      outcome\n      reason\n      emoteId\n    }\n  }\n": typeof types.ImportJobFieldsFragmentDoc,
+    "\n  query ImportSources {\n    importSources {\n      provider\n      name\n      available\n      reason\n      message\n      importable\n      alreadyImported\n      note\n      runningJobId\n    }\n  }\n": typeof types.ImportSourcesDocument,
+    "\n  query ImportPreview($provider: ImportProvider!) {\n    importPreview(provider: $provider) {\n      provider\n      note\n      maxPerImport\n      emotes {\n        externalId\n        name\n        tags\n        animated\n        width\n        height\n        originListing\n        originPersonal\n        publicListing\n        personalUse\n        personalReason\n        private\n        zeroWidth\n        notes\n        previewUrl\n        alreadyImported\n        emoteId\n        checked\n      }\n    }\n  }\n": typeof types.ImportPreviewDocument,
+    "\n  mutation StartImport($input: StartImportInput!) {\n    startImport(input: $input) {\n      ...ImportJobFields\n    }\n  }\n": typeof types.StartImportDocument,
+    "\n  query ImportJob($id: String!) {\n    importJob(id: $id) {\n      ...ImportJobFields\n    }\n  }\n": typeof types.ImportJobDocument,
+    "\n  query ImportPromptSeen {\n    me {\n      id\n      importPromptSeen\n    }\n  }\n": typeof types.ImportPromptSeenDocument,
+    "\n  mutation DismissImportPrompt {\n    dismissImportPrompt\n  }\n": typeof types.DismissImportPromptDocument,
     "\n  query MyChannels {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n      }\n    }\n    mySets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n      }\n    }\n    editorSets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n    }\n  }\n": typeof types.MyChannelsDocument,
     "\n  mutation UpdateChannel($platform: Platform!, $id: String!, $input: UpdateChannelSettingsInput!) {\n    updateChannelSettings(platform: $platform, id: $id, input: $input) {\n      activeSetId\n      allowPersonalEmotes\n    }\n  }\n": typeof types.UpdateChannelDocument,
     "\n  query MyEmotes($page: Int, $perPage: Int) {\n    myEmotes(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.MyEmotesDocument,
@@ -307,6 +314,13 @@ const documents: Documents = {
     "\n  query FindPeople($query: String!, $page: Int, $perPage: Int, $after: String) {\n    searchAccounts(query: $query, page: $page, perPage: $perPage, after: $after) {\n      total\n      page\n      perPage\n      next\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": types.FindPeopleDocument,
     "\n  query Emote($id: String!) {\n    emote(id: $id) {\n      ...EmoteFields\n      mergedInto\n    }\n  }\n": types.EmoteDocument,
     "\n  query EmoteTrending($id: String!, $window: TrendingWindow) {\n    emoteTrending(id: $id, window: $window) {\n      rank\n      channels\n      window\n    }\n  }\n": types.EmoteTrendingDocument,
+    "\n  fragment ImportJobFields on ImportJob {\n    id\n    provider\n    state\n    total\n    done\n    imported\n    skipped\n    failed\n    error\n    createdAt\n    finishedAt\n    items {\n      externalId\n      name\n      outcome\n      reason\n      emoteId\n    }\n  }\n": types.ImportJobFieldsFragmentDoc,
+    "\n  query ImportSources {\n    importSources {\n      provider\n      name\n      available\n      reason\n      message\n      importable\n      alreadyImported\n      note\n      runningJobId\n    }\n  }\n": types.ImportSourcesDocument,
+    "\n  query ImportPreview($provider: ImportProvider!) {\n    importPreview(provider: $provider) {\n      provider\n      note\n      maxPerImport\n      emotes {\n        externalId\n        name\n        tags\n        animated\n        width\n        height\n        originListing\n        originPersonal\n        publicListing\n        personalUse\n        personalReason\n        private\n        zeroWidth\n        notes\n        previewUrl\n        alreadyImported\n        emoteId\n        checked\n      }\n    }\n  }\n": types.ImportPreviewDocument,
+    "\n  mutation StartImport($input: StartImportInput!) {\n    startImport(input: $input) {\n      ...ImportJobFields\n    }\n  }\n": types.StartImportDocument,
+    "\n  query ImportJob($id: String!) {\n    importJob(id: $id) {\n      ...ImportJobFields\n    }\n  }\n": types.ImportJobDocument,
+    "\n  query ImportPromptSeen {\n    me {\n      id\n      importPromptSeen\n    }\n  }\n": types.ImportPromptSeenDocument,
+    "\n  mutation DismissImportPrompt {\n    dismissImportPrompt\n  }\n": types.DismissImportPromptDocument,
     "\n  query MyChannels {\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n      }\n    }\n    mySets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n      }\n    }\n    editorSets {\n      id\n      name\n      kind\n      owner {\n        id\n      }\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n    }\n  }\n": types.MyChannelsDocument,
     "\n  mutation UpdateChannel($platform: Platform!, $id: String!, $input: UpdateChannelSettingsInput!) {\n    updateChannelSettings(platform: $platform, id: $id, input: $input) {\n      activeSetId\n      allowPersonalEmotes\n    }\n  }\n": types.UpdateChannelDocument,
     "\n  query MyEmotes($page: Int, $perPage: Int) {\n    myEmotes(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": types.MyEmotesDocument,
@@ -773,6 +787,34 @@ export function graphql(source: "\n  query Emote($id: String!) {\n    emote(id: 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query EmoteTrending($id: String!, $window: TrendingWindow) {\n    emoteTrending(id: $id, window: $window) {\n      rank\n      channels\n      window\n    }\n  }\n"): typeof import('./graphql').EmoteTrendingDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment ImportJobFields on ImportJob {\n    id\n    provider\n    state\n    total\n    done\n    imported\n    skipped\n    failed\n    error\n    createdAt\n    finishedAt\n    items {\n      externalId\n      name\n      outcome\n      reason\n      emoteId\n    }\n  }\n"): typeof import('./graphql').ImportJobFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ImportSources {\n    importSources {\n      provider\n      name\n      available\n      reason\n      message\n      importable\n      alreadyImported\n      note\n      runningJobId\n    }\n  }\n"): typeof import('./graphql').ImportSourcesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ImportPreview($provider: ImportProvider!) {\n    importPreview(provider: $provider) {\n      provider\n      note\n      maxPerImport\n      emotes {\n        externalId\n        name\n        tags\n        animated\n        width\n        height\n        originListing\n        originPersonal\n        publicListing\n        personalUse\n        personalReason\n        private\n        zeroWidth\n        notes\n        previewUrl\n        alreadyImported\n        emoteId\n        checked\n      }\n    }\n  }\n"): typeof import('./graphql').ImportPreviewDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation StartImport($input: StartImportInput!) {\n    startImport(input: $input) {\n      ...ImportJobFields\n    }\n  }\n"): typeof import('./graphql').StartImportDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ImportJob($id: String!) {\n    importJob(id: $id) {\n      ...ImportJobFields\n    }\n  }\n"): typeof import('./graphql').ImportJobDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ImportPromptSeen {\n    me {\n      id\n      importPromptSeen\n    }\n  }\n"): typeof import('./graphql').ImportPromptSeenDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DismissImportPrompt {\n    dismissImportPrompt\n  }\n"): typeof import('./graphql').DismissImportPromptDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

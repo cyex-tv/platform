@@ -1188,6 +1188,30 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(os, "Unlink", json!({ "platform": "KICK" })).await;
     c.op(os, "PendingDeletion", json!({})).await;
 
+    // Imports (ADR 0043), against the canned 7TV answer for the owner (`world::import_fetch`).
+    let data = c.op(os, "ImportSources", json!({})).await;
+    c.check(
+        data["importSources"][0]["importable"] == json!(1),
+        format!("ImportSources: {data}"),
+    );
+    c.op(os, "ImportPreview", json!({ "provider": "SEVEN_TV" }))
+        .await;
+    let job = c
+        .id(
+            os,
+            "StartImport",
+            json!({ "input": { "provider": "SEVEN_TV" } }),
+            "/startImport/id",
+        )
+        .await;
+    let data = c.op(os, "ImportJob", json!({ "id": job })).await;
+    c.check(
+        data["importJob"]["state"] == json!("DONE") && data["importJob"]["imported"] == json!(1),
+        format!("ImportJob: {data}"),
+    );
+    c.op(os, "ImportPromptSeen", json!({})).await;
+    c.op(os, "DismissImportPrompt", json!({})).await;
+
     // Personal lists: hide for me, as the tile menu, the emote page and Settings → Hidden send them.
     c.op(os, "HideEmote", json!({ "id": e_report })).await;
     c.op(os, "HideCreator", json!({ "accountId": t.tid() }))

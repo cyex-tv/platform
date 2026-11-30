@@ -2603,6 +2603,10 @@
           "emote_unavailable",
           "emote_private",
           "not_approved",
+          "import_no_account",
+          "import_not_linked",
+          "import_unavailable",
+          "import_running",
           "personal_use_not_approved",
           "bad_approvals",
           "already_taken_down",
@@ -3079,6 +3083,30 @@
             "group": "Emotes",
             "meaning": "This emote isn't approved yet.",
             "when": "Until approved, an emote can only be added to its owner's channel sets."
+          },
+          {
+            "code": "import_no_account",
+            "group": "Emotes",
+            "meaning": "No account at that provider for your linked accounts.",
+            "when": "Previewing or starting an import from 7TV, BTTV or FFZ when none of the Twitch or Kick accounts you signed in with has an account there (404, ADR 0043)."
+          },
+          {
+            "code": "import_not_linked",
+            "group": "Emotes",
+            "meaning": "The provider needs a platform you haven't linked.",
+            "when": "Previewing or starting an import from BTTV or FFZ without a linked Twitch account (409, ADR 0043)."
+          },
+          {
+            "code": "import_unavailable",
+            "group": "Emotes",
+            "meaning": "The provider can't be reached right now.",
+            "when": "Previewing or starting an import while 7TV, BTTV or FFZ doesn't answer. Try again after Retry-After (503, ADR 0043)."
+          },
+          {
+            "code": "import_running",
+            "group": "Emotes",
+            "meaning": "An import of yours is still running.",
+            "when": "Starting an import while another one of yours runs (409, ADR 0043)."
           },
           {
             "code": "personal_use_not_approved",

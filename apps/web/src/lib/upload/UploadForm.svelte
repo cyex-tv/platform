@@ -256,11 +256,15 @@
     {#if targets.length > 1}
       <div class="ui-field as">
         <label class="ui-label" for="upload-as-{uid}">Uploading as</label>
-        <select id="upload-as-{uid}" class="ui-input" value={owner?.id} onchange={(e) => (as = e.currentTarget.value)} disabled={busy} aria-describedby="as-hint-{uid}">
-          {#each targets as t (t.id)}<option value={t.id}>{t.self ? `${clean(t.displayName)} (you)` : clean(t.displayName)}</option>{/each}
-        </select>
+        <!-- Your own account is marked with the accent star in the field (a tooltip says so), not a "(you)". -->
+        <div class="as-pick" class:mine={owner?.self}>
+          {#if owner?.self}<span class="mine-mark" data-testid="own-account"><Icon name="star" size={14} /><span class="mine-tip" aria-hidden="true">Your account</span></span>{/if}
+          <select id="upload-as-{uid}" class="ui-input" value={owner?.id} onchange={(e) => (as = e.currentTarget.value)} disabled={busy} aria-describedby="as-hint-{uid}">
+            {#each targets as t (t.id)}<option value={t.id}>{clean(t.displayName)}</option>{/each}
+          </select>
+        </div>
         {#if forOther}<span class="ui-hint" id="as-hint-{uid}">{clean(owner!.displayName)} will own this emote, and it counts toward both of your hourly upload limits.</span>
-        {:else}<span class="sr-only" id="as-hint-{uid}">You own what you upload.</span>{/if}
+        {:else}<span class="sr-only" id="as-hint-{uid}">Your account. You own what you upload.</span>{/if}
       </div>
     {/if}
     {#if grantsFailed}
@@ -376,6 +380,14 @@
   .end { grid-column: 1; grid-row: 2; border-right: 1px solid var(--border); }
   .side { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-width: 0; min-height: 0; padding: 20px; overflow: hidden auto; }
   .as .ui-input { max-width: none; }
+  .as-pick { position: relative; }
+  .as-pick.mine .ui-input { padding-left: 30px; }
+  .mine-mark { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: inline-flex; color: var(--accent-text); pointer-events: none; }
+  .mine-tip { position: absolute; left: -4px; bottom: calc(100% + 8px); z-index: var(--z-tip); padding: 5px 8px; border-radius: var(--radius-btn);
+    background: var(--text); color: var(--bg); font-size: var(--t-fine); font-weight: 500; line-height: 1.2; white-space: nowrap;
+    pointer-events: none; opacity: 0; transition: opacity var(--dur-pop) ease-out; }
+  @media (hover: hover) and (pointer: fine) { .as-pick.mine:hover .mine-tip, .as-pick.mine:has(select:focus-visible) .mine-tip { opacity: 1; transition-delay: var(--delay-tip); } }
+  @media (forced-colors: active) { .mine-mark { color: Highlight; } }
   .review-note { margin: 0; }
   .quota { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .end { display: grid; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); background: var(--elevated); }

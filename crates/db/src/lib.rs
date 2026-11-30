@@ -22,6 +22,7 @@ pub mod event_sessions;
 pub mod files;
 pub mod idempotency;
 pub mod ids;
+pub mod imports;
 pub mod jobs;
 pub mod karma;
 pub mod keyset;

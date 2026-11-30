@@ -27,6 +27,13 @@ suite('describe', () => {
     const d = describe('emote.approved', j({ name: 'KEKW', public_listing: 'approved', personal_use: 'denied', reason: 'Not for chat.' }));
     expect(strip(d.text)).toBe('KEKW was approved. Public listing approved, personal use denied. Reason: Not for chat.');
   });
+  it('emote.import_finished says how many came in from where', () => {
+    const l = describe('emote.import_finished', j({ provider: '7tv', imported: 12, skipped: 2, failed: 1 }));
+    expect(l.text).toBe('Your import from 7TV is done: 12 emotes came in. 3 were left out.');
+    expect(l.href).toBe('/me/emotes');
+    expect(describe('emote.import_finished', j({ provider: 'ffz', imported: 1 })).text).toBe('Your import from FFZ is done: 1 emote came in.');
+    expect(describe('emote.import_finished', j({ provider: '<x>', imported: 'many' })).text).toBe('Your import from another site is done: 0 emotes came in.');
+  });
   it('emote.approvals_changed names each decision and the reason', () => {
     const l = describe('emote.approvals_changed', j({ emote_id: 'E3', name: 'Pog', public_listing: 'approved', personal_use: 'approved' }));
     expect(strip(l.text)).toBe('Pog: public listing approved, personal use approved.');
