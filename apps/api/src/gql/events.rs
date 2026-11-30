@@ -3,7 +3,7 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::events::{
     CreateEvent, EarnedEventSet, EmoteEvent, EventGrantOutcome, EventHolderPage, EventListGrant,
-    EventState, GlobalSets, UpdateEvent,
+    EventRevokeOutcome, EventState, GlobalSets, UpdateEvent,
 };
 use cyex_tv_shared::model::EmoteSet;
 
@@ -168,6 +168,29 @@ impl EventMutation {
     ) -> Result<bool> {
         let caller = caller(ctx)?;
         event_sets::revoke(
+            state(ctx),
+            caller,
+            &event_id,
+            &account_id,
+            reason.as_deref(),
+        )
+        .await
+        .map_err(api_error)
+    }
+
+    /// Take back everything the event gave an account: its set (`events.revoke`) and each badge
+    /// and paint it holds because of the event (also `cosmetics.grant`). Cosmetics held through
+    /// another source stay. One transaction; each part audited and the account told. Single
+    /// cosmetics are taken back with `revokeCosmetic`.
+    async fn revoke_event_everything(
+        &self,
+        ctx: &Context<'_>,
+        event_id: String,
+        account_id: String,
+        reason: Option<String>,
+    ) -> Result<EventRevokeOutcome> {
+        let caller = caller(ctx)?;
+        event_sets::revoke_everything(
             state(ctx),
             caller,
             &event_id,

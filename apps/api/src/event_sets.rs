@@ -21,7 +21,7 @@ use cyex_tv_shared::cosmetics::CosmeticKind;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::events::{
     CreateEvent, EarnedEventSet, EmoteEvent, EventGrantOutcome, EventHolder, EventHolderPage,
-    EventListGrant, EventSetSource, EventState, EventSummary, UpdateEvent,
+    EventListGrant, EventRevokeOutcome, EventSetSource, EventState, EventSummary, UpdateEvent,
 };
 use cyex_tv_shared::model::{AccountSummary, EventType};
 use cyex_tv_shared::{permissions, text};
@@ -381,6 +381,21 @@ pub async fn holders(
     let summaries = reads::summaries(&mut conn, &people)
         .await
         .map_err(db_error)?;
+    let holder_ids: Vec<Uuid> = rows.iter().map(|h| h.account_id).collect();
+    let given = db::cosmetics_given(&mut conn, event.id, &holder_ids)
+        .await
+        .map_err(db_error)?;
+    let of = |account: Uuid, kind: CosmeticKind| -> Vec<String> {
+        given
+            .get(&account)
+            .map(|g| {
+                g.iter()
+                    .filter(|(k, _)| *k == kind)
+                    .map(|(_, id)| ids::to_text(*id))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
     Ok(EventHolderPage {
         items: rows
             .iter()
@@ -390,6 +405,8 @@ pub async fn holders(
                 reason: h.reason.clone(),
                 granted_by: h.granted_by.map(|g| account_summary(&summaries, g)),
                 granted_at: time(h.granted_at),
+                badge_ids: of(h.account_id, CosmeticKind::Badge),
+                paint_ids: of(h.account_id, CosmeticKind::Paint),
             })
             .collect(),
         total: u64::try_from(total).unwrap_or(0),
@@ -937,6 +954,78 @@ pub async fn revoke(
     publish_holder_change(&mut tx, account, event.set_id).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(true)
+}
+
+/// Takes back everything an event gave one account: its set (`events.revoke`) and every badge
+/// and paint it still holds because of the event (also `cosmetics.grant`, which every cosmetic
+/// revoke needs). One transaction; each part audited and the account told, as the single
+/// revokes do. Cosmetics it holds through another source (a grant, a purchase, a code) stay.
+pub async fn revoke_everything(
+    state: &AppState,
+    caller: &Caller,
+    event_id: &str,
+    account_id: &str,
+    why: Option<&str>,
+) -> ApiResult<EventRevokeOutcome> {
+    let event_id = parse_id(event_id)?;
+    let account = parse_id(account_id)?;
+    let why = reason(why)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, REVOKE).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let event = load(&mut tx, event_id).await?;
+    let given = db::cosmetics_given(&mut tx, event.id, &[account])
+        .await
+        .map_err(db_error)?
+        .remove(&account)
+        .unwrap_or_default();
+    if !given.is_empty() {
+        require_any(&mut tx, caller, &[permissions::COSMETICS_GRANT]).await?;
+    }
+    let mut out = EventRevokeOutcome::default();
+    if let Some(gone) = db::revoke(&mut tx, account, event.set_id)
+        .await
+        .map_err(db_error)?
+    {
+        record_audit(
+            &mut tx,
+            Some(caller.account_id),
+            Audit::new("event_set.revoked", "account", &ids::to_text(account))
+                .change(
+                    Some(json!({
+                        "event_id": ids::to_text(event.id),
+                        "set_id": ids::to_text(event.set_id),
+                        "source": gone.source,
+                        "reason": gone.reason,
+                    })),
+                    Some(json!({ "reason": why, "everything": true })),
+                )
+                .subject(Some(account)),
+        )
+        .await?;
+        publish_holder_change(&mut tx, account, event.set_id).await?;
+        out.set = true;
+    }
+    for (kind, cosmetic) in given {
+        if crate::cosmetics::revoke_in(
+            &mut tx,
+            caller.account_id,
+            account,
+            kind,
+            cosmetic,
+            why.as_deref(),
+        )
+        .await?
+        {
+            match kind {
+                CosmeticKind::Badge => out.badge_ids.push(ids::to_text(cosmetic)),
+                CosmeticKind::Paint => out.paint_ids.push(ids::to_text(cosmetic)),
+            }
+        }
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(out)
 }
 
 fn claim_closed() -> ApiError {

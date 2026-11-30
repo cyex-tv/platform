@@ -547,6 +547,37 @@ pub async fn grant_cosmetic(
     Ok(done.rows_affected() > 0)
 }
 
+/// The badges and paints `event` gave these accounts that they still hold (entitlements with
+/// the event's ID), badges first, by account.
+pub async fn cosmetics_given(
+    conn: &mut PgConnection,
+    event: Uuid,
+    accounts: &[Uuid],
+) -> DbResult<HashMap<Uuid, Vec<(CosmeticKind, Uuid)>>> {
+    let rows: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
+        "SELECT account_id, 'badge', badge_id FROM badge_entitlements
+          WHERE event_id = $1 AND account_id = ANY($2)
+         UNION ALL
+         SELECT account_id, 'paint', paint_id FROM paint_entitlements
+          WHERE event_id = $1 AND account_id = ANY($2)
+         ORDER BY 1, 2, 3",
+    )
+    .bind(event)
+    .bind(accounts)
+    .fetch_all(conn)
+    .await?;
+    let mut out: HashMap<Uuid, Vec<(CosmeticKind, Uuid)>> = HashMap::new();
+    for (account, kind, id) in rows {
+        let kind = if kind == "paint" {
+            CosmeticKind::Paint
+        } else {
+            CosmeticKind::Badge
+        };
+        out.entry(account).or_default().push((kind, id));
+    }
+    Ok(out)
+}
+
 // Code batches
 
 /// Links a code batch to events whose sets its codes give. `NotFound` for an unknown event.

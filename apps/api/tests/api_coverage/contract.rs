@@ -898,6 +898,17 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "eventId": event, "accountId": f.tid(), "reason": "contract test" }),
     )
     .await;
+    let data = c
+        .op(
+            os,
+            "RevokeEventEverything",
+            json!({ "eventId": event, "accountId": t.tid(), "reason": "contract test" }),
+        )
+        .await;
+    c.check(
+        data["revokeEventEverything"]["set"] == json!(true),
+        format!("RevokeEventEverything: {data}"),
+    );
     let draft = c
         .id(
             os,

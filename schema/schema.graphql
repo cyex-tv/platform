@@ -1894,6 +1894,15 @@ type EventHolder {
 	reason: String
 	grantedBy: AccountSummary
 	grantedAt: String!
+	"""
+	The event's badges this account still holds because of the event: each can be taken
+	back on its own (`revokeCosmetic`), or with everything (`revokeEventEverything`).
+	"""
+	badgeIds: [String!]!
+	"""
+	The event's paints this account still holds because of the event.
+	"""
+	paintIds: [String!]!
 }
 
 """
@@ -1920,6 +1929,18 @@ input EventListGrant {
 	"""
 	users: [String!]!
 	reason: String
+}
+
+"""
+What `revokeEventEverything` took back from one account.
+"""
+type EventRevokeOutcome {
+	"""
+	The event set was taken back (false: the account didn't hold it).
+	"""
+	set: Boolean!
+	badgeIds: [String!]!
+	paintIds: [String!]!
 }
 
 """
@@ -2999,6 +3020,13 @@ type Mutation {
 	it. The event's badges and paints stay (revoke them like any cosmetic). Audited.
 	"""
 	revokeEventSet(eventId: String!, accountId: String!, reason: String): Boolean!
+	"""
+	Take back everything the event gave an account: its set (`events.revoke`) and each badge
+	and paint it holds because of the event (also `cosmetics.grant`). Cosmetics held through
+	another source stay. One transaction; each part audited and the account told. Single
+	cosmetics are taken back with `revokeCosmetic`.
+	"""
+	revokeEventEverything(eventId: String!, accountId: String!, reason: String): EventRevokeOutcome!
 	"""
 	Claim the event's set while its claim window is open. `claim_closed`,
 	`claim_role_required`, `already_held`.

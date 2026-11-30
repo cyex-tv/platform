@@ -761,3 +761,156 @@ async fn editing_a_held_set_and_revoking_are_their_own_permissions() {
     assert_eq!(r["data"]["revokeEventSet"], true, "{r}");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn staff_take_back_one_reward_or_everything_the_event_gave() {
+    let Some(w) = World::new().await else { return };
+    let boss = w.user("8601").await;
+    let helper = w.user("8602").await;
+    let alice = w.user("8603").await;
+    let bob = w.user("8604").await;
+    w.role(
+        &boss,
+        "Events 8601",
+        &[
+            "events.manage",
+            "events.grant",
+            "events.revoke",
+            "cosmetics.grant",
+        ],
+    )
+    .await;
+    w.role(&helper, "Events 8602", &["events.revoke", "events.grant"])
+        .await;
+    // A badge and a paint the event gives.
+    let (badge, paint) = {
+        let mut conn = w.db.conn().await;
+        let sha = [7u8; 32];
+        let (image, _) = cyex_tv_db::cosmetics::insert_image(
+            &mut conn,
+            &cyex_tv_db::cosmetics::NewImage {
+                kind: cyex_tv_shared::model::CosmeticKind::Badge,
+                sha256: &sha,
+                mime: "image/png",
+                width: 72,
+                height: 72,
+                frame_count: 1,
+                animated: false,
+                storage_key: "originals/cosmetics/test",
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+        let badge =
+            cyex_tv_db::cosmetics::create_badge(&mut conn, "Snow", "Winter 2026", image.id, None)
+                .await
+                .unwrap();
+        let stops = json!([{ "at": 0.0, "color": "#FF0000" }, { "at": 1.0, "color": "#0000FF" }]);
+        let paint = cyex_tv_db::cosmetics::create_paint(
+            &mut conn,
+            &cyex_tv_db::cosmetics::PaintFields {
+                name: "Frost",
+                kind: "linear_gradient",
+                angle: 90,
+                repeat: false,
+                shape: "circle",
+                color: None,
+                stops: &stops,
+                shadows: &json!([]),
+                image_id: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        (ids::to_text(badge.id), ids::to_text(paint.id))
+    };
+    let r = w
+        .gql(
+            Some(&boss),
+            CREATE,
+            json!({ "i": { "title": "Rewards", "slug": "rewards", "badgeIds": [badge], "paintIds": [paint] } }),
+        )
+        .await;
+    ok(&r);
+    let event = r["data"]["createEvent"]["id"].as_str().unwrap().to_owned();
+    for u in [&alice, &bob] {
+        ok(&w
+            .gql(
+                Some(&boss),
+                GRANT,
+                json!({ "e": event, "a": ids::to_text(u.id) }),
+            )
+            .await);
+    }
+    let holders = "query($e: String!) { eventHolders(eventId: $e) { items { account { id } badgeIds paintIds } } }";
+    let r = w.gql(Some(&boss), holders, json!({ "e": event })).await;
+    ok(&r);
+    for h in r["data"]["eventHolders"]["items"].as_array().unwrap() {
+        assert_eq!(h["badgeIds"], json!([badge.clone()]), "{r}");
+        assert_eq!(h["paintIds"], json!([paint.clone()]), "{r}");
+    }
+
+    // One reward on its own: the existing cosmetic revoke.
+    let r = w
+        .gql(
+            Some(&boss),
+            "mutation($a: String!, $c: String!) { revokeCosmetic(accountId: $a, kind: BADGE, cosmeticId: $c) }",
+            json!({ "a": ids::to_text(bob.id), "c": badge }),
+        )
+        .await;
+    assert_eq!(r["data"]["revokeCosmetic"], true, "{r}");
+
+    // Everything: the set needs events.revoke, the cosmetics cosmetics.grant as well.
+    let everything = "mutation($e: String!, $a: String!) {
+        revokeEventEverything(eventId: $e, accountId: $a, reason: \"test\") { set badgeIds paintIds }
+    }";
+    let r = w
+        .gql(
+            Some(&helper),
+            everything,
+            json!({ "e": event, "a": ids::to_text(alice.id) }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(
+            Some(&boss),
+            everything,
+            json!({ "e": event, "a": ids::to_text(alice.id) }),
+        )
+        .await;
+    ok(&r);
+    let out = &r["data"]["revokeEventEverything"];
+    assert_eq!(out["set"], true, "{r}");
+    assert_eq!(out["badgeIds"], json!([badge.clone()]), "{r}");
+    assert_eq!(out["paintIds"], json!([paint.clone()]), "{r}");
+    // Bob keeps the set and the paint; his badge went on its own.
+    let r = w.gql(Some(&boss), holders, json!({ "e": event })).await;
+    let items = r["data"]["eventHolders"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{r}");
+    assert_eq!(items[0]["badgeIds"], json!([]), "{r}");
+    assert_eq!(items[0]["paintIds"], json!([paint.clone()]), "{r}");
+    {
+        let mut conn = w.db.conn().await;
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_log WHERE action IN ('event_set.revoked', 'cosmetic.revoked')",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(audits, 4, "the set, two cosmetics, and Bob's badge");
+    }
+    // Nothing left to take: an empty answer, no error.
+    let r = w
+        .gql(
+            Some(&helper),
+            everything,
+            json!({ "e": event, "a": ids::to_text(alice.id) }),
+        )
+        .await;
+    ok(&r);
+    assert_eq!(r["data"]["revokeEventEverything"]["set"], false, "{r}");
+    w.db.close().await;
+}

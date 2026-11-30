@@ -140,6 +140,7 @@ const STAFF: &[&str] = &[
     "grantEventSet",
     "grantEventSetList",
     "revokeEventSet",
+    "revokeEventEverything",
     "createGlobalSet",
     "setActiveGlobalSet",
     "scheduleGlobalSet",

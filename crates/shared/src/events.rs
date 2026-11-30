@@ -172,6 +172,23 @@ pub struct EventHolder {
     pub reason: Option<String>,
     pub granted_by: Option<AccountSummary>,
     pub granted_at: String,
+    /// The event's badges this account still holds because of the event: each can be taken
+    /// back on its own (`revokeCosmetic`), or with everything (`revokeEventEverything`).
+    #[serde(default)]
+    pub badge_ids: Vec<String>,
+    /// The event's paints this account still holds because of the event.
+    #[serde(default)]
+    pub paint_ids: Vec<String>,
+}
+
+/// What `revokeEventEverything` took back from one account.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EventRevokeOutcome {
+    /// The event set was taken back (false: the account didn't hold it).
+    pub set: bool,
+    pub badge_ids: Vec<String>,
+    pub paint_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
