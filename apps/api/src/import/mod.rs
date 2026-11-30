@@ -148,7 +148,7 @@ pub struct PreviewEmote {
     pub already_imported: bool,
     /// The emote it became here, when already imported.
     pub emote_id: Option<String>,
-    /// Ticked by default (not private, not imported yet).
+    /// Ticked by default: everything not imported yet (private ones too, which come in private).
     pub checked: bool,
 }
 
@@ -877,33 +877,45 @@ async fn import_one(
     let tags = usable_tags(&c.tags);
     drop(conn);
 
+    // The best source first; one that can't be downloaded or read gives way to the next best
+    // (a format we don't read, a broken file), and the first problem is the one reported.
     let limits = Limits::emote();
-    let bytes: Bytes = match state
-        .imports
-        .fetch
-        .get(&c.image_url, limits.max_bytes)
-        .await
-    {
-        Ok(r) if r.status == 200 => r.body,
-        Ok(_) | Err(providers::FetchError::Refused(_)) => {
-            return Err(Miss::Failed(format!(
+    let sources: Vec<String> = std::iter::once(c.image_url.clone())
+        .chain(c.fallback_urls.iter().cloned())
+        .collect();
+    let mut first_miss: Option<Miss> = None;
+    let mut got: Option<(Bytes, crate::upload::CheckedFile)> = None;
+    for url in &sources {
+        let miss = match state.imports.fetch.get(url, limits.max_bytes).await {
+            Ok(r) if r.status == 200 => match crate::upload::check_file(&r.body).await {
+                Ok(checked) => {
+                    got = Some((r.body, checked));
+                    break;
+                }
+                Err(e) => Miss::Failed(e.message),
+            },
+            Ok(_) | Err(providers::FetchError::Refused(_)) => Miss::Failed(format!(
                 "The picture couldn't be downloaded from {}.",
                 provider.label()
-            )));
-        }
-        Err(providers::FetchError::Unavailable(why)) if why.contains("too big") => {
-            return Err(Miss::Failed(crate::upload::too_large().message));
-        }
-        Err(providers::FetchError::Unavailable(_)) => {
-            return Err(Miss::Failed(format!(
+            )),
+            Err(providers::FetchError::Unavailable(why)) if why.contains("too big") => {
+                Miss::Failed(crate::upload::too_large().message)
+            }
+            Err(providers::FetchError::Unavailable(_)) => Miss::Failed(format!(
                 "{} didn't send the picture in time. Try this one again later.",
                 provider.label()
-            )));
-        }
+            )),
+        };
+        first_miss.get_or_insert(miss);
+    }
+    let Some((bytes, checked)) = got else {
+        return Err(first_miss.unwrap_or_else(|| {
+            Miss::Failed(format!(
+                "The picture couldn't be downloaded from {}.",
+                provider.label()
+            ))
+        }));
     };
-    let checked = crate::upload::check_file(&bytes)
-        .await
-        .map_err(|e| Miss::Failed(e.message))?;
     let probe = &checked.probe;
     c.apply_shape(probe.width, probe.height);
 
