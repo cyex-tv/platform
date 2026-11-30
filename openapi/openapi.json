@@ -2621,6 +2621,7 @@
           "name_taken",
           "already_in_set",
           "set_in_use",
+          "set_protected",
           "invalid_set_kind",
           "invalid_active_set",
           "personal_set_exists",
@@ -3191,6 +3192,12 @@
             "group": "Sets",
             "meaning": "A channel shows this set.",
             "when": "Deleting a channel's active set. Switch to another active set first."
+          },
+          {
+            "code": "set_protected",
+            "group": "Sets",
+            "meaning": "This set can't be deleted.",
+            "when": "Deleting an account's default set or its personal set. Remove its emotes instead."
           },
           {
             "code": "invalid_set_kind",

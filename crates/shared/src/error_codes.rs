@@ -532,6 +532,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Sets",
+        "set_protected",
+        "This set can't be deleted.",
+        "Deleting an account's default set or its personal set. Remove its emotes instead.",
+    ),
+    e(
+        "Sets",
         "invalid_set_kind",
         "Sets of this kind can't be created or edited this way.",
         "Editing a global or personal set through an unsupported operation.",
