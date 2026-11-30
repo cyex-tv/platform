@@ -47,14 +47,18 @@
   const last = $derived(pageCount(total, PER_PAGE));
   const wanted = $derived(readPage(here.url.searchParams.get('page'), first ? undefined : last));
 
-  async function load(p: number) {
-    busy = true;
+  // Deleted here: kept out of any page that loads afterwards, in case it was read before the
+  // deletion landed.
+  const gone = new Set<string>();
+
+  async function load(p: number, quiet = false) {
+    if (!quiet) busy = true;
     problem = '';
     try {
       const r = accountId
         ? (await gql(ACCOUNT_EMOTES, { accountId, page: p, perPage: PER_PAGE })).accountEmotes
         : (await gql(MY_EMOTES, { page: p, perPage: PER_PAGE })).myEmotes;
-      items = r.items;
+      items = r.items.filter((e) => !gone.has(e.id));
       total = r.total;
       shownPage = p;
     } catch (e) {
@@ -90,10 +94,24 @@
   const extras: MenuExtras = {
     deletable: (e) => mayDelete(e),
     ondeleted: (id) => {
+      gone.add(id);
       items = items.filter((e) => e.id !== id);
       total = Math.max(0, total - 1);
+      refill();
     },
   };
+  // After a delete the next page's first emotes move up so this page stays full: the page is read
+  // again once the deletes settle (one read for a quick run of them). If it was the last page and
+  // is now empty, the one before it is shown.
+  let refillTimer: ReturnType<typeof setTimeout> | undefined;
+  function refill() {
+    clearTimeout(refillTimer);
+    refillTimer = setTimeout(() => {
+      if (busy) return refill();
+      void load(Math.min(shownPage || 1, last), true);
+    }, 400);
+  }
+  $effect(() => () => clearTimeout(refillTimer));
   // Your own uploads: "Import from other platforms" (ADR 0043) when some platform can be used,
   // otherwise a quiet line saying why. Asked together with the first page, so both appear at once.
   let sources = $state<Source[] | null>(null);
@@ -137,7 +155,7 @@
     <EmoteGrid {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} href={(e) => `/me/emotes/${e.id}`} {note} menu={extras} />
   </div>
   {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
-  <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} label="Upload pages" /></div>
+  <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} {total} perPage={PER_PAGE} label="Upload pages" /></div>
 {/if}
 
 <style>

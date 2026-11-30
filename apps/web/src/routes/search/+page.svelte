@@ -357,7 +357,7 @@
         />
       </div>
       <div class="more">
-        <Pagination page={pageNo} last={totalPages} href={pageHref} onpage={toPage} busy={switching} label="Emote pages" />
+        <Pagination page={pageNo} last={totalPages} href={pageHref} onpage={toPage} busy={switching} total={data.total} perPage={PER_PAGE} label="Emote pages" />
       </div>
     {/if}
     {#if selecting && !data.error}

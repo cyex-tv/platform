@@ -45,13 +45,13 @@
 
   const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Couldn’t load uploads. Try again.');
 
-  async function load(s: Sort, p: number) {
-    loading = true;
+  async function load(s: Sort, p: number, quiet = false) {
+    if (!quiet) loading = true;
     failed = '';
     try {
       const got = (await gql(SEARCH_BY_OWNER, { owner: id, page: p, perPage: PER_PAGE, sort: s === 'new' ? 'NEW' : 'TOP' })).searchEmotes;
       if (s !== sort || p !== wanted) return; // moved on while this loaded
-      items = got.items;
+      items = got.items.filter((e) => !gone.has(e.id));
       total = got.total;
       shownFor = { sort: s, page: p };
     } catch (e) {
@@ -95,8 +95,23 @@
     ondeleted: (eid) => {
       gone.add(eid);
       total = Math.max(0, total - 1);
+      refill();
     },
   };
+  // After a delete the next page's first emotes move up so this page stays full: the page is read
+  // again once the deletes settle (one read for a quick run of them); `gone` keeps the deleted
+  // ones out in case the read raced them. An emptied last page falls back to the one before
+  // (`wanted` is clamped to the new last page).
+  let refillTimer: ReturnType<typeof setTimeout> | undefined;
+  function refill() {
+    clearTimeout(refillTimer);
+    refillTimer = setTimeout(() => {
+      if (loading) return refill();
+      const p = Math.min(shownFor.page, last);
+      if (p === wanted) void load(shownFor.sort, p, true);
+    }, 400);
+  }
+  $effect(() => () => clearTimeout(refillTimer));
 </script>
 
 <section aria-label="Uploaded emotes" bind:this={top}>
@@ -129,7 +144,7 @@
       <EmoteGrid items={shown} creator={false} eager={12} label="Emotes by {name}" menu={extras} />
     </div>
   {/if}
-  <div class="foot"><Pagination page={shownFor.page} {last} href={hrefFor} onpage={toPage} busy={loading} label="Upload pages" /></div>
+  <div class="foot"><Pagination page={shownFor.page} {last} href={hrefFor} onpage={toPage} busy={loading} {total} perPage={PER_PAGE} label="Upload pages" /></div>
 </section>
 
 <style>

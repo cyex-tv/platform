@@ -131,7 +131,7 @@
       {#if status}{@render status()}{:else if note}<span class="ui-chip {noteTone(note)}">{note}</span>{/if}
       {#if rank}<span class="rank" class:top={rank <= 3}><span class="sr-only">Trending </span>#{rank}</span>{/if}
       {#if inSet}<span class="mark in" title="Already in {inSet}"><Icon name="check" size={12} /><span class="mk">In <bdi>{inSet}</bdi></span></span>{/if}
-      {#each flags as f (f.key)}<span class="flag {f.key}" data-tip={f.tip} aria-hidden="true"><Icon name={f.icon} size={12} /></span>{/each}
+      {#each flags as f (f.key)}<span class="flag {f.key}" data-tip={f.tip} title="" aria-hidden="true"><Icon name={f.icon} size={12} /></span>{/each}
     </span>
   {/if}
   <span class="art">
@@ -158,7 +158,8 @@
   .tile:focus-visible { outline-offset: 2px; border-radius: var(--radius-card); }
   .status { position: absolute; top: 6px; left: 6px; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 48px); }
   /* The flags: small square icon chips on the tile's ground, like the rank. Hovering one shows what
-     it means in a small tip under it, at once (a title would wait and then be the tile's). */
+     it means in a small tip under it, at once (a title would wait and then be the tile's). Its empty
+     title keeps the link's own title (the name) from popping up over that tip on a long hover. */
   .flag { position: relative; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); }
   .flag.no-personal, .flag.deleted { color: var(--red); }

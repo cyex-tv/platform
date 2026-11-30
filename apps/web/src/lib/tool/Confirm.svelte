@@ -139,7 +139,7 @@
     <button class="ui-btn danger" class:small type="button" disabled={busy} {...triggerProps}>{label}</button>
   {/if}
   {#if open}
-    <div class="bubble" class:above {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"
+    <div class="bubble" class:above class:bare={!text.note} {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"
       bind:this={bubble} style:top="{top}px" style:left="{left}px" style:--tail="{tail}px" in:pop out:pop={{ duration: 100 }}>
       {#if text.note}<p class="note">{text.note}</p>{/if}
       <button class="ui-btn danger armed small yes" type="button" bind:this={yes} onclick={go}>{text.action}</button>
@@ -157,6 +157,11 @@
     background: var(--elevated); box-shadow: var(--shadow-pop); color: var(--text); transform-origin: var(--tail) 0; }
   .bubble.above { transform-origin: var(--tail) 100%; }
   .bubble:focus { outline: none; }
+  /* With no note the button is the whole bubble: no outer box, just the opaque red-tinted action
+     and its tail in the same colours. */
+  .bubble.bare { padding: 0; border: 0; background: none; --tint: color-mix(in srgb, var(--red) 14%, var(--elevated)); }
+  .bubble.bare .yes.yes { background: var(--tint); border-color: var(--red); }
+  .bare .tail { background: var(--tint); border-color: var(--red); z-index: 1; }
   .note { margin: 0; padding-left: 6px; font-size: var(--t-fine); color: var(--muted); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bubble .yes.yes { height: 28px; padding: 0 10px; border-color: transparent; white-space: nowrap; }
   .bubble .yes.yes::after { inset: -6px -3px; }
