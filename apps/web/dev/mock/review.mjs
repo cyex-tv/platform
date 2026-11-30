@@ -18,6 +18,12 @@ export const PENDING = Array.from({ length: Number(process.env.MOCK_PENDING ?? 6
     const twin = ALL[(i * 7) % ALL.length];
     Object.assign(e, { name: `${twin.name}2`, host: twin.host, files: twin.files, animated: twin.animated });
   }
+  // Every 9th is wider than 3:1 (4:1): personal use is denied at upload (ADR 0043) and can't be approved.
+  if (i % 9 === 4) {
+    e.files = [1, 2, 3, 4].map((k) => ({ name: `${k}x.webp`, format: 'WEBP', scale: k, width: 128 * k, height: 32 * k, size: 900 * k, isStatic: false }));
+    e.flags = { ...e.flags, wide: true };
+    e.approvals = { publicListing: 'PENDING', personalUse: 'DENIED' };
+  }
   return e;
 });
 // Reviewed this session (the Resolved tab), the latest first, with when.
@@ -226,6 +232,12 @@ export function rejectOutright(e) {
   REVIEWED_AT.set(e.id, new Date().toISOString());
   if (!RESOLVED.includes(e)) RESOLVED.unshift(e);
 }
+/** Personal emotes can't be wider than 3:1 (ADR 0043). */
+export const TOO_WIDE = "Personal emotes can't be wider than 3:1.";
+export const tooWide = (e) => {
+  const f = e.files?.find((x) => x.name.startsWith('1x')) ?? e.files?.[0];
+  return !!f && f.height > 0 && f.width > 3 * f.height;
+};
 export const APPROVALS_BAD = 'Pick at least one thing to decide: the public listing or personal use. A denial needs a reason of 1 to 500 characters.';
 /**
  * reviewApprovals (apps/api/src/moderation.rs): up to 100 emotes, each part APPROVE or DENY. `onlyPending`
@@ -250,19 +262,28 @@ export function reviewApprovals(v, perms, notify) {
     if (!e) { failed.push({ id, code: 'not_found', message: 'Not found.' }); continue; }
     if (e.state !== 'PENDING' && e.state !== 'APPROVED') { failed.push({ id, code: 'not_pending', message: 'Rejected and taken down emotes can’t be reviewed this way.' }); continue; }
     const a = e.approvals ?? { publicListing: 'PENDING', personalUse: 'PENDING' };
+    let personalTo = personal;
+    let shapeDenied = false;
+    if (personal === 'APPROVE' && tooWide(e)) {
+      // Never approved for personal use when wider than 3:1: refused alone, denied beside a listing verdict.
+      const listingGoes = listing && (!onlyPending || a.publicListing === 'PENDING') && a.publicListing !== (listing === 'APPROVE' ? 'APPROVED' : 'DENIED');
+      if (!listingGoes) { failed.push({ id, code: 'personal_too_wide', message: TOO_WIDE }); continue; }
+      personalTo = a.personalUse === 'DENIED' ? null : 'DENY';
+      shapeDenied = true;
+    }
     const doListing = listing && (!onlyPending || a.publicListing === 'PENDING') && a.publicListing !== (listing === 'APPROVE' ? 'APPROVED' : 'DENIED');
-    const doPersonal = personal && (!onlyPending || a.personalUse === 'PENDING') && a.personalUse !== (personal === 'APPROVE' ? 'APPROVED' : 'DENIED');
+    const doPersonal = personalTo && (!onlyPending || a.personalUse === 'PENDING') && a.personalUse !== (personalTo === 'APPROVE' ? 'APPROVED' : 'DENIED');
     if (!doListing && !doPersonal) {
       failed.push({ id, code: 'not_pending', message: onlyPending ? 'This emote has already been reviewed and has nothing left pending.' : 'That emote is already decided that way.' });
       continue;
     }
     const first = doListing && a.publicListing === 'PENDING';
     if (doListing) decideListing(e, listing === 'APPROVE' ? 'APPROVED' : 'DENIED');
-    if (doPersonal) decidePersonal(e, personal === 'APPROVE' ? 'APPROVED' : 'DENIED');
+    if (doPersonal) decidePersonal(e, personalTo === 'APPROVE' ? 'APPROVED' : 'DENIED');
     const why = (doListing && listing === 'DENY') || (doPersonal && personal === 'DENY') ? reason : null;
     const after = { state: e.state.toLowerCase(), visibility: e.visibility.toLowerCase(), public_listing: e.approvals.publicListing.toLowerCase(), personal_use: e.approvals.personalUse.toLowerCase(), reason: why };
     logEmote(e.id, first ? 'emote.approved' : 'emote.approvals_changed', after);
-    notify?.(e, first ? 'emote.approved' : 'emote.approvals_changed', { emote_id: e.id, name: e.name, visibility: after.visibility, public_listing: after.public_listing, personal_use: after.personal_use, reason: why });
+    notify?.(e, first ? 'emote.approved' : 'emote.approvals_changed', { emote_id: e.id, name: e.name, visibility: after.visibility, public_listing: after.public_listing, personal_use: after.personal_use, reason: why, personal_reason: shapeDenied ? TOO_WIDE : null });
     done.push(id);
   }
   return { done, failed };

@@ -45,7 +45,7 @@
   import PickBox from '$lib/admin/PickBox.svelte';
   import { batchSummary } from '$lib/admin/bulk';
   import { all as pickAll, EMPTY, range as pickRange, toggle as pickToggle, type Selection, type Step } from '$lib/components/browse/selection';
-  import { actionDone, actionForKey, actionLabel, actionsFor, after, approvalChips, approvalsInput, approveFailure, decisionOf, needsReason, partsOf, settle, step, toEnd, withheld, type Action, type Approvals, type Decision, type Mode, type Reviewer } from '$lib/admin/queue';
+  import { actionDone, actionForKey, actionLabel, actionsFor, after, approvalChips, approvalsInput, approveFailure, blockedReason, decisionFor, TOO_WIDE_FOR_PERSONAL, tooWideForPersonal, decisionOf, needsReason, partsOf, settle, step, toEnd, withheld, type Action, type Approvals, type Decision, type Mode, type Reviewer } from '$lib/admin/queue';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import ReasonDialog from '$lib/tool/ReasonDialog.svelte';
   import { REVIEW_DETAIL_KEYS, REVIEW_KEYS } from '$lib/admin/review-keys';
@@ -349,8 +349,7 @@
     const pers = x.personal ? es.filter((e) => e.approvals?.personalUse === 'PENDING').length : 0;
     const counts = resolved ? q.counts : { pending: Math.max(0, q.counts.pending - main.length), public: Math.max(0, q.counts.public - pub), limited: Math.max(0, q.counts.limited - (main.length - pub)), personal: Math.max(0, q.counts.personal - pers) };
     if (!leaves(a)) {
-      const d = decisionOf(a);
-      return { ...q, counts, items: q.items.map((e) => (out.has(e.id) ? { ...e, approvals: settle(e.approvals, d) } : e)) };
+      return { ...q, counts, items: q.items.map((e) => (out.has(e.id) ? { ...e, approvals: settle(e.approvals, decisionFor(a, e)) } : e)) };
     }
     const inTab = mode === 'personal' ? es.length : main.length;
     return { ...q, items: q.items.filter((e) => !out.has(e.id)), total: Math.max(0, q.total - inTab), counts };
@@ -371,6 +370,14 @@
   function approve(es: Card[], action: Action) {
     const decision = decisionOf(action);
     if (!decision || !es.length || es.some((e) => waiting.has(e.id))) return;
+    // Too wide for personal use (ADR 0043): "Approve both" is the listing alone for those.
+    if (action === 'both' && es.some((e) => tooWideForPersonal(e))) {
+      const wide = es.filter((e) => tooWideForPersonal(e));
+      const rest = es.filter((e) => !tooWideForPersonal(e));
+      if (rest.length) approve(rest, 'both');
+      approve(wide, 'listing');
+      return;
+    }
     const key = es.length === 1 ? es[0].id : `batch-${++batchSeq}`;
     if (es.length > 1) sel = EMPTY;
     if (leaves(action)) advance(es.map((e) => e.id));
@@ -435,13 +442,18 @@
 
   /** What a button or key asks for on one card. */
   function act(e: Card, a: Action) {
+    const why = blockedReason(a, e);
+    if (why) return void notify(why, true);
     if (needsReason(a)) ask([e], a);
     else approve([e], a);
   }
   /** The same choice on every picked card. */
   function actMany(a: Action) {
-    const list = items.filter((e) => picked.has(e.id) && (needsReason(a) || ready(e)));
-    if (!list.length) return;
+    const list = items.filter((e) => picked.has(e.id) && (needsReason(a) || ready(e)) && !blockedReason(a, e));
+    if (!list.length) {
+      if (a === 'personal' && items.some((e) => picked.has(e.id))) notify(TOO_WIDE_FOR_PERSONAL, true);
+      return;
+    }
     if (needsReason(a)) ask(list, a);
     else approve(list, a);
   }

@@ -235,6 +235,28 @@ export function decisionOf(a: Action): Decision | null {
   }
 }
 
+/** Personal emotes can't be wider than this many times their height (ADR 0043). */
+export const PERSONAL_MAX_ASPECT = 3;
+/** What the API says, and the hint on a disabled "Approve personal use". */
+export const TOO_WIDE_FOR_PERSONAL = 'Personal emotes can’t be wider than 3:1.';
+type Sized = { files?: readonly { name: string; width: number; height: number }[] | null };
+
+/** Wider than 3:1 (from its 1x file, else its first), so personal use can never be approved. */
+export function tooWideForPersonal(e: Sized): boolean {
+  const f = e.files?.find((x) => x.name.startsWith('1x')) ?? e.files?.[0];
+  return !!f && f.height > 0 && f.width > PERSONAL_MAX_ASPECT * f.height;
+}
+
+/** Why an action can't be done on this emote, or null. */
+export const blockedReason = (a: Action, e: Sized): string | null => (a === 'personal' && tooWideForPersonal(e) ? TOO_WIDE_FOR_PERSONAL : null);
+
+/** What an action decides for this emote: "Approve both" leaves personal use out when it is too wide. */
+export function decisionFor(a: Action, e: Sized): Decision | null {
+  const d = decisionOf(a);
+  if (d && a === 'both' && tooWideForPersonal(e)) return { listing: 'APPROVE' };
+  return d;
+}
+
 /** A denial and a rejection need a reason the owner sees; an approval is sent after its undo time. */
 export const needsReason = (a: Action) => a === 'deny-listing' || a === 'deny-personal' || a === 'reject';
 

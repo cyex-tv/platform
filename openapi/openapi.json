@@ -2609,6 +2609,7 @@
           "import_running",
           "personal_use_not_approved",
           "bad_approvals",
+          "personal_too_wide",
           "already_taken_down",
           "not_pending",
           "bad_emote",
@@ -3120,6 +3121,12 @@
             "group": "Emotes",
             "meaning": "A review submission includes no decision, or a denial has no reason.",
             "when": "reviewApprovals without publicListing or personalUse, or with a DENY and no reason (ADR 0039)."
+          },
+          {
+            "code": "personal_too_wide",
+            "group": "Emotes",
+            "meaning": "Personal emotes can't be wider than 3:1.",
+            "when": "reviewApprovals approving personal use of an emote wider than 3:1 (422, ADR 0043). In a batch the emote is in `failed`; with the listing decided in the same call, the listing goes through and personal use is denied with this reason instead."
           },
           {
             "code": "already_taken_down",

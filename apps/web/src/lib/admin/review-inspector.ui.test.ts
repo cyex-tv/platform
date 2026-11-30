@@ -61,6 +61,20 @@ describe('ReviewInspector', () => {
     expect(screen.queryByRole('button', { name: /unlisted/i })).toBeNull();
   });
 
+  it('disables the personal-use approval, with the reason, for an emote wider than 3:1', async () => {
+    answer();
+    const onact = vi.fn();
+    const wide = { ...emote('E1', 'longBoi'), files: [1, 2, 3, 4].map((k) => ({ ...file(k), width: 128 * k, height: 32 * k })) } as unknown as EmoteFieldsFragment;
+    render(ReviewInspector, { ...base, emote: wide, onact });
+    const only = screen.getByRole('button', { name: /Approve personal use only/ }) as HTMLButtonElement;
+    expect(only.disabled).toBe(true);
+    expect(only.getAttribute('aria-label')).toContain('Personal emotes can’t be wider than 3:1.');
+    expect(onact).not.toHaveBeenCalled();
+    // The rest of the verdicts stay open, Approve both included (it decides the listing alone for it).
+    expect((screen.getByRole('button', { name: 'Approve both' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Deny personal use' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('offers a reviewer with only the listing permission a plain Approve', () => {
     answer();
     render(ReviewInspector, { ...base, reviewer: { listing: true, personal: false }, emote: emote('E1', 'pupHmm') });

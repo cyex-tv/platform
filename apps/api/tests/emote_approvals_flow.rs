@@ -176,6 +176,32 @@ impl World {
         self.db.public(e.id).await
     }
 
+    /// Gives the emote a stored picture of this size.
+    async fn picture(&self, id: &str, seed: u8, width: i32, height: i32) {
+        let mut conn = self.db.conn().await;
+        let key = format!("wide-{seed}");
+        let (file, _) = cyex_tv_db::files::insert_or_get(
+            &mut conn,
+            &cyex_tv_db::files::NewFile {
+                sha256: &[seed; 32],
+                dhash: None,
+                mime: "image/png",
+                width,
+                height,
+                frame_count: 1,
+                storage_key: &key,
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE emotes SET file_id = $2 WHERE id = $1")
+            .bind(self.db.row(id).await)
+            .bind(file.id)
+            .execute(&self.db.pool)
+            .await
+            .unwrap();
+    }
+
     async fn gql(&self, user: &User, query: &str, variables: Value) -> Value {
         let request = Request::post("/v1/gql")
             .header("content-type", "application/json")
@@ -509,6 +535,73 @@ async fn approve_both_lists_it_and_allows_personal_use_once() {
         )
         .await;
     assert_eq!(found["searchEmotes"]["items"], json!([]));
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn personal_use_is_never_approved_for_a_wide_emote() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1", "alice", &[]).await;
+    let mod_ = w.user("2", "mod", BOTH).await;
+    let wide = w.pending(&alice, "aliceWide").await;
+    let edge = w.pending(&alice, "aliceEdge").await;
+    w.picture(&wide, 7, 250, 64).await;
+    w.picture(&edge, 8, 192, 64).await;
+
+    // Personal use alone: refused per emote, nothing written; exactly 3:1 goes through.
+    let r = w
+        .ok(
+            &mod_,
+            REVIEW,
+            json!({ "ids": [wide, edge], "i": { "personalUse": "APPROVE" } }),
+        )
+        .await;
+    assert_eq!(r["reviewApprovals"]["done"], json!([edge]));
+    let failed = &r["reviewApprovals"]["failed"][0];
+    assert_eq!(failed["id"], wide);
+    assert_eq!(failed["code"], "personal_too_wide");
+    assert_eq!(
+        w.emote(&alice, &wide).await["approvals"]["personalUse"],
+        "PENDING"
+    );
+
+    // Approve both: the listing goes through and personal use is denied with the reason.
+    let r = w
+        .ok(
+            &mod_,
+            REVIEW,
+            json!({ "ids": [wide], "i": { "publicListing": "APPROVE", "personalUse": "APPROVE" } }),
+        )
+        .await;
+    assert_eq!(r["reviewApprovals"]["done"], json!([wide]));
+    assert_eq!(
+        w.emote(&alice, &wide).await["approvals"],
+        json!({ "publicListing": "APPROVED", "personalUse": "DENIED" })
+    );
+    let notes = w.notices(&alice, "emote.approved").await;
+    assert_eq!(
+        notes[0]["personal_reason"],
+        "Personal emotes can't be wider than 3:1."
+    );
+
+    // The edit dialog (onlyPending: false) can't turn it on either.
+    let r = w
+        .ok(
+            &mod_,
+            REVIEW,
+            json!({ "ids": [wide], "i": { "personalUse": "APPROVE", "onlyPending": false } }),
+        )
+        .await;
+    assert_eq!(
+        r["reviewApprovals"]["failed"][0]["code"],
+        "personal_too_wide"
+    );
+    assert_eq!(
+        w.emote(&alice, &wide).await["approvals"]["personalUse"],
+        "DENIED"
+    );
     w.db.close().await;
 }
 

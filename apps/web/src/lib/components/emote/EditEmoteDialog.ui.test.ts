@@ -88,6 +88,25 @@ describe('the Edit emote pop-up', () => {
     expect(gql.mock.calls[0][1]).toEqual({ ids: ['E1'], input: { personalUse: 'DENY', reason: 'Too noisy.', onlyPending: false } });
   });
 
+  it('disables Approve for personal use, with the reason, when the emote is wider than 3:1', async () => {
+    me(['emotes.review', 'emotes.review_personal']);
+    const wideFile = (scale: number) => ({ ...file(scale), width: 128 * scale, height: 32 * scale });
+    const first = openDialog(false, emote({ approvals: { publicListing: 'APPROVED', personalUse: 'DENIED' }, files: [1, 2, 3, 4].map(wideFile) }));
+    const personal = document.querySelector('[data-part="personalUse"]') as HTMLElement;
+    const approve = within(personal).getByRole('button', { name: 'Approve' }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(approve.title).toBe('Personal emotes can’t be wider than 3:1.');
+    expect(within(personal).getByText('Personal emotes can’t be wider than 3:1.')).toBeTruthy();
+    // The listing is not affected.
+    const listing = document.querySelector('[data-part="publicListing"]') as HTMLElement;
+    expect((within(listing).getByRole('button', { name: 'Deny' }) as HTMLButtonElement).disabled).toBe(false);
+    // Exactly 3:1 is fine.
+    first.unmount();
+    openDialog(false, emote({ approvals: { publicListing: 'APPROVED', personalUse: 'DENIED' }, files: [1, 2, 3, 4].map((s) => ({ ...file(s), width: 96 * s, height: 32 * s })) }));
+    const ok = within(document.querySelector('[data-part="personalUse"]') as HTMLElement).getByRole('button', { name: 'Approve' }) as HTMLButtonElement;
+    expect(ok.disabled).toBe(false);
+  });
+
   it('shows the API message when a decision fails', async () => {
     me(['emotes.review']);
     gql.mockRejectedValue(new ApiError('You can’t review this.', 'forbidden'));
