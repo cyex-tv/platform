@@ -17,10 +17,10 @@ use cyex_tv_db::emotes::{self, EmotePatch};
 use cyex_tv_db::{accounts, audit, ids, reads, sets, staff};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    ApprovalDecision, ApprovalState, ApprovalsInput, AuditEntry, BatchFailure, BatchOutcome,
-    EditorPermission, Emote, EmoteFlagsInput, EmoteNote, EmotePage, EmoteState, EmoteVisibility,
-    EventType, ReviewCounts, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder, ReviewSort,
-    ReviewTab, ReviewVerdict, UpdateEmote,
+    AccountSummary, ApprovalDecision, ApprovalState, ApprovalsInput, AuditEntry, BatchFailure,
+    BatchOutcome, EditorPermission, Emote, EmoteFlagsInput, EmoteNote, EmotePage, EmoteState,
+    EmoteVisibility, EventType, ReviewCounts, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder,
+    ReviewSort, ReviewTab, ReviewVerdict, UpdateEmote,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
@@ -218,7 +218,51 @@ pub async fn emote(
     if let Some(found) = visible(state, &mut conn, caller, id).await? {
         return Ok(Some(found));
     }
-    merged_alias(state, &mut conn, caller, id).await
+    if let Some(found) = merged_alias(state, &mut conn, caller, id).await? {
+        return Ok(Some(found));
+    }
+    deleted_for_staff(state, &mut conn, caller, id).await
+}
+
+/// A deleted emote (not a merged one), for a caller with `emotes.view_deleted`: built as any
+/// emote, with `deleted` saying when, and by whom for callers with `audit.view` or
+/// `emotes.review`. `None` for everyone else, and when the emote isn't deleted.
+pub(crate) async fn deleted_for_staff(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: Option<&Caller>,
+    id: Uuid,
+) -> ApiResult<Option<Emote>> {
+    let Some(caller) = caller else {
+        return Ok(None);
+    };
+    let held = permissions_of(conn, caller).await?;
+    if !has(&held, permissions::EMOTES_VIEW_DELETED) {
+        return Ok(None);
+    }
+    let Some(row) = reads::emotes_with_deleted(conn, &[id])
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .find(|r| r.deleted_at.is_some())
+    else {
+        return Ok(None);
+    };
+    let mut built = build(state, conn, &row).await?;
+    if has(&held, permissions::AUDIT_VIEW) || has(&held, permissions::EMOTES_REVIEW) {
+        let key = ids::to_text(id);
+        let by = reads::deleted_by(conn, std::slice::from_ref(&key))
+            .await
+            .map_err(db_error)?
+            .remove(&key)
+            // Only staff and editor deletes are audited: none means the owner did it.
+            .or(row.owner);
+        if let (Some(by), Some(d)) = (by, built.deleted.as_mut()) {
+            let summaries = reads::summaries(conn, &[by]).await.map_err(db_error)?;
+            d.by = summaries.get(&by).map(AccountSummary::from);
+        }
+    }
+    Ok(Some(built))
 }
 
 /// [`emote`] without following merges: a merged ID is `None` (REST answers it with a `301`).

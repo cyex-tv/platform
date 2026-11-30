@@ -53,6 +53,10 @@ impl EmoteQuery {
     /// the same order, with nothing shown twice or skipped when emotes are added meanwhile; `page`
     /// is ignored then and there is no depth limit. `next` is null on the last page. A cursor only
     /// works with the same `query`, filters and `sort` (`bad_cursor` otherwise).
+    ///
+    /// `includeDeleted: true` lets deleted emotes in too (by the same filters, each with
+    /// `deleted` set), for staff with `emotes.view_deleted` only (`forbidden` for anyone else);
+    /// default false.
     #[allow(clippy::too_many_arguments)]
     #[graphql(complexity = "50 + child_complexity")]
     async fn search_emotes(
@@ -71,7 +75,14 @@ impl EmoteQuery {
         exact: Option<bool>,
         window: Option<TrendingWindow>,
         after: Option<String>,
+        include_deleted: Option<bool>,
     ) -> Result<SearchResults> {
+        let include_deleted = include_deleted.unwrap_or(false);
+        if include_deleted {
+            search::require_view_deleted(state(ctx), caller_opt(ctx))
+                .await
+                .map_err(api_error)?;
+        }
         // Retired: taken so old clients keep working, and ignored.
         let _ = nsfw;
         let flags: Vec<EmoteFlag> =
@@ -99,6 +110,7 @@ impl EmoteQuery {
                 page,
                 per_page,
                 after: after.as_deref(),
+                include_deleted,
             },
         )
         .await

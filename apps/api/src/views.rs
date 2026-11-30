@@ -119,6 +119,12 @@ fn emote(
         created_at: time(row.created_at),
         channel_count: counts.get(&row.id).copied().unwrap_or(0),
         merged_into: None,
+        deleted: row
+            .deleted_at
+            .map(|at| cyex_tv_shared::model::EmoteDeletion {
+                at: time(at),
+                by: None,
+            }),
     }
 }
 

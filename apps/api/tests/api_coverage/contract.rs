@@ -547,6 +547,31 @@ async fn every_site_operation_runs_against_the_real_api() {
     .await;
     c.op(
         As::Nobody,
+        "EmoteChannelUses",
+        json!({ "id": e1, "limit": 10, "offset": 0 }),
+    )
+    .await;
+    c.op(
+        As::Nobody,
+        "EmoteLifecycle",
+        json!({ "emoteId": e1, "limit": 20 }),
+    )
+    .await;
+    // Deleted emotes in search are for staff with `emotes.view_deleted` (the owner holds it).
+    c.op(
+        os,
+        "QuickSearch",
+        json!({ "query": "cov", "includeDeleted": true }),
+    )
+    .await;
+    c.op(
+        os,
+        "Search",
+        json!({ "query": "cov", "includeDeleted": true }),
+    )
+    .await;
+    c.op(
+        As::Nobody,
         "ActivityTopActors",
         json!({ "accountId": tid, "filter": { "groups": null }, "limit": 5 }),
     )

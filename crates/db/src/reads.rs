@@ -60,6 +60,9 @@ pub struct EmoteRow {
     pub variants: Option<Value>,
     /// The file's transcode failed for good.
     pub processing_failed: bool,
+    /// Set only when the emote is deleted (only [`emotes_with_deleted`] reads such rows).
+    #[sqlx(default)]
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 impl MemberRow {
@@ -81,6 +84,7 @@ impl MemberRow {
             sha256: self.sha256.clone(),
             variants: self.variants.clone(),
             processing_failed: self.processing_failed,
+            deleted_at: None,
         }
     }
 }
@@ -100,6 +104,38 @@ pub async fn emotes(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Emote
     .bind(ids)
     .fetch_all(conn)
     .await?)
+}
+
+/// Emotes by ID, in no particular order, deleted ones included (with `deleted_at`). Merged
+/// emotes are left out: their ID answers the emote they were merged into. Only for readers with
+/// `emotes.view_deleted`.
+pub async fn emotes_with_deleted(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<EmoteRow>> {
+    Ok(sqlx::query_as(&format!(
+        "{} WHERE e.id = ANY($1) AND e.merged_into IS NULL",
+        emote_row_with(", e.deleted_at")
+    ))
+    .bind(ids)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Who deleted each emote: the actor of its newest `emote.deleted` audit row (`$1` the emote
+/// IDs as ULID text). Emotes without one (or whose actor is gone) are missing.
+pub async fn deleted_by(
+    conn: &mut PgConnection,
+    emote_ids: &[String],
+) -> DbResult<HashMap<String, Uuid>> {
+    let rows: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (a.target_id) a.target_id, a.actor_account_id
+         FROM audit_log a
+         WHERE a.action = 'emote.deleted' AND a.target_kind = 'emote'
+           AND a.target_id = ANY($1) AND a.actor_account_id IS NOT NULL
+         ORDER BY a.target_id, a.id DESC",
+    )
+    .bind(emote_ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// Which part of the review queue a read lists.
@@ -758,6 +794,49 @@ pub async fn emote_channels(
     offset: i64,
 ) -> DbResult<Vec<crate::channels::Channel>> {
     Ok(sqlx::query_as(EMOTE_CHANNELS_SQL)
+        .bind(emote_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// A channel showing an emote, with the set it is in, the emote's name there and when it was
+/// added ([`emote_channel_uses`]).
+#[derive(Clone, Debug, PartialEq, FromRow)]
+pub struct ChannelUse {
+    #[sqlx(flatten)]
+    pub channel: crate::channels::Channel,
+    pub set_name: String,
+    pub alias: String,
+    pub added_at: DateTime<Utc>,
+}
+
+/// The statement [`emote_channel_uses`] runs (`$1` emote, `$2` limit, `$3` offset): as
+/// [`EMOTE_CHANNELS_SQL`], only listed sets. Public for the scale test's plan.
+#[doc(hidden)]
+pub const EMOTE_CHANNEL_USES_SQL: &str =
+    "SELECT c.id, c.account_id, c.platform, c.platform_channel_id, c.login, c.active_set_id,
+                c.allow_personal_emotes, c.created_at, c.updated_at,
+                s.name AS set_name, m.name AS alias, m.added_at
+         FROM emote_set_members m
+         JOIN channels c ON c.active_set_id = m.set_id
+         JOIN emote_sets s ON s.id = m.set_id AND s.visibility = 'listed'
+         JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+         WHERE m.emote_id = $1
+         ORDER BY m.added_at DESC, c.id
+         LIMIT $2 OFFSET $3";
+
+/// [`emote_channels`] with the set, the emote's name in it and when it was added. Only listed
+/// sets (staff can take one off the listings); channels of deleted or blocked accounts are left
+/// out.
+pub async fn emote_channel_uses(
+    conn: &mut PgConnection,
+    emote_id: Uuid,
+    limit: i64,
+    offset: i64,
+) -> DbResult<Vec<ChannelUse>> {
+    Ok(sqlx::query_as(EMOTE_CHANNEL_USES_SQL)
         .bind(emote_id)
         .bind(limit)
         .bind(offset)

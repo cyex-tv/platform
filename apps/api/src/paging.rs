@@ -219,6 +219,8 @@ mod tests {
             ("accountActivity", Paged::Activity, "limit"),
             ("emoteActivity", Paged::Activity, "limit"),
             ("emoteChannels", Paged::EmoteChannels, "limit"),
+            ("emoteChannelUses", Paged::EmoteChannels, "limit"),
+            ("emoteLifecycle", Paged::Activity, "limit"),
         ];
         for (field, list, argument) in lists {
             let said = list.params().describe(argument);

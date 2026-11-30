@@ -21,6 +21,7 @@ pub mod gql;
 pub mod idempotency;
 pub mod import;
 pub mod karma;
+pub mod lifecycle;
 pub mod limits;
 pub mod merge;
 pub mod meta;

@@ -529,6 +529,57 @@ pub async fn emote_channels(
     views::channels_of(&mut conn, &chs).await.map_err(db_error)
 }
 
+/// [`emote_channels`] with each channel's set, the emote's name there and when it was added
+/// (`emoteChannelUses`). The same paging and the same rule: unknown, pending, private and deleted
+/// emotes have none; only listed sets show.
+pub async fn emote_channel_uses(
+    state: &AppState,
+    id: &str,
+    limit: Option<u32>,
+    offset: Option<u32>,
+) -> ApiResult<Vec<cyex_tv_shared::model::EmoteChannelUse>> {
+    let Some(id) = ids::from_text(id.trim()) else {
+        return Ok(Vec::new());
+    };
+    let limit = Paged::EmoteChannels.params().size(limit);
+    let offset = offset.unwrap_or(0);
+    if offset > EMOTE_CHANNELS_OFFSET_MAX {
+        return Ok(Vec::new());
+    }
+    let mut conn = conn(state).await?;
+    if !public_emote(&mut conn, id).await? {
+        return Ok(Vec::new());
+    }
+    let uses = reads::emote_channel_uses(&mut conn, id, i64::from(limit), i64::from(offset))
+        .await
+        .map_err(db_error)?;
+    let chs: Vec<_> = uses.iter().map(|u| u.channel.clone()).collect();
+    let built = views::channels_of(&mut conn, &chs)
+        .await
+        .map_err(db_error)?;
+    // `channels_of` leaves out channels whose account is gone: match the rest back by login.
+    Ok(uses
+        .into_iter()
+        .filter_map(|u| {
+            let channel = built
+                .iter()
+                .find(|c| c.platform == u.channel.platform && c.login == u.channel.login)?
+                .clone();
+            Some(cyex_tv_shared::model::EmoteChannelUse {
+                channel,
+                set_id: u
+                    .channel
+                    .active_set_id
+                    .map(ids::to_text)
+                    .unwrap_or_default(),
+                set_name: u.set_name,
+                alias: u.alias,
+                added_at: views::time(u.added_at),
+            })
+        })
+        .collect())
+}
+
 pub async fn channel_by_login(
     state: &AppState,
     platform: Platform,

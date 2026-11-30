@@ -2225,6 +2225,17 @@
           "created_at": {
             "type": "string"
           },
+          "deleted": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EmoteDeletion",
+                "description": "Set only on a deleted emote, which only staff with `emotes.view_deleted` ever see (its\npage, and search with `includeDeleted`): when it was deleted, and by whom when the reader\nmay know."
+              }
+            ]
+          },
           "files": {
             "type": "array",
             "items": {
@@ -2296,6 +2307,28 @@
           "public_listing": {
             "$ref": "#/components/schemas/ApprovalState",
             "description": "Whether it may be listed: found by search and browse and shown on its creator's page.\nUntil it is `APPROVED` the emote is unlisted (unless private)."
+          }
+        }
+      },
+      "EmoteDeletion": {
+        "type": "object",
+        "description": "When a deleted emote was deleted, and by whom (`by` only for readers with `audit.view` or\n`emotes.review`, and only when the account still exists).",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccountSummary"
+              }
+            ]
           }
         }
       },
