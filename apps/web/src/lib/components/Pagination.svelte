@@ -21,8 +21,10 @@
     /** With both, the row says which items this page shows ("51–100 of 159"). */
     total?: number;
     perPage?: number;
+    /** There are pages past `last` not counted yet (a feed read with a cursor): "of 4+". */
+    more?: boolean;
   };
-  let { page, last, href, onpage, label = 'Pages', busy = false, total, perPage }: Props = $props();
+  let { page, last, href, onpage, label = 'Pages', busy = false, total, perPage, more = false }: Props = $props();
 
   const items = $derived(pageItems(page, last));
   const range = $derived(total != null && perPage ? rowsShown(page, perPage, total) : null);
@@ -84,7 +86,7 @@
       <label for={fieldId}>Page</label>
       <input id={fieldId} type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="go" autocomplete="off" aria-label="Go to page"
         placeholder={String(page)} size={Math.max(2, String(last).length)} bind:value={typed} />
-      <span class="num">of {count(last)}</span>
+      <span class="num">of {count(last)}{more ? '+' : ''}</span>{#if more}<span class="sr-only"> or more</span>{/if}
     </form>
   </nav>
 {/if}

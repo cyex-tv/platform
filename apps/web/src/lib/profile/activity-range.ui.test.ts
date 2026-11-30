@@ -1,6 +1,6 @@
 // The profile's Activity feed (owner rule, 2026/11/22): visitors read the latest 100 lines, all
-// time, with no time control ("Latest 100", paging stops there); the owner and staff page through
-// everything and pick a date range (?from= ?to=) instead of Day or Month.
+// time, on one page with no time control ("Latest 100"); the owner and staff get numbered pages
+// of 100 through everything and pick a date range (?from= ?to=) instead of Day or Month.
 import { cleanup, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +39,6 @@ const feedCalls = () => gql.mock.calls.filter((c) => String(c[0]).includes('acco
 describe('profile Activity for a visitor', () => {
   it('shows the latest 100, all time, with no date control, and stops paging there', async () => {
     state.url = new URL('http://x/users/A1?s=activity&from=2026-11-01&d=2026-11-19');
-    const user = userEvent.setup();
     render(ActivityFeed, { accountId: 'A1', name: 'Ana' });
     expect(await screen.findByTestId('activity-cap')).toBeTruthy();
     expect(screen.getByTestId('activity-cap').textContent).toBe('Latest 100');
@@ -48,20 +47,16 @@ describe('profile Activity for a visitor', () => {
     // A range in the address is not theirs: all time is asked for.
     await vi.waitFor(() => expect(feedCalls().length).toBe(1));
     expect(feedCalls()[0].filter).toMatchObject({ since: null, until: null });
-    for (let i = 0; i < 5; i++) {
-      const more = screen.queryByRole('button', { name: /show more|load more/i });
-      if (!more) break;
-      await user.click(more);
-    }
+    // One page of 100, read at once, and no page switcher.
     await vi.waitFor(() => expect(screen.getByText(/latest 100 changes\. Older changes/)).toBeTruthy());
-    expect(screen.queryByRole('button', { name: /show more|load more/i })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Activity pages' })).toBeNull();
     expect(document.querySelectorAll('ol.feed > li.item').length).toBe(100);
-    expect(feedCalls().length).toBe(4); // 30 + 30 + 30 + 10 shown of the fourth
+    expect(feedCalls().length).toBe(1);
   });
 });
 
 describe('profile Activity for the owner', () => {
-  it('pages on past 100 and has a date range instead of Day / Month', async () => {
+  it('gets numbered pages of 100 past the first and a date range instead of Day / Month', async () => {
     state.url = new URL('http://x/users/A1?s=activity');
     const user = userEvent.setup();
     render(ActivityFeed, { accountId: 'A1', name: 'Ana', full: true });
@@ -70,9 +65,17 @@ describe('profile Activity for the owner', () => {
     expect(screen.queryByTestId('activity-cap')).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Day' })).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Month' })).toBeNull();
-    for (let i = 0; i < 4; i++) await user.click(await screen.findByRole('button', { name: /show more|load more/i }));
-    expect(screen.getByRole('button', { name: /show more|load more/i })).toBeTruthy();
-    expect(feedCalls().length).toBe(5);
+    // Pages are found as they are read: "of 2+" while the feed goes on.
+    const nav = await screen.findByRole('navigation', { name: 'Activity pages' });
+    expect(nav.textContent).toContain('of 2+');
+    expect(document.querySelectorAll('ol.feed > li.item').length).toBe(100);
+    await user.click(screen.getByRole('link', { name: 'Next page' }));
+    await vi.waitFor(() => expect(nav.textContent).toContain('of 3+'));
+    expect(document.querySelector('ol.feed > li.item')).toBeTruthy();
+    // Each page starts where the one before ended.
+    const cursors = gql.mock.calls.filter((c) => String(c[0]).includes('accountActivityPage')).map((c) => (c[1] as { before: string | null }).before);
+    expect(cursors[0]).toBeNull();
+    expect(cursors.at(-1)).toBe('L0900');
 
     // A shortcut writes the range into the address.
     await user.click(trigger);
