@@ -1,7 +1,7 @@
 // What the emote page asks for besides the emote itself. Both are best-effort: a failure hides
 // the part that needed them instead of failing the page.
 import { gql } from '$lib/api';
-import { EMOTE_CHANNELS, EMOTE_TRENDING, SEARCH_BY_OWNER } from '$lib/queries';
+import { EMOTE_CHANNEL_USES, EMOTE_TRENDING, SEARCH_BY_OWNER } from '$lib/queries';
 import { CHANNEL_PAGE, type EmoteChannel, type PageEmote } from './emote-page';
 
 /** Up to 12 more approved emotes by the same creator, this one left out. */
@@ -26,18 +26,30 @@ export async function trendingOf(e: PageEmote, fetcher: typeof fetch = fetch): P
   }
 }
 
-/** One page of the channels showing the emote, newest first. Throws when the API can't be reached. */
+/** One page of the channels showing the emote, newest first, each with its set and when it was added. Throws when the API can't be reached. */
 export async function channelPage(id: string, offset: number, fetcher: typeof fetch = fetch): Promise<EmoteChannel[]> {
-  const list = (await gql(EMOTE_CHANNELS, { id, limit: CHANNEL_PAGE, offset }, fetcher)).emoteChannels;
-  return list.map((c) => ({ platform: c.platform, login: c.login, accountId: c.account.id, displayName: c.account.displayName, avatar: c.account.avatar }));
+  const list = (await gql(EMOTE_CHANNEL_USES, { id, limit: CHANNEL_PAGE, offset }, fetcher)).emoteChannelUses;
+  return list.map((u) => ({
+    platform: u.channel.platform,
+    login: u.channel.login,
+    accountId: u.channel.account.id,
+    displayName: u.channel.account.displayName,
+    avatar: u.channel.account.avatar,
+    setId: u.setId,
+    setName: u.setName,
+    alias: u.alias,
+    addedAt: u.addedAt,
+  }));
 }
 
-/** The first page of channels with the emote in their active set; null (the tab is hidden) when none, or on a failure. */
+/**
+ * The first page of channels with the emote in their active set: empty when none can (not
+ * approved, private, deleted, or in no channel), null when it didn't load (the tab asks again).
+ */
 export async function channelsUsing(e: PageEmote, fetcher: typeof fetch = fetch): Promise<EmoteChannel[] | null> {
-  if (e.state !== 'APPROVED' || e.channelCount <= 0) return null;
+  if (e.state !== 'APPROVED' || e.flags.private || e.deleted || e.channelCount <= 0) return [];
   try {
-    const list = await channelPage(e.id, 0, fetcher);
-    return list.length ? list : null;
+    return await channelPage(e.id, 0, fetcher);
   } catch {
     return null;
   }

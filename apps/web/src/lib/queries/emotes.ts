@@ -27,6 +27,9 @@ export const EMOTE_FIELDS = graphql(`
       displayName
       avatar
     }
+    deleted {
+      at
+    }
     files {
       name
       format
@@ -51,6 +54,7 @@ export const SEARCH = graphql(`
     $exact: Boolean
     $window: TrendingWindow
     $after: String
+    $includeDeleted: Boolean
   ) {
     searchEmotes(
       query: $query
@@ -63,6 +67,7 @@ export const SEARCH = graphql(`
       exact: $exact
       window: $window
       after: $after
+      includeDeleted: $includeDeleted
     ) {
       total
       page
@@ -104,6 +109,14 @@ export const EMOTE = graphql(`
     emote(id: $id) {
       ...EmoteFields
       mergedInto
+      deleted {
+        at
+        by {
+          id
+          displayName
+          avatar
+        }
+      }
     }
   }
 `);

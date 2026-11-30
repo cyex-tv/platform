@@ -3,8 +3,8 @@ import { graphql } from '../gql';
 
 // The header search: the top emotes by the name matcher and the top people, in one request.
 export const QUICK_SEARCH = graphql(`
-  query QuickSearch($query: String!) {
-    quickSearch(query: $query) {
+  query QuickSearch($query: String!, $includeDeleted: Boolean) {
+    quickSearch(query: $query, includeDeleted: $includeDeleted) {
       emotes {
         ...EmoteFields
       }
