@@ -200,7 +200,7 @@
 </script>
 
 <!-- Flat (redesign round 2): a slim bar (label, filter, mono capacity and its meter) over the
-     set's emotes as a contact sheet; no panel box. -->
+     set's emotes in the same grid as everywhere else; no panel box. -->
 <section class="set-emotes">
   <div class="bar-row">
     <h2 class="lbl" bind:this={heading} tabindex="-1">In this set</h2>
@@ -226,7 +226,6 @@
     <div class="grid" bind:this={gridEl}>
       <EmoteGrid
         items={tiles}
-        sheet
         label="Emotes in this set"
         eager={12}
         href={(e) => (byId.get(e.id)?.emote.owner?.id === session.me?.id ? `/me/emotes/${e.id}` : `/emotes/${e.id}`)}

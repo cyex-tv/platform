@@ -91,10 +91,6 @@
     close();
   }
 
-  // A click on the backdrop (outside the panel) closes it, as Esc does.
-  function backdrop(e: MouseEvent) {
-    if (e.target === dialog) close();
-  }
 
   function drop(e: DragEvent) {
     e.preventDefault();
@@ -111,7 +107,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog class="ui-dialog upload-dialog" data-mode={mode} bind:this={dialog} aria-labelledby="upload-title" aria-describedby="upload-line"
-  oncancel={cancel} onclose={closed} onclick={backdrop}
+  oncancel={cancel} onclose={closed}
   ondragover={(e) => e.preventDefault()} ondrop={drop}>
   <div class="panel">
     <header class="top">

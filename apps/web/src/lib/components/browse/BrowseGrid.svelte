@@ -50,12 +50,10 @@
     onstart: (id?: string) => void;
     /** Turn Select mode off again: Esc on a drag that turned it on. */
     onstop?: () => void;
-    /** A contact sheet (redesign round 2): the tiles share hairlines, no gaps and no cards. */
-    sheet?: boolean;
     /** What the tile menu adds here (a set's Remove, Delete emote). */
     extras?: MenuExtras;
   };
-  let { items, label, loading = false, skeletons = 10, eager = 0, ranked = false, selecting, sel, onstep, onstart, onstop, sheet = false, extras }: Props = $props();
+  let { items, label, loading = false, skeletons = 10, eager = 0, ranked = false, selecting, sel, onstep, onstart, onstop, extras }: Props = $props();
   // The set Add goes to: emotes already in it get an "In set" mark (the tile menu says Remove for them).
   const held = $derived.by(() => {
     const t = store.current;
@@ -371,7 +369,7 @@
   ondragend={endDrag}
 >
   {#if long}<a class="skip" href="#{endId}" onclick={skip}>Skip results</a>{/if}
-  <ul class="grid" class:contact-sheet={sheet} class:sheet aria-label={label} aria-busy={loading}>
+  <ul class="grid" aria-label={label} aria-busy={loading}>
     {#each items as e, i (e.id)}
       <li data-id={e.id}>
         <EmoteTile
@@ -489,7 +487,6 @@
   .band { position: absolute; z-index: 2; pointer-events: none; border: 1px solid var(--accent-border); border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--primary) 8%, transparent); }
 
-  .grid.sheet { gap: 0; }
-  @media (max-width: 639.98px) { .grid { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } .grid.sheet { gap: 0; } }
+  @media (max-width: 639.98px) { .grid { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
   @media (forced-colors: active) { .band { border-color: Highlight; } }
 </style>

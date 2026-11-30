@@ -126,7 +126,7 @@
     </State>
   {:else}
     <div class:dim={loading}>
-      <EmoteGrid sheet items={shown} creator={false} eager={12} label="Emotes by {name}" menu={extras} />
+      <EmoteGrid items={shown} creator={false} eager={12} label="Emotes by {name}" menu={extras} />
     </div>
   {/if}
   <div class="foot"><Pagination page={shownFor.page} {last} href={hrefFor} onpage={toPage} busy={loading} label="Upload pages" /></div>
