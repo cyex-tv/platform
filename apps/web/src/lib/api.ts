@@ -205,7 +205,8 @@ export type EmoteVisibility = 'PUBLIC' | 'UNLISTED' | 'PRIVATE';
  * The flags an upload may set at once (all off, and public, when left out): overlaying
  * (zero-width) and private. Unlisted is for staff; NSFW emotes aren't allowed (ADR 0020).
  */
-export type UploadFlags = { zeroWidth: boolean; visibility: EmoteVisibility };
+/** `keepUnlisted`: don't ask for a public listing (only with instant approval, ADR 0041 amendment 2). */
+export type UploadFlags = { zeroWidth: boolean; visibility: EmoteVisibility; keepUnlisted: boolean };
 
 /**
  * The multipart form of an upload: name, tags (comma-separated), the flags that are on, the
@@ -218,6 +219,7 @@ export function uploadForm(file: Blob, name: string, tags: string[], flags?: Par
   if (ownerId) form.set('owner_id', ownerId);
   if (tags.length) form.set('tags', tags.join(','));
   if (flags?.zeroWidth) form.set('zero_width', 'true');
+  if (flags?.keepUnlisted) form.set('keep_unlisted', 'true');
   if (flags?.visibility === 'PRIVATE') form.set('private', 'true');
   if (flags?.visibility && flags.visibility !== 'PUBLIC') form.set('visibility', flags.visibility.toLowerCase());
   form.set('file', file);

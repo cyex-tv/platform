@@ -60,6 +60,9 @@
   let tags = $state<string[]>([]);
   let zeroWidth = $state(false);
   let visibility = $state<EmoteVisibility>('PUBLIC');
+  // Keep unlisted (ADR 0041, amendment 2): offered only when the account the upload goes to has
+  // instant approval (`uploadQuota.instantApproval`).
+  let keepUnlisted = $state(false);
   let accepted = $state(false);
   let tried = $state(false);
   let over = $state(false);
@@ -111,6 +114,8 @@
     loadQuota();
   });
   const room = $derived(quotaView(quota, forOther));
+  const instant = $derived(!!quota?.instantApproval);
+  const keeping = $derived(instant && keepUnlisted);
   // The caps for this account, as the API says them (`uploadQuota`); the built-in numbers until then.
   const caps = $derived(quota ? { maxBytes: quota.maxBytes, maxSide: quota.maxSide, maxFrames: quota.maxFrames, maxFps: quota.maxFps, maxAspect: quota.maxAspect, maxTall: quota.maxTall ?? DEFAULT_EMOTE_CAPS.maxTall } : DEFAULT_EMOTE_CAPS);
   $effect(() => {
@@ -184,6 +189,7 @@
     tags = [];
     zeroWidth = false;
     visibility = 'PUBLIC';
+    keepUnlisted = false;
     tried = false;
     note = null;
     error = null;
@@ -226,10 +232,11 @@
     progress = 0;
     running = new AbortController();
     try {
-      const made = await uploadEmote(picked.file, name.trim(), tags, { zeroWidth, visibility }, (p) => (progress = p), forOther ? owner!.id : null, {
+      const made = await uploadEmote(picked.file, name.trim(), tags, { zeroWidth, visibility, keepUnlisted: keeping }, (p) => (progress = p), forOther ? owner!.id : null, {
         signal: running.signal,
       });
-      notify(`${iso(made.name)} uploaded${forOther ? ` for ${iso(clean(owner!.displayName))}` : ''}. It’s unlisted until a moderator approves it.`);
+      const after = keeping ? 'It stays unlisted, as you chose.' : instant ? 'It’s listed now.' : 'It’s unlisted until a moderator approves it.';
+      notify(`${iso(made.name)} uploaded${forOther ? ` for ${iso(clean(owner!.displayName))}` : ''}. ${after}`);
       const href = openHref(made.id);
       busy = false;
       accepted = false;
@@ -286,7 +293,18 @@
     </div>
 
     <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility disabled={busy} />
-    <p class="ui-hint review-note" data-testid="review-note">New uploads start unlisted and go to review. Moderators approve public listing and personal use separately.</p>
+    {#if instant}
+      <div class="keep" data-testid="keep-unlisted">
+        <label class="keep-check" for="keep-{uid}">
+          <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" bind:checked={keepUnlisted} disabled={busy} />
+          <span><strong>Keep unlisted</strong><span class="keep-hint">Don’t ask for a public listing. It works by link and in channel sets, stays out of review, and can’t be denied or unlisted against {forOther ? 'their' : 'your'} upload standing. Removal for breaking the rules still costs points.</span></span>
+        </label>
+        <a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>
+      </div>
+      <p class="ui-hint review-note" data-testid="review-note">{keepUnlisted ? 'You can ask for a public listing later from the emote’s page.' : `${forOther ? 'This account has' : 'You have'} instant approval: the public listing is approved on upload. Moderators still decide personal use.`}</p>
+    {:else}
+      <p class="ui-hint review-note" data-testid="review-note">New uploads start unlisted and go to review. Moderators approve public listing and personal use separately.</p>
+    {/if}
 
     {#if room}
       <p class="quota" class:full={room.full} role="status" id="quota-{uid}">
@@ -389,6 +407,14 @@
   @media (hover: hover) and (pointer: fine) { .as-pick.mine:hover .mine-tip, .as-pick.mine:has(select:focus-visible) .mine-tip { opacity: 1; transition-delay: var(--delay-tip); } }
   @media (forced-colors: active) { .mine-mark { color: Highlight; } }
   .review-note { margin: 0; }
+  .keep { display: grid; gap: 0; }
+  .keep-check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 6px 0; cursor: pointer; }
+  .keep-check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); cursor: inherit; }
+  .keep-check input:disabled { cursor: default; }
+  .keep-check > span { display: grid; gap: 1px; min-width: 0; }
+  .keep-check strong { font-size: var(--t-ui, 14px); font-weight: 600; color: var(--text); }
+  .keep-hint { font-size: var(--t-small); line-height: 1.45; color: var(--muted); }
+  .keep-link { justify-self: start; margin: 0 0 4px 28px; font-size: var(--t-small); color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
   .quota { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .end { display: grid; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
   .accept { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; font-size: var(--t-small); font-weight: 500; color: var(--text); cursor: pointer; }

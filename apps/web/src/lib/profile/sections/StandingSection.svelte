@@ -1,6 +1,8 @@
 <script lang="ts">
-  // Your profile → Upload standing (?s=standing; ADR 0041, amendment 1): the owner's, and staff's
-  // who may read karma (users.karma). In layers, the most
+  // A profile → Upload standing (?s=standing; ADR 0041, amendments 1 and 2): public, on every
+  // profile (the API leaves private emotes unnamed for anyone but the owner and staff with
+  // users.karma, and never says who did what). While staff have granted instant approval the rating is paused: the tab shows it
+  // greyed out under "Paused: instant approval granted by staff". In layers, the most
   // important first: the points of 100 with one bar and one sentence; three tiles (streak, next
   // decay, lowest and highest); the points over time as steps with the 100 line (each change a dot:
   // hover or focus it for what happened); the recent changes (10, then Show more); and the rules,
@@ -50,7 +52,8 @@
   const status = $derived.by(() => {
     if (!karma) return '';
     const who = mine ? 'You have' : 'This account has';
-    if (karma.instantApproval) return `${who} instant approval: new uploads are listed without waiting for review.`;
+    if (karma.paused) return `${who} instant approval from staff: new uploads are listed without waiting for review, and nothing changes the points until it ends.`;
+    if (karma.instantApproval) return `${who} instant approval: new uploads are listed without waiting for review.${karma.points > karma.threshold ? ` ${points(karma.points - karma.threshold)} above it, so an unlisting can be absorbed.` : ''}`;
     return `${points(toGo)} more to instant approval: about ${count(needed)} more ${needed === 1 ? 'approval' : 'approvals'} at ${mine ? 'your' : 'the'} current streak.`;
   });
   const range = $derived(history?.series.length ? { lo: Math.min(...history.series.map((p) => p.points)), hi: Math.max(...history.series.map((p) => p.points)) } : null);
@@ -79,13 +82,17 @@
   const emoteHref = (id: string) => `${mine ? '/me/emotes/' : '/emotes/'}${encodeURIComponent(id)}`;
 </script>
 
-<PageHead title="Upload standing" line={mine ? 'What your uploads have earned, and what changed it. Only you and staff see this page.' : 'What their uploads have earned, and what changed it. Only you and other staff see this page.'} />
+<PageHead title="Upload standing" line={mine ? 'What your uploads have earned, and what changed it. Anyone can see this page.' : 'What this account’s uploads have earned, and what changed it.'} />
 
 {#if failed}
   <Problem cause="server" level={2} onretry={load} />
 {:else if !karma || !history}
   <State kind="loading" title="Loading standing…" />
 {:else}
+  {#if karma.paused}
+    <p class="paused-note" role="status" data-testid="standing-paused"><Icon name="pause" size={14} />Paused: instant approval granted by staff</p>
+  {/if}
+  <div class="standing" class:paused={karma.paused}>
   <!-- 1. Where it stands. -->
   <div class="head">
     <p class="big"><span class:warn={karma.points < 0}>{count(karma.points)}</span><span class="of">{" / "}{count(karma.threshold)} points</span></p>
@@ -96,7 +103,7 @@
   <!-- 2. The three numbers that move it. -->
   <dl class="tiles">
     <div><dt>Streak</dt><dd>{count(karma.streak)}</dd><span class="sub">Next approval {signed(karma.nextApprovalAdds)}</span></div>
-    <div><dt>Next decay</dt><dd>{#if karma.nextDecayAt}<span class="mono">{date(karma.nextDecayAt)}</span>{:else}None{/if}</dd><span class="sub">{karma.nextDecayAt ? '-10 unless an upload is approved first' : karma.lastApprovedAt ? 'At the lowest already' : 'No approved upload yet'}</span></div>
+    <div><dt>Next decay</dt><dd>{#if karma.nextDecayAt}<span class="mono">{date(karma.nextDecayAt)}</span>{:else}None{/if}</dd><span class="sub">{karma.paused ? 'Paused' : karma.nextDecayAt ? '-10 unless there is an upload first' : karma.points <= 0 ? 'Time takes nothing below 0' : 'No upload yet'}</span></div>
     <div><dt>Lowest / highest</dt><dd>{range ? `${count(range.lo)} / ${count(range.hi)}` : '0 / 0'}</dd><span class="sub">Over the changes below</span></div>
   </dl>
 
@@ -162,18 +169,23 @@
       <div><dt>Approved upload, 1st to 10th in a row</dt><dd class="up">+1</dd></div>
       <div><dt>11th to 20th in a row</dt><dd class="up">+2</dd></div>
       <div><dt>21st in a row and on</dt><dd class="up">+3</dd></div>
-      <div><dt>Listing denied or unlisted by staff</dt><dd class="down">-4</dd></div>
+      <div><dt>Listing denied or unlisted</dt><dd class="down">-3</dd></div>
       <div><dt>Removed by staff</dt><dd class="down">-10</dd></div>
-      <div><dt>Every 30 days without an approved upload</dt><dd class="down">-10</dd></div>
+      <div><dt>Every 30 days without an upload or import, down to 0</dt><dd class="down">-10</dd></div>
       <div><dt>Lowest possible</dt><dd>{count(karma.floor)}</dd></div>
       <div><dt>Instant approval from</dt><dd>{count(karma.threshold)}</dd></div>
     </dl>
-    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Uploads approved instantly earn nothing, and each emote counts once.</p>
+    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the 30 days, approved or not, so a long review queue never costs points, and time alone never takes points below 0. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Uploads approved instantly and imports earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
   </details>
+  </div>
 {/if}
 
 <style>
   .mono { font-family: var(--font-mono); font-weight: 500; }
+  /* Paused by the staff flag: the standing greyed out under one line that says why. */
+  .paused-note { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); font-size: var(--t-small); font-weight: 600; color: var(--text); }
+  .paused-note :global(.icon) { color: var(--muted); }
+  .standing.paused { filter: grayscale(1); opacity: .6; }
   .up { color: var(--green); }
   .down { color: var(--red); }
   .warn { color: var(--yellow); }

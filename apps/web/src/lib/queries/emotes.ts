@@ -16,6 +16,7 @@ export const EMOTE_FIELDS = graphql(`
     approvals {
       publicListing
       personalUse
+      listingRequested
     }
     flags {
       zeroWidth

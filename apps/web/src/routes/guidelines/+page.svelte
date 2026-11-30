@@ -105,8 +105,10 @@
             {/each}
           </div>
           <div class="nav-group">
-            <div class="nav-group-title"><span class="group-name">Review &amp; enforcement</span><span class="group-count" aria-hidden="true">3</span></div>
+            <div class="nav-group-title"><span class="group-name">Review &amp; enforcement</span><span class="group-count" aria-hidden="true">5</span></div>
             <a class="nav-item" href="#review"><span class="nav-label">How review works</span></a>
+            <a class="nav-item" href="#listing"><span class="nav-label">What gets listed publicly</span></a>
+            <a class="nav-item" href="#standing"><span class="nav-label">Upload standing</span></a>
             <a class="nav-item" href="#personal"><span class="nav-label">Personal emotes</span></a>
             <a class="nav-item" href="#after"><span class="nav-label">Rule violations</span></a>
           </div>
@@ -136,6 +138,20 @@
         <h2 id="review-title">How review works</h2>
         <p>Every new upload starts unlisted and enters the review queue. Moderators make two separate decisions: whether the emote may be listed publicly (in search, browse, and on your profile) and whether it may be used as a personal emote across channels. Because personal emotes appear in other streamers’ chats, they’re held to a much stricter bar (see Personal emotes below). An emote can pass one check without the other, and denials include a reason in your notifications.</p>
         <p>Unlisted emotes still work via direct link and in channel sets, while only emotes approved for personal use can go in a personal set. Ownership transfers are handled by staff only; if an emote needs to move to another account, contact support.</p>
+      </section>
+
+      <section class="guide rule" id="listing" aria-labelledby="listing-title">
+        <h2 id="listing-title">What gets listed publicly</h2>
+        <p>A public listing puts an emote in search, browse, and on your profile, where anyone can find it. Moderators approve the listing when the emote follows every rule above and is useful to other channels: it reads clearly at chat size, its name and tags describe it, and it isn’t a copy of an emote that’s already listed.</p>
+        <p>Emotes that only make sense in one community, rough drafts, and close variations of a listed emote are usually kept unlisted rather than removed. An unlisted emote still works by link and in channel sets.</p>
+        <p>If you have instant approval, you can tick <strong>Keep unlisted</strong> when you upload an emote that might not be listed. It’s never sent for a public listing, so a listing decision on it can’t cost you points. Removing it for breaking the rules still costs 10, as for any emote. You can ask for a public listing later from the emote’s page; it then goes through review like any upload.</p>
+      </section>
+
+      <section class="guide rule" id="standing" aria-labelledby="standing-title">
+        <h2 id="standing-title">Upload standing</h2>
+        <p>Every account has an upload standing in points, shown on its profile for anyone to see. Each upload a moderator approves for public listing adds 1 point, 2 from the 11th approval in a row, and 3 from the 21st. A listing that’s denied or unlisted takes 3 points, and an emote removed by staff takes 10; both start the streak again. Every 30 days without an upload or an import takes 10, so any upload keeps your standing, whether or not it has been reviewed yet; time alone never takes points below 0. Denials and removals can take points down to −50.</p>
+        <p>At 100 points or more, your uploads get instant approval: their public listing is approved on upload, without waiting for review. Points go on above 100, so a later unlisting doesn’t have to take that away. Emotes approved instantly and imported emotes don’t earn points, and personal use is still reviewed as usual.</p>
+        <p>Staff can also give an account instant approval directly. While they do, its uploads are approved on upload and its standing is paused: nothing adds or takes points. When it ends, the standing carries on from where it was.</p>
       </section>
 
       <section class="guide rule" id="personal" aria-labelledby="personal-title">

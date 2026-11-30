@@ -24,7 +24,7 @@ function emote(over: Partial<PageEmote> = {}): PageEmote {
     createdAt: '2026-11-17T10:00:00.000Z',
     channelCount: 0,
     visibility: 'PUBLIC',
-    approvals: { publicListing: 'APPROVED', personalUse: 'APPROVED' },
+    approvals: { publicListing: 'APPROVED', personalUse: 'APPROVED', listingRequested: true },
     deleted: null,
     flags: { zeroWidth: false, private: false, wide: false },
     owner: { id: 'A1', displayName: 'nora_byte', avatar: null },

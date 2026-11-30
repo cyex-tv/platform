@@ -242,7 +242,7 @@
       {:else if lazyKey && !Lazy}
         <State kind="loading" title="Loading…" />
       {:else if Lazy && lazyKey === 'overview'}
-        {#key data.id}<Lazy accountId={data.id} mine={relation.mine} karma={relation.mine || !!relation.staff?.karma} />{/key}
+        {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
       {:else if Lazy && lazyKey === 'standing'}
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
       {:else if Lazy && lazyKey === 'active'}

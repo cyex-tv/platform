@@ -271,6 +271,13 @@ async fn every_site_operation_runs_against_the_real_api() {
     let e_reject = emote(&w, &o, "covNope", EmoteState::Pending).await;
     let e_report = emote(&w, &t, "covBad", EmoteState::Approved).await;
     let e_merge = emote(&w, &o, "covMerge", EmoteState::Approved).await;
+    // Kept unlisted on upload (ADR 0041, amendment 2): approved, its listing not asked for.
+    let e_kept = emote(&w, &o, "covKept", EmoteState::Pending).await;
+    {
+        let row = w.db.row(&e_kept).await;
+        let mut conn = w.db.conn().await;
+        emotes::keep_unlisted(&mut conn, row).await.unwrap();
+    }
     let spare_session = w.session(o.id, SessionKind::Site).await;
 
     let mut c = Contract {
@@ -610,6 +617,14 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "id": e1, "input": { "tags": ["cov", "pog"], "zeroWidth": false } }),
     )
     .await;
+    // The owner asks for the listing of an emote kept unlisted (ADR 0041, amendment 2).
+    let data = c
+        .op(os, "RequestEmoteListing", json!({ "id": e_kept }))
+        .await;
+    c.check(
+        data["requestEmoteListing"]["approvals"]["listingRequested"] == true,
+        format!("RequestEmoteListing: {data}"),
+    );
     c.op(
         fs,
         "AddAccountEditor",
@@ -1154,7 +1169,7 @@ async fn every_site_operation_runs_against_the_real_api() {
     // Staff pages about an account.
     let ttid = t.tid();
     c.op(os, "AdminAccount", json!({ "accountId": ttid })).await;
-    // Uploader karma (ADR 0041): staff read and reset it, the account reads its own.
+    // Uploader karma (ADR 0041): anyone reads it (amendment 2), staff reset it.
     c.op(os, "AccountKarma", json!({ "accountId": ttid })).await;
     c.op(os, "ResetAccountKarma", json!({ "accountId": ttid }))
         .await;
@@ -1164,6 +1179,21 @@ async fn every_site_operation_runs_against_the_real_api() {
         os,
         "AccountKarmaHistory",
         json!({ "accountId": ttid, "first": 20 }),
+    )
+    .await;
+    // Instant approval (amendment 2): staff read the flag, turn it on and off again.
+    c.op(os, "AccountInstantApproval", json!({ "accountId": ttid }))
+        .await;
+    c.op(
+        os,
+        "SetInstantApproval",
+        json!({ "accountId": ttid, "enabled": true }),
+    )
+    .await;
+    c.op(
+        os,
+        "SetInstantApproval",
+        json!({ "accountId": ttid, "enabled": false }),
     )
     .await;
     // All cosmetics: staff read the flag, turn it on and off again.

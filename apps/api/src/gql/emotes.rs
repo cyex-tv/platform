@@ -169,6 +169,17 @@ impl EmoteMutation {
             .map_err(api_error)
     }
 
+    /// Ask for the public listing of an emote you kept unlisted on upload (ADR 0041, amendment
+    /// 2): it goes to the review queue like a new upload, with normal karma. The owner, or an
+    /// account editor of the owner with `EMOTE_MANAGE` on every set. `409
+    /// listing_not_requestable` when it wasn't kept unlisted; `too_many_pending` at the cap.
+    async fn request_emote_listing(&self, ctx: &Context<'_>, id: String) -> Result<Emote> {
+        let caller = caller(ctx)?;
+        moderation::request_listing(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
     /// Change an emote's flags after review: visibility (`UNLISTED` takes it off the listings)
     /// and zero-width. `nsfw: true` is `nsfw_not_allowed` (NSFW emotes aren't allowed); saving
     /// clears an old NSFW flag. Needs `emotes.flags` or `emotes.edit_any`. Audited

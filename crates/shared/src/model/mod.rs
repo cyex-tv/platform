@@ -559,7 +559,7 @@ impl FromStr for ApprovalState {
 }
 
 /// An emote's two approvals (ADR 0039). Each is decided on its own, in review.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct EmoteApprovals {
     /// Whether it may be listed: found by search and browse and shown on its creator's page.
@@ -568,6 +568,21 @@ pub struct EmoteApprovals {
     /// Whether it may go in a personal set (shown in chat everywhere its owner chats). A personal
     /// set takes only emotes whose personal use is `APPROVED`.
     pub personal_use: ApprovalState,
+    /// Whether the owner asked for a public listing (ADR 0041, amendment 2). False for an emote
+    /// kept unlisted on upload: `publicListing` stays `PENDING` but it is not in the review
+    /// queue ("not requested") until the owner asks with `requestEmoteListing`.
+    #[serde(default = "yes")]
+    pub listing_requested: bool,
+}
+
+impl Default for EmoteApprovals {
+    fn default() -> Self {
+        Self {
+            public_listing: ApprovalState::default(),
+            personal_use: ApprovalState::default(),
+            listing_requested: true,
+        }
+    }
 }
 
 /// A reviewer's answer to one of the two approvals.
@@ -894,6 +909,12 @@ pub struct UploadEmote {
     /// The account that will own the emote: yours by default, or one you edit with
     /// `EMOTE_UPLOAD` on every set (ADR 0014).
     pub owner_id: Option<String>,
+    /// As `zero_width`. Don't ask for a public listing (ADR 0041, amendment 2): the emote is
+    /// usable at once but stays unlisted and out of review, and no listing verdict on it moves
+    /// the owner's karma (a removal by staff still costs).
+    /// Only when the owner has instant approval (`uploadQuota.instantApproval`), otherwise
+    /// `keep_unlisted_not_allowed`. Ask later with `requestEmoteListing`.
+    pub keep_unlisted: Option<String>,
     #[schema(value_type = String, format = Binary)]
     pub file: Vec<u8>,
 }
@@ -1511,9 +1532,14 @@ pub struct UploaderKarma {
     pub instant_approval: bool,
     /// The last upload a reviewer approved for public listing.
     pub last_approved_at: Option<String>,
-    /// When the next 10 points go if nothing else is approved by then: every full 30 days since
-    /// `lastApprovedAt`. Null with no approval yet, or at the floor.
+    /// When the next 10 points go if nothing is uploaded by then: every full 30 days since the
+    /// last upload or import (ADR 0041, amendment 2). Decay alone stops at 0. Null with no upload
+    /// yet, at or below 0, or paused.
     pub next_decay_at: Option<String>,
+    /// Staff granted the account instant approval directly: its uploads are approved instantly
+    /// whatever its points, and the rating is paused (nothing changes it, no decay) until the
+    /// flag is removed.
+    pub paused: bool,
 }
 
 /// What changed an account's uploader karma (ADR 0041, amendment 1).
@@ -1529,7 +1555,7 @@ pub enum KarmaEventKind {
     Removed,
     /// Staff reset the standing.
     Reset,
-    /// 30 days passed without a reviewer-approved upload.
+    /// 30 days passed without an upload (before amendment 2: without a reviewer-approved one).
     Decay,
 }
 
@@ -2357,6 +2383,9 @@ pub struct UploadQuota {
     /// How many times as tall as wide an emote may be (3, so 1:3). Fixed; checked for new
     /// uploads only.
     pub max_tall: i32,
+    /// Its uploads are approved instantly (ADR 0041): at the karma threshold, or the staff flag.
+    /// Only then may an upload be kept unlisted (`keep_unlisted`).
+    pub instant_approval: bool,
 }
 
 // Live updates (ADR 0005)
@@ -2684,6 +2713,19 @@ pub struct EntitlementGrant {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct AllCosmetics {
+    pub account_id: String,
+    pub enabled: bool,
+    /// When it was turned on; empty while off.
+    pub since: Option<String>,
+    /// The staff account that turned it on.
+    pub by: Option<String>,
+}
+
+/// An account's staff-set "Instant approval" flag (ADR 0041, amendment 2): while on, its uploads
+/// are approved instantly whatever its points, and its rating is paused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct InstantApprovalFlag {
     pub account_id: String,
     pub enabled: bool,
     /// When it was turned on; empty while off.

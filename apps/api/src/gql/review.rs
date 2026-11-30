@@ -8,7 +8,7 @@ use cyex_tv_shared::model::{
 };
 use cyex_tv_shared::permissions;
 
-use super::{api_error, caller, heavy_read, state};
+use super::{api_error, caller, caller_opt, heavy_read, state};
 use crate::{idempotency, karma, moderation, review};
 
 #[derive(Default)]
@@ -106,11 +106,23 @@ impl ReviewQuery {
         karma::mine(state(ctx), caller).await.map_err(api_error)
     }
 
-    /// An account's standing as an uploader (ADR 0041). The account itself, or staff with
-    /// `users.karma`.
+    /// An account's standing as an uploader (ADR 0041). Public (amendment 2): anyone, signed in
+    /// or not.
     async fn account_karma(&self, ctx: &Context<'_>, account_id: String) -> Result<UploaderKarma> {
+        karma::of_account(state(ctx), &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// An account's "Instant approval" flag (ADR 0041, amendment 2; see `setInstantApproval`).
+    /// Needs `uploads.grant_instant` or `users.karma`.
+    async fn account_instant_approval(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<cyex_tv_shared::model::InstantApprovalFlag> {
         let caller = caller(ctx)?;
-        karma::of_account(state(ctx), caller, &account_id)
+        karma::instant_flag(state(ctx), caller, &account_id)
             .await
             .map_err(api_error)
     }
@@ -128,16 +140,16 @@ impl ReviewQuery {
             .map_err(api_error)
     }
 
-    /// An account's recent karma changes and its points over that time. The same readers as
-    /// `accountKarma`. `first` is 1 to 200, default 50.
+    /// An account's recent karma changes and its points over that time. Public, as
+    /// `accountKarma`; the names of private emotes only for the account itself and staff with
+    /// `users.karma`. `first` is 1 to 200, default 50.
     async fn account_karma_history(
         &self,
         ctx: &Context<'_>,
         account_id: String,
         first: Option<i32>,
     ) -> Result<KarmaHistory> {
-        let caller = caller(ctx)?;
-        karma::account_history(state(ctx), caller, &account_id, first)
+        karma::account_history(state(ctx), caller_opt(ctx), &account_id, first)
             .await
             .map_err(api_error)
     }
@@ -204,6 +216,22 @@ impl ReviewMutation {
     ) -> Result<UploaderKarma> {
         let caller = caller(ctx)?;
         karma::reset(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Turn an account's "Instant approval" on or off (ADR 0041, amendment 2). While on, its
+    /// uploads are approved instantly whatever its points, and its rating is paused; turned off,
+    /// the rating resumes where it was (the paused time doesn't count for decay). Needs
+    /// `uploads.grant_instant`. Audited; the account is told (`account.instant_approval`).
+    async fn set_instant_approval(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+        enabled: bool,
+    ) -> Result<cyex_tv_shared::model::InstantApprovalFlag> {
+        let caller = caller(ctx)?;
+        karma::set_instant(state(ctx), caller, &account_id, enabled)
             .await
             .map_err(api_error)
     }

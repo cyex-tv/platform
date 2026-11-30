@@ -85,6 +85,12 @@ suite('describe', () => {
     expect(strip(describe('cosmetic.revoked', j({ kind: 'badge', name: 'Early' })).text)).toBe('The Early badge was removed from your account.');
     expect(describe('cosmetic.granted', j({ kind: 'paint' })).href).toBe('/me/cosmetics');
   });
+
+  it('words the staff instant approval flag both ways', () => {
+    expect(describe('account.instant_approval', j({ enabled: true })).text).toMatch(/^Staff gave your account instant approval\./);
+    expect(describe('account.instant_approval', j({ enabled: false })).text).toMatch(/^Staff removed instant approval/);
+  });
+
   it('an earned event set names the event and opens its page', () => {
     const n = describe('event_set.earned', j({ event_id: 'E1', slug: 'winter-26', title: 'Winter 26', set_id: 'S1', source: 'claim' }));
     expect(strip(n.text)).toBe('You earned the event set from Winter 26. Its emotes now show wherever you chat.');

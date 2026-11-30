@@ -1,7 +1,7 @@
 // Mock API: signed in/roles. See ../mock-api.mjs.
 import { ME_ID } from '../config.mjs';
 import { MINE } from '../emotes.mjs';
-import { PENDING } from '../review.mjs';
+import { PENDING, karmaOf } from '../review.mjs';
 import { ACCOUNT_ROLES, LIMIT_DEFAULTS, ROLES, ROLE_LIMITS, decisionsFor, limitMax, limitOf, limitsOut, pendingOf, roleOut } from '../roles.mjs';
 import { PERMISSIONS } from '../editors.mjs';
 import { emoteGrant, err } from '../sets.mjs';
@@ -83,7 +83,7 @@ export function signedInRoles(op, body, v, ADMIN) {
       return { data: { uploadQuota: { accountId: owner, pending: pendingOf(owner), pendingMax: limitOf(owner, 'pending_emotes'),
         uploadsThisHour: [...MINE, ...PENDING].filter((e) => e.owner?.id === owner && Date.parse(e.createdAt) > hour).length,
         uploadsPerHour: limitOf(owner, 'uploads_per_hour'),
-        maxBytes: 8 * 1024 * 1024, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxAspect: 4, maxTall: 3 } } };
+        maxBytes: 8 * 1024 * 1024, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxAspect: 4, maxTall: 3, instantApproval: karmaOf(owner).instantApproval } } };
     }
     case 'DeleteRole': {
       const r = ROLES.find((x) => x.id === v.id);

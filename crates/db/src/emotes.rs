@@ -309,6 +309,41 @@ pub async fn auto_approve_listing(conn: &mut PgConnection, id: Uuid) -> DbResult
     .await?)
 }
 
+/// Keeps a pending upload unlisted by its owner's choice (ADR 0041, amendment 2): it becomes
+/// usable (`approved`) with its listing still pending and not requested, so it is not in the
+/// public-listing queue and moves no karma. Personal use stays pending. `None` if it isn't
+/// pending (or doesn't exist).
+pub async fn keep_unlisted(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE emotes
+         SET state = 'approved', listing_review = 'pending', listing_requested = false,
+             reviewed_by = NULL, reviewed_at = now(), review_reason = NULL, requeued_at = NULL,
+             updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND state = 'pending'
+         RETURNING {EMOTE}"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The owner asks for the public listing of an emote they kept unlisted: it goes to the review
+/// queue (`pending`) like a new upload. `None` if it was not kept unlisted (asked already, or
+/// decided by staff since), or doesn't exist.
+pub async fn request_listing(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE emotes
+         SET state = 'pending', listing_requested = true, reviewed_by = NULL, reviewed_at = NULL,
+             review_reason = NULL, updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL AND state = 'approved'
+           AND NOT listing_requested AND listing_review = 'pending'
+         RETURNING {EMOTE}"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Decides an emote's personal use (ADR 0039). Its state stays as it is. With `only_pending`,
 /// only while its personal use is pending. `None` if nothing matched.
 pub async fn decide_personal(
@@ -404,13 +439,13 @@ pub async fn requeue(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Uuid
 }
 
 /// Sends an approved emote back to review: `pending` again, with the last review cleared. `None`
-/// if it wasn't approved (or doesn't exist).
+/// if it wasn't approved (or doesn't exist), or its owner kept it unlisted (nothing to review).
 pub async fn resubmit(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> {
     Ok(sqlx::query_as(&format!(
         "UPDATE emotes
          SET state = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_reason = NULL,
              listing_review = 'pending', updated_at = now()
-         WHERE id = $1 AND deleted_at IS NULL AND state = 'approved'
+         WHERE id = $1 AND deleted_at IS NULL AND state = 'approved' AND listing_requested
          RETURNING {EMOTE}"
     ))
     .bind(id)

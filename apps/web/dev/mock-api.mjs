@@ -22,7 +22,7 @@ import { emoteAs } from './mock/merge.mjs';
 import { ALL, MINE, emote, nextUpload, trendAdds, trendPool, twitchUrl, wideOf } from './mock/emotes.mjs';
 import { CHANNELS, IDENTITIES, NOTES, PENDING_DELETION, RESTORE_COOKIE, accountHub, endConsoleToken, mintConsoleToken, setPendingDeletion, setRestoreCookie } from './mock/account.mjs';
 import { SETS } from './mock/set-data.mjs';
-import { FILE_EMOTES, NSFW_REFUSAL, PENDING, UNLISTED_REFUSAL } from './mock/review.mjs';
+import { FILE_EMOTES, NSFW_REFUSAL, PENDING, UNLISTED_REFUSAL, karmaHistoryOf, karmaOf, karmaUploaded } from './mock/review.mjs';
 import { limitOf, limitsAnswer, pendingOf, publicLimitsRest } from './mock/roles.mjs';
 import { grant } from './mock/entitlements.mjs';
 import { ACCOUNT_EDITORS, EDITOR_CHANNELS, EDITOR_OF, PUBLIC_SETS, SHARED_SETS, myEditableChannels } from './mock/editors.mjs';
@@ -137,6 +137,13 @@ function baseAnswer(body, session, admin) {
   if (session) {
     const out = signedIn(body, v, admin);
     if (out) return out;
+  }
+  // Ratings are public (ADR 0041, amendment 2): anyone reads an account's standing and history,
+  // without the names of private emotes unless it is their own or staff read it.
+  if (q.includes('query AccountKarmaHistory') || q.includes('query AccountKarma')) {
+    const data = { accountKarma: karmaOf(v.accountId) };
+    if (q.includes('query AccountKarmaHistory')) data.accountKarmaHistory = karmaHistoryOf(v.accountId, v.first);
+    return { data };
   }
   if (/\baccount\s*\(/.test(q) || /\bemoteChannels\s*\(/.test(q)) {
     const data = {};
@@ -460,11 +467,13 @@ createServer(async (req, res) => {
       if (['false', '0', 'off', ''].includes(v)) return false;
       return null;
     };
-    const flags = { zeroWidth: flag('zero_width'), private: flag('private'), nsfw: flag('nsfw') };
+    const flags = { zeroWidth: flag('zero_width'), private: flag('private'), nsfw: flag('nsfw'), keep: flag('keep_unlisted') };
     if (Object.values(flags).includes(null)) return json(res, 400, { error: 'bad_form', message: 'A flag is true or false.' });
     // NSFW emotes aren't allowed; `nsfw=false` is still taken (ADR 0020, amendment 2026/11/22).
     if (flags.nsfw) return json(res, 400, { error: 'nsfw_not_allowed', message: NSFW_REFUSAL });
     flags.nsfw = false;
+    const keep = flags.keep;
+    delete flags.keep;
     const visField = (field('visibility') ?? '').trim().toLowerCase();
     if (visField && !['public', 'unlisted', 'private'].includes(visField)) return json(res, 400, { error: 'bad_form', message: 'Visibility is public or private.' });
     // Every upload starts unlisted and in review (ADR 0039): the owner only makes it private, `public`
@@ -487,6 +496,10 @@ createServer(async (req, res) => {
         ? `That account has ${waiting} waiting for review. Upload more once some are reviewed.`
         : `You have ${waiting} waiting for review. Upload more once some are reviewed.`, details: { limit: cap, current: cap } });
     }
+    // Keep unlisted (ADR 0041, amendment 2): only when the owner has instant approval.
+    const ownerKey = forOther ? ownerId : ME_ID;
+    if (keep && !karmaOf(ownerKey).instantApproval)
+      return json(res, 403, { error: 'keep_unlisted_not_allowed', message: 'Only accounts with instant approval can keep an upload unlisted. Upload it normally and it goes to review.' });
     await new Promise((r) => setTimeout(r, 700)); // long enough to see the progress
     const owner = forOther ? EDITOR_OF.find((g) => g.account.id === ownerId).account : ME_SUMMARY;
     const e = emote(700 + nextUpload(), owner, 'PENDING');
@@ -497,7 +510,13 @@ createServer(async (req, res) => {
     e.host = '';
     e.files = [];
     e.createdAt = new Date().toISOString();
-    if (forOther) PENDING.unshift(e);
+    karmaUploaded(ownerKey);
+    // Kept unlisted: usable now, its listing not asked for, out of the queue. Otherwise instant
+    // approval lists it now (personal use still waits).
+    if (keep) Object.assign(e, { state: 'APPROVED', approvals: { publicListing: 'PENDING', personalUse: 'PENDING', listingRequested: false } });
+    else if (karmaOf(ownerKey).instantApproval) Object.assign(e, { state: 'APPROVED', visibility: e.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC', approvals: { publicListing: 'APPROVED', personalUse: 'PENDING', listingRequested: true } });
+    if (forOther && e.state === 'PENDING') PENDING.unshift(e);
+    else if (forOther) ALL.unshift(e);
     else MINE.unshift(e);
     if (fileSha) (FILE_EMOTES[fileSha] ??= []).push(e);
     // The worker "finishes" the files a few seconds later.

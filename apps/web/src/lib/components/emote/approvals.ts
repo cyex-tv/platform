@@ -2,7 +2,16 @@
 // personal set, and the account a pasted profile link names.
 import type { ApprovalState } from '$lib/gql/graphql';
 
-export type Approvals = { publicListing: ApprovalState; personalUse: ApprovalState };
+export type Approvals = { publicListing: ApprovalState; personalUse: ApprovalState; listingRequested?: boolean };
+
+/** The owner kept it unlisted on upload and hasn't asked for a public listing (ADR 0041, amendment 2). */
+export const listingNotRequested = (a: Pick<Approvals, 'publicListing' | 'listingRequested'> | null | undefined): boolean =>
+  !!a && a.listingRequested === false && a.publicListing === 'PENDING';
+
+/** How the public listing reads: "Not requested" for an emote kept unlisted, else as `approvalWord`. */
+export function listingWord(a: Pick<Approvals, 'publicListing' | 'listingRequested'>): string {
+  return listingNotRequested(a) ? 'Not requested' : approvalWord(a.publicListing);
+}
 
 /** How an approval reads on the page. */
 export function approvalWord(s: ApprovalState): string {

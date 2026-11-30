@@ -7,8 +7,8 @@ describe('notification kinds in words', () => {
   it('names every kind the API lists today', () => {
     const api = [
       'emote.approved', 'emote.rejected', 'emote.failed', 'emote.taken_down', 'emote.merged', 'emote.restored', 'emote.import_finished', 'emote.transfer_requested', 'emote.transferred', 'emote.transfer_declined',
-      'emote.transfer_cancelled', 'editor.added', 'editor.changed', 'editor.removed', 'cosmetic.granted', 'cosmetic.revoked', 'event_set.earned',
-      'webhook.disabled',
+      'emote.transfer_cancelled', 'editor.added', 'editor.changed', 'editor.removed', 'cosmetic.granted', 'cosmetic.revoked',
+      'account.instant_approval', 'event_set.earned', 'webhook.disabled',
     ];
     const known = KIND_GROUPS.flatMap((g) => g.kinds.map((k) => k.kind));
     expect(known.sort()).toEqual([...api].sort());

@@ -104,7 +104,7 @@
       {@const e = rows.find((r) => r.id === open)}
       {#if e}
         <div class="flags" id="up-ap-{e.id}">
-          <ApprovalsPanel emote={e} id="up-a-{e.id}" onsaved={(a: Approvals) => (rows = rows.map((r) => (r.id === e.id ? { ...r, approvals: a } : r)))} />
+          <ApprovalsPanel emote={e} id="up-a-{e.id}" onsaved={(a: Approvals) => (rows = rows.map((r) => (r.id === e.id ? { ...r, approvals: { ...r.approvals, ...a } } : r)))} />
         </div>
       {/if}
     {/if}

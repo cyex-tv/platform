@@ -1389,6 +1389,12 @@ type EmoteApprovals {
 	set takes only emotes whose personal use is `APPROVED`.
 	"""
 	personalUse: ApprovalState!
+	"""
+	Whether the owner asked for a public listing (ADR 0041, amendment 2). False for an emote
+	kept unlisted on upload: `publicListing` stays `PENDING` but it is not in the review
+	queue ("not requested") until the owner asks with `requestEmoteListing`.
+	"""
+	listingRequested: Boolean!
 }
 
 """
@@ -2473,6 +2479,23 @@ enum ImportUnavailableReason {
 }
 
 """
+An account's staff-set "Instant approval" flag (ADR 0041, amendment 2): while on, its uploads
+are approved instantly whatever its points, and its rating is paused.
+"""
+type InstantApprovalFlag {
+	accountId: String!
+	enabled: Boolean!
+	"""
+	When it was turned on; empty while off.
+	"""
+	since: String
+	"""
+	The staff account that turned it on.
+	"""
+	by: String
+}
+
+"""
 One change to an account's uploader karma.
 """
 type KarmaEvent {
@@ -2519,7 +2542,7 @@ enum KarmaEventKind {
 	"""
 	RESET
 	"""
-	30 days passed without a reviewer-approved upload.
+	30 days passed without an upload (before amendment 2: without a reviewer-approved one).
 	"""
 	DECAY
 }
@@ -2915,6 +2938,13 @@ type Mutation {
 	"""
 	updateEmote(id: String!, input: UpdateEmoteInput!): Emote!
 	"""
+	Ask for the public listing of an emote you kept unlisted on upload (ADR 0041, amendment
+	2): it goes to the review queue like a new upload, with normal karma. The owner, or an
+	account editor of the owner with `EMOTE_MANAGE` on every set. `409
+	listing_not_requestable` when it wasn't kept unlisted; `too_many_pending` at the cap.
+	"""
+	requestEmoteListing(id: String!): Emote!
+	"""
 	Change an emote's flags after review: visibility (`UNLISTED` takes it off the listings)
 	and zero-width. `nsfw: true` is `nsfw_not_allowed` (NSFW emotes aren't allowed); saving
 	clears an old NSFW flag. Needs `emotes.flags` or `emotes.edit_any`. Audited
@@ -2979,6 +3009,13 @@ type Mutation {
 	`users.karma_reset`. Audited (`account.karma_reset`).
 	"""
 	resetAccountKarma(accountId: String!): UploaderKarma!
+	"""
+	Turn an account's "Instant approval" on or off (ADR 0041, amendment 2). While on, its
+	uploads are approved instantly whatever its points, and its rating is paused; turned off,
+	the rating resumes where it was (the paused time doesn't count for decay). Needs
+	`uploads.grant_instant`. Audited; the account is told (`account.instant_approval`).
+	"""
+	setInstantApproval(accountId: String!, enabled: Boolean!): InstantApprovalFlag!
 	"""
 	Add a reviewers' note to an emote (1 to 2000 characters). Needs `emotes.review`. Audited.
 	"""
@@ -4269,18 +4306,24 @@ type Query {
 	"""
 	myKarma: UploaderKarma!
 	"""
-	An account's standing as an uploader (ADR 0041). The account itself, or staff with
-	`users.karma`.
+	An account's standing as an uploader (ADR 0041). Public (amendment 2): anyone, signed in
+	or not.
 	"""
 	accountKarma(accountId: String!): UploaderKarma!
+	"""
+	An account's "Instant approval" flag (ADR 0041, amendment 2; see `setInstantApproval`).
+	Needs `uploads.grant_instant` or `users.karma`.
+	"""
+	accountInstantApproval(accountId: String!): InstantApprovalFlag!
 	"""
 	Your recent karma changes, newest first, and your points over that time (ADR 0041,
 	amendment 1). Signed in. `first` is 1 to 200, default 50.
 	"""
 	myKarmaHistory(first: Int): KarmaHistory!
 	"""
-	An account's recent karma changes and its points over that time. The same readers as
-	`accountKarma`. `first` is 1 to 200, default 50.
+	An account's recent karma changes and its points over that time. Public, as
+	`accountKarma`; the names of private emotes only for the account itself and staff with
+	`users.karma`. `first` is 1 to 200, default 50.
 	"""
 	accountKarmaHistory(accountId: String!, first: Int): KarmaHistory!
 	"""
@@ -5441,6 +5484,11 @@ type UploadQuota {
 	uploads only.
 	"""
 	maxTall: Int!
+	"""
+	Its uploads are approved instantly (ADR 0041): at the karma threshold, or the staff flag.
+	Only then may an upload be kept unlisted (`keep_unlisted`).
+	"""
+	instantApproval: Boolean!
 }
 
 """
@@ -5479,10 +5527,17 @@ type UploaderKarma {
 	"""
 	lastApprovedAt: String
 	"""
-	When the next 10 points go if nothing else is approved by then: every full 30 days since
-	`lastApprovedAt`. Null with no approval yet, or at the floor.
+	When the next 10 points go if nothing is uploaded by then: every full 30 days since the
+	last upload or import (ADR 0041, amendment 2). Decay alone stops at 0. Null with no upload
+	yet, at or below 0, or paused.
 	"""
 	nextDecayAt: String
+	"""
+	Staff granted the account instant approval directly: its uploads are approved instantly
+	whatever its points, and the rating is paused (nothing changes it, no decay) until the
+	flag is removed.
+	"""
+	paused: Boolean!
 }
 
 """

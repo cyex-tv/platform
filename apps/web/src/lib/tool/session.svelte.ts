@@ -119,6 +119,7 @@ export const ADMIN_PERMISSIONS = [
   'emotes.review_personal',
   'emotes.transfer',
   'emotes.merge',
+  'uploads.grant_instant',
   'accounts.view_private',
   'cosmetics.grant_all',
   'users.restriction_history',
