@@ -378,19 +378,32 @@ async fn owners_edit_and_delete_their_emotes() {
         .gql(Some(&owner), update, json!({ "id": id, "nsfw": false }))
         .await;
     assert_eq!(r["data"]["updateEmote"]["flags"]["nsfw"], false, "{r}");
-    assert!(w.audit().await.is_empty());
+    // The owner's own rename and retag are audited as theirs (owner, 2026/11/30), so the emote's
+    // Activity shows them; refused edits and the `nsfw: false` that changed nothing write nothing.
+    let entries = w.audit().await;
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0].action, "emote.updated");
+    assert_eq!(entries[0].actor_account_id, Some(owner.id));
+    assert_eq!(entries[0].before_json.as_ref().unwrap()["name"], "mine");
+    assert_eq!(entries[0].after_json.as_ref().unwrap()["name"], "Mine2");
+    assert_eq!(
+        entries[0].after_json.as_ref().unwrap()["tags"],
+        json!(["funny", "pog"])
+    );
 
-    // A moderator's edit goes in the audit log; the owner's doesn't.
+    // A moderator's edit goes in the audit log too, as theirs.
     let r = w
         .gql(Some(&editor), update, json!({ "id": id, "n": "Mine3" }))
         .await;
     assert_eq!(r["data"]["updateEmote"]["name"], "Mine3", "{r}");
     let entries = w.audit().await;
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].action, "emote.updated");
-    assert_eq!(entries[0].before_json.as_ref().unwrap()["nsfw"], false);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    assert_eq!(entries[1].action, "emote.updated");
+    assert_eq!(entries[1].actor_account_id, Some(editor.id));
+    assert_eq!(entries[1].before_json.as_ref().unwrap()["nsfw"], false);
+    assert_eq!(entries[1].after_json.as_ref().unwrap()["name"], "Mine3");
     assert_eq!(
-        entries[0].after_json.as_ref().unwrap()["tags"],
+        entries[1].after_json.as_ref().unwrap()["tags"],
         json!(["funny", "pog"])
     );
 
@@ -408,6 +421,13 @@ async fn owners_edit_and_delete_their_emotes() {
         w.gql(Some(&owner), delete, json!({ "id": id })).await["data"]["deleteEmote"],
         false
     );
+    // The owner's own deletion is audited once, as theirs, via owner.
+    let entries = w.audit().await;
+    assert_eq!(entries.len(), 3, "{entries:?}");
+    assert_eq!(entries[2].action, "emote.deleted");
+    assert_eq!(entries[2].actor_account_id, Some(owner.id));
+    assert_eq!(entries[2].after_json.as_ref().unwrap()["via"], "owner");
+    assert_eq!(entries[2].before_json.as_ref().unwrap()["name"], "Mine3");
     assert_eq!(
         w.gql(Some(&owner), EMOTE, json!({ "id": id })).await["data"]["emote"],
         Value::Null

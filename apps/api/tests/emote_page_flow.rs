@@ -290,7 +290,7 @@ async fn deleted_emotes_are_for_staff_with_view_deleted_only() {
         let r = w.ok(user, EMOTE, json!({ "id": e })).await;
         assert!(r["emote"].is_null(), "{r}");
     }
-    // A holder opens it, with when, and (with audit.view) by whom: its owner, who left no audit row.
+    // A holder opens it, with when, and (with audit.view) by whom: its owner (audited via owner).
     let r = w.ok(Some(&holder), EMOTE, json!({ "id": e })).await;
     assert_eq!(r["emote"]["id"], e.as_str());
     assert!(r["emote"]["deleted"]["at"].as_str().unwrap().ends_with('Z'));
