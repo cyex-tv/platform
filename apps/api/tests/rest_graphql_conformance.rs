@@ -85,6 +85,10 @@ const DIFFERENCES: &[Difference] = &[
         reason: "Only a merged emote's ID has it (ADR 0040). REST answers that ID with a `301` to the target instead of a body, so its emotes never carry it; GraphQL answers the target under the old ID with `mergedInto`, null everywhere else.",
     },
     Difference {
+        key: "field:Emote.deleted",
+        reason: "Deleted emotes are for the website's staff only (owner decision 2026/11/30): REST never answers a deleted emote, so its emotes never carry `deleted`; GraphQL has it, null for every live emote.",
+    },
+    Difference {
         key: "errors",
         reason: "REST errors are `{ code, message, details }` with a status; GraphQL's are `errors[].extensions` with the same `code`, `limit` and `current` (ADR 0008, 0032).",
     },
