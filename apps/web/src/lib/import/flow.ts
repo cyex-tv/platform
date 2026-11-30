@@ -122,8 +122,11 @@ export const kept = (plan: Plan) => plan.order.filter((p) => plan.status[p] !== 
 /** The emotes that can be picked at all (not imported before), in the preview's order. */
 export const selectable = (list: readonly PreviewEmote[]) => list.filter((e) => !e.alreadyImported).map((e) => e.externalId);
 
-/** What the API ticks by default: not private, not imported yet. */
-export const defaults = (list: readonly PreviewEmote[]) => list.filter((e) => e.checked && !e.alreadyImported).map((e) => e.externalId);
+/**
+ * What Import all takes and Customize starts with: everything not imported yet that the API ticks.
+ * Private emotes are always in (they come in private), whatever an older API said about them.
+ */
+export const defaults = (list: readonly PreviewEmote[]) => list.filter((e) => (e.checked || e.private) && !e.alreadyImported).map((e) => e.externalId);
 
 export type Choice = { mode: 'all' | 'custom'; ids: readonly string[] };
 

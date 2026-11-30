@@ -4,9 +4,9 @@
   //   Choose     which platforms to import from: only those with emotes of yours to bring in, with
   //              their counts and notes (BTTV's); the others in a quiet line saying why not.
   //   Platforms  one step per chosen platform, in order, with tabs to jump between them freely and
-  //              Skip this platform / Skip all at any point. Each: Import all (what the platform
-  //              ticks by default: private ones are left out) or Customize, a grid or list of the
-  //              emotes picked the browse grid's way (ImportGrid).
+  //              Skip this platform / Skip all at any point. Each: Import all (everything not
+  //              imported before, private ones too, which come in private) or Customize, a grid or
+  //              list of the emotes picked the browse grid's way (ImportGrid).
   //   Summary    per platform how many and with which statuses; skipped ones can come back.
   //   Progress   the platforms start one after another (one import runs at a time), each read
   //              until done: imported, left out with the reason, failed; links to what came in.
@@ -211,12 +211,12 @@
           {@const st = plan.status[p]}
           <button type="button" role="tab" id="itab-{p}" aria-selected={at === p} aria-controls="ipanel" tabindex={at === p ? 0 : -1} class="tab" class:skipped={st === 'skipped'}
             onclick={() => moveTo(F.jump(plan, p))} onkeydown={tabKey}>
-            {#if st === 'done'}<Icon name="check" size={14} />{/if}{nameOf(p)}
-            <span class="n">{st === 'skipped' ? 'skipped' : parts[p]?.preview ? count(plannedCount[p]) : ''}</span>
+            {#if st === 'done'}<Icon name="check" size={14} />{/if}<span class="tab-name">{nameOf(p)}</span>
+            {#if st === 'skipped'}<span class="n off">skipped</span>{:else if parts[p]?.preview}<span class="n">{count(plannedCount[p])}</span>{/if}
           </button>
         {/each}
-        <button type="button" role="tab" id="itab-summary" aria-selected={at === 'summary'} aria-controls="ipanel" tabindex={at === 'summary' ? 0 : -1} class="tab"
-          onclick={() => moveTo(F.jump(plan, 'summary'))} onkeydown={tabKey}>Summary</button>
+        <button type="button" role="tab" id="itab-summary" aria-selected={at === 'summary'} aria-controls="ipanel" tabindex={at === 'summary' ? 0 : -1} class="tab sum"
+          onclick={() => moveTo(F.jump(plan, 'summary'))} onkeydown={tabKey}><span class="tab-name">Summary</span>{#if grand}<span class="n">{count(grand)}</span>{/if}</button>
       </div>
     {/if}
 
@@ -300,7 +300,6 @@
           {:else if part?.preview}
             {@const pv = part.preview}
             {@const all = F.defaults(pv.emotes).length}
-            {@const priv = pv.emotes.filter((e) => !e.alreadyImported && !e.checked).length}
             {@const here = pv.emotes.filter((e) => e.alreadyImported).length}
             {@const pickable = F.selectable(pv.emotes).length}
             {#if plan.status[at] === 'skipped'}
@@ -318,7 +317,6 @@
               <div class="all">
                 <p><b>{F.emotes(Math.min(all, max(part)))}</b> come in from {nameOf(at)}.</p>
                 {#if all > max(part)}<p class="muted">One import takes up to {count(max(part))}. Import the rest after it.</p>{/if}
-                {#if priv}<p class="muted">{priv === 1 ? '1 private emote is' : `${count(priv)} private emotes are`} left out. Pick {priv === 1 ? 'it' : 'them'} under Customize.</p>{/if}
                 {#if here}<p class="muted">{here === 1 ? '1 is' : `${count(here)} are`} here already and won’t come again.</p>{/if}
                 {#each F.tallyLines(F.tally(pv.emotes, plannedIds(at))) as line (line)}<p class="muted">{line}</p>{/each}
               </div>
@@ -424,21 +422,32 @@
   .tabs { grid-row: 2; }
   .scroll { grid-row: 3; }
   footer { grid-row: 4; }
-  .top { display: flex; align-items: center; gap: 12px; padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
-  .text { flex: 1; min-width: 0; }
-  h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; outline: none; }
-  .top p { margin: 2px 0 0; font-size: var(--t-small); color: var(--muted); }
-  .close { flex: none; margin: -4px -6px 0 0; }
+  /* The head: the title and its one line on the left, × on the right, the same 16px sides as the
+     body; under it the platform tabs, on the same left edge, Summary at the far end. */
+  .top { display: flex; align-items: flex-start; gap: 12px; padding: 14px 10px 12px 16px; border-bottom: 1px solid var(--border); }
+  .text { flex: 1; min-width: 0; display: grid; gap: 2px; padding-top: 2px; }
+  h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.01em; line-height: 24px; outline: none; }
+  .top p { margin: 0; font-size: var(--t-small); line-height: 20px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .close { flex: none; }
+  .top:has(+ .tabs) { border-bottom: 0; padding-bottom: 4px; }
 
-  .tabs { display: flex; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-  .tab { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius-btn); background: none;
-    color: var(--muted); font: inherit; font-size: var(--t-ui); font-weight: 500; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
-  .tab[aria-selected='true'] { color: var(--text); font-weight: 600; }
-  .tab :global(.icon) { color: var(--accent-text); }
-  .tab .n { color: var(--dim); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--t-fine); min-width: 2ch; }
-  .tab.skipped { color: var(--dim); }
-  .tab:focus-visible { outline-offset: -2px; }
+  .tabs { display: flex; align-items: stretch; gap: 20px; padding: 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+  .tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0; border: 0; background: none;
+    color: var(--muted); font: inherit; font-size: var(--t-ui); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+  .tab.sum { margin-left: auto; }
+  .tab[aria-selected='true'] { color: var(--text); }
+  /* The chosen tab: an accent bar on the row's hairline (the name keeps its weight, so nothing shifts). */
+  .tab[aria-selected='true']::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 1px; background: var(--primary); }
+  .tab :global(svg) { flex: none; color: var(--accent-text); }
+  /* The count: a small neutral badge on the name's middle line. */
+  .tab .n { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--surface);
+    border: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+  .tab[aria-selected='true'] .n { color: var(--text); border-color: var(--border-strong); }
+  .tab .n.off { font-weight: 500; color: var(--dim); }
+  .tab.skipped .tab-name { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--border-strong); }
+  .tab:focus-visible { outline-offset: 2px; border-radius: var(--radius); }
   @media (hover: hover) and (pointer: fine) { .tab:hover:not([aria-selected='true']) { color: var(--text); } }
+  @media (forced-colors: active) { .tab[aria-selected='true']::after { background: Highlight; } }
 
   .scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   .pad { padding: 16px; }
@@ -499,13 +508,14 @@
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
   .grow { flex: 1; }
 
-  @media (max-width: 719.98px) { .top p { display: none; } }
+  @media (max-width: 719.98px) { .top p { display: none; } .top { align-items: center; } .text { padding-top: 0; } }
   /* Phones: a full-height sheet; the title, tabs and buttons stay put while the step scrolls. */
   @media (max-width: 639.98px) {
     .import-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0;
       transition-property: opacity, overlay, display; scale: 1; }
-    .top { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
+    .top { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
     h2 { font-size: 16px; }
+    .tabs { gap: 16px; }
     footer { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
     footer .grow { display: none; }
     footer :global(.ui-btn.primary) { flex: 1 1 100%; order: -1; }

@@ -159,7 +159,7 @@
       {#if e.alreadyImported}
         <li class="done">
           <div class="pick" aria-disabled="true">
-            <ProviderPicture src={e.previewUrl} name={e.name} animated={e.animated} size={view === 'grid' ? 56 : 40} />
+            <ProviderPicture src={e.previewUrl} name={e.name} animated={e.animated} size={view === 'grid' ? 72 : 40} />
             <span class="name"><bdi>{label(e)}</bdi></span>
           </div>
           <span class="meta">
@@ -170,7 +170,7 @@
         <li data-id={e.externalId} class:on>
           <button type="button" class="pick" role="checkbox" aria-checked={on} aria-describedby={view === 'list' ? `d-${e.externalId}` : undefined}>
             <span class="box" aria-hidden="true">{#if on}<Icon name="check" size={12} stroke={2.4} />{/if}</span>
-            <ProviderPicture src={e.previewUrl} name={e.name} animated={e.animated} size={view === 'grid' ? 56 : 40} />
+            <ProviderPicture src={e.previewUrl} name={e.name} animated={e.animated} size={view === 'grid' ? 72 : 40} />
             <span class="name"><bdi>{label(e)}</bdi></span>
             {#if view === 'grid'}
               <span class="flags">
@@ -211,19 +211,23 @@
 <style>
   .area { position: relative; user-select: none; -webkit-user-select: none; }
   ul { list-style: none; margin: 0; padding: 0; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
-  .grid li { position: relative; min-width: 0; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-  .grid .pick { display: grid; justify-items: center; align-content: start; gap: 8px; width: 100%; height: 100%; min-height: 128px; padding: 14px 8px 10px;
-    border: 0; background: none; color: var(--text); font: inherit; text-align: center; cursor: pointer; touch-action: manipulation; }
-  .grid .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-small); font-weight: 500; }
-  .grid .box { position: absolute; top: 8px; left: 8px; }
-  .grid .flags { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; color: var(--dim); }
+  /* Roomy tiles with a gap (the browse grid's rhythm): a square art box of 72px, the name under it
+     on up to two lines, the tick and the marks in the corners clear of the art. The gaps are
+     still inside the drag area, so a rectangle can start between tiles. */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; }
+  .grid li { position: relative; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+  .grid .pick { display: grid; justify-items: center; align-content: start; gap: 10px; width: 100%; height: 100%; min-height: 156px; padding: 30px 10px 12px;
+    border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; text-align: center; cursor: pointer; touch-action: manipulation; }
+  .grid .name { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+    overflow-wrap: anywhere; font-size: var(--t-ui); font-weight: 500; line-height: 1.3; }
+  .grid .box { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; }
+  .grid .flags { position: absolute; top: 9px; right: 9px; display: flex; gap: 6px; color: var(--dim); }
   .grid .done { display: grid; align-content: start; }
   .grid .done .pick { min-height: 0; padding-bottom: 4px; height: auto; }
   .grid .done .meta { padding: 0 8px 10px; text-align: center; font-size: var(--text-hint); color: var(--dim); }
 
   /* The picked state: an inset accent hairline (the contact sheet's look) and a filled tick box. */
-  .grid li.on { box-shadow: inset 0 0 0 1px var(--accent-border); }
+  .grid li.on { border-color: var(--accent-border); }
   .box { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
     background: var(--bg); color: var(--primary-ink); }
   li.on .box { background: var(--primary); border-color: var(--primary); }
@@ -252,7 +256,8 @@
     background: color-mix(in srgb, var(--primary) 8%, transparent); }
 
   @media (max-width: 639.98px) {
-    .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+    .grid .pick { min-height: 140px; padding-top: 28px; }
     .list li { grid-template-columns: minmax(0, 1fr); }
     .list .meta { padding-left: 34px; }
     .list .done .meta { padding-top: 0; padding-left: 58px; }
