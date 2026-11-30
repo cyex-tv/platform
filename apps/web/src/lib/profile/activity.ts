@@ -137,6 +137,36 @@ export function loadActivity(
   return fill((b) => gql(ACCOUNT_ACTIVITY, { accountId, before: b, limit: PAGE, filter }, fetcher).then((r) => r.accountActivityPage), before);
 }
 
+/** The profile's Activity tab reads 100 lines a page (everyone sees the first; the owner and
+ * staff page on). */
+export const FEED_PAGE = 100;
+
+/**
+ * One numbered page of an account's feed: up to `size` lines from `before` on. The API can answer
+ * short (what isn't public is dropped), so it is asked again from its `next` until the page is
+ * full or the feed ends; extra lines are left for the next page, whose start is then the last line
+ * kept (`before` reads strictly older lines).
+ */
+export async function loadActivityPage(
+  accountId: string,
+  before: string | null,
+  query: ActivityQuery = {},
+  size = FEED_PAGE,
+  fetcher: typeof fetch = fetch,
+): Promise<ActivityPage> {
+  const filter = filterOf(query);
+  const items: ActivityItem[] = [];
+  let next: string | null = before;
+  for (let n = 0; n < SKIPS * 2 && items.length < size; n++) {
+    const r = await gql(ACCOUNT_ACTIVITY, { accountId, before: next, limit: size, filter }, fetcher).then((x) => x.accountActivityPage);
+    items.push(...r.entries.map(toItem).filter((i): i is ActivityItem => i !== null));
+    next = r.next ?? null;
+    if (next === null) break;
+  }
+  if (items.length > size) return { items: items.slice(0, size), next: items[size - 1].id };
+  return { items, next };
+}
+
 /** A page of the lines about one emote (the emote page's Activity tab); empty unless it is public.
  * With `actor`, only the lines by that account (an upload is its owner's). */
 export function loadEmoteActivity(
