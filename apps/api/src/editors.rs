@@ -231,33 +231,7 @@ async fn manager_access(
         });
     }
     if holds(conn, caller, permissions::EDITORS_MANAGE_ANY).await? {
-        if accounts::get(conn, owner)
-            .await
-            .map_err(db_error)?
-            .is_none()
-        {
-            return Err(not_found());
-        }
-        if !caller.owner
-            && state
-                .auth
-                .is_owner(conn, owner)
-                .await
-                .map_err(ApiError::from)?
-        {
-            return Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "owner_protected",
-                "Only the owner can manage their own editors.",
-            ));
-        }
-        let target_highest = cyex_tv_db::roles::highest_position(conn, owner)
-            .await
-            .map_err(db_error)?;
-        crate::admin::actor(conn, caller)
-            .await?
-            .may_act_on(target_highest)
-            .map_err(crate::admin::rule)?;
+        staff_target(state, conn, caller, owner).await?;
         return Ok(Manager {
             flags: all_flags(),
             scope: Scope::All,
@@ -267,6 +241,44 @@ async fn manager_access(
     Err(forbidden(
         "Only the account owner and editors with the editors permission can manage its editors.",
     ))
+}
+
+/// Staff reaching `owner`'s editors through a permission rather than a grant: the account
+/// exists, is not one of the owners' (`owner_protected`, unless the caller is an owner too), and
+/// its most senior role is below the caller's highest (`not_below_you`).
+async fn staff_target(
+    state: &AppState,
+    conn: &mut PgConnection,
+    caller: &Caller,
+    owner: Uuid,
+) -> ApiResult<()> {
+    if accounts::get(conn, owner)
+        .await
+        .map_err(db_error)?
+        .is_none()
+    {
+        return Err(not_found());
+    }
+    if !caller.owner
+        && state
+            .auth
+            .is_owner(conn, owner)
+            .await
+            .map_err(ApiError::from)?
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "owner_protected",
+            "Only the owner can manage their own editors.",
+        ));
+    }
+    let target_highest = cyex_tv_db::roles::highest_position(conn, owner)
+        .await
+        .map_err(db_error)?;
+    crate::admin::actor(conn, caller)
+        .await?
+        .may_act_on(target_highest)
+        .map_err(crate::admin::rule)
 }
 
 /// What a grant asks for. The retired `EMOTE_TRANSFER` is dropped (a client may still send it
@@ -476,7 +488,8 @@ async fn audit(
 // Reads
 
 /// An account's editors: yours, those of an account you edit with `editors`, or anyone's with
-/// `editors.manage_any`.
+/// `editors.manage_any` (to change them) or `accounts.view_private` (to read them). Staff reach
+/// the same accounts either way: not the owners', and only below their highest role.
 pub async fn account_editors(
     state: &AppState,
     caller: &Caller,
@@ -484,7 +497,12 @@ pub async fn account_editors(
 ) -> ApiResult<Vec<AccountEditor>> {
     let owner = owner_of(caller, owner_id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    manager_access(state, &mut conn, caller, owner).await?;
+    if let Err(refused) = manager_access(state, &mut conn, caller, owner).await {
+        if !holds(&mut conn, caller, permissions::ACCOUNTS_VIEW_PRIVATE).await? {
+            return Err(refused);
+        }
+        staff_target(state, &mut conn, caller, owner).await?;
+    }
     let grants = editors::list_for_account(&mut conn, owner)
         .await
         .map_err(db_error)?;
