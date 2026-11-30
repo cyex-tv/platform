@@ -177,7 +177,9 @@ pub fn is_id_key(key: &str) -> bool {
         || key.ends_with("Ids")
         || key.ends_with("_id")
         || key.ends_with("_ids")
-        // Who did something: `addedBy`, `createdBy`, `grantedBy`, `requested_by`.
+        // Who did something: `addedBy`, `createdBy`, `grantedBy`, `requested_by`, and plain `by`
+        // (the instant approval flag).
+        || key == "by"
         || key.ends_with("By")
         || key.ends_with("_by")
         // Where a merged emote went (ADR 0040).

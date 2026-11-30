@@ -281,7 +281,9 @@ async fn a_streak_earns_more_as_it_grows() {
         (json!(10), json!(10))
     );
     assert_eq!(k["nextApprovalAdds"], 2);
-    assert!(k["nextDecayAt"].is_string());
+    // These emotes were made straight in the database, not uploaded, so no upload started the
+    // 30-day clock (amendment 2: the clock runs from the last upload).
+    assert!(k["nextDecayAt"].is_null());
     // The 11th to 20th add 2, from the 21st on 3.
     w.ok(&mod_, APPROVE, json!({ "ids": ids[10..20] })).await;
     assert_eq!(w.points(&alice).await, (30, 20));
