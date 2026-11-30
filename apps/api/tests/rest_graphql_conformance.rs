@@ -69,6 +69,10 @@ const DIFFERENCES: &[Difference] = &[
         reason: "REST reads always answer as signed out (approved emotes only, `account` limits empty), as chat clients and CDNs need; GraphQL answers for the caller. The test reads both signed out.",
     },
     Difference {
+        key: "type:EmoteDeletion",
+        reason: "`Emote.deleted` (website only, see `field:Emote.deleted`) is null for every live emote, so it is never compared with a value here.",
+    },
+    Difference {
         key: "type:EffectiveLimit",
         reason: "`limits.account` lists the signed-in caller's own limits; signed out (REST always) it is empty, so no item is ever compared.",
     },
@@ -911,9 +915,10 @@ async fn rest_and_graphql_answer_the_same() {
     // Every type the selections reach held a value at least once, so none was compared only as an
     // empty list.
     let _ = intentional("type:EffectiveLimit");
+    let _ = intentional("type:EmoteDeletion");
     let unseen: Vec<_> = reached
         .difference(&cmp.seen)
-        .filter(|t| t.as_str() != "EffectiveLimit")
+        .filter(|t| t.as_str() != "EffectiveLimit" && t.as_str() != "EmoteDeletion")
         .collect();
     assert!(unseen.is_empty(), "never compared with a value: {unseen:?}");
     w.db.close().await;
