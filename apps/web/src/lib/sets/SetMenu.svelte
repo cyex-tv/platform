@@ -138,11 +138,12 @@
 </div>
 
 <style>
-  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 220px; max-width: min(320px, calc(100vw - 16px)); padding: 4px;
+  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); padding: 3px;
     border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
     color: var(--text); overflow: visible; transform-origin: 0 0; }
-  .item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius);
-    background: none; color: var(--text); font: inherit; font-size: var(--t-nav); text-align: left; text-decoration: none; cursor: pointer; }
+  /* Compact, the cyex-app menu (the tile menu's look): 28px rows, 3px around, 3px separators. */
+  .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius);
+    background: none; color: var(--text); font: inherit; font-size: var(--t-fine); line-height: 1.2; text-align: left; text-decoration: none; cursor: pointer; }
   .item :global(svg) { flex: none; color: var(--muted); }
   .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .lbl { flex: 1; }
@@ -156,7 +157,7 @@
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .danger { color: var(--red); }
   .danger :global(svg) { color: var(--red); }
-  hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+  hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }
   @media (hover: hover) and (pointer: fine) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
-  @media (pointer: coarse) { .item { min-height: 44px; } }
+  @media (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-nav); } }
 </style>

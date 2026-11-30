@@ -6,9 +6,8 @@ import { legacyRedirect } from '$lib/ids';
 import { missingMeta, profileMeta } from '$lib/meta';
 import { preloadFor } from '$lib/profile/sections/lazy.svelte';
 import { ACCOUNT_COSMETICS, ACCOUNT_PROFILE, SEARCH_BY_OWNER } from '$lib/queries';
+import { readPage, UPLOADS_PER_PAGE } from '$lib/components/pagination';
 import type { PageLoad } from './$types';
-
-const PER_PAGE = 60;
 
 export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   // The Collection tab is gone: its old links open Cosmetics. Read without tracking, so switching
@@ -18,21 +17,23 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   }
   // The section the address asks for loads with the page, so it renders at once (server and browser).
   const preload = preloadFor(untrack(() => url.searchParams.get('s')), !browser);
+  // The uploads page in the address renders at once; changing it later is the grid's own fetch.
+  const uploadsPage = readPage(untrack(() => url.searchParams.get('page')));
   let loaded;
   try {
     loaded = await Promise.all([
-      gql(SEARCH_BY_OWNER, { owner: params.id, page: 1, perPage: PER_PAGE, sort: 'TOP' }, fetch),
+      gql(SEARCH_BY_OWNER, { owner: params.id, page: uploadsPage, perPage: UPLOADS_PER_PAGE, sort: 'TOP' }, fetch),
       gql(ACCOUNT_PROFILE, { accountId: params.id }, fetch),
       gql(ACCOUNT_COSMETICS, { accountIds: [params.id] }, fetch),
     ]);
   } catch (e) {
     const message = e instanceof ApiError ? e.message : 'Couldn’t load this page.';
-    return { id: params.id, profile: null, creator: null, look: null, items: [], total: 0, next: null as string | null, error: message, meta: missingMeta(`/users/${encodeURIComponent(params.id)}`, 'cyex.tv') };
+    return { id: params.id, profile: null, creator: null, look: null, items: [], total: 0, uploadsPage, error: message, meta: missingMeta(`/users/${encodeURIComponent(params.id)}`, 'cyex.tv') };
   }
   const [{ searchEmotes }, { accountProfile }, { accountCosmetics }] = loaded;
   await preload;
   // An old link with the account's ULID goes to its snowflake address (the query stays; the browser keeps the #hash).
-  const moved = legacyRedirect('users', params.id, accountProfile?.account.id, url.search);
+  const moved = legacyRedirect('users', params.id, accountProfile?.account.id, untrack(() => url.search));
   if (moved) redirect(308, moved);
   // Unknown, deleted or blocked: the API has no profile, so there is no page (whatever emotes remain).
   const shown = accountCosmetics.find((c) => c.accountId === params.id);
@@ -44,7 +45,7 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
     look,
     items: searchEmotes.items,
     total: searchEmotes.total,
-    next: searchEmotes.next ?? null,
+    uploadsPage,
     error: null as string | null,
     meta: accountProfile ? profileMeta(accountProfile, searchEmotes.total) : missingMeta(`/users/${encodeURIComponent(params.id)}`, 'Profile not found'),
   };

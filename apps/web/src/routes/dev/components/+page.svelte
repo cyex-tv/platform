@@ -9,6 +9,7 @@
   import SectionHead from '$lib/components/SectionHead.svelte';
   import TagInput from '$lib/components/TagInput.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
+  import Pagination from '$lib/components/Pagination.svelte';
   import { focusSearch } from '$lib/shell/search.svelte';
 
   let { data } = $props();
@@ -18,6 +19,7 @@
   let zeroWidth = $state(false);
   let sheet = $state(false);
   let chips = $state(['Animated', 'Zero-width', 'Tag: cat']);
+  let pageNo = $state(7);
 
   const e = $derived(data.emotes);
   const plain = $derived(e.filter((x) => !x.flags.zeroWidth));
@@ -84,6 +86,11 @@
     <section>
       <Eyebrow lit="middle">Emote grid</Eyebrow>
       <EmoteGrid items={e} eager={12} label="Emotes" />
+    </section>
+
+    <section>
+      <Eyebrow lit="middle">Pages</Eyebrow>
+      <Pagination page={pageNo} last={25} href={(n) => `/dev/components?p=${n}`} onpage={(n) => (pageNo = n)} label="Demo pages" />
     </section>
 
     <section>

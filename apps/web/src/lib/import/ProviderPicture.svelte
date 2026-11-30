@@ -14,7 +14,7 @@
   function loaded(ev: Event) {
     const img = ev.currentTarget as HTMLImageElement;
     if (!still || !canvas) return;
-    const fit = Math.min(1, size / Math.max(img.naturalWidth, img.naturalHeight, 1));
+    const fit = size / Math.max(img.naturalWidth, img.naturalHeight, 1);
     const dpr = devicePixelRatio || 1;
     canvas.style.width = `${img.naturalWidth * fit}px`;
     canvas.style.height = `${img.naturalHeight * fit}px`;
@@ -39,7 +39,9 @@
 
 <style>
   .pp { position: relative; display: inline-grid; place-items: center; width: var(--pp); height: var(--pp); flex: none; }
-  img, canvas { grid-area: 1 / 1; max-width: 100%; max-height: 100%; object-fit: contain; }
+  /* Fitted to the square (a small picture grows, a wide one shrinks), its shape kept, centred. */
+  img { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; }
+  canvas { grid-area: 1 / 1; max-width: 100%; max-height: 100%; }
   img.gone { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .letter { display: grid; place-items: center; width: 70%; height: 70%; border: 1px solid var(--border); border-radius: var(--radius);
     color: var(--dim); font-weight: 600; font-size: calc(var(--pp) * .34); text-transform: uppercase; }
