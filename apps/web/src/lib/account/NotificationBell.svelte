@@ -103,7 +103,7 @@
   .all { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px; margin: -2px 0; padding: 0 8px;
     color: var(--accent-text); font-size: var(--t-nav); font-weight: 500; text-decoration: none; }
   .all:focus-visible { outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .bell:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-hover); } }
+  @media (hover: hover) { .bell:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-hover); } }
   @media (forced-colors: active) { .badge { border: 1px solid CanvasText; } .bell[aria-expanded='true'] { outline: 2px solid Highlight; } }
   @media (hover: none) and (pointer: coarse) { .bell::after { content: ''; position: absolute; inset: -2px; } .phone { width: 44px; height: 44px; } }
 </style>

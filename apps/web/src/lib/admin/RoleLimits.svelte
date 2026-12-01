@@ -97,7 +97,7 @@
     opacity: 0; transform: translateY(-2px); pointer-events: none; transition: opacity var(--fast), transform var(--fast); }
   .item.hushed .tip { opacity: 0 !important; transition: none; }
   .item:has(input:focus-visible) .tip { opacity: 1; transform: none; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .item:hover .tip { opacity: 1; transform: none; transition-delay: var(--delay-tip, .4s); }
   }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .tip { transform: none; transition: opacity var(--fast); } }

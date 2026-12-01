@@ -280,7 +280,7 @@
   .hint { padding: 8px 8px 0; font-size: var(--t-fine); line-height: 1.45; color: var(--dim); }
   .hint b { color: var(--muted); }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .set:hover { background: var(--row-hover); color: var(--text); }
     .grp:not(:disabled):hover { color: var(--text); }
   }

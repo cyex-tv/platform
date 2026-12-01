@@ -233,7 +233,7 @@
     background: var(--bg); color: var(--primary-ink); }
   li.on .box { background: var(--primary); border-color: var(--primary); }
   .pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { li[data-id]:not(.on):hover { background: var(--surface-hover); } }
+  @media (hover: hover) { li[data-id]:not(.on):hover { background: var(--surface-hover); } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .grid li { transition: none; } }
   :global(html[data-motion='reduce']) .grid li { transition: none; }
 

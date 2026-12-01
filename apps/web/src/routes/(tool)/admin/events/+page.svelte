@@ -241,7 +241,7 @@
   .tabs a:focus-visible { outline-offset: -2px; }
   .tl { display: inline-grid; }
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
-  @media (hover: hover) and (pointer: fine) { .tabs a:hover { color: var(--text); } }
+  @media (hover: hover) { .tabs a:hover { color: var(--text); } }
   @media (hover: none) and (pointer: coarse) { .tabs a { height: 44px; } }
   .wide { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
   form { max-height: calc(100dvh - 24px); grid-template-rows: minmax(0, 1fr) auto; }

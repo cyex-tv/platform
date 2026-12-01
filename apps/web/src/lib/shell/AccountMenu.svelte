@@ -52,7 +52,7 @@
   .hold { cursor: default; pointer-events: none; }
   .ghost { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--neutral-chip, var(--surface-2)); }
   .who :global(svg) { color: var(--muted); }
-  @media (hover: hover) and (pointer: fine) { .who:hover { background: var(--surface-hover); border-color: var(--border-strong); } }
+  @media (hover: hover) { .who:hover { background: var(--surface-hover); border-color: var(--border-strong); } }
   @media (pointer: coarse) { .who::after { content: ''; position: absolute; inset: -2px 0; } }
   @media (forced-colors: active) { .who[aria-expanded='true'] { outline: 2px solid Highlight; outline-offset: 1px; } }
 </style>

@@ -239,7 +239,7 @@
   .pmain a { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   .psub { font-size: var(--t-fine); color: var(--muted); }
   .pmore { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 4px; border-top: 1px solid var(--border); }
-  @media (hover: hover) and (pointer: fine) { .pmain a:hover { text-decoration-color: currentColor; } }
+  @media (hover: hover) { .pmain a:hover { text-decoration-color: currentColor; } }
   @media (max-width: 899.98px) {
     .band { grid-template-columns: auto minmax(0, 1fr); gap: 12px 14px; padding: 14px; }
     .band.flat { padding: 16px 0 12px; }

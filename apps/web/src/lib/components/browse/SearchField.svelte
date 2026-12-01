@@ -49,7 +49,7 @@
   .search input::placeholder { color: var(--dim); }
   .search input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .clear { position: absolute; right: 4px; display: inline-flex; }
-  @media (hover: hover) and (pointer: fine) { .search input:hover { border-color: var(--muted); } }
+  @media (hover: hover) { .search input:hover { border-color: var(--muted); } }
   /* Narrow: the field sits in the sticky Filters bar, beside the button, at its height. */
   :global(.bar-extra) .search input { height: 40px; background: var(--surface); }
 </style>

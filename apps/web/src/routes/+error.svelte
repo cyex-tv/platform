@@ -59,5 +59,5 @@
   .links a span { flex: 1; min-width: 0; }
   .links a :global(svg) { flex: none; color: var(--dim); }
   .links a:focus-visible { outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .links a:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .links a:hover { background: var(--row-hover); } }
 </style>

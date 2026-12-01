@@ -104,5 +104,5 @@
   .iconly button { gap: 0; width: var(--seg-h, var(--ctl-s, 32px)); padding: 0; }
   .m.iconly button { width: var(--seg-h, 40px); }
   @media (hover: none) and (pointer: coarse) { button { min-height: 44px; min-width: 44px; } }
-  @media (hover: hover) and (pointer: fine) { button:hover:not(:disabled) { color: var(--text); } }
+  @media (hover: hover) { button:hover:not(:disabled) { color: var(--text); } }
 </style>

@@ -107,7 +107,7 @@
   .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .dt { color: var(--muted); font-size: var(--t-fine); }
   .gone .what { color: var(--muted); }
-  @media (hover: hover) and (pointer: fine) { .leaf:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .leaf:hover { background: var(--row-hover); } }
   .gone td { color: var(--muted); }
   .stack { table-layout: auto; }
 </style>

@@ -134,7 +134,7 @@
   .cue { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; display: grid; place-items: center; width: 44px; height: 44px;
     border-radius: 50%; color: var(--dim); transition: color var(--fast); animation: cue 2.4s var(--ease) infinite; }
   .cue:active { opacity: .6; }
-  @media (hover: hover) and (pointer: fine) { .cue:hover { color: var(--text); } }
+  @media (hover: hover) { .cue:hover { color: var(--text); } }
   @keyframes cue { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(6px); } }
   @media (prefers-reduced-motion: reduce) { .cue { animation: none; } }
   :global(html[data-motion='reduce']) .cue { animation: none; }
@@ -183,7 +183,7 @@
   .foot { display: grid; justify-items: start; gap: 10px; margin-top: 24px; }
   .fine { margin: 0; font-size: var(--t-fine); color: var(--dim); }
   .quiet { display: inline-flex; align-items: center; min-height: 24px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-  @media (hover: hover) and (pointer: fine) { .quiet:hover { color: var(--text); } }
+  @media (hover: hover) { .quiet:hover { color: var(--text); } }
 
   /* Phones: one column, the picture above its text in every row. */
   @media (max-width: 719.98px) {

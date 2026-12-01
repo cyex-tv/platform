@@ -396,7 +396,7 @@
   .fixes { display: grid; gap: 6px; }
   .fl { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; font-size: var(--t-fine); color: var(--red); }
   .fl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .tb:hover { color: var(--text); background: var(--surface-hover); }
     .row:hover { background: var(--surface-hover); }
   }

@@ -171,7 +171,7 @@
   .ch-head h3 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-ui); font-weight: 600; }
   .plat { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); color: var(--muted); }
   .ch-link { display: inline-flex; align-items: center; gap: 2px; flex: none; min-height: 32px; font-size: var(--t-fine); font-weight: 500; color: var(--muted); white-space: nowrap; }
-  @media (hover: hover) and (pointer: fine) { .ch-link:hover { color: var(--text); } }
+  @media (hover: hover) { .ch-link:hover { color: var(--text); } }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--twitch-logo); flex: none; }
   [data-platform='kick'] .dot { background: var(--kick); }
   .pick { width: auto; min-width: 0; max-width: min(100%, 260px); text-overflow: ellipsis; }

@@ -77,7 +77,7 @@
     transition: color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
   .mark:focus-visible { outline-offset: -2px; color: var(--accent-text); }
   .mark:active { transform: scale(var(--press)); }
-  @media (hover: hover) and (pointer: fine) { .mark:hover { color: var(--accent-text); background: var(--row-hover); } }
+  @media (hover: hover) { .mark:hover { color: var(--accent-text); background: var(--row-hover); } }
   @media (hover: none) and (pointer: coarse) { .mark { width: 44px; height: 44px; top: 2px; right: 2px; } .withmark .note { padding-right: 52px; } }
   .note { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 10px 12px; border: 0;
     border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: var(--t-nav); text-align: left;
@@ -90,7 +90,7 @@
   .unread :global(svg) { color: var(--accent-text); }
   .note:focus-visible { outline-offset: -2px; }
   .note:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .note:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .note:hover { background: var(--row-hover); } }
   .drow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 8px; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 4px;
     border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small);
     text-align: left; text-decoration: none; cursor: pointer; transition: background-color var(--fast); }
@@ -103,7 +103,7 @@
   .drow.picked { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--accent-text); }
   .drow:focus-visible { outline-offset: -2px; }
   .drow:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .drow:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .drow:hover { background: var(--row-hover); } }
   @media (hover: none) and (pointer: coarse) { .drow { height: 48px; } }
   .detail { display: grid; justify-items: start; gap: 10px; }
   .full { margin: 0; font-size: var(--t-ui); line-height: 1.5; overflow-wrap: anywhere; }

@@ -107,5 +107,5 @@
   .item kbd { margin-left: auto; }
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .item:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .item:not(:disabled):hover { background: var(--row-hover); } }
+  @media (hover: hover) { .item:not(:disabled):hover { background: var(--row-hover); } }
 </style>

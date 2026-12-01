@@ -287,7 +287,7 @@
   @media (max-width: 639.98px) { .find { flex-basis: 100%; margin-left: 0; } .filter { height: 44px; } }
   .grid :global(.below) { min-height: 36px; }
   .foot { margin-top: 16px; }
-  @media (hover: hover) and (pointer: fine) { .danger:hover { color: var(--red); } }
+  @media (hover: hover) { .danger:hover { color: var(--red); } }
   .danger[aria-disabled='true'] { opacity: .5; cursor: progress; }
   .ui-row .ui-hint { display: block; }
 </style>

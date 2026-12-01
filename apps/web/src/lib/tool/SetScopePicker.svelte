@@ -151,7 +151,7 @@
   .row.on .name { font-weight: 600; }
   .aside { flex: none; font-size: var(--t-fine); color: var(--dim); }
   .none { margin: 0; padding: 8px 6px; font-size: var(--t-small); color: var(--muted); }
-  @media (hover: hover) and (pointer: fine) { .row:hover { background: var(--surface-hover); } }
+  @media (hover: hover) { .row:hover { background: var(--surface-hover); } }
   @media (hover: none) and (pointer: coarse) { .row { min-height: 44px; } .pick { min-height: 44px; } .find input { height: 44px; font-size: 16px; } }
   @media (max-width: 639.98px) { .find input { font-size: 16px; } }
 </style>

@@ -201,7 +201,7 @@
     .up::after { inset: -2px; } /* icon-only Upload: 44 by 44 */
   }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .links a:hover { color: var(--text); }
     .hb:hover { box-shadow: none; }
     .menu-btn:hover { color: var(--text); }

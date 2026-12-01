@@ -38,5 +38,5 @@
   a:active { opacity: .6; transition: none; }
   .name { font-weight: 500; }
   .hint { margin-left: auto; color: var(--dim); font-size: var(--t-fine); }
-  @media (hover: hover) and (pointer: fine) { a:hover { background: var(--row-hover); } }
+  @media (hover: hover) { a:hover { background: var(--row-hover); } }
 </style>

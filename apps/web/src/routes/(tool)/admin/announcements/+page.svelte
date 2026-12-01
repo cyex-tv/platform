@@ -186,7 +186,7 @@
     border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer; }
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .item:active { opacity: .6; }
-  @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .item:hover { background: var(--row-hover); } }
   .item[aria-current='true'] { box-shadow: inset 0 0 0 1px var(--accent-border); }
   .item[aria-current='true'] .line { font-weight: 700; }
   .kind { display: inline-flex; color: var(--dim); }

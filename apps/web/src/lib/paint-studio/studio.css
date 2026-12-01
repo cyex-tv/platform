@@ -81,7 +81,7 @@
 .ps-item[aria-current='true'] .ps-pick svg { color: var(--accent-text); }
 .ps-item.hidden .ps-pick > span { text-decoration: line-through; color: var(--dim); }
 .ps-item .ps-pick:focus-visible { outline-offset: -2px; }
-@media (hover: hover) and (pointer: fine) { .ps-item:hover { background: var(--row-hover); } }
+@media (hover: hover) { .ps-item:hover { background: var(--row-hover); } }
 
 /* Stop and shadow rows. */
 .ps-rowcard { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -134,7 +134,7 @@
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
 .ps-card b { font-weight: 600; font-size: var(--text-sub); }
 .ps-card span { color: var(--dim); font-size: var(--text-hint); line-height: 1.4; }
-@media (hover: hover) and (pointer: fine) { .ps-card:hover { border-color: var(--border-strong); background: var(--surface-hover); } }
+@media (hover: hover) { .ps-card:hover { border-color: var(--border-strong); background: var(--surface-hover); } }
 .ps-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .ps-presets { display: flex; flex-wrap: wrap; gap: 8px; }

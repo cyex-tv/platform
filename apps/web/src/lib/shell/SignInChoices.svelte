@@ -53,7 +53,7 @@
   a:not(.choice) { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px;
     transition: text-decoration-color var(--fast); }
   a:not(.choice):active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { a:not(.choice):hover { text-decoration-color: currentColor; } }
+  @media (hover: hover) { a:not(.choice):hover { text-decoration-color: currentColor; } }
   .choice { display: flex; align-items: center; justify-content: center; gap: 10px; height: 48px; padding: 0 16px;
     border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--surface); color: var(--text);
     font-size: var(--t-ui); font-weight: 600; text-decoration: none;
@@ -64,6 +64,6 @@
   .twitch { color: var(--twitch); }
   .kick { color: var(--kick); background: #0b0e0f; }
   .mark path { fill: currentColor; }
-  @media (hover: hover) and (pointer: fine) { .choice:hover { background: var(--surface-2); border-color: var(--muted); } }
+  @media (hover: hover) { .choice:hover { background: var(--surface-2); border-color: var(--muted); } }
   @media (forced-colors: active) { .mark { forced-color-adjust: auto; } }
 </style>

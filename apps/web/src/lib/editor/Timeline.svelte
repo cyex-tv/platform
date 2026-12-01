@@ -369,7 +369,7 @@
   .item.cur .meta { color: var(--text); font-weight: 600; }
   .d { color: var(--dim); font-weight: 400; }
   .drop { position: absolute; top: 4px; bottom: 4px; width: 3px; background: var(--primary); border-radius: 2px; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .tb:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
     .item:hover .th { box-shadow: 0 0 0 1px var(--border-strong); }
     .item.cur:hover .th { box-shadow: 0 0 0 2px var(--primary); }

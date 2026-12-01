@@ -108,5 +108,5 @@
   .missing { display: grid; gap: 16px; min-height: 50svh; align-content: start; padding-bottom: 40px; }
   .back { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: var(--muted); font-size: var(--t-small); }
   .ghost { visibility: hidden; }
-  @media (hover: hover) and (pointer: fine) { .back:hover { color: var(--text); } }
+  @media (hover: hover) { .back:hover { color: var(--text); } }
 </style>

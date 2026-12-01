@@ -1,7 +1,7 @@
 # Shared components
 
 Svelte 5 components for the public cyex.tv pages. They follow cyex-design and cyex-web: tokens from
-`src/tokens.css` only, both themes, reduced motion, hover only behind `(hover: hover) and (pointer: fine)`.
+`src/tokens.css` only, both themes, reduced motion, hover only behind `(hover: hover)`.
 See them all with live data at `/dev/components` (dev server only; a 404 in production builds).
 
 ## Shell (mounted by `src/routes/+layout.svelte`, don't add them to pages)

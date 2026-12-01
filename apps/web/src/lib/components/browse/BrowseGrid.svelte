@@ -457,7 +457,7 @@
     cursor: pointer; opacity: 0; transition: opacity var(--fast) ease-out, color var(--fast); }
   li:has(:focus-visible) .more { opacity: 1; }
   .more:focus-visible { opacity: 1; outline-offset: 0; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     li:hover .more { opacity: 1; }
     .more:hover { color: var(--text); border-color: var(--border-strong); }
   }
@@ -475,7 +475,7 @@
   .add[aria-busy='true'] { opacity: .6; pointer-events: none; }
   .add:focus-visible { outline-offset: 1px; }
   .more.low { top: 42px; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .add:hover { border-color: var(--accent-border); color: var(--accent-text); }
     .add.on:hover { border-color: var(--red); color: var(--red); }
   }

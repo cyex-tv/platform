@@ -163,7 +163,7 @@
   .kv dd.mono { font-family: var(--font-mono); } /* ids and dates only */
   .kv dt:last-of-type, .kv dd:last-of-type { border-bottom: 0; }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .dis:hover { background: var(--row-hover); }
     .main a:hover { text-decoration: underline; text-underline-offset: 3px; }
   }

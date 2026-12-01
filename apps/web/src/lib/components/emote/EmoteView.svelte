@@ -469,7 +469,7 @@
   .bar { display: none; }
   .short { display: none; }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .back:hover { color: var(--text); }
     .back:hover :global(.icon) { transform: translateX(-3px); }
     .creator:hover :global(bdi) { text-decoration: underline; text-underline-offset: 3px; }

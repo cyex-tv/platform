@@ -63,7 +63,7 @@
   .line { margin: 0; }
   .more { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; margin-left: -2px; padding: 0 2px; border-radius: var(--radius);
     font-size: var(--t-fine); font-weight: 500; color: var(--muted); }
-  @media (hover: hover) and (pointer: fine) { .more:hover { color: var(--text); } }
+  @media (hover: hover) { .more:hover { color: var(--text); } }
   @media (forced-colors: active) { .track i { background: Highlight; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .track i { transition: none; } }
 </style>

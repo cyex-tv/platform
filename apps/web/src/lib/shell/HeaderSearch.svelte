@@ -476,7 +476,7 @@
   .phone .list { max-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top, 0px) - 1px); padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
   .phone .row { min-height: 48px; font-size: var(--t-ui); }
 
-  @media (hover: hover) and (pointer: fine) { .field:hover { border-color: var(--border-strong); } }
+  @media (hover: hover) { .field:hover { border-color: var(--border-strong); } }
   @media (forced-colors: active) {
     .row[aria-selected='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
     .drop { border-color: CanvasText; }

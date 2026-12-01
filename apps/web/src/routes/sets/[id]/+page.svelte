@@ -416,7 +416,7 @@
   .owner span, .owner bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .owner :global(.av) { flex: none; }
   @media (hover: none) and (pointer: coarse) { .owner { min-height: 44px; } }
-  @media (hover: hover) and (pointer: fine) { .owner:hover bdi { text-decoration: underline; text-underline-offset: 3px; } }
+  @media (hover: hover) { .owner:hover bdi { text-decoration: underline; text-underline-offset: 3px; } }
   .mark { display: inline-flex; align-items: center; gap: 6px; }
   .mark :global(svg) { color: var(--accent-text); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
@@ -453,5 +453,5 @@
   .more { margin-top: 24px; }
   .missing { display: grid; gap: 16px; min-height: 50svh; align-content: start; padding-bottom: 40px; }
   .back { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: var(--muted); font-size: var(--t-small); }
-  @media (hover: hover) and (pointer: fine) { .back:hover { color: var(--text); } }
+  @media (hover: hover) { .back:hover { color: var(--text); } }
 </style>

@@ -430,7 +430,7 @@
     border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer; }
   .x::after { content: ''; position: absolute; inset: -5px -4px; }
   .pick:focus-visible, .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .x:hover { color: var(--text); background: var(--surface-2); } .field:hover { border-color: var(--border-strong); } }
+  @media (hover: hover) { .x:hover { color: var(--text); background: var(--surface-2); } .field:hover { border-color: var(--border-strong); } }
 
   .drop { position: fixed; inset: auto; margin: 0; padding: 0; z-index: var(--z-pop); border: 1px solid var(--border-strong); border-radius: var(--radius-m);
     background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); overflow: hidden; }

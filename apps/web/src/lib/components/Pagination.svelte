@@ -110,7 +110,7 @@
   .step.off { color: var(--dim); border-color: var(--border); background: none; }
   .pg:focus-visible, .step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   a.pg:active, a.step:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     a.pg:not([aria-current]):hover { background: var(--surface-hover); color: var(--text); }
     a.step:hover { background: var(--surface-hover); border-color: var(--muted); }
   }

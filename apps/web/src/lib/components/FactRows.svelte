@@ -60,5 +60,5 @@
   .m { flex-basis: 100%; display: flex; justify-content: flex-end; }
   .m :global(.meter) { width: 120px; }
   a { color: var(--text); text-decoration: none; }
-  @media (hover: hover) and (pointer: fine) { a:hover { text-decoration: underline; text-underline-offset: 3px; } }
+  @media (hover: hover) { a:hover { text-decoration: underline; text-underline-offset: 3px; } }
 </style>

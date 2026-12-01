@@ -124,7 +124,7 @@
   .ib:focus-visible .tip { opacity: 1; transform: translateX(calc(-50% + var(--tip-x, 0px))); }
   .ib:focus-visible .tip.bottom-end { transform: none; }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .ib:hover { color: var(--text); }
     .ib[aria-pressed='true']:hover { color: var(--accent-text); }
     .outline:hover { border-color: var(--border-strong); }

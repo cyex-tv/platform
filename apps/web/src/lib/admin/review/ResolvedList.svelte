@@ -140,7 +140,7 @@
   .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .row.cur:not([aria-current]) { box-shadow: inset 2px 0 0 var(--border-strong); }
   .row[aria-current] { box-shadow: inset 3px 0 0 var(--accent); background: var(--row-hover); }
-  @media (hover: hover) and (pointer: fine) { .row:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .row:hover { background: var(--row-hover); } }
   .pic { display: grid; place-items: center; width: 40px; height: 40px; }
   .main { display: grid; min-width: 0; }
   .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-small); font-weight: 600; }

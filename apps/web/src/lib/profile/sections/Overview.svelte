@@ -238,7 +238,7 @@
   @container (min-width: 900px) { .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
   .stats li { min-width: 0; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
   .stats a { display: grid; gap: 6px; padding: 12px 14px; color: var(--text); }
-  @media (hover: hover) and (pointer: fine) { .stats a:hover { background: var(--surface-hover); } }
+  @media (hover: hover) { .stats a:hover { background: var(--surface-hover); } }
   .stats a:focus-visible { outline-offset: -2px; }
   .st-l { font-size: var(--t-label, 12px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .st-n { font-size: 22px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; min-height: 22px; }
@@ -249,7 +249,7 @@
   .tiles > :global(.sec) { break-inside: avoid; border-top: 1px solid var(--border); }
   .more { display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 2px 0 8px; border-radius: var(--radius);
     font-size: var(--t-fine); font-weight: 500; color: var(--muted); white-space: nowrap; }
-  @media (hover: hover) and (pointer: fine) { .more:hover { color: var(--text); } }
+  @media (hover: hover) { .more:hover { color: var(--text); } }
   .rows, .notes { list-style: none; margin: 0; padding: 0; }
   .rows li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
   .rows li > :global(svg) { color: var(--dim); flex: none; }

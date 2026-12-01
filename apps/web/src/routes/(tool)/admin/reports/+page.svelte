@@ -316,7 +316,7 @@
     padding: 0 12px 0 4px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer; }
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .item:active { opacity: .6; }
-  @media (hover: hover) and (pointer: fine) { .row:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .row:hover { background: var(--row-hover); } }
   .frame { display: grid; place-items: center; width: 40px; height: 40px; }
   .gone { display: block; width: 24px; height: 24px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
   .gone.big { width: 64px; height: 64px; }

@@ -171,7 +171,7 @@
   .lb > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .paint { font-size: var(--t-ui); }
   .none { margin: 0; padding: 10px; color: var(--dim); font-size: var(--t-small); }
-  @media (hover: hover) and (pointer: fine) { .opt:hover { color: var(--text); } }
+  @media (hover: hover) { .opt:hover { color: var(--text); } }
   @media (max-width: 639.98px) {
     .tools { width: 100%; }
     .find { order: 3; flex: 1 1 100%; width: auto; }

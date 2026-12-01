@@ -24,7 +24,7 @@
   .theme { position: relative; width: 40px; height: 40px; flex: none; display: inline-grid; place-items: center; border-radius: var(--radius-btn);
     border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
     transition: color var(--fast), border-color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .theme:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-hover); }
   }
   .theme:active { transform: scale(var(--press)); }

@@ -310,7 +310,7 @@
   .quick a :global(svg) { flex: none; color: var(--dim); }
   .quick a :global(svg:first-child) { color: var(--accent-text); }
   .quick a:focus-visible, .more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .quick a:hover, .more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
     .fig:hover .num.some { color: var(--accent-text); }
   }

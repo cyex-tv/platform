@@ -42,7 +42,7 @@
     .x::after { inset: -6px; }
     a.chip::after { inset: -6px 0; }
   }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     a.chip:hover { border-color: var(--muted); background: var(--surface-2); }
     a.chip:hover :global(svg), .x:hover { color: var(--text); }
     .x:hover { background: var(--surface-2); }

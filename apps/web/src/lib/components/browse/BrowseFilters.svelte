@@ -187,7 +187,7 @@
   }
 
   @media (hover: none) and (pointer: coarse) { .opt { min-height: 44px; } .tag { height: 36px; } .tags { row-gap: 8px; } summary { min-height: 44px; } }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     summary:hover { color: var(--text); }
     .opt:hover { color: var(--text); }
     .opt:not(.check).on:hover { color: var(--text); }

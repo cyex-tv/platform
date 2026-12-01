@@ -308,7 +308,7 @@
   .pick { padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--t-small); color: var(--muted); }
   .about-narrow { display: none; }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .kinds a:hover { color: var(--text); }
   }
 

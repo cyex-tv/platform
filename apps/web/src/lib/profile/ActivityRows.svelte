@@ -81,5 +81,5 @@
   .line a { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   li :global(.pic) { display: inline-block; height: 28px; width: auto; max-width: 64px; margin: 0 2px; vertical-align: middle; }
   .when { font-size: var(--t-fine); color: var(--muted); }
-  @media (hover: hover) and (pointer: fine) { .line a:hover { text-decoration-color: currentColor; } }
+  @media (hover: hover) { .line a:hover { text-decoration-color: currentColor; } }
 </style>

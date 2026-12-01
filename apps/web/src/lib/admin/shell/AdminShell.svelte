@@ -149,7 +149,7 @@
   .in-sheet .nested .row { padding-left: 38px; }
   @media (max-height: 499.98px) { .bar { position: static; } }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .row:not(:disabled):hover { background: var(--row-hover); color: var(--text); }
     .row:hover :global(svg) { color: var(--muted); }
     .row[aria-current='page']:hover :global(svg) { color: var(--accent-text); }
