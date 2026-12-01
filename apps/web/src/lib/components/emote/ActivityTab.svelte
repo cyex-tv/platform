@@ -102,7 +102,7 @@
       <li class="item" class:bad={isRemoval(l.kind)} data-kind={l.kind}>
         <span class="ic" aria-hidden="true"><Icon name={iconOf(l.kind)} size={16} /></span>
         <span class="line">
-          {sentence(l)}{#if l.actor}{' by '}<a href="/users/{encodeURIComponent(l.actor.id)}"><PaintedName name={l.actor.displayName} paint={(looks[l.actor.id] ?? NO_LOOK).paint} badge={(looks[l.actor.id] ?? NO_LOOK).badge} badgeSize={16} /></a>{/if}
+          {sentence(l)}{#if l.actor}{' by '}<a href="/users/{encodeURIComponent(l.actor.id)}"><PaintedName name={l.actor.displayName} paint={(looks[l.actor.id] ?? NO_LOOK).paint} badge={(looks[l.actor.id] ?? NO_LOOK).badge} color={looks[l.actor.id]?.nameColor} badgeSize={16} /></a>{/if}
         </span>
         <span class="when"><ActivityWhen at={l.at} /></span>
       </li>

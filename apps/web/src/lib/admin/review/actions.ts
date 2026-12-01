@@ -138,3 +138,8 @@ export function reasonOrNone(reason: string | null | undefined): string | undefi
   const t = (reason ?? '').trim();
   return t ? t : undefined;
 }
+
+/** The `reason` argument a rejection sends: the trimmed reason, or null for none (never ""). */
+export function reasonArg(reason: string | null | undefined): string | null {
+  return reasonOrNone(reason) ?? null;
+}

@@ -37,7 +37,7 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   if (moved) redirect(308, moved);
   // Unknown, deleted or blocked: the API has no profile, so there is no page (whatever emotes remain).
   const shown = accountCosmetics.find((c) => c.accountId === params.id);
-  const look: Look = { badge: shown?.badge ?? null, paint: shown?.paint ?? null };
+  const look: Look = { badge: shown?.badge ?? null, paint: shown?.paint ?? null, nameColor: shown?.nameColor ?? null };
   return {
     id: params.id,
     profile: accountProfile ?? null,

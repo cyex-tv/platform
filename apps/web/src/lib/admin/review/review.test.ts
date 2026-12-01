@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionOfKey, allOf, asksReason, bothNote, keyOf, PERSONAL_DENIED_WIDE, reasonOrNone, verdictLabel, verdictsFor } from './actions';
+import { actionOfKey, allOf, asksReason, bothNote, keyOf, PERSONAL_DENIED_WIDE, reasonArg, reasonOrNone, verdictLabel, verdictsFor } from './actions';
 import { loadView, saveView } from './view';
 import { canRequeue, decisionOf, lastVerdict } from './resolved';
 
@@ -55,6 +55,10 @@ describe('verdicts', () => {
     expect(reasonOrNone('  ')).toBeUndefined();
     expect(reasonOrNone(null)).toBeUndefined();
     expect(reasonOrNone(' Blurry ')).toBe('Blurry');
+    // What a rejection sends: null for none, never an empty string.
+    expect(reasonArg(undefined)).toBeNull();
+    expect(reasonArg('  ')).toBeNull();
+    expect(reasonArg(' Blurry ')).toBe('Blurry');
   });
 });
 

@@ -176,7 +176,7 @@
         {#if editors.data.length}
           <ul class="rows">
             {#each editors.data.slice(0, 5) as ed (ed.account.id)}
-              <li><a class="nm" href="/users/{encodeURIComponent(ed.account.id)}"><PaintedName name={ed.account.displayName} paint={looks[ed.account.id]?.paint} badge={looks[ed.account.id]?.badge} /></a></li>
+              <li><a class="nm" href="/users/{encodeURIComponent(ed.account.id)}"><PaintedName name={ed.account.displayName} paint={looks[ed.account.id]?.paint} badge={looks[ed.account.id]?.badge} color={looks[ed.account.id]?.nameColor} /></a></li>
             {/each}
           </ul>
         {:else}<p class="ui-hint pad">{mine ? 'No editors yet. Editors can manage your sets and emotes for you.' : 'No editors.'}</p>{/if}

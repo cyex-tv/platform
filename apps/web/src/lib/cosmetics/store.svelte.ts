@@ -19,7 +19,8 @@ import { batches, mergeLooks, toAsk } from './merge';
 
 export type Badge = BadgeFieldsFragment;
 export type Paint = PaintFieldsFragment;
-export type Look = { badge: Badge | null; paint: Paint | null };
+/** What a name shows: badge, paint and, for an account, its role colour (`nameColor`, null for none; absent when not known). */
+export type Look = { badge: Badge | null; paint: Paint | null; nameColor?: string | null };
 export type Owned = MyCosmeticsQuery['myCosmetics'];
 export type Catalog = { badges: Map<string, Badge>; paints: Map<string, Paint> };
 
@@ -50,7 +51,7 @@ export function forgetCatalog() {
 export function freshLook(l: Look, c: Catalog): Look {
   const badge = l.badge ? (c.badges.get(l.badge.id) ?? null) : null;
   const paint = l.paint ? (c.paints.get(l.paint.id) ?? null) : null;
-  return badge === l.badge && paint === l.paint ? l : { badge, paint };
+  return badge === l.badge && paint === l.paint ? l : { ...l, badge, paint };
 }
 
 let catalogAt = 0;
@@ -176,7 +177,8 @@ function flushAccounts() {
     gql(ACCOUNT_COSMETICS, { accountIds: chunk })
       .then(({ accountCosmetics }) => {
         // An account's own selection (loadOwned) is newer than this answer.
-        const known = mergeLooks(chunk, accountCosmetics, new Set(chunk.filter((id) => ownedAsk.has(id))));
+        // Only its role colour is taken from here.
+        const known = mergeLooks(chunk, accountCosmetics, new Set(chunk.filter((id) => ownedAsk.has(id))), looks);
         for (const [id, l] of Object.entries(known)) looks[id] = l;
       })
       .catch(() => {
@@ -203,8 +205,10 @@ export function wantLooks(ids: readonly (string | null | undefined)[]) {
 /** A look the page already has (loaded with it): shared like any other, and not asked for again. */
 export function seedLook(accountId: string, look: Look) {
   if (askedAccounts.has(accountId) && looks[accountId]) return;
-  askedAccounts.add(accountId);
-  looks[accountId] = look;
+  looks[accountId] = { ...look, nameColor: look.nameColor ?? looks[accountId]?.nameColor };
+  // A seed without the role colour still asks the API, for that colour.
+  if (look.nameColor === undefined) wantLooks([accountId]);
+  else askedAccounts.add(accountId);
 }
 
 function lookOf(o: Pick<Owned, 'badges' | 'paints' | 'badgeId' | 'paintId'>): Look {
@@ -222,8 +226,9 @@ export function loadOwned(accountId: string, mine: boolean, fresh = false): Prom
   const known = ownedAsk.get(accountId);
   if (known && !fresh) return known;
   const p = gql(MY_COSMETICS, { accountId: mine ? null : accountId }).then(({ myCosmetics }) => {
-    askedAccounts.add(accountId);
-    looks[accountId] = lookOf(myCosmetics);
+    looks[accountId] = { ...lookOf(myCosmetics), nameColor: looks[accountId]?.nameColor };
+    // The role colour isn't in myCosmetics: asked for by id like anyone's (its badge and paint kept).
+    wantLooks([accountId]);
     return myCosmetics;
   });
   ownedAsk.set(accountId, p);
@@ -236,7 +241,7 @@ export function loadOwned(accountId: string, mine: boolean, fresh = false): Prom
 /** After a pick: the new look everywhere, and the cached answer updated in place. */
 export function picked(accountId: string, owned: Owned, badgeId: string | null, paintId: string | null): Owned {
   const next = { ...owned, badgeId, paintId };
-  looks[accountId] = lookOf(next);
+  looks[accountId] = { ...lookOf(next), nameColor: looks[accountId]?.nameColor };
   ownedAsk.set(accountId, Promise.resolve(next));
   return next;
 }

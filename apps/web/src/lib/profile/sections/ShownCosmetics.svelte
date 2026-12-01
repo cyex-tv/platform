@@ -26,7 +26,7 @@
   <section class="panel" aria-labelledby="sc-paint">
     <h2 id="sc-paint">Paint</h2>
     {#if look.paint}
-      <p class="value paint"><PaintedName name={clean(name)} paint={look.paint} /></p>
+      <p class="value paint"><PaintedName name={clean(name)} paint={look.paint} color={look.nameColor} /></p>
       <p class="sub"><bdi>{clean(look.paint.name)}</bdi></p>
     {:else}
       <p class="value none">No paint</p>

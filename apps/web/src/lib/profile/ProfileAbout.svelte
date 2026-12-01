@@ -97,7 +97,7 @@
           {#each editorsShown as e (e.id)}
             <li class="row">
               <Avatar src={e.avatar} name={clean(e.displayName)} size={24} />
-              <span class="main"><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} /></a></span>
+              <span class="main"><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} color={looks[e.id]?.nameColor} /></a></span>
             </li>
           {/each}
         </ul>

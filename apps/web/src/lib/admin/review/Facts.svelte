@@ -1,6 +1,6 @@
 <script lang="ts">
   // An upload's name, uploader (in their paint or role colour), when, flags, tags, where it came
-  // from (OriginChips, a slot until the API has it) and its facts: state, both approvals, private,
+  // from (OriginChips: country, region, script) and its facts: state, both approvals, private,
   // uploaded, id.
   import { clean, date, dateTime } from '$lib/format';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';

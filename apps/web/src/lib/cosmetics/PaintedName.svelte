@@ -37,11 +37,11 @@
   };
   let { name, paint: givenPaint, badge: givenBadge, badgeSize = 18, size, color: givenColor, accountId = null, class: cls = '' }: Props = $props();
 
-  // The account's look from the shared store (the API may add `nameColor` to it; read it if there).
+  // The account's look from the shared store (paint, badge and role colour).
   $effect(() => {
     if (accountId) wantLooks([accountId]);
   });
-  const stored = $derived(accountId ? (looks[accountId] as (Look & { nameColor?: string | null }) | undefined) : undefined);
+  const stored = $derived<Look | undefined>(accountId ? looks[accountId] : undefined);
   const paint = $derived(givenPaint !== undefined ? givenPaint : (stored?.paint ?? null));
   const badge = $derived(givenBadge !== undefined ? givenBadge : (stored?.badge ?? null));
   const ink = $derived(nameInk(givenColor !== undefined ? givenColor : stored?.nameColor));

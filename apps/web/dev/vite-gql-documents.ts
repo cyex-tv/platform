@@ -51,6 +51,10 @@ export function gqlDocuments(): Plugin {
   return {
     name: 'cyex-gql-documents',
     enforce: 'pre',
+    // `npm run codegen` while the dev server runs: read the generated documents again.
+    watchChange(id: string) {
+      if (GENERATED.test(id)) docs = null;
+    },
     transform(code: string, id: string) {
       // `?raw` and the like load the file as text, not as code.
       if (id.includes('?')) return null;

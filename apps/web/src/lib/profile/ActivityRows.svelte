@@ -37,7 +37,7 @@
   {#if p}<strong><PaintedName name={p.name} paint={p} /></strong>{:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
 {/snippet}
 {#snippet person(p: { id: string; displayName: string })}
-  <a href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} badge={(looks[p.id] ?? NO_LOOK).badge} badgeSize={16} /></a>
+  <a href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} badge={(looks[p.id] ?? NO_LOOK).badge} color={looks[p.id]?.nameColor} badgeSize={16} /></a>
 {/snippet}
 {#snippet cosmetics(i: ActivityItem)}
   {#if i.paint && (i.paint.fromId !== i.paint.toId)}

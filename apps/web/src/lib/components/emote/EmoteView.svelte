@@ -265,7 +265,7 @@
           {#if e.owner}
             <a class="creator" href="/users/{e.owner.id}">
               <Avatar src={e.owner.avatar} name={e.owner.displayName} size={22} />
-              <span class="sr-only">Uploaded by </span><PaintedName name={ownerName} paint={ownerPaint} />
+              <span class="sr-only">Uploaded by </span><PaintedName name={ownerName} paint={ownerPaint} color={e.owner?.id ? looks[e.owner.id]?.nameColor : null} />
             </a>
           {/if}
           {#if uploaded}<span class="when">{e.owner ? 'uploaded' : 'Uploaded'} <time datetime={e.createdAt}>{uploaded}</time></span>{/if}

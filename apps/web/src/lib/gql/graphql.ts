@@ -1294,7 +1294,7 @@ export type AccountCosmeticsQueryVariables = Exact<{
 }>;
 
 
-export type AccountCosmeticsQuery = { accountCosmetics: Array<{ accountId: string, badge: { id: string, name: string, tooltip: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+export type AccountCosmeticsQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, badge: { id: string, name: string, tooltip: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
 export type AccountProfileQueryVariables = Exact<{
   accountId: string;
@@ -4169,7 +4169,7 @@ export const UserCosmeticsDocument = new TypedDocumentString(`
     `) as unknown as TypedDocumentString<UserCosmeticsQuery, UserCosmeticsQueryVariables>;
 export const AccountCosmeticsDocument = new TypedDocumentString(`
     query AccountCosmetics($accountIds: [String!]!) {
-  accountCosmetics(accountIds: $accountIds) {
+  accountCosmetics(accountIds: $accountIds, withNameColor: true) {
     accountId
     badge {
       ...BadgeFields
@@ -4177,6 +4177,7 @@ export const AccountCosmeticsDocument = new TypedDocumentString(`
     paint {
       ...PaintFields
     }
+    nameColor
   }
 }
     fragment CosmeticImageFields on CosmeticImage {

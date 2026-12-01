@@ -334,7 +334,7 @@
         {#if editors.length}
           <ul class="eds">
             {#each editors.slice(0, 10) as e (e.id)}
-              <li><Avatar src={e.avatar} name={clean(e.displayName)} size={24} /><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} /></a></li>
+              <li><Avatar src={e.avatar} name={clean(e.displayName)} size={24} /><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} color={looks[e.id]?.nameColor} /></a></li>
             {/each}
           </ul>
           {#if editors.length > 10}<p class="pb-hint">{count(editors.length - 10)} more on the Editors page.</p>{/if}

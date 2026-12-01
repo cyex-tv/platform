@@ -121,7 +121,7 @@
   <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap"><Avatar src={account.avatar} {name} size={64} /></span></span>
   <div class="id">
     <div class="top">
-      <svelte:element this={heading ? 'h1' : 'p'} class="name"><PaintedName {name} paint={look.paint} badge={look.badge} badgeSize={22} /></svelte:element>
+      <svelte:element this={heading ? 'h1' : 'p'} class="name"><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} badgeSize={22} /></svelte:element>
       {#if roles.length}
         <ul class="flags" aria-label="Roles">
           {#each folded.head as r (r.id)}{@render flag(r)}{/each}
@@ -175,7 +175,7 @@
               {#each editorsShown as e (e.id)}
                 <li class="prow">
                   <Avatar src={e.avatar} name={clean(e.displayName)} size={24} />
-                  <span class="pmain"><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} /></a></span>
+                  <span class="pmain"><a href="/users/{encodeURIComponent(e.id)}"><PaintedName name={e.displayName} paint={looks[e.id]?.paint} color={looks[e.id]?.nameColor} /></a></span>
                 </li>
               {/each}
             </ul>

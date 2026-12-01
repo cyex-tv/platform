@@ -324,7 +324,7 @@
   >
     <Avatar src={p.account.avatar} name={p.account.displayName} size={24} tone="tool" />
     <span class="who">
-      <span class="nm"><PaintedName name={p.account.displayName} paint={l?.paint} badge={l?.badge} badgeSize={16} /></span>
+      <span class="nm"><PaintedName name={p.account.displayName} paint={l?.paint} badge={l?.badge} color={l?.nameColor} badgeSize={16} /></span>
       {#if p.identities[0]}<span class="login"><Icon name={where(p.identities[0].platform)} size={12} /><bdi>{clean(p.identities[0].login)}</bdi><span class="sr-only">{loginHint(p).slice(p.identities[0].login.length)}</span></span>{/if}
     </span>
     {#if f}<span class="flag">{f}</span>{/if}
@@ -364,7 +364,7 @@
     <span class="chip">
       <button class="pick" type="button" onclick={change} aria-label="{label}: {clean(chipPerson.account.displayName) || 'an account'}. Change">
         <Avatar src={chipPerson.account.avatar} name={chipPerson.account.displayName || '?'} size={20} tone="tool" />
-        <span class="nm">{#if chipPerson.account.displayName}<PaintedName name={chipPerson.account.displayName} paint={l?.paint} badge={l?.badge} badgeSize={14} />{:else}<span class="mono">…{value.slice(-6)}</span>{/if}</span>
+        <span class="nm">{#if chipPerson.account.displayName}<PaintedName name={chipPerson.account.displayName} paint={l?.paint} badge={l?.badge} color={l?.nameColor} badgeSize={14} />{:else}<span class="mono">…{value.slice(-6)}</span>{/if}</span>
       </button>
       <button class="x" type="button" aria-label="Remove {label.toLowerCase()} filter" onclick={clear}><Icon name="x" size={14} /></button>
     </span>

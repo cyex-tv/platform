@@ -28,8 +28,8 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { count, iso } from '$lib/format';
-  import type { EmoteFieldsFragment, ReviewQueueOrder, ReviewSort, ReviewTab } from '$lib/gql/graphql';
-  import { APPROVE, REJECT, REQUEUE_EMOTES, REVIEW_APPROVALS, REVIEW_EMOTES, REVIEW_QUEUE, REVIEW_TOP_UPLOADERS, REVIEW_REASONS } from '$lib/queries';
+  import type { EmoteFieldsFragment, ReviewQueueFacetsQuery, ReviewQueueOrder, ReviewSort, ReviewTab } from '$lib/gql/graphql';
+  import { APPROVE, REJECT, REQUEUE_EMOTES, REVIEW_APPROVALS, REVIEW_EMOTES, REVIEW_QUEUE, REVIEW_QUEUE_FACETS, REVIEW_TOP_UPLOADERS, REVIEW_REASONS } from '$lib/queries';
   import IconButton from '$lib/components/IconButton.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import State from '$lib/components/State.svelte';
@@ -41,7 +41,8 @@
   import { batchSummary } from '$lib/admin/bulk';
   import { all as pickAll, EMPTY, range as pickRange, toggle as pickToggle, type Selection, type Step } from '$lib/components/browse/selection';
   import { approveFailure, blockedReason, decisionOf, partsOf, settle, step, toEnd, tooWideForPersonal, withheld, after, approvalsInput, type Action, type Approvals, type Decision, type Mode, type Reviewer } from '$lib/admin/queue';
-  import { actionOfKey, allOf, asksReason, reasonOrNone, verdictDone, verdictLabel, verdictsFor } from '$lib/admin/review/actions';
+  import { actionOfKey, allOf, asksReason, reasonArg, reasonOrNone, verdictDone, verdictLabel, verdictsFor } from '$lib/admin/review/actions';
+  import { facetOptions, originFilter } from '$lib/admin/review/origin';
   import { loadView, saveView, type View } from '$lib/admin/review/view';
   import FocusView from '$lib/admin/review/FocusView.svelte';
   import QueueGrid from '$lib/admin/review/QueueGrid.svelte';
@@ -70,7 +71,7 @@
   type Tab = 'pending' | 'personal' | 'resolved';
   type Sort = 'uploaded' | 'reviewed' | 'uploader' | 'name';
 
-  // The address holds what is shown: tab, search, uploader, sort, order, page.
+  // The address holds what is shown: tab, search, uploader, origin (region, country, script), sort, order, page.
   const p = $derived(page.url.searchParams);
   const tab = $derived<Tab>(!reviewer.listing || p.get('tab') === 'personal' ? 'personal' : p.get('tab') === 'resolved' ? 'resolved' : 'pending');
   const mode = $derived<Mode>(tab === 'personal' ? 'personal' : 'main');
@@ -114,6 +115,8 @@
     typing = setTimeout(() => go({ q: search.trim() || null }, true), 250);
   }
 
+  // Where uploads came from and their names' script (ADR 0046): in every tab, Resolved included.
+  const origin = $derived(originFilter(p));
   const L = loader(async ({ fetch }) => {
     const filter = {
       tab: tab.toUpperCase() as ReviewTab,
@@ -121,17 +124,35 @@
       uploaderId: p.get('uploader') || null,
       sort: sort.toUpperCase() as ReviewSort,
       descending: byText ? desc : null,
-      // SLOT (API in progress): uploadCountry, uploadRegion and nameScript filters go here once
-      // ReviewQueueFilter has them, read from the address like `uploader`.
+      ...origin,
     };
     const order: ReviewQueueOrder = desc ? 'NEWEST' : 'OLDEST';
     return (await gql(REVIEW_QUEUE, { page: pageNo, perPage: PER_PAGE, filter, order }, fetch)).reviewQueue;
   });
+  // How the same read splits by region, country and script, for the three selects (each list
+  // ignores its own filter). Asked again when the filters change and after each queue load, so
+  // the counts follow verdicts; a failure only leaves the selects without counts.
+  let facets = $state<ReviewQueueFacetsQuery['reviewQueueFacets'] | null>(null);
+  $effect(() => {
+    void L.data;
+    const filter = { tab: tab.toUpperCase() as ReviewTab, search: p.get('q') || null, uploaderId: p.get('uploader') || null, ...origin };
+    const ctl = new AbortController();
+    untrack(() =>
+      gql(REVIEW_QUEUE_FACETS, { filter }, fetchWith(ctl.signal))
+        .then((r) => !ctl.signal.aborted && (facets = r.reviewQueueFacets))
+        .catch(() => {}),
+    );
+    return () => ctl.abort();
+  });
+  const regionOptions = $derived(facetOptions('region', facets?.regions, origin.region, count));
+  const countryOptions = $derived(facetOptions('country', facets?.countries, origin.country, count));
+  const scriptOptions = $derived(facetOptions('script', facets?.scripts, origin.script, count));
   const uploader = $derived(p.get('uploader') ?? '');
   const topUploaders = async (signal: AbortSignal): Promise<Person[]> =>
     (await gql(REVIEW_TOP_UPLOADERS, { filter: { tab: tab.toUpperCase() as ReviewTab, search: p.get('q') || null }, limit: 5 }, fetchWith(signal))).reviewTopUploaders;
   // Filters set beyond the tab and the search: the count on the narrow Filters button.
-  const filtersSet = $derived((uploader ? 1 : 0) + (p.has('sort') ? 1 : 0) + (p.has('order') ? 1 : 0));
+  const filtersSet = $derived((uploader ? 1 : 0) + (p.has('sort') ? 1 : 0) + (p.has('order') ? 1 : 0) + (origin.region ? 1 : 0) + (origin.country ? 1 : 0) + (origin.script ? 1 : 0));
+  const originSet = $derived(!!(origin.region || origin.country || origin.script));
   let filtersOpen = $state(false);
 
   // Verdicts waiting out their undo time, and the uploads in them.
@@ -373,11 +394,10 @@
     }
     if (w.action === 'listing') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'APPROVE' }, how)).reviewEmotes;
     if (w.action === 'reject' && idList.length === 1) {
-      // The reason is optional; until the API's argument is optional too, none goes as ''.
-      await gql(REJECT, { id: idList[0], reason: w.reason ?? '' }, how);
+      await gql(REJECT, { id: idList[0], reason: reasonArg(w.reason) }, how);
       return { done: idList, failed: [] };
     }
-    if (w.action === 'reject') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'REJECT', reason: w.reason ?? null }, how)).reviewEmotes;
+    if (w.action === 'reject') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'REJECT', reason: reasonArg(w.reason) }, how)).reviewEmotes;
     return (await gql(REVIEW_APPROVALS, { ids: idList, input: approvalsInput(decisionOf(w.action)!, w.reason), idempotencyKey: w.uuid }, how)).reviewApprovals;
   }
   async function send(key: string, leaving = false) {
@@ -555,8 +575,18 @@
                 <option value="asc">Oldest first</option>
               {/if}
             </select>
-            <!-- SLOT (API in progress): country, region and name-script filters (uploadCountry,
-                 uploadRegion, nameScript on ReviewQueueFilter) go here, as selects like Sort. -->
+            <select class="ui-input pick og" aria-label="Region" value={origin.region ?? ''} onchange={(e) => go({ region: e.currentTarget.value || null })}>
+              <option value="">Any region</option>
+              {#each regionOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+            </select>
+            <select class="ui-input pick og" aria-label="Country" value={origin.country ?? ''} onchange={(e) => go({ country: e.currentTarget.value || null })}>
+              <option value="">Any country</option>
+              {#each countryOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+            </select>
+            <select class="ui-input pick og" aria-label="Name script" value={origin.script ?? ''} onchange={(e) => go({ script: e.currentTarget.value || null })}>
+              <option value="">Any script</option>
+              {#each scriptOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+            </select>
             <IconButton label="Refresh" icon="refresh" variant="outline" tip="bottom-end" disabled={L.loading} onclick={() => L.reload()} />
           </div>
         </div></div>
@@ -567,8 +597,8 @@
     <LoadGate source={L} label="Loading queue…">
       {#snippet children()}
         {#if items.length === 0}
-          {#if p.get('q') || uploader}
-            <State title="Nothing matches.">No uploads in this tab match that search.</State>
+          {#if p.get('q') || uploader || originSet}
+            <State title="Nothing matches.">No uploads in this tab match that search or those filters.</State>
           {:else if resolved}
             <State title="No resolved uploads yet.">Approved and rejected uploads appear here.</State>
           {:else if tab === 'personal'}
@@ -661,12 +691,15 @@
   .fc { min-width: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--neutral-chip); font-size: 11px; line-height: 18px; text-align: center; }
   .filters { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .pick { flex: none; width: auto; padding-left: 10px; }
-  @container (max-width: 1060px) {
+  /* Origin selects: a long region or country name is cut, not the row widened. */
+  .og { max-width: 150px; text-overflow: ellipsis; }
+  @container (max-width: 1460px) {
     .tbi { grid-template-columns: minmax(0, 1fr); }
     .ftoggle { display: inline-flex; }
     .filters { display: none; flex-wrap: wrap; }
     .filters.open { display: flex; }
     .filters > :global(*) { flex: 1 1 160px; min-width: 0; }
     .filters > :global(.ib) { flex: none; }
+    .og { max-width: none; }
   }
 </style>
