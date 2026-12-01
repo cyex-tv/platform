@@ -5,14 +5,21 @@
   // surrounding colour. Image paints show their still frame under reduced motion, and draw the
   // smallest picture file that is sharp at the size the name is drawn (its font size, its length and
   // the screen's pixel ratio; measured once after mount and again when the window settles).
+  // A name without a paint (platform rule) is drawn in the account's role colour (`color`, the
+  // API's `nameColor`), nudged per theme to stay readable, or in the text colour for a plain user:
+  // never in the colour of what surrounds it (a link, a muted line).
+  // With `accountId` the name finds its own look (paint, badge, role colour) in the shared looks
+  // store and asks for it once; `paint`, `badge` and `color` given by the caller win.
   //   <PaintedName name={who.displayName} paint={look.paint} badge={look.badge} />
+  //   <PaintedName accountId={owner.id} name={owner.displayName} />
   import { clean } from '$lib/format';
   import BadgeIcon from './BadgeIcon.svelte';
   import { paintFloor, paintStyle, type PaintLike } from './paint';
   import { reduced } from './reduced.svelte';
   import { fitOfText } from './paintFile';
   import { display } from '$lib/dpr.svelte';
-  import type { Badge } from './store.svelte';
+  import { looks, wantLooks, type Badge, type Look } from './store.svelte';
+  import { nameInk } from './name-color';
 
   type Props = {
     name: string;
@@ -22,9 +29,22 @@
     badgeSize?: number;
     /** The name's font size in px, when the caller knows it (else it is read from the page). */
     size?: number;
+    /** The role colour for a name without a paint (`#rrggbb`); none: the text colour. */
+    color?: string | null;
+    /** The account: its look comes from the shared store when paint, badge or color aren't given. */
+    accountId?: string | null;
     class?: string;
   };
-  let { name, paint = null, badge = null, badgeSize = 18, size, class: cls = '' }: Props = $props();
+  let { name, paint: givenPaint, badge: givenBadge, badgeSize = 18, size, color: givenColor, accountId = null, class: cls = '' }: Props = $props();
+
+  // The account's look from the shared store (paint, badge and role colour).
+  $effect(() => {
+    if (accountId) wantLooks([accountId]);
+  });
+  const stored = $derived<Look | undefined>(accountId ? looks[accountId] : undefined);
+  const paint = $derived(givenPaint !== undefined ? givenPaint : (stored?.paint ?? null));
+  const badge = $derived(givenBadge !== undefined ? givenBadge : (stored?.badge ?? null));
+  const ink = $derived(nameInk(givenColor !== undefined ? givenColor : stored?.nameColor));
 
   // The font size the name is drawn at: read from the element (one style read, no layout), only
   // for image paints, which are the ones with files to pick from. 0 until mounted.
@@ -48,7 +68,8 @@
   {#if floor}
     <span class="fl" class:l={floor !== 'dark'} class:d={floor !== 'light'}><bdi class="txt painted" {style} title={clean(name)}>{clean(name)}</bdi></span>
   {:else}
-    <bdi class="txt" class:painted={!!style} {style} title={clean(name)}>{clean(name)}</bdi>
+    <bdi class="txt" class:painted={!!style} class:plain={!style} class:role={!style && !!ink} style={style || undefined}
+      style:--nc-d={!style && ink ? ink.dark : undefined} style:--nc-l={!style && ink ? ink.light : undefined} title={clean(name)}>{clean(name)}</bdi>
   {/if}
 </span>
 
@@ -66,6 +87,12 @@
     :global(:root:not([data-theme='light'])) .fl.d { filter: drop-shadow(0 0 .6px rgb(255 255 255 / .95)) drop-shadow(0 0 .6px rgb(255 255 255 / .95)); }
   }
   .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* No paint: the role colour for this theme, else the text colour (not the surrounding colour). */
+  .plain { color: var(--text); }
+  .role { color: var(--nc-d); }
+  :global([data-theme='light']) .role { color: var(--nc-l); }
+  :global([data-theme='light'] [data-theme='dark']) .role, :global([data-theme='dark']) .role { color: var(--nc-d); }
+  :global([data-theme='dark'] [data-theme='light']) .role { color: var(--nc-l); }
   /* Room for drop shadows and descenders inside the clipped box. */
   .painted { padding: 0 .08em; margin: 0 -.08em; }
   @media (forced-colors: active) { .fl { filter: none !important; } .painted { background: none !important; -webkit-text-fill-color: CanvasText !important; filter: none !important; } }

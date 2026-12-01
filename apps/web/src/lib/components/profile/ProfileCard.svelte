@@ -19,8 +19,10 @@
     actions?: Snippet;
     /** The account's badge and paint, when known: the name is drawn in it. */
     look?: Look;
+    /** The cyex.tv account: its role colour draws a name without a paint. */
+    accountId?: string | null;
   };
-  let { name: raw, avatar = null, kind, meta, actions, look = NO_LOOK }: Props = $props();
+  let { name: raw, avatar = null, kind, meta, actions, look = NO_LOOK, accountId = null }: Props = $props();
   const name = $derived(clean(raw));
 </script>
 
@@ -28,7 +30,7 @@
   <div class="top">
     <Avatar src={avatar} {name} size={56} />
     <div class="who">
-      <p class="h"><PaintedName {name} paint={look.paint} badge={look.badge} badgeSize={20} /></p>
+      <p class="h"><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} {accountId} badgeSize={20} /></p>
       <p class="kind">{kind}</p>
     </div>
   </div>

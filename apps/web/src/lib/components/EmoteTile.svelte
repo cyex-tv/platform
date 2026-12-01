@@ -142,7 +142,7 @@
     {/if}
   </span>
   <span class="name"><bdi title={name}>{name}</bdi></span>
-  {#if creator && owner}<span class="by"><PaintedName name={owner} {paint} /></span>{/if}
+  {#if creator && owner}<span class="by"><PaintedName name={owner} {paint} color={ownerId ? looks[ownerId]?.nameColor : null} /></span>{/if}
   {#if kinds.length}<span class="sr-only">, {kinds.join(', ')}</span>{/if}
   {#if flags.length}<span class="sr-only">, {flags.map((f) => f.label.toLowerCase()).join(', ')}</span>{/if}
   {#if inSet}<span class="sr-only">, already in {inSet}</span>{/if}

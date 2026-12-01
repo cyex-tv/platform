@@ -74,12 +74,12 @@
   {#snippet rail()}
     <SideRail label="{who}’s channel" {groups} collapse="tabs">
       {#snippet head()}
-        <ProfileCard name={who} avatar={c.account.avatar} kind="{platform} channel" {meta} {actions} {look} />
+        <ProfileCard name={who} avatar={c.account.avatar} kind="{platform} channel" {meta} {actions} {look} accountId={c.account.id} />
       {/snippet}
     </SideRail>
   {/snippet}
 
-  <div class="phone-card"><ProfileCard name={who} avatar={c.account.avatar} kind="{platform} channel" {meta} {actions} {look} /></div>
+  <div class="phone-card"><ProfileCard name={who} avatar={c.account.avatar} kind="{platform} channel" {meta} {actions} {look} accountId={c.account.id} /></div>
 
   <section aria-labelledby="emotes-h">
     <div class="bar">

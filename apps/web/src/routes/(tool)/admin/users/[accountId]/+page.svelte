@@ -170,7 +170,7 @@
       <div class="adm-ip-body">
         <section class="adm-sec who">
           <Avatar src={account.avatar} name={account.displayName} size={64} tone="tool" />
-          <h2 class="adm-name"><PaintedName name={account.displayName} paint={look.paint} badge={look.badge} badgeSize={20} /></h2>
+          <h2 class="adm-name"><PaintedName name={account.displayName} paint={look.paint} badge={look.badge} accountId={account.id} badgeSize={20} /></h2>
           <ul class="adm-flags">
             {#if status?.blocked}<li class="warn"><Icon name="ban" size={13} />Blocked</li>{:else}
               {#if status?.uploadsBlocked}<li class="warn"><Icon name="upload" size={13} />Uploads restricted</li>{/if}

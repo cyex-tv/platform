@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmoteFieldsFragment } from '$lib/gql/graphql';
+import { forgetLooks } from '$lib/cosmetics/store.svelte';
 import ReviewInspector from './ReviewInspector.svelte';
 
 const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
@@ -10,20 +11,29 @@ vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>
 const file = (scale: number) => ({ name: `${scale}x.webp`, format: 'WEBP', isStatic: false, scale, width: 32 * scale, height: 32 * scale, size: 1000 * scale });
 const emote = (id: string, name: string, state = 'PENDING') =>
   ({
-    id, name, state, visibility: 'PUBLIC', animated: false, tags: ['meme'], createdAt: '2026-11-21T10:00:00Z',
+    id, name, state, visibility: 'PUBLIC', animated: false, tags: ['meme'], createdAt: '2026-11-21T10:00:00Z', host: 'https://cdn.example/e',
     flags: { zeroWidth: false, wide: false }, owner: { id: 'OWN', displayName: 'byteNod' },
     files: [1, 2, 3, 4].map(file),
   }) as unknown as EmoteFieldsFragment;
 
-function answer() {
-  gql.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
+const SUNSET = { id: 'P1', name: 'Sunset', kind: 'LINEAR_GRADIENT', angle: 90, repeat: false, shape: 'CIRCLE', color: '#FF7A45',
+  stops: [{ at: 0, color: '#FF7A45' }, { at: 1, color: '#8F5BFF' }], shadows: [], image: null };
+
+function answer(paint: unknown = null) {
+  gql.mockImplementation(async (doc: unknown, vars: Record<string, unknown>) => {
+    if (String(doc).includes('accountCosmetics')) return { accountCosmetics: [{ accountId: 'OWN', badge: null, paint }] };
     if ('accountId' in vars) return { accountEmotes: { total: 4, items: [emote('E1', 'pupHmm'), emote('E2', 'oldOne', 'APPROVED'), emote('E3', 'nope', 'REJECTED'), emote('E4', 'fine', 'APPROVED')] } };
     return { emoteHistory: [], emoteDuplicates: [], emoteNotes: [] };
   });
 }
 
 const both = { listing: true, personal: true };
-const base = { place: 3, total: 41, busy: false, resolved: false, hasNext: true, onskip: () => {}, onact: () => {}, reviewer: both };
+const base = { place: 3, total: 41, busy: false, resolved: false, hasNext: true, onnext: () => {}, onact: () => {}, reviewer: both };
+
+beforeEach(() => {
+  forgetLooks();
+  gql.mockReset();
+});
 
 describe('ReviewInspector', () => {
   it('shows the upload at every size, its place and the uploader’s history', async () => {
@@ -32,55 +42,56 @@ describe('ReviewInspector', () => {
     expect(screen.getByRole('heading', { name: 'pupHmm' })).toBeTruthy();
     expect(screen.getByText('3 / 41')).toBeTruthy();
     expect(screen.getAllByRole('figure')).toHaveLength(4);
-    expect(screen.queryByText('NSFW')).toBeNull();
     // Earlier uploads leave this one out: two approved, one rejected.
     await screen.findByText('oldOne');
     expect(screen.getByText('approved').parentElement?.textContent).toContain('2');
     expect(screen.getByText('rejected').parentElement?.textContent).toContain('1');
   });
 
-  it('sends the verdicts from its foot: Approve both first, then the single ones', async () => {
+  it('shows the chat line on a dark and a light ground, from the uploader in their paint', async () => {
+    answer(SUNSET);
+    const { container } = render(ReviewInspector, { ...base, emote: emote('E1', 'pupHmm') });
+    const grounds = [...container.querySelectorAll<HTMLElement>('.ground')];
+    expect(grounds.map((g) => g.dataset.theme)).toEqual(['dark', 'light']);
+    for (const g of grounds) expect(g.querySelector('.chat')?.textContent).toContain('byteNod');
+    // Never the made-up viewer the line used to show.
+    expect(container.textContent).not.toContain('nora_byte');
+    await vi.waitFor(() => expect(grounds[0].querySelector<HTMLElement>('.txt.painted')?.getAttribute('style') ?? '').toContain('linear-gradient'));
+  });
+
+  it('makes Approve the primary, Approve both quieter, and Reject the other', async () => {
     answer();
     const onact = vi.fn();
-    const onskip = vi.fn();
-    render(ReviewInspector, { ...base, emote: emote('E1', 'pupHmm'), onact, onskip });
-    await fireEvent.click(screen.getByRole('button', { name: 'Approve both' }));
-    expect(onact).toHaveBeenLastCalledWith('both');
-    await fireEvent.click(screen.getByRole('button', { name: 'Approve public listing' }));
+    const { container } = render(ReviewInspector, { ...base, emote: emote('E1', 'pupHmm'), onact });
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve.classList.contains('primary')).toBe(true);
+    const bothBtn = screen.getByRole('button', { name: 'Approve both' });
+    expect(bothBtn.classList.contains('primary')).toBe(false);
+    await fireEvent.click(approve);
     expect(onact).toHaveBeenLastCalledWith('listing');
-    await fireEvent.click(screen.getByRole('button', { name: 'Approve personal use only' }));
-    expect(onact).toHaveBeenLastCalledWith('personal');
-    await fireEvent.click(screen.getByRole('button', { name: 'Deny public listing' }));
-    expect(onact).toHaveBeenLastCalledWith('deny-listing');
-    await fireEvent.click(screen.getByRole('button', { name: 'Deny personal use' }));
-    expect(onact).toHaveBeenLastCalledWith('deny-personal');
+    await fireEvent.click(bothBtn);
+    expect(onact).toHaveBeenLastCalledWith('both');
     await fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     expect(onact).toHaveBeenLastCalledWith('reject');
-    await fireEvent.click(screen.getByRole('button', { name: 'Skip to the next, no verdict' }));
-    expect(onskip).toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: /unlisted/i })).toBeNull();
+    // The rarer decisions wait behind More.
+    expect(screen.getByRole('button', { name: 'More verdicts' })).toBeTruthy();
+    expect(container.querySelector('.verdicts')?.textContent).not.toContain('Deny public listing');
   });
 
-  it('disables the personal-use approval, with the reason, for an emote wider than 3:1', async () => {
+  it('keeps Approve both open for an emote wider than 3:1, saying personal use will be denied', () => {
     answer();
-    const onact = vi.fn();
     const wide = { ...emote('E1', 'longBoi'), files: [1, 2, 3, 4].map((k) => ({ ...file(k), width: 128 * k, height: 32 * k })) } as unknown as EmoteFieldsFragment;
-    render(ReviewInspector, { ...base, emote: wide, onact });
-    const only = screen.getByRole('button', { name: /Approve personal use only/ }) as HTMLButtonElement;
-    expect(only.disabled).toBe(true);
-    expect(only.getAttribute('aria-label')).toContain('Personal emotes can’t be wider than 3:1.');
-    expect(onact).not.toHaveBeenCalled();
-    // The rest of the verdicts stay open, Approve both included (it decides the listing alone for it).
+    render(ReviewInspector, { ...base, emote: wide });
     expect((screen.getByRole('button', { name: 'Approve both' }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole('button', { name: 'Deny personal use' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('note').textContent).toContain('Personal use will be denied: too wide');
   });
 
-  it('offers a reviewer with only the listing permission a plain Approve', () => {
+  it('offers a reviewer with only the listing permission Approve and Reject', () => {
     answer();
     render(ReviewInspector, { ...base, reviewer: { listing: true, personal: false }, emote: emote('E1', 'pupHmm') });
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Approve both' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Deny personal use' })).toBeNull();
   });
 
   it('shows only approve and deny personal use in the personal queue', () => {
@@ -90,7 +101,6 @@ describe('ReviewInspector', () => {
     expect(screen.getByRole('button', { name: 'Deny personal use' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve both' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Deny public listing' })).toBeNull();
   });
 
   it('shows both approvals on the facts', () => {

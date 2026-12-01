@@ -24,7 +24,7 @@
     <li>
       {#snippet body()}
         <Avatar src={h.account.avatar} name={h.account.displayName} size={32} tone="tool" />
-        <span class="nm"><PaintedName name={h.account.displayName} paint={l?.paint} badge={l?.badge} /></span>
+        <span class="nm"><PaintedName name={h.account.displayName} paint={l?.paint} badge={l?.badge} color={l?.nameColor} /></span>
         <span class="logins">
           {#each h.identities as id (id.platform + id.login)}<span class="login"><Icon name={id.platform === 'KICK' ? 'kick' : 'twitch'} size={13} /><bdi>{clean(id.login)}</bdi><span class="sr-only">{' on ' + where(id.platform)}</span></span>{/each}
         </span>

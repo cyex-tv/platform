@@ -67,7 +67,7 @@
       <p class="ip-name"><bdi>{name}</bdi></p>
       {#if e.owner}
         <a class="by" href="/users/{e.owner.id}">
-          <Avatar src={e.owner.avatar} name={owner} size={20} /><PaintedName name={owner} paint={looks[e.owner.id]?.paint} />
+          <Avatar src={e.owner.avatar} name={owner} size={20} /><PaintedName name={owner} paint={looks[e.owner.id]?.paint} color={looks[e.owner.id]?.nameColor} />
           <span class="dim">· <time datetime={e.createdAt}>{date(e.createdAt)}</time></span>
         </a>
       {/if}

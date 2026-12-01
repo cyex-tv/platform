@@ -81,10 +81,12 @@ export const USER_COSMETICS = graphql(`
   }
 `);
 
-// What accounts show (badge and paint, in full), by account id: public, up to 100 at once.
+// What accounts show (badge and paint, in full), by account id: public, up to 100 at once. With
+// the colour of each one's most senior public role (`nameColor`), so a name without a paint is drawn
+// in it; `withNameColor` also lists accounts with only that colour.
 export const ACCOUNT_COSMETICS = graphql(`
   query AccountCosmetics($accountIds: [String!]!) {
-    accountCosmetics(accountIds: $accountIds) {
+    accountCosmetics(accountIds: $accountIds, withNameColor: true) {
       accountId
       badge {
         ...BadgeFields
@@ -92,6 +94,7 @@ export const ACCOUNT_COSMETICS = graphql(`
       paint {
         ...PaintFields
       }
+      nameColor
     }
   }
 `);

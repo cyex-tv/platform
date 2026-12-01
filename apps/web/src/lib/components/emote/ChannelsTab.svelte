@@ -81,7 +81,7 @@
           <Avatar src={c.avatar} name={c.displayName} size={32} />
           <span class="who">
             <span class="top">
-              <span class="name"><PaintedName name={c.displayName} paint={looks[c.accountId]?.paint} /></span>
+              <span class="name"><PaintedName name={c.displayName} paint={looks[c.accountId]?.paint} color={looks[c.accountId]?.nameColor} /></span>
               <span class="platform">{platformName(c.platform)}</span>
             </span>
             {#if c.setName}

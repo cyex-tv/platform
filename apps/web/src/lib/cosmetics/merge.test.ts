@@ -21,14 +21,22 @@ describe('batches', () => {
 describe('mergeLooks', () => {
   it('gives every asked id a look and the rest an empty one', () => {
     const got = mergeLooks(['a', 'b'], [{ accountId: 'a', badge, paint }]);
-    expect(got.a).toEqual({ badge, paint });
-    expect(got.b).toEqual({ badge: null, paint: null });
+    expect(got.a).toEqual({ badge, paint, nameColor: null });
+    expect(got.b).toEqual({ badge: null, paint: null, nameColor: null });
   });
-  it('ignores rows nobody asked for and keeps what is already known', () => {
-    const got = mergeLooks(['a', 'me'], [{ accountId: 'x', badge }, { accountId: 'me', paint }], new Set(['me']));
+  it('ignores rows nobody asked for', () => {
+    const got = mergeLooks(['a'], [{ accountId: 'x', badge }]);
     expect(Object.keys(got)).toEqual(['a']);
   });
   it('treats a missing badge or paint as none', () => {
-    expect(mergeLooks(['a'], [{ accountId: 'a', paint }]).a).toEqual({ badge: null, paint });
+    expect(mergeLooks(['a'], [{ accountId: 'a', paint }]).a).toEqual({ badge: null, paint, nameColor: null });
+  });
+  it('keeps the role colour, for plain users too', () => {
+    expect(mergeLooks(['a'], [{ accountId: 'a', badge: null, paint: null, nameColor: '#e0484e' }]).a).toEqual({ badge: null, paint: null, nameColor: '#e0484e' });
+  });
+  it('takes only the role colour for an account whose own selection is known', () => {
+    const got = mergeLooks(['me', 'new'], [{ accountId: 'me', badge, nameColor: '#2f9e5b' }], new Set(['me', 'new']), { me: { badge: null, paint } });
+    expect(got.me).toEqual({ badge: null, paint, nameColor: '#2f9e5b' });
+    expect(got.new).toEqual({ badge: null, paint: null, nameColor: null });
   });
 });

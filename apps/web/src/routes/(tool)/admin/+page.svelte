@@ -126,7 +126,7 @@
 <Split label="Today" open={true} stack="bottom" onclose={() => {}}>
   <header class="head">
     <h1>Overview</h1>
-    <p class="hi">Signed in as {#if me}<PaintedName name={me.identities[0]?.displayName ?? ''} paint={look.paint} />{/if}</p>
+    <p class="hi">Signed in as {#if me}<PaintedName name={me.identities[0]?.displayName ?? ''} paint={look.paint} color={look.nameColor} />{/if}</p>
   </header>
 
   <section class="adm-flat waits" aria-label="Waiting">
