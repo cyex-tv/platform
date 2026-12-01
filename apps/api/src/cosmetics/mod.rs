@@ -16,7 +16,7 @@ use axum::http::StatusCode;
 use bytes::Bytes;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::cosmetics::{self as db, Image, NewImage, PaintFields};
-use cyex_tv_db::{accounts, ids, jobs, outbox, reads};
+use cyex_tv_db::{accounts, ids, jobs, outbox, reads, subscriptions};
 use cyex_tv_media::config::MediaKind;
 use cyex_tv_media::encode::Profile;
 use cyex_tv_media::{Limits, Probe};
@@ -373,6 +373,7 @@ fn badge_view(row: &db::Badge, images: &HashMap<Uuid, Image>, cdn: &str) -> Opti
         image: image_view(images.get(&row.image_id)?, cdn),
         created_at: time(row.created_at),
         updated_at: time(row.updated_at),
+        requires_subscription: row.requires_subscription,
     })
 }
 
@@ -393,6 +394,7 @@ fn paint_view(row: &db::Paint, images: &HashMap<Uuid, Image>, cdn: &str) -> Pain
             .map(|i| image_view(i, cdn)),
         created_at: time(row.created_at),
         updated_at: time(row.updated_at),
+        requires_subscription: row.requires_subscription,
     }
 }
 
@@ -737,7 +739,14 @@ async fn owned_of(
         .await
         .map_err(db_error)?;
     let (badges, paints) = build(conn, &state.cdn_url, Some(&badge_ids), Some(&paint_ids)).await?;
-    let (badge, paint) = db::selection(conn, account).await.map_err(db_error)?;
+    // What shows: a subscriber-only pick without a subscription shows as none (ADR 0047).
+    let (badge, paint) = db::shown_selection(conn, account).await.map_err(db_error)?;
+    let subscribed = subscriptions::is_subscriber(conn, account)
+        .await
+        .map_err(db_error)?;
+    let ends = subscriptions::ends_at(conn, account)
+        .await
+        .map_err(db_error)?;
     let summaries = reads::summaries(conn, &[account]).await.map_err(db_error)?;
     Ok(OwnedCosmetics {
         account: summary(&summaries, account),
@@ -745,6 +754,8 @@ async fn owned_of(
         paints,
         badge_id: badge.map(ids::to_text),
         paint_id: paint.map(ids::to_text),
+        subscribed,
+        subscription_ends_at: ends.map(time),
     })
 }
 
@@ -805,6 +816,37 @@ pub async fn select(
             ));
         }
     }
+    // Picking a subscriber-only cosmetic needs a subscription (ADR 0047), even when it is the
+    // stored pick already (it shows as none while they aren't one). A field left out keeps its
+    // pick: that is never refused.
+    let set = |pick: &Pick, id: Option<Uuid>| matches!(pick, Pick::Set(_)).then_some(id).flatten();
+    let newly = [
+        (CosmeticKind::Badge, set(badge, after.0)),
+        (CosmeticKind::Paint, set(paint, after.1)),
+    ];
+    let mut subscribed = None;
+    for (kind, id) in newly {
+        let Some(id) = id else { continue };
+        if !db::requires_subscription(&mut tx, kind, id)
+            .await
+            .map_err(db_error)?
+        {
+            continue;
+        }
+        let ok = match subscribed {
+            Some(v) => v,
+            None => {
+                let v = subscriptions::is_subscriber(&mut tx, account)
+                    .await
+                    .map_err(db_error)?;
+                subscribed = Some(v);
+                v
+            }
+        };
+        if !ok {
+            return Err(subscription_required());
+        }
+    }
     if after != before {
         db::select(&mut tx, account, after.0, after.1)
             .await
@@ -827,6 +869,80 @@ pub async fn select(
     }
     tx.commit().await.map_err(sqlx_error)?;
     owned_of(state, &mut conn, account).await
+}
+
+/// `403 subscription_required`: a subscriber-only cosmetic picked without a subscription.
+pub fn subscription_required() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "subscription_required",
+        "Only subscribers can show that. You keep it, and can show it once you subscribe.",
+    )
+}
+
+/// Makes a badge or paint subscriber-only, or not (ADR 0047). Owners keep it either way; who
+/// isn't a subscriber shows none instead. False when it already was so. Needs
+/// `cosmetics.manage`. Audited; publishes `cosmetic.updated`.
+pub async fn set_requires_subscription(
+    state: &AppState,
+    caller: &Caller,
+    kind: CosmeticKind,
+    id: &str,
+    required: bool,
+) -> ApiResult<bool> {
+    let id = parse_id(id)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let changed =
+        apply_requires_subscription(state, &mut tx, caller, kind, id, Some(required)).await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(changed)
+}
+
+/// Sets the flag inside a write, audits and announces a change. `NotFound` when it isn't there.
+async fn apply_requires_subscription(
+    state: &AppState,
+    tx: &mut PgConnection,
+    caller: &Caller,
+    kind: CosmeticKind,
+    id: Uuid,
+    required: Option<bool>,
+) -> ApiResult<bool> {
+    let Some(required) = required else {
+        return Ok(false);
+    };
+    let changed = db::set_requires_subscription(tx, kind, id, required)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    if !changed {
+        return Ok(false);
+    }
+    let (action, target, body) = match kind {
+        CosmeticKind::Badge => (
+            "badge.updated",
+            "badge",
+            to_json(&one_badge(tx, &state.cdn_url, id).await?),
+        ),
+        CosmeticKind::Paint => (
+            "paint.updated",
+            "paint",
+            to_json(&one_paint(tx, &state.cdn_url, id).await?),
+        ),
+    };
+    record_audit(
+        tx,
+        caller.account_id,
+        Audit::new(action, target, &ids::to_text(id)).change(
+            Some(json!({ "requires_subscription": !required })),
+            Some(json!({ "requires_subscription": required })),
+        ),
+    )
+    .await?;
+    publish_cosmetic(tx, EventType::CosmeticUpdated, kind, id, Some(body)).await?;
+    Ok(true)
 }
 
 // Staff: pictures
@@ -1112,6 +1228,11 @@ pub async fn create_badge(
     let row = db::create_badge(&mut tx, &name, &tip, image_id, Some(caller.account_id))
         .await
         .map_err(db_error)?;
+    if input.requires_subscription == Some(true) {
+        db::set_requires_subscription(&mut tx, CosmeticKind::Badge, row.id, true)
+            .await
+            .map_err(db_error)?;
+    }
     let badge = one_badge(&mut tx, &state.cdn_url, row.id).await?;
     record_audit(
         &mut tx,
@@ -1153,6 +1274,11 @@ pub async fn update_badge(
     db::update_badge(&mut tx, id, name.as_deref(), tip.as_deref(), image_id)
         .await
         .map_err(db_error)?;
+    if let Some(required) = input.requires_subscription {
+        db::set_requires_subscription(&mut tx, CosmeticKind::Badge, id, required)
+            .await
+            .map_err(db_error)?;
+    }
     let badge = one_badge(&mut tx, &state.cdn_url, id).await?;
     record_audit(
         &mut tx,
@@ -1241,6 +1367,12 @@ async fn paint_write(
         None => db::create_paint(&mut tx, &fields, Some(caller.account_id)).await,
     }
     .map_err(db_error)?;
+    // Left out: unchanged on an update, false on a new paint (ADR 0047).
+    if let Some(required) = input.requires_subscription {
+        db::set_requires_subscription(&mut tx, CosmeticKind::Paint, row.id, required)
+            .await
+            .map_err(db_error)?;
+    }
     let paint = one_paint(&mut tx, &state.cdn_url, row.id).await?;
     let (action, event) = match before {
         Some(_) => ("paint.updated", EventType::CosmeticUpdated),
@@ -1685,6 +1817,7 @@ mod tests {
             stops,
             shadows: Vec::new(),
             image_id: None,
+            requires_subscription: None,
         }
     }
 

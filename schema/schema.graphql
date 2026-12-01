@@ -184,8 +184,7 @@ type AccountStatus {
 }
 
 """
-A subscription to a plan. None exist yet; `accountSubscriptions` returns an empty list until
-they do.
+A period of the subscriber plan (ADR 0047). Redeem codes give them; there is no tier.
 """
 type AccountSubscription {
 	id: String!
@@ -197,7 +196,7 @@ type AccountSubscription {
 	"""
 	endsAt: String
 	"""
-	`purchase`, `gift` or `staff`.
+	`code` (a redeem code, ADR 0047), `purchase`, `gift` or `staff`.
 	"""
 	source: String!
 }
@@ -755,6 +754,11 @@ type Badge {
 	image: CosmeticImage!
 	createdAt: String!
 	updatedAt: String!
+	"""
+	Only a subscriber can show it (ADR 0047). Anyone may own it; an account that isn't a
+	subscriber can't pick it, and one whose subscription ran out shows none instead.
+	"""
+	requiresSubscription: Boolean!
 }
 
 """
@@ -933,6 +937,56 @@ type CodeBatch {
 	disabledAt: String
 	createdBy: AccountSummary
 	createdAt: String!
+	"""
+	One code staff typed (`code` in the input), not generated ones (ADR 0047).
+	"""
+	custom: Boolean!
+	"""
+	The custom code itself; null for generated codes, which are never shown again.
+	"""
+	customCode: String
+	"""
+	Random characters in each generated code (16 for batches made before ADR 0047).
+	"""
+	codeLength: Int!
+	"""
+	Most uses over every code of the batch; null: only `usesPerCode` limits.
+	"""
+	maxUses: Int
+	"""
+	Most codes of this batch one account may redeem; null: any number, once each.
+	"""
+	perAccountLimit: Int
+	"""
+	Codes work from (RFC 3339); null: from when it was made.
+	"""
+	startsAt: String
+	"""
+	A note for staff; never shown to people redeeming.
+	"""
+	note: String!
+	"""
+	Days of subscription a code gives, added after any running subscription.
+	"""
+	subscriptionDays: Int
+	"""
+	Redeeming goes through a Paddle checkout first (payment details, a free trial or a
+	price); the code gives its rewards only once Paddle confirms it.
+	"""
+	requiresCheckout: Boolean!
+	"""
+	The Paddle price (`pri_…`) of that checkout.
+	"""
+	checkoutPriceId: String
+	"""
+	Uses held by checkouts that are open now (each for up to an hour).
+	"""
+	pending: Int!
+	"""
+	Codes of the batch turned off one by one.
+	"""
+	disabledCodes: Int!
+	status: CodeBatchStatus!
 }
 
 input CodeBatchInput {
@@ -941,21 +995,61 @@ input CodeBatchInput {
 	"""
 	name: String!
 	"""
-	1 to 12 letters or digits (upper-cased).
+	Up to 12 letters or digits (upper-cased), put before generated codes. Ignored with `code`.
 	"""
 	prefix: String!
 	"""
-	1 to 1000 codes.
+	1 to 1000 codes; 1 with `code`.
 	"""
 	count: Int!
 	"""
-	1 to 10000, default 1. Each account can use a code once.
+	1 to 1000000, default 1. Each account can use a code once.
 	"""
 	usesPerCode: Int
 	"""
-	RFC 3339, in the future.
+	RFC 3339, in the future and after `startsAt`.
 	"""
 	expiresAt: String
+	"""
+	One code of your own instead of generated ones (ADR 0047): 4 to 32 letters, digits and
+	dashes. Case, spaces and dashes don't matter when it is redeemed, and O reads as 0, I and L
+	as 1. `code_taken` when it exists.
+	"""
+	code: String
+	"""
+	Random characters in each generated code: 8 to 32, default 16, from
+	`ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1, I, L or O).
+	"""
+	length: Int
+	"""
+	Most uses over every code of the batch, 1 to 1000000; none: no such limit.
+	"""
+	maxUses: Int
+	"""
+	Most codes of this batch one account may redeem, 1 to 1000; none: any number.
+	"""
+	perAccountLimit: Int
+	"""
+	RFC 3339: codes work from then. None: now.
+	"""
+	startsAt: String
+	"""
+	Up to 500 characters, for staff.
+	"""
+	note: String
+	"""
+	Days of subscription a code gives, 1 to 3650 (added after a running subscription).
+	"""
+	subscriptionDays: Int
+	"""
+	Redeeming goes through a Paddle checkout of `checkoutPriceId` first; the rewards come
+	when Paddle confirms it. Default false.
+	"""
+	requiresCheckout: Boolean
+	"""
+	The Paddle price (`pri_…`) of that checkout; needed with `requiresCheckout`.
+	"""
+	checkoutPriceId: String
 	"""
 	A shop item whose cosmetics a code gives.
 	"""
@@ -971,6 +1065,79 @@ input CodeBatchInput {
 type CodeBatchPage {
 	items: [CodeBatch!]!
 	total: Int!
+}
+
+"""
+Where a batch stands.
+"""
+enum CodeBatchStatus {
+	"""
+	Its start is still to come.
+	"""
+	SCHEDULED
+	ACTIVE
+	DISABLED
+	EXPIRED
+	"""
+	Every use is taken.
+	"""
+	USED_UP
+}
+
+"""
+The checkout a checkout-gated code opens: like `Checkout`, open Paddle's checkout for this
+transaction. The code's rewards are given when Paddle's webhook confirms it.
+"""
+type CodeCheckout {
+	transactionId: String!
+	checkoutUrl: String
+	clientToken: String
+	"""
+	`sandbox` or `production`.
+	"""
+	environment: String!
+	"""
+	The use is held for you until then (RFC 3339); redeem again for a new checkout.
+	"""
+	heldUntil: String!
+}
+
+"""
+Who used a code of a batch, and when.
+"""
+type CodeRedemption {
+	codeId: String!
+	codeHint: String!
+	"""
+	None once the account is gone.
+	"""
+	account: AccountSummary
+	status: CodeRedemptionStatus!
+	redeemedAt: String!
+	"""
+	When the rewards were given.
+	"""
+	completedAt: String
+	"""
+	Until when an open checkout holds its use.
+	"""
+	heldUntil: String
+}
+
+type CodeRedemptionPage {
+	items: [CodeRedemption!]!
+	total: Int!
+}
+
+enum CodeRedemptionStatus {
+	"""
+	Redeemed; the rewards were given.
+	"""
+	DONE
+	"""
+	In a checkout that is open now; the rewards come when Paddle confirms it.
+	"""
+	PENDING
 }
 
 """
@@ -1079,6 +1246,10 @@ input CreateBadgeInput {
 	A ready badge image from `POST /v1/cosmetics/images`.
 	"""
 	imageId: String!
+	"""
+	Only a subscriber can show it (ADR 0047). Default false.
+	"""
+	requiresSubscription: Boolean
 }
 
 """
@@ -2842,7 +3013,8 @@ type Mutation {
 	removeAccountEditor(ownerId: String, accountId: String!): Boolean!
 	"""
 	Pick the badge and paint you show, from what you own (ADR 0015). Leave a field out to keep
-	it; send null or an empty string to show none. With `ownerId`, for an account you edit
+	it; send null or an empty string to show none. A subscriber-only one needs a subscription
+	(`subscription_required`, ADR 0047). With `ownerId`, for an account you edit
 	with `PROFILE`.
 	"""
 	selectCosmetics(badgeId: String, paintId: String, ownerId: String): OwnedCosmetics!
@@ -2893,6 +3065,12 @@ type Mutation {
 	"""
 	setAllCosmetics(accountId: String!, enabled: Boolean!): AllCosmetics!
 	"""
+	Make a badge or paint subscriber-only, or not (ADR 0047). Owners keep it either way; an
+	account that isn't a subscriber can't pick it (`subscription_required`) and shows none in
+	its place. False when it already was so. Needs `cosmetics.manage`. Audited.
+	"""
+	setCosmeticRequiresSubscription(kind: CosmeticKind!, id: String!, required: Boolean!): Boolean!
+	"""
 	Take a badge or paint away; if they showed it, it stops. False when they didn't own it.
 	Needs `cosmetics.grant`. Audited.
 	"""
@@ -2938,7 +3116,11 @@ type Mutation {
 	"""
 	Redeem a code (case, spaces and dashes don't matter). Wrong codes lock you out for a
 	while after a few tries (`locked_out`). Each cosmetic it gives sends a `cosmetic.granted`
-	notification (`source` `code`).
+	notification (`source` `code`). A code may also give days of subscription
+	(`subscriptionDays`, added after a running one). A checkout-gated code gives nothing yet:
+	it answers `checkout` (open it like `startCheckout`'s) and holds your use for an hour; the
+	rewards come when Paddle confirms the checkout. Redeeming it again while the hold lasts
+	hands out the same checkout (ADR 0047).
 	
 	`idempotencyKey` (optional UUID, one per attempt, sent again on a retry): a repeat within
 	24 hours answers what the first redeem gave instead of `already_redeemed`.
@@ -2946,14 +3128,26 @@ type Mutation {
 	"""
 	redeemCode(code: String!, idempotencyKey: String): RedeemResult!
 	"""
-	Make a batch of 1 to 1000 redeem codes. The answer holds the codes in plain text; this is
-	the only time they are shown. Needs `codes.manage`. Audited.
+	Make a batch of 1 to 1000 redeem codes, or one custom code (`code`). The answer holds the
+	codes in plain text; this is the only time generated codes are shown. A code gives any mix
+	of a shop item, badges, paints, event sets and days of subscription, and may be
+	checkout-gated (ADR 0047). Needs `codes.manage`. Audited.
 	"""
 	createCodeBatch(input: CodeBatchInput!): CreatedCodeBatch!
 	"""
 	Turn off every code of a batch. Needs `codes.manage`. Audited.
 	"""
 	disableCodeBatch(id: String!): CodeBatch!
+	"""
+	Turn a disabled batch's codes back on (codes turned off one by one stay off). Needs
+	`codes.manage`. Audited.
+	"""
+	enableCodeBatch(id: String!): CodeBatch!
+	"""
+	Turn one code off (revoke it) or back on, by its ID from `redeemCodes`. What it gave
+	stays given. Needs `codes.manage`. Audited.
+	"""
+	setRedeemCodeDisabled(id: String!, disabled: Boolean!): RedeemCodeEntry!
 	"""
 	Change an emote's name, tags or flags. Owner, an account editor of the owner with
 	`EMOTE_MANAGE` on every set (audited), or `emotes.edit_any`.
@@ -3553,6 +3747,17 @@ type OwnedCosmetics {
 	The paint shown, one of `paints`.
 	"""
 	paintId: String
+	"""
+	The account counts as a subscriber now (a running subscription or a subscriber role,
+	ADR 0047): it can show subscriber-only cosmetics. Without it, a subscriber-only pick
+	shows as none (`badgeId`/`paintId` are null).
+	"""
+	subscribed: Boolean!
+	"""
+	When its subscription periods run out (RFC 3339); null without one (a subscriber role
+	doesn't end).
+	"""
+	subscriptionEndsAt: String
 }
 
 """
@@ -3592,6 +3797,11 @@ type Paint {
 	image: CosmeticImage
 	createdAt: String!
 	updatedAt: String!
+	"""
+	Only a subscriber can show it (ADR 0047). Anyone may own it; an account that isn't a
+	subscriber can't pick it, and one whose subscription ran out shows none instead.
+	"""
+	requiresSubscription: Boolean!
 }
 
 """
@@ -3631,6 +3841,10 @@ input PaintInput {
 	A ready paint image; `IMAGE` paints only.
 	"""
 	imageId: String
+	"""
+	Only a subscriber can show it (ADR 0047). Default false when made; left out on `updatePaint`: unchanged.
+	"""
+	requiresSubscription: Boolean
 }
 
 """
@@ -4318,6 +4532,23 @@ type Query {
 	"""
 	codeBatches(page: Int, perPage: Int): CodeBatchPage!
 	"""
+	One redeem code batch, with its limits, window, note, subscription days and checkout
+	gate (ADR 0047); null when there is none. Needs `codes.manage`.
+	"""
+	codeBatch(id: String!): CodeBatch
+	"""
+	The codes of a batch in the order they were made: each one's hint (a custom code in
+	full, the last four characters of a generated one), uses and whether it is turned off.
+	Generated codes themselves are never shown again. Needs `codes.manage`. `perPage` is 1
+	to 100, default 50.
+	"""
+	redeemCodes(batchId: String!, page: Int, perPage: Int): RedeemCodeEntryPage!
+	"""
+	Who redeemed a batch's codes, newest first, with checkouts open now (`PENDING`). Needs
+	`codes.manage`. `perPage` is 1 to 100, default 50.
+	"""
+	codeRedemptions(batchId: String!, page: Int, perPage: Int): CodeRedemptionPage!
+	"""
 	Every permission name a role can hold.
 	"""
 	permissions: [String!]!
@@ -4582,6 +4813,29 @@ input RecipientInput {
 }
 
 """
+One code of a batch, as staff see it: never the code itself, unless staff typed it.
+"""
+type RedeemCodeEntry {
+	id: String!
+	"""
+	A custom code in full; the last four characters of a generated one.
+	"""
+	hint: String!
+	uses: Int!
+	"""
+	Uses held by open checkouts.
+	"""
+	pending: Int!
+	disabledAt: String
+	createdAt: String!
+}
+
+type RedeemCodeEntryPage {
+	items: [RedeemCodeEntry!]!
+	total: Int!
+}
+
+"""
 What a redeemed code gave.
 """
 type RedeemResult {
@@ -4598,6 +4852,19 @@ type RedeemResult {
 	Events whose event set is newly held (ADR 0044).
 	"""
 	events: [EventSummary!]!
+	"""
+	Days of subscription the code gives (ADR 0047): given now, or when the checkout is done.
+	"""
+	subscriptionDays: Int
+	"""
+	When your subscription now runs out (RFC 3339), once given.
+	"""
+	subscriptionEndsAt: String
+	"""
+	Set for a checkout-gated code: nothing was given yet. Open this checkout; the rewards
+	come when Paddle confirms it.
+	"""
+	checkout: CodeCheckout
 }
 
 type Report {
@@ -5412,6 +5679,10 @@ input UpdateBadgeInput {
 	Another ready badge image.
 	"""
 	imageId: String
+	"""
+	Only a subscriber can show it (ADR 0047). Default false; left out: unchanged.
+	"""
+	requiresSubscription: Boolean
 }
 
 input UpdateChannelSettingsInput {

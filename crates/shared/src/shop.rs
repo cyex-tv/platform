@@ -201,6 +201,128 @@ pub struct CodeBatch {
     pub disabled_at: Option<String>,
     pub created_by: Option<AccountSummary>,
     pub created_at: String,
+    /// One code staff typed (`code` in the input), not generated ones (ADR 0047).
+    #[serde(default)]
+    pub custom: bool,
+    /// The custom code itself; null for generated codes, which are never shown again.
+    #[serde(default)]
+    pub custom_code: Option<String>,
+    /// Random characters in each generated code (16 for batches made before ADR 0047).
+    #[serde(default)]
+    pub code_length: u32,
+    /// Most uses over every code of the batch; null: only `usesPerCode` limits.
+    #[serde(default)]
+    pub max_uses: Option<u32>,
+    /// Most codes of this batch one account may redeem; null: any number, once each.
+    #[serde(default)]
+    pub per_account_limit: Option<u32>,
+    /// Codes work from (RFC 3339); null: from when it was made.
+    #[serde(default)]
+    pub starts_at: Option<String>,
+    /// A note for staff; never shown to people redeeming.
+    #[serde(default)]
+    pub note: String,
+    /// Days of subscription a code gives, added after any running subscription.
+    #[serde(default)]
+    pub subscription_days: Option<u32>,
+    /// Redeeming goes through a Paddle checkout first (payment details, a free trial or a
+    /// price); the code gives its rewards only once Paddle confirms it.
+    #[serde(default)]
+    pub requires_checkout: bool,
+    /// The Paddle price (`pri_…`) of that checkout.
+    #[serde(default)]
+    pub checkout_price_id: Option<String>,
+    /// Uses held by checkouts that are open now (each for up to an hour).
+    #[serde(default)]
+    pub pending: u64,
+    /// Codes of the batch turned off one by one.
+    #[serde(default)]
+    pub disabled_codes: u64,
+    #[serde(default)]
+    pub status: CodeBatchStatus,
+}
+
+/// Where a batch stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum CodeBatchStatus {
+    /// Its start is still to come.
+    Scheduled,
+    #[default]
+    Active,
+    Disabled,
+    Expired,
+    /// Every use is taken.
+    UsedUp,
+}
+
+/// One code of a batch, as staff see it: never the code itself, unless staff typed it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct RedeemCodeEntry {
+    pub id: String,
+    /// A custom code in full; the last four characters of a generated one.
+    pub hint: String,
+    pub uses: u32,
+    /// Uses held by open checkouts.
+    pub pending: u32,
+    pub disabled_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct RedeemCodeEntryPage {
+    pub items: Vec<RedeemCodeEntry>,
+    pub total: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum CodeRedemptionStatus {
+    /// Redeemed; the rewards were given.
+    Done,
+    /// In a checkout that is open now; the rewards come when Paddle confirms it.
+    Pending,
+}
+
+/// Who used a code of a batch, and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CodeRedemption {
+    pub code_id: String,
+    pub code_hint: String,
+    /// None once the account is gone.
+    pub account: Option<AccountSummary>,
+    pub status: CodeRedemptionStatus,
+    pub redeemed_at: String,
+    /// When the rewards were given.
+    pub completed_at: Option<String>,
+    /// Until when an open checkout holds its use.
+    pub held_until: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CodeRedemptionPage {
+    pub items: Vec<CodeRedemption>,
+    pub total: u64,
+}
+
+/// The checkout a checkout-gated code opens: like `Checkout`, open Paddle's checkout for this
+/// transaction. The code's rewards are given when Paddle's webhook confirms it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CodeCheckout {
+    pub transaction_id: String,
+    pub checkout_url: Option<String>,
+    pub client_token: Option<String>,
+    /// `sandbox` or `production`.
+    pub environment: String,
+    /// The use is held for you until then (RFC 3339); redeem again for a new checkout.
+    pub held_until: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,14 +346,45 @@ pub struct CreatedCodeBatch {
 pub struct CodeBatchInput {
     /// For staff, 1 to 64 characters.
     pub name: String,
-    /// 1 to 12 letters or digits (upper-cased).
+    /// Up to 12 letters or digits (upper-cased), put before generated codes. Ignored with `code`.
     pub prefix: String,
-    /// 1 to 1000 codes.
+    /// 1 to 1000 codes; 1 with `code`.
     pub count: u32,
-    /// 1 to 10000, default 1. Each account can use a code once.
+    /// 1 to 1000000, default 1. Each account can use a code once.
     pub uses_per_code: Option<u32>,
-    /// RFC 3339, in the future.
+    /// RFC 3339, in the future and after `startsAt`.
     pub expires_at: Option<String>,
+    /// One code of your own instead of generated ones (ADR 0047): 4 to 32 letters, digits and
+    /// dashes. Case, spaces and dashes don't matter when it is redeemed, and O reads as 0, I and L
+    /// as 1. `code_taken` when it exists.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// Random characters in each generated code: 8 to 32, default 16, from
+    /// `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1, I, L or O).
+    #[serde(default)]
+    pub length: Option<u32>,
+    /// Most uses over every code of the batch, 1 to 1000000; none: no such limit.
+    #[serde(default)]
+    pub max_uses: Option<u32>,
+    /// Most codes of this batch one account may redeem, 1 to 1000; none: any number.
+    #[serde(default)]
+    pub per_account_limit: Option<u32>,
+    /// RFC 3339: codes work from then. None: now.
+    #[serde(default)]
+    pub starts_at: Option<String>,
+    /// Up to 500 characters, for staff.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Days of subscription a code gives, 1 to 3650 (added after a running subscription).
+    #[serde(default)]
+    pub subscription_days: Option<u32>,
+    /// Redeeming goes through a Paddle checkout of `checkoutPriceId` first; the rewards come
+    /// when Paddle confirms it. Default false.
+    #[serde(default)]
+    pub requires_checkout: Option<bool>,
+    /// The Paddle price (`pri_…`) of that checkout; needed with `requiresCheckout`.
+    #[serde(default)]
+    pub checkout_price_id: Option<String>,
     /// A shop item whose cosmetics a code gives.
     pub item_id: Option<String>,
     #[serde(default)]
@@ -258,6 +411,16 @@ pub struct RedeemResult {
     /// Events whose event set is newly held (ADR 0044).
     #[serde(default)]
     pub events: Vec<crate::events::EventSummary>,
+    /// Days of subscription the code gives (ADR 0047): given now, or when the checkout is done.
+    #[serde(default)]
+    pub subscription_days: Option<u32>,
+    /// When your subscription now runs out (RFC 3339), once given.
+    #[serde(default)]
+    pub subscription_ends_at: Option<String>,
+    /// Set for a checkout-gated code: nothing was given yet. Open this checkout; the rewards
+    /// come when Paddle confirms it.
+    #[serde(default)]
+    pub checkout: Option<CodeCheckout>,
 }
 
 #[cfg(test)]

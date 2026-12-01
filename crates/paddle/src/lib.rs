@@ -201,12 +201,32 @@ impl Paddle {
         price_id: &str,
         order_id: &str,
     ) -> Result<Transaction, PaddleError> {
+        self.create_tagged(price_id, json!({ "cyex_tv_order_id": order_id }))
+            .await
+    }
+
+    /// `POST /transactions` for the checkout a checkout-gated redeem code opens (ADR 0047),
+    /// tagged with the code and account it holds a use for.
+    pub async fn create_code_transaction(
+        &self,
+        price_id: &str,
+        redemption: &str,
+    ) -> Result<Transaction, PaddleError> {
+        self.create_tagged(price_id, json!({ "cyex_tv_code_redemption": redemption }))
+            .await
+    }
+
+    async fn create_tagged(
+        &self,
+        price_id: &str,
+        custom_data: Value,
+    ) -> Result<Transaction, PaddleError> {
         let value = self
             .post(
                 "/transactions",
                 json!({
                     "items": [{ "price_id": price_id, "quantity": 1 }],
-                    "custom_data": { "cyex_tv_order_id": order_id },
+                    "custom_data": custom_data,
                 }),
             )
             .await?;

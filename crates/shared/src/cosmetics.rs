@@ -154,6 +154,11 @@ pub struct Badge {
     pub image: CosmeticImage,
     pub created_at: String,
     pub updated_at: String,
+    /// Only a subscriber can show it (ADR 0047). Anyone may own it; an account that isn't a
+    /// subscriber can't pick it, and one whose subscription ran out shows none instead.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub requires_subscription: bool,
 }
 
 /// A name paint: a gradient or a picture drawn into the chatter's name.
@@ -179,6 +184,11 @@ pub struct Paint {
     pub image: Option<CosmeticImage>,
     pub created_at: String,
     pub updated_at: String,
+    /// Only a subscriber can show it (ADR 0047). Anyone may own it; an account that isn't a
+    /// subscriber can't pick it, and one whose subscription ran out shows none instead.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub requires_subscription: bool,
 }
 
 /// Every badge and paint, for clients to cache (`GET /v1/cosmetics`).
@@ -239,6 +249,15 @@ pub struct OwnedCosmetics {
     pub badge_id: Option<String>,
     /// The paint shown, one of `paints`.
     pub paint_id: Option<String>,
+    /// The account counts as a subscriber now (a running subscription or a subscriber role,
+    /// ADR 0047): it can show subscriber-only cosmetics. Without it, a subscriber-only pick
+    /// shows as none (`badgeId`/`paintId` are null).
+    #[serde(default)]
+    pub subscribed: bool,
+    /// When its subscription periods run out (RFC 3339); null without one (a subscriber role
+    /// doesn't end).
+    #[serde(default)]
+    pub subscription_ends_at: Option<String>,
 }
 
 /// How an account came to own a cosmetic: given by staff, bought in the shop (ADR 0016), from an
@@ -295,6 +314,9 @@ pub struct CreateBadge {
     pub tooltip: String,
     /// A ready badge image from `POST /v1/cosmetics/images`.
     pub image_id: String,
+    /// Only a subscriber can show it (ADR 0047). Default false.
+    #[serde(default)]
+    pub requires_subscription: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,6 +327,9 @@ pub struct UpdateBadge {
     pub tooltip: Option<String>,
     /// Another ready badge image.
     pub image_id: Option<String>,
+    /// Only a subscriber can show it (ADR 0047). Default false; left out: unchanged.
+    #[serde(default)]
+    pub requires_subscription: Option<bool>,
 }
 
 /// A whole paint: `createPaint` makes one, `updatePaint` replaces every field.
@@ -333,6 +358,9 @@ pub struct PaintInput {
     pub shadows: Vec<PaintShadow>,
     /// A ready paint image; `IMAGE` paints only.
     pub image_id: Option<String>,
+    /// Only a subscriber can show it (ADR 0047). Default false when made; left out on `updatePaint`: unchanged.
+    #[serde(default)]
+    pub requires_subscription: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

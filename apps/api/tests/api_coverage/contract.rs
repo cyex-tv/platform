@@ -667,7 +667,7 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(
         os,
         "UpdateBadge",
-        json!({ "id": badge, "input": { "tooltip": "Cov badge" } }),
+        json!({ "id": badge, "input": { "tooltip": "Cov badge", "requiresSubscription": false } }),
     )
     .await;
     let gradient = |name: &str| {
@@ -692,6 +692,15 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "id": paint, "input": gradient("Cov paint two") }),
     )
     .await;
+    // Subscriber-only (ADR 0047): set on the admin paint inspector, and back off.
+    for required in [true, false] {
+        c.op(
+            os,
+            "SetCosmeticRequiresSubscription",
+            json!({ "kind": "PAINT", "id": paint, "required": required }),
+        )
+        .await;
+    }
     let image_paint = c
         .id(
             os,
@@ -858,7 +867,35 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(os, "CodeBatches", json!({ "page": 1, "perPage": 20 }))
         .await;
     c.op(ts, "RedeemCode", json!({ "code": code })).await;
+    // The generator's reads and per-code revoke (ADR 0047).
+    c.op(os, "CodeBatch", json!({ "id": batch })).await;
+    let code_id = c
+        .id(
+            os,
+            "RedeemCodes",
+            json!({ "batchId": batch, "page": 1, "perPage": 50 }),
+            "/redeemCodes/items/1/id",
+        )
+        .await;
+    c.op(
+        os,
+        "SetRedeemCodeDisabled",
+        json!({ "id": code_id, "disabled": true }),
+    )
+    .await;
+    let data = c
+        .op(
+            os,
+            "CodeRedemptions",
+            json!({ "batchId": batch, "page": 1, "perPage": 50 }),
+        )
+        .await;
+    c.check(
+        data["codeRedemptions"]["total"] == 1,
+        format!("CodeRedemptions: {data}"),
+    );
     c.op(os, "DisableCodeBatch", json!({ "id": batch })).await;
+    c.op(os, "EnableCodeBatch", json!({ "id": batch })).await;
 
     // Events and event sets (ADR 0044): made, filled, published, granted, claimed, revoked.
     let from = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
