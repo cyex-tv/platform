@@ -51,6 +51,6 @@
   .item:focus-visible { outline-offset: -2px; }
   .item:active { opacity: .6; transition: none; }
   @media (hover: none) and (pointer: coarse) { .win { min-height: 44px; } .item { min-height: 48px; } }
-  @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--row-hover); color: var(--text); } }
+  @media (hover: hover) { .item:hover { background: var(--row-hover); color: var(--text); } }
   @media (forced-colors: active) { .item.on { outline: 1px solid Highlight; outline-offset: -2px; } }
 </style>

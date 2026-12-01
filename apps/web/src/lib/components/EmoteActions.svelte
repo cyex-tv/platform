@@ -278,7 +278,7 @@
   .set[aria-disabled='true'] .set-name { color: var(--muted); }
   .state { display: inline-flex; align-items: center; gap: 4px; flex: none; }
   .set:focus-visible, .item:focus-visible, .back:focus-visible { outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .set:hover:not([aria-disabled='true']), .item:hover, .back:hover { background: var(--surface-2); }
   }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .set, :global(html:not([data-motion='full'])) .item, :global(html:not([data-motion='full'])) .back { transition: background-color var(--dur-color); } }
