@@ -131,9 +131,12 @@ pub struct Badge {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Only a subscriber shows it (ADR 0047).
+    pub requires_subscription: bool,
 }
 
-const BADGE: &str = "id, name, tooltip, image_id, created_by, created_at, updated_at";
+const BADGE: &str =
+    "id, name, tooltip, image_id, created_by, created_at, updated_at, requires_subscription";
 
 pub async fn create_badge(
     conn: &mut PgConnection,
@@ -228,6 +231,8 @@ pub struct Paint {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Only a subscriber shows it (ADR 0047).
+    pub requires_subscription: bool,
 }
 
 /// A paint's fields, checked by the api.
@@ -245,7 +250,7 @@ pub struct PaintFields<'a> {
 }
 
 const PAINT: &str = "id, name, kind, angle, repeat, shape, color, stops, shadows, image_id, \
-                     created_by, created_at, updated_at";
+                     created_by, created_at, updated_at, requires_subscription";
 
 pub async fn create_paint(
     conn: &mut PgConnection,
@@ -658,6 +663,77 @@ pub async fn selection(
     )
 }
 
+/// What an account's selection shows (ADR 0047): a subscriber-only badge or paint picked by an
+/// account that isn't a subscriber (any more) shows as none. The stored pick and the ownership
+/// stay; it shows again once they subscribe.
+const SHOWN_BADGE: &str = "CASE WHEN s.badge_id IS NOT NULL
+         AND (SELECT b.requires_subscription FROM badges b WHERE b.id = s.badge_id)
+         AND NOT account_is_subscriber(s.account_id) THEN NULL ELSE s.badge_id END";
+const SHOWN_PAINT: &str = "CASE WHEN s.paint_id IS NOT NULL
+         AND (SELECT p.requires_subscription FROM paints p WHERE p.id = s.paint_id)
+         AND NOT account_is_subscriber(s.account_id) THEN NULL ELSE s.paint_id END";
+
+/// What an account shows now: its selection, less a subscriber-only pick it can't show.
+pub async fn shown_selection(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<(Option<Uuid>, Option<Uuid>)> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {SHOWN_BADGE}, {SHOWN_PAINT} FROM cosmetic_selections s WHERE s.account_id = $1"
+    ))
+    .bind(account)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or((None, None)))
+}
+
+/// Whether a badge or paint is subscriber-only. False when it doesn't exist.
+pub async fn requires_subscription(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    id: Uuid,
+) -> DbResult<bool> {
+    let parent = parent(kind);
+    Ok(sqlx::query_scalar::<_, bool>(&format!(
+        "SELECT requires_subscription FROM {parent} WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(false))
+}
+
+/// Makes a badge or paint subscriber-only, or not. `None` when it doesn't exist, else whether it
+/// changed.
+pub async fn set_requires_subscription(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    id: Uuid,
+    required: bool,
+) -> DbResult<Option<bool>> {
+    let parent = parent(kind);
+    let before: Option<bool> = sqlx::query_scalar(&format!(
+        "SELECT requires_subscription FROM {parent} WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(before) = before else {
+        return Ok(None);
+    };
+    if before == required {
+        return Ok(Some(false));
+    }
+    sqlx::query(&format!(
+        "UPDATE {parent} SET requires_subscription = $2, updated_at = now() WHERE id = $1"
+    ))
+    .bind(id)
+    .bind(required)
+    .execute(conn)
+    .await?;
+    Ok(Some(true))
+}
+
 /// Sets what an account shows. Both must be owned (`NotOwned` otherwise).
 pub async fn select(
     conn: &mut PgConnection,
@@ -704,13 +780,16 @@ pub async fn selections_for_accounts(
     conn: &mut PgConnection,
     account_ids: &[Uuid],
 ) -> DbResult<Vec<(Uuid, Option<Uuid>, Option<Uuid>)>> {
-    Ok(sqlx::query_as(
-        "SELECT s.account_id, s.badge_id, s.paint_id
-         FROM cosmetic_selections s
-         JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-         WHERE s.account_id = ANY($1) AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
-         ORDER BY s.account_id",
-    )
+    Ok(sqlx::query_as(&format!(
+        "SELECT account_id, badge_id, paint_id FROM (
+             SELECT s.account_id, {SHOWN_BADGE} AS badge_id, {SHOWN_PAINT} AS paint_id
+             FROM cosmetic_selections s
+             JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+             WHERE s.account_id = ANY($1) AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
+         ) shown
+         WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL
+         ORDER BY account_id"
+    ))
     .bind(account_ids)
     .fetch_all(conn)
     .await?)
@@ -721,16 +800,19 @@ pub async fn selections_for_users(
     platform: Platform,
     platform_user_ids: &[String],
 ) -> DbResult<Vec<UserSelection>> {
-    Ok(sqlx::query_as(
-        "SELECT i.platform_user_id, s.badge_id, s.paint_id
-         FROM identities i
-         JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-         JOIN cosmetic_selections s ON s.account_id = i.account_id
-         WHERE i.platform = $1
-           AND i.platform_user_id = ANY($2)
-           AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
-         ORDER BY i.platform_user_id",
-    )
+    Ok(sqlx::query_as(&format!(
+        "SELECT platform_user_id, badge_id, paint_id FROM (
+             SELECT i.platform_user_id, {SHOWN_BADGE} AS badge_id, {SHOWN_PAINT} AS paint_id
+             FROM identities i
+             JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+             JOIN cosmetic_selections s ON s.account_id = i.account_id
+             WHERE i.platform = $1
+               AND i.platform_user_id = ANY($2)
+               AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
+         ) shown
+         WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL
+         ORDER BY platform_user_id"
+    ))
     .bind(platform)
     .bind(platform_user_ids)
     .fetch_all(conn)
