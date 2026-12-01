@@ -1,6 +1,8 @@
 // Mock API: imports (ADR 0043). Your own emotes on 7TV, BTTV and FFZ, as the API would map them,
 // and import jobs that move a few emotes further each time they are read. MOCK_IMPORT_UNAVAILABLE
-// names providers that answer as unreachable (`7tv,ffz`), to see those states.
+// names providers that answer as unreachable (`7tv,ffz`), to see those states. MOCK_IMPORT_MANY=120
+// adds that many more made-up 7TV emotes (drawn faces, a few sharing a name), to see a full grid.
+import { nameFor, picture, spec } from './art.mjs';
 
 const OFF = new Set((process.env.MOCK_IMPORT_UNAVAILABLE ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
 export const PROVIDERS = [
@@ -45,6 +47,24 @@ export const OFFER = {
     e({ externalId: '381879', name: 'wideBanner', width: 128, height: 32, originListing: 'Public on FFZ', originPersonal: 'FFZ has no personal-use approval', publicListing: 'APPROVED', personalUse: 'DENIED', personalReason: WIDE, notes: [WIDE_NOTE], previewUrl: 'https://cdn.frankerfacez.com/emote/381879/4' }),
   ],
 };
+
+// The larger set (MOCK_IMPORT_MANY): every 9th one is private, some are wide, a few repeat a name
+// another platform has too, so the name clash filter has something to find.
+const MANY = Math.min(900, Math.max(0, Number(process.env.MOCK_IMPORT_MANY ?? 0) || 0));
+const CLASH = ['catJAM', 'KEKWait', 'pepeJAM'];
+for (let i = 0; i < MANY; i++) {
+  const s = spec(i + 40);
+  const wide = s.wide;
+  const priv = i % 9 === 4;
+  const name = i % 23 === 5 ? CLASH[(i / 23 | 0) % CLASH.length] : nameFor(i + 40);
+  OFFER.SEVEN_TV.push(e({
+    externalId: `01HSTVMANY${String(i).padStart(16, '0')}`, name, animated: !!s.animated, width: wide ? 384 : 128, height: 128,
+    originListing: priv ? 'Private on 7TV' : 'Listed publicly on 7TV', originPersonal: wide ? 'Not approved for personal use on 7TV' : 'Approved for personal use on 7TV',
+    publicListing: priv ? 'PENDING' : 'APPROVED', personalUse: wide ? 'DENIED' : 'APPROVED', personalReason: wide ? WIDE : null, private: priv,
+    notes: wide ? [WIDE_NOTE] : priv ? ['Private on 7TV. It comes in private, so only you can use it until you change that.'] : [],
+    previewUrl: `data:image/svg+xml,${encodeURIComponent(picture(i + 40, 4))}`,
+  }));
+}
 
 export const unavailable = (provider) => OFF.has((PROVIDERS.find((p) => p.provider === provider) ?? {}).key);
 export const JOBS = [];

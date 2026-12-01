@@ -43,36 +43,37 @@ describe('the platform choice', () => {
   });
 });
 
-describe('the steps', () => {
-  const start = () => F.startPlan(['SEVEN_TV', 'BTTV', 'FFZ']);
-  it('go through the chosen platforms in order, then the summary', () => {
-    let p = start();
-    expect(p.at).toBe('SEVEN_TV');
-    p = F.next(p);
-    expect(p.at).toBe('BTTV');
-    p = F.next(F.next(p));
-    expect(p.at).toBe('summary');
-    expect(F.kept(p)).toEqual(['SEVEN_TV', 'BTTV', 'FFZ']);
+describe('the picker’s filters', () => {
+  const stv = [em('catJAM', { animated: true }), em('wide1', { width: 128, height: 32 }), em('mine', { private: true }), em('Old', { alreadyImported: true }), em('tall', { width: 32, height: 64 })];
+  const bttv = [em('b1', { name: 'CATJAM' }), em('b2', { name: 'old' }), em('b3', { name: 'fresh' })];
+  const names = F.clashNames([stv, bttv]);
+  it('finds the names shared over the platforms, any case, the ones here included', () => {
+    expect([...names].sort()).toEqual(['catjam', 'old']);
+    expect(F.clashes(bttv[1], names)).toBe(true);
+    expect(F.clashes(bttv[2], names)).toBe(false);
   });
-  it('skip one platform, and bring it back', () => {
-    let p = F.skip(start());
-    expect(p.at).toBe('BTTV');
-    expect(F.kept(p)).toEqual(['BTTV', 'FFZ']);
-    p = F.include(p, 'SEVEN_TV');
-    expect(p.at).toBe('SEVEN_TV');
-    expect(F.kept(p)).toEqual(['SEVEN_TV', 'BTTV', 'FFZ']);
+  it('shows the right ones for each filter and the search', () => {
+    const ids = (show: F.Show, q = '', picked = new Set<string>()) => stv.filter((e) => F.shown(e, show, picked.has(e.externalId), names, q)).map((e) => e.externalId);
+    expect(ids('new')).toEqual(['catJAM', 'wide1', 'mine', 'tall']);
+    expect(ids('all')).toHaveLength(5);
+    expect(ids('animated')).toEqual(['catJAM']);
+    expect(ids('wide')).toEqual(['wide1']);
+    expect(ids('private')).toEqual(['mine']);
+    expect(ids('clash')).toEqual(['catJAM', 'Old']);
+    expect(ids('picked', '', new Set(['mine']))).toEqual(['mine']);
+    expect(ids('all', 'CAT')).toEqual(['catJAM']);
+    expect(F.isWide({ width: null, height: null })).toBe(false);
   });
-  it('skip all skips this and every platform not looked at yet', () => {
-    const p = F.skipAll(F.next(start()));
-    expect(p.at).toBe('summary');
-    expect(p.status).toEqual({ SEVEN_TV: 'done', BTTV: 'skipped', FFZ: 'skipped' });
+  it('keep one of each name unpicks the later ones and the ones here already', () => {
+    const out = F.extraNames([
+      { provider: 'SEVEN_TV', emotes: stv, ids: ['catJAM', 'mine'] },
+      { provider: 'BTTV', emotes: bttv, ids: ['b1', 'b2', 'b3'] },
+    ]);
+    expect(out).toEqual({ BTTV: ['b1', 'b2'] });
   });
-  it('jump freely; next goes on to what is still to do', () => {
-    let p = F.jump(start(), 'FFZ');
-    expect(p.at).toBe('FFZ');
-    p = F.next(p); // FFZ done: back to the first one still to do
-    expect(p.at).toBe('SEVEN_TV');
-    expect(F.jump(p, 'summary').at).toBe('summary');
+  it('adds the platforms’ tallies up', () => {
+    const t = F.addTallies([F.tally(stv, ['catJAM', 'mine']), F.tally(bttv, ['b1'])]);
+    expect(t).toMatchObject({ total: 3, private: 1, personal: { PENDING: 3 } });
   });
 });
 
