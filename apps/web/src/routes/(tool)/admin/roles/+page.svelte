@@ -479,7 +479,7 @@
   .rrow[aria-current='true'] .nm { font-weight: 700; }
   .rrow[aria-current='true'] .nm :global(svg) { display: block; }
   .rrow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .rrow:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .rrow:hover { background: var(--row-hover); } }
   @media (max-width: 719.98px) {
     .rhead, .rrow { grid-template-columns: 84px minmax(0, 1fr) auto; }
     .rhead span:nth-child(3), .rrow .adm-flags { display: none; }
@@ -510,7 +510,7 @@
   .hex { width: 110px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: var(--radius); background: var(--neutral-chip); color: var(--muted); font-size: 12px; font-weight: 600; }
   .chip .cdot { margin-left: 0; }
-  @media (pointer: coarse) { .swatch { width: 32px; height: 32px; } }
+  @media (hover: none) and (pointer: coarse) { .swatch { width: 32px; height: 32px; } }
   .inv { display: inline-flex; align-items: center; gap: 4px; }
   .inv :global(svg) { color: var(--dim); }
   .deny, .perms.deny dt { color: var(--red); }

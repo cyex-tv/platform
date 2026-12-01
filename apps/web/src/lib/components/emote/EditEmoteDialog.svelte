@@ -301,7 +301,7 @@
   .pick[aria-pressed='true'] { font-weight: 700; }
   .pick[aria-pressed='true'] :global(.icon) { color: var(--accent-text); }
   .pick:focus-visible { outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .pick:hover { background: var(--surface-2); } }
-  @media (pointer: coarse) { .pick { min-height: 44px; } }
+  @media (hover: hover) { .pick:hover { background: var(--surface-2); } }
+  @media (hover: none) and (pointer: coarse) { .pick { min-height: 44px; } }
   p { margin: 0; }
 </style>

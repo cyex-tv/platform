@@ -73,10 +73,10 @@
   /* A hint under a block. */
   .pb-body :global(.pb-hint) { font-size: var(--t-small); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .pb-dis:hover { background: var(--row-hover); }
     .pb-more:hover { color: var(--text); }
   }
-  @media (pointer: coarse) { .pb-dis, .pb-more { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .pb-dis, .pb-more { min-height: 44px; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .pb-chev { transition: none; } }
 </style>

@@ -31,5 +31,5 @@
   .x { position: absolute; top: 10px; right: 10px; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0;
     border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer; }
   .x:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .x:hover { background: var(--surface-hover); color: var(--text); } }
+  @media (hover: hover) { .x:hover { background: var(--surface-hover); color: var(--text); } }
 </style>

@@ -396,10 +396,10 @@
   .fixes { display: grid; gap: 6px; }
   .fl { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; font-size: var(--t-fine); color: var(--red); }
   .fl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .tb:hover { color: var(--text); background: var(--surface-hover); }
     .row:hover { background: var(--surface-hover); }
   }
-  @media (pointer: coarse) { .tb { width: 44px; height: 44px; } .chip { width: 32px; height: 32px; } .swatch input { height: 40px; } }
+  @media (hover: none) and (pointer: coarse) { .tb { width: 44px; height: 44px; } .chip { width: 32px; height: 32px; } .swatch input { height: 40px; } }
   @media (max-width: 1099.98px) { .panel { border-left: 0; border-top: 1px solid var(--border); } .body { overflow: visible; } }
 </style>

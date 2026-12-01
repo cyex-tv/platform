@@ -44,7 +44,7 @@
   .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 2px; border: 0; background: none;
     color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .row:hover { background: var(--row-hover); } .row:hover .go { color: var(--accent-text); } }
+  @media (hover: hover) { .row:hover { background: var(--row-hover); } .row:hover .go { color: var(--accent-text); } }
   .nm { flex: none; max-width: 38%; min-width: 0; font-weight: 600; font-size: var(--t-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .logins { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: 0 14px; overflow: hidden; max-height: 20px; font-size: var(--t-fine); color: var(--muted); }
   .login { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }

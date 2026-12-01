@@ -389,7 +389,7 @@
   .legend button:disabled { cursor: default; }
   .legend .adm-num { color: var(--dim); font-size: var(--t-fine); }
   .legend .key { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 0 8px; font-size: var(--t-fine); color: var(--dim); }
-  @media (hover: hover) and (pointer: fine) { .legend button:not(:disabled):hover { background: var(--row-hover); } }
+  @media (hover: hover) { .legend button:not(:disabled):hover { background: var(--row-hover); } }
   .none { margin: 0; padding: 16px; font-size: var(--t-small); color: var(--dim); }
   .adm-sec .none { padding: 12px 0 0; }
   @media (max-width: 719.98px) {

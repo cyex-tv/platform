@@ -469,7 +469,7 @@
   .bar { display: none; }
   .short { display: none; }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .back:hover { color: var(--text); }
     .back:hover :global(.icon) { transform: translateX(-3px); }
     .creator:hover :global(bdi) { text-decoration: underline; text-underline-offset: 3px; }
@@ -477,7 +477,7 @@
     .tag:hover { background: var(--surface-hover); }
     .tabbtn:hover:not([aria-selected='true']) { color: var(--text); }
   }
-  @media (pointer: coarse) { .back, .tabbtn { min-height: 44px; } .tag { height: 36px; } }
+  @media (hover: none) and (pointer: coarse) { .back, .tabbtn { min-height: 44px; } .tag { height: 36px; } }
 
   @media (max-width: 899.98px) {
     .cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }

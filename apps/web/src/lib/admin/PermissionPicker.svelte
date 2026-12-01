@@ -145,7 +145,7 @@
   .opt:focus-visible, .allbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .opt:disabled, .allbtn:disabled { cursor: not-allowed; }
   .item.off .opt[aria-checked='true'] { color: var(--muted); }
-  @media (pointer: coarse) { .item { min-height: 44px; } .opt { height: 44px; } .allbtn { height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .item { min-height: 44px; } .opt { height: 44px; } .allbtn { height: 44px; } }
   @media (max-width: 639.98px) {
     .groups { grid-template-columns: minmax(0, 1fr); }
     .item { flex-wrap: wrap; row-gap: 0; padding-top: 6px; }
@@ -163,7 +163,7 @@
   .why { color: var(--muted); }
   .key { color: var(--dim); font-size: 11px; }
   .item:has(:focus-visible) .tip { opacity: 1; transform: none; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .opt:hover:not(:disabled), .allbtn:hover:not(:disabled) { color: var(--text); }
     .opt.deny:hover:not(:disabled), .allbtn.deny:hover:not(:disabled) { color: var(--red); }
     .item:hover .tip { opacity: 1; transform: none; transition-delay: var(--delay-tip, .4s); }

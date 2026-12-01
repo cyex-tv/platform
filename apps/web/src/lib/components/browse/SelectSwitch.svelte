@@ -25,7 +25,7 @@
   .on .track::before { translate: 16px 0; background: var(--primary-ink); }
   .on .track::after { opacity: 1; }
   .switch:has(input:focus-visible) .track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  @media (pointer: coarse) { .switch { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .switch { min-height: 44px; } }
   @media (forced-colors: active) { .on .track { background: Highlight; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .track, :global(html:not([data-motion='full'])) .track::before { transition: none; } }
 </style>

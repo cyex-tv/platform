@@ -90,6 +90,6 @@
   .more { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; font-size: var(--t-fine); color: var(--muted); }
   .strip { display: grid; justify-items: center; gap: 10px; padding: 6px 0; }
   .vt { writing-mode: vertical-rl; font-size: var(--t-fine); color: var(--muted); font-weight: 600; white-space: nowrap; max-height: 60vh; overflow: hidden; text-overflow: ellipsis; }
-  @media (hover: hover) and (pointer: fine) { .nm:hover { text-decoration: underline; text-underline-offset: 3px; } }
+  @media (hover: hover) { .nm:hover { text-decoration: underline; text-underline-offset: 3px; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .meter i { transition: none; } }
 </style>

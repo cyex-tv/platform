@@ -404,7 +404,7 @@
   .mine-tip { position: absolute; left: -4px; bottom: calc(100% + 8px); z-index: var(--z-tip); padding: 5px 8px; border-radius: var(--radius-btn);
     background: var(--text); color: var(--bg); font-size: var(--t-fine); font-weight: 500; line-height: 1.2; white-space: nowrap;
     pointer-events: none; opacity: 0; transition: opacity var(--dur-pop) ease-out; }
-  @media (hover: hover) and (pointer: fine) { .as-pick.mine:hover .mine-tip, .as-pick.mine:has(select:focus-visible) .mine-tip { opacity: 1; transition-delay: var(--delay-tip); } }
+  @media (hover: hover) { .as-pick.mine:hover .mine-tip, .as-pick.mine:has(select:focus-visible) .mine-tip { opacity: 1; transition-delay: var(--delay-tip); } }
   @media (forced-colors: active) { .mine-mark { color: Highlight; } }
   .review-note { margin: 0; }
   .keep { display: grid; gap: 0; }
@@ -457,9 +457,9 @@
     .drop { min-height: 200px; }
   }
   /* Phones: 16px fields, 44px targets. */
-  @media (pointer: coarse), (max-width: 639.98px) {
+  @media ((hover: none) and (pointer: coarse)), (max-width: 639.98px) {
     .small, .actions .ui-btn { min-height: 44px; height: 44px; }
     .accept { min-height: 44px; }
   }
-  @media (hover: hover) and (pointer: fine) { .drop:not(.has):hover { border-color: var(--accent-border); } }
+  @media (hover: hover) { .drop:not(.has):hover { border-color: var(--accent-border); } }
 </style>

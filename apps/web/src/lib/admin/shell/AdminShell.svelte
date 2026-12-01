@@ -113,7 +113,7 @@
   .group { display: grid; gap: 1px; min-width: 0; }
   .group.sub { margin-top: 4px; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-  .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--radius);
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--ctl-s, 32px); padding: 0 8px; border: 0; border-radius: var(--radius);
     background: none; font: inherit; font-size: var(--t-small); font-weight: 500; color: var(--muted); text-align: left; text-decoration: none;
     transition: background-color var(--fast), color var(--fast); }
   .row :global(svg) { flex: none; color: var(--dim); transition: color var(--fast); }
@@ -149,13 +149,13 @@
   .in-sheet .nested .row { padding-left: 38px; }
   @media (max-height: 499.98px) { .bar { position: static; } }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .row:not(:disabled):hover { background: var(--row-hover); color: var(--text); }
     .row:hover :global(svg) { color: var(--muted); }
     .row[aria-current='page']:hover :global(svg) { color: var(--accent-text); }
     .foot:hover { color: var(--text); }
   }
-  @media (pointer: coarse) { .row { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .row { min-height: 44px; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev { transition: none; } }
   @media (forced-colors: active) { .row[aria-current='page'] { outline: 2px solid Highlight; outline-offset: -2px; } }
 </style>

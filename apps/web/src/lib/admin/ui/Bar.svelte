@@ -44,5 +44,5 @@
   .c :global(b) { color: var(--text); font-weight: 600; }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .tools { border-bottom: 1px solid var(--border); }
-  @media (hover: hover) and (pointer: fine) { .back:hover { color: var(--text); } }
+  @media (hover: hover) { .back:hover { color: var(--text); } }
 </style>

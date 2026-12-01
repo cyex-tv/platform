@@ -32,7 +32,7 @@
   .hint { font-size: var(--t-fine); color: var(--muted); }
   .go { display: inline-flex; flex: none; color: var(--dim); transition: translate var(--fast) var(--ease); }
   a:focus-visible { outline-offset: 2px; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     a:hover .lb { text-decoration: underline; text-underline-offset: 3px; }
     a:hover .go { color: var(--text); translate: 2px 0; }
   }

@@ -292,7 +292,7 @@
     opacity: 0; transform: translateY(-50%) scale(.97); transform-origin: 0 50%; transition: opacity var(--dur-pop) ease-out, transform var(--dur-pop) ease-out; }
   kbd { padding: 0 4px; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 2px; font: inherit; font-family: var(--font-mono); font-size: 11px; }
   .tool:focus-visible .tip { opacity: 1; transform: translateY(-50%); }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .tool:hover { color: var(--text); background: var(--surface-hover); }
     .tool[aria-pressed='true']:hover { color: var(--accent-text); }
     .tool:hover .tip { opacity: 1; transform: translateY(-50%); transition-delay: var(--delay-tip); }
@@ -339,5 +339,5 @@
     .work > :global(.panel) { grid-row: 3; }
     .files .ui-btn { padding: 0 8px; }
   }
-  @media (pointer: coarse) { .tb { width: 44px; height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .tb { width: 44px; height: 44px; } }
 </style>

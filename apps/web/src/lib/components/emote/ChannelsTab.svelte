@@ -112,6 +112,6 @@
   .set bdi { color: var(--text); }
   .when { flex: none; font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .empty { padding: 8px 0; color: var(--muted); font-size: var(--t-small); }
-  @media (hover: hover) and (pointer: fine) { a:hover { background: var(--row-hover); border-color: var(--border); } }
+  @media (hover: hover) { a:hover { background: var(--row-hover); border-color: var(--border); } }
   @media (max-width: 479.98px) { ul { grid-template-columns: minmax(0, 1fr); } }
 </style>

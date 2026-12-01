@@ -36,13 +36,13 @@
   a.chip::after { content: ''; position: absolute; inset: -4px 0; }
   a.chip:active, .x:active { transform: scale(var(--press)); }
   /* Touch: a 32px remove button with a 44px hit area around it. */
-  @media (pointer: coarse) {
+  @media (hover: none) and (pointer: coarse) {
     .chip:has(.x) { padding-right: 0; }
     .x { width: 32px; height: 32px; }
     .x::after { inset: -6px; }
     a.chip::after { inset: -6px 0; }
   }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     a.chip:hover { border-color: var(--muted); background: var(--surface-2); }
     a.chip:hover :global(svg), .x:hover { color: var(--text); }
     .x:hover { background: var(--surface-2); }

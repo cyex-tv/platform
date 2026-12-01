@@ -187,7 +187,7 @@
   .chev.open { rotate: 90deg; }
   .cat-l { font-size: var(--t-label, 12px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .cat-n { font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  @media (hover: hover) and (pointer: fine) { .fold:hover .cat-l, .fold:hover .chev { color: var(--text); } }
+  @media (hover: hover) { .fold:hover .cat-l, .fold:hover .chev { color: var(--text); } }
   .cat-body[hidden] { display: none; }
   .pref { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 10px 0; border-top: 1px solid var(--border); }
   .what { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; padding-left: 22px; }

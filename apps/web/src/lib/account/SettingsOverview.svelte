@@ -91,7 +91,7 @@
   dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
   .card:focus-visible { outline-offset: 2px; }
   .card:active { opacity: .7; transition: none; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .card:hover { border-color: var(--border-strong); background: var(--row-hover); }
     .card:hover .go { color: var(--text); translate: 2px 0; }
   }

@@ -676,7 +676,7 @@
   .views { min-width: 0; }
   @media (max-width: 639.98px) {
     .reasons span { display: none; }
-    .reasons { width: 34px; padding: 0; justify-content: center; }
+    .reasons { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   }
 
   /* The toolbar: tabs, search and filters in one row where they fit; narrower, the filters fold

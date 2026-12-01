@@ -232,7 +232,7 @@
   .ok { color: var(--green); }
   .bad { color: var(--red); }
   .mini:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .mini:hover { background: var(--row-hover); } }
+  @media (hover: hover) { .mini:hover { background: var(--row-hover); } }
 
   .pane { min-height: 120px; }
   .log { list-style: none; margin: 0; padding: 0; }

@@ -82,7 +82,7 @@
   .own { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--text); }
   .own :global(svg) { color: var(--accent-text); }
   .gone .stage { opacity: .55; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .hit:hover { background: var(--row-hover); }
   }
 </style>

@@ -233,7 +233,7 @@
   .total { margin-left: auto; font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
   .find { position: relative; display: flex; align-items: center; margin: 0 4px; }
   .find :global(svg) { position: absolute; left: 10px; color: var(--dim); pointer-events: none; }
-  .find input { width: 100%; height: 34px; padding: 0 10px 0 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn);
+  .find input { width: 100%; height: var(--ctl-s, 32px); padding: 0 10px 0 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn);
     background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-small); }
   .find input::-webkit-search-cancel-button { display: none; }
   .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -280,11 +280,11 @@
   .hint { padding: 8px 8px 0; font-size: var(--t-fine); line-height: 1.45; color: var(--dim); }
   .hint b { color: var(--muted); }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .set:hover { background: var(--row-hover); color: var(--text); }
     .grp:not(:disabled):hover { color: var(--text); }
   }
-  @media (pointer: coarse) { .grp { min-height: 44px; } .set { height: 52px; } }
+  @media (hover: none) and (pointer: coarse) { .grp { min-height: 44px; } .set { height: 52px; } }
   .sheet .hint { display: none; }
   @media (forced-colors: active) { .set.chosen { outline: 1px solid Highlight; } .meter i { background: Highlight; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev, :global(html:not([data-motion='full'])) .meter i { transition: none; } }

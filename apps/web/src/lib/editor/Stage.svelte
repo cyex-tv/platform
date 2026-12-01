@@ -683,6 +683,6 @@
   .zb[aria-pressed='true'] { color: var(--accent-text); }
   .zb:active, .zl:active { transform: scale(var(--press)); }
   .zb:focus-visible, .zl:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .zb:hover, .zl:hover { color: var(--text); background: var(--surface-hover); } }
-  @media (pointer: coarse) { .zb, .zl { height: 40px; min-width: 40px; } }
+  @media (hover: hover) { .zb:hover, .zl:hover { color: var(--text); background: var(--surface-hover); } }
+  @media (hover: none) and (pointer: coarse) { .zb, .zl { height: 40px; min-width: 40px; } }
 </style>

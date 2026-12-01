@@ -42,13 +42,13 @@
 .ui-btn.secondary { background: var(--surface); border-color: var(--border-strong); }
 .ui-btn.ghost { background: none; color: var(--muted); }
 .ui-btn.danger { background: var(--surface); border-color: var(--border-strong); color: var(--red); }
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) {
   .ui-btn.primary:hover { filter: brightness(1.08); }
   .ui-btn.secondary:hover, .ui-btn.danger:hover { background: var(--surface-2); border-color: var(--muted); }
   .ui-btn.ghost:hover { background: var(--surface-hover); color: var(--text); }
 }
 .ui-btn.danger.armed { background: color-mix(in srgb, var(--red) 14%, transparent); border-color: var(--red); }
-.ui-btn.small { height: 32px; padding: 0 12px; font-size: var(--t-fine); }
+.ui-btn.small { height: var(--ctl-s); padding: 0 12px; font-size: var(--t-fine); }
 .ui-btn.small::after { content: ''; position: absolute; inset: -4px 0; } /* 40px to hit, 32px to see */
 /* The site's one press for a labelled button (the same as .btn): it gives under the finger. Icon-only buttons and links keep the dim press. */
 .ui-btn:active { transform: scale(var(--press)); }
@@ -59,7 +59,7 @@ a.ui-btn { box-sizing: border-box; }
 .ui-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; flex: none;
   border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); cursor: pointer;
   transition: background-color var(--fast), color var(--fast); }
-@media (hover: hover) and (pointer: fine) { .ui-icon:hover { background: var(--surface-hover); color: var(--text); } }
+@media (hover: hover) { .ui-icon:hover { background: var(--surface-hover); color: var(--text); } }
 .ui-icon:active { opacity: .6; transition: none; }
 .ui-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -70,7 +70,7 @@ a.ui-btn { box-sizing: border-box; }
 .ui-input { width: 100%; min-width: 0; min-height: 40px; padding: 8px 12px; font: inherit; font-size: 16px; color: var(--text);
   background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius-btn); outline: none;
   transition: border-color var(--fast), background-color var(--fast); }
-@media (hover: hover) and (pointer: fine) { .ui-input:hover:not(:focus-visible) { border-color: var(--muted); } }
+@media (hover: hover) { .ui-input:hover:not(:focus-visible) { border-color: var(--muted); } }
 .ui-input:focus-visible { background: var(--surface); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ui-input::placeholder { color: var(--dim); }
 .ui-input[aria-invalid='true'] { border-color: var(--red); }
@@ -102,12 +102,13 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
 /* One height with .ui-btn (40px), whatever the line height: a Find button beside it lines up. */
 /* The one control height: fields, selects, buttons and date and person pickers in a row all read --ctl-h, so a row
    mixing them is level. 40px by default, 44px on touch; a compact row (.adm-toolbar) sets its own below that. */
-:root { --ctl-h: 40px; }
-/* A compact row of filters (the admin toolbars, the activity filter bar): 34px controls, 44px on touch. */
-.adm-toolbar, .ui-compact { --ctl-h: 34px; }
+:root { --ctl-h: 40px; --ctl-s: 32px; }
+/* The two sizes of the whole site: 40px (default) and 32px (small). A compact row of filters (the admin toolbars,
+   the activity filter bar) is the small size, so a button, a field and a segmented control in it are level; 44px on touch. */
+.adm-toolbar, .ui-compact { --ctl-h: var(--ctl-s); }
 input.ui-input, select.ui-input { height: var(--ctl-h); }
-@media (pointer: coarse) {
-  :root, .adm-toolbar, .ui-compact { --ctl-h: 44px; }
+@media (hover: none) and (pointer: coarse) {
+  :root, .adm-toolbar, .ui-compact { --ctl-h: 44px; --ctl-s: 32px; }
   .ui-icon { width: 44px; height: 44px; }
   .ui-btn { min-height: 44px; }
   .ui-btn.small::after { inset: -6px 0; }
@@ -144,7 +145,7 @@ input.ui-input, select.ui-input { height: var(--ctl-h); }
 .ui-list { list-style: none; margin: 0; padding: 0; }
 .ui-list > li { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
 .ui-list > li:last-child { border-bottom: 0; }
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) {
   .ui-list > li:hover { color: var(--text); }
 }
 

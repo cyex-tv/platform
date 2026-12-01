@@ -10,7 +10,7 @@
 
 {#if canOpenInAdmin(session.me)}
   <div class="admin-foot">
-    <a class="btn btn-s" href={adminUserHref(accountId)}><Icon name="wrench" size={15} />Open in admin</a>
+    <a class="ui-btn secondary small" href={adminUserHref(accountId)}><Icon name="wrench" size={16} />Open in admin</a>
   </div>
 {/if}
 

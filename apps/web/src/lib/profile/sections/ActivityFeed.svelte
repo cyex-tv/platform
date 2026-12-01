@@ -247,11 +247,11 @@
 {/if}
 
 <style>
-  /* One line, one vertical centre: every control is 34px high (44px on phones). */
+  /* One line, one vertical centre: every control is 32px high (44px on phones). */
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 16px; }
   .bar > :global(*) { align-self: center; }
   .when { display: flex; align-items: center; margin-left: auto; }
-  .cap { display: inline-flex; align-items: center; height: 34px; font: var(--t-fine) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+  .cap { display: inline-flex; align-items: center; height: var(--ctl-s, 32px); font: var(--t-fine) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
   .end { margin: 0; text-align: center; }
   .foot { padding: 20px 0 0; }
   .foot:empty { display: none; }

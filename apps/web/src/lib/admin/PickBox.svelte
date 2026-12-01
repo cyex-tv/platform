@@ -22,6 +22,6 @@
     background: var(--bg); color: transparent; transition: border-color var(--fast), color var(--fast); }
   .on .tick { border-color: var(--accent-border); color: var(--accent-text); }
   input:focus-visible + .tick { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  @media (hover: hover) and (pointer: fine) { .pick:not(.off):hover .tick { border-color: var(--accent-text); } }
+  @media (hover: hover) { .pick:not(.off):hover .tick { border-color: var(--accent-text); } }
   @media (forced-colors: active) { .on .tick { color: CanvasText; border-color: Highlight; } }
 </style>

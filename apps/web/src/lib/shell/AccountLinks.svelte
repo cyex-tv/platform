@@ -158,7 +158,7 @@
   .dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--accent); }
   @media (forced-colors: active) { .dot { background: Highlight; } }
   hr { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--border); }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .head:hover { background: var(--row-hover); }
     .head:hover > :global(svg) { color: var(--text); transform: translateX(2px); }
     .list a:hover, .list button:hover { background: var(--row-hover); }

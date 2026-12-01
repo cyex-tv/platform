@@ -49,7 +49,7 @@
 .adm-shell .adm-toolbar .ui-input, .adm-shell .adm-toolbar select.ui-input { height: var(--ctl-h); min-height: var(--ctl-h); font-size: var(--t-small); }
 .adm-shell .adm-toolbar > .ui-btn, .adm-shell .adm-toolbar > form > .ui-btn { height: var(--ctl-h); min-height: var(--ctl-h); }
 .adm-shell .adm-toolbar .adm-find { flex: 1 1 200px; max-width: 420px; }
-@media (pointer: coarse) { .adm-shell .adm-toolbar .ui-input, .adm-shell .adm-toolbar select.ui-input { font-size: 16px; } }
+@media (hover: none) and (pointer: coarse) { .adm-shell .adm-toolbar .ui-input, .adm-shell .adm-toolbar select.ui-input { font-size: 16px; } }
 .adm-toolbar .grow { flex: 1 1 220px; min-width: 0; }
 .adm-find { position: relative; display: flex; align-items: center; min-width: 0; }
 .adm-find > svg { position: absolute; left: 11px; color: var(--dim); pointer-events: none; }
@@ -74,7 +74,7 @@
 .adm-table tr[aria-selected='true'] .lead { font-weight: 700; }
 .adm-table tr[aria-selected='true'] .lead svg { color: var(--accent-text); }
 .adm-table tr:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-@media (hover: hover) and (pointer: fine) { .adm-table tbody tr:hover td { background: var(--row-hover); } }
+@media (hover: hover) { .adm-table tbody tr:hover td { background: var(--row-hover); } }
 
 /* .adm-table.stack, the phone variant (the shop's items, codes and orders): under 720px each row is
    a small card of label/value pairs (each td's data-l is its label), the primary cell (.pk) across
@@ -101,7 +101,7 @@
 /* A count after a page title ("Badges  12"), as the browse page's "Emotes 285 emotes". */
 .adm-count { margin-left: 10px; font-size: var(--t-nav); font-weight: 500; letter-spacing: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-@media (pointer: coarse) { .adm-table td { height: 48px; } }
+@media (hover: none) and (pointer: coarse) { .adm-table td { height: 48px; } }
 
 /* ======== Round 2: the Workspace / Inspector language on every admin page ========
    .adm-num      mono, tabular numbers: counts, prices, dates, ids
@@ -133,7 +133,7 @@
 .adm-cell[aria-current='true'] .nm, .adm-cell[aria-selected='true'] .nm, .adm-cell.on .nm { font-weight: 700; }
 .adm-cell[aria-current='true'] .tick, .adm-cell[aria-selected='true'] .tick, .adm-cell.on .tick { display: block; }
 .adm-cell[aria-current='true'], .adm-cell.on { box-shadow: inset 0 0 0 1px var(--accent-border); }
-@media (hover: hover) and (pointer: fine) { .adm-cell:hover { background: var(--row-hover); } }
+@media (hover: hover) { .adm-cell:hover { background: var(--row-hover); } }
 
 .adm-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; margin: 0; padding: 0; list-style: none;
   font-size: var(--t-fine); font-weight: 500; color: var(--dim); }

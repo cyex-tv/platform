@@ -166,7 +166,7 @@
   .filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
   .find { position: relative; display: block; width: min(280px, 100%); }
   .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
-  .find .input { width: 100%; height: 34px; padding-left: 32px; font-size: var(--t-small); }
+  .find .input { width: 100%; height: var(--ctl-s, 32px); padding-left: 32px; font-size: var(--t-small); }
   .more { display: grid; justify-items: center; gap: 10px; padding: 24px 0 8px; }
   /* A contact sheet (redesign round 2): the sets share hairlines, no cards (app.css .contact-sheet). */
   .cards { list-style: none; margin: 0; padding: 0; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }

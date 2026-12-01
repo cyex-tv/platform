@@ -113,7 +113,7 @@
     border: 0; border-radius: var(--radius); background: none; color: var(--dim); cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .close::after { content: ''; position: absolute; inset: -6px; }
   .close:active { opacity: .6; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .go:hover { text-decoration: underline; text-underline-offset: 3px; }
     .go:hover :global(svg) { translate: 2px 0; }
     .close:hover { color: var(--text); background: var(--row-hover); }

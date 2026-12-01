@@ -601,7 +601,7 @@
   .row.on .row-btn { color: var(--accent-text); font-weight: 600; }
   .row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-btn .mono { color: inherit; opacity: .85; }
-  @media (hover: hover) and (pointer: fine) { .row:not(.on) .row-btn:hover { background: var(--surface-hover); color: var(--text); } }
+  @media (hover: hover) { .row:not(.on) .row-btn:hover { background: var(--surface-hover); color: var(--text); } }
   .row-btn:focus-visible, .box:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .plats .row { padding-left: 8px; }
   .box-gap { width: 16px; flex: none; }
@@ -678,7 +678,7 @@
     color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
   .came-a bdi { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   a.came-a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { a.came-a:hover { background: var(--surface-hover); } }
+  @media (hover: hover) { a.came-a:hover { background: var(--surface-hover); } }
   .letter { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--dim); font-weight: 600; text-transform: uppercase; }
   /* Not read back yet: the same tile, quieter. */
   .waiting .came-a { background: none; border-style: dashed; color: var(--dim); }

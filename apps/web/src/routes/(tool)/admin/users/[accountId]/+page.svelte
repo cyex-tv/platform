@@ -296,7 +296,7 @@
   .links a { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: var(--t-small); font-weight: 600; color: var(--text); text-decoration: none; }
   .links a > :global(svg:first-child) { color: var(--accent-text); }
   .links a > :global(svg:last-child) { margin-left: auto; color: var(--dim); }
-  @media (hover: hover) and (pointer: fine) { .links a:hover { color: var(--accent-text); } }
+  @media (hover: hover) { .links a:hover { color: var(--accent-text); } }
 
   /* The tabs: bold words with an accent icon for the current one, no bar or fill. */
   .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; }
@@ -308,8 +308,8 @@
   .tabs a:focus-visible { outline-offset: -2px; }
   .tl { display: inline-grid; }
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
-  @media (hover: hover) and (pointer: fine) { .tabs a:hover { color: var(--text); } }
-  @media (pointer: coarse) { .tabs a { height: 44px; } }
+  @media (hover: hover) { .tabs a:hover { color: var(--text); } }
+  @media (hover: none) and (pointer: coarse) { .tabs a { height: 44px; } }
 
   .rl { grid-template-columns: minmax(0, 1fr) auto; }
   .rl .v { justify-content: flex-end; }

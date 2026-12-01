@@ -73,9 +73,9 @@
 <style>
   .seg { position: relative; display: inline-flex; flex: none; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .seg:focus { outline: none; }
-  /* 34px to see in the 's' size, 40px to hit: the hit area takes in the gap. */
+  /* 32px to see in the 's' size, 40px to hit: the hit area takes in the gap. */
   button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 7px;
-    height: var(--seg-h, 34px); padding: 0 12px; border: 0; background: none; border-radius: var(--radius-btn);
+    height: var(--seg-h, var(--ctl-s, 32px)); padding: 0 12px; border: 0; background: none; border-radius: var(--radius-btn);
     font: inherit; font-size: 14.5px; font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap;
     transition: color var(--dur-color), transform var(--dur-press) ease-out; }
   .m button { height: var(--seg-h, 40px); padding: 0 14px; }
@@ -101,8 +101,8 @@
     .compact button { gap: 0; padding: 0 12px; }
   }
   .iconly .icon-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .iconly button { gap: 0; width: var(--seg-h, 34px); padding: 0; }
+  .iconly button { gap: 0; width: var(--seg-h, var(--ctl-s, 32px)); padding: 0; }
   .m.iconly button { width: var(--seg-h, 40px); }
-  @media (pointer: coarse) { button { min-height: 44px; min-width: 44px; } }
-  @media (hover: hover) and (pointer: fine) { button:hover:not(:disabled) { color: var(--text); } }
+  @media (hover: none) and (pointer: coarse) { button { min-height: 44px; min-width: 44px; } }
+  @media (hover: hover) { button:hover:not(:disabled) { color: var(--text); } }
 </style>

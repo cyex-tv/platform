@@ -105,7 +105,7 @@
   .s { width: 32px; height: 32px; }
   .s::after { content: ''; position: absolute; inset: -4px; } /* 40px to hit, 32px to see */
   /* Touch: 44px whatever the size (mobile-native). */
-  @media (pointer: coarse) { .m, .s { width: 44px; height: 44px; } .s::after { inset: 0; } }
+  @media (hover: none) and (pointer: coarse) { .m, .s { width: 44px; height: 44px; } .s::after { inset: 0; } }
   .outline { border-color: var(--border); }
   .ib[aria-pressed='true'] { color: var(--accent-text); } /* pressed = the accent icon: no fill, border change or bar */
   .ib:active { transform: scale(var(--press)); }
@@ -124,7 +124,7 @@
   .ib:focus-visible .tip { opacity: 1; transform: translateX(calc(-50% + var(--tip-x, 0px))); }
   .ib:focus-visible .tip.bottom-end { transform: none; }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .ib:hover { color: var(--text); }
     .ib[aria-pressed='true']:hover { color: var(--accent-text); }
     .outline:hover { border-color: var(--border-strong); }

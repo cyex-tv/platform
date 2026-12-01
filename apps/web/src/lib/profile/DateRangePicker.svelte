@@ -88,7 +88,7 @@
 
 <style>
   /* As tall as the toolbar's other controls, its text the same size: one line, one centre. */
-  .ui-btn.trig { gap: 6px; height: var(--ctl-h, 34px); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+  .ui-btn.trig { gap: 6px; height: var(--ctl-h, 32px); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
   .trig :global(svg) { color: var(--muted); }
   .pop { display: grid; gap: 8px; padding: 12px; }
   .pop-title { margin: 0; font-size: var(--t-label, .7rem); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -96,7 +96,7 @@
   .preset { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 0 4px; border: 0; border-radius: var(--radius-btn);
     background: none; color: var(--text); font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer; }
   .preset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) { .preset:hover { background: var(--surface-2); } }
+  @media (hover: hover) { .preset:hover { background: var(--surface-2); } }
   /* The range in use: bold with the accent check (owner rule: no fill, no bar). */
   .preset[aria-pressed='true'] { font-weight: 700; }
   .tick { display: inline-grid; place-items: center; width: 14px; color: var(--accent-text); }

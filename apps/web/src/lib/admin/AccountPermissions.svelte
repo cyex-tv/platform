@@ -82,5 +82,5 @@
   .allowed .d { color: var(--text); font-weight: 600; }
   .allowed .d :global(svg) { color: var(--accent-text); }
   .denied .d, .denied .d :global(svg) { color: var(--red); font-weight: 700; }
-  @media (pointer: coarse) { li { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { li { min-height: 44px; } }
 </style>

@@ -167,7 +167,7 @@
     padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
     color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal;
     opacity: 0; translate: 0 -2px; pointer-events: none; transition: opacity var(--fast) ease-out, translate var(--fast) ease-out; }
-  @media (hover: hover) and (pointer: fine) { .flag:hover::after { opacity: 1; translate: 0 0; transition-delay: 120ms; } }
+  @media (hover: hover) { .flag:hover::after { opacity: 1; translate: 0 0; transition-delay: 120ms; } }
   @media (prefers-reduced-motion: reduce) { .flag::after { translate: none; } }
   .compact .flag { width: 18px; height: 18px; }
   /* A fixed art box with a square in it: however wide the picture, it fits the square (contain,
@@ -208,7 +208,7 @@
   .picked, .picked .tick { border-color: var(--accent-border); }
   .picked .tick { color: var(--accent-text); }
   .picked .name { font-weight: 700; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .tile:hover { background: var(--surface-hover); border-color: var(--border-strong); }
     .tile.picked:hover { border-color: var(--accent-text); }
   }

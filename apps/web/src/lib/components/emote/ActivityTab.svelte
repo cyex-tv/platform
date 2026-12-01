@@ -126,7 +126,7 @@
   .when { font-size: var(--t-small); color: var(--muted); }
   .err { padding-top: 12px; color: var(--muted); }
   .err .link { padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-decoration: underline; cursor: pointer; }
-  @media (hover: hover) and (pointer: fine) { .line a:hover { text-decoration-color: currentColor; } }
+  @media (hover: hover) { .line a:hover { text-decoration-color: currentColor; } }
   /* Phones: the date and time go under the sentence. */
   @media (max-width: 639.98px) {
     .item { grid-template-columns: 28px minmax(0, 1fr); align-items: start; row-gap: 2px; }

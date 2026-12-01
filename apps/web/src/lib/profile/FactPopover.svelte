@@ -44,7 +44,7 @@
   .fact[aria-expanded='true'] > :global(svg:last-child) { rotate: 180deg; }
   .n { color: var(--muted); font-variant-numeric: tabular-nums; }
   .fact:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .fact:hover { border-color: var(--border-strong); background: var(--row-hover); } }
-  @media (pointer: coarse) { .fact { height: 36px; } }
+  @media (hover: hover) { .fact:hover { border-color: var(--border-strong); background: var(--row-hover); } }
+  @media (hover: none) and (pointer: coarse) { .fact { height: 36px; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .fact > :global(svg:last-child) { transition: none; } }
 </style>

@@ -88,12 +88,12 @@
   .quiet:not(:disabled):hover { color: var(--text); }
   kbd { margin-left: 2px; padding: 0 4px; min-width: 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 11px;
     line-height: 16px; text-align: center; color: inherit; opacity: .75; }
-  @media (pointer: coarse) { kbd { display: none; } }
-  .more { width: var(--ctl-h, 34px); padding: 0; justify-content: center; }
+  @media (hover: none) and (pointer: coarse) { kbd { display: none; } }
+  .more { width: var(--ctl-h, 32px); padding: 0; justify-content: center; }
   /* Narrow: the quieter buttons go to icons; the primary keeps its word. */
   @container (max-width: 380px) {
     .lb, .row .neg kbd, .row .quiet kbd { display: none; }
-    .neg, .quiet { width: var(--ctl-h, 34px); padding: 0; justify-content: center; }
+    .neg, .quiet { width: var(--ctl-h, 32px); padding: 0; justify-content: center; }
   }
   .s .row { gap: 4px; }
 
@@ -107,5 +107,5 @@
   .item kbd { margin-left: auto; }
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .item:active { opacity: .6; transition: none; }
-  @media (hover: hover) and (pointer: fine) { .item:not(:disabled):hover { background: var(--row-hover); } }
+  @media (hover: hover) { .item:not(:disabled):hover { background: var(--row-hover); } }
 </style>

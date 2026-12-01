@@ -227,7 +227,7 @@
   .alias-row input { flex: 1; min-width: 0; }
   .who { display: grid; flex: 1; min-width: 0; line-height: 1.3; color: inherit; text-decoration: none; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  @media (hover: hover) and (pointer: fine) { .who:hover .name { text-decoration: underline; } }
+  @media (hover: hover) { .who:hover .name { text-decoration: underline; } }
   .add { flex: none; }
   .more { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
   .more p { margin: 0; }

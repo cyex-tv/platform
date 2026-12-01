@@ -70,7 +70,7 @@
   .tl { display: inline-grid; }
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
   .n { font-size: var(--t-small); color: var(--dim); font-weight: 500; font-variant-numeric: tabular-nums; }
-  @media (hover: hover) and (pointer: fine) { .tabs a:hover { color: var(--text); } }
+  @media (hover: hover) { .tabs a:hover { color: var(--text); } }
 
   @container (max-width: 1000px) {
     .tabs a.icon:not([aria-current='page']) { justify-content: center; min-width: 40px; padding: 0 6px; }

@@ -58,7 +58,7 @@
   .line strong { font-weight: 600; color: var(--text); }
   .line a { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   .when { font-size: var(--t-small); color: var(--muted); }
-  @media (hover: hover) and (pointer: fine) { .line a:hover { text-decoration-color: currentColor; } }
+  @media (hover: hover) { .line a:hover { text-decoration-color: currentColor; } }
   /* Phones: the date and time go under the sentence. */
   @media (max-width: 639.98px) {
     .item { grid-template-columns: 28px minmax(0, 1fr); align-items: start; row-gap: 2px; }

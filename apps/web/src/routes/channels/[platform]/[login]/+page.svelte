@@ -152,7 +152,7 @@
   .set-link { color: var(--text); font-weight: 500; text-decoration: none; }
   .set-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
   /* Hover only where there is a pointer to hover with (a tap would leave it stuck). */
-  @media (hover: hover) and (pointer: fine) { .set-link:hover { text-decoration: underline; text-underline-offset: 3px; } }
+  @media (hover: hover) { .set-link:hover { text-decoration: underline; text-underline-offset: 3px; } }
   .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
   .n { margin-left: 6px; font-size: var(--t-small); font-weight: 500; color: var(--dim); }
   .find { position: relative; display: block; flex: 0 1 320px; min-width: 0; }

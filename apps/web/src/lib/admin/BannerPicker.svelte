@@ -91,5 +91,5 @@
   .thumb, .none-box { flex: none; width: 90px; height: 30px; border-radius: var(--radius); background: var(--elevated-2); overflow: hidden; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (hover: hover) and (pointer: fine) { .opt:hover { background: var(--row-hover); color: var(--text); } }
+  @media (hover: hover) { .opt:hover { background: var(--row-hover); color: var(--text); } }
 </style>

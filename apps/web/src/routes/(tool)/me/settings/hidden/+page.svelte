@@ -120,7 +120,7 @@
   .what { display: grid; gap: 2px; flex: 1; min-width: 0; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-ui); font-weight: 500; color: var(--text); text-decoration: none; }
   a.name:focus-visible { outline-offset: 2px; }
-  @media (hover: hover) and (pointer: fine) { a.name:hover { text-decoration: underline; } }
+  @media (hover: hover) { a.name:hover { text-decoration: underline; } }
   .meta { font-size: var(--t-small); color: var(--muted); overflow-wrap: anywhere; }
   .blank { display: grid; place-items: center; width: 36px; height: 36px; flex: none; color: var(--muted); }
   .done { flex: none; font-size: var(--t-small); color: var(--muted); white-space: nowrap; }
