@@ -14,6 +14,7 @@ pub mod model;
 pub mod permissions;
 pub mod public_limits;
 pub mod ratelimit;
+pub mod review_hints;
 pub mod shop;
 pub mod shutdown;
 pub mod site;

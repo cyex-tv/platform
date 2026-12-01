@@ -4,6 +4,8 @@ import { ALL, MINE, NOW, emote } from './emotes.mjs';
 import { findEmote } from './sets.mjs';
 import { badCursor, pageOf } from './cursor.mjs';
 
+// Names in other scripts the sample uploads take now and then (ADR 0046).
+const NAMES_ELSEWHERE = ['кекВ', 'ضحك', 'смех', 'わらい', 'γέλιο', 'ржака', 'قطة', '웃음', 'ขำ', 'हँसी'];
 // The review queue: MOCK_PENDING uploads (default 60; try 3000 for a busy day), every 5th unlisted
 // and every 7th private, each a few minutes after the last, all mixed across uploaders.
 export const PENDING = Array.from({ length: Number(process.env.MOCK_PENDING ?? 60) }, (_, i) => {
@@ -18,6 +20,11 @@ export const PENDING = Array.from({ length: Number(process.env.MOCK_PENDING ?? 6
     const twin = ALL[(i * 7) % ALL.length];
     Object.assign(e, { name: `${twin.name}2`, host: twin.host, files: twin.files, animated: twin.animated });
   }
+  // Some names in other scripts, so the queue's script chips (ADR 0046) have something to show.
+  if (i % 6 !== 0) {
+    const other = NAMES_ELSEWHERE[Math.floor(i / 5) % NAMES_ELSEWHERE.length];
+    if (i % 5 === 2 && other) e.name = `${other}${i}`;
+  }
   // Every 9th is wider than 3:1 (4:1): personal use is denied at upload (ADR 0043) and can't be approved.
   if (i % 9 === 4) {
     e.files = [1, 2, 3, 4].map((k) => ({ name: `${k}x.webp`, format: 'WEBP', scale: k, width: 128 * k, height: 32 * k, size: 900 * k, isStatic: false }));
@@ -28,6 +35,67 @@ export const PENDING = Array.from({ length: Number(process.env.MOCK_PENDING ?? 6
 });
 // Reviewed this session (the Resolved tab), the latest first, with when.
 export const RESOLVED = [];
+
+// ---- Review hints (ADR 0046): where an upload came from and the script of its name ---------------
+// Staff only: kept apart from the emote, so only the review queue's items carry them (as the API
+// fills them in for reviewQueue alone). Cloudflare's country per upload; some uploads have none.
+const COUNTRY_CYCLE = ['DE', 'US', 'RU', 'BR', null, 'SA', 'GB', 'UA', 'JP', 'PL', 'KZ', null, 'FR', 'EG', 'IN', 'MX', 'KR', 'TR', 'AU', 'NG', 'BY', 'PH'];
+export const UPLOAD_COUNTRY = new Map(PENDING.map((e, i) => [e.id, COUNTRY_CYCLE[i % COUNTRY_CYCLE.length]]));
+// The API's region table (crates/shared/src/review_hints.rs), for the countries the mock uses and a few more.
+const REGION_OF = {
+  EUROPE: ['AT', 'BE', 'CH', 'CZ', 'DE', 'DK', 'ES', 'FI', 'FR', 'GB', 'IE', 'IT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SE'],
+  CIS: ['AM', 'AZ', 'BY', 'GE', 'KG', 'KZ', 'MD', 'RU', 'TJ', 'TM', 'UA', 'UZ'],
+  MIDDLE_EAST_NORTH_AFRICA: ['AE', 'DZ', 'EG', 'IL', 'IQ', 'IR', 'JO', 'MA', 'SA', 'TN', 'TR'],
+  SUB_SAHARAN_AFRICA: ['ET', 'GH', 'KE', 'NG', 'ZA'],
+  NORTH_AMERICA: ['CA', 'US'],
+  LATIN_AMERICA: ['AR', 'BR', 'CL', 'CO', 'MX', 'PE'],
+  SOUTH_ASIA: ['BD', 'IN', 'LK', 'PK'],
+  EAST_ASIA: ['CN', 'HK', 'JP', 'KR', 'TW'],
+  SOUTHEAST_ASIA: ['ID', 'MY', 'PH', 'SG', 'TH', 'VN'],
+  OCEANIA: ['AU', 'NZ'],
+};
+export const regionOf = (country) => (country ? Object.keys(REGION_OF).find((r) => REGION_OF[r].includes(country)) ?? 'OTHER' : 'UNKNOWN');
+// The main script of the name and tags, as the API works it out: the non-Latin script with the most
+// letters, else LATIN. Kana makes Han Japanese, hangul Korean.
+const SCRIPTS = [
+  ['CYRILLIC', /\p{Script=Cyrillic}/u], ['ARABIC', /\p{Script=Arabic}/u], ['HEBREW', /\p{Script=Hebrew}/u],
+  ['GREEK', /\p{Script=Greek}/u], ['HAN', /\p{Script=Han}/u], ['KANA', /[\p{Script=Hiragana}\p{Script=Katakana}]/u],
+  ['HANGUL', /\p{Script=Hangul}/u], ['THAI', /\p{Script=Thai}/u], ['DEVANAGARI', /\p{Script=Devanagari}/u],
+];
+export function scriptOf(name, tags = []) {
+  const n = {};
+  let other = 0;
+  for (const c of [name, ...tags].join('')) {
+    if (!/\p{L}/u.test(c) || /\p{Script=Latin}/u.test(c)) continue;
+    const hit = SCRIPTS.find(([, re]) => re.test(c));
+    if (hit) n[hit[0]] = (n[hit[0]] ?? 0) + 1;
+    else other++;
+  }
+  const han = n.HAN ?? 0;
+  const counts = [
+    ['CYRILLIC', n.CYRILLIC ?? 0], ['ARABIC', n.ARABIC ?? 0], ['HEBREW', n.HEBREW ?? 0], ['GREEK', n.GREEK ?? 0],
+    ['CHINESE', n.KANA || n.HANGUL ? 0 : han], ['JAPANESE', (n.KANA ?? 0) + (n.KANA ? han : 0)],
+    ['KOREAN', (n.HANGUL ?? 0) + (!n.KANA && n.HANGUL ? han : 0)], ['THAI', n.THAI ?? 0], ['DEVANAGARI', n.DEVANAGARI ?? 0], ['OTHER', other],
+  ];
+  let best = ['LATIN', 0];
+  for (const c of counts) if (c[1] > best[1]) best = c;
+  return best[0];
+}
+/** An emote with its review hints, for the review queue's answer only. */
+export const withHints = (e) => {
+  const uploadCountry = UPLOAD_COUNTRY.get(e.id) ?? null;
+  return { ...e, uploadCountry, uploadRegion: regionOf(uploadCountry), nameScript: scriptOf(e.name, e.tags ?? []) };
+};
+/** Whether an emote passes a queue filter's country, region and script (ADR 0046), leaving out `skip`. */
+function hintsMatch(e, f, skip) {
+  const country = UPLOAD_COUNTRY.get(e.id) ?? null;
+  if (skip !== 'place') {
+    if (f.country && country !== String(f.country).trim().toUpperCase()) return false;
+    if (f.region && regionOf(country) !== f.region) return false;
+  }
+  if (skip !== 'script' && f.script && scriptOf(e.name, e.tags ?? []) !== f.script) return false;
+  return true;
+}
 export const EMOTE_NOTES = { [PENDING[0]?.id]: [{ id: 'ENOTE1', authorId: OTHERS[0].id, body: 'Same uploader sent a near copy last week; compare before approving.', createdAt: new Date(NOW - 3600_000).toISOString() }] };
 export const EMOTE_LOG = {};
 export const logEmote = (id, action, after = null) => (EMOTE_LOG[id] ??= []).unshift({ id: 'ELOG' + Math.random().toString(36).slice(2, 10), actorId: ME_ID, action, before: null, after: after && JSON.stringify(after), createdAt: new Date().toISOString() });
@@ -35,11 +103,11 @@ export const logEmote = (id, action, after = null) => (EMOTE_LOG[id] ??= []).uns
 // makes that file "the same" as one public sample emote, to see the uploader's warning at once.
 export const FILE_EMOTES = {};
 if (process.env.MOCK_SAME_FILE) FILE_EMOTES[process.env.MOCK_SAME_FILE.toLowerCase()] = [ALL[3]];
-// The review queue's ready reject reasons (the API seeds the same six).
+// The review queue's ready reject reasons (the API seeds the same seven).
 // The API's words for the two refusals (apps/api/src/upload.rs).
 export const NSFW_REFUSAL = 'NSFW emotes aren’t allowed on cyex.tv, so there is no NSFW flag. Emotes that break the guidelines are removed.';
 export const UNLISTED_REFUSAL = 'You can’t choose listed or unlisted: every emote is unlisted until a moderator approves its public listing. You can make it private.';
-export let REVIEW_REASONS = ['Low quality or blurry', 'Already uploaded (a duplicate)', 'Not an emote', 'NSFW or sexual content (not allowed)', 'Hateful or harassing', 'The name breaks the rules'];
+export let REVIEW_REASONS = ['Low quality or blurry', 'Already uploaded (a duplicate)', 'Not an emote', 'NSFW or sexual content (not allowed)', 'Hateful or harassing', 'The name breaks the rules', 'Flashing or strobing (photosensitivity risk)'];
 export const setReviewReasons = (v) => { REVIEW_REASONS = v; };
 // Trigram similarity, as pg_trgm's similarity(): lower-cased words padded with two spaces in front, one behind.
 function trigrams(s) {
@@ -191,8 +259,8 @@ export function karmaUploaded(id) {
   const now = karmaOf(id);
   KARMA.set(id, { ...(KARMA.get(id) ?? blank()), points: now.points, decayFrom: new Date().toISOString() });
 }
-export function reviewQueueAnswer(v) {
-  const f = v.filter ?? {};
+/** The rows one queue read lists before its order: the tab, search, uploader, personal use and the hints (`skip` leaves one out, for the facets). */
+function queueRows(f, skip) {
   const tab = f.tab ?? 'PENDING';
   const q = (f.search ?? '').trim().toLowerCase();
   // PENDING holds private uploads too (ADR 0042); the deprecated PUBLIC is pending and not private,
@@ -203,6 +271,29 @@ export function reviewQueueAnswer(v) {
   if (f.personalUse) rows = rows.filter((e) => e.approvals?.personalUse === f.personalUse);
   if (q) rows = rows.filter((e) => e.name.toLowerCase().includes(q) || (e.owner?.displayName ?? '').toLowerCase().includes(q));
   if (f.uploaderId) rows = rows.filter((e) => e.owner?.id === f.uploaderId);
+  return rows.filter((e) => hintsMatch(e, f, skip));
+}
+/** reviewQueueFacets (ADR 0046): the read's split by region, country and script, most first; each list ignores its own filter. */
+export function reviewQueueFacets(v) {
+  const f = v.filter ?? {};
+  if (f.country && !/^[A-Za-z]{2}$/.test(String(f.country).trim())) return null;
+  const tally = (rows, key) => {
+    const m = new Map();
+    for (const e of rows) m.set(key(e), (m.get(key(e)) ?? 0) + 1);
+    return [...m].map(([k, count]) => ({ key: k, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+  };
+  const placed = queueRows(f, 'place');
+  return {
+    regions: tally(placed, (e) => regionOf(UPLOAD_COUNTRY.get(e.id) ?? null)),
+    countries: tally(placed, (e) => UPLOAD_COUNTRY.get(e.id) ?? 'UNKNOWN'),
+    scripts: tally(queueRows(f, 'script'), (e) => scriptOf(e.name, e.tags ?? [])),
+  };
+}
+export function reviewQueueAnswer(v) {
+  const f = v.filter ?? {};
+  const tab = f.tab ?? 'PENDING';
+  if (f.country && !/^[A-Za-z]{2}$/.test(String(f.country).trim())) return { data: null, errors: [{ message: 'A country is a two-letter code such as DE.', extensions: { code: 'bad_country' } }] };
+  let rows = queueRows(f);
   const resolved = tab === 'RESOLVED';
   const sort = f.sort ?? (resolved ? 'REVIEWED' : 'UPLOADED');
   const byText = sort === 'UPLOADER' || sort === 'NAME';
@@ -219,7 +310,7 @@ export function reviewQueueAnswer(v) {
   if (!p) return badCursor();
   const counts = { pending: PENDING.length, public: PENDING.filter((e) => e.visibility !== 'PRIVATE').length, limited: PENDING.filter((e) => e.visibility === 'PRIVATE').length, personal: personalPending().length };
   const subscriberIds = [...new Set(p.items.filter(isSub).map((e) => e.owner.id))];
-  return { data: { reviewQueue: { total: rows.length, counts, items: p.items, next: p.next, subscriberIds } } };
+  return { data: { reviewQueue: { total: rows.length, counts, items: p.items.map(withHints), next: p.next, subscriberIds } } };
 }
 export const REPORTS = [
   { id: 'R1', reason: 'This is a copy of my emote.', reporterId: OTHERS[1].id, state: 'OPEN', createdAt: '2026-11-16T18:00:00.000Z', emote: ALL[5] },
@@ -271,7 +362,7 @@ export const tooWide = (e) => {
   const f = e.files?.find((x) => x.name.startsWith('1x')) ?? e.files?.[0];
   return !!f && f.height > 0 && f.width > 3 * f.height;
 };
-export const APPROVALS_BAD = 'Pick at least one thing to decide: the public listing or personal use. A denial needs a reason of 1 to 500 characters.';
+export const APPROVALS_BAD = 'Decide the public listing, personal use, or both.';
 /**
  * reviewApprovals (apps/api/src/moderation.rs): up to 100 emotes, each part APPROVE or DENY. `onlyPending`
  * (default true) skips a part that is no longer pending; an emote with nothing left to do is `not_pending`.
@@ -285,7 +376,8 @@ export function reviewApprovals(v, perms, notify) {
   const personal = input.personalUse ?? null;
   const reason = (input.reason ?? '').trim();
   if (!listing && !personal) return { error: [APPROVALS_BAD, 'bad_approvals'] };
-  if ((listing === 'DENY' || personal === 'DENY') && (!reason || [...reason].length > 500)) return { error: [APPROVALS_BAD, 'bad_approvals'] };
+  // A reason is optional, also for a denial (ADR 0046); a long one is refused.
+  if ([...reason].length > 500) return { error: ['Reasons can be up to 500 characters. The uploader will see it.', 'bad_reason'] };
   if (listing && !perms.listing) return { error: ['Requires emotes.review.', 'forbidden'] };
   if (personal && !perms.personal) return { error: ['Requires emotes.review_personal.', 'forbidden'] };
   const onlyPending = input.onlyPending ?? true;
@@ -313,7 +405,7 @@ export function reviewApprovals(v, perms, notify) {
     const first = doListing && a.publicListing === 'PENDING';
     if (doListing) decideListing(e, listing === 'APPROVE' ? 'APPROVED' : 'DENIED');
     if (doPersonal) decidePersonal(e, personalTo === 'APPROVE' ? 'APPROVED' : 'DENIED');
-    const why = (doListing && listing === 'DENY') || (doPersonal && personal === 'DENY') ? reason : null;
+    const why = (doListing && listing === 'DENY') || (doPersonal && personal === 'DENY') ? reason || null : null;
     const after = { state: e.state.toLowerCase(), visibility: e.visibility.toLowerCase(), public_listing: e.approvals.publicListing.toLowerCase(), personal_use: e.approvals.personalUse.toLowerCase(), reason: why };
     logEmote(e.id, first ? 'emote.approved' : 'emote.approvals_changed', after);
     notify?.(e, first ? 'emote.approved' : 'emote.approvals_changed', { emote_id: e.id, name: e.name, visibility: after.visibility, public_listing: after.public_listing, personal_use: after.personal_use, reason: why, personal_reason: shapeDenied ? TOO_WIDE : null });

@@ -302,12 +302,12 @@ async fn batch_verdicts_commit_together_with_an_audit_row_each() {
         2
     );
 
-    // A rejection needs a reason, and takes no visibility.
+    // A rejection's reason is bounded (it may be left out), and it takes no visibility.
     let body = w
         .gql(
             Some(&reviewer),
             REVIEW,
-            json!({ "ids": [c], "v": "REJECT" }),
+            json!({ "ids": [c], "v": "REJECT", "r": "a".repeat(501) }),
         )
         .await;
     assert_eq!(code(&body), "bad_reason", "{body}");
@@ -500,8 +500,10 @@ async fn ready_reasons_are_kept_by_review_settings_and_audited() {
 
     let body = w.gql(Some(&reviewer), REASONS, json!({})).await;
     let seeded = body["data"]["reviewReasons"].as_array().unwrap();
-    assert_eq!(seeded.len(), 6, "{body}");
+    assert_eq!(seeded.len(), 7, "{body}");
     assert_eq!(seeded[0], "Low quality or blurry");
+    // Added by `20270105000201_flashing_reason.sql` (ADR 0046).
+    assert_eq!(seeded[6], "Flashing or strobing (photosensitivity risk)");
     let body = w.gql(Some(&nobody), REASONS, json!({})).await;
     assert_eq!(code(&body), "forbidden", "{body}");
 

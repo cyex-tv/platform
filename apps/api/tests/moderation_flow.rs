@@ -269,8 +269,12 @@ async fn the_review_queue_and_approval() {
     );
     assert_eq!(
         code(
-            &w.gql(Some(&reviewer), reject, json!({ "id": second, "r": "  " }))
-                .await
+            &w.gql(
+                Some(&reviewer),
+                reject,
+                json!({ "id": second, "r": "a".repeat(501) })
+            )
+            .await
         ),
         "bad_reason"
     );

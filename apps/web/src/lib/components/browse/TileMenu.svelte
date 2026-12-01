@@ -376,6 +376,6 @@
   .meter i { display: block; height: 100%; background: var(--primary); }
   .meter.full i { background: var(--red); }
   .none { padding: 8px; font-size: var(--t-small); color: var(--muted); }
-  @media (hover: hover) and (pointer: fine) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
-  @media (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-nav); } }
+  @media (hover: hover) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
+  @media (hover: none) and (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-nav); } }
 </style>

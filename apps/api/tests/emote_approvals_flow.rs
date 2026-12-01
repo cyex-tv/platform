@@ -454,15 +454,7 @@ async fn approve_both_lists_it_and_allows_personal_use_once() {
     let late = w.user("3", "late", BOTH).await;
     let id = w.pending(&alice, "aliceBoth").await;
 
-    // A denial needs a reason; nothing asked is refused too.
-    let r = w
-        .gql(
-            &mod_,
-            REVIEW,
-            json!({ "ids": [id], "i": { "publicListing": "DENY" } }),
-        )
-        .await;
-    assert_eq!(code(&r), "bad_approvals", "{r}");
+    // Nothing asked is refused (a denial without a reason is fine: see review_region_flow).
     let r = w.gql(&mod_, REVIEW, json!({ "ids": [id], "i": {} })).await;
     assert_eq!(code(&r), "bad_approvals", "{r}");
 

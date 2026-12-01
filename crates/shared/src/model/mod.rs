@@ -809,6 +809,19 @@ pub struct Emote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub deleted: Option<EmoteDeletion>,
+    /// Staff only (`reviewQueue` items, ADR 0046): the country the upload came from, as
+    /// Cloudflare reported it (two letters, ISO 3166-1). Null everywhere else, and for uploads
+    /// with no country recorded. Never part of REST or event answers.
+    #[serde(skip)]
+    pub upload_country: Option<String>,
+    /// Staff only (`reviewQueue` items, ADR 0046): the region of `uploadCountry` (`UNKNOWN`
+    /// when none was recorded). Null everywhere else.
+    #[serde(skip)]
+    pub upload_region: Option<crate::review_hints::UploadRegion>,
+    /// Staff only (`reviewQueue` items, ADR 0046): the main writing system of the name and
+    /// tags. Null everywhere else.
+    #[serde(skip)]
+    pub name_script: Option<crate::review_hints::NameScript>,
 }
 
 /// When a deleted emote was deleted, and by whom (`by` only for readers with `audit.view` or
@@ -1807,6 +1820,36 @@ pub struct ReviewQueueFilter {
     /// Only emotes whose personal use is in this state (ADR 0039), for example `APPROVED`.
     #[serde(default)]
     pub personal_use: Option<ApprovalState>,
+    /// Only emotes uploaded from this country (two letters, any case; ADR 0046).
+    #[serde(default)]
+    pub country: Option<String>,
+    /// Only emotes uploaded from this region (`UNKNOWN`: no country recorded; ADR 0046).
+    #[serde(default)]
+    pub region: Option<crate::review_hints::UploadRegion>,
+    /// Only emotes whose name and tags are mainly in this script (ADR 0046).
+    #[serde(default)]
+    pub script: Option<crate::review_hints::NameScript>,
+}
+
+/// One chip of `ReviewQueueFacets`: a value and how many emotes of the read have it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ReviewFacet {
+    /// A region (`EUROPE`, ..., `UNKNOWN`), a script (`LATIN`, `CYRILLIC`, ...) or a country
+    /// (`DE`, or `UNKNOWN` for none recorded), as the filter takes it.
+    pub key: String,
+    pub count: u64,
+}
+
+/// How the emotes of one review queue read split by upload region, country and name script
+/// (ADR 0046), most first. Each list ignores its own filter (the regions and countries ignore
+/// `country` and `region`, the scripts ignore `script`), so the chips can switch between values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ReviewQueueFacets {
+    pub regions: Vec<ReviewFacet>,
+    pub countries: Vec<ReviewFacet>,
+    pub scripts: Vec<ReviewFacet>,
 }
 
 /// A note reviewers keep on one emote (`emotes.review`). The uploader never sees it.

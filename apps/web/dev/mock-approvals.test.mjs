@@ -62,11 +62,11 @@ describe('uploads', () => {
 });
 
 describe('reviewApprovals', () => {
-  it('needs something to decide, and a reason to deny', async () => {
+  it('needs something to decide; a reason is optional but bounded', async () => {
     const q = (await gql(QUEUE, { filter: { tab: 'PENDING' } })).data.reviewQueue;
     const id = q.items[0].id;
     expect(code(await gql(REVIEW, { ids: [id], input: {} }))).toBe('bad_approvals');
-    expect(code(await gql(REVIEW, { ids: [id], input: { publicListing: 'DENY' } }))).toBe('bad_approvals');
+    expect(code(await gql(REVIEW, { ids: [id], input: { publicListing: 'DENY', reason: 'x'.repeat(501) } }))).toBe('bad_reason');
     expect(code(await gql(REVIEW, { ids: [id], input: { publicListing: 'APPROVE' } }, SIGNED))).toBe('forbidden');
   });
 

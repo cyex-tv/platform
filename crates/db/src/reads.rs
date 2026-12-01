@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use cyex_tv_shared::model::{AccountSummary, ApprovalState, EmoteState};
+use cyex_tv_shared::review_hints::NameScript;
 use serde_json::Value;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -66,6 +67,11 @@ pub struct EmoteRow {
     /// Set only when the emote is deleted (only [`emotes_with_deleted`] reads such rows).
     #[sqlx(default)]
     pub deleted_at: Option<DateTime<Utc>>,
+    /// Staff-only review hints (ADR 0046): only review queue reads fill them in.
+    #[sqlx(default)]
+    pub upload_country: Option<String>,
+    #[sqlx(default)]
+    pub name_script: Option<NameScript>,
 }
 
 impl MemberRow {
@@ -89,6 +95,8 @@ impl MemberRow {
             variants: self.variants.clone(),
             processing_failed: self.processing_failed,
             deleted_at: None,
+            upload_country: None,
+            name_script: None,
         }
     }
 }
@@ -179,6 +187,13 @@ pub struct QueueQuery<'a> {
     pub uploader: Option<Uuid>,
     /// Only emotes whose personal use is in this state.
     pub personal_use: Option<ApprovalState>,
+    /// Only emotes uploaded from one of these countries; `""` stands for "none recorded"
+    /// (ADR 0046).
+    pub countries: Option<&'a [String]>,
+    /// `countries` lists the ones to leave out instead (the `OTHER` region: none of the table's).
+    pub countries_excluded: bool,
+    /// Only emotes whose name and tags are mainly in this script (ADR 0046).
+    pub script: Option<NameScript>,
     pub sort: QueueSort,
     pub descending: bool,
 }
@@ -292,20 +307,26 @@ pub async fn review_queue_page(
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", crate::search::like_escape(s)));
     let (position, fetch, order) = match after {
-        Some(_) => (keyset::after(&keys, 6), limit + 1, keyset::order(&keys)),
+        Some(_) => (keyset::after(&keys, 9), limit + 1, keyset::order(&keys)),
         None => ("TRUE".to_owned(), limit, keyset::order(&keys)),
     };
     let sql = format!(
         "{} WHERE {tab} AND e.deleted_at IS NULL AND {QUEUE_MATCHES} AND {position}
          ORDER BY {order} LIMIT $2 OFFSET $3",
-        emote_row_with(&keyset::columns(&keys))
+        emote_row_with(&format!(
+            ", e.upload_country, e.name_script{}",
+            keyset::columns(&keys)
+        ))
     );
     let query = sqlx::query(&sql)
         .bind(pattern.as_deref())
         .bind(fetch)
         .bind(if after.is_some() { 0 } else { offset })
         .bind(q.uploader)
-        .bind(q.personal_use);
+        .bind(q.personal_use)
+        .bind(q.countries)
+        .bind(q.script)
+        .bind(q.countries_excluded);
     let rows = keyset::bind(query, after.unwrap_or_default())
         .fetch_all(&mut *conn)
         .await?;
@@ -318,6 +339,9 @@ pub async fn review_queue_page(
     .bind(None::<i64>)
     .bind(q.uploader)
     .bind(q.personal_use)
+    .bind(q.countries)
+    .bind(q.script)
+    .bind(q.countries_excluded)
     .fetch_one(conn)
     .await?;
     let page = match after {
@@ -330,12 +354,17 @@ pub async fn review_queue_page(
     Ok((page, total))
 }
 
-/// The review queue's search (`$1`, a LIKE pattern), uploader (`$4`) and personal-use state (`$5`).
+/// The review queue's search (`$1`, a LIKE pattern), uploader (`$4`), personal-use state (`$5`),
+/// upload countries (`$6`, `''` for none recorded; left out instead when `$8`) and name script
+/// (`$7`, ADR 0046).
 const QUEUE_MATCHES: &str = "($1::text IS NULL OR e.name ILIKE $1 OR EXISTS (
             SELECT 1 FROM identities i WHERE i.account_id = e.owner_account_id
               AND (i.login ILIKE $1 OR i.display_name ILIKE $1)))
          AND ($4::uuid IS NULL OR e.owner_account_id = $4)
-         AND ($5::text IS NULL OR e.personal_review = $5)";
+         AND ($5::text IS NULL OR e.personal_review = $5)
+         AND ($6::text[] IS NULL
+              OR (coalesce(e.upload_country, '') = ANY($6)) <> coalesce($8::bool, false))
+         AND ($7::text IS NULL OR e.name_script = $7)";
 
 fn queue_tab(tab: QueueTab) -> &'static str {
     match tab {
@@ -380,8 +409,57 @@ pub async fn queue_top_uploaders(
     .bind(None::<i64>)
     .bind(None::<Uuid>)
     .bind(None::<ApprovalState>)
+    .bind(None::<Vec<String>>)
+    .bind(None::<NameScript>)
+    .bind(None::<bool>)
     .fetch_all(conn)
     .await?)
+}
+
+/// How the emotes of a review queue read split by upload country (`None`: none recorded) and by
+/// name script (ADR 0046). The countries ignore the read's country filter and the scripts its
+/// script filter, so each list shows what picking another value would give.
+pub async fn queue_facets(
+    conn: &mut PgConnection,
+    q: &QueueQuery<'_>,
+) -> DbResult<(Vec<(Option<String>, i64)>, Vec<(NameScript, i64)>)> {
+    let tab = queue_tab(q.tab);
+    let pattern = q
+        .search
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{}%", crate::search::like_escape(s)));
+    let countries: Vec<(Option<String>, i64)> = sqlx::query_as(&format!(
+        "SELECT e.upload_country, count(*) FROM emotes e
+         WHERE {tab} AND e.deleted_at IS NULL AND {QUEUE_MATCHES}
+         GROUP BY e.upload_country"
+    ))
+    .bind(pattern.as_deref())
+    .bind(None::<i64>)
+    .bind(None::<i64>)
+    .bind(q.uploader)
+    .bind(q.personal_use)
+    .bind(None::<Vec<String>>)
+    .bind(q.script)
+    .bind(None::<bool>)
+    .fetch_all(&mut *conn)
+    .await?;
+    let scripts: Vec<(NameScript, i64)> = sqlx::query_as(&format!(
+        "SELECT e.name_script, count(*) FROM emotes e
+         WHERE {tab} AND e.deleted_at IS NULL AND {QUEUE_MATCHES}
+         GROUP BY e.name_script"
+    ))
+    .bind(pattern.as_deref())
+    .bind(None::<i64>)
+    .bind(None::<i64>)
+    .bind(q.uploader)
+    .bind(q.personal_use)
+    .bind(q.countries)
+    .bind(None::<NameScript>)
+    .bind(q.countries_excluded)
+    .fetch_all(conn)
+    .await?;
+    Ok((countries, scripts))
 }
 
 /// How many emotes are pending (and of those, how many are not private and how many private),

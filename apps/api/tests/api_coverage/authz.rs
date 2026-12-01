@@ -66,6 +66,7 @@ const STAFF: &[&str] = &[
     "orders",
     "codeBatches",
     "reviewQueue",
+    "reviewQueueFacets",
     "emoteNotes",
     "emoteHistory",
     "accountRoles",

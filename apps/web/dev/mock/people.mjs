@@ -61,19 +61,24 @@ export function accountProfile(id) {
   const editors = id === ME_ID ? ACCOUNT_EDITORS.map((e) => e.account) : id === OTHERS[0].id ? [ME_SUMMARY, OTHERS[3]] : [];
   return { account, identities, roles, roleColor, activeSets, editors, createdAt: id === ME_ID ? '2026-11-10T12:00:00.000Z' : '2026-11-08T09:00:00.000Z', collectionPublic: !!COLLECTION_PUBLIC[id] };
 }
-// accountCosmetics(accountIds): what each account shows, with the badge and paint themselves.
-export function accountCosmetics(ids) {
+// The colour of an account's name (accountCosmetics.nameColor): its most senior public role's, as
+// the profile ring; null for none (the default User role has no colour).
+export const nameColorOf = (id) => (ACCOUNT_ROLES[id] ?? []).map((r) => ROLES.find((x) => x.id === r))
+  .filter((r) => r?.public && !r.invisible && r.color).sort((a, b) => b.position - a.position)[0]?.color ?? null;
+// accountCosmetics(accountIds, withNameColor): what each account shows, with the badge and paint
+// themselves and the name colour; with `withNameColor`, accounts with only a name colour too.
+export function accountCosmetics(ids, withNameColor = false) {
   if (!Array.isArray(ids)) return [];
   if (ids.length > 100) return null;
   const catalog = cosmeticCatalog();
   const out = [];
   for (const id of [...new Set(ids)]) {
     if (statusOf(id).blocked) continue;
-    const pick = C_SELECTED[id];
-    if (!pick) continue;
+    const pick = C_SELECTED[id] ?? {};
     const badge = catalog.badges.find((b) => b.id === pick.badgeId) ?? null;
     const paint = catalog.paints.find((x) => x.id === pick.paintId) ?? null;
-    if (badge || paint) out.push({ accountId: id, badge, paint });
+    const nameColor = nameColorOf(id);
+    if (badge || paint || (withNameColor && nameColor)) out.push({ accountId: id, badge, paint, nameColor });
   }
   return out;
 }

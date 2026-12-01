@@ -263,7 +263,7 @@
   /* The More menu's rows: compact, like every cyex menu (28px rows; 44px on touch). */
   .item { min-height: 28px; gap: 8px; padding: 0 8px; border-radius: var(--radius); font-size: var(--t-fine); }
   .item :global(svg) { width: 14px; height: 14px; }
-  @media (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-ui); } }
+  @media (hover: none) and (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-ui); } }
   .item :global(.icon) { color: var(--muted); }
   .item :global(.swap) { color: var(--muted); }
   .item.danger, .item.danger :global(.icon) { color: var(--red); }
@@ -278,7 +278,7 @@
   .set[aria-disabled='true'] .set-name { color: var(--muted); }
   .state { display: inline-flex; align-items: center; gap: 4px; flex: none; }
   .set:focus-visible, .item:focus-visible, .back:focus-visible { outline-offset: -2px; }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) {
     .set:hover:not([aria-disabled='true']), .item:hover, .back:hover { background: var(--surface-2); }
   }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .set, :global(html:not([data-motion='full'])) .item, :global(html:not([data-motion='full'])) .back { transition: background-color var(--dur-color); } }

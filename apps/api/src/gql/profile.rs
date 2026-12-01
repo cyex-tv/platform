@@ -26,15 +26,18 @@ impl ProfileQuery {
     }
 
     /// The badge and paint up to 100 accounts show, with the badges and paints themselves, by
-    /// cyex.tv account ID (for names on profiles, tiles and lists). Only accounts showing
-    /// something are listed; blocked and deleted ones never. `too_many` over 100.
+    /// cyex.tv account ID (for names on profiles, tiles and lists), and the colour of their most
+    /// senior public role (`nameColor`). Only accounts showing a badge or paint are listed, and
+    /// with `withNameColor: true` also those with only a name colour; blocked and deleted ones
+    /// never. `too_many` over 100.
     #[graphql(complexity = "10 + child_complexity")]
     async fn account_cosmetics(
         &self,
         ctx: &Context<'_>,
         account_ids: Vec<String>,
+        #[graphql(default = false)] with_name_color: bool,
     ) -> Result<Vec<cyex_tv_shared::model::AccountCosmetics>> {
-        cosmetics::account_cosmetics(state(ctx), &account_ids)
+        cosmetics::account_cosmetics(state(ctx), &account_ids, with_name_color)
             .await
             .map_err(api_error)
     }

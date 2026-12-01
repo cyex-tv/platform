@@ -221,6 +221,11 @@ pub struct AccountCosmetics {
     pub account_id: String,
     pub badge: Option<Badge>,
     pub paint: Option<Paint>,
+    /// The colour the account's name takes where no paint is shown: the `#rrggbb` of its most
+    /// senior public role that has one (as `accountProfile.roleColor`); null for none (the
+    /// default user role has no colour).
+    #[serde(default)]
+    pub name_color: Option<String>,
 }
 
 /// An account's cosmetics: what it owns and what it shows.
