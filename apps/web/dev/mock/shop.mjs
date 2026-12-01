@@ -1,6 +1,6 @@
 // Mock API: shop. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK } from './config.mjs';
-import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS } from './cosmetics.mjs';
+import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS, addSubscription, isSubscriber } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { err } from './sets.mjs';
 import { eventExists } from './admin-events.mjs';
@@ -10,7 +10,9 @@ import { eventExists } from './admin-events.mjs';
 // them hidden), three sample orders and two sample code batches. The fake checkout COMPLETES
 // IMMEDIATELY: startCheckout makes the order PAID at once and grants the cosmetics, with no payment
 // page (checkoutUrl and clientToken are null). The known sample code is SAMPLE-CODE-0001 (also
-// "sample code 0001"; codes are compared normalized) and the disabled one OLD-CODE-0001. Operations
+// "sample code 0001"; codes are compared normalized) and the disabled one OLD-CODE-0001. TRIAL-2026 is
+// a checkout-gated custom code with 30 days of subscription (ADR 0047): redeeming it answers a checkout
+// and the mock completes it at once, as it does purchases. Operations
 // are recognised by their root field; arguments are read from variables named like the arguments
 // ($id, $input, $all, $itemId, $recipient, $code, $reason, $status, $accountId, $page, $perPage).
 const shopId = (prefix, n) => prefix + String(n).padStart(26 - prefix.length, '0');
@@ -40,15 +42,30 @@ export const ORDERS = [
   mkOrder(OTHERS[2].id, OTHERS[2].id, SHOP_ITEMS[1], 'PAID', '2026-11-16T09:00:00.000Z', { refundBusy: true }),
 ];
 const normCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-const mkBatch = (n, rest) => ({ id: shopId('01JD8XCBT', n), itemId: null, expiresAt: null, disabledAt: null, createdBy: ME_SUMMARY, createdAt: C_TIME, ...rest });
+let codeSeq = 0;
+// One code of a batch: its normalized text (the mock keeps it; the API keeps only a hash), what staff see of it, and whether it is off.
+const codeRow = (shown, custom = false) => {
+  const alnum = shown.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint: custom ? shown : `\u2026${alnum.slice(-4)}`, disabledAt: null, createdAt: C_TIME };
+};
+const mkBatch = (n, rest) => ({ id: shopId('01JD8XCBT', n), itemId: null, expiresAt: null, disabledAt: null, createdBy: ME_SUMMARY, createdAt: C_TIME,
+  custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false,
+  checkoutPriceId: null, eventIds: [], ...rest });
 const CODE_BATCHES = [
-  mkBatch(1, { name: 'Sample giveaway', prefix: 'SAMPLE', usesPerCode: 100, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id], codes: [normCode('SAMPLE-CODE-0001')] }),
-  mkBatch(2, { name: 'Sample: old stream', prefix: 'OLD', usesPerCode: 1, badgeIds: [BADGES[0].id], paintIds: [], disabledAt: '2026-11-10T12:00:00.000Z', codes: [normCode('OLD-CODE-0001')] }),
+  mkBatch(1, { name: 'Sample giveaway', prefix: 'SAMPLE', usesPerCode: 100, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id], codes: [codeRow('SAMPLE-CODE-0001')],
+    note: 'Sample batch (mock data)' }),
+  mkBatch(2, { name: 'Sample: old stream', prefix: 'OLD', usesPerCode: 1, badgeIds: [BADGES[0].id], paintIds: [], disabledAt: '2026-11-10T12:00:00.000Z', codes: [codeRow('OLD-CODE-0001')] }),
+  mkBatch(3, { name: 'Sample: supporter trial', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [BADGES[3].id], paintIds: [PAINTS[1].id],
+    subscriptionDays: 30, requiresCheckout: true, checkoutPriceId: 'pri_01mocktrial', codes: [codeRow('TRIAL-2026', true)], note: 'Checkout first, then 30 days (mock data)' }),
 ];
-const REDEMPTIONS = []; // { batchId, code, accountId }
+const REDEMPTIONS = [ // { batchId, codeId, code, accountId, status, redeemedAt, completedAt, heldUntil }
+  { batchId: CODE_BATCHES[0].id, codeId: CODE_BATCHES[0].codes[0].id, code: CODE_BATCHES[0].codes[0].code, accountId: OTHERS[0].id, status: 'DONE', redeemedAt: '2026-11-20T18:00:00.000Z', completedAt: '2026-11-20T18:00:00.000Z', heldUntil: null },
+  { batchId: CODE_BATCHES[0].id, codeId: CODE_BATCHES[0].codes[0].id, code: CODE_BATCHES[0].codes[0].code, accountId: OTHERS[1].id, status: 'DONE', redeemedAt: '2026-11-21T19:30:00.000Z', completedAt: '2026-11-21T19:30:00.000Z', heldUntil: null },
+];
 const CODE_FAILS = []; // times of wrong codes (the mock has one signed-in account)
 const IDEMPOTENT = new Map(); // `${account}:${op}:${key}` → { request, answer } (kept until restart)
-const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+// The generator's readable alphabet (no 0, 1, I, L or O), as the API's.
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const itemOf = (id) => SHOP_ITEMS.find((i) => i.id === id);
 const stockLeftOf = (item) => (item.stockLimit == null ? null
@@ -77,9 +94,29 @@ const batchCosmetics = (b) => {
   const item = b.itemId ? itemOf(b.itemId) : null;
   return { badgeIds: [...new Set([...(item?.badgeIds ?? []), ...b.badgeIds])], paintIds: [...new Set([...(item?.paintIds ?? []), ...b.paintIds])] };
 };
+const usedOf = (b) => REDEMPTIONS.filter((r) => r.batchId === b.id && r.status === 'DONE').length;
+const batchStatus = (b, now = Date.now()) => {
+  if (b.disabledAt) return 'DISABLED';
+  if (b.expiresAt && Date.parse(b.expiresAt) <= now) return 'EXPIRED';
+  if (b.startsAt && Date.parse(b.startsAt) > now) return 'SCHEDULED';
+  const used = usedOf(b);
+  if ((b.maxUses != null && used >= b.maxUses) || used >= b.usesPerCode * b.codes.length) return 'USED_UP';
+  return 'ACTIVE';
+};
 const batchOut = (b) => ({ id: b.id, name: b.name, prefix: b.prefix, itemId: b.itemId, itemName: b.itemId ? itemOf(b.itemId)?.name ?? null : null,
   badgeIds: b.badgeIds, paintIds: b.paintIds, eventIds: b.eventIds ?? [], codeCount: b.codes.length, usesPerCode: b.usesPerCode,
-  redemptions: REDEMPTIONS.filter((r) => r.batchId === b.id).length, expiresAt: b.expiresAt, disabledAt: b.disabledAt, createdBy: b.createdBy, createdAt: b.createdAt });
+  redemptions: usedOf(b), expiresAt: b.expiresAt, disabledAt: b.disabledAt, createdBy: b.createdBy, createdAt: b.createdAt,
+  custom: b.custom, customCode: b.custom ? b.codes[0]?.hint ?? null : null, codeLength: b.codeLength, maxUses: b.maxUses, perAccountLimit: b.perAccountLimit,
+  startsAt: b.startsAt, note: b.note, subscriptionDays: b.subscriptionDays, requiresCheckout: b.requiresCheckout, checkoutPriceId: b.checkoutPriceId,
+  pending: REDEMPTIONS.filter((r) => r.batchId === b.id && r.status === 'PENDING').length, disabledCodes: b.codes.filter((c) => c.disabledAt).length,
+  status: batchStatus(b) });
+const codeOut = (b, c) => ({ id: c.id, hint: c.hint, uses: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'DONE').length,
+  pending: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'PENDING').length, disabledAt: c.disabledAt, createdAt: c.createdAt ?? b.createdAt });
+const redemptionOut = (r) => {
+  const b = CODE_BATCHES.find((x) => x.id === r.batchId);
+  const c = b?.codes.find((x) => x.id === r.codeId);
+  return { codeId: r.codeId, codeHint: c?.hint ?? '', account: summaryOf(r.accountId), status: r.status, redeemedAt: r.redeemedAt, completedAt: r.completedAt, heldUntil: r.heldUntil };
+};
 // Gives the account what it does not own yet; returns the new cosmetics.
 function grantAll(accountId, badgeIds, paintIds, source, reason) {
   const owned = (C_OWNED[accountId] ??= { BADGE: [], PAINT: [] });
@@ -120,7 +157,7 @@ export function shopAnswer(q, v, session, admin) {
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   const signedOut = () => (session ? null : err('Sign in to use this.', 'signed_out'));
   if (!mutation) {
-    const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'orders', 'codeBatches'].filter(has);
+    const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'orders', 'codeBatches', 'codeBatch', 'redeemCodes', 'codeRedemptions'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
@@ -163,11 +200,23 @@ export function shopAnswer(q, v, session, admin) {
         if (denied) return denied;
         data.codeBatches = pageOf([...CODE_BATCHES].reverse(), v, batchOut);
       }
+      if (f === 'codeBatch' || f === 'redeemCodes' || f === 'codeRedemptions') {
+        const denied = staff('codes.manage');
+        if (denied) return denied;
+        const b = CODE_BATCHES.find((x) => x.id === (f === 'codeBatch' ? v.id : v.batchId));
+        if (f === 'codeBatch') data.codeBatch = b ? batchOut(b) : null;
+        if (f === 'redeemCodes') data.redeemCodes = pageOf(b?.codes ?? [], v, (c) => codeOut(b, c));
+        if (f === 'codeRedemptions') {
+          const rows = REDEMPTIONS.filter((r) => r.batchId === b?.id).sort((x, y) => (y.completedAt ?? y.redeemedAt).localeCompare(x.completedAt ?? x.redeemedAt));
+          data.codeRedemptions = pageOf(rows, v, redemptionOut);
+        }
+      }
     }
     return { data };
   }
   for (const [field, perm] of [['createShopItem', 'shop.manage'], ['updateShopItem', 'shop.manage'], ['deleteShopItem', 'shop.manage'],
-    ['refundOrder', 'shop.orders'], ['createCodeBatch', 'codes.manage'], ['disableCodeBatch', 'codes.manage']]) {
+    ['refundOrder', 'shop.orders'], ['createCodeBatch', 'codes.manage'], ['disableCodeBatch', 'codes.manage'], ['enableCodeBatch', 'codes.manage'],
+    ['setRedeemCodeDisabled', 'codes.manage']]) {
     if (!has(field)) continue;
     const denied = staff(perm);
     if (denied) return denied;
@@ -217,35 +266,66 @@ export function shopAnswer(q, v, session, admin) {
         return { data: { refundOrder: orderOut(o) } };
       }
       case 'createCodeBatch': {
-        const prefix = String(input.prefix ?? '').toUpperCase();
+        const custom = typeof input.code === 'string' && input.code.trim() ? input.code.trim().toUpperCase() : null;
+        const prefix = custom ? '' : String(input.prefix ?? '').toUpperCase();
+        const length = input.length ?? 16;
+        const now = Date.now();
         if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 64) return err('Names are 1 to 64 characters.', 'bad_name');
-        if (!/^[A-Z0-9]{1,12}$/.test(prefix)) return err('Use 1 to 12 letters and digits.', 'bad_prefix');
-        if (!Number.isInteger(input.count) || input.count < 1 || input.count > 1000) return err('Make 1 to 1000 codes.', 'bad_count');
-        if (!Number.isInteger(input.usesPerCode) || input.usesPerCode < 1 || input.usesPerCode > 10000) return err('A code can be used 1 to 10000 times.', 'bad_uses');
+        if (custom && (!/^[A-Z0-9-]{4,32}$/.test(custom) || normCode(custom).length < 4)) return err('A custom code must be 4 to 32 letters, digits or dashes.', 'bad_custom_code');
+        if (!/^[A-Z0-9]{0,12}$/.test(prefix)) return err('Prefixes must be up to 12 letters or digits.', 'bad_prefix');
+        if (!Number.isInteger(input.count) || input.count < 1 || input.count > 1000) return err('A batch has 1 to 1000 codes.', 'bad_count');
+        if (custom && input.count !== 1) return err('A custom code is one code: make the count 1.', 'bad_custom_code');
+        if (!Number.isInteger(length) || length < 8 || length > 32) return err('Generated codes have 8 to 32 random characters.', 'bad_length');
+        const uses = input.usesPerCode ?? 1;
+        if (!Number.isInteger(uses) || uses < 1 || uses > 1000000) return err('A code can be used 1 to 1.000.000 times.', 'bad_uses');
+        if (input.maxUses != null && !(input.maxUses >= 1 && input.maxUses <= 1000000)) return err('Total uses must be 1 to 1.000.000, or empty for no total limit.', 'bad_max_uses');
+        if (input.perAccountLimit != null && !(input.perAccountLimit >= 1 && input.perAccountLimit <= 1000)) return err('One account may redeem 1 to 1.000 codes of a batch, or leave it empty.', 'bad_account_limit');
+        if (input.startsAt && Date.parse(input.startsAt) < now - 60_000) return err('The start is in the past. Pick a later time, or leave it empty to start now.', 'bad_window');
+        if (input.expiresAt && Date.parse(input.expiresAt) <= now) return err('Expiration time must be in the future.', 'bad_time');
+        if (input.startsAt && input.expiresAt && Date.parse(input.expiresAt) <= Date.parse(input.startsAt)) return err('The expiry must be after the start.', 'bad_window');
+        if ((input.note ?? '').length > 500) return err('Notes are up to 500 characters.', 'bad_note');
+        if (input.subscriptionDays != null && !(input.subscriptionDays >= 1 && input.subscriptionDays <= 3650)) return err('A code gives 1 to 3.650 days of subscription.', 'bad_days');
+        if (input.requiresCheckout && !/^pri_[a-z0-9]{1,64}$/.test(input.checkoutPriceId ?? '')) return err('Checkout codes need a Paddle price, like pri_01h...', 'bad_checkout');
         const badgeIds = input.badgeIds ?? [];
         const paintIds = input.paintIds ?? [];
         const eventIds = input.eventIds ?? [];
         if (!eventIds.every(eventExists)) return err('Pick existing events.', 'bad_events');
         if (input.itemId && !itemOf(input.itemId)) return err('Not found.', 'not_found');
-        if ((!input.itemId && !badgeIds.length && !paintIds.length && !eventIds.length) || !badgeIds.every((id) => BADGES.some((b) => b.id === id))
+        if ((!input.itemId && !badgeIds.length && !paintIds.length && !eventIds.length && input.subscriptionDays == null) || !badgeIds.every((id) => BADGES.some((b) => b.id === id))
           || !paintIds.every((id) => PAINTS.some((p) => p.id === id))) return err('Pick an item or 1 or more existing badges and paints.', 'bad_cosmetics');
-        const group = () => Array.from({ length: 4 }, () => CODE_ALPHABET[Math.floor(Math.random() * 32)]).join('');
-        const taken = new Set(CODE_BATCHES.flatMap((b) => b.codes));
-        const shown = [];
+        const taken = new Set(CODE_BATCHES.flatMap((b) => b.codes.map((c) => c.code)));
+        if (custom && taken.has(normCode(custom))) return err('That code exists already. Pick another.', 'code_taken');
+        const body = () => {
+          const chars = Array.from({ length }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
+          return chars.match(/.{1,4}/g).join('-');
+        };
+        const shown = custom ? [custom] : [];
         while (shown.length < input.count) {
-          const code = `${prefix}-${group()}-${group()}-${group()}-${group()}`;
+          const code = prefix ? `${prefix}-${body()}` : body();
           if (!taken.has(normCode(code))) { taken.add(normCode(code)); shown.push(code); }
         }
-        const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: input.usesPerCode, itemId: input.itemId ?? null,
-          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map(normCode), createdAt: new Date().toISOString() });
+        const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: uses, itemId: input.itemId ?? null,
+          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom))), createdAt: new Date().toISOString(),
+          custom: Boolean(custom), codeLength: length, maxUses: input.maxUses ?? null, perAccountLimit: input.perAccountLimit ?? null, startsAt: input.startsAt ?? null,
+          note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout),
+          checkoutPriceId: input.requiresCheckout ? input.checkoutPriceId : null });
         CODE_BATCHES.push(batch);
         return { data: { createCodeBatch: { batch: batchOut(batch), codes: shown } } };
       }
-      case 'disableCodeBatch': {
+      case 'disableCodeBatch':
+      case 'enableCodeBatch': {
         const b = CODE_BATCHES.find((x) => x.id === v.id);
         if (!b) return err('Not found.', 'not_found');
-        b.disabledAt ??= new Date().toISOString();
-        return { data: { disableCodeBatch: batchOut(b) } };
+        if (field === 'disableCodeBatch') b.disabledAt ??= new Date().toISOString();
+        else b.disabledAt = null;
+        return { data: { [field]: batchOut(b) } };
+      }
+      case 'setRedeemCodeDisabled': {
+        const b = CODE_BATCHES.find((x) => x.codes.some((c) => c.id === v.id));
+        const c = b?.codes.find((x) => x.id === v.id);
+        if (!c) return err('Not found.', 'not_found');
+        c.disabledAt = v.disabled ? c.disabledAt ?? new Date().toISOString() : null;
+        return { data: { setRedeemCodeDisabled: codeOut(b, c) } };
       }
     }
   }
@@ -306,20 +386,37 @@ function redeemCode(v) {
     while (CODE_FAILS.length && now - CODE_FAILS[0] > 15 * 60 * 1000) CODE_FAILS.shift();
     if (CODE_FAILS.length >= 5) return err('Too many wrong codes. Try again in 15 min.', 'locked_out');
     const code = normCode(v.code);
-    const batch = code ? CODE_BATCHES.find((b) => b.codes.includes(code)) : null;
+    const batch = code ? CODE_BATCHES.find((b) => b.codes.some((c) => c.code === code)) : null;
+    const row = batch?.codes.find((c) => c.code === code);
     if (!batch) {
       CODE_FAILS.push(now);
       return err('That code is not valid.', 'bad_code');
     }
-    if (batch.disabledAt) return err('That code has been turned off.', 'code_disabled');
+    if (batch.disabledAt || row.disabledAt) return err('That code has been turned off.', 'code_disabled');
+    if (batch.startsAt && Date.parse(batch.startsAt) > now) return err('That code doesn\u2019t work yet.', 'code_not_started');
     if (batch.expiresAt && Date.parse(batch.expiresAt) <= now) return err('That code has expired.', 'code_expired');
-    const uses = REDEMPTIONS.filter((r) => r.code === code);
+    const uses = REDEMPTIONS.filter((r) => r.code === code && r.status === 'DONE');
     if (uses.some((r) => r.accountId === ME_ID)) return err('You used that code already.', 'already_redeemed');
-    if (uses.length >= batch.usesPerCode) return err('That code has been used up.', 'code_used_up');
+    if (uses.length >= batch.usesPerCode || (batch.maxUses != null && usedOf(batch) >= batch.maxUses)) return err('That code has been used up.', 'code_used_up');
+    if (batch.perAccountLimit != null && REDEMPTIONS.filter((r) => r.batchId === batch.id && r.accountId === ME_ID && r.code !== code).length >= batch.perAccountLimit)
+      return err('You\u2019ve redeemed as many codes of this kind as you can.', 'code_limit_reached');
     const { badgeIds, paintIds } = batchCosmetics(batch);
-    if (ownsAll(ME_ID, badgeIds, paintIds)) return err('You own all of that already.', 'already_owned');
+    if (ownsAll(ME_ID, badgeIds, paintIds) && batch.subscriptionDays == null) return err('You own all of that already.', 'already_owned');
+    if (batch.requiresCheckout && batch.subscriptionDays != null && isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
+    const at = new Date().toISOString();
+    const days = batch.subscriptionDays;
+    if (batch.requiresCheckout) {
+      // The fake checkout completes at once, as purchases do: the answer is the checkout (nothing
+      // given in it), and the rewards are on the account by the time the page asks again.
+      grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
+      if (days) addSubscription(ME_ID, days);
+      REDEMPTIONS.push({ batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'DONE', redeemedAt: at, completedAt: at, heldUntil: null });
+      return { data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null,
+        checkout: { transactionId: `txn_mock_code_${REDEMPTIONS.length}`, checkoutUrl: null, clientToken: null, environment: 'sandbox', heldUntil: new Date(Date.now() + 3600_000).toISOString() } } } };
+    }
     const fresh = grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
-    REDEMPTIONS.push({ batchId: batch.id, code, accountId: ME_ID });
-    return { data: { redeemCode: { name: batch.name, ...fresh } } };
+    const ends = days ? addSubscription(ME_ID, days) : null;
+    REDEMPTIONS.push({ batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'DONE', redeemedAt: at, completedAt: at, heldUntil: null });
+    return { data: { redeemCode: { name: batch.name, ...fresh, subscriptionDays: days, subscriptionEndsAt: ends, checkout: null } } };
   }
 }

@@ -312,6 +312,12 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CodeBatches: () => ({ page: 1, perPage: 5 }),
   CreateCodeBatch: (c) => ({ input: { count: 2, prefix: 'TEST', usesPerCode: 1, badgeIds: [c.newBadgeId], name: 'Conformance batch' } }),
   DisableCodeBatch: (c) => ({ id: c.batchId }),
+  EnableCodeBatch: (c) => ({ id: c.batchId }),
+  CodeBatch: (c) => ({ id: c.batchId }),
+  RedeemCodes: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
+  CodeRedemptions: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
+  SetRedeemCodeDisabled: (c) => ({ id: c.redeemCodeId, disabled: false }),
+  SetCosmeticRequiresSubscription: (c) => ({ kind: 'PAINT', id: c.paintId, required: false }),
   CreateAnnouncement: () => ({ input: { kind: 'CAMPAIGN', text: 'Conformance announcement', linkUrl: '/shop' } }),
   UpdateAnnouncement: (c) => ({ id: c.announcementId, input: { kind: 'INFO', text: 'Conformance announcement 2' } }),
   EndAnnouncement: (c) => ({ id: c.announcementId }),
@@ -547,6 +553,7 @@ const SEEDS: { op: string; take: (d: any, c: Ctx) => void }[] = [
   { op: 'MyOrders', take: (d, c) => { const it = pick(d, 'myOrders.items') ?? []; c.orderId = it[0]?.id; } },
   { op: 'GlobalSets', take: (d, c) => (c.globalSetId = d.globalSets.sets.find((x: any) => !x.active)?.id) },
   { op: 'CodeBatches', take: (d, c) => { const it = pick(d, 'codeBatches.items') ?? []; c.batchId = it[0]?.id; } },
+  { op: 'RedeemCodes', take: (d, c) => { const it = pick(d, 'redeemCodes.items') ?? []; c.redeemCodeId = it[0]?.id; } },
   { op: 'Cosmetics', take: (d, c) => (c.imageId ??= d.cosmetics.badges[0]?.image?.id) },
 ];
 // Mutations that make something the next ones use.

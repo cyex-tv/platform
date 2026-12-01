@@ -1,4 +1,4 @@
-// What the shop admin's code batches say about themselves, pure so it is tested.
+// What the shop admin's code batches say about themselves, pure so it is tested (ADR 0016, ADR 0047).
 
 type Batch = {
   codeCount: number;
@@ -6,19 +6,94 @@ type Batch = {
   redemptions: number;
   expiresAt?: string | null;
   disabledAt?: string | null;
+  maxUses?: number | null;
+  status?: string | null;
 };
 
-export type BatchState = 'Active' | 'Disabled' | 'Expired';
+export type BatchState = 'Active' | 'Disabled' | 'Expired' | 'Scheduled' | 'Used up';
 
-/** A batch's state: disabled wins over expired. */
-export function batchState(b: Pick<Batch, 'expiresAt' | 'disabledAt'>, now = Date.now()): BatchState {
+const STATUS: Record<string, BatchState> = {
+  ACTIVE: 'Active',
+  DISABLED: 'Disabled',
+  EXPIRED: 'Expired',
+  SCHEDULED: 'Scheduled',
+  USED_UP: 'Used up',
+};
+
+/** A batch's state: the API's `status` when it has one, else disabled wins over expired. */
+export function batchState(b: Pick<Batch, 'expiresAt' | 'disabledAt' | 'status'>, now = Date.now()): BatchState {
+  if (b.status && STATUS[b.status]) return STATUS[b.status];
   if (b.disabledAt) return 'Disabled';
   if (b.expiresAt && Date.parse(b.expiresAt) <= now) return 'Expired';
   return 'Active';
 }
 
-/** How many redemptions the batch allows in all, how many were used and how many are left (never below 0). */
-export function batchUsage(b: Pick<Batch, 'codeCount' | 'usesPerCode' | 'redemptions'>): { total: number; used: number; left: number } {
-  const total = b.codeCount * b.usesPerCode;
+/** How many redemptions the batch allows in all (its total limit when lower), how many were used and how many are left (never below 0). */
+export function batchUsage(b: Pick<Batch, 'codeCount' | 'usesPerCode' | 'redemptions' | 'maxUses'>): { total: number; used: number; left: number } {
+  const all = b.codeCount * b.usesPerCode;
+  const total = b.maxUses != null ? Math.min(all, b.maxUses) : all;
   return { total, used: b.redemptions, left: Math.max(0, total - b.redemptions) };
+}
+
+/** The generator's readable alphabet, as the API's: no 0, 1, I, L or O. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const LENGTH_MIN = 8;
+export const LENGTH_MAX = 32;
+
+/** What a generated code looks like, for the form's preview: `PREFIX-XXXX-XXXX-XXXX`. */
+export function codeShape(prefix: string, length: number): string {
+  const n = Math.max(0, Math.min(LENGTH_MAX, Math.floor(length) || 0));
+  const body = 'X'.repeat(n).match(/.{1,4}/g)?.join('-') ?? '';
+  const p = prefix.trim().toUpperCase();
+  return p ? `${p}-${body}` : body;
+}
+
+/** Random bits in a generated code of `length` characters. */
+export function codeBits(length: number): number {
+  return Math.floor(length * Math.log2(CODE_ALPHABET.length));
+}
+
+/** A custom code as staff type it: upper case; null when it isn't 4 to 32 letters, digits or dashes. */
+export function customCode(raw: string): string | null {
+  const c = raw.trim().toUpperCase();
+  return /^[A-Z0-9-]{4,32}$/.test(c) && c.replace(/-/g, '').length >= 4 ? c : null;
+}
+
+/** "30 days", "1 day". */
+export function daysText(days: number): string {
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+type Gives = { itemName?: string | null; eventIds?: readonly unknown[] | null; badgeIds?: readonly unknown[] | null; paintIds?: readonly unknown[] | null; subscriptionDays?: number | null };
+
+/** What a code gives, in a few words: "Item + 2 badges + 30 days of subscription". */
+export function givesText(b: Gives): string {
+  const n = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : '');
+  return (
+    [
+      b.itemName ?? '',
+      n(b.eventIds?.length ?? 0, 'event set', 'event sets'),
+      n(b.badgeIds?.length ?? 0, 'badge', 'badges'),
+      n(b.paintIds?.length ?? 0, 'paint', 'paints'),
+      b.subscriptionDays ? `${daysText(b.subscriptionDays)} of subscription` : '',
+    ]
+      .filter(Boolean)
+      .join(' + ') || 'Nothing'
+  );
+}
+
+const csvCell = (v: string | number | null | undefined): string => {
+  const s = v == null ? '' : String(v);
+  // Quote anything with a comma, quote or line break; and keep spreadsheets from reading a cell as a formula.
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+type CsvBatch = Gives & { id: string; name: string; usesPerCode: number; startsAt?: string | null; expiresAt?: string | null; requiresCheckout?: boolean };
+
+/** A new batch's codes as CSV: one row per code with what it gives and when it works. */
+export function codesCsv(b: CsvBatch, codes: readonly string[]): string {
+  const head = ['code', 'batch', 'batch_id', 'gives', 'uses_per_code', 'starts_at', 'expires_at', 'checkout'];
+  const rows = codes.map((c) => [c, b.name, b.id, givesText(b), b.usesPerCode, b.startsAt ?? '', b.expiresAt ?? '', b.requiresCheckout ? 'yes' : 'no']);
+  return `${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }

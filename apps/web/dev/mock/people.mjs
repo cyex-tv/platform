@@ -6,7 +6,7 @@ import { CHANNELS, IDENTITIES, myIdentities } from './account.mjs';
 import { ACCOUNT_ROLES, ROLES } from './roles.mjs';
 import { statusOf } from './admin.mjs';
 import { ACCOUNT_EDITORS, EDITOR_CHANNELS } from './editors.mjs';
-import { C_SELECTED, cosmeticCatalog } from './cosmetics.mjs';
+import { cosmeticCatalog, shown } from './cosmetics.mjs';
 import { err, findSet } from './sets.mjs';
 import { COLLECTION_PUBLIC } from './site.mjs';
 import { badCursor, pageOf } from './cursor.mjs';
@@ -74,7 +74,7 @@ export function accountCosmetics(ids, withNameColor = false) {
   const out = [];
   for (const id of [...new Set(ids)]) {
     if (statusOf(id).blocked) continue;
-    const pick = C_SELECTED[id] ?? {};
+    const pick = shown(id);
     const badge = catalog.badges.find((b) => b.id === pick.badgeId) ?? null;
     const paint = catalog.paints.find((x) => x.id === pick.paintId) ?? null;
     const nameColor = nameColorOf(id);

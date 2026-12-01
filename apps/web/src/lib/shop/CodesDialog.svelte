@@ -2,7 +2,9 @@
   // The one view of a new batch's plain codes (the server keeps only hashes). Until the codes were
   // copied or downloaded, Esc does nothing, the way out asks first ("Close without saving") and
   // closing or reloading the tab asks the browser's own question; after that it closes normally.
-  //   <CodesDialog bind:this={d} />   d.show('Launch giveaway', ['LAUNCH-AAAA-…'])
+  //   <CodesDialog bind:this={d} />   d.show('Launch giveaway', ['LAUNCH-AAAA-…'], csv)
+  // With `csv` (codesCsv), Download .csv saves one row per code with what it gives. A custom code
+  // (`custom`) stays on its batch, so the warning says it can be seen again.
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { copy } from '$lib/clipboard.svelte';
@@ -11,15 +13,16 @@
 
   let dialog: Dialog;
   let codesBox = $state<HTMLTextAreaElement>();
-  let shown = $state<{ name: string; codes: string[] } | null>(null);
+  let shown = $state<{ name: string; codes: string[]; csv: string | null; custom: boolean } | null>(null);
   let copied = $state<'idle' | 'copied' | 'failed'>('idle');
   let saved = $state(false);
   let asking = $state(false);
 
-  export function show(name: string, codes: string[]) {
-    shown = { name, codes };
+  export function show(name: string, codes: string[], csv: string | null = null, custom = false) {
+    shown = { name, codes, csv, custom };
     copied = 'idle';
-    saved = false;
+    // A custom code can be seen again on its batch: closing needs no warning.
+    saved = custom;
     asking = false;
     dialog.open();
   }
@@ -47,12 +50,15 @@
     if (ok) saved = true;
   }
 
-  function download() {
+  function download(kind: 'txt' | 'csv' = 'txt') {
     if (!shown) return;
-    const url = URL.createObjectURL(new Blob([codesText(shown.codes)], { type: 'text/plain;charset=utf-8' }));
+    const csv = kind === 'csv' && shown.csv;
+    const url = URL.createObjectURL(
+      new Blob([csv ? shown.csv ?? '' : codesText(shown.codes)], { type: csv ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8' }),
+    );
     const a = document.createElement('a');
     a.href = url;
-    a.download = codesFilename(shown.name);
+    a.download = csv ? codesFilename(shown.name).replace(/\.txt$/, '.csv') : codesFilename(shown.name);
     document.body.append(a);
     a.click();
     a.remove();
@@ -73,14 +79,19 @@
   {#if shown}
     <div class="body">
       <h2 id="codes-title">{count(shown.codes.length)} {shown.codes.length === 1 ? 'code' : 'codes'} for <bdi>{clean(shown.name)}</bdi></h2>
-      <p class="warn" role="alert"><strong>You won’t be able to view these codes again.</strong> Copy or download them before closing this window.</p>
+      {#if shown.custom}
+        <p class="note">This is your own code. It stays on the batch, so you can copy it again later.</p>
+      {:else}
+        <p class="warn" role="alert"><strong>You won’t be able to view these codes again.</strong> Copy or download them before closing this window.</p>
+      {/if}
       <label class="ui-field">
         <span class="ui-label">Codes</span>
         <textarea class="ui-input mono codes" bind:this={codesBox} readonly rows="10" wrap="off" onfocus={(e) => e.currentTarget.select()} value={shown.codes.join('\n')}></textarea>
       </label>
       <div class="ui-actions">
         <button class="ui-btn primary" type="button" onclick={copyAll}><Icon name={copied === 'copied' ? 'check' : 'copy'} size={15} />{copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy. Select the codes instead' : 'Copy all'}</button>
-        <button class="ui-btn secondary" type="button" onclick={download}><Icon name="download" size={15} />Download .txt</button>
+        <button class="ui-btn secondary" type="button" onclick={() => download('txt')}><Icon name="download" size={15} />Download .txt</button>
+        {#if shown.csv}<button class="ui-btn secondary" type="button" onclick={() => download('csv')}><Icon name="download" size={15} />Download .csv</button>{/if}
       </div>
     </div>
     <footer>
@@ -104,4 +115,5 @@
   .codes { resize: vertical; min-height: 160px; font-size: var(--t-small); white-space: pre; }
   .warn { margin: 0; padding: 10px 12px; border: 1px solid var(--red); border-radius: var(--radius); font-size: var(--t-small); line-height: 1.5; }
   .ask { margin: 0 auto 0 0; font-size: var(--t-small); color: var(--red); }
+  .note { margin: 0; font-size: var(--t-small); line-height: 1.5; color: var(--muted); }
 </style>

@@ -53,16 +53,17 @@ const pImage = (key, full = true) => ({
 export const UPLOADED = new Map(); // SHA-256 of an uploaded file -> its picture
 export const C_IMAGES = [cImage('sample-star', 'BADGE', false), cImage('sample-shield'), pImage('sample-mosaic'), pImage('sample-mosaic-old', false), cImage('sample-ring'), cImage('sample-crest')];
 export const BADGES = [
-  { id: '01JD8XBDG000000000000000001', name: 'Sample: Early', tooltip: 'Sample badge (mock data)', image: C_IMAGES[0], createdAt: C_TIME, updatedAt: C_TIME },
-  { id: '01JD8XBDG000000000000000002', name: 'Sample: Helper', tooltip: 'Sample badge (mock data)', image: C_IMAGES[1], createdAt: C_TIME, updatedAt: C_TIME },
-  { id: '01JD8XBDG000000000000000003', name: 'Sample: Ring', tooltip: 'Sample badge, 256 px original (mock data)', image: C_IMAGES[4], createdAt: C_TIME, updatedAt: C_TIME },
-  { id: '01JD8XBDG000000000000000004', name: 'Sample: Crest', tooltip: 'Sample badge, 512 px original (mock data)', image: C_IMAGES[5], createdAt: C_TIME, updatedAt: C_TIME },
+  { id: '01JD8XBDG000000000000000001', name: 'Sample: Early', tooltip: 'Sample badge (mock data)', image: C_IMAGES[0], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false },
+  { id: '01JD8XBDG000000000000000002', name: 'Sample: Helper', tooltip: 'Sample badge (mock data)', image: C_IMAGES[1], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false },
+  { id: '01JD8XBDG000000000000000003', name: 'Sample: Ring', tooltip: 'Sample badge, 256 px original (mock data)', image: C_IMAGES[4], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false },
+  // Subscriber-only (ADR 0047): the signed-in account owns it but isn't a subscriber, so it shows locked.
+  { id: '01JD8XBDG000000000000000004', name: 'Sample: Crest', tooltip: 'Sample badge, 512 px original (mock data)', image: C_IMAGES[5], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: true },
 ];
-const paintOf = (id, name, kind, rest) => ({ id, name, kind, angle: 90, repeat: false, shape: 'CIRCLE', color: null, stops: [], shadows: [], image: null, createdAt: C_TIME, updatedAt: C_TIME, ...rest });
+const paintOf = (id, name, kind, rest) => ({ id, name, kind, angle: 90, repeat: false, shape: 'CIRCLE', color: null, stops: [], shadows: [], image: null, createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false, ...rest });
 export const PAINTS = [
   paintOf('01JD8XPNT000000000000000001', 'Sample Sunset', 'LINEAR_GRADIENT', { angle: 90, color: '#FF7A45',
     stops: [{ at: 0, color: '#FF7A45' }, { at: 0.5, color: '#FF3D7F' }, { at: 1, color: '#8F5BFF' }] }),
-  paintOf('01JD8XPNT000000000000000002', 'Sample Aurora', 'RADIAL_GRADIENT', { shape: 'ELLIPSE', color: '#3DDC97',
+  paintOf('01JD8XPNT000000000000000002', 'Sample Aurora', 'RADIAL_GRADIENT', { shape: 'ELLIPSE', color: '#3DDC97', requiresSubscription: true,
     stops: [{ at: 0, color: '#3DDC97' }, { at: 0.6, color: '#3BA7FF' }, { at: 1, color: '#7B61FF' }] }),
   paintOf('01JD8XPNT000000000000000003', 'Sample Ember', 'LINEAR_GRADIENT', { angle: 45, repeat: true, color: '#FFB020',
     stops: [{ at: 0, color: '#FFB020' }, { at: 0.25, color: '#FF5A1F' }, { at: 0.5, color: '#FFB020' }],
@@ -89,6 +90,28 @@ export const C_SELECTED = {
   [ME_ID]: { badgeId: BADGES[0].id, paintId: PAINTS[3].id },
   [OTHERS[0].id]: { badgeId: BADGES[1].id, paintId: PAINTS[2].id },
   [OTHERS[4].id]: { badgeId: null, paintId: PAINTS[1].id },
+};
+// Subscriptions (ADR 0047): account id -> when its periods run out. The two accounts showing the
+// subscriber-only Aurora are subscribers; the signed-in account isn't until it redeems a code with days.
+const IN_30_DAYS = new Date(Date.now() + 30 * 86400_000).toISOString();
+export const SUBSCRIPTIONS = new Map([[CHANNEL_ACC(6), IN_30_DAYS], [OTHERS[4].id, IN_30_DAYS]]);
+export const isSubscriber = (id) => SUBSCRIPTIONS.has(id) && Date.parse(SUBSCRIPTIONS.get(id)) > Date.now();
+/** Adds days after a running subscription; returns when it now ends. */
+export function addSubscription(id, days) {
+  const from = isSubscriber(id) ? Date.parse(SUBSCRIPTIONS.get(id)) : Date.now();
+  const ends = new Date(from + days * 86400_000).toISOString();
+  SUBSCRIPTIONS.set(id, ends);
+  return ends;
+}
+const locked = (kind, id) => Boolean((kind === 'BADGE' ? BADGES : PAINTS).find((c) => c.id === id)?.requiresSubscription);
+/** What an account shows: a subscriber-only pick shows as none without a subscription. */
+export const shown = (accountId) => {
+  const sel = C_SELECTED[accountId] ?? { badgeId: null, paintId: null };
+  const sub = isSubscriber(accountId);
+  return {
+    badgeId: sel.badgeId && (sub || !locked('BADGE', sel.badgeId)) ? sel.badgeId : null,
+    paintId: sel.paintId && (sub || !locked('PAINT', sel.paintId)) ? sel.paintId : null,
+  };
 };
 export const C_GRANTS = Object.entries(C_OWNED).flatMap(([account, kinds]) => Object.entries(kinds).flatMap(([kind, list]) =>
   list.map((cosmeticId) => ({ accountId: account, kind, cosmeticId, source: 'GRANT', reason: 'Sample grant (mock data)', grantedBy: ME_SUMMARY, grantedAt: C_TIME }))));
@@ -118,16 +141,17 @@ export const ownedIds = (accountId) => {
 };
 const ownedOut = (accountId) => {
   const owned = ownedIds(accountId);
-  const sel = C_SELECTED[accountId] ?? { badgeId: null, paintId: null };
+  const sel = shown(accountId);
   return { account: publicAccount(accountId) ?? { id: accountId, displayName: '', avatar: null },
     badges: BADGES.filter((b) => owned.BADGE.includes(b.id)), paints: PAINTS.filter((p) => owned.PAINT.includes(p.id)),
-    badgeId: sel.badgeId, paintId: sel.paintId };
+    badgeId: sel.badgeId, paintId: sel.paintId,
+    subscribed: isSubscriber(accountId), subscriptionEndsAt: isSubscriber(accountId) ? SUBSCRIPTIONS.get(accountId) : null };
 };
 export const userCosmeticsOut = (platform, ids = []) => {
   if (ids.length > 100) return null;
   const chatter = (id) => linkedChatter(platform, id) ?? (platform === 'TWITCH' ? C_CHATTERS[id] : undefined);
   return [...new Set(ids)].filter((id) => chatter(id)).sort().map((id) => {
-    const sel = C_SELECTED[chatter(id)] ?? {};
+    const sel = shown(chatter(id));
     return { platformUserId: id, badgeId: sel.badgeId ?? null, paintId: sel.paintId ?? null };
   }).filter((u) => u.badgeId || u.paintId);
 };
@@ -170,6 +194,7 @@ const paintFrom = (id, input, before) => ({
   stops: (input.stops ?? []).map((st) => ({ at: st.at, color: upper(st.color) })),
   shadows: (input.shadows ?? []).map((sh) => ({ ...sh, color: upper(sh.color) })),
   image: input.imageId ? C_IMAGES.find((i) => i.id === input.imageId) ?? null : null, updatedAt: new Date().toISOString(),
+  requiresSubscription: input.requiresSubscription ?? before?.requiresSubscription ?? false,
 });
 
 // The cosmetics root fields. Returns null when the operation has none.
@@ -227,8 +252,20 @@ export function cosmeticsAnswer(q, v, session, admin) {
     if ('paintId' in v) next.paintId = v.paintId || null;
     if ((next.badgeId && !owned.BADGE.includes(next.badgeId)) || (next.paintId && !owned.PAINT.includes(next.paintId)))
       return err('You can only show cosmetics the account owns.', 'not_owned');
+    // A subscriber-only pick needs a subscription (ADR 0047); a field left out is never refused.
+    if (!isSubscriber(who) && ((v.badgeId && locked('BADGE', v.badgeId)) || (v.paintId && locked('PAINT', v.paintId))))
+      return err('Only subscribers can show that. You keep it, and can show it once you subscribe.', 'subscription_required');
     Object.assign(sel, next);
     return { data: { selectCosmetics: ownedOut(who) } };
+  }
+  if (has('setCosmeticRequiresSubscription')) {
+    const denied = staff('cosmetics.manage');
+    if (denied) return denied;
+    const c = (v.kind === 'PAINT' ? PAINTS : BADGES).find((x) => x.id === v.id);
+    if (!c) return err('Not found.', 'not_found');
+    const changed = c.requiresSubscription !== Boolean(v.required);
+    c.requiresSubscription = Boolean(v.required);
+    return { data: { setCosmeticRequiresSubscription: changed } };
   }
   if (has('remakeCosmeticImage')) {
     const denied = staff('cosmetics.manage');
@@ -263,7 +300,8 @@ export function cosmeticsAnswer(q, v, session, admin) {
         if (!image) return err('No badge picture with that ID.', 'bad_image');
         if (!image.ready) return err('That picture\u2019s files are still being made. Try again in a moment.', 'image_not_ready');
         const now = new Date().toISOString();
-        const badge = { ...(before ?? { id: `01JD8XBDG${String(100 + nextCosmeticSeq()).padStart(17, '0')}`, createdAt: now }), name: name.trim(), tooltip: tooltip.trim(), image, updatedAt: now };
+        const badge = { ...(before ?? { id: `01JD8XBDG${String(100 + nextCosmeticSeq()).padStart(17, '0')}`, createdAt: now }), name: name.trim(), tooltip: tooltip.trim(), image, updatedAt: now,
+          requiresSubscription: input.requiresSubscription ?? before?.requiresSubscription ?? false };
         if (before) BADGES[BADGES.indexOf(before)] = badge;
         else BADGES.push(badge);
         return { data: { [field]: badge } };

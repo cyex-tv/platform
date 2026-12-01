@@ -61,13 +61,13 @@ type Documents = {
     "\n  query Audit(\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $before: String\n    $limit: Int\n  ) {\n    auditLog(\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      before: $before\n      limit: $limit\n    ) {\n      id\n      actorId\n      action\n      targetKind\n      targetId\n      before\n      after\n      createdAt\n    }\n  }\n": typeof types.AuditDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.ChannelDocument,
     "\n  fragment CosmeticImageFields on CosmeticImage {\n    id\n    kind\n    host\n    animated\n    ready\n    width\n    height\n    files {\n      name\n      width\n      height\n      isStatic\n    }\n  }\n": typeof types.CosmeticImageFieldsFragmentDoc,
-    "\n  fragment BadgeFields on Badge {\n    id\n    name\n    tooltip\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": typeof types.BadgeFieldsFragmentDoc,
-    "\n  fragment PaintFields on Paint {\n    id\n    name\n    kind\n    angle\n    repeat\n    shape\n    color\n    stops {\n      at\n      color\n    }\n    shadows {\n      x\n      y\n      radius\n      color\n    }\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": typeof types.PaintFieldsFragmentDoc,
+    "\n  fragment BadgeFields on Badge {\n    id\n    name\n    tooltip\n    requiresSubscription\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": typeof types.BadgeFieldsFragmentDoc,
+    "\n  fragment PaintFields on Paint {\n    id\n    name\n    kind\n    requiresSubscription\n    angle\n    repeat\n    shape\n    color\n    stops {\n      at\n      color\n    }\n    shadows {\n      x\n      y\n      radius\n      color\n    }\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": typeof types.PaintFieldsFragmentDoc,
     "\n  query Cosmetics {\n    cosmetics {\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n    }\n  }\n": typeof types.CosmeticsDocument,
     "\n  query UserCosmetics($platform: Platform!, $userIds: [String!]!) {\n    userCosmetics(platform: $platform, userIds: $userIds) {\n      platformUserId\n      badgeId\n      paintId\n    }\n  }\n": typeof types.UserCosmeticsDocument,
     "\n  query AccountCosmetics($accountIds: [String!]!) {\n    accountCosmetics(accountIds: $accountIds, withNameColor: true) {\n      accountId\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n      nameColor\n    }\n  }\n": typeof types.AccountCosmeticsDocument,
     "\n  query AccountProfile($accountId: String!) {\n    accountProfile(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      identities {\n        platform\n        login\n        displayName\n      }\n      roles {\n        id\n        name\n        color\n      }\n      roleColor\n      activeSets {\n        platform\n        login\n        setId\n        setName\n      }\n      editors {\n        id\n        displayName\n        avatar\n      }\n      createdAt\n    }\n  }\n": typeof types.AccountProfileDocument,
-    "\n  query MyCosmetics($accountId: String) {\n    myCosmetics(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      badgeId\n      paintId\n    }\n  }\n": typeof types.MyCosmeticsDocument,
+    "\n  query MyCosmetics($accountId: String) {\n    myCosmetics(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      badgeId\n      paintId\n      subscribed\n      subscriptionEndsAt\n    }\n  }\n": typeof types.MyCosmeticsDocument,
     "\n  mutation SelectCosmetics($badgeId: String, $paintId: String, $ownerId: String) {\n    selectCosmetics(badgeId: $badgeId, paintId: $paintId, ownerId: $ownerId) {\n      badgeId\n      paintId\n    }\n  }\n": typeof types.SelectCosmeticsDocument,
     "\n  query CosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      ...CosmeticImageFields\n    }\n  }\n": typeof types.CosmeticImageDocument,
     "\n  query Entitlements($kind: CosmeticKind!, $accountId: String, $cosmeticId: String, $page: Int, $perPage: Int) {\n    cosmeticEntitlements(kind: $kind, accountId: $accountId, cosmeticId: $cosmeticId, page: $page, perPage: $perPage) {\n      total\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        kind\n        cosmeticId\n        source\n        reason\n        grantedBy {\n          id\n          displayName\n        }\n        grantedAt\n      }\n    }\n  }\n": typeof types.EntitlementsDocument,
@@ -75,6 +75,7 @@ type Documents = {
     "\n  mutation UpdateBadge($id: String!, $input: UpdateBadgeInput!) {\n    updateBadge(id: $id, input: $input) {\n      ...BadgeFields\n    }\n  }\n": typeof types.UpdateBadgeDocument,
     "\n  mutation RemakeCosmeticImage($id: String!) {\n    remakeCosmeticImage(id: $id) {\n      ...CosmeticImageFields\n    }\n  }\n": typeof types.RemakeCosmeticImageDocument,
     "\n  mutation DeleteBadge($id: String!) {\n    deleteBadge(id: $id)\n  }\n": typeof types.DeleteBadgeDocument,
+    "\n  mutation SetCosmeticRequiresSubscription($kind: CosmeticKind!, $id: String!, $required: Boolean!) {\n    setCosmeticRequiresSubscription(kind: $kind, id: $id, required: $required)\n  }\n": typeof types.SetCosmeticRequiresSubscriptionDocument,
     "\n  mutation DeletePaint($id: String!) {\n    deletePaint(id: $id)\n  }\n": typeof types.DeletePaintDocument,
     "\n  mutation GrantCosmetic($input: GrantCosmeticInput!) {\n    grantCosmetic(input: $input) {\n      cosmeticId\n    }\n  }\n": typeof types.GrantCosmeticDocument,
     "\n  mutation RevokeCosmetic($accountId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $reason: String) {\n    revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)\n  }\n": typeof types.RevokeCosmeticDocument,
@@ -220,16 +221,21 @@ type Documents = {
     "\n  mutation StartCheckout($itemId: String!, $recipient: RecipientInput, $idempotencyKey: String) {\n    startCheckout(itemId: $itemId, recipient: $recipient, idempotencyKey: $idempotencyKey) {\n      order {\n        ...OrderFields\n      }\n      transactionId\n      checkoutUrl\n      clientToken\n      environment\n    }\n  }\n": typeof types.StartCheckoutDocument,
     "\n  query Order($id: String!) {\n    order(id: $id) {\n      ...OrderFields\n    }\n  }\n": typeof types.OrderDocument,
     "\n  query MyOrders($page: Int, $perPage: Int) {\n    myOrders(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n      }\n    }\n  }\n": typeof types.MyOrdersDocument,
-    "\n  mutation RedeemCode($code: String!, $idempotencyKey: String) {\n    redeemCode(code: $code, idempotencyKey: $idempotencyKey) {\n      name\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n    }\n  }\n": typeof types.RedeemCodeDocument,
+    "\n  mutation RedeemCode($code: String!, $idempotencyKey: String) {\n    redeemCode(code: $code, idempotencyKey: $idempotencyKey) {\n      name\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      subscriptionDays\n      subscriptionEndsAt\n      checkout {\n        transactionId\n        checkoutUrl\n        clientToken\n        environment\n        heldUntil\n      }\n    }\n  }\n": typeof types.RedeemCodeDocument,
     "\n  mutation CreateShopItem($input: ShopItemInput!) {\n    createShopItem(input: $input) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.CreateShopItemDocument,
     "\n  mutation UpdateShopItem($id: String!, $input: ShopItemInput!) {\n    updateShopItem(id: $id, input: $input) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.UpdateShopItemDocument,
     "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n": typeof types.DeleteShopItemDocument,
     "\n  query AdminOrders($status: OrderStatus, $accountId: String, $itemId: String, $page: Int, $perPage: Int) {\n    orders(status: $status, accountId: $accountId, itemId: $itemId, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n        providerTransactionId\n        refundRejectedAt\n      }\n    }\n  }\n": typeof types.AdminOrdersDocument,
     "\n  mutation RefundOrder($id: String!, $reason: String!) {\n    refundOrder(id: $id, reason: $reason) {\n      ...OrderFields\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": typeof types.RefundOrderDocument,
-    "\n  fragment CodeBatchFields on CodeBatch {\n    id\n    name\n    prefix\n    itemId\n    itemName\n    badgeIds\n    paintIds\n    eventIds\n    codeCount\n    usesPerCode\n    redemptions\n    expiresAt\n    disabledAt\n    createdBy {\n      id\n      displayName\n    }\n    createdAt\n  }\n": typeof types.CodeBatchFieldsFragmentDoc,
+    "\n  fragment CodeBatchFields on CodeBatch {\n    id\n    name\n    prefix\n    itemId\n    itemName\n    badgeIds\n    paintIds\n    eventIds\n    codeCount\n    usesPerCode\n    redemptions\n    expiresAt\n    disabledAt\n    createdBy {\n      id\n      displayName\n    }\n    createdAt\n    custom\n    customCode\n    codeLength\n    maxUses\n    perAccountLimit\n    startsAt\n    note\n    subscriptionDays\n    requiresCheckout\n    checkoutPriceId\n    pending\n    disabledCodes\n    status\n  }\n": typeof types.CodeBatchFieldsFragmentDoc,
     "\n  query CodeBatches($page: Int, $perPage: Int) {\n    codeBatches(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...CodeBatchFields\n      }\n    }\n  }\n": typeof types.CodeBatchesDocument,
     "\n  mutation CreateCodeBatch($input: CodeBatchInput!) {\n    createCodeBatch(input: $input) {\n      batch {\n        ...CodeBatchFields\n      }\n      codes\n    }\n  }\n": typeof types.CreateCodeBatchDocument,
     "\n  mutation DisableCodeBatch($id: String!) {\n    disableCodeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n": typeof types.DisableCodeBatchDocument,
+    "\n  mutation EnableCodeBatch($id: String!) {\n    enableCodeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n": typeof types.EnableCodeBatchDocument,
+    "\n  query CodeBatch($id: String!) {\n    codeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n": typeof types.CodeBatchDocument,
+    "\n  query RedeemCodes($batchId: String!, $page: Int, $perPage: Int) {\n    redeemCodes(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        hint\n        uses\n        pending\n        disabledAt\n        createdAt\n      }\n    }\n  }\n": typeof types.RedeemCodesDocument,
+    "\n  mutation SetRedeemCodeDisabled($id: String!, $disabled: Boolean!) {\n    setRedeemCodeDisabled(id: $id, disabled: $disabled) {\n      id\n      hint\n      uses\n      pending\n      disabledAt\n      createdAt\n    }\n  }\n": typeof types.SetRedeemCodeDisabledDocument,
+    "\n  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {\n    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        codeId\n        codeHint\n        account {\n          id\n          displayName\n          avatar\n        }\n        status\n        redeemedAt\n        completedAt\n        heldUntil\n      }\n    }\n  }\n": typeof types.CodeRedemptionsDocument,
     "\n  query ShopCounts($items: Boolean!, $orders: Boolean!, $codes: Boolean!) {\n    shopItems(all: true) @include(if: $items) {\n      id\n    }\n    orders(page: 1, perPage: 1) @include(if: $orders) {\n      total\n    }\n    codeBatches(page: 1, perPage: 1) @include(if: $codes) {\n      total\n    }\n  }\n": typeof types.ShopCountsDocument,
     "\n  fragment AnnouncementFields on Announcement {\n    id\n    kind\n    text\n    linkUrl\n    linkLabel\n    badgeId\n    startsAt\n    endsAt\n    endedAt\n    createdAt\n    updatedAt\n    live\n    emote {\n      id\n      name\n      host\n      animated\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": typeof types.AnnouncementFieldsFragmentDoc,
     "\n  query ActiveAnnouncement {\n    activeAnnouncement {\n      ...AnnouncementFields\n    }\n  }\n": typeof types.ActiveAnnouncementDocument,
@@ -301,13 +307,13 @@ const documents: Documents = {
     "\n  query Audit(\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $before: String\n    $limit: Int\n  ) {\n    auditLog(\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      before: $before\n      limit: $limit\n    ) {\n      id\n      actorId\n      action\n      targetKind\n      targetId\n      before\n      after\n      createdAt\n    }\n  }\n": types.AuditDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.ChannelDocument,
     "\n  fragment CosmeticImageFields on CosmeticImage {\n    id\n    kind\n    host\n    animated\n    ready\n    width\n    height\n    files {\n      name\n      width\n      height\n      isStatic\n    }\n  }\n": types.CosmeticImageFieldsFragmentDoc,
-    "\n  fragment BadgeFields on Badge {\n    id\n    name\n    tooltip\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": types.BadgeFieldsFragmentDoc,
-    "\n  fragment PaintFields on Paint {\n    id\n    name\n    kind\n    angle\n    repeat\n    shape\n    color\n    stops {\n      at\n      color\n    }\n    shadows {\n      x\n      y\n      radius\n      color\n    }\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": types.PaintFieldsFragmentDoc,
+    "\n  fragment BadgeFields on Badge {\n    id\n    name\n    tooltip\n    requiresSubscription\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": types.BadgeFieldsFragmentDoc,
+    "\n  fragment PaintFields on Paint {\n    id\n    name\n    kind\n    requiresSubscription\n    angle\n    repeat\n    shape\n    color\n    stops {\n      at\n      color\n    }\n    shadows {\n      x\n      y\n      radius\n      color\n    }\n    image {\n      ...CosmeticImageFields\n    }\n  }\n": types.PaintFieldsFragmentDoc,
     "\n  query Cosmetics {\n    cosmetics {\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n    }\n  }\n": types.CosmeticsDocument,
     "\n  query UserCosmetics($platform: Platform!, $userIds: [String!]!) {\n    userCosmetics(platform: $platform, userIds: $userIds) {\n      platformUserId\n      badgeId\n      paintId\n    }\n  }\n": types.UserCosmeticsDocument,
     "\n  query AccountCosmetics($accountIds: [String!]!) {\n    accountCosmetics(accountIds: $accountIds, withNameColor: true) {\n      accountId\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n      nameColor\n    }\n  }\n": types.AccountCosmeticsDocument,
     "\n  query AccountProfile($accountId: String!) {\n    accountProfile(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      identities {\n        platform\n        login\n        displayName\n      }\n      roles {\n        id\n        name\n        color\n      }\n      roleColor\n      activeSets {\n        platform\n        login\n        setId\n        setName\n      }\n      editors {\n        id\n        displayName\n        avatar\n      }\n      createdAt\n    }\n  }\n": types.AccountProfileDocument,
-    "\n  query MyCosmetics($accountId: String) {\n    myCosmetics(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      badgeId\n      paintId\n    }\n  }\n": types.MyCosmeticsDocument,
+    "\n  query MyCosmetics($accountId: String) {\n    myCosmetics(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      badgeId\n      paintId\n      subscribed\n      subscriptionEndsAt\n    }\n  }\n": types.MyCosmeticsDocument,
     "\n  mutation SelectCosmetics($badgeId: String, $paintId: String, $ownerId: String) {\n    selectCosmetics(badgeId: $badgeId, paintId: $paintId, ownerId: $ownerId) {\n      badgeId\n      paintId\n    }\n  }\n": types.SelectCosmeticsDocument,
     "\n  query CosmeticImage($id: String!) {\n    cosmeticImage(id: $id) {\n      ...CosmeticImageFields\n    }\n  }\n": types.CosmeticImageDocument,
     "\n  query Entitlements($kind: CosmeticKind!, $accountId: String, $cosmeticId: String, $page: Int, $perPage: Int) {\n    cosmeticEntitlements(kind: $kind, accountId: $accountId, cosmeticId: $cosmeticId, page: $page, perPage: $perPage) {\n      total\n      items {\n        account {\n          id\n          displayName\n          avatar\n        }\n        kind\n        cosmeticId\n        source\n        reason\n        grantedBy {\n          id\n          displayName\n        }\n        grantedAt\n      }\n    }\n  }\n": types.EntitlementsDocument,
@@ -315,6 +321,7 @@ const documents: Documents = {
     "\n  mutation UpdateBadge($id: String!, $input: UpdateBadgeInput!) {\n    updateBadge(id: $id, input: $input) {\n      ...BadgeFields\n    }\n  }\n": types.UpdateBadgeDocument,
     "\n  mutation RemakeCosmeticImage($id: String!) {\n    remakeCosmeticImage(id: $id) {\n      ...CosmeticImageFields\n    }\n  }\n": types.RemakeCosmeticImageDocument,
     "\n  mutation DeleteBadge($id: String!) {\n    deleteBadge(id: $id)\n  }\n": types.DeleteBadgeDocument,
+    "\n  mutation SetCosmeticRequiresSubscription($kind: CosmeticKind!, $id: String!, $required: Boolean!) {\n    setCosmeticRequiresSubscription(kind: $kind, id: $id, required: $required)\n  }\n": types.SetCosmeticRequiresSubscriptionDocument,
     "\n  mutation DeletePaint($id: String!) {\n    deletePaint(id: $id)\n  }\n": types.DeletePaintDocument,
     "\n  mutation GrantCosmetic($input: GrantCosmeticInput!) {\n    grantCosmetic(input: $input) {\n      cosmeticId\n    }\n  }\n": types.GrantCosmeticDocument,
     "\n  mutation RevokeCosmetic($accountId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $reason: String) {\n    revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)\n  }\n": types.RevokeCosmeticDocument,
@@ -460,16 +467,21 @@ const documents: Documents = {
     "\n  mutation StartCheckout($itemId: String!, $recipient: RecipientInput, $idempotencyKey: String) {\n    startCheckout(itemId: $itemId, recipient: $recipient, idempotencyKey: $idempotencyKey) {\n      order {\n        ...OrderFields\n      }\n      transactionId\n      checkoutUrl\n      clientToken\n      environment\n    }\n  }\n": types.StartCheckoutDocument,
     "\n  query Order($id: String!) {\n    order(id: $id) {\n      ...OrderFields\n    }\n  }\n": types.OrderDocument,
     "\n  query MyOrders($page: Int, $perPage: Int) {\n    myOrders(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n      }\n    }\n  }\n": types.MyOrdersDocument,
-    "\n  mutation RedeemCode($code: String!, $idempotencyKey: String) {\n    redeemCode(code: $code, idempotencyKey: $idempotencyKey) {\n      name\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n    }\n  }\n": types.RedeemCodeDocument,
+    "\n  mutation RedeemCode($code: String!, $idempotencyKey: String) {\n    redeemCode(code: $code, idempotencyKey: $idempotencyKey) {\n      name\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      subscriptionDays\n      subscriptionEndsAt\n      checkout {\n        transactionId\n        checkoutUrl\n        clientToken\n        environment\n        heldUntil\n      }\n    }\n  }\n": types.RedeemCodeDocument,
     "\n  mutation CreateShopItem($input: ShopItemInput!) {\n    createShopItem(input: $input) {\n      ...ShopItemFields\n    }\n  }\n": types.CreateShopItemDocument,
     "\n  mutation UpdateShopItem($id: String!, $input: ShopItemInput!) {\n    updateShopItem(id: $id, input: $input) {\n      ...ShopItemFields\n    }\n  }\n": types.UpdateShopItemDocument,
     "\n  mutation DeleteShopItem($id: String!) {\n    deleteShopItem(id: $id)\n  }\n": types.DeleteShopItemDocument,
     "\n  query AdminOrders($status: OrderStatus, $accountId: String, $itemId: String, $page: Int, $perPage: Int) {\n    orders(status: $status, accountId: $accountId, itemId: $itemId, page: $page, perPage: $perPage) {\n      total\n      items {\n        ...OrderFields\n        providerTransactionId\n        refundRejectedAt\n      }\n    }\n  }\n": types.AdminOrdersDocument,
     "\n  mutation RefundOrder($id: String!, $reason: String!) {\n    refundOrder(id: $id, reason: $reason) {\n      ...OrderFields\n      providerTransactionId\n      refundRejectedAt\n    }\n  }\n": types.RefundOrderDocument,
-    "\n  fragment CodeBatchFields on CodeBatch {\n    id\n    name\n    prefix\n    itemId\n    itemName\n    badgeIds\n    paintIds\n    eventIds\n    codeCount\n    usesPerCode\n    redemptions\n    expiresAt\n    disabledAt\n    createdBy {\n      id\n      displayName\n    }\n    createdAt\n  }\n": types.CodeBatchFieldsFragmentDoc,
+    "\n  fragment CodeBatchFields on CodeBatch {\n    id\n    name\n    prefix\n    itemId\n    itemName\n    badgeIds\n    paintIds\n    eventIds\n    codeCount\n    usesPerCode\n    redemptions\n    expiresAt\n    disabledAt\n    createdBy {\n      id\n      displayName\n    }\n    createdAt\n    custom\n    customCode\n    codeLength\n    maxUses\n    perAccountLimit\n    startsAt\n    note\n    subscriptionDays\n    requiresCheckout\n    checkoutPriceId\n    pending\n    disabledCodes\n    status\n  }\n": types.CodeBatchFieldsFragmentDoc,
     "\n  query CodeBatches($page: Int, $perPage: Int) {\n    codeBatches(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...CodeBatchFields\n      }\n    }\n  }\n": types.CodeBatchesDocument,
     "\n  mutation CreateCodeBatch($input: CodeBatchInput!) {\n    createCodeBatch(input: $input) {\n      batch {\n        ...CodeBatchFields\n      }\n      codes\n    }\n  }\n": types.CreateCodeBatchDocument,
     "\n  mutation DisableCodeBatch($id: String!) {\n    disableCodeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n": types.DisableCodeBatchDocument,
+    "\n  mutation EnableCodeBatch($id: String!) {\n    enableCodeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n": types.EnableCodeBatchDocument,
+    "\n  query CodeBatch($id: String!) {\n    codeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n": types.CodeBatchDocument,
+    "\n  query RedeemCodes($batchId: String!, $page: Int, $perPage: Int) {\n    redeemCodes(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        hint\n        uses\n        pending\n        disabledAt\n        createdAt\n      }\n    }\n  }\n": types.RedeemCodesDocument,
+    "\n  mutation SetRedeemCodeDisabled($id: String!, $disabled: Boolean!) {\n    setRedeemCodeDisabled(id: $id, disabled: $disabled) {\n      id\n      hint\n      uses\n      pending\n      disabledAt\n      createdAt\n    }\n  }\n": types.SetRedeemCodeDisabledDocument,
+    "\n  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {\n    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        codeId\n        codeHint\n        account {\n          id\n          displayName\n          avatar\n        }\n        status\n        redeemedAt\n        completedAt\n        heldUntil\n      }\n    }\n  }\n": types.CodeRedemptionsDocument,
     "\n  query ShopCounts($items: Boolean!, $orders: Boolean!, $codes: Boolean!) {\n    shopItems(all: true) @include(if: $items) {\n      id\n    }\n    orders(page: 1, perPage: 1) @include(if: $orders) {\n      total\n    }\n    codeBatches(page: 1, perPage: 1) @include(if: $codes) {\n      total\n    }\n  }\n": types.ShopCountsDocument,
     "\n  fragment AnnouncementFields on Announcement {\n    id\n    kind\n    text\n    linkUrl\n    linkLabel\n    badgeId\n    startsAt\n    endsAt\n    endedAt\n    createdAt\n    updatedAt\n    live\n    emote {\n      id\n      name\n      host\n      animated\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": types.AnnouncementFieldsFragmentDoc,
     "\n  query ActiveAnnouncement {\n    activeAnnouncement {\n      ...AnnouncementFields\n    }\n  }\n": types.ActiveAnnouncementDocument,
@@ -682,11 +694,11 @@ export function graphql(source: "\n  fragment CosmeticImageFields on CosmeticIma
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment BadgeFields on Badge {\n    id\n    name\n    tooltip\n    image {\n      ...CosmeticImageFields\n    }\n  }\n"): typeof import('./graphql').BadgeFieldsFragmentDoc;
+export function graphql(source: "\n  fragment BadgeFields on Badge {\n    id\n    name\n    tooltip\n    requiresSubscription\n    image {\n      ...CosmeticImageFields\n    }\n  }\n"): typeof import('./graphql').BadgeFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment PaintFields on Paint {\n    id\n    name\n    kind\n    angle\n    repeat\n    shape\n    color\n    stops {\n      at\n      color\n    }\n    shadows {\n      x\n      y\n      radius\n      color\n    }\n    image {\n      ...CosmeticImageFields\n    }\n  }\n"): typeof import('./graphql').PaintFieldsFragmentDoc;
+export function graphql(source: "\n  fragment PaintFields on Paint {\n    id\n    name\n    kind\n    requiresSubscription\n    angle\n    repeat\n    shape\n    color\n    stops {\n      at\n      color\n    }\n    shadows {\n      x\n      y\n      radius\n      color\n    }\n    image {\n      ...CosmeticImageFields\n    }\n  }\n"): typeof import('./graphql').PaintFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -706,7 +718,7 @@ export function graphql(source: "\n  query AccountProfile($accountId: String!) {
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query MyCosmetics($accountId: String) {\n    myCosmetics(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      badgeId\n      paintId\n    }\n  }\n"): typeof import('./graphql').MyCosmeticsDocument;
+export function graphql(source: "\n  query MyCosmetics($accountId: String) {\n    myCosmetics(accountId: $accountId) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      badgeId\n      paintId\n      subscribed\n      subscriptionEndsAt\n    }\n  }\n"): typeof import('./graphql').MyCosmeticsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -735,6 +747,10 @@ export function graphql(source: "\n  mutation RemakeCosmeticImage($id: String!) 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteBadge($id: String!) {\n    deleteBadge(id: $id)\n  }\n"): typeof import('./graphql').DeleteBadgeDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetCosmeticRequiresSubscription($kind: CosmeticKind!, $id: String!, $required: Boolean!) {\n    setCosmeticRequiresSubscription(kind: $kind, id: $id, required: $required)\n  }\n"): typeof import('./graphql').SetCosmeticRequiresSubscriptionDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1318,7 +1334,7 @@ export function graphql(source: "\n  query MyOrders($page: Int, $perPage: Int) {
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation RedeemCode($code: String!, $idempotencyKey: String) {\n    redeemCode(code: $code, idempotencyKey: $idempotencyKey) {\n      name\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n    }\n  }\n"): typeof import('./graphql').RedeemCodeDocument;
+export function graphql(source: "\n  mutation RedeemCode($code: String!, $idempotencyKey: String) {\n    redeemCode(code: $code, idempotencyKey: $idempotencyKey) {\n      name\n      badges {\n        ...BadgeFields\n      }\n      paints {\n        ...PaintFields\n      }\n      subscriptionDays\n      subscriptionEndsAt\n      checkout {\n        transactionId\n        checkoutUrl\n        clientToken\n        environment\n        heldUntil\n      }\n    }\n  }\n"): typeof import('./graphql').RedeemCodeDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1342,7 +1358,7 @@ export function graphql(source: "\n  mutation RefundOrder($id: String!, $reason:
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment CodeBatchFields on CodeBatch {\n    id\n    name\n    prefix\n    itemId\n    itemName\n    badgeIds\n    paintIds\n    eventIds\n    codeCount\n    usesPerCode\n    redemptions\n    expiresAt\n    disabledAt\n    createdBy {\n      id\n      displayName\n    }\n    createdAt\n  }\n"): typeof import('./graphql').CodeBatchFieldsFragmentDoc;
+export function graphql(source: "\n  fragment CodeBatchFields on CodeBatch {\n    id\n    name\n    prefix\n    itemId\n    itemName\n    badgeIds\n    paintIds\n    eventIds\n    codeCount\n    usesPerCode\n    redemptions\n    expiresAt\n    disabledAt\n    createdBy {\n      id\n      displayName\n    }\n    createdAt\n    custom\n    customCode\n    codeLength\n    maxUses\n    perAccountLimit\n    startsAt\n    note\n    subscriptionDays\n    requiresCheckout\n    checkoutPriceId\n    pending\n    disabledCodes\n    status\n  }\n"): typeof import('./graphql').CodeBatchFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1355,6 +1371,26 @@ export function graphql(source: "\n  mutation CreateCodeBatch($input: CodeBatchI
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DisableCodeBatch($id: String!) {\n    disableCodeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n"): typeof import('./graphql').DisableCodeBatchDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation EnableCodeBatch($id: String!) {\n    enableCodeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n"): typeof import('./graphql').EnableCodeBatchDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query CodeBatch($id: String!) {\n    codeBatch(id: $id) {\n      ...CodeBatchFields\n    }\n  }\n"): typeof import('./graphql').CodeBatchDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query RedeemCodes($batchId: String!, $page: Int, $perPage: Int) {\n    redeemCodes(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        id\n        hint\n        uses\n        pending\n        disabledAt\n        createdAt\n      }\n    }\n  }\n"): typeof import('./graphql').RedeemCodesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetRedeemCodeDisabled($id: String!, $disabled: Boolean!) {\n    setRedeemCodeDisabled(id: $id, disabled: $disabled) {\n      id\n      hint\n      uses\n      pending\n      disabledAt\n      createdAt\n    }\n  }\n"): typeof import('./graphql').SetRedeemCodeDisabledDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {\n    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        codeId\n        codeHint\n        account {\n          id\n          displayName\n          avatar\n        }\n        status\n        redeemedAt\n        completedAt\n        heldUntil\n      }\n    }\n  }\n"): typeof import('./graphql').CodeRedemptionsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
