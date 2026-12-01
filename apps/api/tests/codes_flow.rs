@@ -5,7 +5,7 @@
 //! account, the validity window, revoking one code, the redemption list, checkout-gated codes
 //! (held, handed out again, given on Paddle's completion, released on cancel), and subscriber-only
 //! cosmetics (picking refused, shown once subscribed, none again when the subscription lapses,
-//! still owned). Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips otherwise.
+//! still owned), and a running period giving the Subscriber role's limits. Runs when `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips otherwise.
 
 mod common;
 
@@ -20,6 +20,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use chrono::{DateTime, Duration, Utc};
 use common::TestDb;
+use cyex_tv_api::limits::{Limits, Rates};
 use cyex_tv_api::paddle::{Paddle, PaddleConfig, PaddleEnv, sign};
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
@@ -118,7 +119,7 @@ const CREATE: &str = "mutation($input: CodeBatchInput!) {
 const REDEEM: &str = "mutation($code: String!) { redeemCode(code: $code) {
     name badges { id } paints { id } subscriptionDays subscriptionEndsAt
     checkout { transactionId checkoutUrl clientToken environment heldUntil } } }";
-const CODES: &str = "query($b: String!) { redeemCodes(batchId: $b, perPage: 100) { total items { id hint uses pending disabledAt } } }";
+const CODES: &str = "query($b: String!, $page: Int) { redeemCodes(batchId: $b, page: $page, perPage: 100) { total items { id hint uses pending disabledAt } } }";
 const REDEMPTIONS: &str = "query($b: String!) { codeRedemptions(batchId: $b) { total items { codeId codeHint status account { id } completedAt heldUntil } } }";
 const BATCH: &str = "query($id: String!) { codeBatch(id: $id) { id status redemptions pending disabledCodes disabledAt } }";
 const MINE: &str = "{ myCosmetics { badgeId paintId subscribed subscriptionEndsAt badges { id requiresSubscription } paints { id requiresSubscription } } }";
@@ -128,8 +129,12 @@ impl World {
         let db = TestDb::new().await?;
         let cfg = AuthConfig::from_source(|_| None).unwrap();
         let (url, fake) = fake_paddle().await;
+        // Limits are read from the roles on every request, so a lapse shows at once.
         let mut state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
-            .with_cdn_url("https://cdn.example.test");
+            .with_cdn_url("https://cdn.example.test")
+            .with_limits(
+                Limits::new(Rates::default(), false).with_account_ttl(std::time::Duration::ZERO),
+            );
         if with_paddle {
             state = state.with_paddle(
                 Paddle::new(PaddleConfig {
@@ -362,14 +367,17 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
         assert!(!chars.contains(['0', '1', 'I', 'L', 'O']), "{c}");
     }
     // Staff see each code's last four characters, never the code.
-    let listed = w.gql(&staff, CODES, json!({ "b": id })).await;
-    assert_eq!(listed["data"]["redeemCodes"]["total"], 300);
-    let hints: HashSet<String> = listed["data"]["redeemCodes"]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["hint"].as_str().unwrap().to_owned())
-        .collect();
+    // Three pages of 100 (the most a page holds).
+    let mut hints: HashSet<String> = HashSet::new();
+    let mut listed = Value::Null;
+    for page in 1..=3 {
+        listed = w.gql(&staff, CODES, json!({ "b": id, "page": page })).await;
+        assert_eq!(listed["data"]["redeemCodes"]["total"], 300, "{listed}");
+        let items = listed["data"]["redeemCodes"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 100);
+        hints.extend(items.iter().map(|c| c["hint"].as_str().unwrap().to_owned()));
+        assert!(!listed.to_string().contains(&codes[0]));
+    }
     let last4 = |c: &str| {
         let chars: Vec<char> = c.chars().filter(char::is_ascii_alphanumeric).collect();
         chars[chars.len() - 4..].iter().collect::<String>()
@@ -379,7 +387,7 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
             .iter()
             .all(|c| hints.contains(&format!("…{}", last4(c))))
     );
-    assert!(!listed.to_string().contains(&codes[0]));
+    assert!(!listed.is_null());
 
     // A custom code: shown in full to staff, redeemed however it is typed.
     let (cid, ccodes, cbatch) = w
@@ -548,6 +556,8 @@ async fn limits_windows_revoking_and_the_redemption_list() {
     ];
     let badge = w.badge("Lim").await;
     let paint = w.paint("LimP").await;
+    // The revoke part gives a paint nobody here owns yet.
+    let other_paint = w.paint("RevP").await;
     // 3 codes, 2 uses each, 3 uses in all, one code per account.
     let (id, codes, batch) = w
         .batch(
@@ -615,7 +625,7 @@ async fn limits_windows_revoking_and_the_redemption_list() {
     let (rid, rcodes, _) = w
         .batch(
             &staff,
-            json!({ "name": "Revoke", "prefix": "", "count": 2, "paintIds": [paint] }),
+            json!({ "name": "Revoke", "prefix": "", "count": 2, "paintIds": [other_paint] }),
         )
         .await;
     let listed = w.gql(&staff, CODES, json!({ "b": rid })).await;
@@ -934,5 +944,94 @@ async fn subscriber_only_cosmetics_need_a_running_subscription() {
     assert!(r["errors"].is_null(), "{r}");
     let r = w.gql(&fan, select, json!({ "p": paint, "b": plain })).await;
     assert_eq!(code(&r), "subscription_required");
+    w.db.close().await;
+}
+
+/// The caller's effective per-account limits, by key.
+async fn effective(w: &World, user: &User) -> std::collections::HashMap<String, i64> {
+    let r = w
+        .gql(user, "{ limits { account { key effective } } }", json!({}))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    r["data"]["limits"]["account"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["key"].as_str().unwrap().to_owned(),
+                l["effective"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+async fn overrides(w: &World, id: Uuid) -> Vec<Value> {
+    let mut conn = w.db.conn().await;
+    roles::limit_overrides_of(&mut conn, id).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_running_period_counts_as_the_subscriber_role_for_every_limit() {
+    let Some(w) = World::new(false).await else {
+        return;
+    };
+    let staff = w.staff("701", &["codes.manage"]).await;
+    let fan = w.user("702").await;
+    // The Subscriber role (ADR 0038) raises three kinds of limit.
+    let role: Uuid = {
+        let mut conn = w.db.conn().await;
+        let id: Uuid = sqlx::query_scalar("SELECT id FROM roles WHERE lower(name) = 'subscriber'")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        roles::set_limits(
+            &mut conn,
+            id,
+            &json!({ "personal_set_slots": 10, "set_capacity_max": 2500, "uploads_per_hour": 77 }),
+        )
+        .await
+        .unwrap();
+        id
+    };
+    let before = effective(&w, &fan).await;
+    assert_eq!(before["set_capacity_max"], 1000);
+    assert_ne!(before["uploads_per_hour"], 77);
+    assert_eq!(before["personal_set_slots"], 3);
+
+    // A code with days: a period only, no role.
+    let (_, codes, _) = w
+        .batch(
+            &staff,
+            json!({ "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 3 }),
+        )
+        .await;
+    assert!(w.redeem(&fan, &codes[0]).await["errors"].is_null());
+    let during = effective(&w, &fan).await;
+    assert_eq!(during["set_capacity_max"], 2500);
+    assert_eq!(during["uploads_per_hour"], 77);
+    assert_eq!(during["personal_set_slots"], 10);
+    assert_eq!(overrides(&w, fan.id).await.len(), 1);
+
+    // Holding the role as well doesn't count it twice.
+    {
+        let mut conn = w.db.conn().await;
+        roles::assign(&mut conn, fan.id, role, None).await.unwrap();
+    }
+    assert_eq!(overrides(&w, fan.id).await.len(), 1);
+    assert_eq!(effective(&w, &fan).await, during);
+    {
+        let mut conn = w.db.conn().await;
+        roles::unassign(&mut conn, fan.id, role).await.unwrap();
+    }
+
+    // The period lapses: back to the defaults.
+    w.sql(
+        "UPDATE account_subscriptions SET starts_at = now() - interval '5 days', ends_at = now() - interval '1 minute' WHERE account_id = $1",
+        &ids::to_text(fan.id),
+    )
+    .await;
+    assert!(overrides(&w, fan.id).await.is_empty());
+    assert_eq!(effective(&w, &fan).await, before);
     w.db.close().await;
 }

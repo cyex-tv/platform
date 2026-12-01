@@ -1,6 +1,6 @@
 # 0047: Code generator, subscription grants, checkout-gated codes and subscriber-only cosmetics
 
-- Status: proposed
+- Status: accepted (owner decisions, 2026/12/01)
 - Date: 2026/12/01
 - Builds on: 0015 (chat cosmetics), 0016 (shop and redeem codes), 0038 (subscriber role), 0044 (event sets)
 
@@ -35,7 +35,7 @@ Any mix of: a shop item's cosmetics, any number of badges and paints, event sets
 ### Subscriptions
 - **The "subscription effect" is days of the subscriber plan**, added after any running period (so two 30-day codes give 60 days). There are no tiers in cyex.tv, so there is no tier field; `plan` is always `subscriber`.
 - **Model:** a new table `account_subscriptions` (account, plan, source `code` | `staff` | `purchase`, the code and batch, `starts_at`, `ends_at`, `revoked_at`). Only codes write it for now. `accountSubscriptions` (staff) now lists these periods with `PAST` / `CURRENT` / `FUTURE`.
-- **Who is a subscriber:** `account_is_subscriber(account)` is now *a running period* **or** a role with `personal_set_slots` (ADR 0038, unchanged). The review queue order (ADR 0042) follows. A running period also gives the personal-set slots of the role named "Subscriber" (`personal_set_capacity`), as if the account held it. A role was considered instead of the table (assign the Subscriber role for N days): every role read would then need an expiry check, and the role path has no notion of time; a table of periods keeps "until when" exact and auditable, and leaves roles as they are.
+- **Who is a subscriber:** `account_is_subscriber(account)` is now *a running period* **or** a role with `personal_set_slots` (ADR 0038, unchanged). The review queue order (ADR 0042) follows. **While a period runs, the account counts as holding the role named "Subscriber" for every role limit** (owner decision 3): set capacity, personal-set slots, upload counts, media limits and the per-account rates. It is done where role limits are read for an account, `roles::limit_overrides_of`, which every effective-limit read goes through (`Limits::load`, so `limits.account`, uploads, sets and the rest), and in SQL in `personal_set_capacity`. Each role is listed once, so holding the role and a period gives its limits once. A grant forgets the account's cached limits; a lapse shows within the 30 s the cache keeps them. A role was considered instead of the table (assign the Subscriber role for N days): every role read would then need an expiry check, and the role path has no notion of time; a table of periods keeps "until when" exact and auditable, and leaves roles as they are.
 - **Lapse** needs no job: everything that asks reads `ends_at > now()` at the time.
 
 ### Checkout-gated codes ("payment processor onboarding")
@@ -55,6 +55,12 @@ Any mix of: a shop item's cosmetics, any number of badges and paints, event sets
 - New error codes: `code_not_started`, `code_limit_reached`, `already_subscribed`, `code_taken`, `bad_custom_code`, `bad_length`, `bad_max_uses`, `bad_account_limit`, `bad_days`, `bad_window`, `bad_checkout`, `subscription_required`.
 - Additive only: new optional input fields, new fields with defaults, new types (`CodeBatchStatus`, `RedeemCodeEntry`, `RedeemCodeEntryPage`, `CodeRedemption`, `CodeRedemptionPage`, `CodeRedemptionStatus`, `CodeCheckout`), queries `codeBatch`, `redeemCodes`, `codeRedemptions`, mutations `enableCodeBatch`, `setRedeemCodeDisabled`, `setCosmeticRequiresSubscription`. Wider accepted ranges (`usesPerCode`, an empty prefix) accept more than before and refuse nothing that worked.
 - Migration `20270106000101_code_generator.sql`.
+
+## Owner decisions (2026/12/01)
+1. The checkout flag is set per batch by staff (as built), not automatically on codes with days.
+2. A subscriber is an account with a running period **or** one holding the Subscriber role (a role with `personal_set_slots`).
+3. A running period acts like holding the role named "Subscriber" for every role limit while it lasts, not only personal-set slots (above).
+4. Custom codes stay visible in full to `codes.manage`; generated codes are never shown again.
 
 ## Consequences
 - **What is missing for a sold subscription:** cyex.tv does not sell a subscription plan yet. A checkout-gated code's Paddle price can be a recurring price with a trial, and Paddle will then bill after the trial, but cyex.tv does not yet handle `subscription.*` webhooks: renewals do not extend `account_subscriptions`, and a cancelled Paddle subscription does not end a period. Until that exists, use a one-off price (for example 0, to collect details) or accept that the code's days are what the person gets. The owner sets up the Paddle product and price and puts the price ID on the batch.

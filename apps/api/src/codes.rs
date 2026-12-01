@@ -990,6 +990,8 @@ async fn give(
     let cosmetics = Cosmetics::load(state, tx, granted.iter()).await?;
     let (badges, paints) = cosmetics.of(&granted);
     let ends = if period.is_some() {
+        // A running period counts as the Subscriber role for every role limit: read them again.
+        state.limits.forget(account);
         subs::ends_at(tx, account).await.map_err(db_error)?
     } else {
         None
@@ -1083,7 +1085,10 @@ pub async fn redeem(
         ));
     }
     if batch.requires_checkout {
-        drop(tx);
+        // Let go of the row locks before the checkout takes them again on another connection:
+        // a dropped transaction only rolls back when its connection is used next.
+        tx.rollback().await.map_err(sqlx_error)?;
+        drop(conn);
         return start_checkout(state, caller, &batch, &code, mine).await;
     }
     let out = give(
@@ -1097,6 +1102,9 @@ pub async fn redeem(
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
+    if batch.subscription_days.is_some() {
+        state.limits.forget(caller.account_id);
+    }
     Ok(out)
 }
 
