@@ -528,6 +528,27 @@ export type LimitGroup =
   /** Uploads an hour, and how many may wait for review. */
   | 'UPLOADS';
 
+/**
+ * The main writing system of an emote's name and tags. `Latin` also stands for "no letters at
+ * all" (digits and symbols only).
+ */
+export type NameScript =
+  | 'ARABIC'
+  /** Han characters with no kana or hangul next to them. */
+  | 'CHINESE'
+  | 'CYRILLIC'
+  | 'DEVANAGARI'
+  | 'GREEK'
+  | 'HEBREW'
+  /** Any kana (with or without Han characters). */
+  | 'JAPANESE'
+  /** Any hangul (with or without Han characters). */
+  | 'KOREAN'
+  | 'LATIN'
+  /** Letters of any other script. */
+  | 'OTHER'
+  | 'THAI';
+
 export type NotificationPrefInput = {
   kind: string;
   notify: boolean;
@@ -653,6 +674,8 @@ export type RestrictionKind =
  * uploads first, newest first (ADR 0042).
  */
 export type ReviewQueueFilter = {
+  /** Only emotes uploaded from this country (two letters, any case; ADR 0046). */
+  country?: string | null | undefined;
   /**
    * Newest (or Z) first. Default: for upload and review time, what `reviewQueue(order:)`
    * says (newest first unless `OLDEST`, ADR 0042); for names, A first.
@@ -660,6 +683,10 @@ export type ReviewQueueFilter = {
   descending?: boolean | null | undefined;
   /** Only emotes whose personal use is in this state (ADR 0039), for example `APPROVED`. */
   personalUse?: ApprovalState | null | undefined;
+  /** Only emotes uploaded from this region (`UNKNOWN`: no country recorded; ADR 0046). */
+  region?: UploadRegion | null | undefined;
+  /** Only emotes whose name and tags are mainly in this script (ADR 0046). */
+  script?: NameScript | null | undefined;
   /** Part of the emote's name or of its uploader's login or display name, any case. */
   search?: string | null | undefined;
   sort?: ReviewSort | null | undefined;
@@ -907,6 +934,27 @@ export type UpdateWebhookInput = {
   events?: Array<EventType> | null | undefined;
   url?: string | null | undefined;
 };
+
+/**
+ * Where in the world an upload came from, by its country. `Unknown` when no country was
+ * recorded (uploads from before this was stored, imports, or Cloudflare didn't say).
+ */
+export type UploadRegion =
+  /** Russia, Belarus, Ukraine, Kazakhstan and the other former Soviet states outside the EU. */
+  | 'CIS'
+  | 'EAST_ASIA'
+  | 'EUROPE'
+  /** Mexico, Central and South America and the Caribbean. */
+  | 'LATIN_AMERICA'
+  | 'MIDDLE_EAST_NORTH_AFRICA'
+  | 'NORTH_AMERICA'
+  | 'OCEANIA'
+  /** A country in none of the others (Antarctica and the like). */
+  | 'OTHER'
+  | 'SOUTHEAST_ASIA'
+  | 'SOUTH_ASIA'
+  | 'SUB_SAHARAN_AFRICA'
+  | 'UNKNOWN';
 
 export type StudioPaintFieldsFragment = { id: string, name: string, kind: PaintKind, angle: number, repeat: boolean, shape: PaintShape, color: string | null, updatedAt: string, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, host: string, ready: boolean, width: number, height: number, animated: boolean, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, isStatic: boolean }> } | null };
 
@@ -1953,7 +2001,14 @@ export type ReviewQueueQueryVariables = Exact<{
 }>;
 
 
-export type ReviewQueueQuery = { reviewQueue: { total: number, subscriberIds: Array<string>, counts: { pending: number, public: number, limited: number, personal: number }, items: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+export type ReviewQueueQuery = { reviewQueue: { total: number, subscriberIds: Array<string>, counts: { pending: number, public: number, limited: number, personal: number }, items: Array<{ uploadCountry: string | null, uploadRegion: UploadRegion | null, nameScript: NameScript | null, id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+
+export type ReviewQueueFacetsQueryVariables = Exact<{
+  filter?: ReviewQueueFilter | null | undefined;
+}>;
+
+
+export type ReviewQueueFacetsQuery = { reviewQueueFacets: { regions: Array<{ key: string, count: number }>, countries: Array<{ key: string, count: number }>, scripts: Array<{ key: string, count: number }> } };
 
 export type ApproveMutationVariables = Exact<{
   id: string;
@@ -1992,9 +2047,16 @@ export type DeleteEmoteNoteMutationVariables = Exact<{
 
 export type DeleteEmoteNoteMutation = { deleteEmoteNote: boolean };
 
+export type ReviewUploaderNamesQueryVariables = Exact<{
+  accountIds: Array<string> | string;
+}>;
+
+
+export type ReviewUploaderNamesQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, paint: { id: string, name: string, kind: PaintKind, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+
 export type RejectMutationVariables = Exact<{
   id: string;
-  reason: string;
+  reason?: string | null | undefined;
 }>;
 
 
@@ -6480,6 +6542,9 @@ export const ReviewQueueDocument = new TypedDocumentString(`
     subscriberIds
     items {
       ...EmoteFields
+      uploadCountry
+      uploadRegion
+      nameScript
     }
   }
 }
@@ -6522,6 +6587,24 @@ export const ReviewQueueDocument = new TypedDocumentString(`
     isStatic
   }
 }`) as unknown as TypedDocumentString<ReviewQueueQuery, ReviewQueueQueryVariables>;
+export const ReviewQueueFacetsDocument = new TypedDocumentString(`
+    query ReviewQueueFacets($filter: ReviewQueueFilter) {
+  reviewQueueFacets(filter: $filter) {
+    regions {
+      key
+      count
+    }
+    countries {
+      key
+      count
+    }
+    scripts {
+      key
+      count
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ReviewQueueFacetsQuery, ReviewQueueFacetsQueryVariables>;
 export const ApproveDocument = new TypedDocumentString(`
     mutation Approve($id: String!, $visibility: EmoteVisibility) {
   approveEmote(id: $id, visibility: $visibility) {
@@ -6568,8 +6651,55 @@ export const DeleteEmoteNoteDocument = new TypedDocumentString(`
   deleteEmoteNote(id: $id)
 }
     `) as unknown as TypedDocumentString<DeleteEmoteNoteMutation, DeleteEmoteNoteMutationVariables>;
+export const ReviewUploaderNamesDocument = new TypedDocumentString(`
+    query ReviewUploaderNames($accountIds: [String!]!) {
+  accountCosmetics(accountIds: $accountIds, withNameColor: true) {
+    accountId
+    paint {
+      ...PaintFields
+    }
+    nameColor
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}`) as unknown as TypedDocumentString<ReviewUploaderNamesQuery, ReviewUploaderNamesQueryVariables>;
 export const RejectDocument = new TypedDocumentString(`
-    mutation Reject($id: String!, $reason: String!) {
+    mutation Reject($id: String!, $reason: String) {
   rejectEmote(id: $id, reason: $reason) {
     id
     state

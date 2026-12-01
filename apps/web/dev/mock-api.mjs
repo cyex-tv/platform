@@ -68,7 +68,7 @@ function newFields(q, v, session, admin = false) {
   }
   if (has('accountProfile')) parts.push({ data: { accountProfile: accountProfile(id) } });
   if (has('accountCosmetics')) {
-    const list = accountCosmetics(v.accountIds ?? v.ids);
+    const list = accountCosmetics(v.accountIds ?? v.ids, /withNameColor\s*:\s*true/.test(q) || v.withNameColor === true);
     parts.push(list === null ? err('Look up at most 100 accounts at once.', 'too_many') : { data: { accountCosmetics: list } });
   }
   if (/\blimits\s*\{/.test(q)) parts.push({ data: { limits: limitsAnswer(session) } });

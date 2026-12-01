@@ -1,7 +1,7 @@
 // Mock API: signed in/review. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OWNERS } from '../config.mjs';
 import { GLOBAL } from '../set-data.mjs';
-import { CLOSED_REPORTS, FILE_EMOTES, INSTANT_FLAG, KARMA, KARMA_EVENTS, NSFW_REFUSAL, instantFlagOf, karmaHistoryOf, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, setReviewReasons } from '../review.mjs';
+import { CLOSED_REPORTS, FILE_EMOTES, INSTANT_FLAG, KARMA, KARMA_EVENTS, NSFW_REFUSAL, instantFlagOf, karmaHistoryOf, karmaOf, PENDING, REPORTS, REQUEUED, RESOLVED, REVIEW_REASONS, batchIds, decideListing, duplicatesOf, personalPending, logEmote, rejectOutright, reviewApprovals, reviewQueueAnswer, reviewQueueFacets, setReviewReasons } from '../review.mjs';
 import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
@@ -38,14 +38,24 @@ export function signedInReview(op, body, v, ADMIN) {
     case 'ReviewQueue':
       if (!ADMIN) return err('Requires emotes.review.', 'forbidden');
       return reviewQueueAnswer(v);
+    case 'ReviewQueueFacets': {
+      if (!ADMIN) return err('Requires emotes.review.', 'forbidden');
+      const facets = reviewQueueFacets(v);
+      if (!facets) return err('A country is a two-letter code such as DE.', 'bad_country');
+      return { data: { reviewQueueFacets: facets } };
+    }
     case 'Approve':
     case 'Reject': {
       const at = PENDING.findIndex((x) => x.id === v.id);
       if (at < 0) return err('Only pending emotes can be approved or rejected.', 'not_pending');
       const e = PENDING[at];
+      // The reason is optional (ADR 0046): left out, null or blank is none.
+      const why = String(v.reason ?? '').trim();
+      if (op === 'Reject' && why.length > 500) return err('Reasons can be up to 500 characters. The uploader will see it.', 'bad_reason');
       if (op === 'Approve') settle(e, v.visibility);
       else rejectOutright(e);
-      logEmote(e.id, op === 'Approve' ? 'emote.approved' : 'emote.rejected', { state: e.state.toLowerCase(), reason: v.reason ?? null, visibility: e.visibility.toLowerCase() });
+      logEmote(e.id, op === 'Approve' ? 'emote.approved' : 'emote.rejected', { state: e.state.toLowerCase(), reason: why || null, visibility: e.visibility.toLowerCase() });
+      if (op === 'Reject') tell(e, 'emote.rejected', { emote_id: e.id, name: e.name, reason: why || null });
       return { data: { [op === 'Approve' ? 'approveEmote' : 'rejectEmote']: { id: e.id, state: e.state, visibility: e.visibility } } };
     }
     case 'ReviewEmotes': {
@@ -53,7 +63,8 @@ export function signedInReview(op, body, v, ADMIN) {
       const ids = batchIds(v.ids);
       if (!ids.length || ids.length > 100) return err('Pick 1 to 100 at a time.', 'bad_batch');
       const reason = (v.reason ?? '').trim();
-      if (v.verdict === 'REJECT' && (!reason || reason.length > 500)) return err('Give a reason of 1 to 500 characters; the uploader sees it.', 'bad_reason');
+      // A rejection's reason is optional (ADR 0046).
+      if (v.verdict === 'REJECT' && reason.length > 500) return err('Reasons can be up to 500 characters. The uploader will see it.', 'bad_reason');
       if (v.verdict === 'REJECT' && v.visibility) return err('A rejection doesn’t take a visibility.', 'bad_visibility');
       const done = [], failed = [];
       for (const id of ids) {
