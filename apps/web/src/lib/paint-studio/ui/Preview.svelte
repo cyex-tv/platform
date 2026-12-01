@@ -8,6 +8,7 @@
 
   type Props = { paint: StudioPaint; imageUrl?: string | null; name: string; onname: (n: string) => void };
   let { paint, imageUrl = null, name, onname }: Props = $props();
+  const uid = $props.id();
 
   const SAMPLES = ['lumen_fox', 'quietoak', 'nora_byte', 'pixelmoth', 'Ab', 'sunnyfern_streams_daily'];
   const style = $derived(paintStyleText(paint, imageUrl));
@@ -22,15 +23,15 @@
   ];
 </script>
 
-<section class="ps-panel ps-previewpanel" aria-labelledby="ps-preview-h">
+<section class="ps-panel ps-previewpanel" aria-labelledby="{uid}-h">
   <header>
-    <h2 id="ps-preview-h">Preview</h2>
+    <h2 id="{uid}-h">Preview</h2>
     <Seg label="Preview view" value={view} onchange={(v) => (view = v)} options={[{ value: 'names', label: 'Names' }, { value: 'chat', label: 'In chat' }]} />
   </header>
   <div class="ps-body">
     <div class="ps-field">
-      <label for="ps-tryname">Name to preview</label>
-      <input id="ps-tryname" class="ps-text" type="text" maxlength="25" autocomplete="off" spellcheck="false" value={name} placeholder="lumen_fox" oninput={(e) => onname(e.currentTarget.value)} />
+      <label for="{uid}-name">Name to preview</label>
+      <input id="{uid}-name" class="ps-text" type="text" maxlength="25" autocomplete="off" spellcheck="false" value={name} placeholder="lumen_fox" oninput={(e) => onname(e.currentTarget.value)} />
     </div>
     {#if view === 'names'}
       <div class="ps-stages">

@@ -3,13 +3,12 @@
   import { clonePaint, type Issue, type StudioPaint } from '../format';
   import { paintStyleText } from '../css';
   import { presetGround, STATIC_PRESETS } from '../presets';
-  import Glyph from './Glyph.svelte';
   import Seg from './Seg.svelte';
   import Slider from './Slider.svelte';
   import Stops from './Stops.svelte';
 
-  type Props = { paint: StudioPaint; issues: Issue[]; onchange: (p: Partial<StudioPaint>) => void; onsurprise?: () => void; part?: 'lib' | 'params' | 'both' };
-  let { paint, issues, onchange, onsurprise, part = 'both' }: Props = $props();
+  type Props = { paint: StudioPaint; issues: Issue[]; onchange: (p: Partial<StudioPaint>) => void; part?: 'lib' | 'params' | 'both' };
+  let { paint, issues, onchange, part = 'both' }: Props = $props();
   const angleIssue = $derived(issues.find((i) => i.field === 'angle')?.message ?? null);
 
   function usePreset(p: StudioPaint) {
@@ -20,10 +19,7 @@
 
 {#if part !== 'params'}
 <section class="ps-panel" aria-labelledby="ps-presets-h">
-  <header>
-    <h2 id="ps-presets-h">Presets</h2>
-    {#if onsurprise}<button type="button" class="ui-btn ghost small" onclick={onsurprise}><Glyph name="shuffle" /> Surprise me</button>{/if}
-  </header>
+  <header><h2 id="ps-presets-h">Presets</h2></header>
   <div class="ps-body">
     <div class="ps-presets">
       {#each STATIC_PRESETS as p (p.name)}

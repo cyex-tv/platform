@@ -173,7 +173,7 @@ check('the profile band shows the new badge', bandBadge.includes('/cosmetics/upl
 
 // ---------------------------------------------------------------- 2. paint from the studio
 await go('/admin/cosmetics/paints/studio');
-await click(`[...document.querySelectorAll('button, [role=radio]')].find((b) => /Animated or picture/.test(b.textContent))`);
+await click(`[...document.querySelectorAll('button, [role=radio]')].find((b) => b.textContent.trim() === 'Animated')`);
 await until(`/Rendering preview|Paused/.test(document.body.innerText) || !!document.querySelector('.ps-stage .ps-painted[style*="blob:"]')`, 20000);
 const paintName = `Icy Wave ${Date.now() % 100000}`;
 await typeInto(`document.querySelector('#ps-name')`, paintName);
