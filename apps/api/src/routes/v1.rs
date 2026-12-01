@@ -341,6 +341,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
 async fn upload_emote(
     State(state): State<AppState>,
     MaybeCaller(caller): MaybeCaller,
+    headers: HeaderMap,
     mut form: Multipart,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
@@ -436,6 +437,7 @@ async fn upload_emote(
             flags,
             owner_id,
             file: file.into(),
+            country: upload::request_country(&state, &headers),
         },
     )
     .await?;

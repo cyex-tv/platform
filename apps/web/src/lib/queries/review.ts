@@ -36,6 +36,30 @@ export const REVIEW_QUEUE = graphql(`
       subscriberIds
       items {
         ...EmoteFields
+        uploadCountry
+        uploadRegion
+        nameScript
+      }
+    }
+  }
+`);
+
+// How the read above splits by upload region, country and name script (ADR 0046), for the
+// queue's filter chips. Each list ignores its own filter. Staff only, as reviewQueue.
+export const REVIEW_QUEUE_FACETS = graphql(`
+  query ReviewQueueFacets($filter: ReviewQueueFilter) {
+    reviewQueueFacets(filter: $filter) {
+      regions {
+        key
+        count
+      }
+      countries {
+        key
+        count
+      }
+      scripts {
+        key
+        count
       }
     }
   }
@@ -92,8 +116,24 @@ export const DELETE_EMOTE_NOTE = graphql(`
   }
 `);
 
+// How the queue's uploaders' names look: the paint they show, else the colour of their most
+// senior public role (nameColor, null for the default user role). Accounts with neither are
+// left out.
+export const REVIEW_UPLOADER_NAMES = graphql(`
+  query ReviewUploaderNames($accountIds: [String!]!) {
+    accountCosmetics(accountIds: $accountIds, withNameColor: true) {
+      accountId
+      paint {
+        ...PaintFields
+      }
+      nameColor
+    }
+  }
+`);
+
+// The reason is optional: left out, null or blank rejects without one.
 export const REJECT = graphql(`
-  mutation Reject($id: String!, $reason: String!) {
+  mutation Reject($id: String!, $reason: String) {
     rejectEmote(id: $id, reason: $reason) {
       id
       state

@@ -117,6 +117,20 @@ pub fn too_large_for(limits: &Limits) -> ApiError {
     )))
 }
 
+/// The country a request came from, from Cloudflare's `CF-IPCountry` (ADR 0046): only when the
+/// API trusts Cloudflare's headers (`CYEX_TV_TRUST_CLOUDFLARE=true`, as for `CF-Connecting-IP`),
+/// so a request that reaches the API another way can't name one. `XX`, `T1`, empty and
+/// malformed values are none. Never the IP.
+pub fn request_country(state: &AppState, headers: &axum::http::HeaderMap) -> Option<String> {
+    if !state.limits.trust_cloudflare {
+        return None;
+    }
+    headers
+        .get("cf-ipcountry")
+        .and_then(|v| v.to_str().ok())
+        .and_then(cyex_tv_shared::review_hints::parse_country)
+}
+
 /// What the form gave us.
 pub struct Upload {
     pub name: String,
@@ -126,6 +140,9 @@ pub struct Upload {
     /// own when `None` or empty.
     pub owner_id: Option<String>,
     pub file: Bytes,
+    /// The country the request came from (Cloudflare's `CF-IPCountry`, already checked with
+    /// `review_hints::parse_country`; ADR 0046). Staff see it in review; never the IP.
+    pub country: Option<String>,
 }
 
 /// The flags an upload may set at once; all off unless the form says otherwise. Uploads are public
@@ -671,6 +688,11 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     .map_err(db_error)?;
     if !tags.is_empty() {
         emotes::set_tags(&mut tx, emote.id, &tags)
+            .await
+            .map_err(db_error)?;
+    }
+    if input.country.is_some() {
+        emotes::set_upload_country(&mut tx, emote.id, input.country.as_deref())
             .await
             .map_err(db_error)?;
     }

@@ -605,11 +605,13 @@ pub async fn sees_unreleased(conn: &mut PgConnection, caller: &Caller) -> ApiRes
         .any(|p| p.starts_with("cosmetics.")))
 }
 
-/// What up to 100 accounts show, with the badges and paints themselves. Only live accounts
-/// showing something are listed; unknown IDs are skipped.
+/// What up to 100 accounts show, with the badges and paints themselves and the name colour of
+/// their roles. Only live accounts showing a badge or paint are listed, and with
+/// `with_name_color` also those with only a name colour; unknown IDs are skipped.
 pub async fn account_cosmetics(
     state: &AppState,
     raw_ids: &[String],
+    with_name_color: bool,
 ) -> ApiResult<Vec<cyex_tv_shared::model::AccountCosmetics>> {
     if raw_ids.len() > 100 {
         return Err(ApiError::limit(
@@ -629,9 +631,20 @@ pub async fn account_cosmetics(
         return Ok(Vec::new());
     }
     let mut conn = errors::conn(state).await?;
-    let picks = db::selections_for_accounts(&mut conn, &wanted)
+    let mut picks = db::selections_for_accounts(&mut conn, &wanted)
         .await
         .map_err(db_error)?;
+    let colors = cyex_tv_db::roles::name_colors(&mut conn, &wanted)
+        .await
+        .map_err(db_error)?;
+    if with_name_color {
+        for account in colors.keys() {
+            if !picks.iter().any(|p| p.0 == *account) {
+                picks.push((*account, None, None));
+            }
+        }
+        picks.sort_by_key(|p| p.0);
+    }
     let badge_ids: Vec<Uuid> = picks.iter().filter_map(|p| p.1).collect();
     let paint_ids: Vec<Uuid> = picks.iter().filter_map(|p| p.2).collect();
     let (badges, paints) = build(
@@ -656,9 +669,12 @@ pub async fn account_cosmetics(
                 account_id: ids::to_text(account),
                 badge,
                 paint,
+                name_color: colors.get(&account).cloned(),
             }
         })
-        .filter(|c| c.badge.is_some() || c.paint.is_some())
+        .filter(|c| {
+            c.badge.is_some() || c.paint.is_some() || (with_name_color && c.name_color.is_some())
+        })
         .collect())
 }
 

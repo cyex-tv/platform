@@ -93,6 +93,18 @@ const DIFFERENCES: &[Difference] = &[
         reason: "Deleted emotes are for the website's staff only (owner decision 2026/11/30): REST never answers a deleted emote, so its emotes never carry `deleted`; GraphQL has it, null for every live emote.",
     },
     Difference {
+        key: "field:Emote.uploadCountry",
+        reason: "Review hints for staff only (ADR 0046): filled on `reviewQueue` items and null everywhere else in GraphQL; REST never carries them.",
+    },
+    Difference {
+        key: "field:Emote.uploadRegion",
+        reason: "Review hints for staff only (ADR 0046): filled on `reviewQueue` items and null everywhere else in GraphQL; REST never carries them.",
+    },
+    Difference {
+        key: "field:Emote.nameScript",
+        reason: "Review hints for staff only (ADR 0046): filled on `reviewQueue` items and null everywhere else in GraphQL; REST never carries them.",
+    },
+    Difference {
         key: "errors",
         reason: "REST errors are `{ code, message, details }` with a status; GraphQL's are `errors[].extensions` with the same `code`, `limit` and `current` (ADR 0008, 0032).",
     },

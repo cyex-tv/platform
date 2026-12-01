@@ -3,8 +3,8 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     ApprovalsInput, AuditEntry, BatchOutcome, DuplicateCandidate, Emote, EmoteNote,
-    EmoteVisibility, KarmaHistory, LoginMatch, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder,
-    ReviewVerdict, UploaderKarma,
+    EmoteVisibility, KarmaHistory, LoginMatch, ReviewQueue, ReviewQueueFacets, ReviewQueueFilter,
+    ReviewQueueOrder, ReviewVerdict, UploaderKarma,
 };
 use cyex_tv_shared::permissions;
 
@@ -51,6 +51,21 @@ impl ReviewQuery {
         )
         .await
         .map_err(api_error)
+    }
+
+    /// How the emotes `reviewQueue(filter:)` would list split by upload region, upload country
+    /// and name script (ADR 0046), most first, for the queue's filter chips. Each list ignores its
+    /// own filter (regions and countries ignore `country` and `region`, scripts ignore `script`).
+    /// The same permissions as `reviewQueue`.
+    async fn review_queue_facets(
+        &self,
+        ctx: &Context<'_>,
+        filter: Option<ReviewQueueFilter>,
+    ) -> Result<ReviewQueueFacets> {
+        let caller = caller(ctx)?;
+        moderation::review_queue_facets(state(ctx), caller, filter.as_ref())
+            .await
+            .map_err(api_error)
     }
 
     /// Emotes that may duplicate one in the review queue: the same file (sha256) first, then
@@ -257,15 +272,21 @@ impl ReviewMutation {
             .map_err(api_error)
     }
 
-    /// Reject a pending emote with a reason. Needs `emotes.review`. Audited.
-    async fn reject_emote(&self, ctx: &Context<'_>, id: String, reason: String) -> Result<Emote> {
+    /// Reject a pending emote, with a reason (up to 500 characters; the uploader sees it) or
+    /// without one (left out, null or blank). Needs `emotes.review`. Audited.
+    async fn reject_emote(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        reason: Option<String>,
+    ) -> Result<Emote> {
         let caller = caller(ctx)?;
-        moderation::reject(state(ctx), caller, &id, &reason)
+        moderation::reject(state(ctx), caller, &id, reason.as_deref())
             .await
             .map_err(api_error)
     }
 
-    /// Approve (optionally as `visibility`) or reject (with `reason`) up to 100 pending emotes in
+    /// Approve (optionally as `visibility`) or reject (with an optional `reason`) up to 100 pending emotes in
     /// one step. All of it commits together, with one audit row and one notice per emote; emotes
     /// that aren't pending are left alone and listed in `failed`. Needs `emotes.review`.
     /// `idempotencyKey` (optional UUID): a retry with it within 24 hours answers the first
@@ -310,8 +331,8 @@ impl ReviewMutation {
 
     /// Decide the public listing, personal use or both of up to 100 emotes (ADR 0039): the main
     /// queue's Approve both, each part on its own, the personal queue and the edit dialog. The
-    /// listing needs `emotes.review`, personal use `emotes.review_personal`; a `DENY` needs a
-    /// `reason` (`bad_approvals`). With `onlyPending` (default true) a part that was already
+    /// listing needs `emotes.review`, personal use `emotes.review_personal`; `reason` is
+    /// optional, also for a `DENY`. With `onlyPending` (default true) a part that was already
     /// decided is skipped and an emote with nothing pending left is listed in `failed`
     /// (`not_pending`). All of it commits together, with one audit row (`emote.approved` for the
     /// first listing verdict, else `emote.approvals_changed`) and one notice per emote.

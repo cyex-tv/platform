@@ -337,6 +337,29 @@ pub fn ring_color(roles: &[Role]) -> Option<&str> {
         .and_then(|r| r.color.as_deref())
 }
 
+/// The name colour of each of `account_ids` that has one, as [`ring_color`] picks it: the
+/// `#rrggbb` of its most senior role that has a colour and is shown publicly (at equal
+/// positions the name first alphabetically). Accounts with none (the default user role has no
+/// colour), deleted and blocked ones are missing.
+pub async fn name_colors(
+    conn: &mut PgConnection,
+    account_ids: &[Uuid],
+) -> DbResult<std::collections::HashMap<Uuid, String>> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (ar.account_id) ar.account_id, r.color
+         FROM account_roles ar
+         JOIN roles r ON r.id = ar.role_id
+         JOIN accounts a ON a.id = ar.account_id AND a.deleted_at IS NULL
+              AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+         WHERE ar.account_id = ANY($1) AND r.public AND NOT r.invisible AND r.color IS NOT NULL
+         ORDER BY ar.account_id, r.position DESC, lower(r.name)",
+    )
+    .bind(account_ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The built-in role `system` (`user`, `admin` or `root`).
 pub async fn system(conn: &mut PgConnection, system: &str) -> DbResult<Option<Role>> {
     Ok(
