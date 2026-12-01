@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use cyex_tv_shared::model::{ApprovalState, EmoteState};
+use cyex_tv_shared::review_hints::NameScript;
 use sqlx::{Connection, FromRow, PgConnection};
 use uuid::Uuid;
 
@@ -61,8 +62,8 @@ const EMOTE: &str = "id, owner_account_id, file_id, name, zero_width, private, u
 pub async fn create(conn: &mut PgConnection, new: &NewEmote<'_>) -> DbResult<Emote> {
     Ok(sqlx::query_as(&format!(
         "INSERT INTO emotes (id, owner_account_id, file_id, name, animated, zero_width, private,
-                             nsfw, unlisted)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                             nsfw, unlisted, name_script)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING {EMOTE}"
     ))
     .bind(new_id())
@@ -74,8 +75,48 @@ pub async fn create(conn: &mut PgConnection, new: &NewEmote<'_>) -> DbResult<Emo
     .bind(new.private)
     .bind(new.nsfw)
     .bind(new.unlisted)
+    // No tags yet: `set_tags` writes the script again with them (ADR 0046).
+    .bind(NameScript::of::<&str>(new.name, &[]))
     .fetch_one(conn)
     .await?)
+}
+
+/// Writes the main script of an emote's name and tags (ADR 0046). [`update`] (with a new name)
+/// and [`set_tags`] call it, so it follows every rename and retag.
+pub async fn refresh_name_script(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    let found: Option<(String, Vec<String>)> = sqlx::query_as(
+        "SELECT e.name, coalesce(array_agg(t.tag) FILTER (WHERE t.tag IS NOT NULL), '{}')
+         FROM emotes e LEFT JOIN emote_tags t ON t.emote_id = e.id
+         WHERE e.id = $1
+         GROUP BY e.id",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((name, tags)) = found else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE emotes SET name_script = $2 WHERE id = $1 AND name_script <> $2")
+        .bind(id)
+        .bind(NameScript::of(&name, &tags))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Records the country an upload came from (Cloudflare's, ADR 0046; never the IP). `None`
+/// leaves it unknown.
+pub async fn set_upload_country(
+    conn: &mut PgConnection,
+    id: Uuid,
+    country: Option<&str>,
+) -> DbResult<()> {
+    sqlx::query("UPDATE emotes SET upload_country = $2 WHERE id = $1")
+        .bind(id)
+        .bind(country)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// An emote that isn't deleted, in any state.
@@ -102,7 +143,7 @@ pub async fn lock(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emote>> 
 }
 
 pub async fn update(conn: &mut PgConnection, id: Uuid, patch: &EmotePatch<'_>) -> DbResult<Emote> {
-    sqlx::query_as(&format!(
+    let updated: Emote = sqlx::query_as(&format!(
         "UPDATE emotes
          SET name = coalesce($2, name),
              zero_width = coalesce($3, zero_width),
@@ -121,9 +162,13 @@ pub async fn update(conn: &mut PgConnection, id: Uuid, patch: &EmotePatch<'_>) -
     .bind(patch.nsfw)
     .bind(patch.unlisted)
     .bind(patch.listing_review)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?
-    .ok_or(DbError::NotFound)
+    .ok_or(DbError::NotFound)?;
+    if patch.name.is_some() {
+        refresh_name_script(conn, id).await?;
+    }
+    Ok(updated)
 }
 
 /// Sets an emote's state outright, with both approvals to match (ADR 0039): `approved` approves
@@ -231,6 +276,7 @@ pub async fn set_tags(conn: &mut PgConnection, id: Uuid, tags: &[String]) -> DbR
     .bind(tags)
     .execute(&mut *tx)
     .await?;
+    refresh_name_script(&mut tx, id).await?;
     tx.commit().await?;
     Ok(())
 }

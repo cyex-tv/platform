@@ -201,9 +201,9 @@ async fn bad_inputs_answer_their_rule() {
             "bad_search",
         ),
         (
-            "rejectEmote: empty reason",
-            "mutation($id: String!) { rejectEmote(id: $id, reason: \"\") { id } }",
-            json!({ "id": pending }),
+            "rejectEmote: reason too long",
+            "mutation($id: String!, $r: String!) { rejectEmote(id: $id, reason: $r) { id } }",
+            json!({ "id": pending, "r": "r".repeat(501) }),
             "bad_reason",
         ),
         (

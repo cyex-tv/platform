@@ -20,6 +20,12 @@ type AccountCosmetics {
 	accountId: String!
 	badge: Badge
 	paint: Paint
+	"""
+	The colour the account's name takes where no paint is shown: the `#rrggbb` of its most
+	senior public role that has one (as `accountProfile.roleColor`); null for none (the
+	default user role has no colour).
+	"""
+	nameColor: String
 }
 
 """
@@ -1373,6 +1379,22 @@ type Emote {
 	may know.
 	"""
 	deleted: EmoteDeletion
+	"""
+	Staff only (`reviewQueue` items, ADR 0046): the country the upload came from, as
+	Cloudflare reported it (two letters, ISO 3166-1). Null everywhere else, and for uploads
+	with no country recorded. Never part of REST or event answers.
+	"""
+	uploadCountry: String
+	"""
+	Staff only (`reviewQueue` items, ADR 0046): the region of `uploadCountry` (`UNKNOWN`
+	when none was recorded). Null everywhere else.
+	"""
+	uploadRegion: UploadRegion
+	"""
+	Staff only (`reviewQueue` items, ADR 0046): the main writing system of the name and
+	tags. Null everywhere else.
+	"""
+	nameScript: NameScript
 }
 
 """
@@ -3025,11 +3047,12 @@ type Mutation {
 	"""
 	deleteEmoteNote(id: String!): Boolean!
 	"""
-	Reject a pending emote with a reason. Needs `emotes.review`. Audited.
+	Reject a pending emote, with a reason (up to 500 characters; the uploader sees it) or
+	without one (left out, null or blank). Needs `emotes.review`. Audited.
 	"""
-	rejectEmote(id: String!, reason: String!): Emote!
+	rejectEmote(id: String!, reason: String): Emote!
 	"""
-	Approve (optionally as `visibility`) or reject (with `reason`) up to 100 pending emotes in
+	Approve (optionally as `visibility`) or reject (with an optional `reason`) up to 100 pending emotes in
 	one step. All of it commits together, with one audit row and one notice per emote; emotes
 	that aren't pending are left alone and listed in `failed`. Needs `emotes.review`.
 	`idempotencyKey` (optional UUID): a retry with it within 24 hours answers the first
@@ -3039,8 +3062,8 @@ type Mutation {
 	"""
 	Decide the public listing, personal use or both of up to 100 emotes (ADR 0039): the main
 	queue's Approve both, each part on its own, the personal queue and the edit dialog. The
-	listing needs `emotes.review`, personal use `emotes.review_personal`; a `DENY` needs a
-	`reason` (`bad_approvals`). With `onlyPending` (default true) a part that was already
+	listing needs `emotes.review`, personal use `emotes.review_personal`; `reason` is
+	optional, also for a `DENY`. With `onlyPending` (default true) a part that was already
 	decided is skipped and an emote with nothing pending left is listed in `failed`
 	(`not_pending`). All of it commits together, with one audit row (`emote.approved` for the
 	first listing verdict, else `emote.approvals_changed`) and one notice per emote.
@@ -3336,6 +3359,36 @@ type NameLimits {
 	A badge's tooltip.
 	"""
 	tooltip: TextLimit!
+}
+
+"""
+The main writing system of an emote's name and tags. `Latin` also stands for "no letters at
+all" (digits and symbols only).
+"""
+enum NameScript {
+	LATIN
+	CYRILLIC
+	ARABIC
+	HEBREW
+	GREEK
+	"""
+	Han characters with no kana or hangul next to them.
+	"""
+	CHINESE
+	"""
+	Any kana (with or without Han characters).
+	"""
+	JAPANESE
+	"""
+	Any hangul (with or without Han characters).
+	"""
+	KOREAN
+	THAI
+	DEVANAGARI
+	"""
+	Letters of any other script.
+	"""
+	OTHER
 }
 
 """
@@ -3957,10 +4010,12 @@ type Query {
 	accountProfile(accountId: String!): AccountProfile
 	"""
 	The badge and paint up to 100 accounts show, with the badges and paints themselves, by
-	cyex.tv account ID (for names on profiles, tiles and lists). Only accounts showing
-	something are listed; blocked and deleted ones never. `too_many` over 100.
+	cyex.tv account ID (for names on profiles, tiles and lists), and the colour of their most
+	senior public role (`nameColor`). Only accounts showing a badge or paint are listed, and
+	with `withNameColor: true` also those with only a name colour; blocked and deleted ones
+	never. `too_many` over 100.
 	"""
-	accountCosmetics(accountIds: [String!]!): [AccountCosmetics!]!
+	accountCosmetics(accountIds: [String!]!, withNameColor: Boolean! = false): [AccountCosmetics!]!
 	"""
 	An account's public summary. Null when the account is unknown, deleted or blocked.
 	"""
@@ -4277,6 +4332,13 @@ type Query {
 	ignored then, and nothing is shown twice or skipped when rows are added meanwhile).
 	"""
 	reviewQueue(page: Int, perPage: Int, filter: ReviewQueueFilter, after: String, order: ReviewQueueOrder = NEWEST): ReviewQueue!
+	"""
+	How the emotes `reviewQueue(filter:)` would list split by upload region, upload country
+	and name script (ADR 0046), most first, for the queue's filter chips. Each list ignores its
+	own filter (regions and countries ignore `country` and `region`, scripts ignore `script`).
+	The same permissions as `reviewQueue`.
+	"""
+	reviewQueueFacets(filter: ReviewQueueFilter): ReviewQueueFacets!
 	"""
 	Emotes that may duplicate one in the review queue: the same file (sha256) first, then
 	similar names, closest first; at most 12, any state but deleted. Needs `emotes.review`.
@@ -4662,6 +4724,18 @@ type ReviewCounts {
 	personal: Int!
 }
 
+"""
+One chip of `ReviewQueueFacets`: a value and how many emotes of the read have it.
+"""
+type ReviewFacet {
+	"""
+	A region (`EUROPE`, ..., `UNKNOWN`), a script (`LATIN`, `CYRILLIC`, ...) or a country
+	(`DE`, or `UNKNOWN` for none recorded), as the filter takes it.
+	"""
+	key: String!
+	count: Int!
+}
+
 type ReviewQueue {
 	items: [Emote!]!
 	"""
@@ -4682,6 +4756,17 @@ type ReviewQueue {
 	are listed above everyone else's.
 	"""
 	subscriberIds: [String!]!
+}
+
+"""
+How the emotes of one review queue read split by upload region, country and name script
+(ADR 0046), most first. Each list ignores its own filter (the regions and countries ignore
+`country` and `region`, the scripts ignore `script`), so the chips can switch between values.
+"""
+type ReviewQueueFacets {
+	regions: [ReviewFacet!]!
+	countries: [ReviewFacet!]!
+	scripts: [ReviewFacet!]!
 }
 
 """
@@ -4708,6 +4793,18 @@ input ReviewQueueFilter {
 	Only emotes whose personal use is in this state (ADR 0039), for example `APPROVED`.
 	"""
 	personalUse: ApprovalState
+	"""
+	Only emotes uploaded from this country (two letters, any case; ADR 0046).
+	"""
+	country: String
+	"""
+	Only emotes uploaded from this region (`UNKNOWN`: no country recorded; ADR 0046).
+	"""
+	region: UploadRegion
+	"""
+	Only emotes whose name and tags are mainly in this script (ADR 0046).
+	"""
+	script: NameScript
 }
 
 """
@@ -5489,6 +5586,34 @@ type UploadQuota {
 	Only then may an upload be kept unlisted (`keep_unlisted`).
 	"""
 	instantApproval: Boolean!
+}
+
+"""
+Where in the world an upload came from, by its country. `Unknown` when no country was
+recorded (uploads from before this was stored, imports, or Cloudflare didn't say).
+"""
+enum UploadRegion {
+	EUROPE
+	"""
+	Russia, Belarus, Ukraine, Kazakhstan and the other former Soviet states outside the EU.
+	"""
+	CIS
+	MIDDLE_EAST_NORTH_AFRICA
+	SUB_SAHARAN_AFRICA
+	NORTH_AMERICA
+	"""
+	Mexico, Central and South America and the Caribbean.
+	"""
+	LATIN_AMERICA
+	SOUTH_ASIA
+	EAST_ASIA
+	SOUTHEAST_ASIA
+	OCEANIA
+	"""
+	A country in none of the others (Antarctica and the like).
+	"""
+	OTHER
+	UNKNOWN
 }
 
 """

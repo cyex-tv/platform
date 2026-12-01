@@ -19,10 +19,11 @@ use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountSummary, ApprovalDecision, ApprovalState, ApprovalsInput, AuditEntry, BatchFailure,
     BatchOutcome, EditorPermission, Emote, EmoteFlagsInput, EmoteNote, EmotePage, EmoteState,
-    EmoteVisibility, EventType, ReviewCounts, ReviewQueue, ReviewQueueFilter, ReviewQueueOrder,
-    ReviewSort, ReviewTab, ReviewVerdict, UpdateEmote,
+    EmoteVisibility, EventType, ReviewCounts, ReviewFacet, ReviewQueue, ReviewQueueFacets,
+    ReviewQueueFilter, ReviewQueueOrder, ReviewSort, ReviewTab, ReviewVerdict, UpdateEmote,
 };
 use cyex_tv_shared::permissions;
+use cyex_tv_shared::review_hints::{self, NameScript, UploadRegion};
 use cyex_tv_shared::text;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
@@ -78,16 +79,20 @@ pub fn clean_tags(raw: &[String]) -> ApiResult<Vec<String>> {
     Ok(out.into_iter().collect())
 }
 
-fn reason(raw: &str) -> ApiResult<String> {
+/// A reviewer's reason, trimmed. Empty or only whitespace is no reason: staff may reject or deny
+/// without one, and the uploader then sees the verdict alone.
+fn reason(raw: &str) -> ApiResult<Option<String>> {
     let text = raw.trim();
-    let len = text.chars().count();
-    if len == 0 || len > MAX_REASON_LEN || text::has_unsafe(text, true) {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.chars().count() > MAX_REASON_LEN || text::has_unsafe(text, true) {
         return Err(bad(
             "bad_reason",
-            "Enter a reason between 1 and 500 characters. The uploader will see it.",
+            "Reasons can be up to 500 characters. The uploader will see it.",
         ));
     }
-    Ok(text.to_owned())
+    Ok(Some(text.to_owned()))
 }
 
 pub(crate) async fn row(conn: &mut PgConnection, id: Uuid) -> ApiResult<Option<reads::EmoteRow>> {
@@ -466,23 +471,20 @@ pub async fn review_queue(
     let paged = Paged::ModerationQueue.paging(page, per_page);
     let query = QueueRead::from_filter(filter.cloned().unwrap_or_default(), order)?;
     require_any(&mut conn, caller, queue_permissions(query.tab)).await?;
-    let read = reads::QueueQuery {
-        tab: query.tab,
-        search: query.search.as_deref(),
-        uploader: query.uploader,
-        personal_use: query.personal_use,
-        sort: query.sort,
-        descending: query.descending,
-    };
-    // The cursor is bound to the tab, search, uploader, personal-use state and order.
+    let read = query.read();
+    // The cursor is bound to the tab, search, uploader, personal-use state, the review hints
+    // (ADR 0046) and the order.
     let scope = format!(
-        "reviewQueue|{:?}|{}|{:?}|{:?}|{:?}|{}",
+        "reviewQueue|{:?}|{}|{:?}|{:?}|{:?}|{}|{:?}|{}|{:?}",
         read.tab,
         read.search.unwrap_or_default(),
         read.uploader,
         read.personal_use,
         read.sort,
-        read.descending
+        read.descending,
+        read.countries,
+        read.countries_excluded,
+        read.script,
     );
     let after = crate::cursor::decode(after, &scope, &reads::queue_keys(&read))?;
     let (limit, offset) = match after {
@@ -493,9 +495,12 @@ pub async fn review_queue(
         .await
         .map_err(db_error)?;
     let counts = reads::queue_counts(&mut conn).await.map_err(db_error)?;
-    let items = views::emotes(&mut conn, &page.rows, &state.cdn_url)
+    let mut items = views::emotes(&mut conn, &page.rows, &state.cdn_url)
         .await
         .map_err(db_error)?;
+    // The staff-only hints (ADR 0046): the caller holds `emotes.review` (or the personal
+    // queue's permissions) to get this far.
+    with_review_hints(&mut items, &page.rows);
     // The page's uploaders, each once in page order; the subscribers among them (the answer shows
     // their Snowflakes, ADR 0027).
     let mut owners: Vec<Uuid> = Vec::new();
@@ -528,6 +533,69 @@ pub async fn review_queue(
     })
 }
 
+/// Fills in the staff-only review hints (ADR 0046) of `items` from the queue rows they were built
+/// from. Only for answers to readers with `emotes.review` or `emotes.review_personal`.
+pub(crate) fn with_review_hints(items: &mut [Emote], rows: &[reads::EmoteRow]) {
+    let by_id: std::collections::HashMap<String, &reads::EmoteRow> =
+        rows.iter().map(|r| (ids::to_text(r.id), r)).collect();
+    for item in items {
+        let Some(row) = by_id.get(&item.id) else {
+            continue;
+        };
+        item.upload_country.clone_from(&row.upload_country);
+        item.upload_region = Some(UploadRegion::of(row.upload_country.as_deref()));
+        item.name_script = Some(row.name_script.unwrap_or_default());
+    }
+}
+
+/// How the emotes of one review queue read split by upload region, country and name script
+/// (ADR 0046), most first (ties by key). Each list ignores its own filter. The same permissions
+/// as `reviewQueue`.
+pub async fn review_queue_facets(
+    state: &AppState,
+    caller: &Caller,
+    filter: Option<&ReviewQueueFilter>,
+) -> ApiResult<ReviewQueueFacets> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    let query = QueueRead::from_filter(
+        filter.cloned().unwrap_or_default(),
+        ReviewQueueOrder::default(),
+    )?;
+    require_any(&mut conn, caller, queue_permissions(query.tab)).await?;
+    let (countries, scripts) = reads::queue_facets(&mut conn, &query.read())
+        .await
+        .map_err(db_error)?;
+    let mut regions: std::collections::BTreeMap<UploadRegion, i64> =
+        std::collections::BTreeMap::new();
+    for (country, n) in &countries {
+        *regions
+            .entry(UploadRegion::of(country.as_deref()))
+            .or_default() += n;
+    }
+    Ok(ReviewQueueFacets {
+        regions: facets(regions.iter().map(|(r, n)| (r.key(), *n))),
+        countries: facets(
+            countries
+                .iter()
+                .map(|(c, n)| (c.as_deref().unwrap_or("UNKNOWN"), *n)),
+        ),
+        scripts: facets(scripts.iter().map(|(s, n)| (s.key(), *n))),
+    })
+}
+
+/// Facet chips from (key, count) pairs: none empty, most first, then by key.
+fn facets<'a>(pairs: impl Iterator<Item = (&'a str, i64)>) -> Vec<ReviewFacet> {
+    let mut list: Vec<ReviewFacet> = pairs
+        .filter(|(_, n)| *n > 0)
+        .map(|(key, n)| ReviewFacet {
+            key: key.to_owned(),
+            count: u64::try_from(n).unwrap_or(0),
+        })
+        .collect();
+    list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
+    list
+}
+
 /// Who may read a part of the queue: `emotes.review`, and for the personal queue
 /// `emotes.review_personal` too (ADR 0039).
 pub(crate) fn queue_permissions(tab: reads::QueueTab) -> &'static [&'static str] {
@@ -550,9 +618,64 @@ pub(crate) struct QueueRead {
     personal_use: Option<ApprovalState>,
     sort: reads::QueueSort,
     descending: bool,
+    /// Upload countries to keep (`""`: none recorded), or to leave out when `countries_excluded`
+    /// (ADR 0046).
+    countries: Option<Vec<String>>,
+    countries_excluded: bool,
+    script: Option<NameScript>,
 }
 
 impl QueueRead {
+    /// The database read this stands for.
+    pub(crate) fn read(&self) -> reads::QueueQuery<'_> {
+        reads::QueueQuery {
+            tab: self.tab,
+            search: self.search.as_deref(),
+            uploader: self.uploader,
+            personal_use: self.personal_use,
+            countries: self.countries.as_deref(),
+            countries_excluded: self.countries_excluded,
+            script: self.script,
+            sort: self.sort,
+            descending: self.descending,
+        }
+    }
+
+    /// The countries a `country` and `region` filter keep (ADR 0046): `None` for no filter; with
+    /// both, the country only if it is in the region (else nothing matches). The `OTHER` region
+    /// is every country the table doesn't name, so its list is the one left out instead.
+    fn countries(
+        country: Option<&str>,
+        region: Option<UploadRegion>,
+    ) -> ApiResult<(Option<Vec<String>>, bool)> {
+        let country =
+            match country.map(str::trim).filter(|c| !c.is_empty()) {
+                Some(raw) => Some(review_hints::parse_country(raw).ok_or_else(|| {
+                    bad("bad_country", "A country is a two-letter code such as DE.")
+                })?),
+                None => None,
+            };
+        Ok(match (country, region) {
+            (Some(c), Some(r)) if UploadRegion::of(Some(&c)) != r => (Some(Vec::new()), false),
+            (Some(c), _) => (Some(vec![c]), false),
+            (None, Some(UploadRegion::Unknown)) => (Some(vec![String::new()]), false),
+            (None, Some(UploadRegion::Other)) => {
+                let mut known: Vec<String> = UploadRegion::ALL
+                    .iter()
+                    .flat_map(|r| r.countries())
+                    .map(|c| (*c).to_owned())
+                    .collect();
+                known.push(String::new());
+                (Some(known), true)
+            }
+            (None, Some(r)) => (
+                Some(r.countries().iter().map(|c| (*c).to_owned()).collect()),
+                false,
+            ),
+            (None, None) => (None, false),
+        })
+    }
+
     /// `order` sets the direction of the time orders unless `filter.descending` does (ADR 0042);
     /// names go A to Z unless `descending` says otherwise.
     pub(crate) fn from_filter(f: ReviewQueueFilter, order: ReviewQueueOrder) -> ApiResult<Self> {
@@ -577,6 +700,7 @@ impl QueueRead {
                 "Search queries can be up to 100 characters.",
             ));
         }
+        let (countries, countries_excluded) = Self::countries(f.country.as_deref(), f.region)?;
         let resolved = tab == ReviewTab::Resolved;
         let sort = f.sort.unwrap_or(if resolved {
             ReviewSort::Reviewed
@@ -600,6 +724,9 @@ impl QueueRead {
                 ReviewSort::Uploader => reads::QueueSort::Uploader,
                 ReviewSort::Name => reads::QueueSort::Name,
             },
+            countries,
+            countries_excluded,
+            script: f.script,
             descending: f.descending.unwrap_or(
                 matches!(sort, ReviewSort::Uploaded | ReviewSort::Reviewed)
                     && order == ReviewQueueOrder::Newest,
@@ -658,7 +785,7 @@ async fn review(
     visibility: Option<EmoteVisibility>,
 ) -> ApiResult<Emote> {
     let id = parse_id(id)?;
-    let why = why.map(reason).transpose()?;
+    let why = why.map(reason).transpose()?.flatten();
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
@@ -687,7 +814,7 @@ pub async fn review_batch(
     let wanted = batch_ids(raw_ids)?;
     let (to, why) = match verdict {
         ReviewVerdict::Approve => (EmoteState::Approved, None),
-        ReviewVerdict::Reject => (EmoteState::Rejected, Some(reason(why.unwrap_or_default())?)),
+        ReviewVerdict::Reject => (EmoteState::Rejected, reason(why.unwrap_or_default())?),
     };
     if to == EmoteState::Rejected && visibility.is_some() {
         return Err(bad(
@@ -927,7 +1054,7 @@ fn approval_of(d: ApprovalDecision) -> ApprovalState {
 
 /// `reviewApprovals` (ADR 0039): decides the public listing, personal use or both of up to
 /// [`BATCH_MAX`] emotes in one transaction. The listing needs `emotes.review`, personal use
-/// `emotes.review_personal`; a denial needs a reason. With `onlyPending` (the default) parts that
+/// `emotes.review_personal`; a reason is optional. With `onlyPending` (the default) parts that
 /// are no longer pending are skipped and an emote with nothing pending left is listed in
 /// `failed` (`not_pending`), as are rejected, taken-down and missing ones. One audit row and one
 /// notice per emote changed.
@@ -944,21 +1071,9 @@ pub async fn review_approvals(
             "Decide the public listing, personal use, or both.",
         ));
     }
-    let denies = input.public_listing == Some(ApprovalDecision::Deny)
-        || input.personal_use == Some(ApprovalDecision::Deny);
-    let given = input
-        .reason
-        .as_deref()
-        .map(str::trim)
-        .filter(|r| !r.is_empty());
-    let why = match given {
-        Some(r) => Some(reason(r)?),
-        None if denies => {
-            return Err(bad(
-                "bad_approvals",
-                "A denial needs a reason of 1 to 500 characters; the uploader sees it.",
-            ));
-        }
+    // A denial may come without a reason; the uploader then sees the verdict alone.
+    let why = match input.reason.as_deref() {
+        Some(r) => reason(r)?,
         None => None,
     };
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
@@ -1154,8 +1269,14 @@ pub async fn approve(
     review(state, caller, id, EmoteState::Approved, None, visibility).await
 }
 
-pub async fn reject(state: &AppState, caller: &Caller, id: &str, why: &str) -> ApiResult<Emote> {
-    review(state, caller, id, EmoteState::Rejected, Some(why), None).await
+/// Rejects a pending emote, with a reason or without one (`None` or blank).
+pub async fn reject(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    why: Option<&str>,
+) -> ApiResult<Emote> {
+    review(state, caller, id, EmoteState::Rejected, why, None).await
 }
 
 // Review notes and history
@@ -1813,9 +1934,42 @@ mod tests {
     }
 
     #[test]
-    fn reasons_are_required_and_bounded() {
-        assert_eq!(reason("  blurry  ").unwrap(), "blurry");
-        assert!(reason(" ").is_err());
+    fn country_and_region_filters_become_country_lists() {
+        let of = |c: Option<&str>, r: Option<UploadRegion>| QueueRead::countries(c, r).unwrap();
+        assert_eq!(of(None, None), (None, false));
+        assert_eq!(of(Some(" de "), None), (Some(vec!["DE".to_owned()]), false));
+        assert_eq!(
+            of(Some("de"), Some(UploadRegion::Europe)),
+            (Some(vec!["DE".to_owned()]), false)
+        );
+        assert_eq!(
+            of(Some("de"), Some(UploadRegion::Cis)),
+            (Some(vec![]), false)
+        );
+        assert_eq!(
+            of(None, Some(UploadRegion::Unknown)),
+            (Some(vec![String::new()]), false)
+        );
+        let (cis, excluded) = of(None, Some(UploadRegion::Cis));
+        assert!(!excluded && cis.unwrap().contains(&"RU".to_owned()));
+        let (other, excluded) = of(None, Some(UploadRegion::Other));
+        let other = other.unwrap();
+        assert!(excluded && other.contains(&"DE".to_owned()) && other.contains(&String::new()));
+        assert_eq!(
+            QueueRead::countries(Some("DEU"), None).unwrap_err().code,
+            "bad_country"
+        );
+        assert_eq!(
+            QueueRead::countries(Some("XX"), None).unwrap_err().code,
+            "bad_country"
+        );
+    }
+
+    #[test]
+    fn reasons_are_optional_and_bounded() {
+        assert_eq!(reason("  blurry  ").unwrap().as_deref(), Some("blurry"));
+        assert_eq!(reason(" ").unwrap(), None);
+        assert_eq!(reason("").unwrap(), None);
         assert!(reason(&"a".repeat(501)).is_err());
     }
 }

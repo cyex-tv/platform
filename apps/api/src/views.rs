@@ -129,6 +129,10 @@ fn emote(
                     at + chrono::Duration::days(cyex_tv_shared::permissions::RESTORE_DAYS),
                 ),
             }),
+        // Staff-only review hints (ADR 0046): only `reviewQueue` fills them in.
+        upload_country: None,
+        upload_region: None,
+        name_script: None,
     }
 }
 
