@@ -19,9 +19,11 @@
     height?: number;
     /** Phones (380px and narrower): options with an icon show only the icon (the label stays as the accessible name and the tooltip), so the control fits a card. */
     compact?: boolean;
+    /** Every option with an icon shows only its icon at all widths; the label stays its accessible name and tooltip. */
+    iconOnly?: boolean;
     onchange: (value: T) => void;
   };
-  let { options, value, label, size = 'm', height, compact = false, onchange }: Props = $props();
+  let { options, value, label, size = 'm', height, compact = false, iconOnly = false, onchange }: Props = $props();
 
   let root: HTMLDivElement;
 
@@ -50,7 +52,7 @@
   const stop = $derived(options.some((o) => o.value === value) ? value : options.find((o) => !o.disabled)?.value);
 </script>
 
-<div class="seg {size}" class:compact role="radiogroup" aria-label={label} bind:this={root} tabindex="-1" {onkeydown}
+<div class="seg {size}" class:compact class:iconly={iconOnly} role="radiogroup" aria-label={label} bind:this={root} tabindex="-1" {onkeydown}
   style:--seg-h={height ? `${height}px` : undefined}>
   {#each options as o (o.value)}
     <button
@@ -59,11 +61,11 @@
       aria-checked={o.value === value}
       tabindex={o.value === stop ? 0 : -1}
       disabled={o.disabled}
-      title={compact && o.icon ? o.label : undefined}
+      title={(compact || iconOnly) && o.icon ? o.label : undefined}
       onclick={() => pick(o.value)}
     >
       {#if o.icon}<Icon name={o.icon} size={size === 's' ? 15 : 16} />{:else}<span class="tick" class:on={o.value === value} aria-hidden="true"><Icon name="check" size={13} stroke={2.4} /></span>{/if}
-      <span class="lb" class:icon-only={compact && !!o.icon} data-t={o.label}>{o.label}</span>
+      <span class="lb" class:icon-only={(compact || iconOnly) && !!o.icon} data-t={o.label}>{o.label}</span>
     </button>
   {/each}
 </div>
@@ -98,6 +100,9 @@
     .compact .icon-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .compact button { gap: 0; padding: 0 12px; }
   }
+  .iconly .icon-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .iconly button { gap: 0; width: var(--seg-h, 34px); padding: 0; }
+  .m.iconly button { width: var(--seg-h, 40px); }
   @media (pointer: coarse) { button { min-height: 44px; min-width: 44px; } }
   @media (hover: hover) and (pointer: fine) { button:hover:not(:disabled) { color: var(--text); } }
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Focus: one upload at a time. Its place in the queue with previous and next, the picture big
-  // at every size on a dark and a light chat ground, its details and history beside it (under it
+  // Focus: one upload at a time, and only its picture on screen. Its place in the queue with
+  // previous and next, the picture big at every size on a dark or light chat ground, its details and history beside it (under it
   // where the column is narrow), and a sticky action bar at the foot. After a verdict the next
   // upload is up at once (the page sends the verdict after its undo time); U undoes the last.
   // The keys are the page's; the hint line names them.
@@ -47,7 +47,7 @@
     <div class="stage"><Preview emote={e} layout="focus" /></div>
     <div class="side">
       <Facts emote={e} big headingId="focus-name" />
-      <Context emote={e} resolved={false} idp="fv" />
+      <Context emote={e} resolved={false} idp="fv" pictures={false} />
     </div>
   </div>
 

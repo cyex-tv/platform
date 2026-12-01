@@ -484,7 +484,7 @@
     ...(reviewer.listing ? [{ value: 'resolved' as Tab, label: 'Resolved', icon: 'check' as const }] : []),
   ]);
   const VIEW_OPTIONS = [
-    { value: 'focus' as View, label: 'Focus', icon: 'image' as const },
+    { value: 'focus' as View, label: 'One at a time', icon: 'image' as const },
     { value: 'list' as View, label: 'List', icon: 'list' as const },
     { value: 'grid' as View, label: 'Grid', icon: 'grid' as const },
   ];
@@ -521,7 +521,7 @@
   <div class="col">
     <Bar title="Review queue" count={left !== null ? `${count(left)} left` : null}>
       {#snippet actions()}
-        {#if !resolved}<div class="views"><Segmented label="View" size="s" options={VIEW_OPTIONS} value={chosen} onchange={setView} /></div>{/if}
+        {#if !resolved}<div class="views"><Segmented label="View" size="s" iconOnly options={VIEW_OPTIONS} value={chosen} onchange={setView} /></div>{/if}
         {#if editReasons}<a class="ui-btn secondary small reasons" href="/admin/review/reasons" aria-label="Rejection reasons" title="Rejection reasons"><Icon name="settings" size={15} /><span>Rejection reasons</span></a>{/if}
       {/snippet}
       {#snippet tools()}

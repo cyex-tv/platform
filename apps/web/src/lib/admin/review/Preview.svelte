@@ -4,12 +4,14 @@
   // colour), with the emote in it. Drawn on a dark and a light chat ground, each with that
   // theme's own tokens (a data-theme scope), so a reviewer sees both without switching themes.
   //   panel: the sizes once, on the page's ground, then the chat line on both grounds
-  //   focus: the sizes and the chat line on each ground, side by side where there is room
+  //   focus: one picture at a time: the sizes and the chat line on one ground, with a dark/light
+  //   switch (remembered for the session), so the stage only ever holds this one emote
   import { ready, src } from '$lib/emote';
   import { bytes, clean } from '$lib/format';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import State from '$lib/components/State.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import { sizes } from '../queue';
 
   type Props = { emote: EmoteFieldsFragment; layout?: 'panel' | 'focus' };
@@ -21,6 +23,20 @@
     { theme: 'dark', label: 'Dark chat' },
     { theme: 'light', label: 'Light chat' },
   ] as const;
+  type Ground = (typeof GROUNDS)[number]['theme'];
+  const GROUND_OPTIONS = [
+    { value: 'dark' as Ground, label: 'Dark chat', icon: 'moon' as const },
+    { value: 'light' as Ground, label: 'Light chat', icon: 'sun' as const },
+  ];
+  let ground = $state<Ground>(readGround());
+  function readGround(): Ground {
+    try { return sessionStorage.getItem('review.ground') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
+  }
+  function setGround(g: Ground) {
+    ground = g;
+    try { sessionStorage.setItem('review.ground', g); } catch { /* private mode: not remembered */ }
+  }
+  const groundLabel = $derived(GROUNDS.find((g) => g.theme === ground)?.label ?? 'Dark chat');
 </script>
 
 {#snippet sizeRow()}
@@ -48,15 +64,11 @@
   {#if !ready(e) || !files.length}
     <div class="wait"><State bare kind="loading" title="Processing files…" /></div>
   {:else if layout === 'focus'}
-    <div class="pair">
-      {#each GROUNDS as g (g.theme)}
-        <section class="ground" data-theme={g.theme} aria-label={g.label}>
-          <span class="tag">{g.label}</span>
-          {@render sizeRow()}
-          {@render chatLine()}
-        </section>
-      {/each}
-    </div>
+    <section class="ground" data-theme={ground} aria-label={groundLabel}>
+      <div class="head"><span class="tag">{groundLabel}</span><Segmented label="Chat ground" size="s" height={28} iconOnly options={GROUND_OPTIONS} value={ground} onchange={setGround} /></div>
+      {@render sizeRow()}
+      {@render chatLine()}
+    </section>
   {:else}
     <div class="frame">{@render sizeRow()}</div>
     <div class="lines">
@@ -92,12 +104,12 @@
   .lines { display: grid; border: 1px solid var(--border); border-top: 0; }
   .line + .line { border-top: 1px solid var(--border); }
 
-  /* Focus: both grounds in full, side by side where they fit. */
-  .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  @container (min-width: 900px) { .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* Focus: one ground at a time, switched in its header. */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px 2px 0; border-bottom: 1px solid var(--border); }
+  .head .tag { border-bottom: 0; }
   .focus .ground { display: grid; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .focus .sizes { border-bottom: 1px solid var(--border); }
-  .focus .size { min-height: 188px; }
+  .focus .size { min-height: 240px; }
   .tag { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   @container (max-width: 420px) { .size { min-height: 120px; padding: 8px 2px 6px; } .mono { display: none; } }
 </style>

@@ -19,6 +19,8 @@
   import { describe, type Approvals } from '../queue';
 
   type Props = {
+    /** false: other uploads (history, duplicates) are listed by name only, so one picture is on screen (the focus view). */
+    pictures?: boolean;
     emote: EmoteFieldsFragment & { approvals?: Approvals | null };
     resolved: boolean;
     /** A resolved upload's approvals were changed in the Approvals tab: the API's answer. */
@@ -26,7 +28,7 @@
     /** Ids for the section heads, unique on the page. */
     idp?: string;
   };
-  let { emote, resolved, onapprovals, idp = 'rc' }: Props = $props();
+  let { emote, resolved, onapprovals, idp = 'rc', pictures = true }: Props = $props();
   const e = $derived(emote);
 
   let tab = $state<'activity' | 'notes' | 'approvals'>('activity');
@@ -120,8 +122,8 @@
     <ul class="adm-strip small" aria-label="Earlier uploads">
       {#each others.slice(0, 12) as x (x.id)}
         <li>
-          <a class="mini" href="/emotes/{encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="{clean(x.name)}: {STATE_LABEL[x.state]}">
-            <span class="mpic"><Thumb emote={x} name="" box={32} /></span>
+          <a class="mini" class:nopic={!pictures} href="/emotes/{encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="{clean(x.name)}: {STATE_LABEL[x.state]}">
+            {#if pictures}<span class="mpic"><Thumb emote={x} name="" box={32} /></span>{/if}
             <span class="mname"><bdi>{clean(x.name)}</bdi></span>
             <span class="mstate" class:ok={x.state === 'APPROVED'} class:bad={x.state === 'REJECTED' || x.state === 'TAKEN_DOWN'}>{STATE_LABEL[x.state]}</span>
           </a>
@@ -147,8 +149,8 @@
     <ul class="adm-strip" aria-label="Possible duplicates">
       {#each dupes as d (d.emote.id)}
         <li>
-          <a class="mini" href="/emotes/{encodeURIComponent(d.emote.id)}" target="_blank" rel="noopener" title="{clean(d.emote.name)} by {clean(d.emote.owner?.displayName) || 'unknown'}">
-            <span class="mpic"><Thumb emote={d.emote} name="" box={32} /></span>
+          <a class="mini" class:nopic={!pictures} href="/emotes/{encodeURIComponent(d.emote.id)}" target="_blank" rel="noopener" title="{clean(d.emote.name)} by {clean(d.emote.owner?.displayName) || 'unknown'}">
+            {#if pictures}<span class="mpic"><Thumb emote={d.emote} name="" box={32} /></span>{/if}
             <span class="mname"><bdi>{clean(d.emote.name)}</bdi></span>
             <span class="mstate">
               {#if d.sameFile}<b class="bad">Same file</b>{:else}Name <span class="adm-num">{Math.round(d.similarity * 100)}%</span>{/if}
@@ -222,6 +224,7 @@
   .adm-strip.small { grid-auto-columns: minmax(118px, 136px); }
   .mini { display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; align-items: center; min-height: 52px; padding: 6px 8px;
     color: var(--text); text-decoration: none; transition: background-color var(--fast); }
+  .mini.nopic { grid-template-columns: minmax(0, 1fr); min-height: 44px; }
   .mpic { grid-row: 1 / 3; display: grid; place-items: center; width: 34px; height: 34px; }
   .mname, .mstate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mname { font-size: var(--t-fine); font-weight: 600; }
