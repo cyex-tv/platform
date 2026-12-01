@@ -134,7 +134,7 @@
   .label { font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .head-static { display: flex; align-items: center; min-height: 36px; font-size: inherit; font-weight: inherit; }
   /* A disclosure head: chevron, the word and how many; the list opens under it. */
-  .dis { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; margin: 0 -6px; padding: 0 6px; border: 0;
+  .dis { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--ctl-s, 32px); margin: 0 -6px; padding: 0 6px; border: 0;
     border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .dis .n { margin-left: auto; font-size: var(--t-small); color: var(--muted); font-variant-numeric: tabular-nums; }
   .dis[aria-expanded='true'] .label { color: var(--text); }

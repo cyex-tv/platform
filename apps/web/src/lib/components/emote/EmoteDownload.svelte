@@ -178,7 +178,7 @@
   .note { padding: 4px 10px 0; color: var(--dim); }
   .err { color: var(--text); }
   .say { padding: 4px 10px 0; text-align: center; color: var(--muted); }
-  .dl-btn { width: 34px; padding: 0; justify-content: center; }
+  .dl-btn { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   .dl-btn.bar { width: 44px; height: 44px; }
   @media (pointer: fine) { .opt { min-height: 34px; } }
   @media (hover: hover) and (pointer: fine) { .opt:hover:not([aria-disabled='true']), .back:hover { background: var(--surface-2); } }

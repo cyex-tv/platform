@@ -425,7 +425,7 @@
 
   /* Toolbar: sort (and Trending's window), the search field, then Filters, Select and the target set. */
   /* One control height in the bar: the field, Filters and the target button are --tb-h tall. */
-  .toolbar { --tb-h: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
+  .toolbar { --tb-h: var(--ctl-s, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
   .sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
   .find { flex: 1 1 120px; min-width: 120px; max-width: 420px; }
   .find :global(.search input) { height: var(--tb-h); }

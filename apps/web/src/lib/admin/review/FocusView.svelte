@@ -67,7 +67,7 @@
   .place { padding: 0 4px; color: var(--muted); white-space: nowrap; }
   .place b { color: var(--text); font-weight: 600; }
   .keys { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t-fine); color: var(--dim); }
-  .open { width: 34px; padding: 0; justify-content: center; }
+  .open { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   @media (pointer: coarse) { .keys { visibility: hidden; } }
 
   .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -89,6 +89,6 @@
     .w { display: none; }
     .keys { display: none; }
     .nav { justify-content: space-between; }
-    .undo { width: 34px; padding: 0; justify-content: center; }
+    .undo { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   }
 </style>

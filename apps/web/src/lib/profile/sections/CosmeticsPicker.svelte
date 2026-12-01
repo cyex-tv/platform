@@ -155,7 +155,7 @@
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .find { position: relative; display: block; width: 200px; }
   .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
-  .find .input { width: 100%; height: 34px; padding-left: 32px; font-size: var(--t-small); }
+  .find .input { width: 100%; height: var(--ctl-s, 32px); padding-left: 32px; font-size: var(--t-small); }
 
   .opts { display: grid; gap: 2px 8px; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
   .opt { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border-radius: var(--radius);

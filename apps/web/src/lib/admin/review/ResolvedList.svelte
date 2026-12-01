@@ -171,6 +171,6 @@
   }
   @container (max-width: 520px) {
     .act :global(.ui-btn span) { display: none; }
-    .act :global(.ui-btn) { width: 34px; padding: 0; justify-content: center; }
+    .act :global(.ui-btn) { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   }
 </style>

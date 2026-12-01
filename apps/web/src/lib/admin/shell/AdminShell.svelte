@@ -113,7 +113,7 @@
   .group { display: grid; gap: 1px; min-width: 0; }
   .group.sub { margin-top: 4px; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-  .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--radius);
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--ctl-s, 32px); padding: 0 8px; border: 0; border-radius: var(--radius);
     background: none; font: inherit; font-size: var(--t-small); font-weight: 500; color: var(--muted); text-align: left; text-decoration: none;
     transition: background-color var(--fast), color var(--fast); }
   .row :global(svg) { flex: none; color: var(--dim); transition: color var(--fast); }
