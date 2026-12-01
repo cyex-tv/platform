@@ -68,8 +68,9 @@
   function deny(ev: SubmitEvent) {
     ev.preventDefault();
     const why = reason.trim();
-    if (!denying || !why) return;
-    void save(denying === 'listing' ? { listing: 'DENY' } : { personal: 'DENY' }, why);
+    if (!denying) return;
+    // The reason is optional: none given, none sent.
+    void save(denying === 'listing' ? { listing: 'DENY' } : { personal: 'DENY' }, why || undefined);
   }
 </script>
 
@@ -100,11 +101,11 @@
   {#if denying}
     <form class="deny" id="{id}-deny" onsubmit={deny}>
       <label class="ui-field">
-        <span class="ui-label">Why {denying === 'listing' ? 'it isn’t listed' : 'it isn’t a personal emote'}</span>
-        <textarea class="ui-input" rows="2" maxlength="500" bind:value={reason} disabled={saving} required placeholder="Shown to the owner. Keep it brief and specific."></textarea>
+        <span class="ui-label">Why {denying === 'listing' ? 'it isn’t listed' : 'it isn’t a personal emote'} <span class="opt">(optional)</span></span>
+        <textarea class="ui-input" rows="2" maxlength="500" bind:value={reason} disabled={saving} placeholder="Shown to the owner. Leave empty to deny without a reason."></textarea>
       </label>
       <div class="ui-actions">
-        <button class="ui-btn danger small" type="submit" disabled={saving || !reason.trim()}>{saving ? 'Saving…' : denying === 'listing' ? 'Deny public listing' : 'Deny personal use'}</button>
+        <button class="ui-btn danger small" type="submit" disabled={saving}>{saving ? 'Saving…' : denying === 'listing' ? 'Deny public listing' : 'Deny personal use'}</button>
         <button class="ui-btn ghost small" type="button" disabled={saving} onclick={() => ((denying = null), (reason = ''))}>Cancel</button>
       </div>
     </form>
@@ -125,4 +126,5 @@
   .st.bad { color: var(--red); }
   .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
   .deny { display: grid; gap: 8px; }
+  .opt { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--dim); }
 </style>
