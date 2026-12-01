@@ -2670,8 +2670,7 @@ pub enum SubscriptionState {
     Future,
 }
 
-/// A subscription to a plan. None exist yet; `accountSubscriptions` returns an empty list until
-/// they do.
+/// A period of the subscriber plan (ADR 0047). Redeem codes give them; there is no tier.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct AccountSubscription {
@@ -2681,7 +2680,7 @@ pub struct AccountSubscription {
     pub starts_at: String,
     /// Empty while it renews.
     pub ends_at: Option<String>,
-    /// `purchase`, `gift` or `staff`.
+    /// `code` (a redeem code, ADR 0047), `purchase`, `gift` or `staff`.
     pub source: String,
 }
 

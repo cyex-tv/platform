@@ -1,5 +1,6 @@
-//! Redeem codes (ADR 0016): batches staff make, each code stored only as the sha256 of its
-//! normalized text, and who redeemed which. See the migration `20261201000001_shop.sql`.
+//! Redeem codes (ADR 0016, ADR 0047): batches staff make, each code stored only as the sha256 of
+//! its normalized text, who redeemed which, and the uses open checkouts hold. See the migrations
+//! `20261201000001_shop.sql` and `20270106000101_code_generator.sql`.
 
 use std::collections::HashMap;
 
@@ -25,15 +26,34 @@ pub struct BatchRow {
     pub disabled_by: Option<Uuid>,
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
+    /// One code staff typed, not generated ones (ADR 0047).
+    pub custom: bool,
+    pub code_length: i32,
+    pub max_uses: Option<i32>,
+    pub per_account_limit: Option<i32>,
+    pub starts_at: Option<DateTime<Utc>>,
+    pub note: String,
+    pub subscription_days: Option<i32>,
+    pub requires_checkout: bool,
+    pub checkout_price_id: Option<String>,
     /// Uses over every code.
     pub redemptions: i64,
+    /// Uses held by open checkouts (ADR 0047).
+    pub pending: i64,
+    /// Codes turned off one by one.
+    pub disabled_codes: i64,
 }
 
 const BATCH: &str = "b.id, b.name, b.prefix, b.item_id, b.code_count, b.uses_per_code, \
                      b.expires_at, b.disabled_at, b.disabled_by, b.created_by, b.created_at, \
-                     coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions";
+                     b.custom, b.code_length, b.max_uses, b.per_account_limit, b.starts_at, b.note, \
+                     b.subscription_days, b.requires_checkout, b.checkout_price_id, \
+                     coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions, \
+                     (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id \
+                       WHERE c.batch_id = b.id AND r.status = 'pending' AND r.held_until > now()) AS pending, \
+                     (SELECT count(*) FROM redeem_codes c WHERE c.batch_id = b.id AND c.disabled_at IS NOT NULL) AS disabled_codes";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct NewBatch<'a> {
     pub name: &'a str,
     pub prefix: &'a str,
@@ -41,29 +61,56 @@ pub struct NewBatch<'a> {
     pub uses_per_code: i32,
     pub expires_at: Option<DateTime<Utc>>,
     pub created_by: Option<Uuid>,
+    pub custom: bool,
+    pub code_length: i32,
+    pub max_uses: Option<i32>,
+    pub per_account_limit: Option<i32>,
+    pub starts_at: Option<DateTime<Utc>>,
+    pub note: &'a str,
+    pub subscription_days: Option<i32>,
+    pub requires_checkout: bool,
+    pub checkout_price_id: Option<&'a str>,
 }
 
-/// Makes a batch with its cosmetics and one code per hash. `NotFound` when a cosmetic doesn't
-/// exist; `CodeTaken` in the (astronomically unlikely) case a hash exists already.
+/// A new code: the sha256 of its normalized text, and what staff may see of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewCode {
+    pub hash: [u8; 32],
+    pub hint: String,
+}
+
+/// Makes a batch with its cosmetics and one row per code. `NotFound` when a cosmetic doesn't
+/// exist; `CodeTaken` when a code's hash exists already (a custom code used before).
 pub async fn create_batch(
     conn: &mut PgConnection,
     new: &NewBatch<'_>,
     bundle: &Bundle,
-    hashes: &[[u8; 32]],
+    codes: &[NewCode],
 ) -> DbResult<BatchRow> {
     let id = new_id();
     sqlx::query(
-        "INSERT INTO code_batches (id, name, prefix, item_id, code_count, uses_per_code, expires_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO code_batches (id, name, prefix, item_id, code_count, uses_per_code, expires_at, created_by,
+                                   custom, code_length, max_uses, per_account_limit, starts_at, note,
+                                   subscription_days, requires_checkout, checkout_price_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(id)
     .bind(new.name)
     .bind(new.prefix)
     .bind(new.item_id)
-    .bind(i32::try_from(hashes.len()).unwrap_or(i32::MAX))
+    .bind(i32::try_from(codes.len()).unwrap_or(i32::MAX))
     .bind(new.uses_per_code)
     .bind(new.expires_at)
     .bind(new.created_by)
+    .bind(new.custom)
+    .bind(new.code_length)
+    .bind(new.max_uses)
+    .bind(new.per_account_limit)
+    .bind(new.starts_at)
+    .bind(new.note)
+    .bind(new.subscription_days)
+    .bind(new.requires_checkout)
+    .bind(new.checkout_price_id)
     .execute(&mut *conn)
     .await?;
     for (kind, cosmetic) in bundle {
@@ -85,15 +132,17 @@ pub async fn create_batch(
             _ => err.into(),
         })?;
     }
-    let ids: Vec<Uuid> = hashes.iter().map(|_| new_id()).collect();
-    let hash_vecs: Vec<Vec<u8>> = hashes.iter().map(|h| h.to_vec()).collect();
+    let ids: Vec<Uuid> = codes.iter().map(|_| new_id()).collect();
+    let hash_vecs: Vec<Vec<u8>> = codes.iter().map(|c| c.hash.to_vec()).collect();
+    let hints: Vec<&str> = codes.iter().map(|c| c.hint.as_str()).collect();
     sqlx::query(
-        "INSERT INTO redeem_codes (id, batch_id, code_hash)
-         SELECT unnest($1::uuid[]), $2, unnest($3::bytea[])",
+        "INSERT INTO redeem_codes (id, batch_id, code_hash, hint)
+         SELECT unnest($1::uuid[]), $2, unnest($3::bytea[]), unnest($4::text[])",
     )
     .bind(&ids)
     .bind(id)
     .bind(&hash_vecs)
+    .bind(&hints)
     .execute(&mut *conn)
     .await
     .map_err(|err| match err.as_database_error() {
@@ -101,6 +150,16 @@ pub async fn create_batch(
         _ => err.into(),
     })?;
     get_batch(conn, id).await?.ok_or(DbError::NotFound)
+}
+
+/// Whether a code with this hash exists, in any batch.
+pub async fn code_exists(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM redeem_codes WHERE code_hash = $1)")
+            .bind(&hash[..])
+            .fetch_one(conn)
+            .await?,
+    )
 }
 
 pub async fn get_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<BatchRow>> {
@@ -153,27 +212,162 @@ pub async fn disable_batch(conn: &mut PgConnection, id: Uuid, by: Option<Uuid>) 
     Ok(done.rows_affected() > 0)
 }
 
+/// Turns a disabled batch back on. False when it wasn't disabled or doesn't exist.
+pub async fn enable_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE code_batches SET disabled_at = NULL, disabled_by = NULL
+         WHERE id = $1 AND disabled_at IS NOT NULL",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
 pub struct CodeRow {
     pub id: Uuid,
     pub batch_id: Uuid,
     pub code_hash: Vec<u8>,
     pub uses: i32,
+    pub hint: String,
+    pub disabled_at: Option<DateTime<Utc>>,
 }
+
+const CODE: &str = "id, batch_id, code_hash, uses, hint, disabled_at";
 
 /// The code with this hash, locked for redeeming.
 pub async fn lock_code(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<Option<CodeRow>> {
-    Ok(sqlx::query_as(
-        "SELECT id, batch_id, code_hash, uses FROM redeem_codes WHERE code_hash = $1 FOR UPDATE",
-    )
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CODE} FROM redeem_codes WHERE code_hash = $1 FOR UPDATE"
+    ))
     .bind(&hash[..])
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The code with this ID, locked.
+pub async fn lock_code_by_id(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<CodeRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CODE} FROM redeem_codes WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Turns one code off or back on. The code, or `None` when it doesn't exist.
+pub async fn set_code_disabled(
+    conn: &mut PgConnection,
+    id: Uuid,
+    disabled: bool,
+    by: Option<Uuid>,
+) -> DbResult<Option<CodeRow>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE redeem_codes
+            SET disabled_at = CASE WHEN $2 THEN coalesce(disabled_at, now()) END,
+                disabled_by = CASE WHEN $2 THEN coalesce(disabled_by, $3) END
+          WHERE id = $1
+          RETURNING {CODE}"
+    ))
+    .bind(id)
+    .bind(disabled)
+    .bind(by)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// One code of a batch as staff list it.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct CodeListRow {
+    pub id: Uuid,
+    pub hint: String,
+    pub uses: i32,
+    pub pending: i64,
+    pub disabled_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// The codes of a batch in the order they were made, with the total.
+pub async fn codes_of(
+    conn: &mut PgConnection,
+    batch: Uuid,
+    limit: i64,
+    offset: i64,
+) -> DbResult<(Vec<CodeListRow>, i64)> {
+    let rows = sqlx::query_as(
+        "SELECT c.id, c.hint, c.uses, c.disabled_at, c.created_at,
+                (SELECT count(*) FROM code_redemptions r
+                  WHERE r.code_id = c.id AND r.status = 'pending' AND r.held_until > now()) AS pending
+           FROM redeem_codes c WHERE c.batch_id = $1
+          ORDER BY c.id LIMIT $2 OFFSET $3",
+    )
+    .bind(batch)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *conn)
+    .await?;
+    let total = sqlx::query_scalar("SELECT count(*) FROM redeem_codes WHERE batch_id = $1")
+        .bind(batch)
+        .fetch_one(conn)
+        .await?;
+    Ok((rows, total))
+}
+
+/// An account's use of a code: done, or held by an open checkout (ADR 0047).
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct RedemptionRow {
+    pub code_id: Uuid,
+    pub account_id: Uuid,
+    pub status: String,
+    pub held_until: Option<DateTime<Utc>>,
+    pub provider_transaction_id: Option<String>,
+    pub redeemed_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+impl RedemptionRow {
+    /// A checkout that still holds its use at `now`.
+    pub fn holds(&self, now: DateTime<Utc>) -> bool {
+        self.status == "pending" && self.held_until.is_some_and(|t| t > now)
+    }
+}
+
+const REDEMPTION: &str =
+    "code_id, account_id, status, held_until, provider_transaction_id, redeemed_at, completed_at";
+
+/// The account's row for a code, locked.
+pub async fn lock_redemption(
+    conn: &mut PgConnection,
+    code: Uuid,
+    account: Uuid,
+) -> DbResult<Option<RedemptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {REDEMPTION} FROM code_redemptions WHERE code_id = $1 AND account_id = $2 FOR UPDATE"
+    ))
+    .bind(code)
+    .bind(account)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The row a Paddle transaction belongs to, locked.
+pub async fn lock_redemption_by_transaction(
+    conn: &mut PgConnection,
+    transaction_id: &str,
+) -> DbResult<Option<RedemptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {REDEMPTION} FROM code_redemptions WHERE provider_transaction_id = $1 FOR UPDATE"
+    ))
+    .bind(transaction_id)
     .fetch_optional(conn)
     .await?)
 }
 
 pub async fn has_redeemed(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM code_redemptions WHERE code_id = $1 AND account_id = $2)",
+        "SELECT EXISTS (SELECT 1 FROM code_redemptions
+                         WHERE code_id = $1 AND account_id = $2 AND status = 'done')",
     )
     .bind(code)
     .bind(account)
@@ -181,18 +375,172 @@ pub async fn has_redeemed(conn: &mut PgConnection, code: Uuid, account: Uuid) ->
     .await?)
 }
 
-/// Records a use of a code by an account.
-pub async fn record_redemption(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<()> {
-    sqlx::query("INSERT INTO code_redemptions (code_id, account_id) VALUES ($1, $2)")
-        .bind(code)
-        .bind(account)
-        .execute(&mut *conn)
+/// What counts against the limits, leaving out `except`'s own hold on this code: uses of the
+/// code, uses over its batch, and the other codes of the batch `except` used or holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub code: i64,
+    pub batch: i64,
+    pub account: i64,
+}
+
+pub async fn usage(
+    conn: &mut PgConnection,
+    code: Uuid,
+    batch: Uuid,
+    except: Uuid,
+) -> DbResult<Usage> {
+    let (code_uses, batch_uses, account): (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+            (SELECT uses FROM redeem_codes WHERE id = $1)::bigint
+              + (SELECT count(*) FROM code_redemptions r
+                  WHERE r.code_id = $1 AND r.account_id <> $3
+                    AND r.status = 'pending' AND r.held_until > now()),
+            coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = $2), 0)::bigint
+              + (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
+                  WHERE c.batch_id = $2 AND NOT (r.account_id = $3 AND r.code_id = $1)
+                    AND r.status = 'pending' AND r.held_until > now()),
+            (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
+              WHERE c.batch_id = $2 AND r.account_id = $3 AND r.code_id <> $1
+                AND (r.status = 'done' OR (r.status = 'pending' AND r.held_until > now())))",
+    )
+    .bind(code)
+    .bind(batch)
+    .bind(except)
+    .fetch_one(conn)
+    .await?;
+    Ok(Usage {
+        code: code_uses,
+        batch: batch_uses,
+        account,
+    })
+}
+
+/// The batch row locked, so two redeems of different codes can't both take its last use.
+pub async fn lock_batch(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    sqlx::query("SELECT 1 FROM code_batches WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(conn)
         .await?;
+    Ok(())
+}
+
+/// Records a use of a code by an account (replacing a hold or a cancelled checkout of it).
+pub async fn record_redemption(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO code_redemptions (code_id, account_id, status, completed_at)
+         VALUES ($1, $2, 'done', now())
+         ON CONFLICT (code_id, account_id) DO UPDATE
+             SET status = 'done', held_until = NULL, completed_at = now()
+             WHERE code_redemptions.status <> 'done'",
+    )
+    .bind(code)
+    .bind(account)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query("UPDATE redeem_codes SET uses = uses + 1 WHERE id = $1")
         .bind(code)
         .execute(conn)
         .await?;
     Ok(())
+}
+
+/// Holds a use of a code for an account's checkout until `until`: a new hold, or one that
+/// replaces an older or cancelled one (its transaction is cleared).
+pub async fn hold(
+    conn: &mut PgConnection,
+    code: Uuid,
+    account: Uuid,
+    until: DateTime<Utc>,
+) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO code_redemptions (code_id, account_id, status, held_until)
+         VALUES ($1, $2, 'pending', $3)
+         ON CONFLICT (code_id, account_id) DO UPDATE
+             SET status = 'pending', held_until = $3, provider_transaction_id = NULL,
+                 redeemed_at = now()
+             WHERE code_redemptions.status <> 'done'",
+    )
+    .bind(code)
+    .bind(account)
+    .bind(until)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Stores the Paddle transaction of a hold.
+pub async fn set_hold_transaction(
+    conn: &mut PgConnection,
+    code: Uuid,
+    account: Uuid,
+    transaction_id: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE code_redemptions SET provider_transaction_id = $3
+         WHERE code_id = $1 AND account_id = $2 AND status = 'pending'",
+    )
+    .bind(code)
+    .bind(account)
+    .bind(transaction_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Ends a hold without a use: its checkout was cancelled, or failed to start.
+pub async fn cancel_hold(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE code_redemptions SET status = 'canceled', held_until = NULL
+         WHERE code_id = $1 AND account_id = $2 AND status = 'pending'",
+    )
+    .bind(code)
+    .bind(account)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// One use of a batch's codes, for staff.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct BatchRedemption {
+    pub code_id: Uuid,
+    pub hint: String,
+    pub account_id: Uuid,
+    pub status: String,
+    pub held_until: Option<DateTime<Utc>>,
+    pub redeemed_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+/// Who used a batch's codes, newest first, with the total. Holds that ran out or were cancelled
+/// are left out.
+pub async fn batch_redemptions(
+    conn: &mut PgConnection,
+    batch: Uuid,
+    limit: i64,
+    offset: i64,
+) -> DbResult<(Vec<BatchRedemption>, i64)> {
+    const LISTED: &str = "c.batch_id = $1 AND (r.status = 'done' OR (r.status = 'pending' AND r.held_until > now()))";
+    let rows = sqlx::query_as(&format!(
+        "SELECT r.code_id, c.hint, r.account_id, r.status, r.held_until, r.redeemed_at, r.completed_at
+           FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id
+          WHERE {LISTED}
+          ORDER BY coalesce(r.completed_at, r.redeemed_at) DESC, r.code_id, r.account_id
+          LIMIT $2 OFFSET $3"
+    ))
+    .bind(batch)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *conn)
+    .await?;
+    let total = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id WHERE {LISTED}"
+    ))
+    .bind(batch)
+    .fetch_one(conn)
+    .await?;
+    Ok((rows, total))
 }
 
 /// A code an account redeemed, for its data export (never the code or its hash).
@@ -211,7 +559,7 @@ pub async fn redemptions_of(conn: &mut PgConnection, account: Uuid) -> DbResult<
            FROM code_redemptions r
            JOIN redeem_codes c ON c.id = r.code_id
            JOIN code_batches b ON b.id = c.batch_id
-          WHERE r.account_id = $1
+          WHERE r.account_id = $1 AND r.status = 'done'
           ORDER BY r.redeemed_at, r.code_id",
     )
     .bind(account)

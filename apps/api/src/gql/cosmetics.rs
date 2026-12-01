@@ -92,7 +92,8 @@ pub struct CosmeticMutation;
 #[Object]
 impl CosmeticMutation {
     /// Pick the badge and paint you show, from what you own (ADR 0015). Leave a field out to keep
-    /// it; send null or an empty string to show none. With `ownerId`, for an account you edit
+    /// it; send null or an empty string to show none. A subscriber-only one needs a subscription
+    /// (`subscription_required`, ADR 0047). With `ownerId`, for an account you edit
     /// with `PROFILE`.
     async fn select_cosmetics(
         &self,
@@ -211,6 +212,22 @@ impl CosmeticMutation {
     ) -> Result<cyex_tv_shared::model::AllCosmetics> {
         let caller = caller(ctx)?;
         cosmetics::set_all_cosmetics(state(ctx), caller, &account_id, enabled)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Make a badge or paint subscriber-only, or not (ADR 0047). Owners keep it either way; an
+    /// account that isn't a subscriber can't pick it (`subscription_required`) and shows none in
+    /// its place. False when it already was so. Needs `cosmetics.manage`. Audited.
+    async fn set_cosmetic_requires_subscription(
+        &self,
+        ctx: &Context<'_>,
+        kind: CosmeticKind,
+        id: String,
+        required: bool,
+    ) -> Result<bool> {
+        let caller = caller(ctx)?;
+        cosmetics::set_requires_subscription(state(ctx), caller, kind, &id, required)
             .await
             .map_err(api_error)
     }

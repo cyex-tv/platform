@@ -4,6 +4,8 @@
   // (picture + name) or paint (its name drawn in the paint, or your name with "Your name"). Each
   // has a search; the options sit in one grid (no layout switch). The current pick is bold with the accent radio, never a
   // filled box. Picking saves at once (selectCosmetics); a failure puts the old pick back.
+  // Subscriber-only ones (ADR 0047) stay listed when the account isn't a subscriber, locked with a
+  // short reason: they can't be picked, and one picked before shows as none until they subscribe.
   import { gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -34,6 +36,8 @@
   let pending = 0;
 
   const match = (q: string) => (n: string) => n.toLowerCase().includes(q.trim().toLowerCase());
+  const isLocked = (owned: Owned, c: { requiresSubscription?: boolean | null }) => Boolean(c.requiresSubscription) && !owned.subscribed;
+  const LOCKED = 'Subscribers only';
 
   function choose(owned: Owned, kind: 'badge' | 'paint', id: string | null) {
     const cur = L.data ?? owned;
@@ -98,10 +102,12 @@
             </label>
           {/if}
           {#each badges as b (b.id)}
-            <label class="opt" class:on={owned.badgeId === b.id}>
-              <input type="radio" name="badge" disabled={saving} checked={owned.badgeId === b.id} onchange={() => choose(owned, 'badge', b.id)} />
+            {@const locked = isLocked(owned, b)}
+            <label class="opt" class:on={owned.badgeId === b.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it while you have a subscription.` : undefined}>
+              <input type="radio" name="badge" disabled={saving || locked} checked={owned.badgeId === b.id} onchange={() => choose(owned, 'badge', b.id)}
+                aria-describedby={locked ? 'cos-locked' : undefined} />
               <span class="dot" aria-hidden="true"></span><BadgeIcon badge={b} size={28} />
-              <span class="lb"><bdi>{clean(b.name)}</bdi></span>
+              <span class="lb"><bdi>{clean(b.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{LOCKED}</span>{/if}</span>
             </label>
           {:else}
             <p class="none">No badge matches “{badgeFind.trim()}”.</p>
@@ -132,11 +138,14 @@
             </label>
           {/if}
           {#each paints as p (p.id)}
-            <label class="opt" class:on={owned.paintId === p.id}>
-              <input type="radio" name="paint" disabled={saving} checked={owned.paintId === p.id} onchange={() => choose(owned, 'paint', p.id)} aria-label={p.name} />
+            {@const locked = isLocked(owned, p)}
+            <label class="opt" class:on={owned.paintId === p.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it while you have a subscription.` : undefined}>
+              <input type="radio" name="paint" disabled={saving || locked} checked={owned.paintId === p.id} onchange={() => choose(owned, 'paint', p.id)}
+                aria-label={locked ? `${p.name}, ${LOCKED.toLowerCase()}` : p.name} aria-describedby={locked ? 'cos-locked' : undefined} />
               <span class="dot" aria-hidden="true"></span>
               <span class="lb paint" aria-hidden="true">
                 <PaintedName name={preview === 'paint' ? p.name : name} paint={p} />
+                {#if locked}<span class="why"><Icon name="lock" size={12} />{LOCKED}</span>{/if}
               </span>
             </label>
           {:else}
@@ -145,6 +154,9 @@
         </div>
       {/if}
     </section>
+    {#if owned.badges.some((b) => isLocked(owned, b)) || owned.paints.some((p) => isLocked(owned, p))}
+      <p class="lock-note" id="cos-locked"><Icon name="lock" size={13} />Locked ones need a subscription to show in chat. {mine ? 'You keep them' : 'They keep them'}, and can pick them once subscribed.</p>
+    {/if}
   {/snippet}
 </LoadGate>
 
@@ -171,6 +183,13 @@
   .lb > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .paint { font-size: var(--t-ui); }
   .none { margin: 0; padding: 10px; color: var(--dim); font-size: var(--t-small); }
+  .locked { cursor: not-allowed; }
+  .locked :global(.badge) { opacity: .55; }
+  .locked .paint { opacity: .7; }
+  .why { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-fine); font-weight: 500; color: var(--dim); white-space: nowrap; }
+  .why :global(svg) { flex: none; }
+  .lock-note { display: flex; align-items: center; gap: 6px; margin: 0 0 16px; font-size: var(--t-small); color: var(--muted); }
+  .lock-note :global(svg) { flex: none; color: var(--dim); }
   @media (hover: hover) { .opt:hover { color: var(--text); } }
   @media (max-width: 639.98px) {
     .tools { width: 100%; }

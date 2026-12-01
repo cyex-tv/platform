@@ -1894,6 +1894,10 @@
           "name": {
             "type": "string"
           },
+          "requires_subscription": {
+            "type": "boolean",
+            "description": "Only a subscriber can show it (ADR 0047). Anyone may own it; an account that isn't a\nsubscriber can't pick it, and one whose subscription ran out shows none instead."
+          },
           "tooltip": {
             "type": "string"
           },
@@ -2903,6 +2907,18 @@
           "bad_count",
           "bad_prefix",
           "bad_uses",
+          "code_not_started",
+          "code_limit_reached",
+          "already_subscribed",
+          "code_taken",
+          "bad_custom_code",
+          "bad_length",
+          "bad_max_uses",
+          "bad_account_limit",
+          "bad_days",
+          "bad_window",
+          "bad_checkout",
+          "subscription_required",
           "bad_permissions",
           "unknown_permission",
           "role_name_taken",
@@ -3898,7 +3914,79 @@
             "code": "bad_uses",
             "group": "Codes",
             "meaning": "Number of uses is out of range.",
-            "when": "A code can be used 1 to 10000 times."
+            "when": "A code can be used 1 to 1000000 times."
+          },
+          {
+            "code": "code_not_started",
+            "group": "Codes",
+            "meaning": "That code doesn't work yet.",
+            "when": "Redeeming a code before its batch's start (`startsAt`)."
+          },
+          {
+            "code": "code_limit_reached",
+            "group": "Codes",
+            "meaning": "You've redeemed as many codes of this kind as you can.",
+            "when": "Redeeming more codes of one batch than its per-account limit allows."
+          },
+          {
+            "code": "already_subscribed",
+            "group": "Codes",
+            "meaning": "You already have a subscription.",
+            "when": "Redeeming a checkout code that gives subscription days while a subscription runs (409)."
+          },
+          {
+            "code": "code_taken",
+            "group": "Codes",
+            "meaning": "That code exists already.",
+            "when": "Making a custom code that is already in use (as typed, or the same once normalized)."
+          },
+          {
+            "code": "bad_custom_code",
+            "group": "Codes",
+            "meaning": "Invalid custom code.",
+            "when": "A custom code must be 4 to 32 letters, digits or dashes, and needs a count of 1."
+          },
+          {
+            "code": "bad_length",
+            "group": "Codes",
+            "meaning": "Code length is out of range.",
+            "when": "Generated codes have 8 to 32 random characters."
+          },
+          {
+            "code": "bad_max_uses",
+            "group": "Codes",
+            "meaning": "Total uses are out of range.",
+            "when": "A batch's total uses are 1 to 1000000."
+          },
+          {
+            "code": "bad_account_limit",
+            "group": "Codes",
+            "meaning": "Per-account limit is out of range.",
+            "when": "One account may redeem 1 to 1000 codes of a batch."
+          },
+          {
+            "code": "bad_days",
+            "group": "Codes",
+            "meaning": "Subscription days are out of range.",
+            "when": "A code gives 1 to 3650 days of subscription."
+          },
+          {
+            "code": "bad_window",
+            "group": "Codes",
+            "meaning": "Invalid validity window.",
+            "when": "The start is more than a minute in the past, or the expiry isn't after the start."
+          },
+          {
+            "code": "bad_checkout",
+            "group": "Codes",
+            "meaning": "Checkout codes need a Paddle price.",
+            "when": "`requiresCheckout` without a valid `checkoutPriceId` (`pri_…`)."
+          },
+          {
+            "code": "subscription_required",
+            "group": "Cosmetics",
+            "meaning": "Only subscribers can show that cosmetic.",
+            "when": "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it."
           },
           {
             "code": "bad_permissions",
@@ -4388,6 +4476,10 @@
           "repeat": {
             "type": "boolean",
             "description": "`repeating-*-gradient`, or a tiled image."
+          },
+          "requires_subscription": {
+            "type": "boolean",
+            "description": "Only a subscriber can show it (ADR 0047). Anyone may own it; an account that isn't a\nsubscriber can't pick it, and one whose subscription ran out shows none instead."
           },
           "shadows": {
             "type": "array",

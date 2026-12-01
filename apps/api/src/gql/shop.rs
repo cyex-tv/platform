@@ -2,8 +2,9 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
-    Checkout, CodeBatch, CodeBatchInput, CodeBatchPage, CreatedCodeBatch, Order, OrderPage,
-    OrderStatus, Recipient, RedeemResult, ShopItem, ShopItemInput,
+    Checkout, CodeBatch, CodeBatchInput, CodeBatchPage, CodeRedemptionPage, CreatedCodeBatch,
+    Order, OrderPage, OrderStatus, Recipient, RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult,
+    ShopItem, ShopItemInput,
 };
 
 use super::{api_error, caller, caller_opt, state};
@@ -90,6 +91,47 @@ impl ShopQuery {
     ) -> Result<CodeBatchPage> {
         let caller = caller(ctx)?;
         codes::batches(state(ctx), caller, page, per_page)
+            .await
+            .map_err(api_error)
+    }
+
+    /// One redeem code batch, with its limits, window, note, subscription days and checkout
+    /// gate (ADR 0047); null when there is none. Needs `codes.manage`.
+    async fn code_batch(&self, ctx: &Context<'_>, id: String) -> Result<Option<CodeBatch>> {
+        let caller = caller(ctx)?;
+        codes::batch(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The codes of a batch in the order they were made: each one's hint (a custom code in
+    /// full, the last four characters of a generated one), uses and whether it is turned off.
+    /// Generated codes themselves are never shown again. Needs `codes.manage`. `perPage` is 1
+    /// to 100, default 50.
+    async fn redeem_codes(
+        &self,
+        ctx: &Context<'_>,
+        batch_id: String,
+        page: Option<u32>,
+        per_page: Option<u32>,
+    ) -> Result<RedeemCodeEntryPage> {
+        let caller = caller(ctx)?;
+        codes::codes(state(ctx), caller, &batch_id, page, per_page)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Who redeemed a batch's codes, newest first, with checkouts open now (`PENDING`). Needs
+    /// `codes.manage`. `perPage` is 1 to 100, default 50.
+    async fn code_redemptions(
+        &self,
+        ctx: &Context<'_>,
+        batch_id: String,
+        page: Option<u32>,
+        per_page: Option<u32>,
+    ) -> Result<CodeRedemptionPage> {
+        let caller = caller(ctx)?;
+        codes::redemptions(state(ctx), caller, &batch_id, page, per_page)
             .await
             .map_err(api_error)
     }
@@ -180,7 +222,11 @@ impl ShopMutation {
 
     /// Redeem a code (case, spaces and dashes don't matter). Wrong codes lock you out for a
     /// while after a few tries (`locked_out`). Each cosmetic it gives sends a `cosmetic.granted`
-    /// notification (`source` `code`).
+    /// notification (`source` `code`). A code may also give days of subscription
+    /// (`subscriptionDays`, added after a running one). A checkout-gated code gives nothing yet:
+    /// it answers `checkout` (open it like `startCheckout`'s) and holds your use for an hour; the
+    /// rewards come when Paddle confirms the checkout. Redeeming it again while the hold lasts
+    /// hands out the same checkout (ADR 0047).
     ///
     /// `idempotencyKey` (optional UUID, one per attempt, sent again on a retry): a repeat within
     /// 24 hours answers what the first redeem gave instead of `already_redeemed`.
@@ -210,8 +256,10 @@ impl ShopMutation {
         .map_err(api_error)
     }
 
-    /// Make a batch of 1 to 1000 redeem codes. The answer holds the codes in plain text; this is
-    /// the only time they are shown. Needs `codes.manage`. Audited.
+    /// Make a batch of 1 to 1000 redeem codes, or one custom code (`code`). The answer holds the
+    /// codes in plain text; this is the only time generated codes are shown. A code gives any mix
+    /// of a shop item, badges, paints, event sets and days of subscription, and may be
+    /// checkout-gated (ADR 0047). Needs `codes.manage`. Audited.
     async fn create_code_batch(
         &self,
         ctx: &Context<'_>,
@@ -227,6 +275,29 @@ impl ShopMutation {
     async fn disable_code_batch(&self, ctx: &Context<'_>, id: String) -> Result<CodeBatch> {
         let caller = caller(ctx)?;
         codes::disable_batch(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Turn a disabled batch's codes back on (codes turned off one by one stay off). Needs
+    /// `codes.manage`. Audited.
+    async fn enable_code_batch(&self, ctx: &Context<'_>, id: String) -> Result<CodeBatch> {
+        let caller = caller(ctx)?;
+        codes::enable_batch(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Turn one code off (revoke it) or back on, by its ID from `redeemCodes`. What it gave
+    /// stays given. Needs `codes.manage`. Audited.
+    async fn set_redeem_code_disabled(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        disabled: bool,
+    ) -> Result<RedeemCodeEntry> {
+        let caller = caller(ctx)?;
+        codes::set_code_disabled(state(ctx), caller, &id, disabled)
             .await
             .map_err(api_error)
     }

@@ -512,7 +512,9 @@ pub async fn set_limits(
 }
 
 /// The limit overrides of every role an account holds that has any (assigned roles only: the
-/// built-in User role's limits are the defaults).
+/// built-in User role's limits are the defaults). While the account has a running subscription
+/// period (ADR 0047), the role named "Subscriber" counts as held too, for every limit; each role
+/// is listed once, so holding it as well changes nothing.
 pub async fn limit_overrides_of(
     conn: &mut PgConnection,
     account_id: Uuid,
@@ -520,8 +522,9 @@ pub async fn limit_overrides_of(
     Ok(sqlx::query_scalar(
         "SELECT r.limits
          FROM roles r
-         JOIN account_roles ar ON ar.role_id = r.id
-         WHERE ar.account_id = $1 AND r.limits <> '{}'::jsonb",
+         WHERE r.limits <> '{}'::jsonb
+           AND (EXISTS (SELECT 1 FROM account_roles ar WHERE ar.role_id = r.id AND ar.account_id = $1)
+                OR (lower(r.name) = 'subscriber' AND account_has_subscription($1)))",
     )
     .bind(account_id)
     .fetch_all(conn)

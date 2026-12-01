@@ -192,7 +192,29 @@ pub async fn account_subscriptions(
     )
     .await?;
     live_account(&mut conn, account_id).await?;
-    Ok(Vec::new())
+    // Periods of the subscriber plan (ADR 0047), newest first.
+    let now = chrono::Utc::now();
+    Ok(cyex_tv_db::subscriptions::of_account(&mut conn, account_id)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .map(|s| AccountSubscription {
+            id: ids::to_text(s.id),
+            plan: s.plan,
+            state: if s.revoked_at.is_some() || s.ends_at <= now {
+                cyex_tv_shared::model::SubscriptionState::Past
+            } else if s.starts_at > now {
+                cyex_tv_shared::model::SubscriptionState::Future
+            } else {
+                cyex_tv_shared::model::SubscriptionState::Current
+            },
+            starts_at: views::time(s.starts_at),
+            ends_at: Some(views::time(
+                s.revoked_at.unwrap_or(s.ends_at).min(s.ends_at),
+            )),
+            source: s.source,
+        })
+        .collect())
 }
 
 // The entitlement graph

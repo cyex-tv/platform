@@ -4,7 +4,8 @@
   // paint studio), Make larger sizes, Delete and its owners (Give). "New paint" opens the studio.
   // A picture paint made before the 512 px size offers Make larger sizes (its files made again
   // from the stored original). Keyboard: arrows move over the tiles, Enter opens one in the
-  // inspector, Escape closes it.
+  // inspector, Escape closes it. "Subscribers only" (ADR 0047) is set here, in the inspector: the
+  // paint studio edits how the paint looks and leaves the flag as it is.
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
@@ -16,7 +17,7 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { forgetCatalog, loadCatalog, type Paint } from '$lib/cosmetics/store.svelte';
   import { clean, count, iso } from '$lib/format';
-  import { COSMETIC_IMAGE, DELETE_PAINT, ENTITLEMENTS, REMAKE_COSMETIC_IMAGE } from '$lib/queries';
+  import { COSMETIC_IMAGE, DELETE_PAINT, ENTITLEMENTS, REMAKE_COSMETIC_IMAGE, SET_COSMETIC_REQUIRES_SUBSCRIPTION } from '$lib/queries';
   import { lacksPaintSizes } from '$lib/cosmetics/paintFile';
   import { waitReady } from '$lib/cosmetics/upload';
   import GrantDialog from '$lib/admin/GrantDialog.svelte';
@@ -104,6 +105,21 @@
     }
   }
 
+  // Subscribers only: owners keep the paint either way; without a subscription it shows as none.
+  let flagging = $state(false);
+  async function setSubOnly(p: Paint, required: boolean) {
+    flagging = true;
+    try {
+      await gql(SET_COSMETIC_REQUIRES_SUBSCRIPTION, { kind: 'PAINT', id: p.id, required });
+      notify(required ? `${iso(p.name)} is for subscribers only.` : `Every owner can show ${iso(p.name)} again.`);
+      await L.reload();
+    } catch (e) {
+      fail(e);
+    } finally {
+      flagging = false;
+    }
+  }
+
   async function remove(p: Paint) {
     busy = true;
     try {
@@ -160,6 +176,7 @@
                   <span>{kindLabel(p)}</span>
                   {#if grant && owners[p.id] !== undefined}<span class="adm-num">{count(owners[p.id])}</span>{/if}
                   {#if manage && lacks(p)}<span class="old" title="Made before the 512 px size">Old sizes</span>{/if}
+                  {#if p.requiresSubscription}<span class="subs" title="Only subscribers can show it">Subscribers</span>{/if}
                 </span>
               </button>
             </li>
@@ -197,12 +214,17 @@
             {#if p.kind === 'LINEAR_GRADIENT'}<dt>Angle</dt><dd>{p.angle}°</dd>{/if}
             <dt>Repeat</dt><dd class="txt">{p.repeat ? 'Yes' : 'No'}</dd>
             <dt>Shadows</dt><dd class="txt">{shadowsLabel(p)}</dd>
+            <dt>Shown by</dt><dd class="txt">{p.requiresSubscription ? 'Subscribers only' : 'Every owner'}</dd>
             {#if grant}<dt>Owners</dt><dd>{owners[p.id] === undefined ? '…' : count(owners[p.id])}</dd>{/if}
             <dt>ID</dt><dd class="mono">{p.id}</dd>
           </dl>
         </section>
         {#if manage}
           <section class="adm-sec">
+            <label class="ui-check sub-only">
+              <input type="checkbox" checked={p.requiresSubscription} disabled={flagging} onchange={(e) => setSubOnly(p, e.currentTarget.checked)} />
+              <span>Subscribers only<small>Anyone can own it; only accounts with a subscription can show it in chat.</small></span>
+            </label>
             <div class="adm-acts row">
               <a class="ui-btn secondary small" href="/admin/cosmetics/paints/{encodeURIComponent(p.id)}/studio"><Icon name="pencil" size={14} />Edit</a>
               {#if lacks(p)}
@@ -238,6 +260,11 @@
 <style>
   /* The contact sheet (admin.css .adm-sheet): the sample name painted on its own ground, the name, kind and owners. */
   .tile { height: 120px; }
+  .subs { color: var(--accent-text); }
+  .sub-only { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 10px; font-size: var(--t-small); }
+  .sub-only input { margin-top: 2px; }
+  .sub-only span { display: grid; gap: 2px; }
+  .sub-only small { color: var(--dim); font-size: var(--t-fine); }
   .tile .pic { width: 100%; height: 56px; margin-bottom: 4px; overflow: hidden; font-size: 20px; font-weight: 700; }
   .tile .sub { min-height: 18px; }
   .tile .sub > span + span::before { content: '·'; margin-right: 6px; color: var(--dim); }

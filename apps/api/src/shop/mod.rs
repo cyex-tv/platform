@@ -66,7 +66,7 @@ pub(crate) fn limited(state: &AppState, limit: AccountLimit, caller: &Caller) ->
         })
 }
 
-fn checkout_unavailable() -> ApiError {
+pub(crate) fn checkout_unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "checkout_unavailable",
@@ -74,7 +74,7 @@ fn checkout_unavailable() -> ApiError {
     )
 }
 
-fn provider_error(err: &PaddleError) -> ApiError {
+pub(crate) fn provider_error(err: &PaddleError) -> ApiError {
     tracing::error!(error = %err, "paddle call failed");
     ApiError::new(
         StatusCode::BAD_GATEWAY,
@@ -1452,8 +1452,17 @@ pub async fn webhook(state: &AppState, signature: Option<&str>, body: &[u8]) -> 
         return Ok(());
     }
     match note.event_type.as_str() {
-        "transaction.completed" => fulfil(&mut tx, &note.data).await?,
-        "transaction.canceled" => cancel(&mut tx, &note.data).await?,
+        // A checkout-gated redeem code's checkout (ADR 0047), else an order.
+        "transaction.completed" => {
+            if !crate::codes::checkout_completed(state, &mut tx, &note.data).await? {
+                fulfil(&mut tx, &note.data).await?;
+            }
+        }
+        "transaction.canceled" => {
+            if !crate::codes::checkout_canceled(&mut tx, &note.data).await? {
+                cancel(&mut tx, &note.data).await?;
+            }
+        }
         "adjustment.created" | "adjustment.updated" => adjust(&mut tx, &note.data).await?,
         other => tracing::debug!(event_type = other, "paddle event not used"),
     }

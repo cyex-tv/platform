@@ -81,6 +81,12 @@ const REDEEM: Record<string, string> = {
   code_expired: 'This code has expired.',
   already_redeemed: 'You’ve already redeemed this code.',
   code_used_up: 'This code has reached its redemption limit.',
+  code_not_started: 'This code doesn’t work yet. Try again when the giveaway starts.',
+  code_limit_reached: 'You’ve redeemed as many codes from this giveaway as you can.',
+  already_owned: 'You already own everything this code gives.',
+  already_subscribed: 'You already have a subscription. Redeem this code after it ends.',
+  checkout_unavailable: 'This code needs a checkout, which isn’t available right now. Try again later.',
+  payment_provider_error: 'The checkout couldn’t start. Nothing was charged. Try again in a moment.',
   signed_out: 'Sign in to redeem a code.',
   rate_limited: 'Too many attempts. Wait a moment and try again.',
 };

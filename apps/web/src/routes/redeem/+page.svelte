@@ -4,6 +4,9 @@
   // to wear it. A few wrong codes lock the field for a while; the sentence says for how long.
   // Inspector shape: the code as a label/value row and the result as rows on the left, the facts
   // about codes in the right panel (after the page on narrow windows).
+  // A code may give days of subscription too, and a checkout-gated code (ADR 0047) answers a Paddle
+  // checkout instead: nothing is given until it completes. The page opens Paddle's checkout (or its
+  // hosted page) and says the rewards arrive once Paddle confirms it.
   import { onDestroy } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
@@ -18,7 +21,9 @@
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
-  import { lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, tidyCode } from '$lib/shop/shop';
+  import { lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, tidyCode } from '$lib/shop/shop';
+  import { openPaddle } from '$lib/shop/paddle';
+  import { dateTime } from '$lib/format';
   import { session } from '$lib/tool/session.svelte';
 
   let code = $state('');
@@ -30,6 +35,8 @@
   let tick: ReturnType<typeof setInterval> | undefined;
   let input = $state<HTMLInputElement>();
   const keys = keyKeeper();
+  // A checkout-gated code's checkout: opening, open, done (Paddle said so), closed, or it failed to open.
+  let pay = $state<'idle' | 'opening' | 'open' | 'done' | 'closed' | 'failed'>('idle');
 
   const me = $derived(session.me);
   const known = $derived(session.known);
@@ -67,13 +74,39 @@
       result = (await gql(REDEEM_CODE, { code: normalised, idempotencyKey: keys.key(normalised) })).redeemCode;
       keys.done();
       code = '';
-      if (me) loadOwned(me.id, true, true).catch(() => {});
+      pay = 'idle';
+      if (result.checkout) void startCheckout(result.checkout);
+      else if (me) loadOwned(me.id, true, true).catch(() => {});
     } catch (err) {
       problem = redeemMessage(err);
       if (err instanceof ApiError && err.code === 'locked_out') lock(lockoutMinutes(err.message) ?? 5);
       input?.focus();
     } finally {
       busy = false;
+    }
+  }
+
+  async function startCheckout(c: NonNullable<RedeemCodeMutation['redeemCode']['checkout']>) {
+    // The hosted page when there is no client token (Paddle's overlay needs one).
+    const url = safeCheckoutUrl(c.checkoutUrl);
+    if (!c.clientToken) {
+      if (url) location.assign(url);
+      else pay = 'done'; // the dev mock completes its checkouts at once
+      return;
+    }
+    pay = 'opening';
+    try {
+      await openPaddle({ transactionId: c.transactionId, clientToken: c.clientToken, environment: c.environment }, (e) => {
+        if (e.name === 'checkout.completed') {
+          pay = 'done';
+          if (me) setTimeout(() => loadOwned(me.id, true, true).catch(() => {}), 3000);
+        } else if (e.name === 'checkout.closed' && pay !== 'done') pay = 'closed';
+        else if (e.name === 'checkout.error') pay = 'failed';
+      });
+      if (pay === 'opening') pay = 'open';
+    } catch {
+      pay = url ? 'open' : 'failed';
+      if (url) location.assign(url);
     }
   }
 
@@ -141,9 +174,30 @@
 
   {#if me && result}
     <section class="sec result" aria-labelledby="gave-h" role="status">
-      {#if gave}
-        <h2 class="label" id="gave-h"><Icon name="check" size={13} stroke={2.4} />Added to your account<span class="n">{gave}</span></h2>
-        <p class="sub"><bdi>{clean(result.name)}</bdi> unlocked {gave === 1 ? 'this item' : 'these items'}:</p>
+      {#if result.checkout}
+        {@const c = result.checkout}
+        <h2 class="label" id="gave-h"><Icon name="ticket" size={13} />One more step</h2>
+        {#if pay === 'done'}
+          <p class="sub">Checkout complete. <bdi>{clean(result.name)}</bdi> {result.subscriptionDays ? `gives ${result.subscriptionDays} days of subscription and its items` : 'gives its items'}; they arrive on your account in a moment.</p>
+          <div class="actions"><a class="btn btn-s btn-primary" href={sectionHref(me.id, 'cosmetics')}>Open Cosmetics</a></div>
+        {:else}
+          <p class="sub">
+            <bdi>{clean(result.name)}</bdi> needs a quick checkout with Paddle, our payment provider, before it gives
+            {result.subscriptionDays ? `${result.subscriptionDays} days of subscription and its items` : 'its items'}. Paddle shows what, if anything, is charged before you confirm.
+          </p>
+          <p class="sub">Your use of the code is held until {dateTime(c.heldUntil)}. Redeem it again to reopen the same checkout.</p>
+          {#if pay === 'failed'}<p class="problem" role="alert">The checkout couldn’t open. Try again in a moment.</p>{/if}
+          {#if pay === 'closed'}<p class="hint">The checkout was closed before it finished. Nothing was given yet.</p>{/if}
+          <div class="actions">
+            <button class="btn btn-s btn-primary" type="button" disabled={pay === 'opening'} onclick={() => startCheckout(c)}>{pay === 'opening' ? 'Opening…' : 'Continue to checkout'}</button>
+          </div>
+        {/if}
+      {:else if gave || result.subscriptionDays}
+        <h2 class="label" id="gave-h"><Icon name="check" size={13} stroke={2.4} />Added to your account<span class="n">{gave + (result.subscriptionDays ? 1 : 0)}</span></h2>
+        {#if result.subscriptionDays}
+          <p class="sub">Subscription: {result.subscriptionDays} {result.subscriptionDays === 1 ? 'day' : 'days'} added{result.subscriptionEndsAt ? `, now until ${dateTime(result.subscriptionEndsAt)}` : ''}.</p>
+        {/if}
+        {#if gave}<p class="sub"><bdi>{clean(result.name)}</bdi> unlocked {gave === 1 ? 'this item' : 'these items'}:</p>{/if}
         <ul class="rows">
           {#each result.badges as b (b.id)}
             <li><span class="sizes"><span class="px"><BadgeIcon badge={b} size={18} /></span><span class="px"><BadgeIcon badge={b} size={36} label /></span></span><span class="nm"><bdi>{clean(b.name)}</bdi></span><span class="kind">Badge</span></li>
@@ -152,7 +206,7 @@
             <li><span class="pt"><PaintedName name={clean(me.identities[0]?.displayName) || p.name} paint={p} /></span><span class="nm sub-nm"><bdi>{clean(p.name)}</bdi></span><span class="kind">Paint</span></li>
           {/each}
         </ul>
-        <div class="actions"><a class="btn btn-s btn-primary" href={sectionHref(me.id, 'cosmetics')}>Equip {gave === 1 ? 'it' : 'them'} in Cosmetics</a></div>
+        {#if gave}<div class="actions"><a class="btn btn-s btn-primary" href={sectionHref(me.id, 'cosmetics')}>Equip {gave === 1 ? 'it' : 'them'} in Cosmetics</a></div>{/if}
       {:else}
         <h2 class="label" id="gave-h">Already owned</h2>
         <p class="sub">That code is valid, but you already own everything in <bdi>{clean(result.name)}</bdi>.</p>

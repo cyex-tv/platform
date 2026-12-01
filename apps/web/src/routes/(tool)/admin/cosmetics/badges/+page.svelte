@@ -2,8 +2,8 @@
   import Dialog from '$lib/components/Dialog.svelte';
   // Every badge as a tile (picture, name, how many own it) with an inspector on the right for the
   // picked one (?badge=<id>): its sizes, tooltip and id, its owners (Give, Revoke) and Edit,
-  // Make larger sizes, Delete. New badge / Edit share one dialog (name, tooltip, picture upload
-  // that waits until its files are made). A badge made before the 128, 256 and 512 px sizes
+  // Make larger sizes, Delete. New badge / Edit share one dialog (name, tooltip, subscribers only
+  // (ADR 0047), picture upload that waits until its files are made). A badge made before the 128, 256 and 512 px sizes
   // offers Make larger sizes (its files made again from the stored original). Keyboard: arrows
   // move over the tiles, Enter opens one in the inspector, Escape closes it.
   import { page } from '$app/state';
@@ -85,6 +85,8 @@
   let name = $state('');
   let tooltip = $state('');
   let imageId = $state('');
+  // Only subscribers can show it (ADR 0047): owners keep it either way.
+  let subOnly = $state(false);
   // The picture is uploading or its files are being made: saving waits for it.
   let picturing = $state(false);
   // A fresh picture field each time the dialog opens (no picture left over from the last badge).
@@ -101,6 +103,7 @@
     editing = b;
     name = b?.name ?? '';
     tooltip = b?.tooltip ?? '';
+    subOnly = Boolean(b?.requiresSubscription);
     imageId = '';
     picturing = false;
     opened += 1;
@@ -123,10 +126,10 @@
       while (picturing) await new Promise((r) => setTimeout(r, 200));
       if (!dialog.isOpen() || ((waited || !editing) && !imageId)) return;
       if (editing) {
-        await gql(UPDATE_BADGE, { id: editing.id, input: { name: name.trim(), tooltip: tooltip.trim(), imageId: imageId || null } });
+        await gql(UPDATE_BADGE, { id: editing.id, input: { name: name.trim(), tooltip: tooltip.trim(), imageId: imageId || null, requiresSubscription: subOnly } });
         notify(`${iso(name.trim())} saved.`);
       } else {
-        await gql(CREATE_BADGE, { input: { name: name.trim(), tooltip: tooltip.trim(), imageId } });
+        await gql(CREATE_BADGE, { input: { name: name.trim(), tooltip: tooltip.trim(), imageId, requiresSubscription: subOnly } });
         notify(`${iso(name.trim())} created.`);
       }
       dialog.close();
@@ -221,6 +224,7 @@
                   <span class="sub">
                     {#if grant && owners[b.id] !== undefined}<span class="adm-num">{count(owners[b.id])}</span>{owners[b.id] === 1 ? 'owner' : 'owners'}{/if}
                     {#if manage && lacks(b)}<span class="old" title="Made before the larger sizes">Old sizes</span>{/if}
+                    {#if b.requiresSubscription}<span class="subs" title="Only subscribers can show it"><Icon name="lock" size={11} />Subs</span>{/if}
                   </span>
                 </button>
               </li>
@@ -262,6 +266,7 @@
             {#if grant}<dt>Owners</dt><dd>{owners[b.id] === undefined ? '…' : count(owners[b.id])}</dd>{/if}
             <dt>Original</dt><dd class="txt ui-num">{originalText(b)}</dd>
             <dt>Sizes</dt><dd class="txt">{lacksLadder(b.image.files.map((f) => f.name)) ? 'Up to 72 px' : 'Up to 512 px'}</dd>
+            <dt>Shown by</dt><dd class="txt">{b.requiresSubscription ? 'Subscribers only' : 'Every owner'}</dd>
             <dt>ID</dt><dd class="mono">{b.id}</dd>
           </dl>
         </section>
@@ -310,6 +315,10 @@
     <input class="ui-input" bind:value={tooltip} maxlength="64" placeholder="Shown on hover in chat" aria-invalid={tipError ? 'true' : undefined} aria-describedby={tipError ? 'b-tip-err' : undefined} />
     {#if tipError}<span class="ui-error" id="b-tip-err">{tipError}</span>{/if}
   </label>
+  <label class="ui-check sub-only">
+    <input type="checkbox" bind:checked={subOnly} />
+    <span>Subscribers only<small>Anyone can own it; only accounts with a subscription can show it in chat.</small></span>
+  </label>
   {#key opened}
     <ImageUpload kind="badge" label="Picture" bind:imageId bind:busy={picturing} current={editing?.image ?? null} />
   {/key}
@@ -326,6 +335,11 @@
   .tile { height: 132px; justify-items: center; text-align: center; }
   .tile .sub { justify-content: center; min-height: 18px; }
   .old { color: var(--yellow); }
+  .subs { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-text); }
+  .sub-only { display: flex; align-items: flex-start; gap: 8px; font-size: var(--t-small); }
+  .sub-only input { margin-top: 2px; }
+  .sub-only span { display: grid; gap: 2px; }
+  .sub-only small { color: var(--dim); font-size: var(--t-fine); }
   .tile:active { opacity: .6; transition: none; }
 
   .none { margin: 0; padding: 16px; font-size: var(--t-small); color: var(--dim); }

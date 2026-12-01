@@ -44,6 +44,7 @@ pub mod sessions;
 pub mod sets;
 pub mod shop;
 pub mod staff;
+pub mod subscriptions;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod transfers;

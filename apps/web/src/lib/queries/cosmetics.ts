@@ -27,6 +27,7 @@ export const BADGE_FIELDS = graphql(`
     id
     name
     tooltip
+    requiresSubscription
     image {
       ...CosmeticImageFields
     }
@@ -38,6 +39,7 @@ export const PAINT_FIELDS = graphql(`
     id
     name
     kind
+    requiresSubscription
     angle
     repeat
     shape
@@ -151,6 +153,8 @@ export const MY_COSMETICS = graphql(`
       }
       badgeId
       paintId
+      subscribed
+      subscriptionEndsAt
     }
   }
 `);
@@ -223,6 +227,12 @@ export const REMAKE_COSMETIC_IMAGE = graphql(`
 export const DELETE_BADGE = graphql(`
   mutation DeleteBadge($id: String!) {
     deleteBadge(id: $id)
+  }
+`);
+
+export const SET_COSMETIC_REQUIRES_SUBSCRIPTION = graphql(`
+  mutation SetCosmeticRequiresSubscription($kind: CosmeticKind!, $id: String!, $required: Boolean!) {
+    setCosmeticRequiresSubscription(kind: $kind, id: $id, required: $required)
   }
 `);
 

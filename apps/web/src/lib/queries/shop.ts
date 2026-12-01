@@ -117,6 +117,15 @@ export const REDEEM_CODE = graphql(`
       paints {
         ...PaintFields
       }
+      subscriptionDays
+      subscriptionEndsAt
+      checkout {
+        transactionId
+        checkoutUrl
+        clientToken
+        environment
+        heldUntil
+      }
     }
   }
 `);
@@ -186,6 +195,19 @@ export const CODE_BATCH_FIELDS = graphql(`
       displayName
     }
     createdAt
+    custom
+    customCode
+    codeLength
+    maxUses
+    perAccountLimit
+    startsAt
+    note
+    subscriptionDays
+    requiresCheckout
+    checkoutPriceId
+    pending
+    disabledCodes
+    status
   }
 `);
 
@@ -215,6 +237,72 @@ export const DISABLE_CODE_BATCH = graphql(`
   mutation DisableCodeBatch($id: String!) {
     disableCodeBatch(id: $id) {
       ...CodeBatchFields
+    }
+  }
+`);
+
+export const ENABLE_CODE_BATCH = graphql(`
+  mutation EnableCodeBatch($id: String!) {
+    enableCodeBatch(id: $id) {
+      ...CodeBatchFields
+    }
+  }
+`);
+
+export const CODE_BATCH = graphql(`
+  query CodeBatch($id: String!) {
+    codeBatch(id: $id) {
+      ...CodeBatchFields
+    }
+  }
+`);
+
+export const REDEEM_CODES = graphql(`
+  query RedeemCodes($batchId: String!, $page: Int, $perPage: Int) {
+    redeemCodes(batchId: $batchId, page: $page, perPage: $perPage) {
+      total
+      items {
+        id
+        hint
+        uses
+        pending
+        disabledAt
+        createdAt
+      }
+    }
+  }
+`);
+
+export const SET_REDEEM_CODE_DISABLED = graphql(`
+  mutation SetRedeemCodeDisabled($id: String!, $disabled: Boolean!) {
+    setRedeemCodeDisabled(id: $id, disabled: $disabled) {
+      id
+      hint
+      uses
+      pending
+      disabledAt
+      createdAt
+    }
+  }
+`);
+
+export const CODE_REDEMPTIONS = graphql(`
+  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {
+    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {
+      total
+      items {
+        codeId
+        codeHint
+        account {
+          id
+          displayName
+          avatar
+        }
+        status
+        redeemedAt
+        completedAt
+        heldUntil
+      }
     }
   }
 `);

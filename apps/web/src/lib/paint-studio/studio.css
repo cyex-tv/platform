@@ -254,7 +254,7 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
 .ps-gen-bar > p { flex: 1 1 100%; margin: 0; }
 .ps-gen-go kbd { margin-left: 2px; padding: 0 5px; min-width: 18px; font-family: var(--font-mono); font-size: var(--t-fine); line-height: 18px;
   border: 1px solid currentColor; border-radius: var(--radius-sm); opacity: .7; }
-@media (pointer: coarse) { .ps-gen-go kbd { display: none; } }
+@media (hover: none) and (pointer: coarse) { .ps-gen-go kbd { display: none; } }
 .ps-gen-seed { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ps-gen-seed > label { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
 .ps-gen-seed .ps-num { width: 96px; }
@@ -286,7 +286,7 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
 
 /* Phones and touch: controls at least 44px to hit, nothing wider than the screen. */
 .ps button, .ps input, .ps select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-@media (pointer: coarse) {
+@media (hover: none) and (pointer: coarse) {
   .ps-gen-q { width: 44px; height: 44px; }
   .ps-gen-thumb { height: 44px; }
   .ps .ui-icon { min-width: 44px; min-height: 44px; }
