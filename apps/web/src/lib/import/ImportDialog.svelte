@@ -114,6 +114,7 @@
     } else if (!importFlow.open && dialog.open) dialog.close();
   });
 
+
   function focusTop() {
     dialog?.querySelector<HTMLElement>('[data-focus]')?.focus();
   }
@@ -253,6 +254,14 @@
   const problems = $derived(items.filter((i) => i.outcome !== 'IMPORTED'));
   const imported = $derived(items.filter((i) => i.outcome === 'IMPORTED'));
   const totals = $derived(importFlow.parts.reduce((t, r) => ({ imported: t.imported + (r.job?.imported ?? 0), skipped: t.skipped + (r.job?.skipped ?? 0), failed: t.failed + (r.job?.failed ?? 0) }), { imported: 0, skipped: 0, failed: 0 }));
+  // A new screen (loading, picking, nothing to import, running, done) fits its own content: drop the
+  // height dialogs.ts kept from the screen before; it keeps the new one from here on.
+  const screen = $derived(`${phase}:${phase === 'pick' ? offered.length > 0 : ''}:${phase === 'run' ? runDone : ''}`);
+  $effect(() => {
+    void screen;
+    dialog?.style.removeProperty('min-height');
+  });
+
   /** What was sent and hasn't been read back yet, so the run shows every emote from the start. */
   const waiting = $derived(
     importFlow.parts.flatMap((r) => {
@@ -442,7 +451,7 @@
       </div>
     {:else if phase === 'run'}
       <div class="layout" class:narrow>
-        <aside class="side" aria-label="Progress">
+        <aside class="side run-side" aria-label="Progress">
           <section class="side-sec" aria-labelledby="prog-h">
             <h3 class="label" id="prog-h">Progress</h3>
             <ul class="runs">
@@ -560,10 +569,11 @@
 </dialog>
 
 <style>
-  /* Grows with the window, up to 1440 wide, 24px clear of every edge; as tall as its emotes need,
-     up to 1000 (and never shorter than it has been: dialogs.ts keeps the size, so nothing jumps). */
+  /* Grows with the window, up to 1440 wide, 24px clear of every edge; as tall as what it shows
+     needs, up to 1000. Within one screen it never shrinks (dialogs.ts keeps the size, so filtering
+     doesn't jump); a new screen starts from its own height (fitScreen). */
   .import-dialog { --cap-h: min(1000px, calc(100dvh - 48px)); width: min(1440px, calc(100vw - 48px)); max-width: calc(100vw - 48px);
-    min-height: min(560px, var(--cap-h)); max-height: var(--cap-h); overflow: clip; padding: 0; transition-property: opacity, scale, overlay, display; }
+    min-height: min(320px, var(--cap-h)); max-height: var(--cap-h); overflow: clip; padding: 0; transition-property: opacity, scale, overlay, display; }
   .import-dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .import-dialog { transition-property: opacity, overlay, display; } }
   .panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; max-height: var(--cap-h); }
@@ -579,6 +589,8 @@
   /* Two columns: the side column (platforms, filters, the pick's summary) and the grid. */
   .layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 0; }
   .side { min-height: 0; overflow: auto; overscroll-behavior: contain; border-right: 1px solid var(--border); background: var(--surface); padding: 12px 8px 16px; display: grid; align-content: start; gap: 16px; }
+  /* While running and when done the side column ends where its progress ends. */
+  .run-side { align-self: start; max-height: 100%; border-bottom: 1px solid var(--border); }
   .side-sec { display: grid; gap: 4px; min-width: 0; }
   .label { margin: 0 8px 2px; font-size: var(--text-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
