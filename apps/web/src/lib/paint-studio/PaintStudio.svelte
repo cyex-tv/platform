@@ -2,7 +2,7 @@
   // The paint studio: make a cyex.tv name paint, gradient or animated, see it on names and in
   // chat, and save it to cyex.tv. Works without a backend too (import, export, download).
   //   <PaintStudio backend={apiBackend()} paintId={id} onsaved={(s) => goto(...)} />
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import './studio.css';
   import type { AnimDoc, Engine } from './engine/index.js';
   import { cachePictures, recallProject, rememberProject } from './anim';
@@ -77,7 +77,16 @@
   const signature = $derived(JSON.stringify([paint, mode, source, mode === 'animated' ? doc : null, picked?.file.name ?? null]));
   let clean = $state<string | null>(null);
   const dirty = $derived(clean !== null && signature !== clean);
-  const markClean = () => (clean = signature);
+  // Edited: changed by hand since the editor's paint was started, opened, saved or handed over by
+  // the generator. Switching between the static and animated editor on an untouched paint isn't
+  // an edit. Only an edited paint makes "Open in editor" ask before replacing it.
+  let base = $state<string | null>(null);
+  const edited = $derived(base !== null && signature !== base);
+  const markBase = () => (base = signature);
+  const markClean = () => {
+    clean = signature;
+    base = signature;
+  };
 
   const preview = createRenderer();
   const output = createRenderer();
@@ -134,6 +143,8 @@
   async function setMode(m: Mode) {
     if (m !== mode) pane = m === 'animated' ? 'lib' : 'par';
     if (m === mode) return;
+    const wasClean = !dirty;
+    const wasUntouched = !edited;
     if (m === 'animated') {
       if (paint.kind !== 'IMAGE') gradientKind = paint.kind;
       paint.kind = 'IMAGE';
@@ -144,6 +155,10 @@
       if (paint.stops.length < 2) paint.stops = blankPaint().stops;
     }
     mode = m;
+    // the other editor's starting point isn't a change made by hand
+    await tick();
+    if (wasClean) markClean();
+    else if (wasUntouched) markBase();
   }
 
   // Opening or importing a paint switches the editor; the tab follows (the generator stays put).
@@ -434,6 +449,8 @@
       }
       importDialog.close();
       tab = mode;
+      await tick();
+      markBase();
       status = { text: warnings.length ? 'Imported with adjustments (see notes below).' : 'Imported.' };
     } catch (e) {
       importError = (e as Error).message || 'Couldn’t read that paint.';
@@ -484,6 +501,8 @@
       pane = 'lib';
     }
     tab = mode;
+    await tick();
+    markBase();
     status = { text: `Opened the generated paint (seed ${g.seed}) in the ${mode} editor.` };
   }
 
@@ -545,7 +564,7 @@
 
   {#if genOpened}
     <div hidden={tab !== 'generator'}>
-      <Generator {PL} active={tab === 'generator'} {reduced} name={previewName} onname={(n) => (previewName = n)} {dirty} onopen={openGenerated} />
+      <Generator {PL} active={tab === 'generator'} {reduced} name={previewName} onname={(n) => (previewName = n)} edited={edited} onopen={openGenerated} />
     </div>
   {/if}
 

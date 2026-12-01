@@ -22,11 +22,11 @@
     reduced: boolean;
     name: string;
     onname: (n: string) => void;
-    /** Whether opening a result would replace unsaved changes in the editor. */
-    dirty: boolean;
+    /** Whether the editor's paint was changed by hand (opening a result would replace that work). */
+    edited: boolean;
     onopen: (g: Generated) => void;
   };
-  let { PL, active, reduced, name, onname, dirty, onopen }: Props = $props();
+  let { PL, active, reduced, name, onname, edited, onopen }: Props = $props();
 
   const QUICK = ['#E5484D', '#F76B15', '#FFC53D', '#2FBF71', '#12A594', '#2F6BFF', '#8E4EC6', '#D6409F', '#FFFFFF', '#1C1C1F'];
   const STYLE_LABEL: Record<string, string> = { any: 'Any', linear: 'Linear', radial: 'Radial', conic: 'Conic', stripes: 'Stripes', mesh: 'Mesh', clouds: 'Clouds', waves: 'Waves', plasma: 'Plasma' };
@@ -161,7 +161,7 @@
   }
   function open() {
     if (!current) return;
-    if (dirty && !confirmOpen) {
+    if (edited && !confirmOpen) {
       confirmOpen = true;
       return;
     }
@@ -270,7 +270,7 @@
       {#if confirmOpen}<button type="button" class="ui-btn ghost small" onclick={() => (confirmOpen = false)}>Cancel</button>{/if}
     </div>
     <p class="ps-status" role="status" aria-live="polite">
-      {#if confirmOpen}The editor has unsaved changes. Opening this paint replaces them.
+      {#if confirmOpen}The editor has changes you made. Opening this paint replaces them.
       {:else if status}<span class="ps-msg">{status}</span>
       {:else if !ready}Loading the paint engine…
       {:else if progress != null}Rendering preview {Math.round(progress * 100)}%
