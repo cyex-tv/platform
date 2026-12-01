@@ -1996,6 +1996,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("uploader_karma", "account_id", "deleted"),
         ("uploader_karma_events", "account_id", "deleted"),
         ("uploader_karma_events", "actor", "set to NULL"),
+        ("account_subscriptions", "account_id", "deleted"),
         ("emote_imports", "account_id", "deleted"),
         ("imported_emotes", "account_id", "deleted"),
         (
@@ -2135,6 +2136,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who put up a site announcement",
         ),
         ("code_batches", "disabled_by", "who disabled a code batch"),
+        ("redeem_codes", "disabled_by", "who revoked a single code"),
         (
             "code_redemptions",
             "account_id",
