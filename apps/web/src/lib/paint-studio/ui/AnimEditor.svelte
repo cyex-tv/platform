@@ -45,13 +45,6 @@
     sel = null;
     onreplace(d);
   }
-  function surprise() {
-    const d = PL.Engine.sanitizeDoc(PL.Surprise.make()).doc;
-    d.width = doc.width;
-    d.height = doc.height;
-    sel = null;
-    onreplace(d);
-  }
 
   function add(id: string) {
     if (adding === 'layer') {
@@ -112,10 +105,7 @@
 
 {#if part !== 'params'}
 <section class="ps-panel" aria-labelledby="ps-apresets-h">
-  <header>
-    <h2 id="ps-apresets-h">Start from</h2>
-    <button type="button" class="ui-btn ghost small" onclick={surprise}><Glyph name="shuffle" /> Surprise me</button>
-  </header>
+  <header><h2 id="ps-apresets-h">Start from</h2></header>
   <div class="ps-body">
     <div class="ps-field">
       <label for="ps-apreset">Preset</label>

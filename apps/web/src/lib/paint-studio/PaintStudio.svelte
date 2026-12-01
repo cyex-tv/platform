@@ -2,7 +2,7 @@
   // The paint studio: make a cyex.tv name paint, gradient or animated, see it on names and in
   // chat, and save it to cyex.tv. Works without a backend too (import, export, download).
   //   <PaintStudio backend={apiBackend()} paintId={id} onsaved={(s) => goto(...)} />
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import './studio.css';
   import type { AnimDoc, Engine } from './engine/index.js';
   import { cachePictures, recallProject, rememberProject } from './anim';
@@ -14,6 +14,8 @@
   import { EXT, MIME } from './render-job';
   import AnimEditor from './ui/AnimEditor.svelte';
   import Colour from './ui/Colour.svelte';
+  import Generator from './ui/Generator.svelte';
+  import { generatedShadows, type Generated } from './generator';
   import Glyph from './ui/Glyph.svelte';
   import Preview from './ui/Preview.svelte';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
@@ -30,11 +32,20 @@
   let { backend = null, paintId = null, onsaved }: Props = $props();
 
   type Mode = 'static' | 'animated';
+  // The tabs: the two manual editors, and the generator that can hand them a paint.
+  type Tab = Mode | 'generator';
   type Source = 'build' | 'file' | 'existing';
 
   let paint = $state<StudioPaint>(blankPaint());
   let savedId = $state<string | null>(null);
   let mode = $state<Mode>('static');
+  let tab = $state<Tab>('static');
+  // the generator stays mounted once opened, so its history survives a trip to an editor
+  let genOpened = $state(false);
+  // Narrow studios show one editor column at a time: the start (presets, layers) or the settings.
+  let pane = $state<'lib' | 'par'>('par');
+  let width = $state(0);
+  const narrow = $derived(width > 0 && width < 900);
   let gradientKind = $state<'LINEAR_GRADIENT' | 'RADIAL_GRADIENT'>('LINEAR_GRADIENT');
   let source = $state<Source>('build');
   let PL = $state<Engine | null>(null);
@@ -66,7 +77,16 @@
   const signature = $derived(JSON.stringify([paint, mode, source, mode === 'animated' ? doc : null, picked?.file.name ?? null]));
   let clean = $state<string | null>(null);
   const dirty = $derived(clean !== null && signature !== clean);
-  const markClean = () => (clean = signature);
+  // Edited: changed by hand since the editor's paint was started, opened, saved or handed over by
+  // the generator. Switching between the static and animated editor on an untouched paint isn't
+  // an edit. Only an edited paint makes "Open in editor" ask before replacing it.
+  let base = $state<string | null>(null);
+  const edited = $derived(base !== null && signature !== base);
+  const markBase = () => (base = signature);
+  const markClean = () => {
+    clean = signature;
+    base = signature;
+  };
 
   const preview = createRenderer();
   const output = createRenderer();
@@ -109,8 +129,22 @@
 
   // ---- mode ----
 
+  async function setTab(t: Tab) {
+    if (t === 'generator') {
+      tab = t;
+      genOpened = true;
+      void engine();
+      return;
+    }
+    await setMode(t);
+    tab = t;
+  }
+
   async function setMode(m: Mode) {
+    if (m !== mode) pane = m === 'animated' ? 'lib' : 'par';
     if (m === mode) return;
+    const wasClean = !dirty;
+    const wasUntouched = !edited;
     if (m === 'animated') {
       if (paint.kind !== 'IMAGE') gradientKind = paint.kind;
       paint.kind = 'IMAGE';
@@ -121,7 +155,23 @@
       if (paint.stops.length < 2) paint.stops = blankPaint().stops;
     }
     mode = m;
+    // the other editor's starting point isn't a change made by hand
+    await tick();
+    if (wasClean) markClean();
+    else if (wasUntouched) markBase();
   }
+
+  // Opening or importing a paint switches the editor; the tab follows (the generator stays put).
+  $effect(() => {
+    const m = mode;
+    untrack(() => {
+      if (tab !== 'generator') tab = m;
+    });
+  });
+  // On a narrow studio, picking a layer or effect shows its settings.
+  $effect(() => {
+    if (sel && untrack(() => narrow)) pane = 'par';
+  });
 
   // ---- the paint being checked: an animated build gets its picture when it's saved ----
 
@@ -351,6 +401,7 @@
       gradientKind = s.paint.kind as typeof gradientKind;
       mode = 'static';
     }
+    tab = mode;
   }
 
   // ---- import and export ----
@@ -397,6 +448,9 @@
         }
       }
       importDialog.close();
+      tab = mode;
+      await tick();
+      markBase();
       status = { text: warnings.length ? 'Imported with adjustments (see notes below).' : 'Imported.' };
     } catch (e) {
       importError = (e as Error).message || 'Couldn’t read that paint.';
@@ -424,16 +478,32 @@
     save(new Blob([JSON.stringify({ cyexPaintProject: 1, doc: d })], { type: 'application/json' }), `${slug(paint.name)}.cyexpaint.json`);
   }
 
-  async function surpriseStatic() {
-    const E = await engine();
-    for (let i = 0; i < 8; i++) {
-      const r = importPaint((E as unknown as { Surprise: { makeStatic(): unknown } }).Surprise.makeStatic());
-      if (r.paint.stops.length <= LIMITS.stopsMax && r.warnings.length === 0) {
-        Object.assign(paint, { kind: r.paint.kind, angle: r.paint.angle, repeat: r.paint.repeat, shape: r.paint.shape, stops: r.paint.stops, shadows: r.paint.shadows, color: r.paint.color });
-        gradientKind = r.paint.kind as typeof gradientKind;
-        return;
-      }
+  // ---- a paint from the generator, opened in its editor ----
+
+  async function openGenerated(g: Generated) {
+    status = null;
+    warnings = [];
+    if (g.type === 'static') {
+      const { kind, angle, repeat, shape, stops, shadows, color } = g.look;
+      Object.assign(paint, { kind, angle, repeat, shape, stops: stops.map((x) => ({ ...x })), shadows: shadows.map((x) => ({ ...x })), color: paint.color == null ? null : color });
+      gradientKind = kind;
+      mode = 'static';
+      pane = 'par';
+    } else {
+      const E = await engine();
+      doc = E.Engine.sanitizeDoc(structuredClone($state.snapshot(g.doc))).doc;
+      sel = null;
+      paint.kind = 'IMAGE';
+      paint.shadows = generatedShadows(g);
+      if (paint.color != null) paint.color = g.colour;
+      source = 'build';
+      mode = 'animated';
+      pane = 'lib';
     }
+    tab = mode;
+    await tick();
+    markBase();
+    status = { text: `Opened the generated paint (seed ${g.seed}) in the ${mode} editor.` };
   }
 
   function onkey(e: KeyboardEvent) {
@@ -447,7 +517,7 @@
 <svelte:window onkeydown={onkey} />
 <LeaveGuard {dirty} what="your changes to this paint" />
 
-<div class="ps" style:--ps-bar-h="{barH}px">
+<div class="ps" style:--ps-bar-h="{barH}px" bind:clientWidth={width}>
   <div class="ps-savebar" bind:offsetHeight={barH}>
     <div class="ps-field ps-name">
       <label for="ps-name">Paint name <span class="ps-count" class:ps-count-bad={nameLength > LIMITS.nameMax}>{nameLength} of {LIMITS.nameMax}</span></label>
@@ -479,11 +549,40 @@
   {/if}
 
 
-  <div class="ps-layout">
+  <div class="ps-tabs">
+    <Seg
+      label="Paint creator"
+      value={tab}
+      onchange={setTab}
+      options={[
+        { value: 'static', label: 'Static', icon: 'palette' },
+        { value: 'animated', label: 'Animated', icon: 'image' },
+        { value: 'generator', label: 'Paint generator', icon: 'sparkles' },
+      ]}
+    />
+  </div>
+
+  {#if genOpened}
+    <div hidden={tab !== 'generator'}>
+      <Generator {PL} active={tab === 'generator'} {reduced} name={previewName} onname={(n) => (previewName = n)} edited={edited} onopen={openGenerated} />
+    </div>
+  {/if}
+
+  <div class="ps-layout" hidden={tab === 'generator'} data-pane={pane}>
+    <div class="ps-panes">
+      <Seg
+        label="Editor section"
+        value={pane}
+        onchange={(v) => (pane = v)}
+        options={[
+          { value: 'lib', label: mode === 'static' ? 'Presets' : 'Picture and layers' },
+          { value: 'par', label: mode === 'static' ? 'Gradient and export' : 'Settings and export' },
+        ]}
+      />
+    </div>
     <div class="ps-lib">
-      <Seg label="Paint type" value={mode} onchange={setMode} options={[{ value: 'static', label: 'Gradient', icon: 'palette' }, { value: 'animated', label: 'Animated or picture', icon: 'image' }]} />
       {#if mode === 'static'}
-        <StaticEditor part="lib" {paint} {issues} onchange={(patch) => Object.assign(paint, patch)} onsurprise={surpriseStatic} />
+        <StaticEditor part="lib" {paint} {issues} onchange={(patch) => Object.assign(paint, patch)} />
       {:else}
         <section class="ps-panel" aria-labelledby="ps-src-h">
           <header><h2 id="ps-src-h">Picture</h2></header>
