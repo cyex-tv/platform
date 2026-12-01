@@ -215,7 +215,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "General",
         "bad_reason",
         "A reason is empty or too long.",
-        "Reports, takedowns, and moderator actions require a reason of 1 to 500 characters.",
+        "Reports and takedowns require a reason of 1 to 500 characters; review rejections and denials take an optional one of up to 500.",
+    ),
+    e(
+        "General",
+        "bad_country",
+        "A country filter isn't a two-letter country code.",
+        "Use an ISO 3166-1 alpha-2 code such as DE, in any case.",
     ),
     e(
         "General",
