@@ -998,6 +998,18 @@ async fn every_site_operation_runs_against_the_real_api() {
     .await;
     c.op(
         os,
+        "ReviewQueueFacets",
+        json!({ "filter": { "search": "cov", "region": "EUROPE", "script": "LATIN" } }),
+    )
+    .await;
+    c.op(
+        As::Nobody,
+        "ReviewUploaderNames",
+        json!({ "accountIds": [tid] }),
+    )
+    .await;
+    c.op(
+        os,
         "ReviewTopUploaders",
         json!({ "filter": { "tab": "PUBLIC", "search": "cov" }, "limit": 5 }),
     )
@@ -1119,7 +1131,7 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.check(
         data["reviewReasons"]
             .as_array()
-            .is_some_and(|r| r.len() == 6),
+            .is_some_and(|r| r.len() == 7),
         format!("ReviewReasons: {data}"),
     );
     c.op(
