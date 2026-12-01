@@ -1,6 +1,6 @@
 // The emote import's pure rules (ADR 0043), so they are unit tested: when the sign-up prompt
-// shows and what it says, which platforms the flow offers, the steps (one per chosen platform,
-// skip one, skip the rest, jump between them), what each platform sends and the summary's words.
+// shows and what it says, which platforms the flow offers, what each platform sends, the picker's
+// filters (search, name clashes, animated, wide, private) and the summary's words.
 import { ApiError } from '$lib/api';
 import { count } from '$lib/format';
 import type { ApprovalState, ImportPreviewQuery, ImportProvider, ImportSourcesQuery } from '$lib/gql/graphql';
@@ -59,64 +59,6 @@ export function problem(e: unknown): Problem {
   return { code, title: 'Something went wrong', text: e instanceof Error && e.message ? e.message : 'Try again.', retry: true };
 }
 
-// ---- The steps.
-
-export type StepStatus = 'todo' | 'done' | 'skipped';
-export type Plan = {
-  /** The chosen platforms, in the order they are gone through. */
-  order: Provider[];
-  status: Partial<Record<Provider, StepStatus>>;
-  /** The platform shown, or the summary. */
-  at: Provider | 'summary';
-};
-
-export function startPlan(chosen: readonly Provider[]): Plan {
-  const order = [...new Set(chosen)];
-  return { order, status: Object.fromEntries(order.map((p) => [p, 'todo'])), at: order[0] ?? 'summary' };
-}
-
-/** The first platform after `from` still to do, else the summary. */
-function after(plan: Plan, from: Provider, status: Plan['status']): Provider | 'summary' {
-  const i = plan.order.indexOf(from);
-  return plan.order.slice(i + 1).find((p) => status[p] === 'todo') ?? plan.order.find((p) => status[p] === 'todo') ?? 'summary';
-}
-
-/** Next: this platform is done, on to the next one still to do (or the summary). */
-export function next(plan: Plan): Plan {
-  if (plan.at === 'summary') return plan;
-  const status = { ...plan.status, [plan.at]: 'done' as const };
-  return { ...plan, status, at: after(plan, plan.at, status) };
-}
-
-/** Skip this platform: nothing comes from it, on to the next one. */
-export function skip(plan: Plan): Plan {
-  if (plan.at === 'summary') return plan;
-  const status = { ...plan.status, [plan.at]: 'skipped' as const };
-  return { ...plan, status, at: after(plan, plan.at, status) };
-}
-
-/** Skip all: this one and every platform not looked at yet are skipped; to the summary. */
-export function skipAll(plan: Plan): Plan {
-  const status = { ...plan.status };
-  for (const p of plan.order) if (p === plan.at || status[p] === 'todo') status[p] = 'skipped';
-  return { ...plan, status, at: 'summary' };
-}
-
-/** Bring a skipped platform back (its tab, or the summary's link) and show it. */
-export function include(plan: Plan, p: Provider): Plan {
-  if (!plan.order.includes(p)) return plan;
-  return { ...plan, status: { ...plan.status, [p]: plan.status[p] === 'skipped' ? 'todo' : plan.status[p] }, at: p };
-}
-
-/** A tab: show that platform (or the summary), whatever its state. */
-export function jump(plan: Plan, to: Provider | 'summary'): Plan {
-  if (to !== 'summary' && !plan.order.includes(to)) return plan;
-  return { ...plan, at: to };
-}
-
-/** The platforms that will send something (not skipped). */
-export const kept = (plan: Plan) => plan.order.filter((p) => plan.status[p] !== 'skipped');
-
 // ---- What each platform sends.
 
 /** The emotes that can be picked at all (not imported before), in the preview's order. */
@@ -145,6 +87,20 @@ export type Tally = {
 };
 
 const zero = (): Record<ApprovalState, number> => ({ APPROVED: 0, PENDING: 0, DENIED: 0 });
+
+/** Several platforms' tallies added up, for the selection summary. */
+export function addTallies(list: readonly Tally[]): Tally {
+  const t: Tally = { total: 0, listed: zero(), personal: zero(), private: 0 };
+  for (const x of list) {
+    t.total += x.total;
+    t.private += x.private;
+    for (const k of Object.keys(t.listed) as ApprovalState[]) {
+      t.listed[k] += x.listed[k];
+      t.personal[k] += x.personal[k];
+    }
+  }
+  return t;
+}
 
 /** How the sent emotes come in: listing and personal use here, private ones. */
 export function tally(list: readonly PreviewEmote[], ids: readonly string[]): Tally {
@@ -175,3 +131,66 @@ export const STATE_WORD: Record<ApprovalState, string> = { APPROVED: 'Approved',
 
 /** "112 × 112 px", or that the platform didn't say. */
 export const dims = (e: Pick<PreviewEmote, 'width' | 'height'>) => (e.width && e.height ? `${e.width} × ${e.height} px` : 'Size not given');
+
+// ---- The picker's filters.
+
+/** What the picker shows: every emote, the ones not here yet (the start), or one kind. */
+export type Show = 'new' | 'all' | 'picked' | 'clash' | 'animated' | 'wide' | 'private';
+
+/** At least twice as wide as tall (a personal emote can't be wider than 3:1). */
+export const isWide = (e: Pick<PreviewEmote, 'width' | 'height'>) => !!(e.width && e.height && e.width >= e.height * 2);
+
+const key = (name: string) => name.trim().toLowerCase();
+
+/**
+ * The names (lowercased) two or more of your emotes share, over every platform loaded, the ones
+ * here already included: importing both gives two emotes of one name, and a set takes only one.
+ */
+export function clashNames(lists: readonly (readonly PreviewEmote[])[]): Set<string> {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const list of lists) for (const e of list) {
+    const k = key(e.name);
+    if (seen.has(k)) twice.add(k);
+    seen.add(k);
+  }
+  return twice;
+}
+export const clashes = (e: PreviewEmote, names: ReadonlySet<string>) => names.has(key(e.name));
+
+/** Whether an emote shows under `show` and the search `q` (a part of its name, any case). */
+export function shown(e: PreviewEmote, show: Show, picked: boolean, names: ReadonlySet<string>, q: string): boolean {
+  if (q && !key(e.name).includes(key(q))) return false;
+  switch (show) {
+    case 'all': return true;
+    case 'new': return !e.alreadyImported;
+    case 'picked': return picked;
+    case 'clash': return clashes(e, names);
+    case 'animated': return !e.alreadyImported && e.animated;
+    case 'wide': return !e.alreadyImported && isWide(e);
+    case 'private': return !e.alreadyImported && e.private;
+  }
+}
+
+/**
+ * Keep one of each name: of the picked emotes whose name is taken (by one here already, or by an
+ * earlier pick in platform order), the ids to unpick, per platform.
+ */
+export function extraNames(parts: readonly { provider: Provider; emotes: readonly PreviewEmote[]; ids: readonly string[] }[]): Partial<Record<Provider, string[]>> {
+  const taken = new Set<string>();
+  for (const p of parts) for (const e of p.emotes) if (e.alreadyImported) taken.add(key(e.name));
+  const out: Partial<Record<Provider, string[]>> = {};
+  for (const p of parts) {
+    const picked = new Set(p.ids);
+    for (const e of p.emotes) {
+      if (e.alreadyImported || !picked.has(e.externalId)) continue;
+      const k = key(e.name);
+      if (taken.has(k)) (out[p.provider] ??= []).push(e.externalId);
+      else taken.add(k);
+    }
+  }
+  return out;
+}
+
+/** The done state's outcome words. */
+export const OUTCOME_WORD = { IMPORTED: 'Imported', SKIPPED: 'Left out', FAILED: 'Failed' } as const;

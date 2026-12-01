@@ -1,8 +1,10 @@
-// The emote import's screens (ADR 0043): the sign-up prompt's rules, the platform choice, the
-// steps with their tabs and skips, Customize's picking and views, and the progress reads.
+// The emote import's screens (ADR 0043): the sign-up prompt's rules, the one-screen picker (every
+// platform at once, everything new picked, platform boxes, filters, search, name clashes, picking
+// by click, range, Space and Ctrl+A), the drag that ends outside, and the progress reads.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { session } from '$lib/tool/session.svelte';
+import { installDialogRules } from '$lib/shell/dialogs';
 import ImportPrompt from './ImportPrompt.svelte';
 import ImportDialog from './ImportDialog.svelte';
 import { importFlow, timing } from './import.svelte';
@@ -44,8 +46,15 @@ beforeEach(() => {
   reads = 0;
   started.length = 0;
   sources = [src('SEVEN_TV', '7TV', { importable: 4, alreadyImported: 1 }), src('BTTV', 'BTTV', { available: false, reason: 'NOT_LINKED', message: 'Link your Twitch account to import from BTTV.' }), src('FFZ', 'FFZ', { importable: 2 })];
-  previews.SEVEN_TV = [em('a'), em('b'), em('c', { private: true, checked: false }), em('d', { personalUse: 'DENIED', personalReason: 'Personal emotes can’t be wider than 3:1.', notes: ['Wider than 3:1.'] }), em('old', { alreadyImported: true, checked: false, emoteId: 'E-old' })];
-  previews.FFZ = [em('f1'), em('f2')];
+  previews.SEVEN_TV = [
+    em('a', { animated: true }),
+    em('b'),
+    em('c', { private: true, checked: false }),
+    em('d', { width: 128, height: 32, personalUse: 'DENIED', personalReason: 'Personal emotes can’t be wider than 3:1.', notes: ['Wider than 3:1.'] }),
+    em('old', { alreadyImported: true, checked: false, emoteId: 'E-old' }),
+  ];
+  // f1 is named like 7TV's "a": a name clash.
+  previews.FFZ = [em('f1', { name: 'A', originListing: 'Public on FFZ', originPersonal: 'FFZ has no personal-use approval' }), em('f2', { originListing: 'Public on FFZ', originPersonal: 'FFZ has no personal-use approval' })];
   importFlow.open = false;
   importFlow.parts = [];
   timing.wait = () => Promise.resolve();
@@ -120,34 +129,66 @@ describe('the sign-up prompt', () => {
   });
 });
 
+/** Opens the dialog and waits until both platforms are loaded. */
 async function openFlow() {
   render(ImportDialog);
   importFlow.open = true;
-  return screen.findByRole('heading', { name: 'Where from?' });
+  await screen.findByRole('list', { name: 'Your emotes on 7TV' });
+  return screen.findByRole('list', { name: 'Your emotes on FFZ' });
 }
-const tab = (name: RegExp) => screen.getByRole('tab', { name });
+const importBtn = () => screen.getByRole('button', { name: /^Import( \d+ emotes?)?$/ }) as HTMLButtonElement;
+const box = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`^${name}\\b`) });
+const checked = (list?: HTMLElement) =>
+  (list ? within(list) : screen).getAllByRole('checkbox').filter((c) => c.closest('li[data-id]') && c.getAttribute('aria-checked') === 'true').map((c) => c.closest('li')!.dataset.id);
+const filter = (name: RegExp) => screen.getByRole('button', { name });
+const sevenTv = () => screen.getByRole('list', { name: 'Your emotes on 7TV' });
 
-describe('the platform choice', () => {
-  it('lists only platforms with emotes, with counts; the others say why', async () => {
+describe('one screen', () => {
+  it('opens straight on every platform’s emotes, everything new picked, private ones too', async () => {
     await openFlow();
-    expect(screen.getByRole('checkbox', { name: /7TV.*4 emotes to bring in, 1 already here/ })).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: /FFZ.*2 emotes/ })).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: /BTTV/ })).toBeNull();
+    expect(checked()).toEqual(['a', 'b', 'c', 'd', 'f1', 'f2']);
+    expect(importBtn().textContent).toBe('Import 6 emotes');
+    expect(screen.getByText('6 emotes picked from 7TV and FFZ')).toBeTruthy();
+    // What it comes in as, over both platforms.
+    expect(screen.getByText('1 comes in private, only for you.')).toBeTruthy();
+    // Imported before: not shown until Everything.
+    expect(within(sevenTv()).queryByText(/Already imported/)).toBeNull();
+    await fireEvent.click(filter(/^Everything/));
+    expect(within(sevenTv()).getByText(/Already imported/)).toBeTruthy();
+    expect(within(sevenTv()).queryByRole('checkbox', { name: /^old/ })).toBeNull();
+  });
+
+  it('lists the platforms with counts; the ones that can’t be used say why', async () => {
+    await openFlow();
+    expect(screen.getByRole('checkbox', { name: 'Import from 7TV' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('checkbox', { name: 'Import from FFZ' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Import from BTTV' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^7TV 4\/4$/ })).toBeTruthy();
     expect(screen.getByText(/Link your Twitch account to import from BTTV/)).toBeTruthy();
   });
 
-  it('Continue goes through the chosen ones only', async () => {
+  it('a platform’s box leaves it out and brings it back; its row shows only it', async () => {
     await openFlow();
-    await fireEvent.click(screen.getByRole('checkbox', { name: /FFZ/ }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getAllByRole('tab').map((t) => t.querySelector('.tab-name')?.textContent)).toEqual(['7TV', 'Summary']);
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Import from 7TV' }));
+    expect(importBtn().textContent).toBe('Import 2 emotes');
+    expect(screen.getByRole('checkbox', { name: 'Import from 7TV' }).getAttribute('aria-checked')).toBe('false');
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Import from 7TV' }));
+    expect(importBtn().textContent).toBe('Import 6 emotes');
+    await fireEvent.click(box('b'));
+    expect(screen.getByRole('checkbox', { name: 'Import from 7TV' }).getAttribute('aria-checked')).toBe('mixed');
+    await fireEvent.click(screen.getByRole('button', { name: /^7TV 3\/4$/ }));
+    expect(screen.queryByRole('list', { name: 'Your emotes on FFZ' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: /^All platforms/ }));
+    expect(screen.getByRole('list', { name: 'Your emotes on FFZ' })).toBeTruthy();
   });
 
-  it('with nothing importable, it says so and has no Continue', async () => {
+  it('with nothing importable, it says so and has no Import', async () => {
     sources = [src('SEVEN_TV', '7TV', { alreadyImported: 2 })];
-    await openFlow();
-    expect(screen.getByText('Nothing to import')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+    render(ImportDialog);
+    importFlow.open = true;
+    expect(await screen.findByText('Nothing to import')).toBeTruthy();
+    expect(screen.getByText(/Everything you uploaded on 7TV is here already/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
   });
 
   it('a failed load can be tried again', async () => {
@@ -159,99 +200,96 @@ describe('the platform choice', () => {
     importFlow.open = true;
     expect(await screen.findByText('Couldn’t reach it')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'Where from?' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Your emotes on 7TV' })).toBeTruthy();
+  });
+
+  it('one platform that doesn’t answer leaves the others importable', async () => {
+    const { ApiError } = await import('$lib/api');
+    const base = gql.getMockImplementation()!;
+    gql.mockImplementation(async (doc: unknown, v: Record<string, any>) => {
+      if (op(doc) === 'ImportPreview' && v.provider === 'FFZ') throw new ApiError('We couldn’t reach FFZ.', 'import_unavailable');
+      return base(doc, v);
+    });
+    render(ImportDialog);
+    importFlow.open = true;
+    await screen.findByRole('list', { name: 'Your emotes on 7TV' });
+    expect(await screen.findByText('We couldn’t reach FFZ.')).toBeTruthy();
+    expect(importBtn().textContent).toBe('Import 4 emotes');
   });
 });
 
-async function toSteps() {
-  await openFlow();
-  await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  await screen.findByRole('radio', { name: /Import all \(4\)/ });
-}
-
-describe('switching and skipping', () => {
-  it('Import all takes the private ones too, and every count agrees', async () => {
-    await toSteps();
-    expect(document.querySelector('.all b')?.textContent).toBe('4 emotes');
-    expect(screen.getByText(/1 comes in private/)).toBeTruthy();
-    expect(screen.queryByText(/private emotes? (is|are) left out/)).toBeNull();
-    expect(screen.getByText(/1 is here already/)).toBeTruthy();
-    expect(tab(/7TV/).textContent).toContain('4');
-  });
-
-  it('Next goes to the next platform, the tabs jump freely', async () => {
-    await toSteps();
-    await fireEvent.click(screen.getByRole('button', { name: 'Next: FFZ' }));
-    expect(tab(/FFZ/).getAttribute('aria-selected')).toBe('true');
-    await fireEvent.click(tab(/7TV/));
-    expect(tab(/7TV/).getAttribute('aria-selected')).toBe('true');
-    await fireEvent.keyDown(tab(/7TV/), { key: 'End' });
-    expect(tab(/Summary/).getAttribute('aria-selected')).toBe('true');
-  });
-
-  it('Skip this platform leaves it out; Include again brings it back', async () => {
-    await toSteps();
-    await fireEvent.click(screen.getByRole('button', { name: 'Skip this platform' }));
-    expect(tab(/FFZ/).getAttribute('aria-selected')).toBe('true');
-    expect(tab(/7TV/).textContent).toContain('skipped');
-    await fireEvent.click(screen.getByRole('button', { name: 'Review' }));
-    expect(screen.getByRole('button', { name: 'Start import (2)' })).toBeTruthy();
-    await fireEvent.click(screen.getByRole('button', { name: 'Include again' }));
-    expect(tab(/7TV/).getAttribute('aria-selected')).toBe('true');
-    await fireEvent.click(tab(/Summary/));
-    expect(screen.getByRole('button', { name: 'Start import (6)' })).toBeTruthy();
-  });
-
-  it('Skip all goes to the summary with nothing to start', async () => {
-    await toSteps();
-    await fireEvent.click(screen.getByRole('button', { name: 'Skip all' }));
-    expect(tab(/Summary/).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByText('Nothing is picked to import.')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Start import' }) as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-
-describe('customize', () => {
-  async function custom() {
-    await toSteps();
-    await fireEvent.click(screen.getByRole('radio', { name: 'Customize' }));
-    return screen.getByRole('list', { name: 'Your emotes on 7TV' });
-  }
-  const box = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`^${name}`) });
-  const checked = () => screen.getAllByRole('checkbox').filter((c) => c.getAttribute('aria-checked') === 'true').map((c) => c.textContent?.trim().split(/\s|,/)[0]);
-
-  it('starts with everything ticked, private ones too; imported ones can’t be picked', async () => {
-    const list = await custom();
-    expect(checked()).toEqual(['a', 'b', 'c', 'd']);
-    expect(document.querySelector('.count')?.textContent?.trim()).toBe('4 of 4 selected');
-    expect(within(list).queryByRole('checkbox', { name: /^old/ })).toBeNull();
-    expect(within(list).getByText(/Already imported/)).toBeTruthy();
-  });
-
+describe('picking', () => {
   it('click toggles, Shift+click picks a range, Select none and Select all', async () => {
-    await custom();
-    await fireEvent.click(screen.getByRole('button', { name: 'Select none' }));
-    expect(checked()).toEqual([]);
+    await openFlow();
+    const list = sevenTv();
+    const sec = list.closest('section')!;
+    await fireEvent.click(within(sec).getByRole('button', { name: 'Select none' }));
+    expect(checked(list)).toEqual([]);
     await fireEvent.click(box('a'));
     await fireEvent.click(box('d'), { shiftKey: true });
-    expect(checked()).toEqual(['a', 'b', 'c', 'd']);
+    expect(checked(list)).toEqual(['a', 'b', 'c', 'd']);
     await fireEvent.click(box('b'));
-    expect(checked()).toEqual(['a', 'c', 'd']);
-    await fireEvent.click(screen.getByRole('button', { name: 'Select none' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
-    expect(checked()).toEqual(['a', 'b', 'c', 'd']);
+    expect(checked(list)).toEqual(['a', 'c', 'd']);
+    await fireEvent.click(within(sec).getByRole('button', { name: 'Select none' }));
+    await fireEvent.click(within(sec).getByRole('button', { name: 'Select all' }));
+    expect(checked(list)).toEqual(['a', 'b', 'c', 'd']);
   });
 
-  it('Space toggles the focused one; Ctrl+A picks all', async () => {
-    const list = await custom();
+  it('Space toggles the focused one; Ctrl+A picks every emote shown', async () => {
+    await openFlow();
     await fireEvent.keyDown(box('a'), { key: ' ' });
-    expect(checked()).toEqual(['b', 'c', 'd']);
-    await fireEvent.keyDown(list, { key: 'a', ctrlKey: true });
-    expect(checked()).toEqual(['a', 'b', 'c', 'd']);
+    await fireEvent.keyDown(box('f2'), { key: ' ' });
+    expect(checked()).toEqual(['b', 'c', 'd', 'f1']);
+    await fireEvent.keyDown(sevenTv(), { key: 'a', ctrlKey: true });
+    expect(checked()).toEqual(['a', 'b', 'c', 'd', 'f1', 'f2']);
+  });
+
+  it('search narrows by name; Esc clears it without closing', async () => {
+    await openFlow();
+    const search = screen.getByRole('searchbox', { name: /Search your emotes/ });
+    await fireEvent.input(search, { target: { value: 'F' } });
+    expect(screen.queryByRole('list', { name: 'Your emotes on 7TV' })).toBeNull();
+    expect(within(screen.getByRole('list', { name: 'Your emotes on FFZ' })).getAllByRole('checkbox')).toHaveLength(1); // f2 (f1 is named A)
+    // Ctrl+A in the search box is the text's, not the grid's.
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Import from FFZ' }));
+    await fireEvent.keyDown(search, { key: 'a', ctrlKey: true });
+    expect(checked()).toEqual([]);
+    await fireEvent.keyDown(search, { key: 'Escape' });
+    expect((search as HTMLInputElement).value).toBe('');
+    expect(importFlow.open).toBe(true);
+    await fireEvent.input(search, { target: { value: 'zzz' } });
+    expect(screen.getByText('Nothing matches “zzz”')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show everything new' }));
+    expect(sevenTv()).toBeTruthy();
+  });
+
+  it('quick filters: animated, wide, private, picked', async () => {
+    await openFlow();
+    await fireEvent.click(filter(/^Animated 1$/));
+    expect(within(sevenTv()).getAllByRole('checkbox').map((c) => c.closest('li')!.dataset.id)).toEqual(['a']);
+    await fireEvent.click(filter(/^Wide 1$/));
+    expect(within(sevenTv()).getAllByRole('checkbox').map((c) => c.closest('li')!.dataset.id)).toEqual(['d']);
+    await fireEvent.click(filter(/^Private 1$/));
+    expect(within(sevenTv()).getAllByRole('checkbox').map((c) => c.closest('li')!.dataset.id)).toEqual(['c']);
+    await fireEvent.click(box('c'));
+    expect(within(sevenTv()).getAllByRole('checkbox')).toHaveLength(1); // still shown, now unpicked
+    await fireEvent.click(filter(/^Picked 5$/));
+    expect(checked()).toEqual(['a', 'b', 'd', 'f1', 'f2']);
+  });
+
+  it('name clashes are marked, and Keep one of each unpicks the later one', async () => {
+    await openFlow();
+    expect(screen.getAllByText(', name taken twice').length).toBe(2);
+    await fireEvent.click(filter(/^Name clashes 2$/));
+    expect(checked()).toEqual(['a', 'f1']);
+    await fireEvent.click(screen.getByRole('button', { name: /Keep one of each \(unpick 1\)/ }));
+    expect(checked()).toEqual(['a']);
+    expect(importBtn().textContent).toBe('Import 5 emotes');
   });
 
   it('the list shows what the platform said and what it gets here', async () => {
-    await custom();
+    await openFlow();
+    await fireEvent.click(screen.getByRole('button', { name: /^7TV 4\/4$/ }));
     expect(screen.queryByText(/Personal emotes can’t be wider than 3:1/)).toBeNull();
     await fireEvent.click(screen.getByRole('radio', { name: 'List' }));
     expect(screen.getAllByText('Listed publicly on 7TV. Approved for personal use on 7TV.').length).toBe(4);
@@ -263,13 +301,32 @@ describe('customize', () => {
   });
 });
 
+describe('the dialog and the drag', () => {
+  let undo: () => void;
+  beforeEach(() => {
+    undo = installDialogRules();
+  });
+  afterEach(() => undo());
+
+  it('a press in the grid let go outside keeps it open; a click outside closes it', async () => {
+    await openFlow();
+    const d = document.querySelector('dialog')!;
+    d.getBoundingClientRect = () => ({ left: 100, top: 100, right: 900, bottom: 700, width: 800, height: 600, x: 100, y: 100, toJSON: () => ({}) });
+    const li = box('a').closest('li')!;
+    li.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 150 }));
+    d.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 20, clientY: 20, detail: 1 }));
+    expect(importFlow.open).toBe(true);
+    expect(dialogOpen()).toBeTruthy();
+    d.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+    d.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 20, clientY: 20, detail: 1 }));
+    expect(importFlow.open).toBe(false);
+  });
+});
+
 describe('progress', () => {
-  it('starts each platform after the one before and reads it until it is done', async () => {
-    await toSteps();
-    await fireEvent.click(screen.getByRole('button', { name: 'Next: FFZ' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Review' }));
-    expect(screen.getByText(/1 comes in private/)).toBeTruthy();
-    await fireEvent.click(screen.getByRole('button', { name: 'Start import (6)' }));
+  it('starts each platform after the one before, reads it until done, and shows what came in', async () => {
+    await openFlow();
+    await fireEvent.click(importBtn());
     expect(await screen.findByRole('heading', { name: 'Import finished' })).toBeTruthy();
     expect(started).toEqual([
       { provider: 'SEVEN_TV', ids: ['a', 'b', 'c', 'd'] },
@@ -277,8 +334,31 @@ describe('progress', () => {
     ]);
     expect(calls('ImportJob').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('4 imported · 0 left out · 0 failed')).toBeTruthy();
+    expect(screen.getByText(/6 emotes imported\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'a' }).getAttribute('href')).toBe('/emotes/E-a');
+    expect(screen.getByRole('link', { name: 'Open your uploads' }).getAttribute('href')).toBe('/me/emotes');
     expect(screen.getByText(/rename, tag or delete them as usual/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import more' })).toBeTruthy();
+  });
+
+  it('what didn’t come in is listed first, with the reason', async () => {
+    const base = gql.getMockImplementation()!;
+    gql.mockImplementation(async (doc: unknown, v: Record<string, any>) => {
+      const out = await base(doc, v);
+      if (op(doc) === 'ImportJob' && out.importJob.state === 'DONE' && out.importJob.provider === 'FFZ') {
+        out.importJob.items[1] = { externalId: 'f2', name: 'f2', outcome: 'FAILED', reason: 'The picture couldn’t be downloaded from FFZ.', emoteId: null };
+        out.importJob.imported = 1;
+        out.importJob.failed = 1;
+      }
+      return out;
+    });
+    await openFlow();
+    await fireEvent.click(importBtn());
+    await screen.findByRole('heading', { name: 'Import finished' });
+    const look = screen.getByRole('heading', { name: 'Needs a look' }).closest('section')!;
+    expect(within(look).getByText('The picture couldn’t be downloaded from FFZ.')).toBeTruthy();
+    expect(within(look).getByText('Failed')).toBeTruthy();
+    expect(screen.getByText(/5 emotes imported, 1 failed\./)).toBeTruthy();
   });
 
   it('a running import is picked up when the dialog opens', async () => {
@@ -297,11 +377,9 @@ describe('progress', () => {
       if (op(doc) === 'StartImport') throw new ApiError('An import of yours is still running.', 'import_running');
       return base(doc, v);
     });
-    await toSteps();
-    await fireEvent.click(screen.getByRole('button', { name: 'Skip all' }));
-    await fireEvent.click(screen.getAllByRole('button', { name: 'Include again' })[0]);
-    await fireEvent.click(tab(/Summary/));
-    await fireEvent.click(screen.getByRole('button', { name: /Start import/ }));
+    await openFlow();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Import from FFZ' }));
+    await fireEvent.click(importBtn());
     expect(await screen.findByText('An import of yours is still running.')).toBeTruthy();
   });
 });
