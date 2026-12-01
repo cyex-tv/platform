@@ -415,7 +415,7 @@
   .owner { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 32px; color: var(--text); font-weight: 500; }
   .owner span, .owner bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .owner :global(.av) { flex: none; }
-  @media (pointer: coarse) { .owner { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .owner { min-height: 44px; } }
   @media (hover: hover) and (pointer: fine) { .owner:hover bdi { text-decoration: underline; text-underline-offset: 3px; } }
   .mark { display: inline-flex; align-items: center; gap: 6px; }
   .mark :global(svg) { color: var(--accent-text); }
@@ -448,7 +448,7 @@
   .find { position: relative; display: block; flex: 0 1 280px; min-width: 0; }
   .find :global(svg) { position: absolute; left: 12px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
   .find .input { width: 100%; height: 36px; padding-left: 36px; }
-  @media (pointer: coarse) { .find .input { height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .find .input { height: 44px; } }
   @media (max-width: 639.98px) { .find { flex-basis: 100%; } }
   .more { margin-top: 24px; }
   .missing { display: grid; gap: 16px; min-height: 50svh; align-content: start; padding-bottom: 40px; }

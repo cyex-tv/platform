@@ -192,7 +192,7 @@
   .menu-btn .dot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
   @media (forced-colors: active) { .menu-btn .dot { background: Highlight; } }
   .menu-btn:active { transform: scale(var(--press)); }
-  @media (pointer: coarse) {
+  @media (hover: none) and (pointer: coarse) {
     .menu-btn, .bell-hold { width: 44px; height: 44px; }
     .brand { min-height: 44px; }
     .hb { min-height: 0; } /* 40px to see, 44px to hit (the ::after below) */

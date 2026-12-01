@@ -320,7 +320,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 }
 
 /* Addition: touch. Targets reach 40px, the filter stops iOS zooming into the page. */
-@media (pointer: coarse) {
+@media (hover: none) and (pointer: coarse) {
   .docs .nav-item { min-height: 44px; }
   .docs .lang-tab, .docs .group-toggle { min-height: 40px; }
   .docs .group-all { min-height: 40px; }
@@ -370,5 +370,5 @@ html:has(.docs) { scroll-behavior: smooth; }
   .docs .dp-panel { position: static; height: auto; overflow: visible; margin: 0 0 40px; border-left: 0; border-top: 1px solid var(--border); background: none; box-shadow: none; clip-path: none; }
   .docs .dp-label, .docs .dp-row, .docs .dp-fact { padding-inline: 0; }
 }
-@media (pointer: coarse) { .docs .dp-row, .docs .dp-fact { min-height: 44px; } }
+@media (hover: none) and (pointer: coarse) { .docs .dp-row, .docs .dp-fact { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .docs a.dp-row { transition: none; } }

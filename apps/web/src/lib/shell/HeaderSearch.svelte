@@ -444,7 +444,7 @@
   .deleted-switch { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-top: 1px solid var(--border);
     color: var(--muted); font-size: var(--t-fine); cursor: pointer; }
   .deleted-switch input { margin: 0; accent-color: var(--accent); }
-  @media (pointer: coarse) { .deleted-switch { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .deleted-switch { min-height: 44px; } }
   .list { max-height: min(520px, calc(100dvh - var(--top-h) - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
   .group + .group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
   .group-name { margin: 0; padding: 8px 10px 6px; font-size: var(--t-fine); font-weight: 500; color: var(--muted); }

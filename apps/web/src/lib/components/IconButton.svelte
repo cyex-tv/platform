@@ -105,7 +105,7 @@
   .s { width: 32px; height: 32px; }
   .s::after { content: ''; position: absolute; inset: -4px; } /* 40px to hit, 32px to see */
   /* Touch: 44px whatever the size (mobile-native). */
-  @media (pointer: coarse) { .m, .s { width: 44px; height: 44px; } .s::after { inset: 0; } }
+  @media (hover: none) and (pointer: coarse) { .m, .s { width: 44px; height: 44px; } .s::after { inset: 0; } }
   .outline { border-color: var(--border); }
   .ib[aria-pressed='true'] { color: var(--accent-text); } /* pressed = the accent icon: no fill, border change or bar */
   .ib:active { transform: scale(var(--press)); }

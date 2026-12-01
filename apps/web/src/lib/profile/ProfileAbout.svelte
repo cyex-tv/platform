@@ -167,6 +167,6 @@
     .dis:hover { background: var(--row-hover); }
     .main a:hover { text-decoration: underline; text-underline-offset: 3px; }
   }
-  @media (pointer: coarse) { .dis { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .dis { min-height: 44px; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev { transition: none; } }
 </style>

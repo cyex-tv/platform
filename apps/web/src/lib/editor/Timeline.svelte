@@ -374,5 +374,5 @@
     .item:hover .th { box-shadow: 0 0 0 1px var(--border-strong); }
     .item.cur:hover .th { box-shadow: 0 0 0 2px var(--primary); }
   }
-  @media (pointer: coarse) { .tb { width: 40px; height: 40px; } .num { height: 40px; font-size: 16px; } }
+  @media (hover: none) and (pointer: coarse) { .tb { width: 40px; height: 40px; } .num { height: 40px; font-size: 16px; } }
 </style>

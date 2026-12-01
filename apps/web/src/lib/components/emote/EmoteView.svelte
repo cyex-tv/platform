@@ -477,7 +477,7 @@
     .tag:hover { background: var(--surface-hover); }
     .tabbtn:hover:not([aria-selected='true']) { color: var(--text); }
   }
-  @media (pointer: coarse) { .back, .tabbtn { min-height: 44px; } .tag { height: 36px; } }
+  @media (hover: none) and (pointer: coarse) { .back, .tabbtn { min-height: 44px; } .tag { height: 36px; } }
 
   @media (max-width: 899.98px) {
     .cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }

@@ -14,7 +14,7 @@ describe('one control height', () => {
     expect(css).toMatch(/\.adm-toolbar,\s*\.ui-compact\s*\{\s*--ctl-h:\s*var\(--ctl-s\)/);
     expect(css).toMatch(/\.ui-btn\s*\{[^}]*height:\s*var\(--ctl-h\)/);
     expect(css).toMatch(/input\.ui-input, select\.ui-input\s*\{\s*height:\s*var\(--ctl-h\)/);
-    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*:root, \.adm-toolbar, \.ui-compact \{ --ctl-h: 44px/);
+    expect(css).toMatch(/@media \(hover: none\) and \(pointer: coarse\) \{\s*:root, \.adm-toolbar, \.ui-compact \{ --ctl-h: 44px/);
   });
   it('the person picker, the date button and the range button follow it', () => {
     const uf = src('./UserFilter.svelte');

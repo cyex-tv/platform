@@ -430,7 +430,7 @@
   .find { flex: 1 1 120px; min-width: 120px; max-width: 420px; }
   .find :global(.search input) { height: var(--tb-h); }
   /* Touch: inputs are 44px tall (app.css), so the buttons beside the field are too. */
-  @media (pointer: coarse) { .toolbar { --tb-h: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .toolbar { --tb-h: 44px; } }
   .vr { width: 1px; height: 18px; margin: 0 4px; background: var(--border-strong); }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; min-width: 0; }
   .filt { height: var(--tb-h); }

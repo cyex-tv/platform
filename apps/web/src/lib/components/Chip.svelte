@@ -36,7 +36,7 @@
   a.chip::after { content: ''; position: absolute; inset: -4px 0; }
   a.chip:active, .x:active { transform: scale(var(--press)); }
   /* Touch: a 32px remove button with a 44px hit area around it. */
-  @media (pointer: coarse) {
+  @media (hover: none) and (pointer: coarse) {
     .chip:has(.x) { padding-right: 0; }
     .x { width: 32px; height: 32px; }
     .x::after { inset: -6px; }

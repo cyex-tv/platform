@@ -251,7 +251,7 @@
     max-width: calc(100vw - 32px); max-height: min(70dvh, var(--tallest, 560px)); display: flex; flex-direction: column;
     border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--elevated);
     box-shadow: var(--shadow-pop); color: var(--text); text-align: left; }
-  @media (pointer: coarse) { .pop { --ctl-h: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .pop { --ctl-h: 44px; } }
   .pop:focus { outline: none; }
   /* In from the corner (opacity and a small scale), as CSS on entering the top layer. A script
      transition started before showPopover() moved the panel there stayed on its first frame (97%

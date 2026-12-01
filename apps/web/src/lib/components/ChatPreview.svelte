@@ -184,5 +184,5 @@
   .pause { margin-left: auto; min-height: 40px; padding: 0 8px; border: 0; background: none; font: inherit; font-size: var(--t-small);
     color: var(--muted); border-radius: var(--radius-btn); cursor: pointer; }
   @media (hover: hover) and (pointer: fine) { .pause:hover { color: var(--text); } }
-  @media (pointer: coarse) { .pause { min-height: 44px; padding: 0 12px; } }
+  @media (hover: none) and (pointer: coarse) { .pause { min-height: 44px; padding: 0 12px; } }
 </style>

@@ -104,7 +104,7 @@
   .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .chip:active { opacity: .6; transition: none; }
   @media (hover: hover) and (pointer: fine) { .chip:hover { color: var(--text); } }
-  @media (pointer: coarse) { .chip { min-height: 40px; } .chip .n { display: none; } }
+  @media (hover: none) and (pointer: coarse) { .chip { min-height: 40px; } .chip .n { display: none; } }
   .opt { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--dim); }
   textarea { resize: vertical; min-height: 72px; }
 </style>

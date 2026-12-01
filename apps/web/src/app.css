@@ -102,9 +102,8 @@ html:has(dialog:modal) { overflow: hidden; }
    any height a component sets) or by the ::after hit area the components use where the look stays
    smaller, and text fields are 16px so iOS doesn't zoom the page. !important only on the font
    size, because a component's own scoped size would otherwise win. */
-@media (pointer: coarse) {
-  .btn:not(.btn-s) { min-height: 44px; min-width: 44px; }
-  .btn-s { min-width: 44px; } /* the 40px look keeps its ::after hit area in height; icon-only ones need the width */
+@media (hover: none) and (pointer: coarse) {
+  .btn { min-height: 44px; min-width: 44px; } /* .btn-s too, so it stays level with .ui-btn and .ui-btn.small, which are 44px here */
   .link { min-height: 44px; margin-block: -12px; }
   input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), select, textarea { min-height: 44px; font-size: 16px !important; }
   summary { min-height: 44px; }

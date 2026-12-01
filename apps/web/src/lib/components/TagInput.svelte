@@ -151,7 +151,7 @@
   input:disabled { cursor: default; }
   .note { margin: 0; font-size: var(--t-fine); color: var(--dim); }
   .disabled .box { opacity: .6; cursor: default; }
-  @media (pointer: coarse) { .chip { height: 32px; } .x { width: 28px; height: 28px; } .x::after { inset: -6px -2px; } }
+  @media (hover: none) and (pointer: coarse) { .chip { height: 32px; } .x { width: 28px; height: 28px; } .x::after { inset: -6px -2px; } }
   @media (hover: hover) and (pointer: fine) {
     .box:hover { border-color: var(--muted); }
     .x:hover { color: var(--text); background: var(--surface-2); }

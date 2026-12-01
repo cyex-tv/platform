@@ -510,7 +510,7 @@
   .hex { width: 110px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: var(--radius); background: var(--neutral-chip); color: var(--muted); font-size: 12px; font-weight: 600; }
   .chip .cdot { margin-left: 0; }
-  @media (pointer: coarse) { .swatch { width: 32px; height: 32px; } }
+  @media (hover: none) and (pointer: coarse) { .swatch { width: 32px; height: 32px; } }
   .inv { display: inline-flex; align-items: center; gap: 4px; }
   .inv :global(svg) { color: var(--dim); }
   .deny, .perms.deny dt { color: var(--red); }

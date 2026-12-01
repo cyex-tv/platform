@@ -88,7 +88,7 @@
   .num { width: 84px; height: 30px; min-height: 30px; padding: 0 8px; text-align: right; }
   .unit { width: 64px; font-size: var(--t-fine); color: var(--dim); }
   .ui-error { font-size: 12px; text-align: right; }
-  @media (pointer: coarse) { .row { min-height: 44px; } .num { height: 40px; } }
+  @media (hover: none) and (pointer: coarse) { .row { min-height: 44px; } .num { height: 40px; } }
 
   /* The tooltip: below the row, after the usual delay on hover; at once on keyboard focus. */
   .tip { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: var(--z-tip); display: block;

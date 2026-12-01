@@ -333,7 +333,7 @@
   .tool:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .tool:active { opacity: .6; transition: none; }
   @media (hover: hover) and (pointer: fine) { .tool:hover { background: var(--surface-hover); color: var(--text); } }
-  @media (pointer: coarse) {
+  @media (hover: none) and (pointer: coarse) {
     .msg { font-size: 16px; }
     .tool { width: 44px; height: 44px; }
     .chatline { padding-block: 3px; }

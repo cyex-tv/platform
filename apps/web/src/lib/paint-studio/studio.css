@@ -154,13 +154,13 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
   background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px; }
 .ps-imgbox img { max-width: 100%; height: auto; max-height: 128px; image-rendering: auto; }
 
-@media (pointer: coarse) { .ps-item .ps-pick { min-height: 44px; } }
+@media (hover: none) and (pointer: coarse) { .ps-item .ps-pick { min-height: 44px; } }
 @media (forced-colors: active) {
   .ps-painted { -webkit-text-fill-color: currentColor; background: none; }
 }
 .ps-stage.ps-chip { padding: 8px 10px; border-radius: var(--radius); }
 .ps .ui-check .ui-switch { width: 32px; height: 32px; margin: 0 -2px 0 -4px; } /* .ui-check sizes plain checkboxes to 16px */
-@media (pointer: coarse) {
+@media (hover: none) and (pointer: coarse) {
   .ps .ui-check .ui-switch { width: 44px; height: 44px; }
   .ps-text, .ps-num, .ps-hex { min-height: 44px; font-size: 16px; }
   .ps-swatch { width: 44px; height: 44px; }

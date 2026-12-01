@@ -284,7 +284,7 @@
     .set:hover { background: var(--row-hover); color: var(--text); }
     .grp:not(:disabled):hover { color: var(--text); }
   }
-  @media (pointer: coarse) { .grp { min-height: 44px; } .set { height: 52px; } }
+  @media (hover: none) and (pointer: coarse) { .grp { min-height: 44px; } .set { height: 52px; } }
   .sheet .hint { display: none; }
   @media (forced-colors: active) { .set.chosen { outline: 1px solid Highlight; } .meter i { background: Highlight; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev, :global(html:not([data-motion='full'])) .meter i { transition: none; } }

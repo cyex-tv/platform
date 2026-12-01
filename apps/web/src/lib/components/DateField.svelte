@@ -49,7 +49,7 @@
   .df .date.ui-btn { height: var(--ctl-h, 40px); min-height: var(--ctl-h, 40px); justify-content: flex-start; gap: 8px; width: 100%; padding: 0 12px;
     background: var(--surface); border-color: var(--field-border); color: var(--text); font-size: var(--t-small); font-weight: 400; letter-spacing: 0; }
   @media (hover: hover) and (pointer: fine) { .df .date.ui-btn:hover { background: var(--surface); border-color: var(--muted); } }
-  @media (pointer: coarse) { .df .date.ui-btn { font-size: 16px; } }
+  @media (hover: none) and (pointer: coarse) { .df .date.ui-btn { font-size: 16px; } }
   .date :global(svg) { color: var(--muted); }
   .date .ui-num { line-height: 1; font-family: inherit; font-size: inherit; }
   .none { color: var(--dim); }

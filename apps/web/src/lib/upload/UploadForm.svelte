@@ -457,7 +457,7 @@
     .drop { min-height: 200px; }
   }
   /* Phones: 16px fields, 44px targets. */
-  @media (pointer: coarse), (max-width: 639.98px) {
+  @media ((hover: none) and (pointer: coarse)), (max-width: 639.98px) {
     .small, .actions .ui-btn { min-height: 44px; height: 44px; }
     .accept { min-height: 44px; }
   }

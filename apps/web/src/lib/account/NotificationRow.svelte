@@ -78,7 +78,7 @@
   .mark:focus-visible { outline-offset: -2px; color: var(--accent-text); }
   .mark:active { transform: scale(var(--press)); }
   @media (hover: hover) and (pointer: fine) { .mark:hover { color: var(--accent-text); background: var(--row-hover); } }
-  @media (pointer: coarse) { .mark { width: 44px; height: 44px; top: 2px; right: 2px; } .withmark .note { padding-right: 52px; } }
+  @media (hover: none) and (pointer: coarse) { .mark { width: 44px; height: 44px; top: 2px; right: 2px; } .withmark .note { padding-right: 52px; } }
   .note { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 10px 12px; border: 0;
     border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: var(--t-nav); text-align: left;
     text-decoration: none; cursor: pointer; transition: background-color var(--fast); }
@@ -104,7 +104,7 @@
   .drow:focus-visible { outline-offset: -2px; }
   .drow:active { opacity: .6; transition: none; }
   @media (hover: hover) and (pointer: fine) { .drow:hover { background: var(--row-hover); } }
-  @media (pointer: coarse) { .drow { height: 48px; } }
+  @media (hover: none) and (pointer: coarse) { .drow { height: 48px; } }
   .detail { display: grid; justify-items: start; gap: 10px; }
   .full { margin: 0; font-size: var(--t-ui); line-height: 1.5; overflow-wrap: anywhere; }
   .full.unread { font-weight: 600; }

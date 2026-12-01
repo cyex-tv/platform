@@ -243,7 +243,7 @@
     .perm:hover .tip { opacity: 1; transform: none; transition-delay: var(--delay-tip, .4s); }
   }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .tip { transform: none; transition: opacity var(--fast); } }
-  @media (pointer: coarse) { .perm label, .all, .head-check { min-height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .perm label, .all, .head-check { min-height: 44px; } }
 
   /* Phones: a full-height sheet; the body scrolls, the footer stays at the bottom. */
   @media (max-width: 639.98px) {

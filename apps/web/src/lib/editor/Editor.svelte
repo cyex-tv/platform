@@ -339,5 +339,5 @@
     .work > :global(.panel) { grid-row: 3; }
     .files .ui-btn { padding: 0 8px; }
   }
-  @media (pointer: coarse) { .tb { width: 44px; height: 44px; } }
+  @media (hover: none) and (pointer: coarse) { .tb { width: 44px; height: 44px; } }
 </style>
