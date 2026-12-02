@@ -273,13 +273,11 @@ describe('/shop', () => {
     expect(gql.mock.calls[0][1]).toEqual({ all: false });
   });
 
-  it('tells offline from a server problem', async () => {
-    gql.mockRejectedValueOnce(new ApiError('x', 'offline'));
-    expect((await call(await page(), {})).error).toBe('offline');
-    gql.mockRejectedValueOnce(new ApiError('x', 'server'));
-    expect((await call(await page(), {})).error).toBe('server');
-    gql.mockRejectedValueOnce(new TypeError('x'));
-    expect((await call(await page(), {})).error).toBe('server');
+  it('any failure is one server problem: the page words it, and says offline only when the browser has no network', async () => {
+    for (const e of [new ApiError('x', 'offline'), new ApiError('x', 'server'), new TypeError('x')]) {
+      gql.mockRejectedValueOnce(e);
+      expect(await call(await page(), {})).toEqual({ items: [], error: 'server' });
+    }
   });
 });
 
