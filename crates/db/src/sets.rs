@@ -748,41 +748,69 @@ pub async fn changes_since(
 /// Removes change rows older than `cutoff` or more than `keep_versions` versions behind their
 /// set, and raises each set's `change_floor` to the newest version it lost. In batches, like the
 /// outbox. Returns how many rows went.
+///
+/// The two conditions run as two statements, each able to use its own index (`changed_at`; the
+/// set and version), instead of one `OR` across the join. A row that matches both goes with the
+/// first, so the rows removed and the floors are the same as with one statement.
 pub async fn prune_changes(
     conn: &mut PgConnection,
     cutoff: DateTime<Utc>,
     keep_versions: i64,
 ) -> DbResult<u64> {
+    let by_age = prune_changes_where(
+        conn,
+        "FROM emote_set_changes c WHERE c.changed_at < $1",
+        cutoff,
+    )
+    .await?;
+    let by_versions = prune_changes_where(
+        conn,
+        "FROM emote_set_changes c JOIN emote_sets s ON s.id = c.set_id
+         WHERE c.version <= s.version - $1",
+        keep_versions,
+    )
+    .await?;
+    Ok(by_age + by_versions)
+}
+
+/// One of [`prune_changes`]' conditions, in batches: `from_where` selects `c.id` rows with its
+/// one parameter `$1` bound to `value`.
+async fn prune_changes_where<V>(
+    conn: &mut PgConnection,
+    from_where: &str,
+    value: V,
+) -> DbResult<u64>
+where
+    V: for<'q> sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Copy,
+{
     const BATCH: i64 = 10_000;
+    let sql = format!(
+        "WITH gone AS (
+             DELETE FROM emote_set_changes WHERE id IN (
+                 SELECT c.id {from_where}
+                 ORDER BY c.id LIMIT $2)
+             RETURNING set_id, version
+         ), locked AS (
+             SELECT s.id FROM emote_sets s
+             WHERE s.id IN (SELECT set_id FROM gone)
+             ORDER BY s.id
+             FOR NO KEY UPDATE
+         ), floors AS (
+             UPDATE emote_sets s SET change_floor = GREATEST(s.change_floor, g.v)
+             FROM (SELECT set_id, max(version) AS v FROM gone GROUP BY set_id) g
+             JOIN locked l ON l.id = g.set_id
+             WHERE s.id = g.set_id
+             RETURNING 1
+         )
+         SELECT count(*) FROM gone"
+    );
     let mut removed = 0;
     loop {
-        let gone: i64 = sqlx::query_scalar(
-            "WITH gone AS (
-                 DELETE FROM emote_set_changes WHERE id IN (
-                     SELECT c.id FROM emote_set_changes c
-                     JOIN emote_sets s ON s.id = c.set_id
-                     WHERE c.changed_at < $1 OR c.version <= s.version - $2
-                     ORDER BY c.id LIMIT $3)
-                 RETURNING set_id, version
-             ), locked AS (
-                 SELECT s.id FROM emote_sets s
-                 WHERE s.id IN (SELECT set_id FROM gone)
-                 ORDER BY s.id
-                 FOR NO KEY UPDATE
-             ), floors AS (
-                 UPDATE emote_sets s SET change_floor = GREATEST(s.change_floor, g.v)
-                 FROM (SELECT set_id, max(version) AS v FROM gone GROUP BY set_id) g
-                 JOIN locked l ON l.id = g.set_id
-                 WHERE s.id = g.set_id
-                 RETURNING 1
-             )
-             SELECT count(*) FROM gone",
-        )
-        .bind(cutoff)
-        .bind(keep_versions)
-        .bind(BATCH)
-        .fetch_one(&mut *conn)
-        .await?;
+        let gone: i64 = sqlx::query_scalar(&sql)
+            .bind(value)
+            .bind(BATCH)
+            .fetch_one(&mut *conn)
+            .await?;
         removed += u64::try_from(gone).unwrap_or(0);
         if gone < BATCH {
             return Ok(removed);
