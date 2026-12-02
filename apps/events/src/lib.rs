@@ -40,6 +40,8 @@ pub const HEARTBEAT: Duration = Duration::from_secs(20);
 /// Three missed heartbeats.
 pub const IDLE: Duration = Duration::from_secs(60);
 pub const MAX_FRAME: usize = 16 * 1024;
+/// Read buffer per connection (the library's default is 128 KiB).
+pub const READ_BUFFER: usize = 16 * 1024;
 pub const FRAMES_PER_SECOND: f64 = 10.0;
 /// Resume replays at most this much; a longer gap gets `resync`.
 pub const REPLAY_LIMIT: i64 = 5000;
@@ -123,7 +125,9 @@ async fn upgrade(
         )
             .into_response();
     };
-    ws.max_message_size(MAX_FRAME)
+    // The read buffer defaults to 128 KiB a connection; frames are at most 16 KiB.
+    ws.read_buffer_size(READ_BUFFER)
+        .max_message_size(MAX_FRAME)
         .max_frame_size(MAX_FRAME)
         .on_upgrade(move |socket| async move {
             Connection::new(state, socket).run().await;
