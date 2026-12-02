@@ -689,6 +689,7 @@ name = "cyex-tv-events"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bytes",
  "chrono",
  "cyex-tv-db",
  "cyex-tv-hub",
@@ -708,6 +709,7 @@ dependencies = [
 name = "cyex-tv-hub"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "chrono",
  "cyex-tv-db",
  "cyex-tv-shared",

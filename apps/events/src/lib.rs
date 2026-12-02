@@ -12,7 +12,8 @@
 //!   current topics together would pass the 500 limit (`too_many_topics`).
 //! - Limits: 500 topics, 10 frames a second, 16 KB a frame. Breaking one ends the connection
 //!   with `error`.
-//! - On shutdown the server sends `reconnect` and closes.
+//! - On shutdown the server sends `reconnect` (with `retry_in_ms`, a random 0 to 15 s a client
+//!   may wait before it reconnects, to spread the load) and closes.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -20,14 +21,14 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::State;
-use axum::extract::ws::{CloseFrame, Message as WsMessage, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message as WsMessage, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::header::RETRY_AFTER;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use cyex_tv_db::{event_sessions, ids, outbox};
 use cyex_tv_hub::topics::{self, MAX_TOPICS, TopicError};
-use cyex_tv_hub::{Hub, Message, Subscription, wire};
+use cyex_tv_hub::{Delivery, Hub, Message, Subscription, wire};
 use cyex_tv_shared::ratelimit::{Limiter, OpenCap, Peer, Rate, SOCKETS_PER_IP, client_ip};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,6 +40,8 @@ pub const HEARTBEAT: Duration = Duration::from_secs(20);
 /// Three missed heartbeats.
 pub const IDLE: Duration = Duration::from_secs(60);
 pub const MAX_FRAME: usize = 16 * 1024;
+/// Read buffer per connection (the library's default is 128 KiB).
+pub const READ_BUFFER: usize = 16 * 1024;
 pub const FRAMES_PER_SECOND: f64 = 10.0;
 /// Resume replays at most this much; a longer gap gets `resync`.
 pub const REPLAY_LIMIT: i64 = 5000;
@@ -122,7 +125,9 @@ async fn upgrade(
         )
             .into_response();
     };
-    ws.max_message_size(MAX_FRAME)
+    // The read buffer defaults to 128 KiB a connection; frames are at most 16 KiB.
+    ws.read_buffer_size(READ_BUFFER)
+        .max_message_size(MAX_FRAME)
         .max_frame_size(MAX_FRAME)
         .on_upgrade(move |socket| async move {
             Connection::new(state, socket).run().await;
@@ -152,10 +157,35 @@ fn frame(op: &str, d: Value) -> WsMessage {
     WsMessage::Text(json!({ "op": op, "d": d }).to_string().into())
 }
 
+fn dispatch_text(id: &str, event_type: &str, data: Value) -> String {
+    json!({ "op": "dispatch", "d": { "id": id, "type": event_type, "data": data } }).to_string()
+}
+
 fn dispatch(id: &str, event_type: &str, data: Value) -> WsMessage {
-    frame(
-        "dispatch",
-        json!({ "id": id, "type": event_type, "data": data }),
+    WsMessage::Text(dispatch_text(id, event_type, data).into())
+}
+
+/// The `dispatch` frame for a live delivery, under the client's own name for the topic when it
+/// has one (`alias`). Without an alias the frame is the same for every subscriber, so it is
+/// built once per delivery and the buffer shared.
+fn live_frame(d: &Delivery, alias: Option<&str>) -> WsMessage {
+    let Some(alias) = alias else {
+        let bytes = d.rendered.get_or_init(|| {
+            bytes::Bytes::from(dispatch_text(
+                &d.event.id.to_string(),
+                &d.event.event_type,
+                wire(&d.event, &d.topic),
+            ))
+        });
+        return match Utf8Bytes::try_from(bytes.clone()) {
+            Ok(text) => WsMessage::Text(text),
+            Err(_) => unreachable!("a rendered frame is JSON text"),
+        };
+    };
+    dispatch(
+        &d.event.id.to_string(),
+        &d.event.event_type,
+        wire(&d.event, alias),
     )
 }
 
@@ -197,6 +227,58 @@ impl Bucket {
         } else {
             false
         }
+    }
+}
+
+/// `reconnect` tells a client to wait a random time under this before it reconnects, so a
+/// deploy does not bring every client back in the same second.
+pub const RECONNECT_SPREAD_MS: u64 = 15_000;
+
+/// A random wait in `0..RECONNECT_SPREAD_MS` for one `reconnect` frame.
+fn retry_in_ms() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    // A freshly seeded hasher is a random number; no extra dependency for this.
+    spread(
+        std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish(),
+    )
+}
+
+fn spread(random: u64) -> u64 {
+    random % RECONNECT_SPREAD_MS
+}
+
+/// Topic changes are saved this long after the first one, not on each: a client that
+/// subscribes to a hundred channels in a burst writes once. A crash loses at most this much,
+/// which resume already tolerates (it replays from the last event the client saw).
+pub const SAVE_DELAY: Duration = Duration::from_secs(1);
+
+/// Write-behind timing for one connection's saved topics: when a save is due, kept apart from
+/// the database so it can be tested with plain instants.
+#[derive(Default)]
+struct SaveBehind {
+    /// When the oldest unsaved change was made.
+    dirty_since: Option<Instant>,
+}
+
+impl SaveBehind {
+    /// A change was made; the save is due `SAVE_DELAY` after the first unsaved one.
+    fn changed(&mut self, now: Instant) {
+        self.dirty_since.get_or_insert(now);
+    }
+
+    /// When the save is due, if there is one pending.
+    fn deadline(&self) -> Option<Instant> {
+        self.dirty_since.map(|at| at + SAVE_DELAY)
+    }
+
+    fn pending(&self) -> bool {
+        self.dirty_since.is_some()
+    }
+
+    fn saved(&mut self) {
+        self.dirty_since = None;
     }
 }
 
@@ -250,6 +332,8 @@ struct Connection {
     last_heard: Instant,
     last_touch: Instant,
     bucket: Bucket,
+    /// Topic changes not yet written to the database.
+    unsaved: SaveBehind,
 }
 
 impl Connection {
@@ -266,7 +350,15 @@ impl Connection {
             last_heard: Instant::now(),
             last_touch: Instant::now(),
             bucket: Bucket::new(),
+            unsaved: SaveBehind::default(),
         }
+    }
+
+    /// The `dispatch` frame for a live delivery. A topic sent under its stored name has the same
+    /// frame for every subscriber, so it is built once and shared; one under an alias (the
+    /// client's own name for it) is built for this connection.
+    fn live_frame(&self, d: &Delivery) -> WsMessage {
+        live_frame(d, self.aliases.get(&d.topic).map(String::as_str))
     }
 
     async fn send(&mut self, msg: WsMessage) -> Result<(), End> {
@@ -287,6 +379,8 @@ impl Connection {
         }
         // `serve` only ever returns through `Err(End)`: an endless loop until something ends it.
         let end = self.serve().await.err().unwrap_or(End::Gone);
+        // Whatever ended the connection, the last topics are written before it is gone.
+        self.flush().await;
         let close = match end {
             End::Gone => return,
             End::Error(code, message) => {
@@ -299,7 +393,9 @@ impl Connection {
                 })
             }
             End::Reconnect => {
-                let _ = self.send(frame("reconnect", json!({}))).await;
+                let _ = self
+                    .send(frame("reconnect", json!({ "retry_in_ms": retry_in_ms() })))
+                    .await;
                 Some(CloseFrame {
                     code: 1012,
                     reason: "restarting".into(),
@@ -314,7 +410,14 @@ impl Connection {
         beat.tick().await;
         let mut stopping = self.state.stopping.clone();
         loop {
+            let save_due = self.unsaved.deadline();
             tokio::select! {
+                () = async {
+                    match save_due {
+                        Some(at) => tokio::time::sleep_until(at.into()).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.flush().await,
                 incoming = self.socket.recv() => {
                     match incoming {
                         Some(Ok(WsMessage::Text(text))) => self.on_frame(text.as_str()).await?,
@@ -336,8 +439,7 @@ impl Connection {
                             if self.replayed.remove(&d.event.id) {
                                 continue;
                             }
-                            let topic = self.aliases.get(&d.topic).unwrap_or(&d.topic);
-                            let msg = dispatch(&d.event.id.to_string(), &d.event.event_type, wire(&d.event, topic));
+                            let msg = self.live_frame(&d);
                             self.send(msg).await?;
                         }
                         Some(Message::Lagged) => self.send(resync()).await?,
@@ -403,7 +505,15 @@ impl Connection {
         }
     }
 
+    /// Writes the topics now if a change is waiting.
+    async fn flush(&mut self) {
+        if self.unsaved.pending() {
+            self.save().await;
+        }
+    }
+
     async fn save(&mut self) {
+        self.unsaved.saved();
         let topics = self.sub.topics();
         if let Ok(mut conn) = self.state.db.acquire().await
             && let Err(err) = event_sessions::save(&mut conn, self.session, &topics).await
@@ -453,7 +563,7 @@ impl Connection {
             self.sub.unsubscribe(stored.iter().map(String::as_str));
             taken = requested;
         }
-        self.save().await;
+        self.unsaved.changed(Instant::now());
         self.send(frame(
             "ack",
             json!({ "op": op, "topics": taken, "errors": errors }),
@@ -547,6 +657,100 @@ impl Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn event() -> Arc<cyex_tv_db::outbox::Event> {
+        Arc::new(cyex_tv_db::outbox::Event {
+            id: 42,
+            event_type: "set.emote_added".into(),
+            topics: vec!["set:abc".into()],
+            set_id: None,
+            payload: json!({ "emote_id": "e1", "name": "kappa" }),
+            created_at: chrono::Utc::now(),
+        })
+    }
+
+    fn text(msg: &WsMessage) -> String {
+        match msg {
+            WsMessage::Text(t) => t.as_str().to_owned(),
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn every_subscriber_gets_the_same_bytes_from_one_shared_frame() {
+        let hub = Hub::new();
+        let mut subs: Vec<Subscription> = (0..3).map(|_| hub.subscriber()).collect();
+        for s in &subs {
+            s.subscribe(["set:abc"]);
+        }
+        let ev = event();
+        hub.publish(ev.clone());
+        let mut got = Vec::new();
+        for s in &mut subs {
+            let Some(Message::Event(d)) = s.recv().await else {
+                panic!("no event");
+            };
+            got.push(d);
+        }
+        let frames: Vec<String> = got.iter().map(|d| text(&live_frame(d, None))).collect();
+        // Exactly what the per-subscriber build produced before.
+        let expected = text(&dispatch("42", "set.emote_added", wire(&ev, "set:abc")));
+        assert!(frames.iter().all(|f| *f == expected), "{frames:?}");
+        // Built once: all three deliveries point at one buffer.
+        let ptrs: HashSet<*const u8> = got
+            .iter()
+            .map(|d| d.rendered.get().unwrap().as_ptr())
+            .collect();
+        assert_eq!(ptrs.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_alias_gets_its_own_frame_and_leaves_the_shared_one_alone() {
+        let hub = Hub::new();
+        let mut sub = hub.subscriber();
+        sub.subscribe(["set:abc"]);
+        let ev = event();
+        hub.publish(ev.clone());
+        let Some(Message::Event(d)) = sub.recv().await else {
+            panic!("no event");
+        };
+        let aliased = text(&live_frame(&d, Some("set:OLD")));
+        assert_eq!(
+            aliased,
+            text(&dispatch("42", "set.emote_added", wire(&ev, "set:OLD")))
+        );
+        assert!(d.rendered.get().is_none());
+    }
+
+    #[test]
+    fn saves_wait_for_the_delay_after_the_first_change_and_a_burst_counts_once() {
+        let t0 = Instant::now();
+        let mut s = SaveBehind::default();
+        assert!(!s.pending());
+        assert_eq!(s.deadline(), None);
+        s.changed(t0);
+        // More changes in the burst do not push the save back.
+        s.changed(t0 + Duration::from_millis(400));
+        s.changed(t0 + Duration::from_millis(900));
+        assert!(s.pending());
+        assert_eq!(s.deadline(), Some(t0 + SAVE_DELAY));
+        s.saved();
+        assert!(!s.pending());
+        assert_eq!(s.deadline(), None);
+        // The next change starts a new delay from its own time.
+        let later = t0 + Duration::from_secs(10);
+        s.changed(later);
+        assert_eq!(s.deadline(), Some(later + SAVE_DELAY));
+    }
+
+    #[test]
+    fn the_reconnect_wait_stays_under_the_spread_and_varies() {
+        assert_eq!(spread(u64::MAX), u64::MAX % RECONNECT_SPREAD_MS);
+        assert!(spread(RECONNECT_SPREAD_MS) == 0);
+        let waits: HashSet<u64> = (0..50).map(|_| retry_in_ms()).collect();
+        assert!(waits.iter().all(|w| *w < RECONNECT_SPREAD_MS));
+        assert!(waits.len() > 1, "{waits:?}");
+    }
 
     #[test]
     fn the_bucket_allows_ten_a_second() {

@@ -348,14 +348,52 @@ fn encode_err(err: impl std::fmt::Debug) -> MediaError {
     MediaError::Encode(format!("{err:?}"))
 }
 
-/// A frame at another size, with its alpha kept: the colour is premultiplied by alpha before
+/// A frame resized with its alpha kept: the colour is premultiplied by alpha before
 /// the filter and divided back after it. Resizing straight RGBA mixes the colour of see-through
 /// pixels (often black) into the edge, which drew dark, ragged outlines around soft edges
 /// (2026/11/30). The filter's overshoot is clamped, so no halo comes back either.
-pub(crate) fn resized(frame: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
-    if frame.dimensions() == (w, h) {
-        return frame.clone();
+///
+/// A frame that is resized to several sizes: it is premultiplied to f32 once, on the first
+/// resize that needs it, and every size is filtered from that copy.
+pub(crate) struct Source<'a> {
+    frame: &'a RgbaImage,
+    pre: std::cell::OnceCell<image::Rgba32FImage>,
+}
+
+impl<'a> Source<'a> {
+    pub(crate) fn new(frame: &'a RgbaImage) -> Self {
+        Self {
+            frame,
+            pre: std::cell::OnceCell::new(),
+        }
     }
+
+    pub(crate) fn resize(&self, (w, h): (u32, u32)) -> RgbaImage {
+        if self.frame.dimensions() == (w, h) {
+            return self.frame.clone();
+        }
+        let pre = self.pre.get_or_init(|| premultiplied(self.frame));
+        let small = image::imageops::resize(pre, w, h, FilterType::Lanczos3);
+        let mut out = RgbaImage::new(w, h);
+        for (src, dst) in small.pixels().zip(out.pixels_mut()) {
+            let a = src[3].clamp(0.0, 1.0);
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            if a <= 0.5 / 255.0 {
+                dst.0 = [0, 0, 0, 0];
+            } else {
+                dst.0 = [
+                    byte(src[0] / a),
+                    byte(src[1] / a),
+                    byte(src[2] / a),
+                    byte(a),
+                ];
+            }
+        }
+        out
+    }
+}
+
+fn premultiplied(frame: &RgbaImage) -> image::Rgba32FImage {
     let (sw, sh) = frame.dimensions();
     let mut pre = image::Rgba32FImage::new(sw, sh);
     for (src, dst) in frame.pixels().zip(pre.pixels_mut()) {
@@ -367,23 +405,7 @@ pub(crate) fn resized(frame: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
             a,
         ];
     }
-    let small = image::imageops::resize(&pre, w, h, FilterType::Lanczos3);
-    let mut out = RgbaImage::new(w, h);
-    for (src, dst) in small.pixels().zip(out.pixels_mut()) {
-        let a = src[3].clamp(0.0, 1.0);
-        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        if a <= 0.5 / 255.0 {
-            dst.0 = [0, 0, 0, 0];
-        } else {
-            dst.0 = [
-                byte(src[0] / a),
-                byte(src[1] / a),
-                byte(src[2] / a),
-                byte(a),
-            ];
-        }
-    }
-    out
+    pre
 }
 
 /// Lossy WebP for emote art: libwebp's "drawing" tuning (little noise shaping and deblocking,
@@ -568,10 +590,11 @@ fn run(
             }
         }
         // With a master, the frame as uploaded is kept beside it for the `original` size.
-        let (frame, raw) = match master {
-            Some(size) => (resized(&frame, size), Some(frame)),
-            None => (frame, None),
-        };
+        // Each of the two frames is premultiplied once and filtered to every size from that.
+        let uploaded = frame;
+        let uploaded_src = Source::new(&uploaded);
+        let mastered = master.map(|size| uploaded_src.resize(size));
+        let main_src = Source::new(mastered.as_ref().unwrap_or(&uploaded));
         let shown = crate::shown_ms(delay);
         if avis_on && index > 0 {
             // Over the budget once this frame is in: the largest size still making an animated
@@ -599,11 +622,12 @@ fn run(
             }
         }
         for s in &mut scales {
-            let source = match (&raw, s.step.from_original) {
-                (Some(raw), true) => raw,
-                _ => &frame,
+            let source = if mastered.is_some() && s.step.from_original {
+                &uploaded_src
+            } else {
+                &main_src
             };
-            let small = resized(source, s.step.size);
+            let small = source.resize(s.step.size);
             if let Err(err) = s.encoder.add_frame(small.as_raw(), timestamp) {
                 failure = Some(encode_err(err));
             }
@@ -623,8 +647,13 @@ fn run(
         index += 1;
         timestamp = timestamp.saturating_add(i32::try_from(shown).unwrap_or(i32::MAX));
         if first.is_none() {
-            first_raw = raw;
-            first = Some(frame);
+            match mastered {
+                Some(m) => {
+                    first_raw = Some(uploaded);
+                    first = Some(m);
+                }
+                None => first = Some(uploaded),
+            }
         }
         Ok(())
     })?;
@@ -706,15 +735,17 @@ fn run(
     }
 
     let mut avif = animated_avif;
+    let first_src = Source::new(&first);
+    let raw_src = first_raw.as_ref().map(Source::new);
     for step in &steps {
         if cancelled() {
             return Err(MediaError::Cancelled);
         }
-        let source = match (&first_raw, step.from_original) {
+        let source = match (&raw_src, step.from_original) {
             (Some(raw), true) => raw,
-            _ => &first,
+            _ => &first_src,
         };
-        let small = resized(source, step.size);
+        let small = source.resize(step.size);
         if animated {
             webp.push(Variant {
                 name: name(&step.stem, Kind::Webp, true),

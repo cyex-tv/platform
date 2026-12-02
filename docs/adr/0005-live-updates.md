@@ -29,7 +29,7 @@ Two transports over **one event model**:
 | server → client | `dispatch` | `id` (event ID), `type`, `data` |
 | both | `heartbeat` | `{}`. The server sends one every 20 s; a client that misses 3 should reconnect. |
 | client → server | `resume` | `session_id`, `last_event_id`. Replays missed events for the old topics. Once per connection (`already_resumed` after that); refused with `too_many_topics` when the old and current topics together pass 500. |
-| server → client | `reconnect` | The server is restarting, so reconnect and resume. |
+| server → client | `reconnect` | The server is restarting, so reconnect and resume. `retry_in_ms` (optional, 0 to 15000, random per client) is how long to wait first, so a deploy does not bring everyone back at once. A client that does not know the field reconnects straight away, as before. |
 | server → client | `error` | `code`, `message`, then the connection closes. |
 
 - Limits: 500 topics per connection. A client may send at most 10 frames per second, and a frame is at most 16 KB.
