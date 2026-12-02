@@ -539,6 +539,13 @@ async fn channel_sets_pending_emotes_and_public_reads() {
         let r = w.get(uri, None).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{uri}");
         assert_eq!(r.body["error"], "not_found");
+        // A public miss is kept by shared caches for a moment, like the set, only shorter.
+        assert_eq!(
+            r.headers["cache-control"], "public, max-age=30, stale-while-revalidate=60",
+            "{uri}"
+        );
+        assert_eq!(r.headers["vary"], "Accept-Encoding", "{uri}");
+        assert!(!r.headers.contains_key("etag"), "{uri}");
     }
     w.db.close().await;
 }
@@ -592,10 +599,14 @@ async fn active_set_and_channel_reads() {
         channel.headers["cache-control"],
         "public, max-age=10, stale-while-revalidate=30, stale-if-error=300"
     );
+    let missing = w.get("/v1/channels/kick/201", None).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    // A channel not on cyex.tv: a public miss, no longer fresh than the channel pointer.
     assert_eq!(
-        w.get("/v1/channels/kick/201", None).await.status,
-        StatusCode::NOT_FOUND
+        missing.headers["cache-control"],
+        "public, max-age=10, stale-while-revalidate=30"
     );
+    assert_eq!(missing.headers["vary"], "Accept-Encoding");
     assert_eq!(
         w.get("/v1/channels/youtube/201", None).await.status,
         StatusCode::BAD_REQUEST

@@ -653,7 +653,30 @@ impl ReadCache {
     fn private_header(self) -> String {
         format!("private, max-age={}", self.max_age)
     }
+
+    /// The `Cache-Control` of a public "not found": short, so an ID that names nothing (a typo,
+    /// a deleted set, a channel not on cyex.tv yet) is answered by the shared cache for a moment
+    /// instead of reaching the database each time, and never longer than the read itself.
+    fn not_found_header(self) -> String {
+        format!(
+            "public, max-age={}, stale-while-revalidate={}",
+            self.max_age.min(NOT_FOUND_MAX_AGE),
+            self.stale_while_revalidate.min(NOT_FOUND_STALE)
+        )
+    }
+
+    /// Whether the answer to this request is the same for everyone, so it is marked `public`.
+    /// Only the cosmetics catalog depends on who asks; its signed-in answers stay out of shared
+    /// caches.
+    fn is_public_for(self, headers: &HeaderMap) -> bool {
+        !(self.vary.contains("Cookie") && names_an_account(headers))
+    }
 }
+
+/// How long a public "not found" is fresh at most, and how long it may be served stale while a
+/// fresh answer is fetched (seconds).
+const NOT_FOUND_MAX_AGE: u32 = 30;
+const NOT_FOUND_STALE: u32 = 60;
 
 /// Whether the request names an account (a session cookie or an `Authorization` header), so a
 /// shared cache must not keep the answer for others.
@@ -682,12 +705,10 @@ fn cached<T: Serialize>(headers: &HeaderMap, value: &T, cache: ReadCache) -> Api
 /// `cached` for an answer already built.
 fn respond(headers: &HeaderMap, body: &Body, cache: ReadCache) -> ApiResult<Response> {
     let etag = body.etag.as_str();
-    // Only the cosmetics catalog depends on who asks; its signed-in answers stay out of shared
-    // caches.
-    let control = if cache.vary.contains("Cookie") && names_an_account(headers) {
-        cache.private_header()
-    } else {
+    let control = if cache.is_public_for(headers) {
         cache.public_header()
+    } else {
+        cache.private_header()
     };
     let fresh = headers
         .get(IF_NONE_MATCH)
@@ -715,6 +736,20 @@ fn respond(headers: &HeaderMap, body: &Body, cache: ReadCache) -> ApiResult<Resp
     Ok(response)
 }
 
+/// The `404 not_found` of a public read. Where the `200` would have been `public`, so is this
+/// one, briefly, with the same `Vary`; an answer that depends on who asks is left unmarked.
+fn not_found(headers: &HeaderMap, cache: ReadCache) -> Response {
+    let mut response = catalog::not_found().into_response();
+    if cache.is_public_for(headers)
+        && let Ok(control) = HeaderValue::from_str(&cache.not_found_header())
+    {
+        let out = response.headers_mut();
+        out.insert(CACHE_CONTROL, control);
+        out.append(VARY, HeaderValue::from_static(cache.vary));
+    }
+    response
+}
+
 /// A public read through the instance's read cache (`read_cache`): built once for everyone
 /// asking at the same time, answered with its `ETag`, `404` when there is nothing.
 async fn shared_read<T, F, Fut>(
@@ -740,8 +775,10 @@ where
         Some(key) => state.reads.get_or_load(&key, build).await?,
         None => build().await?,
     };
-    let body = answer.ok_or_else(catalog::not_found)?;
-    respond(headers, &body, cache)
+    match answer {
+        Some(body) => respond(headers, &body, cache),
+        None => Ok(not_found(headers, cache)),
+    }
 }
 
 /// A channel and its active set ID. Poll this, then fetch the set.
@@ -1063,10 +1100,12 @@ async fn get_emote(
     .await;
     // Only a miss asks whether the emote was merged (ADR 0040), so live reads cost nothing more.
     match read {
-        Err(e) if e.code == "not_found" => match moderation::merged_target(&state, &id).await? {
-            Some(target) => merged_redirect(&state, target).await,
-            None => Err(e),
-        },
+        Ok(miss) if miss.status() == StatusCode::NOT_FOUND => {
+            match moderation::merged_target(&state, &id).await? {
+                Some(target) => merged_redirect(&state, target).await,
+                None => Ok(miss),
+            }
+        }
         other => other,
     }
 }
@@ -1264,4 +1303,68 @@ async fn paddle_webhook(
         .and_then(|v| v.to_str().ok());
     shop::webhook(&state, signature, &body).await?;
     Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::header::{AUTHORIZATION, COOKIE};
+
+    use super::*;
+
+    fn control(response: &Response) -> Option<&str> {
+        response
+            .headers()
+            .get(CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+    }
+
+    #[test]
+    fn a_public_not_found_is_cached_briefly_with_the_reads_vary() {
+        let anonymous = HeaderMap::new();
+        let miss = not_found(&anonymous, ReadCache::SET);
+        assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=30, stale-while-revalidate=60")
+        );
+        assert_eq!(miss.headers()[VARY], "Accept-Encoding");
+        // Never longer than the read itself: the channel pointer is the short one.
+        let miss = not_found(&anonymous, ReadCache::CHANNEL);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=10, stale-while-revalidate=30")
+        );
+        // A long-lived read's miss is still short.
+        let miss = not_found(&anonymous, ReadCache::GLOBAL_SET);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=30, stale-while-revalidate=60")
+        );
+    }
+
+    #[test]
+    fn a_not_found_that_depends_on_the_caller_is_not_marked() {
+        // Reads that are the same for everyone stay public whoever asks, as their 200 does.
+        let mut signed_in = HeaderMap::new();
+        signed_in.insert(COOKIE, HeaderValue::from_static("session=x"));
+        assert!(control(&not_found(&signed_in, ReadCache::SET)).is_some());
+        // The cosmetics catalog depends on who asks: nothing for a shared cache to keep.
+        for name in [COOKIE, AUTHORIZATION] {
+            let mut headers = HeaderMap::new();
+            headers.insert(name, HeaderValue::from_static("x"));
+            let miss = not_found(&headers, ReadCache::COSMETICS);
+            assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+            assert_eq!(control(&miss), None);
+            assert!(!miss.headers().contains_key(VARY));
+        }
+        let miss = not_found(&HeaderMap::new(), ReadCache::COSMETICS);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=30, stale-while-revalidate=60")
+        );
+        assert_eq!(
+            miss.headers()[VARY],
+            "Accept-Encoding, Cookie, Authorization"
+        );
+    }
 }
