@@ -84,7 +84,7 @@
       {@render children?.()}
     {:else}
       <div class="body">
-        {#if title}<h2 id={headingId}>{title}</h2>{:else if heading}<h2 id={headingId}>{@render heading()}</h2>{/if}
+        {#if title}<h2 class="ui-dialog-title" id={headingId}>{title}</h2>{:else if heading}<h2 class="ui-dialog-title" id={headingId}>{@render heading()}</h2>{/if}
         {@render children?.()}
       </div>
     {/if}

@@ -130,7 +130,7 @@
   .lbl { font-size: var(--t-small); font-weight: 500; color: var(--text); }
   .lbl.upper { font-size: var(--text-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   /* One box like a text field: the chips wrap, the input takes the rest of the last line. */
-  .box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 4px 6px; min-width: 0;
+  .box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--ctl-h, 40px); padding: 4px 6px; min-width: 0;
     border: 1px solid var(--field-border); border-radius: var(--radius-btn); background: var(--bg); cursor: text;
     transition: border-color var(--fast); }
   .box:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -145,7 +145,7 @@
   .x::after { content: ''; position: absolute; inset: -9px -4px; } /* 40px to hit */
   .x:active { opacity: .6; transition: none; }
   .x:focus-visible { outline-offset: 0; }
-  input { flex: 1 1 96px; min-width: 96px; height: 30px; padding: 0 4px; border: 0; background: none; color: var(--text);
+  input { flex: 1 1 96px; min-width: 96px; height: calc(var(--ctl-h, 40px) - 10px); padding: 0 4px; border: 0; background: none; color: var(--text);
     font: inherit; font-size: 16px; outline: none; }
   input::placeholder { color: var(--dim); }
   input:disabled { cursor: default; }

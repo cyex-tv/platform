@@ -38,6 +38,9 @@
 .adm-kv dd { min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .adm-kv dd.mono { font-family: var(--font-mono); font-size: var(--t-fine); word-break: break-all; } /* ids, dates, links: raw data only */
 .adm-kv dt:last-of-type, .adm-kv dd:last-of-type { border-bottom: 0; }
+/* Small links in a fact or a section head: 24px to hit (WCAG 2.5.8), the line does not grow. */
+.adm-shell dd > a, .adm-shell a.more { position: relative; }
+.adm-shell dd > a::after, .adm-shell a.more::after { content: ''; position: absolute; inset: -3px 0; }
 
 .adm-acts { display: grid; gap: 8px; }
 .adm-acts .ui-btn { justify-content: flex-start; width: 100%; }

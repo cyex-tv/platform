@@ -12,7 +12,7 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import Toolbar from '$lib/components/Toolbar.svelte';
   import { inbox, loadInbox, markRead, type Note } from '$lib/account/inbox.svelte';
-  import NotificationRow from '$lib/account/NotificationRow.svelte';
+  import NotificationList from '$lib/account/NotificationList.svelte';
   import LoadMore from '$lib/components/LoadMore.svelte';
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
@@ -64,9 +64,7 @@
   </div>
   <section class="list" aria-label="Notifications">
     {#if view.items.length}
-      <ul>
-        {#each view.items.slice(0, shown) as n (n.id)}<li><NotificationRow note={n} variant="dense" picked={n.id === pickedId} onpick={pick} /></li>{/each}
-      </ul>
+      <NotificationList items={view.items.slice(0, shown)} navigate={false} {pickedId} onpick={pick} />
     {:else}
       <p class="ui-hint none">No notifications match.</p>
     {/if}
@@ -76,7 +74,7 @@
 
 <style>
   .tb { margin: 0 0 12px; }
-  .list ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+  .list { border-top: 1px solid var(--border); padding-top: var(--menu-pad); }
   .none { padding: 16px 0; margin: 0; }
   .foot { margin-top: 16px; }
 </style>

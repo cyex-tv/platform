@@ -41,7 +41,7 @@
 <style>
   .signin { display: grid; gap: 24px; }
   .top { display: grid; justify-items: center; gap: 14px; text-align: center; }
-  .title { margin: 0; font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
+  .title { margin: 0; font-size: var(--t-page); line-height: 1.25; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
   .choices { display: grid; gap: 10px; }
   /* The note on linking: centred under the buttons like the rest, no box; its question in the text
      colour, the answer muted. */

@@ -18,7 +18,7 @@
   const toggle = (a: string) => onchange(value.includes(a) ? value.filter((x) => x !== a) : [...value, a]);
 </script>
 
-<Popover label="Actions" bind:open width="280px" sheet onclose={() => (find = '')}>
+<Popover label="Actions" bind:open width="300px" sheet dense onclose={() => (find = '')}>
   {#snippet trigger(props)}
     <button class="ui-input pick" type="button" {...props} aria-label="Actions: {value.length ? pickedSummary(value) : 'any'}">
       <span class="pv" class:none={!value.length}>{value.length ? pickedSummary(value) : 'Any action'}</span>
@@ -31,7 +31,7 @@
       {#each shown as a (a)}
         <label class="opt">
           <input type="checkbox" checked={value.includes(a)} onchange={() => toggle(a)} />
-          <span>{actionText(a)}</span><span class="raw">{a}</span>
+          <span class="txt">{actionText(a)}</span><span class="raw" title={a}>{a}</span>
         </label>
       {:else}
         <p class="ui-hint none-found">No action matches.</p>
@@ -47,16 +47,23 @@
   .pick :global(svg) { flex: none; color: var(--dim); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .pv { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pv.none { color: var(--dim); }
-  .ap { display: grid; gap: 8px; }
-  .find { height: 36px; min-height: 36px; font-size: var(--t-small); }
-  .opts { display: grid; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
-  .opt { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; min-height: 36px; padding: 4px 8px;
-    border-radius: var(--radius-btn); cursor: pointer; font-size: var(--t-small); }
-  .opt:hover { background: var(--row-hover); }
+  /* Menu density (the menu tokens in tokens.css): one 28px line per action, its words then its raw name. */
+  .ap { display: grid; gap: var(--menu-pad); }
+  .find { height: var(--menu-row); min-height: var(--menu-row); padding-inline: var(--menu-row-pad); font-size: var(--menu-text); }
+  .opts { display: grid; max-height: 252px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  .opt { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad);
+    border-radius: var(--radius-btn); cursor: pointer; font-size: var(--menu-text); }
+  .txt { white-space: nowrap; }
+  @media (hover: hover) { .opt:hover { background: var(--row-hover); } }
   .opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  .opt input { grid-row: span 2; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-  .raw { grid-column: 2; font-family: var(--font-mono); font-size: var(--t-fine); color: var(--dim); overflow-wrap: anywhere; }
-  .none-found { margin: 0; padding: 8px; }
-  .clear { justify-self: start; min-height: 32px; padding: 0 8px; border: 0; background: none; font: inherit; font-size: var(--t-small); color: var(--accent-text); cursor: pointer; }
-  .clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .opt input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+  .raw { justify-self: end; max-width: 100%; font-family: var(--font-mono); font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .none-found { margin: 0; padding: 6px var(--menu-row-pad); }
+  .clear { justify-self: start; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border: 0; background: none; font: inherit; font-size: var(--t-small); color: var(--accent-text); cursor: pointer; }
+  .clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  @media (hover: none) and (pointer: coarse) {
+    .find { height: var(--menu-row-touch); min-height: var(--menu-row-touch); font-size: 16px; }
+    .opt, .clear { min-height: var(--menu-row-touch); font-size: var(--t-small); }
+    .opt input { width: 16px; height: 16px; }
+  }
 </style>

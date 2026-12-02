@@ -201,7 +201,7 @@
     {/if}
 
     {#if failed}
-      <Problem cause={data.error === 'offline' ? 'offline' : 'server'} onretry={() => invalidateAll()} />
+      <Problem cause="server" onretry={() => invalidateAll()} />
     {:else if !items.length}
       <State title="No items available right now">
         New items will appear here when they’re available. Have a code?

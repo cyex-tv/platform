@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { active, apiSort, apiVars, change, cleanTags, CLEARED, columnsFor, estimateColumns, MAX_COLUMNS, pageHolding, parse, perPageFor, ROWS, tileSpec, toSearch, without } from './params';
+import { active, COLS_COOKIE, colsCookie, parseCols, readCols, shownPerPage, apiSort, apiVars, change, cleanTags, CLEARED, columnsFor, estimateColumns, MAX_COLUMNS, pageHolding, parse, perPageFor, ROWS, tileSpec, toSearch, without } from './params';
 
 const u = (s: string) => parse(new URLSearchParams(s));
 
@@ -171,10 +171,11 @@ describe('full rows', () => {
     expect(columnsFor(100, 150, 16)).toBe(1);
     expect(columnsFor(0, 150, 16)).toBe(1);
     expect(columnsFor(Number.NaN, 150, 16)).toBe(1);
-    expect(columnsFor(343, 140, 8)).toBe(2); // a 375px phone: 351 / 148
+    expect(columnsFor(335, 136, 8)).toBe(2); // a 375px phone: 343 / 144
+    expect(columnsFor(280, 136, 8)).toBe(2); // a 320px phone: two tiles and the gap are 280
   });
   it('uses the phone grid under 640px', () => {
-    expect(tileSpec(375)).toEqual({ min: 140, gap: 8 });
+    expect(tileSpec(375)).toEqual({ min: 136, gap: 8 });
     expect(tileSpec(1280)).toEqual({ min: 150, gap: 16 });
     expect(tileSpec(1280, 160)).toEqual({ min: 160, gap: 16 });
   });
@@ -194,6 +195,38 @@ describe('full rows', () => {
     expect(estimateColumns(375)).toBe(2);
     expect(estimateColumns(5000)).toBe(MAX_COLUMNS);
     expect(estimateColumns(1280)).toBeGreaterThan(1);
+  });
+  it('estimates what the layout makes: no rail or tray signed out, both signed in', () => {
+    // 1280 wide, 1265 without the scrollbar: 1225 of room signed out; signed in 1265 - 40 - 272 - 324 = 629.
+    expect(estimateColumns(1265)).toBe(7);
+    expect(estimateColumns(1265, { signed: true })).toBe(3);
+    expect(estimateColumns(1265, { signed: true, trayShut: true })).toBe(5);
+    // The rail from 900px, the tray from 1100px; a phone has neither.
+    expect(estimateColumns(1000, { signed: true })).toBe(4);
+    expect(estimateColumns(1000)).toBe(5);
+    expect(estimateColumns(375, { signed: true })).toBe(2);
+    expect(estimateColumns(320)).toBe(2);
+    expect(estimateColumns(1905)).toBe(11);
+    expect(estimateColumns(1905, { signed: true })).toBe(7);
+  });
+  it('remembers the measured columns in a cookie the server can read', () => {
+    expect(COLS_COOKIE).toBe('cyexCols');
+    expect(colsCookie(7)).toBe('cyexCols=7; Path=/; Max-Age=31536000; SameSite=Lax');
+    expect(colsCookie(99, true)).toBe(`cyexCols=${MAX_COLUMNS}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`);
+    expect(colsCookie(0)).toContain('cyexCols=1;');
+    expect(parseCols('7')).toBe(7);
+    for (const bad of ['0', '21', '-3', '7.5', 'x', '', '007x', null, undefined]) expect(parseCols(bad)).toBeNull();
+    expect(readCols('a=1; cyexCols=11; b=2')).toBe(11);
+    expect(readCols('a=1')).toBeNull();
+    expect(readCols('xcyexCols=4')).toBeNull();
+    expect(readCols('cyexCols=junk')).toBeNull();
+    expect(readCols(undefined)).toBeNull();
+  });
+  it('cuts the first page to the rows the grid makes instead of asking again', () => {
+    expect(shownPerPage(1, 120, 90)).toBe(90); // 8 columns loaded, 6 made
+    expect(shownPerPage(1, 120, 120)).toBe(120);
+    expect(shownPerPage(1, 120, 165)).toBe(120); // more needed: the load asks again
+    expect(shownPerPage(2, 120, 90)).toBe(120); // later pages hold other emotes: asked again
   });
   it('keeps the first emote when the page size changes', () => {
     // Page 3 of 120 starts at emote 240: with 150 a page that is page 2 (emotes 150 to 299).

@@ -1,23 +1,41 @@
 <script lang="ts">
-  // One notification: an icon, one sentence and when (date and time, how long ago on hover). Unread ones are bold with an accent icon
-  // (the cyex rule: no fills, no bars). A link when the notification leads somewhere; the
-  // sentence is printed as text, never as HTML. Used by the bell's popover and your profile's Notifications tab.
+  // One notification, at menu density: a 16px icon, the sentence (one line, two at most), how long
+  // ago in mono ("2h", "3d"; the date and time on hover) and, at the row's end, a dot while it is
+  // unread. A link when the notification leads somewhere; the sentence is printed as text, never
+  // as HTML. Used by the bell's panel, your profile's Notifications tab and its overview.
+  //
+  // Nothing moves when a notification is read: read and unread differ in colour only (no weight,
+  // no padding), and the end slot (the dot, and "Mark as read" over it) is always reserved.
+  // `onread` gives an unread row its own "Mark as read" button: it shows on hover and keyboard
+  // focus in the dot's place, is not a tab stop (→ from the row reaches it, ← goes back) and on
+  // touch screens the dot itself is the button.
+  //
+  // `variant="detail"` is the whole notification (full sentence, time and link) for an inspector
+  // panel. Nothing here is answered: transfer requests are retired (ADR 0014, amendment 2026/11/22).
   import { tick } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import { isoParts } from '$lib/format';
+  import { dateTime, isoParts } from '$lib/format';
   import ActivityWhen from '$lib/profile/ActivityWhen.svelte';
-  import { describe } from './notifications';
+  import { describe, shortAgo } from './notifications';
   import type { Note } from './inbox.svelte';
 
-  // `variant`: 'card' is the bell's two-line row; 'dense' a fixed-height hairline row (icon, one line
-  // that ellipsizes, mono time, an accent dot when unread) for lists; 'detail' the whole notification
-  // (full sentence, time and link) for an inspector panel. Nothing here is answered: transfer
-  // requests are retired (ADR 0014, amendment 2026/11/22).
-  // `onread` (card only): an unread notification gets its own "Mark as read" button beside it, a
-  // real button in the tab order; once it is read the button is gone and focus goes to the row.
-  type Props = { note: Note; onpick?: (n: Note) => void; onread?: (n: Note) => void | Promise<unknown>; variant?: 'card' | 'dense' | 'detail'; picked?: boolean };
-  let { note, onpick, onread, variant = 'card', picked = false }: Props = $props();
+  type Props = {
+    note: Note;
+    onpick?: (n: Note) => void;
+    onread?: (n: Note) => void | Promise<unknown>;
+    variant?: 'row' | 'detail';
+    /** The row is the one shown beside the list (the profile tab). */
+    picked?: boolean;
+    /** false: picking never leaves the page (the profile tab shows the pick in its panel). */
+    navigate?: boolean;
+    /** The row's place in the tab order (a list with roving focus hands out one 0). */
+    tab?: 0 | -1;
+  };
+  let { note, onpick, onread, variant = 'row', picked = false, navigate = true, tab = 0 }: Props = $props();
   const line = $derived(describe(note.kind, note.payload));
+  const parts = $derived(isoParts(line.text));
+  const plain = $derived(parts.map((p) => p.text).join(''));
+  const href = $derived(navigate ? line.href : null);
   let main = $state<HTMLElement>();
   async function markOne() {
     await onread?.(note);
@@ -27,86 +45,83 @@
 </script>
 
 {#snippet inner()}
-  <Icon name={line.icon} />
-  <span class="what">
-    <span class="sentence">{#each isoParts(line.text) as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</span>
-    <span class="when"><ActivityWhen at={note.createdAt} /></span>
-  </span>
-{/snippet}
-
-{#snippet dense()}
-  <Icon name={line.icon} size={15} />
-  <span class="sentence one">{#each isoParts(line.text) as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</span>
-  <span class="when ui-mono"><ActivityWhen at={note.createdAt} /></span>
-  <span class="dot" aria-hidden="true"></span>
+  <span class="ico"><Icon name={line.icon} size={16} /></span>
+  <span class="txt" title={plain}>{#if !note.read}<span class="sr-only">Unread: </span>{/if}{#each parts as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</span>
+  <time class="when ui-mono" datetime={note.createdAt} title={dateTime(note.createdAt)}>{shortAgo(note.createdAt)}</time>
 {/snippet}
 
 {#if variant === 'detail'}
   <div class="detail">
-    <p class="full" class:unread={!note.read}>{#each isoParts(line.text) as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</p>
-    <p class="when ui-mono"><Icon name={line.icon} size={14} /><ActivityWhen at={note.createdAt} /></p>
+    <p class="full" class:unread={!note.read}>{#each parts as p}{#if p.name}<bdi>{p.text}</bdi>{:else}{p.text}{/if}{/each}</p>
+    <p class="at ui-mono"><Icon name={line.icon} size={14} /><ActivityWhen at={note.createdAt} /></p>
     {#if line.href}<a class="ui-btn secondary small open" href={line.href}>Open</a>{/if}
   </div>
-{:else if variant === 'dense'}
-  {#if line.href && !onpick}
-    <a class="drow" class:unread={!note.read} href={line.href}>{@render dense()}</a>
-  {:else}
-    <button class="drow" class:unread={!note.read} class:picked type="button" aria-current={picked ? 'true' : undefined} onclick={() => onpick?.(note)}>{@render dense()}</button>
-  {/if}
 {:else}
-  <div class="item" class:withmark={onread && !note.read}>
-    {#if line.href}
-      <a class="note" class:unread={!note.read} href={line.href} bind:this={main} onclick={() => onpick?.(note)}>{@render inner()}</a>
+  <div class="nrow" class:unread={!note.read} class:picked data-note-row>
+    {#if href}
+      <a class="main" {href} tabindex={tab} data-note-main bind:this={main} onclick={() => onpick?.(note)}>{@render inner()}</a>
     {:else}
-      <button class="note" class:unread={!note.read} type="button" bind:this={main} onclick={() => onpick?.(note)}>{@render inner()}</button>
+      <button class="main" type="button" tabindex={tab} data-note-main aria-current={picked ? 'true' : undefined} bind:this={main} onclick={() => onpick?.(note)}>{@render inner()}</button>
     {/if}
-    {#if onread && !note.read}
-      <button class="mark" type="button" aria-label="Mark as read" title="Mark as read" onclick={markOne}><Icon name="check" size={15} /></button>
-    {/if}
+    <span class="end">
+      <span class="dot" aria-hidden="true"></span>
+      {#if onread && !note.read}
+        <button class="mark" type="button" tabindex="-1" data-note-mark aria-label="Mark as read" title="Mark as read" onclick={markOne}><Icon name="check" size={14} /></button>
+      {/if}
+    </span>
   </div>
 {/if}
 
 <style>
-  .item { position: relative; display: flex; align-items: flex-start; }
-  .item .note { flex: 1; min-width: 0; }
-  .withmark .note { padding-right: 44px; }
-  /* The mark button sits at the row's end, 32px to see and the row's height to hit; it is the
-     accent icon on hover and focus, never a fill. */
-  .mark { position: absolute; top: 6px; right: 6px; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
-    border: 0; border-radius: var(--radius-btn); background: none; color: var(--dim); cursor: pointer;
-    transition: color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
-  .mark:focus-visible { outline-offset: -2px; color: var(--accent-text); }
-  .mark:active { transform: scale(var(--press)); }
-  @media (hover: hover) { .mark:hover { color: var(--accent-text); background: var(--row-hover); } }
-  @media (hover: none) and (pointer: coarse) { .mark { width: 44px; height: 44px; top: 2px; right: 2px; } .withmark .note { padding-right: 52px; } }
-  .note { display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 10px 12px; border: 0;
-    border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: var(--t-nav); text-align: left;
-    text-decoration: none; cursor: pointer; transition: background-color var(--fast); }
-  .note :global(svg) { margin-top: 2px; color: var(--muted); }
-  .what { display: grid; gap: 2px; min-width: 0; flex: 1; }
-  .sentence { overflow-wrap: anywhere; line-height: 1.4; }
-  .when { font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
-  .unread .sentence { font-weight: 600; }
-  .unread :global(svg) { color: var(--accent-text); }
-  .note:focus-visible { outline-offset: -2px; }
-  .note:active { opacity: .6; transition: none; }
-  @media (hover: hover) { .note:hover { background: var(--row-hover); } }
-  .drow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 8px; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 4px;
-    border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small);
-    text-align: left; text-decoration: none; cursor: pointer; transition: background-color var(--fast); }
-  .drow :global(svg) { color: var(--dim); }
-  .drow .one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
-  .drow .when { font-size: 12px; color: var(--muted); }
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
-  .drow.unread :global(svg) { color: var(--accent-text); }
-  .drow.unread .dot { background: var(--accent-text); }
-  .drow.picked { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--accent-text); }
-  .drow:focus-visible { outline-offset: -2px; }
-  .drow:active { opacity: .6; transition: none; }
-  @media (hover: hover) { .drow:hover { background: var(--row-hover); } }
-  @media (hover: none) and (pointer: coarse) { .drow { height: 48px; } }
+  /* Every size here is whole pixels (an 18px line, 40 and 54px rows): a list of fractional rows
+     has its text snapped differently once it scrolls. */
+  .nrow { position: relative; display: flex; }
+  .main { flex: 1; min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; column-gap: 10px;
+    min-height: 40px; padding: 9px 32px 9px var(--menu-row-pad); border: 0; border-radius: var(--radius); background: none; color: var(--muted);
+    font: inherit; font-size: var(--menu-text); line-height: 18px; text-align: left; text-decoration: none; cursor: pointer;
+    transition: background-color var(--fast); }
+  .ico { display: grid; place-items: center; width: 16px; height: 18px; color: var(--dim); }
+  /* One line, two at most: the whole sentence is the row's tooltip and on the profile tab. */
+  .txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .when { font-size: 12px; line-height: 18px; color: var(--dim); white-space: nowrap; user-select: none; -webkit-user-select: none; }
+  /* Unread: the full text colour, an accent icon and the dot. Colour only, so reading it moves nothing. */
+  .unread .main { color: var(--text); }
+  .unread .ico { color: var(--accent-text); }
+  .main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .main:active { opacity: .6; transition: none; }
+  .picked .main { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--accent-text); }
+  /* The end slot: always there, 28px, over the row's own right padding. */
+  .end { position: absolute; top: 0; right: 2px; bottom: 0; width: 28px; display: grid; place-items: center; pointer-events: none; }
+  .end > * { grid-area: 1 / 1; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; transition: opacity var(--fast); }
+  .unread .dot { background: var(--accent-text); }
+  .mark { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius); background: none;
+    color: var(--muted); cursor: pointer; opacity: 0; pointer-events: auto; transition: opacity var(--fast), color var(--fast), background-color var(--fast); }
+  .mark:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; color: var(--text); }
+  .mark:active { opacity: .6; transition: none; }
+  /* Keyboard focus on the row shows the button in the dot's place, like hover. */
+  .nrow:has(.main:focus-visible) .mark { opacity: 1; }
+  .nrow:has(.mark):has(:focus-visible) .dot { opacity: 0; }
+  @media (hover: hover) {
+    .main:hover { background: var(--row-hover); }
+    .nrow:hover .mark { opacity: 1; }
+    .nrow:hover:has(.mark) .dot { opacity: 0; }
+    .mark:hover { color: var(--text); background: var(--surface-hover); }
+  }
+  /* Fingers: 48px rows; the dot stays and is the button (44px wide, the row's height). */
+  @media (hover: none) and (pointer: coarse) {
+    .main { min-height: 48px; padding-right: 44px; font-size: var(--t-small); line-height: 20px; }
+    .ico, .when { height: 20px; line-height: 20px; }
+    .end { right: 0; width: 44px; }
+    .mark { width: 44px; height: 100%; min-height: 44px; }
+    .mark :global(svg) { display: none; }
+    .nrow:has(.main:focus-visible) .mark { opacity: 0; }
+    .nrow:has(.main:focus-visible):has(.mark) .dot { opacity: 1; }
+  }
+  @media (forced-colors: active) { .unread .dot { background: Highlight; } }
+
   .detail { display: grid; justify-items: start; gap: 10px; }
   .full { margin: 0; font-size: var(--t-ui); line-height: 1.5; overflow-wrap: anywhere; }
   .full.unread { font-weight: 600; }
-  .detail .when { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--muted); }
+  .at { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--muted); }
 </style>

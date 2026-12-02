@@ -34,7 +34,7 @@
 </header>
 
 <style>
-  .bar { display: grid; gap: 6px; margin-bottom: 12px; min-width: 0; }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 12px; min-width: 0; }
   .back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; min-height: 28px; font-size: var(--t-small); font-weight: 600; color: var(--muted); text-decoration: none; }
   .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 40px; }
   .t { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
@@ -42,7 +42,10 @@
   h1.name { overflow: clip; }
   .c { margin: 0; font-family: var(--font-mono); font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .c :global(b) { color: var(--text); font-weight: 600; }
-  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .tools { border-bottom: 1px solid var(--border); }
+  .acts { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* The toolbar wraps; tabs in it scroll sideways inside it instead of widening the page. */
+  .tools { min-width: 0; border-bottom: 1px solid var(--border); }
+  .tools > :global(nav.tabs) { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .tools > :global(nav.tabs)::-webkit-scrollbar { display: none; }
   @media (hover: hover) { .back:hover { color: var(--text); } }
 </style>

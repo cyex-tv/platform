@@ -93,7 +93,7 @@
 <style>
   .rp { display: grid; gap: 12px; }
   .presets { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; max-width: 100%; padding: 2px 10px 2px 6px; border: 1px solid var(--border-strong);
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl-s); max-width: 100%; padding: 2px 10px 2px 6px; border: 1px solid var(--border-strong);
     border-radius: var(--radius); background: var(--surface); color: var(--muted); font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer;
     transition: border-color var(--fast), color var(--fast), background-color var(--fast); }
   .chip .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--radius-sm); background: var(--neutral-chip);
