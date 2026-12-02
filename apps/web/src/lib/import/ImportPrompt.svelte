@@ -8,11 +8,17 @@
   import { gql } from '$lib/api';
   import Dialog from '$lib/components/Dialog.svelte';
   import { DISMISS_IMPORT_PROMPT, IMPORT_PROMPT_SEEN, IMPORT_SOURCES } from '$lib/queries';
-  import { promptText, shouldPrompt } from './flow';
+  import { promptAllowedOn, promptText, shouldPrompt } from './flow';
   import { openImport } from './import.svelte';
+
+  // `path` is where the visitor is. The prompt waits (it does not give up) while the page is one where it
+  // would be in the way, or another dialog is open, and shows on the next navigation that allows it.
+  let { path = '/' }: { path?: string } = $props();
 
   let dlg = $state<Dialog>();
   let text = $state('');
+  let wanted = $state(false);
+  let shown = false;
   let dismissed = false;
 
   onMount(() => {
@@ -23,12 +29,21 @@
       const sources = (await gql(IMPORT_SOURCES, {})).importSources;
       if (gone || !shouldPrompt(seen, sources)) return;
       text = promptText(sources);
-      await tick();
-      // Another pop-up is open (the upload dialog, sign-in): not now; it asks again next time.
-      if (gone || document.querySelector('dialog[open]')) return;
-      dlg?.open();
+      wanted = true;
     })().catch(() => {});
     return () => (gone = true);
+  });
+
+  $effect(() => {
+    if (!wanted || shown || !promptAllowedOn(path)) return;
+    let stale = false;
+    void tick().then(() => {
+      // Another pop-up is open (the upload dialog, sign-in): not now; it asks again on the next page.
+      if (stale || shown || document.querySelector('dialog[open]')) return;
+      shown = true;
+      dlg?.open();
+    });
+    return () => (stale = true);
   });
 
   function dismiss() {

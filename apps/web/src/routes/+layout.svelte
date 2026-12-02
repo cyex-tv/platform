@@ -189,7 +189,7 @@
 {#if ShortcutSheet}<ShortcutSheet />{/if}
 {#if session.me && UploadDialog}<UploadDialog />{/if}
 {#if session.me && ImportDialog}<ImportDialog />{/if}
-{#if ImportPrompt}<ImportPrompt />{/if}
+{#if ImportPrompt}<ImportPrompt path={page.url.pathname} />{/if}
 <SignInDialog />
 
 <style>
