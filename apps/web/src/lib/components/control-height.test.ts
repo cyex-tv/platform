@@ -6,6 +6,132 @@ import { describe, expect, it } from 'vitest';
 
 const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
+const sources = import.meta.glob(['/src/**/*.svelte', '/src/**/*.css'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const svelteFiles = Object.entries(sources).filter(([p]) => p.endsWith('.svelte'));
+
+type El = { tag: string; classes: string[]; parent: El | null; ok: boolean; line: number };
+const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'path', 'circle', 'rect', 'line', 'use']);
+const INLINE_WRAP = new Set(['span', 'label']);
+/** Elements of a Svelte file's markup (script and style cut out), with their static classes and parents. */
+export function elements(src: string): El[] {
+  const markup = src.replace(/<script[\s\S]*?<\/script>/g, (m) => m.replace(/[^\n]/g, ' ')).replace(/<style[\s\S]*?<\/style>/g, (m) => m.replace(/[^\n]/g, ' '))
+    // A snippet handed to a component is its own container, not part of the row of its neighbours: read it as an element.
+    .replace(/\{#snippet[^}]*\}/g, '<snippet-frame>')
+    .replace(/\{\/snippet\}/g, '</snippet-frame>');
+  const tok =/<!--([\s\S]*?)-->|<\/([A-Za-z][\w:.-]*)\s*>|<([A-Za-z][\w:.-]*)((?:[^>"'{]|"[^"]*"|'[^']*'|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*?)(\/?)>/g;
+  const out: El[] = [];
+  const stack: El[] = [];
+  let optOut = false;
+  for (let m: RegExpExecArray | null; (m = tok.exec(markup)); ) {
+    if (m[1] !== undefined) {
+      if (/ctl-row:\s*ok/.test(m[1])) optOut = true;
+    } else if (m[2]) {
+      for (let i = stack.length - 1; i >= 0; i--) if (stack[i].tag === m[2]) { stack.length = i; break; }
+    } else {
+      const tag = m[3];
+      const cls = /\sclass="([^"]*)"/.exec(m[4])?.[1] ?? '';
+      const line = markup.slice(0, m.index).split('\n').length;
+      const el: El = { tag, classes: cls.replace(/\{[^}]*\}/g, ' ').split(/\s+/).filter(Boolean), parent: stack[stack.length - 1] ?? null, ok: optOut, line };
+      optOut = false;
+      out.push(el);
+      if (!VOID.has(tag.toLowerCase()) && !m[5]) stack.push(el);
+    }
+  }
+  return out;
+}
+/** The row elements a control counts in: its parent, and further up through inline wrappers (span, label). */
+function rowsOf(el: El): El[] {
+  const rows: El[] = [];
+  for (let p = el.parent, i = 0; p && i < 4; p = p.parent, i++) {
+    rows.push(p);
+    if (!INLINE_WRAP.has(p.tag)) break;
+  }
+  return rows;
+}
+const SIZED_ROW = ['ui-row', 'ui-compact', 'adm-toolbar', 'adm-lv'];
+/** A small button and a field in one row, outside a row that sets the height (.ui-row, a compact row, a label/value row). */
+export function mixedRows(src: string): number[] {
+  const els = elements(src);
+  const isField = (e: El) => e.classes.includes('ui-input') && ['input', 'select', 'textarea'].includes(e.tag);
+  const isSmall = (e: El) => e.classes.includes('ui-btn') && e.classes.includes('small');
+  const fields = new Map<El, El>();
+  const smalls = new Map<El, El>();
+  for (const e of els) {
+    if (isField(e)) for (const r of rowsOf(e)) fields.set(r, e);
+    if (isSmall(e)) for (const r of rowsOf(e)) smalls.set(r, e);
+  }
+  // tool.css lines a small button up with a field it follows (.ui-input ~ .ui-btn.small), also through a wrapper.
+  const follows = (btn: El) => {
+    for (let x: El | null = btn, i = 0; x && i < 4; x = x.parent, i++) {
+      if (x.parent && els.some((f) => isField(f) && f.parent === x!.parent && els.indexOf(f) < els.indexOf(x!))) return true;
+      if (x.parent && !INLINE_WRAP.has(x.parent.tag) && x !== btn) break;
+    }
+    return false;
+  };
+  const hits = new Set<number>();
+  for (const [row, btn] of smalls) {
+    if (!fields.has(row) || follows(btn)) continue;
+    let sized = false;
+    for (let p: El | null = row; p && !sized; p = p.parent) sized = p.ok || p.classes.some((c) => SIZED_ROW.includes(c));
+    if (!sized && !btn.ok) hits.add(btn.line);
+  }
+  return [...hits].sort((a, b) => a - b);
+}
+
+/** Control heights written as a literal in a rule for fields and buttons. The rows read tokens; an exception is listed here with why. */
+const LITERAL = /^[^{}]*(?:\binput\b|\bselect\b|\btextarea\b|\bbutton\b|\.ui-btn|\.ui-input|\.btn\b|\.input\b)[^{}]*$/;
+const ALLOWED_LITERALS: Record<string, string> = {
+  // Menus and popups own their sizes (the compact menu rows and their find fields).
+  'browse/TileMenu.svelte': 'menu find field',
+  'components/Dialog.svelte': 'dialog chrome',
+  'editor/Timeline.svelte': 'editor timeline number field (a dense tool, not a form row)',
+  'editor/Stage.svelte': 'editor zoom buttons',
+  'shell/HeaderSearch.svelte': 'header search field',
+  'tool/Confirm.svelte': 'confirm bubble button',
+  'browse/BrowseGrid.svelte': 'the tile add button sits on the tile, not in a row',
+  'admin/HoldersTable.svelte': 'table header sort button',
+  'paint-studio/ui/Library.svelte': 'studio library nav',
+  'routes/sets/[id]/+page.svelte': 'search-in-set field, alone in its row',
+};
+export function literalHeights(src: string): string[] {
+  const css = [...src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
+  const found: string[] = [];
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const sel = m[1].trim();
+    if (!LITERAL.test(sel)) continue;
+    const d = /(?:^|[;\s])(?:min-)?height:\s*(28|30|36|38)px/.exec(m[2]);
+    if (d) found.push(`${sel} { ${d[0].trim()} }`);
+  }
+  return found;
+}
+
+describe('rows cannot mix control heights', () => {
+  it('a .ui-btn.small never shares a row with a non-compact .ui-input unless the row sets the height', () => {
+    const bad = svelteFiles.flatMap(([p, s]) => mixedRows(s).map((l) => `${p.replace('/src/', '')}:${l}`));
+    expect(bad, 'put the row in .ui-row (or .ui-compact / .adm-toolbar), drop .small, or add <!-- ctl-row: ok --> before a real exception').toEqual([]);
+  });
+  it('the scan itself sees the known bad shapes', () => {
+    expect(mixedRows('<div><button class="ui-btn small">Go</button><input class="ui-input" /></div>')).toEqual([1]);
+    expect(mixedRows('<div><input class="ui-input" /><button class="ui-btn small">Go</button></div>')).toEqual([]); // tool.css: a button after a field
+    expect(mixedRows('<div><span><button class="ui-btn small">7</button></span><label><input class="ui-input" /></label></div>')).toEqual([1]);
+    expect(mixedRows('<div class="ui-row"><input class="ui-input" /><button class="ui-btn small">Go</button></div>')).toEqual([]);
+    expect(mixedRows('<div class="adm-toolbar"><input class="ui-input" /><button class="ui-btn small">Go</button></div>')).toEqual([]);
+    expect(mixedRows('<div><input class="ui-input" /><button class="ui-btn">Go</button></div>')).toEqual([]);
+    expect(mixedRows('<div><input class="ui-input" />\n<!-- ctl-row: ok -->\n<button class="ui-btn small">Go</button></div>')).toEqual([]);
+    expect(mixedRows('<form><label><input class="ui-input" /></label><footer><button class="ui-btn small">Go</button></footer></form>')).toEqual([]);
+  });
+  it('fields and buttons take their height from the tokens, not a literal 28, 30, 36 or 38px', () => {
+    const bad = svelteFiles.flatMap(([p, s]) => {
+      const key = p.replace('/src/lib/components/', '').replace('/src/lib/', '').replace('/src/', '');
+      return key in ALLOWED_LITERALS ? [] : literalHeights(s).map((x) => `${key}: ${x}`);
+    });
+    expect(bad, 'use var(--ctl-h) / var(--ctl-s), or list the file in ALLOWED_LITERALS with the reason').toEqual([]);
+  });
+  it('the literal-height scan sees a literal and ignores tokens', () => {
+    expect(literalHeights('<style>.a input { height: 30px; } .b button { height: var(--ctl-s); } .c { height: 30px; }</style>')).toHaveLength(1);
+  });
+});
+
 describe('one control height', () => {
   it('tool.css defines it, with the compact and touch sizes, and fields and buttons read it', () => {
     const css = src('../../tool.css');
