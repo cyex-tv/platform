@@ -3517,8 +3517,8 @@
           {
             "code": "invalid_active_set",
             "group": "Sets",
-            "meaning": "The active set doesn't belong to the channel owner.",
-            "when": "Setting a channel's active set to someone else's set."
+            "meaning": "The active set isn't one you may pick for this channel.",
+            "when": "Setting a channel's active set to a set that isn't a channel set, or to a set of an account whose sets you don't manage."
           },
           {
             "code": "personal_set_exists",

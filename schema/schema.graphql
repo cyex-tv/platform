@@ -214,6 +214,22 @@ type AccountSummary {
 }
 
 """
+The sets of one account you may make a channel's active set (`channelActivatableSets`,
+ADR 0048).
+"""
+type ActivatableSetGroup {
+	"""
+	The account owning `sets`.
+	"""
+	account: AccountSummary!
+	"""
+	Its channel sets you may activate, oldest first, without preview emotes. `active` says a
+	channel shows the set; compare `channel.activeSetId` for this channel.
+	"""
+	sets: [SetSummary!]!
+}
+
+"""
 The set a channel shows now, on a profile ("Active emotes").
 """
 type ActiveChannelSet {
@@ -829,7 +845,8 @@ type ChannelEditableSets {
 	"""
 	canEditActiveSet: Boolean!
 	"""
-	Oldest first. Empty when you may change none.
+	Oldest first; then the channel's active set when another account owns it and you may
+	change it (ADR 0048). Empty when you may change none.
 	"""
 	sets: [EditableSet!]!
 }
@@ -2943,7 +2960,9 @@ type Mutation {
 	setDisplayPlatform(platform: Platform!): Me!
 	"""
 	Change a channel's active set and settings. The channel's owner, or their account editors
-	with `SETS`.
+	(`SETS` or `CHANNELS` for the active set, `CHANNELS` for the settings); staff with
+	`channels.manage_any` may pick the active set among the owner's channel sets. The active
+	set may also be a channel set of another account whose sets you manage (ADR 0048).
 	"""
 	updateChannelSettings(platform: Platform!, id: String!, input: UpdateChannelSettingsInput!): Channel!
 	"""
@@ -4103,6 +4122,10 @@ type Query {
 	A channel by its login or slug. Logins change; store the ID, not the login.
 	"""
 	channelByLogin(platform: Platform!, login: String!): Channel
+	"""
+	Sets you may make channel's active set, grouped by owner: the channel owner's first, then your own (when you are not the owner), then the accounts you edit with SETS, by display name. Only CHANNEL sets; groups without sets are left out. Empty when you may not pick this channel's active set. Signed-in only.
+	"""
+	channelActivatableSets(platform: Platform!, id: String!): [ActivatableSetGroup!]!
 	"""
 	A set with its emotes. Null when there is none, or when it is `PRIVATE` and you are not
 	its owner, an editor or staff (a channel's active set is always public).
@@ -5691,7 +5714,9 @@ input UpdateBadgeInput {
 
 input UpdateChannelSettingsInput {
 	"""
-	One of the owner's channel sets. An empty string clears it.
+	A channel set of the channel's owner, or of an account whose sets you manage (yours, or
+	one you edit with `SETS` covering it; ADR 0048): see `channelActivatableSets`. An empty
+	string clears it.
 	"""
 	activeSetId: String
 	allowPersonalEmotes: Boolean

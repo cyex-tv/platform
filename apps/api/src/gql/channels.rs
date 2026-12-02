@@ -2,7 +2,7 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_db::{DbError, accounts};
-use cyex_tv_shared::model::{Channel, Me, Platform, UpdateChannelSettings};
+use cyex_tv_shared::model::{ActivatableSetGroup, Channel, Me, Platform, UpdateChannelSettings};
 
 use super::account::me_of;
 use super::{api_error, caller, coded, internal, state};
@@ -53,6 +53,19 @@ impl ChannelQuery {
             .await
             .map_err(api_error)
     }
+
+    /// Sets you may make channel's active set, grouped by owner: the channel owner's first, then your own (when you are not the owner), then the accounts you edit with SETS, by display name. Only CHANNEL sets; groups without sets are left out. Empty when you may not pick this channel's active set. Signed-in only.
+    async fn channel_activatable_sets(
+        &self,
+        ctx: &Context<'_>,
+        platform: Platform,
+        id: String,
+    ) -> Result<Vec<ActivatableSetGroup>> {
+        let caller = caller(ctx)?;
+        catalog::channel_activatable_sets(state(ctx), caller, platform, &id)
+            .await
+            .map_err(api_error)
+    }
 }
 
 #[derive(Default)]
@@ -81,7 +94,9 @@ impl ChannelMutation {
     }
 
     /// Change a channel's active set and settings. The channel's owner, or their account editors
-    /// with `SETS`.
+    /// (`SETS` or `CHANNELS` for the active set, `CHANNELS` for the settings); staff with
+    /// `channels.manage_any` may pick the active set among the owner's channel sets. The active
+    /// set may also be a channel set of another account whose sets you manage (ADR 0048).
     async fn update_channel_settings(
         &self,
         ctx: &Context<'_>,

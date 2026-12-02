@@ -557,6 +557,64 @@ async fn channels_upsert_and_look_up() {
     db.close().await;
 }
 
+/// A channel showing another account's set (ADR 0048) hears when that account is hidden,
+/// restored and erased, and loses the set with it.
+#[tokio::test]
+async fn a_channel_showing_another_accounts_set_follows_that_account() {
+    use sqlx::Connection;
+    let db = db!();
+    let mut c = db.conn().await;
+    let owner = account(&mut c, "1").await;
+    let other = account(&mut c, "2").await;
+    let ch = channels::upsert(&mut c, owner, Platform::Twitch, "1", "streamer")
+        .await
+        .unwrap();
+    let theirs = sets::create(&mut c, other, "theirs", SetKind::Channel)
+        .await
+        .unwrap();
+    channels::set_active_set(&mut c, ch.id, Some(theirs.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        channels::using_set(&mut c, theirs.id).await.unwrap()[0].id,
+        ch.id
+    );
+    let topic = outbox::channel_topic(Platform::Twitch, "1");
+    async fn changes(c: &mut PgConnection, topic: &str) -> Vec<Option<Uuid>> {
+        outbox::since(c, 0, &[topic.to_owned()], 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.event_type == "channel.active_set_changed")
+            .map(|e| e.set_id)
+            .collect()
+    }
+
+    // Hidden while its deletion is pending, then shown again.
+    cyex_tv_db::privacy::schedule_erase(&mut c, other, Utc::now() + Duration::days(30))
+        .await
+        .unwrap();
+    assert_eq!(changes(&mut c, &topic).await, [None]);
+    assert!(cyex_tv_db::privacy::restore(&mut c, other).await.unwrap());
+    assert_eq!(changes(&mut c, &topic).await, [None, Some(theirs.id)]);
+
+    // Erased: its set goes, and the channel hears it.
+    let mut tx = c.begin().await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, other)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(changes(&mut c, &topic).await, [None, Some(theirs.id), None]);
+    let cleared = channels::find(&mut c, Platform::Twitch, "1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cleared.active_set_id, None);
+
+    drop(c);
+    db.close().await;
+}
+
 // Emotes and files
 
 #[tokio::test]

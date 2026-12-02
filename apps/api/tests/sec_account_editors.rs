@@ -211,6 +211,17 @@ impl World {
         rows
     }
 
+    async fn get(&self, uri: &str) -> (StatusCode, Value) {
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
     async fn events(&self) -> Vec<outbox::Event> {
         let mut conn = self.db.conn().await;
         sqlx::query_as(
@@ -404,14 +415,40 @@ async fn each_flag_gates_its_actions() {
         ),
         "forbidden"
     );
-    // Only the owner's own channel sets can be made active.
+    // The editor's own channel set may be made active too (ADR 0048); then back to the owner's.
     let bobs_set = w.set(&bob, "Bob's").await;
+    let r = w
+        .gql(
+            &bob,
+            CHANNEL,
+            json!({ "c": alice.twitch_id, "s": bobs_set, "p": null }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["activeSetId"],
+        bobs_set.as_str(),
+        "{r}"
+    );
+    let r = w
+        .gql(
+            &bob,
+            CHANNEL,
+            json!({ "c": alice.twitch_id, "s": set, "p": null }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["activeSetId"],
+        set.as_str(),
+        "{r}"
+    );
+    // A third account's set is not: Bob doesn't manage Carol's sets.
+    let carols_set = w.set(&carol, "Carol's").await;
     assert_eq!(
         code(
             &w.gql(
                 &bob,
                 CHANNEL,
-                json!({ "c": alice.twitch_id, "s": bobs_set, "p": null })
+                json!({ "c": alice.twitch_id, "s": carols_set, "p": null })
             )
             .await
         ),
@@ -1001,5 +1038,172 @@ async fn editor_changes_wait_for_the_owner_row() {
         "{r}"
     );
     drop(held);
+    w.db.close().await;
+}
+
+/// Active sets across accounts (ADR 0048): an account editor of the channel owner may make a
+/// channel set of an account whose sets they manage the channel's active set (their own, or one
+/// of an account they edit with `SETS` covering it), and nothing else. `channelActivatableSets`
+/// lists exactly those, grouped and ordered; the channel's reads, events and private sets follow.
+#[tokio::test]
+async fn a_channel_can_show_a_set_of_another_account_you_manage() {
+    let Some(w) = World::new().await else { return };
+    let olive = w.user("1401").await;
+    let ed = w.user("1402").await;
+    let ann = w.user("1403").await;
+    let bea = w.user("1404").await;
+    let cat = w.user("1405").await;
+    let dan = w.user("1406").await;
+    let o1 = w.set(&olive, "Olive one").await;
+    let e1 = w.set(&ed, "Ed one").await;
+    let e2 = w.set(&ed, "Ed two").await;
+    let a1 = w.set(&ann, "Ann one").await;
+    let b1 = w.set(&bea, "Bea one").await;
+    let b2 = w.set(&bea, "Bea two").await;
+    let c1 = w.set(&cat, "Cat one").await;
+
+    // Ed edits Olive (sets), Bea (sets, one set only; granted before Ann), Ann (sets and
+    // emotes), Cat (emotes only) and Dan (sets, but Dan has no channel set).
+    let r = w.add(&olive, None, &ed, &["SETS"]).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let scoped = "mutation($a: String!, $s: String!) {
+        addAccountEditor(input: { accountId: $a, permissions: [SETS], setIds: [$s] }) { allSets }
+    }";
+    let r = w.gql(&bea, scoped, json!({ "a": ed.tid(), "s": b1 })).await;
+    assert_eq!(r["data"]["addAccountEditor"]["allSets"], false, "{r}");
+    for (owner, flags) in [
+        (&ann, &["SETS", "EMOTES"][..]),
+        (&cat, &["EMOTES"][..]),
+        (&dan, &["SETS"][..]),
+    ] {
+        let r = w.add(owner, None, &ed, flags).await;
+        assert!(r["errors"].is_null(), "{r}");
+    }
+
+    // The picker: Olive's sets, Ed's own, then the accounts Ed edits with SETS by name, each
+    // with the sets the grant covers; Cat (no SETS) and Dan (no sets) are left out.
+    let list = "query($c: String!) {
+        channelActivatableSets(platform: TWITCH, id: $c) { account { id } sets { id kind } }
+    }";
+    let groups = |r: &Value| -> Vec<(String, Vec<String>)> {
+        r["data"]["channelActivatableSets"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .map(|g| {
+                (
+                    g["account"]["id"].as_str().unwrap().to_owned(),
+                    g["sets"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|s| s["id"].as_str().unwrap().to_owned())
+                        .collect(),
+                )
+            })
+            .collect()
+    };
+    let r = w.gql(&ed, list, json!({ "c": olive.twitch_id })).await;
+    assert_eq!(
+        groups(&r),
+        vec![
+            (w.db.public(olive.id).await, vec![o1.clone()]),
+            (w.db.public(ed.id).await, vec![e1.clone(), e2.clone()]),
+            (w.db.public(ann.id).await, vec![a1.clone()]),
+            (w.db.public(bea.id).await, vec![b1.clone()]),
+        ],
+        "{r}"
+    );
+    // The owner sees their own; someone with no right on the channel sees nothing.
+    let r = w.gql(&olive, list, json!({ "c": olive.twitch_id })).await;
+    assert_eq!(
+        groups(&r),
+        vec![(w.db.public(olive.id).await, vec![o1.clone()])],
+        "{r}"
+    );
+    let r = w.gql(&cat, list, json!({ "c": olive.twitch_id })).await;
+    assert!(groups(&r).is_empty(), "{r}");
+
+    // The mutation agrees with the picker.
+    let pick = |s: &str| json!({ "c": olive.twitch_id, "s": s, "p": null });
+    for (set, expected) in [
+        (&e2, ""),
+        (&b1, ""),
+        (&b2, "forbidden"),
+        (&c1, "invalid_active_set"),
+        (&o1, ""),
+    ] {
+        let r = w.gql(&ed, CHANNEL, pick(set)).await;
+        assert_eq!(code(&r), expected, "{set}: {r}");
+    }
+    // Cat edits nothing of Olive: still refused for the channel itself.
+    assert_eq!(code(&w.gql(&cat, CHANNEL, pick(&c1)).await), "forbidden");
+
+    // Ann's set, made private by staff: a channel showing it still serves it.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE emote_sets SET visibility = 'private' WHERE id = $1")
+            .bind(w.db.row(&a1).await)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    let r = w.gql(&ed, CHANNEL, pick(&a1)).await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["activeSetId"],
+        a1.as_str(),
+        "{r}"
+    );
+    let topic = outbox::channel_topic(Platform::Twitch, &olive.twitch_id);
+    let changed = w
+        .events()
+        .await
+        .into_iter()
+        .rev()
+        .find(|e| e.event_type == "channel.active_set_changed")
+        .unwrap();
+    assert_eq!(changed.topics, std::slice::from_ref(&topic));
+    assert_eq!(changed.set_id, Some(w.db.row(&a1).await));
+    let (status, channel) = w
+        .get(&format!("/v1/channels/twitch/{}", olive.twitch_id))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(channel["active_set_id"], a1.as_str(), "{channel}");
+    let (status, set) = w.get(&format!("/v1/sets/{a1}")).await;
+    assert_eq!(status, StatusCode::OK, "{set}");
+    assert_eq!(set["owner"]["id"], w.db.public(ann.id).await.as_str());
+
+    // Ann's changes to it reach Olive's channel.
+    let pog = w.emote(&ann, "annPog", EmoteState::Approved, false).await;
+    let r = w.add_emote(&ann, &a1, &pog, None).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let added = w
+        .events()
+        .await
+        .into_iter()
+        .rev()
+        .find(|e| e.event_type == "set.emote_added")
+        .unwrap();
+    assert!(added.topics.contains(&topic), "{:?}", added.topics);
+
+    // Ed edits Ann's emotes too, so the channel's active set takes Ed's changes.
+    let r = w
+        .gql(
+            &ed,
+            "query($c: String!) { channelEditableSets(platform: TWITCH, id: $c) { canEditActiveSet role } }",
+            json!({ "c": olive.twitch_id }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["channelEditableSets"],
+        json!({ "canEditActiveSet": true, "role": "ACCOUNT_EDITOR" }),
+        "{r}"
+    );
+
+    // Ann can't delete it while Olive's channel shows it.
+    assert_eq!(
+        code(&w.gql(&ann, DELETE_SET, json!({ "id": a1 })).await),
+        "set_in_use"
+    );
     w.db.close().await;
 }

@@ -33,6 +33,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('sets.edit_any', 'Edit any set', 'Add, remove, and rename emotes in any user’s emote sets.'),
       p('global_set.edit', 'Edit global sets', 'Manage the global emotes available in every channel, and make seasonal global sets.'),
       p('global_set.switch', 'Switch the global set', 'Pick which global set every channel shows, now or on a schedule.'),
+      p('channels.manage_any', 'Pick channels’ active sets', 'Make any of a channel owner’s channel sets the active set of their channel, as the owner can. Never another account’s set.'),
     ],
   },
   {

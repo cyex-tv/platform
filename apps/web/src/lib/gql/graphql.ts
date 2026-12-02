@@ -890,7 +890,11 @@ export type UpdateBadgeInput = {
 };
 
 export type UpdateChannelSettingsInput = {
-  /** One of the owner's channel sets. An empty string clears it. */
+  /**
+   * A channel set of the channel's owner, or of an account whose sets you manage (yours, or
+   * one you edit with `SETS` covering it; ADR 0048): see `channelActivatableSets`. An empty
+   * string clears it.
+   */
   activeSetId?: string | null | undefined;
   allowPersonalEmotes?: boolean | null | undefined;
 };

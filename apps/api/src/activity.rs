@@ -54,6 +54,15 @@ struct Lookup {
     people: HashMap<Uuid, AccountSummary>,
     /// The account editor who uploaded an emote for its owner (ADR 0014), when one did.
     uploaders: HashMap<Uuid, Uuid>,
+    /// Owners of the named sets whose deletion is pending (ADR 0019): their sets go unnamed.
+    leaving_set_owners: HashSet<Uuid>,
+}
+
+fn activity_set(s: &Set) -> ActivitySet {
+    ActivitySet {
+        id: ids::to_text(s.id),
+        name: s.name.clone(),
+    }
 }
 
 fn text(v: &Option<Value>, key: &str) -> Option<String> {
@@ -136,11 +145,17 @@ async fn lookup(
         .await
         .map_err(db_error)?;
     r.people.extend(uploaders.values().copied());
-    let sets = sets::get_many(conn, &list(&r.sets))
+    let sets: HashMap<Uuid, Set> = sets::get_many(conn, &list(&r.sets))
         .await
         .map_err(db_error)?
         .into_iter()
         .map(|s| (s.id, s))
+        .collect();
+    let set_owners: Vec<Uuid> = sets.values().filter_map(|s| s.owner_account_id).collect();
+    let leaving_set_owners: HashSet<Uuid> = accounts::deleted_among(conn, &set_owners)
+        .await
+        .map_err(db_error)?
+        .into_iter()
         .collect();
     let channels = channels::get_many(conn, &list(&r.channels))
         .await
@@ -208,6 +223,7 @@ async fn lookup(
         paints,
         people,
         uploaders,
+        leaving_set_owners,
     })
 }
 
@@ -220,10 +236,21 @@ impl Lookup {
     }
 
     fn named_set(&self, id: Uuid, owner: Uuid) -> Option<ActivitySet> {
-        self.set_of(id, owner).map(|s| ActivitySet {
-            id: ids::to_text(s.id),
-            name: s.name.clone(),
+        self.set_of(id, owner).map(activity_set)
+    }
+
+    /// A listed set of any account, by ID: what a channel shows (ADR 0048). Sets of an account
+    /// whose deletion is pending are left out.
+    fn listed_set(&self, id: Uuid) -> Option<&Set> {
+        self.sets.get(&id).filter(|s| {
+            s.visibility == SetVisibility::Listed
+                && s.owner_account_id
+                    .is_none_or(|o| !self.leaving_set_owners.contains(&o))
         })
+    }
+
+    fn named_listed_set(&self, id: Uuid) -> Option<ActivitySet> {
+        self.listed_set(id).map(activity_set)
     }
 
     /// The emote as named at the time of the change; `None` when it isn't public.
@@ -326,12 +353,13 @@ fn entry(row: &audit::Entry, owner: Uuid, look: &Lookup) -> Option<ActivityEntry
                 return None;
             }
             out.kind = ActivityKind::ActiveSetChanged;
+            // The channel may show another account's set (ADR 0048): any listed set is named.
             if let Some(to) = to {
-                out.set = Some(look.named_set(to, owner)?);
+                out.set = Some(look.named_listed_set(to)?);
             }
             out.to_name = out.set.as_ref().map(|s| s.name.clone());
             out.from_name = from
-                .and_then(|id| look.set_of(id, owner))
+                .and_then(|id| look.listed_set(id))
                 .map(|s| s.name.clone());
         }
         "cosmetics.selected" => {

@@ -623,8 +623,8 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Sets",
         "invalid_active_set",
-        "The active set doesn't belong to the channel owner.",
-        "Setting a channel's active set to someone else's set.",
+        "The active set isn't one you may pick for this channel.",
+        "Setting a channel's active set to a set that isn't a channel set, or to a set of an account whose sets you don't manage.",
     ),
     e(
         "Sets",
