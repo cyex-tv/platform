@@ -51,7 +51,7 @@
         <ul class="rows" aria-label="Emotes in {clean(set.name)}">
           {#each shown as e (e.id)}
             <li class="row">
-              <span class="pic"><img src="{e.host}/{still(e) ? '1x_static' : '1x'}.webp" alt="" loading="lazy" height="28" /></span>
+              <span class="pic"><img src="{e.host}/{still(e) ? '1x_static' : '1x'}.webp" alt="" loading="lazy" decoding="async" height="28" /></span>
               <a class="nm" href="/emotes/{encodeURIComponent(e.id)}"><bdi>{clean(e.name)}</bdi></a>
               <IconButton icon="minus" label="Remove {clean(e.name)} from {clean(set.name)}" size="s" tip="none" onclick={() => store.take(set, [e.id])} />
             </li>
