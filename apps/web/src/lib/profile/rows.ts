@@ -16,8 +16,8 @@
 //     the owner-only tabs; private like the others.
 // What a section shows can still depend on who looks (the owner's Uploaded emotes lists pending
 // ones, the owner's Cosmetics tab is the picker), but the rows never do.
-// Sections are query-param tabs on /users/<id> (?s=sets); Uploaded emotes is the default (no
-// parameter), so the server-rendered public page and the owner's page share one address.
+// Sections are query-param tabs on /users/<id> (?s=sets). With no parameter the page opens the first
+// tab the viewer has (Overview for the owner and staff, else Active emotes), so exactly one tab is current.
 // The /me management pages keep their routes and mark the row they belong to. Pure, so it is tested.
 import type { EditorPermission } from '$lib/gql/graphql';
 import type { RailGroup, RailItem } from '$lib/shell/rail';
@@ -57,10 +57,9 @@ export const canProfile = (r: Relation) => r.mine || r.perms.has('PROFILE');
 export const canEditors = (r: Relation) => r.mine || r.perms.has('EDITORS');
 export const canSets = (r: Relation) => r.mine || r.perms.has('SETS');
 
-/** `/users/<id>` for the default section, `/users/<id>?s=<key>` for the rest. */
+/** `/users/<id>?s=<key>`: every tab has its own address (a bare `/users/<id>` opens the first tab, whichever that is for the viewer). */
 export function sectionHref(accountId: string, key: SectionKey): string {
-  const base = `/users/${encodeURIComponent(accountId)}`;
-  return key === 'uploads' ? base : `${base}?s=${key}`;
+  return `/users/${encodeURIComponent(accountId)}?s=${key}`;
 }
 
 /** The sections this viewer may open on this account (the rail lists the public ones only). */
@@ -79,10 +78,10 @@ export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   return out;
 }
 
-/** The section the address asks for, if the viewer has it; otherwise Uploaded emotes. */
+/** The section the address asks for, if the viewer has it; otherwise the first tab they have (Overview, else Active emotes). */
 export function sectionFrom(search: URLSearchParams, allowed: readonly SectionKey[]): SectionKey {
   const want = search.get('s') as SectionKey | null;
-  return want && allowed.includes(want) ? want : 'uploads';
+  return want && allowed.includes(want) ? want : (allowed[0] ?? 'active');
 }
 
 /** Which rail row a /me page belongs to. */
