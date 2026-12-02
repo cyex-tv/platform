@@ -2666,3 +2666,96 @@ async fn jobs_indexes_exist() {
     }
 }
 
+/// The statement `search::refresh_popularity` replaced, kept here to compare against.
+const OLD_REFRESH_POPULARITY: &str = "WITH used AS (
+         SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
+         FROM channels c
+         JOIN emote_set_members m ON m.set_id = c.active_set_id
+         GROUP BY m.emote_id
+     )
+     UPDATE emotes e SET popularity = coalesce(u.n, 0)
+     FROM emotes e2
+     LEFT JOIN used u ON u.emote_id = e2.id
+     WHERE e.id = e2.id AND e.popularity <> coalesce(u.n, 0)";
+
+async fn set_popularity(c: &mut PgConnection, values: [(Uuid, i32); 5]) {
+    for (id, n) in values {
+        sqlx::query("UPDATE emotes SET popularity = $2 WHERE id = $1")
+            .bind(id)
+            .bind(n)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+}
+
+async fn read_popularity(c: &mut PgConnection) -> Vec<(Uuid, i32)> {
+    sqlx::query_as("SELECT id, popularity FROM emotes ORDER BY id")
+        .fetch_all(c)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn refresh_popularity_matches_the_statement_it_replaced() {
+    let db = db!();
+    let mut c = db.pool.acquire().await.unwrap();
+    let owner = account(&mut c, "9001").await;
+    let (e1, e2, e3, e4, e5) = (
+        emote(&mut c, owner, "one", EmoteState::Approved).await,
+        emote(&mut c, owner, "two", EmoteState::Approved).await,
+        emote(&mut c, owner, "three", EmoteState::Approved).await,
+        emote(&mut c, owner, "four", EmoteState::Approved).await,
+        emote(&mut c, owner, "five", EmoteState::Approved).await,
+    );
+    // Two channels show set s1 (e1, e2), one shows s2 (e2, e3), one set is shown by none (e4).
+    let s1 = sets::create(&mut c, owner, "s1", SetKind::Channel)
+        .await
+        .unwrap();
+    let s2 = sets::create(&mut c, owner, "s2", SetKind::Channel)
+        .await
+        .unwrap();
+    let s3 = sets::create(&mut c, owner, "s3", SetKind::Channel)
+        .await
+        .unwrap();
+    for (set, emote_id) in [(&s1, e1), (&s1, e2), (&s2, e2), (&s2, e3), (&s3, e4)] {
+        sets::add_member(&mut c, set.id, member(emote_id))
+            .await
+            .unwrap();
+    }
+    for (n, set) in [
+        ("1", Some(s1.id)),
+        ("2", Some(s1.id)),
+        ("3", Some(s2.id)),
+        ("4", None),
+    ] {
+        let ch = channels::upsert(&mut c, owner, Platform::Twitch, n, &format!("chan{n}"))
+            .await
+            .unwrap();
+        channels::set_active_set(&mut c, ch.id, set).await.unwrap();
+    }
+    // Stored values that are wrong in each direction, plus one already right.
+    set_popularity(&mut c, [(e1, 0), (e2, 5), (e3, 1), (e4, 9), (e5, 0)]).await;
+    let old_changed = sqlx::query(OLD_REFRESH_POPULARITY)
+        .execute(&mut *c)
+        .await
+        .unwrap()
+        .rows_affected();
+    let old = read_popularity(&mut c).await;
+
+    set_popularity(&mut c, [(e1, 0), (e2, 5), (e3, 1), (e4, 9), (e5, 0)]).await;
+    let new_changed = search::refresh_popularity(&mut c).await.unwrap();
+    let new = read_popularity(&mut c).await;
+
+    assert_eq!(new, old);
+    assert_eq!(new_changed, old_changed);
+    let by_id = |id: Uuid| new.iter().find(|(i, _)| *i == id).unwrap().1;
+    assert_eq!(
+        [e1, e2, e3, e4, e5].map(by_id),
+        [2, 3, 1, 0, 0],
+        "channels showing each emote"
+    );
+    // A second run has nothing to change.
+    assert_eq!(search::refresh_popularity(&mut c).await.unwrap(), 0);
+}
+
