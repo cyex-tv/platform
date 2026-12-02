@@ -45,6 +45,8 @@
     hover?: boolean;
     /** Keep room for the scrollbar, so content doesn't shift when a long list starts to scroll. */
     stable?: boolean;
+    /** Menu density: 4px around the body, a 32px footer (the notifications panel). */
+    dense?: boolean;
     /** The tallest it grows, in px, before its body scrolls (and never past 70% of the window). */
     tallest?: number;
     kind?: 'dialog' | 'disclosure' | 'menu';
@@ -52,8 +54,12 @@
     trigger: Snippet<[Record<string | symbol, unknown>]>;
     children: Snippet;
     footer?: Snippet;
+    /** A title row above the body that never scrolls (the panel only; a sheet has its own title). */
+    head?: Snippet;
+    /** Controls for the sheet's title bar, beside Close (phones, with `sheet`). */
+    sheetActions?: Snippet;
   };
-  let { label, open = $bindable(false), align = 'start', width = '320px', sheet = false, hover = false, stable = false, tallest = 560, kind = 'dialog', onclose, trigger, children, footer }: Props =
+  let { label, open = $bindable(false), align = 'start', width = '320px', sheet = false, hover = false, stable = false, dense = false, tallest = 560, kind = 'dialog', onclose, trigger, children, footer, head, sheetActions }: Props =
     $props();
 
   const id = $props.id();
@@ -151,7 +157,8 @@
     }
     const w = panel.offsetWidth;
     // The height it wants (its body unscrolled), not the one it has now.
-    const want = (panel.firstElementChild?.scrollHeight ?? 0) + (panel.children[1]?.clientHeight ?? 0) + 2;
+    let want = 2;
+    for (const part of panel.children) want += part.classList.contains('pop-body') ? part.scrollHeight : (part as HTMLElement).offsetHeight;
     const edge = 8;
     const below = innerHeight - t.bottom - 6 - edge;
     const room = t.top - 6 - edge;
@@ -162,8 +169,12 @@
     const gutter = 16;
     let x = align === 'end' ? t.right - w : t.left;
     x = Math.min(Math.max(x, gutter), innerWidth - gutter - w);
-    left = Math.round(x);
-    top = Math.round(Math.max(edge, Math.min(above ? t.top - 6 - h : t.bottom + 6, innerHeight - edge - h)));
+    // Whole device pixels: on a 125% or 175% display a whole CSS pixel can land between two device
+    // pixels, and a panel that starts there has its hairlines and text drawn half a pixel off.
+    const dpr = devicePixelRatio || 1;
+    const snap = (v: number) => Math.round(v * dpr) / dpr;
+    left = snap(x);
+    top = snap(Math.max(edge, Math.min(above ? t.top - 6 - h : t.bottom + 6, innerHeight - edge - h)));
   }
 
   const items = () => [...(panel?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])].filter((el) => el.offsetParent !== null);
@@ -219,11 +230,13 @@
 <span class="pop-root" bind:this={root} {onkeydown} {onfocusout} {onpointerenter} {onpointerleave} role="presentation">
   {@render trigger(triggerProps)}
   {#if asSheet}
-    <BottomSheet bind:open {label} onclose={() => onclose?.()} {footer}>{@render children()}</BottomSheet>
+    <BottomSheet bind:open {label} onclose={() => onclose?.()} {footer} actions={sheetActions}>{@render children()}</BottomSheet>
   {:else if open}
     <div
       class="pop {align}"
       class:above
+      class:dense
+      data-lenis-prevent
       {id}
       role={kind === 'dialog' ? 'dialog' : kind === 'menu' ? 'menu' : undefined}
       aria-label={kind === 'disclosure' ? undefined : label}
@@ -237,6 +250,7 @@
       style:--tallest="{tallest}px"
       out:pop={{ duration: 100 }}
     >
+      {#if head}<div class="pop-head">{@render head()}</div>{/if}
       <div class="pop-body" class:stable>{@render children()}</div>
       {#if footer}<div class="pop-foot">{@render footer()}</div>{/if}
     </div>
@@ -264,8 +278,19 @@
   .end { transform-origin: 100% 0; }
   .start.above { transform-origin: 0 100%; }
   .end.above { transform-origin: 100% 100%; }
-  .pop-body { padding: 8px; overflow-y: auto; overscroll-behavior: contain; }
+  /* The body is the one scroller, opaque in the panel's own colour. The title row and the footer
+     sit outside it, so they cannot move when it scrolls: a title that stuck inside the scroller
+     hopped one device pixel on the first scroll at 150% display scaling. data-lenis-prevent on the
+     panel keeps the front page's smooth scrolling from taking the wheel and moving the page behind. */
+  .pop-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 0 6px 0 12px;
+    border-bottom: 1px solid var(--border); }
+  .pop-body { flex: 1 1 auto; min-height: 0; padding: 8px; overflow-y: auto; overscroll-behavior: contain; background: var(--elevated);
+    border-radius: var(--radius-card); }
+  .pop-head + .pop-body { border-top-left-radius: 0; border-top-right-radius: 0; }
+  .pop-body:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   .pop-body.stable { scrollbar-gutter: stable; }
-  .pop-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .pop-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .dense .pop-body { padding: var(--menu-pad); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  .dense .pop-foot { align-items: center; min-height: 32px; padding: 0 var(--menu-pad); }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .pop { border-color: var(--muted); } }
 </style>
