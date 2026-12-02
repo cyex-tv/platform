@@ -225,6 +225,39 @@ impl Bucket {
     }
 }
 
+/// Topic changes are saved this long after the first one, not on each: a client that
+/// subscribes to a hundred channels in a burst writes once. A crash loses at most this much,
+/// which resume already tolerates (it replays from the last event the client saw).
+pub const SAVE_DELAY: Duration = Duration::from_secs(3);
+
+/// Write-behind timing for one connection's saved topics: when a save is due, kept apart from
+/// the database so it can be tested with plain instants.
+#[derive(Default)]
+struct SaveBehind {
+    /// When the oldest unsaved change was made.
+    dirty_since: Option<Instant>,
+}
+
+impl SaveBehind {
+    /// A change was made; the save is due `SAVE_DELAY` after the first unsaved one.
+    fn changed(&mut self, now: Instant) {
+        self.dirty_since.get_or_insert(now);
+    }
+
+    /// When the save is due, if there is one pending.
+    fn deadline(&self) -> Option<Instant> {
+        self.dirty_since.map(|at| at + SAVE_DELAY)
+    }
+
+    fn pending(&self) -> bool {
+        self.dirty_since.is_some()
+    }
+
+    fn saved(&mut self) {
+        self.dirty_since = None;
+    }
+}
+
 /// Why a connection ends.
 enum End {
     /// The client closed or the socket broke.
@@ -275,6 +308,8 @@ struct Connection {
     last_heard: Instant,
     last_touch: Instant,
     bucket: Bucket,
+    /// Topic changes not yet written to the database.
+    unsaved: SaveBehind,
 }
 
 impl Connection {
@@ -291,6 +326,7 @@ impl Connection {
             last_heard: Instant::now(),
             last_touch: Instant::now(),
             bucket: Bucket::new(),
+            unsaved: SaveBehind::default(),
         }
     }
 
@@ -319,6 +355,8 @@ impl Connection {
         }
         // `serve` only ever returns through `Err(End)`: an endless loop until something ends it.
         let end = self.serve().await.err().unwrap_or(End::Gone);
+        // Whatever ended the connection, the last topics are written before it is gone.
+        self.flush().await;
         let close = match end {
             End::Gone => return,
             End::Error(code, message) => {
@@ -346,7 +384,14 @@ impl Connection {
         beat.tick().await;
         let mut stopping = self.state.stopping.clone();
         loop {
+            let save_due = self.unsaved.deadline();
             tokio::select! {
+                () = async {
+                    match save_due {
+                        Some(at) => tokio::time::sleep_until(at.into()).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.flush().await,
                 incoming = self.socket.recv() => {
                     match incoming {
                         Some(Ok(WsMessage::Text(text))) => self.on_frame(text.as_str()).await?,
@@ -434,7 +479,15 @@ impl Connection {
         }
     }
 
+    /// Writes the topics now if a change is waiting.
+    async fn flush(&mut self) {
+        if self.unsaved.pending() {
+            self.save().await;
+        }
+    }
+
     async fn save(&mut self) {
+        self.unsaved.saved();
         let topics = self.sub.topics();
         if let Ok(mut conn) = self.state.db.acquire().await
             && let Err(err) = event_sessions::save(&mut conn, self.session, &topics).await
@@ -484,7 +537,7 @@ impl Connection {
             self.sub.unsubscribe(stored.iter().map(String::as_str));
             taken = requested;
         }
-        self.save().await;
+        self.unsaved.changed(Instant::now());
         self.send(frame(
             "ack",
             json!({ "op": op, "topics": taken, "errors": errors }),
@@ -641,6 +694,27 @@ mod tests {
             text(&dispatch("42", "set.emote_added", wire(&ev, "set:OLD")))
         );
         assert!(d.rendered.get().is_none());
+    }
+
+    #[test]
+    fn saves_wait_for_the_delay_after_the_first_change_and_a_burst_counts_once() {
+        let t0 = Instant::now();
+        let mut s = SaveBehind::default();
+        assert!(!s.pending());
+        assert_eq!(s.deadline(), None);
+        s.changed(t0);
+        // More changes in the burst do not push the save back.
+        s.changed(t0 + Duration::from_secs(2));
+        s.changed(t0 + Duration::from_millis(2900));
+        assert!(s.pending());
+        assert_eq!(s.deadline(), Some(t0 + SAVE_DELAY));
+        s.saved();
+        assert!(!s.pending());
+        assert_eq!(s.deadline(), None);
+        // The next change starts a new delay from its own time.
+        let later = t0 + Duration::from_secs(10);
+        s.changed(later);
+        assert_eq!(s.deadline(), Some(later + SAVE_DELAY));
     }
 
     #[test]
