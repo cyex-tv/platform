@@ -341,6 +341,20 @@ describe('progress', () => {
     expect(screen.getByRole('button', { name: 'Import more' })).toBeTruthy();
   });
 
+  it('sends only what is still picked: an unpicked emote, a private one or a whole platform stays out', async () => {
+    await openFlow();
+    await fireEvent.click(box('b'));
+    await fireEvent.click(box('c'));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Import from FFZ' }));
+    // A filter or a search in between doesn't bring them back.
+    await fireEvent.click(filter(/^Everything/));
+    await fireEvent.click(filter(/^Not here yet/));
+    expect(importBtn().textContent).toBe('Import 2 emotes');
+    await fireEvent.click(importBtn());
+    expect(await screen.findByRole('heading', { name: 'Import finished' })).toBeTruthy();
+    expect(started).toEqual([{ provider: 'SEVEN_TV', ids: ['a', 'd'] }]);
+  });
+
   it('what didn’t come in is listed first, with the reason', async () => {
     const base = gql.getMockImplementation()!;
     gql.mockImplementation(async (doc: unknown, v: Record<string, any>) => {

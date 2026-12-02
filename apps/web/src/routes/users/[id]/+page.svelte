@@ -42,6 +42,9 @@
   import AdminLink from '$lib/profile/AdminLink.svelte';
   import { canProfile, canSets, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
+  import { activeHref, channelsOf, pickChannel } from '$lib/profile/active';
+  import SwapSetDialog from '$lib/profile/SwapSetDialog.svelte';
+  import { can } from '$lib/tool/session.svelte';
   import Uploads from './Uploads.svelte';
 
   let { data } = $props();
@@ -83,6 +86,15 @@
   });
   // A section only the owner or an editor has, asked for before the session is known: wait for it.
   const waiting = $derived(!!asked && asked !== section && (!session.known || (!!session.me && !granted)));
+
+  // ---- The channel's active set (owner rule 2026/12/02): the header's button names it, and opens
+  // the set picker for whoever may change it (the owner, editors with sets or channel settings,
+  // staff with channels.manage_any); for everyone else it opens the Active emotes tab.
+  const chans = $derived(channelsOf(data.profile));
+  const chan = $derived(pickChannel(chans, page.url.searchParams));
+  const canSwap = $derived(!!session.me && chans.length > 0 && (relation.mine || relation.perms.has('SETS') || relation.perms.has('CHANNELS') || can('channels.manage_any')));
+  let swapper = $state<SwapSetDialog>();
+  const swap = (p?: string) => swapper?.open(p === 'KICK' ? 'KICK' : p === 'TWITCH' ? 'TWITCH' : chan?.platform);
 
   const TITLE: Record<SectionKey, string> = { overview: 'Overview', uploads: 'Uploaded emotes', standing: 'Upload standing', active: 'Active emotes', sets: 'Emote sets', cosmetics: 'Cosmetics', activity: 'Activity', notifications: 'Notifications', account: 'Account', editors: 'Editors' };
 
@@ -188,10 +200,15 @@
 <svelte:window {onkeydown} onpointerover={ahead} onfocusin={ahead} />
 
 {#snippet actions()}
+  {#if canSwap}
+    <button class="btn btn-s set-btn" type="button" aria-haspopup="dialog" title="Change the active set" onclick={() => swap()}>
+      <Icon name="zap" size={15} /><span class="set-name"><bdi>{chan?.set ? clean(chan.set.name) : 'No active set'}</bdi></span><Icon name="chevron-down" size={14} />
+    </button>
+  {:else if chan?.set}
+    <a class="btn btn-s set-btn" href={activeHref(data.id, chan.platform)} aria-current={section === 'active' ? 'page' : undefined} title="Active emotes"><Icon name="zap" size={15} /><span class="set-name"><bdi>{clean(chan.set.name)}</bdi></span></a>
+  {/if}
   {#if relation.mine}
     <a class="btn btn-s" href="/me/settings"><Icon name="settings" size={15} />Settings</a>
-  {:else if manages(relation)}
-    <a class="btn btn-s" href={sectionHref(data.id, 'active')} aria-current={section === 'active' ? 'page' : undefined}><Icon name="zap" size={15} />Active emotes</a>
   {/if}
 {/snippet}
 
@@ -246,7 +263,7 @@
       {:else if Lazy && lazyKey === 'standing'}
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
       {:else if Lazy && lazyKey === 'active'}
-        {#key data.id}<Lazy accountId={data.id} mine={relation.mine} />{/key}
+        {#key data.id}<Lazy accountId={data.id} mine={relation.mine} profile={data.profile} {name} canEdit={relation.mine || relation.perms.has('EMOTES') || relation.perms.has('SETS')} onswap={canSwap ? swap : undefined} />{/key}
       {:else if Lazy && lazyKey === 'sets'}
         {#key data.id}<Lazy accountId={data.id} mine={relation.mine} canCreate={canSets(relation)} {name} />{/key}
       {:else if Lazy && lazyKey === 'picker'}
@@ -289,7 +306,11 @@
   </InspectorLayout>
 {/if}
 
+{#if canSwap}<SwapSetDialog bind:this={swapper} {name} channels={chans} onchanged={() => invalidateAll()} />{/if}
+
 <style>
+  .set-btn { max-width: 260px; }
+  .set-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pad { padding-top: var(--rail-gap); }
 
   /* The picked emote's tile is ringed in the accent while it shows in the panel. */

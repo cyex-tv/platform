@@ -1,7 +1,8 @@
 // Mock API: signed in/channels. See ../mock-api.mjs.
 import { CHANNELS } from '../account.mjs';
 import { SETS } from '../set-data.mjs';
-import { coversSet, editorChannels, editorOfOut, editorSets, flagsOn } from '../editors.mjs';
+import { EDITOR_OF, SHARED_SETS, coversSet, editorChannels, editorOfOut, editorSets, flagsOn } from '../editors.mjs';
+import { ME_ID, ME_SUMMARY } from '../config.mjs';
 import { err, findSet } from '../sets.mjs';
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
@@ -21,16 +22,38 @@ export function signedInChannels(op, body, v, ADMIN) {
         return err('Only the channel’s owner and its account editors with the channel settings permission can change its settings.', 'forbidden');
       if (v.input.activeSetId) {
         const target = findSet(v.input.activeSetId);
-        if (!target || target.kind !== 'CHANNEL' || target.owner?.id !== c.account.id)
-          return err('The active set must be one of the channel owner’s channel sets.', 'invalid_active_set');
-        if (!coversSet(c.account.id, target.id)) return err('You can only show sets you work on. Ask the owner to add this one to your sets.', 'forbidden');
+        // A set of the channel owner's, or of any account you manage sets of (ADR 0048).
+        if (!target || target.kind !== 'CHANNEL' || !activatable(c).some((g) => g.sets.some((s) => s.id === target.id)))
+          return err('You can only put a channel set here that you manage.', 'invalid_active_set');
       }
       if (v.input.activeSetId !== undefined) c.activeSetId = v.input.activeSetId || null;
       if (v.input.allowPersonalEmotes !== undefined) c.allowPersonalEmotes = v.input.allowPersonalEmotes;
       return { data: { updateChannelSettings: { activeSetId: c.activeSetId, allowPersonalEmotes: c.allowPersonalEmotes } } };
     }
+    case 'ChannelActivatableSets': {
+      const c = [...CHANNELS, ...editorChannels()].find((x) => x.platform === v.platform && x.platformChannelId === v.id);
+      return { data: { channelActivatableSets: c ? activatable(c) : [] } };
+    }
     // The profile (your profile is your dashboard): channels and sets, roles, editors.
     default:
       return null;
   }
+}
+
+// The sets you may make `c`'s active set, grouped by owner: the channel owner's (those your grant
+// covers), yours, then the accounts you edit with SETS. Empty when you may not pick its set.
+function activatable(c) {
+  const held = flagsOn(c.account.id);
+  if (!held.includes('SETS') && !held.includes('CHANNELS')) return [];
+  const owners = [c.account, ...(c.account.id === ME_ID ? [] : [ME_SUMMARY]), ...EDITOR_OF.filter((g) => g.permissions.includes('SETS')).map((g) => g.account)];
+  const seen = new Set();
+  const out = [];
+  for (const a of owners) {
+    if (seen.has(a.id)) continue;
+    seen.add(a.id);
+    const sets = [...SETS, ...SHARED_SETS].filter((s) => s.kind === 'CHANNEL' && s.owner?.id === a.id && (a.id === ME_ID || coversSet(a.id, s.id)));
+    if (sets.length)
+      out.push({ account: { id: a.id, displayName: a.displayName, avatar: a.avatar ?? null }, sets: sets.map((s) => ({ id: s.id, name: s.name, visibility: s.visibility ?? 'LISTED', capacity: s.capacity, slotsUsed: s.emotes?.length ?? 0 })) });
+  }
+  return out;
 }

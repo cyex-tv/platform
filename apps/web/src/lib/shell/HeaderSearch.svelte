@@ -29,6 +29,7 @@
   import { announce, emptyText, move, searchHref } from './search';
   import { onMount } from 'svelte';
   import { headerSearch } from './search.svelte';
+  import { activeHref } from '$lib/profile/active';
 
   type Props = { phone?: boolean; onclose?: () => void };
   let { phone = false, onclose }: Props = $props();
@@ -96,7 +97,7 @@
           out.push({
             kind: 'channel',
             id: `${uid}-c-${c.channel.platform}-${c.channel.login}`,
-            href: `/channels/${c.channel.platform.toLowerCase()}/${encodeURIComponent(c.channel.login)}`,
+            href: activeHref(c.channel.account.id, c.channel.platform),
             item: c,
           });
       }
@@ -105,7 +106,7 @@
     if (shownFor !== text && !emotes.length && !people.length) return [];
     const out: Row[] = [];
     for (const e of emotes) out.push({ kind: 'emote', id: `${uid}-e-${e.id}`, href: `/emotes/${e.id}`, emote: e });
-    for (const p of people) out.push({ kind: 'user', id: `${uid}-u-${p.account.id}`, href: `/users/${encodeURIComponent(p.account.id)}`, person: p });
+    for (const p of people) out.push({ kind: 'user', id: `${uid}-u-${p.account.id}`, href: activeHref(p.account.id), person: p });
     out.push({ kind: 'all', id: `${uid}-all`, href: searchHref(text) + (withDeleted ? '&deleted=1' : '') });
     return out;
   });

@@ -17,3 +17,24 @@ export const CHANNEL = graphql(`
     }
   }
 `);
+
+// The sets you may make a channel's active set, grouped by owner (ADR 0048): the channel owner's,
+// yours, then the accounts you edit. Empty when you may not pick its set.
+export const CHANNEL_ACTIVATABLE_SETS = graphql(`
+  query ChannelActivatableSets($platform: Platform!, $id: String!) {
+    channelActivatableSets(platform: $platform, id: $id) {
+      account {
+        id
+        displayName
+        avatar
+      }
+      sets {
+        id
+        name
+        visibility
+        capacity
+        slotsUsed
+      }
+    }
+  }
+`);
