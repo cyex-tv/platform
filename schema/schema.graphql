@@ -232,11 +232,6 @@ type ActivatableSetGroup {
 """
 The set a channel shows now, on a profile ("Active emotes").
 """
-type ActivatableSetGroup {
-	account: AccountSummary!
-	sets: [SetSummary!]!
-}
-
 type ActiveChannelSet {
 	platform: Platform!
 	"""
@@ -4437,10 +4432,6 @@ type Query {
 	`sets.edit_any`). Null when the channel is unknown. Signed-in only.
 	"""
 	channelEditableSets(platform: Platform!, id: String, login: String): ChannelEditableSets
-	"""
-	Sets you may make the channel's active set, grouped by owner.
-	"""
-	channelActivatableSets(platform: Platform!, id: String!): [ActivatableSetGroup!]!
 	"""
 	An account's editors (ADR 0014): yours, or, with `accountId`, those of an account you edit
 	with the `EDITORS` permission, or anyone's with `editors.manage_any` (to change them) or
