@@ -474,6 +474,30 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "platform": "TWITCH", "id": o.twitch_id, "input": { "activeSetId": set1, "allowPersonalEmotes": true } }),
     )
     .await;
+    // The profile's set picker (ADR 0048), under whatever name the site gives its operation.
+    let pickers: Vec<String> = c
+        .ops
+        .iter()
+        .filter(|(_, text)| text.contains("channelActivatableSets("))
+        .map(|(name, _)| name.clone())
+        .collect();
+    for name in pickers {
+        let data = c
+            .op(
+                os,
+                &name,
+                json!({ "platform": "TWITCH", "id": o.twitch_id }),
+            )
+            .await;
+        let first = data.pointer("/channelActivatableSets/0/sets").cloned();
+        c.check(
+            first
+                .as_ref()
+                .and_then(Value::as_array)
+                .is_some_and(|s| !s.is_empty()),
+            format!("{name}: the owner's sets are missing: {data}"),
+        );
+    }
     c.op(As::Nobody, "PublicSet", json!({ "id": set1 })).await;
     c.op(os, "EditSet", json!({ "id": set1 })).await;
     c.op(os, "SetEditors", json!({ "id": set1 })).await;

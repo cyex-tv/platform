@@ -353,8 +353,21 @@ pub struct ChannelEditableSets {
     pub role: Option<ChannelRole>,
     /// The channel's active set can take your changes (it is among `sets`).
     pub can_edit_active_set: bool,
-    /// Oldest first. Empty when you may change none.
+    /// Oldest first; then the channel's active set when another account owns it and you may
+    /// change it (ADR 0048). Empty when you may change none.
     pub sets: Vec<EditableSet>,
+}
+
+/// The sets of one account you may make a channel's active set (`channelActivatableSets`,
+/// ADR 0048).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ActivatableSetGroup {
+    /// The account owning `sets`.
+    pub account: AccountSummary,
+    /// Its channel sets you may activate, oldest first, without preview emotes. `active` says a
+    /// channel shows the set; compare `channel.activeSetId` for this channel.
+    pub sets: Vec<SetSummary>,
 }
 
 /// Where an emote transfer request stands (ADR 0014).
@@ -458,7 +471,9 @@ pub struct Channel {
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
 #[cfg_attr(feature = "graphql", graphql(name = "UpdateChannelSettingsInput"))]
 pub struct UpdateChannelSettings {
-    /// One of the owner's channel sets. An empty string clears it.
+    /// A channel set of the channel's owner, or of an account whose sets you manage (yours, or
+    /// one you edit with `SETS` covering it; ADR 0048): see `channelActivatableSets`. An empty
+    /// string clears it.
     pub active_set_id: Option<String>,
     pub allow_personal_emotes: Option<bool>,
 }

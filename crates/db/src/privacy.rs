@@ -290,6 +290,25 @@ async fn announce(conn: &mut PgConnection, account_id: Uuid, shown: bool) -> DbR
         )
         .await?;
     }
+    // Other accounts' channels showing one of its sets (ADR 0048) stop or start showing it too.
+    for set in sets::list_for_owner(conn, account_id).await? {
+        for ch in channels::using_set(conn, set.id).await? {
+            if ch.account_id == account_id {
+                continue;
+            }
+            let set_id = shown.then_some(set.id);
+            outbox::publish(
+                conn,
+                &outbox::NewEvent {
+                    event_type: EventType::ChannelActiveSetChanged,
+                    topics: vec![outbox::channel_topic(ch.platform, &ch.platform_channel_id)],
+                    set_id,
+                    payload: json!({ "set_id": set_id.map(ids::to_text) }),
+                },
+            )
+            .await?;
+        }
+    }
     if user_topics.is_empty() {
         return Ok(());
     }
@@ -480,6 +499,20 @@ pub async fn erase_account(conn: &mut PgConnection, account_id: Uuid) -> DbResul
         .map(|i| outbox::user_topic(i.platform, &i.platform_user_id))
         .collect();
     for set in sets::list_for_owner(conn, account_id).await? {
+        // Another account's channel showing it (ADR 0048; its own channels are gone already)
+        // loses it with the set: chat clients hear it first.
+        for ch in channels::using_set(conn, set.id).await? {
+            outbox::publish(
+                conn,
+                &outbox::NewEvent {
+                    event_type: EventType::ChannelActiveSetChanged,
+                    topics: vec![outbox::channel_topic(ch.platform, &ch.platform_channel_id)],
+                    set_id: None,
+                    payload: json!({ "set_id": null }),
+                },
+            )
+            .await?;
+        }
         if set.kind == SetKind::Personal && !user_topics.is_empty() {
             let mut topics = user_topics.clone();
             topics.push(outbox::set_topic(set.id));

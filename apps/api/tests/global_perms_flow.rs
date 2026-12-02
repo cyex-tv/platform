@@ -19,7 +19,7 @@ use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::emotes::{self, NewEmote};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{audit, ids, roles, sets};
+use cyex_tv_db::{audit, channels, ids, roles, sets};
 use cyex_tv_shared::model::{EmoteState, Platform, SetKind};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -454,6 +454,85 @@ async fn editors_manage_any_manages_anyones_editors_and_is_audited() {
             .await
         ),
         "not_found"
+    );
+    w.db.close().await;
+}
+
+/// `channels.manage_any` (ADR 0048): staff pick any of the channel owner's channel sets as its
+/// active set, audited as a staff action, and never a third account's set; without it nothing.
+/// `channelActivatableSets` lists the owner's sets for them.
+#[tokio::test]
+async fn channels_manage_any_picks_the_owners_sets_only() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("7201", &[]).await;
+    let third = w.user("7202", &[]).await;
+    let nobody = w.user("7203", &["editors.manage_any"]).await;
+    let staff = w.user("7204", &["channels.manage_any"]).await;
+    let (owners, thirds) = {
+        let mut conn = w.db.conn().await;
+        channels::upsert(&mut conn, owner.id, Platform::Twitch, "7201", "user7201")
+            .await
+            .unwrap();
+        let owners = sets::create(&mut conn, owner.id, "Owner's", SetKind::Channel)
+            .await
+            .unwrap();
+        let thirds = sets::create(&mut conn, third.id, "Third's", SetKind::Channel)
+            .await
+            .unwrap();
+        (owners.id, thirds.id)
+    };
+    let (owners, thirds) = (w.db.public(owners).await, w.db.public(thirds).await);
+    let pick = "mutation($s: String) {
+        updateChannelSettings(platform: TWITCH, id: \"7201\", input: { activeSetId: $s }) { activeSetId }
+    }";
+    let list =
+        "{ channelActivatableSets(platform: TWITCH, id: \"7201\") { account { id } sets { id } } }";
+
+    // Without the permission (another staff one doesn't count): refused, and nothing listed.
+    assert_eq!(
+        code(&w.gql(&nobody, pick, json!({ "s": owners })).await),
+        "forbidden"
+    );
+    let r = w.gql(&nobody, list, json!({})).await;
+    assert_eq!(r["data"]["channelActivatableSets"], json!([]), "{r}");
+
+    // With it: the owner's set, audited with the permission (left out of the owner's feed).
+    let r = w.gql(&staff, pick, json!({ "s": owners })).await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["activeSetId"],
+        owners.as_str(),
+        "{r}"
+    );
+    let rows = w.audit_rows("channel.settings_changed").await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].actor_account_id, Some(staff.id));
+    assert_eq!(
+        rows[0].after_json.as_ref().unwrap()["via"],
+        "channels.manage_any"
+    );
+    // Never a third account's set.
+    assert_eq!(
+        code(&w.gql(&staff, pick, json!({ "s": thirds })).await),
+        "invalid_active_set"
+    );
+    // Nor the channel's other settings.
+    assert_eq!(
+        code(
+            &w.gql(
+                &staff,
+                "mutation { updateChannelSettings(platform: TWITCH, id: \"7201\", input: { allowPersonalEmotes: false }) { login } }",
+                json!({}),
+            )
+            .await
+        ),
+        "forbidden"
+    );
+    // The picker lists the owner's sets (the staff account has none of its own).
+    let r = w.gql(&staff, list, json!({})).await;
+    assert_eq!(
+        r["data"]["channelActivatableSets"],
+        json!([{ "account": { "id": w.db.public(owner.id).await }, "sets": [{ "id": owners }] }]),
+        "{r}"
     );
     w.db.close().await;
 }

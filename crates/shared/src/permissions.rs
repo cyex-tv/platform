@@ -88,6 +88,9 @@ pub const SITE_ANNOUNCE: &str = "site.announce";
 /// Give an account instant approval directly (ADR 0041, amendment 2): its uploads skip review
 /// whatever its karma, which is paused meanwhile. Audited; the account is told.
 pub const UPLOADS_GRANT_INSTANT: &str = "uploads.grant_instant";
+/// Pick any channel's active set among its owner's channel sets, as the owner can (ADR 0048).
+/// Never another account's set. Audited.
+pub const CHANNELS_MANAGE_ANY: &str = "channels.manage_any";
 
 // Staff permissions of their own (ADR 0010, amendment 2026/11/30): each ability staff had
 // through a broader permission is now one a role switches on or off by itself. A migration gave
@@ -142,6 +145,7 @@ pub const ALL: &[&str] = &[
     SUBSCRIPTIONS_MANAGE,
     EMOTES_DELETE_ANY,
     EDITORS_MANAGE_ANY,
+    CHANNELS_MANAGE_ANY,
     REVIEW_SETTINGS,
     SITE_ANNOUNCE,
     EMOTES_FLAGS,

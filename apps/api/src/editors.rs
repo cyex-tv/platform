@@ -202,6 +202,9 @@ pub async fn has_flag(
         .is_some_and(|names| flags_of(&names).contains(&flag)))
 }
 
+/// The `owner_protected` sentence for staff reaching the owners' editors.
+const OWNER_EDITORS: &str = "Only the owner can manage their own editors.";
+
 /// Who may manage an account's editors, and with what.
 struct Manager {
     flags: Flags,
@@ -231,7 +234,7 @@ async fn manager_access(
         });
     }
     if holds(conn, caller, permissions::EDITORS_MANAGE_ANY).await? {
-        staff_target(state, conn, caller, owner).await?;
+        staff_target(state, conn, caller, owner, OWNER_EDITORS).await?;
         return Ok(Manager {
             flags: all_flags(),
             scope: Scope::All,
@@ -245,12 +248,14 @@ async fn manager_access(
 
 /// Staff reaching `owner`'s editors through a permission rather than a grant: the account
 /// exists, is not one of the owners' (`owner_protected`, unless the caller is an owner too), and
-/// its most senior role is below the caller's highest (`not_below_you`).
-async fn staff_target(
+/// its most senior role is below the caller's highest (`not_below_you`). `owner_message` is the
+/// `owner_protected` sentence. Also the reach of `channels.manage_any` (ADR 0048).
+pub(crate) async fn staff_target(
     state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     owner: Uuid,
+    owner_message: &str,
 ) -> ApiResult<()> {
     if accounts::get(conn, owner)
         .await
@@ -269,7 +274,7 @@ async fn staff_target(
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "owner_protected",
-            "Only the owner can manage their own editors.",
+            owner_message,
         ));
     }
     let target_highest = cyex_tv_db::roles::highest_position(conn, owner)
@@ -501,7 +506,7 @@ pub async fn account_editors(
         if !holds(&mut conn, caller, permissions::ACCOUNTS_VIEW_PRIVATE).await? {
             return Err(refused);
         }
-        staff_target(state, &mut conn, caller, owner).await?;
+        staff_target(state, &mut conn, caller, owner, OWNER_EDITORS).await?;
     }
     let grants = editors::list_for_account(&mut conn, owner)
         .await
