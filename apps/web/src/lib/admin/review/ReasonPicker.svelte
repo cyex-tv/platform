@@ -66,7 +66,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} {title} {busy} onsubmit={submit} class="reason-picker">
+<Dialog bind:this={dialog} {title} {busy} guard={!!given} onsubmit={submit} class="reason-picker">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="rp" {onkeydown}>
     {#if presets.length}

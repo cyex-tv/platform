@@ -95,6 +95,12 @@
     return 'You can only edit roles ranked below your highest role.';
   }
 
+  // The form as one string, taken when it opens (and again once the limits arrive): differing from
+  // it means unsaved changes, so Escape and a click outside ask before discarding.
+  const snapshot = () => JSON.stringify([name, description, position, [...allows].sort(), [...denies].sort(), visibility, colorText, limitValues]);
+  let opened = $state('');
+  const dirty = $derived(opened !== '' && snapshot() !== opened);
+
   function open(role: RoleFieldsFragment | null) {
     editing = role;
     tried = false;
@@ -110,6 +116,7 @@
     limitsFailed = false;
     limitValues = {};
     limitsBefore = {};
+    opened = snapshot();
     if (manager && role?.builtIn !== 'USER') void loadLimits(role);
     dialog.open();
   }
@@ -119,9 +126,12 @@
     try {
       const got = role ? (await gql(ROLE_LIMITS, { id: role.id })).roleLimits : (await gql(LIMIT_DEFAULTS, {})).limitDefaults;
       if (mine !== limitsFor) return;
+      // Only when nothing was typed meanwhile: the limits arriving are not a change.
+      const untouched = !dirty;
       limits = got;
       limitValues = toValues(got);
       limitsBefore = { ...limitValues };
+      if (untouched) opened = snapshot();
     } catch {
       if (mine === limitsFor) limitsFailed = true;
     }
@@ -387,7 +397,7 @@
   {/snippet}
 </Split>
 
-<Dialog bind:this={dialog} wide class="role-dialog" title={editing ? `Edit ${iso(editing.name)}` : 'New role'} titleId="role-title" onsubmit={save}>
+<Dialog bind:this={dialog} wide class="role-dialog" title={editing ? `Edit ${iso(editing.name)}` : 'New role'} titleId="role-title" busy={saving} guard={dirty} onsubmit={save}>
   {#if userRole}<p class="ui-hint">Every account holds this role, so permissions set here apply to everyone. Its position is fixed at 0.</p>{/if}
   <section class="grp">
     <h3 class="adm-label">Basics</h3>

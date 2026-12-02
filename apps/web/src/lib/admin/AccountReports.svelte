@@ -1,10 +1,10 @@
 <script lang="ts">
   // Reports about an account's emotes and the reports it filed (accountReports), newest first.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import { clean, dateTime } from '$lib/format';
   import type { AccountReportsQuery } from '$lib/gql/graphql';
   import { ACCOUNT_REPORTS } from '$lib/queries';
-  import State from '$lib/components/State.svelte';
   import Thumb from '$lib/tool/Thumb.svelte';
   import AccountLink from './AccountLink.svelte';
   import Box from './ui/Box.svelte';
@@ -67,13 +67,8 @@
 {/snippet}
 
 <Box title="Reports">
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load reports">
-      {problem}
-      {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !data}
-    <State bare kind="loading" title="Loading reports…" />
+  {#if problem || !data}
+    <PanelState problem={problem} what="reports" onretry={load} />
   {:else}
     <h3 class="box-sub">About their emotes</h3>
     {@render list(data.about, 'reporter', 'No reports against their emotes.', 'about')}
