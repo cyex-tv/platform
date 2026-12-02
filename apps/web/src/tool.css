@@ -195,6 +195,8 @@ input.ui-input, select.ui-input { height: var(--ctl-h); }
 }
 /* One column that may shrink (minmax(0, 1fr)): an auto column is as wide as its widest content's
    minimum, which let a wide control push the content past the dialog and add a sideways scrollbar. */
+/* One title size for every dialog, wherever it opens from (a .ui-page gives its h2s 16px, the public pages their own). */
+.ui-dialog .ui-dialog-title { margin: 0; font-size: var(--t-dialog); font-weight: 600; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .ui-dialog form { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ui-dialog .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
 /* A dialog taller than the screen (a phone on its side, a long form) scrolls inside itself, and the

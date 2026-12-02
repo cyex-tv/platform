@@ -231,6 +231,7 @@
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div
   class="menu"
+  data-lenis-prevent
   role="menu"
   aria-label={view === 'sets' ? `Add ${label} to` : label}
   popover="manual"
@@ -341,12 +342,12 @@
 
 <style>
   p { margin: 0; }
-  /* Compact, the cyex-app menu: 28px rows, 3px around, 3px separators. */
-  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); padding: 3px;
+  /* Compact, the cyex-app menu, from the menu tokens (tokens.css): 28px rows, 4px around, 3px separators. */
+  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); padding: var(--menu-pad);
     border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
     color: var(--text); overflow: visible; transform-origin: 0 0; }
-  .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius);
-    background: none; color: var(--text); font: inherit; font-size: var(--t-fine); line-height: 1.2; text-align: left; text-decoration: none; cursor: pointer; }
+  .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border: 0; border-radius: var(--radius);
+    background: none; color: var(--text); font: inherit; font-size: var(--menu-text); line-height: 1.2; text-align: left; text-decoration: none; cursor: pointer; }
   .item :global(svg) { flex: none; color: var(--muted); }
   .item .lbl, .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .lbl { flex: 1; }
@@ -357,7 +358,7 @@
   .danger :global(svg) { color: var(--red); }
   .menu :global(.cf) { display: flex; }
   .back { color: var(--muted); font-weight: 600; }
-  hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }
+  hr { margin: var(--menu-gap) calc(-1 * var(--menu-pad)); border: 0; border-top: 1px solid var(--border); }
 
   .find { position: relative; display: flex; align-items: center; margin: 3px 0; }
   .find :global(svg) { position: absolute; left: 9px; color: var(--dim); pointer-events: none; }
@@ -377,5 +378,5 @@
   .meter.full i { background: var(--red); }
   .none { padding: 8px; font-size: var(--t-small); color: var(--muted); }
   @media (hover: hover) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-nav); } }
+  @media (hover: none) and (pointer: coarse) { .item { min-height: var(--menu-row-touch); font-size: var(--t-nav); } }
 </style>

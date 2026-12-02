@@ -76,6 +76,7 @@
   --t-figure: clamp(30px, 3.4vw, 44px);
   --t-count: clamp(44px, 6vw, 84px);
   --t-label: 12px;           /* small neutral labels on cards */
+  --t-dialog: 1.05rem;       /* the title of every dialog (cyex-app) */
   --t-tool: 14px;            /* body text on the dense pages (your emotes, admin) */
   --text-sub: .85rem;
   --text-hint: .78rem;
@@ -136,6 +137,18 @@
   --delay-tip: .4s;  /* before a tooltip shows */
   --delay-progress: .15s; /* before the page-load bar shows: quick loads never flash it */
   --dur-progress: 8s;     /* the bar's slow crawl to 85% while a page loads */
+
+  /* Menus: one density for every menu, picker and dropdown (the emote menu and the account menu
+     are the reference). Rows are a minimum height with `0 var(--menu-row-pad)` padding and
+     --menu-text; the touch height only applies behind (hover: none) and (pointer: coarse). */
+  --menu-row: 28px;        /* a row of text, with or without a 14-16px icon or a checkbox */
+  --menu-row-nav: 30px;    /* the account menu's links (14px text) */
+  --menu-row-art: 36px;    /* a row with a picture or two lines (search results, people) */
+  --menu-row-touch: 44px;  /* fingers */
+  --menu-row-pad: 8px;     /* a row's side padding */
+  --menu-pad: 4px;         /* around the rows */
+  --menu-gap: 3px;         /* above and below a separator */
+  --menu-text: var(--t-fine);
 
   /* Layers: the one z-index scale for every surface. */
   --z-panel: 10;

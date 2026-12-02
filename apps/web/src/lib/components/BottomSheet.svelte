@@ -15,8 +15,10 @@
     onclose?: () => void;
     children: Snippet;
     footer?: Snippet;
+    /** Controls in the title bar, before Close (Mark all read on the notifications sheet). */
+    actions?: Snippet;
   };
-  let { open = $bindable(), label, title = true, onclose, children, footer }: Props = $props();
+  let { open = $bindable(), label, title = true, onclose, children, footer, actions }: Props = $props();
 
   let dialog: HTMLDialogElement;
   let panel: HTMLDivElement;
@@ -115,6 +117,7 @@
       <span class="handle" aria-hidden="true"></span>
       <div class="bar">
         {#if title}<h2 class="title">{label}</h2>{:else}<span></span>{/if}
+        {#if actions}<span class="acts">{@render actions()}</span>{/if}
         <IconButton icon="x" label="Close" tip="none" onclick={close} />
       </div>
     </div>
@@ -136,6 +139,7 @@
   .handle { display: block; width: 36px; height: 4px; margin: 0 auto 4px; border-radius: var(--radius-sm); background: var(--border-strong); }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
   .title { font-size: var(--t-h3); line-height: 1.3; letter-spacing: -.015em; }
+  .acts { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
   .body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     padding: 8px max(var(--page-pad), env(safe-area-inset-right, 0px)) 20px max(var(--page-pad), env(safe-area-inset-left, 0px)); }
   .foot { flex: none; display: flex; gap: 12px; padding: 12px var(--page-pad) 16px; border-top: 1px solid var(--border); }

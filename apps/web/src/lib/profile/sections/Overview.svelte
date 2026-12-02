@@ -187,7 +187,7 @@
       {#snippet actions()}{@render more(notificationsHref(accountId), 'All')}{/snippet}
       {#if inbox.items}
         {#if latestNotes.length}
-          <ul class="notes">{#each latestNotes as n (n.id)}<li><NotificationRow note={n} variant="dense" /></li>{/each}</ul>
+          <ul class="notes">{#each latestNotes as n (n.id)}<li><NotificationRow note={n} /></li>{/each}</ul>
         {:else}<p class="ui-hint pad">No new notifications. Review updates, editor changes, and cosmetics appear here.</p>{/if}
       {:else}{@render waiting({ failed: !!inbox.error })}{/if}
     </Section>

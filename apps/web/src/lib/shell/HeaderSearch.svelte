@@ -333,7 +333,8 @@
     {#if searching && text}<span class="spin" aria-hidden="true"></span>{/if}
   </div>
 
-  <div class="drop" hidden={!open}>
+  <!-- data-lenis-prevent: on the front page the wheel over the list scrolls the list, not the page behind it. -->
+  <div class="drop" hidden={!open} data-lenis-prevent>
     <div class="list" id={listId} role="listbox" aria-label={text ? 'Search results' : me ? 'Channels you edit' : 'Search…'}>
       {#if text}
         {#if emoteRows.length}
@@ -442,18 +443,18 @@
     box-shadow: var(--shadow-pop); overflow: hidden; transform-origin: 50% 0; }
   .drop[hidden] { display: none; }
   .gone { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--red); font-size: var(--t-fine); font-weight: 500; }
-  .deleted-switch { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-top: 1px solid var(--border);
+  .deleted-switch { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; border-top: 1px solid var(--border);
     color: var(--muted); font-size: var(--t-fine); cursor: pointer; }
   .deleted-switch input { margin: 0; accent-color: var(--accent); }
-  @media (hover: none) and (pointer: coarse) { .deleted-switch { min-height: 44px; } }
-  .list { max-height: min(520px, calc(100dvh - var(--top-h) - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
-  .group + .group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
-  .group-name { margin: 0; padding: 8px 10px 6px; font-size: var(--t-fine); font-weight: 500; color: var(--muted); }
+  /* Menu density (the menu tokens in tokens.css): 36px rows around a 28px picture, 13px text; finger sizes behind the coarse-pointer query. */
+  .list { max-height: min(520px, calc(100dvh - var(--top-h) - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: var(--menu-pad); }
+  .group + .group { margin-top: var(--menu-gap); padding-top: var(--menu-gap); border-top: 1px solid var(--border); }
+  .group-name { margin: 0; padding: 6px var(--menu-row-pad) 4px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--muted); }
   /* The channels heading stays in view while a long list scrolls under it. */
-  .stick { position: sticky; top: -6px; z-index: 1; background: var(--surface); }
+  .stick { position: sticky; top: calc(-1 * var(--menu-pad)); z-index: 1; background: var(--surface); }
   .group-name .n { margin-left: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 10px; border-radius: var(--radius-btn);
-    color: var(--text); font-size: var(--t-nav); text-decoration: none; cursor: pointer; }
+  .row { display: flex; align-items: center; gap: 10px; min-height: var(--menu-row-art); padding: 2px var(--menu-row-pad); border-radius: var(--radius-btn);
+    color: var(--text); font-size: var(--menu-text); text-decoration: none; cursor: pointer; }
   /* The active row: bold with an accent icon; no fill, border or bar (owner rule). */
   .row[aria-selected='true'] .label { font-weight: 700; }
   .row[aria-selected='true'] .art :global(svg) { color: var(--accent-text); }
@@ -462,11 +463,11 @@
   .emote-art img { display: block; height: 28px; width: auto; max-width: 56px; object-fit: contain; }
   .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .hint { margin-left: auto; padding-left: 12px; flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 50%;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); color: var(--muted); }
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
   .hint :global(svg) { flex: none; color: var(--dim); }
   .hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .line { margin: 0; padding: 10px 10px 12px; color: var(--muted); font-size: var(--t-fine); overflow-wrap: anywhere; }
-  .foot .row { min-height: 40px; color: var(--muted); }
+  .line { margin: 0; padding: 6px var(--menu-row-pad) 8px; color: var(--muted); font-size: var(--t-fine); overflow-wrap: anywhere; }
+  .foot .row { min-height: var(--menu-row); color: var(--muted); }
   .foot .row[aria-selected='true'] { color: var(--text); }
 
   /* Phones: the field fills the header row, the list spans the screen under the header. */
@@ -475,7 +476,10 @@
   .phone .drop { position: fixed; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); left: 0; right: 0; width: auto; transform: none;
     border-width: 0 0 1px; border-radius: 0; box-shadow: var(--shadow-pop); }
   .phone .list { max-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top, 0px) - 1px); padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
-  .phone .row { min-height: 48px; font-size: var(--t-ui); }
+  @media (hover: none) and (pointer: coarse) {
+    .row, .foot .row { min-height: 48px; font-size: var(--t-ui); }
+    .deleted-switch { min-height: 44px; }
+  }
 
   @media (hover: hover) { .field:hover { border-color: var(--border-strong); } }
   @media (forced-colors: active) {
