@@ -1570,6 +1570,8 @@ pub enum KarmaEventKind {
     Reset,
     /// 30 days passed without an upload (before amendment 2: without a reviewer-approved one).
     Decay,
+    /// One of its emotes came in through an import (amendment 3): a flat +1.
+    Imported,
 }
 
 impl KarmaEventKind {
@@ -1580,6 +1582,7 @@ impl KarmaEventKind {
             Self::Removed => "removed",
             Self::Reset => "reset",
             Self::Decay => "decay",
+            Self::Imported => "imported",
         }
     }
 
@@ -1590,6 +1593,7 @@ impl KarmaEventKind {
             "removed" => Self::Removed,
             "reset" => Self::Reset,
             "decay" => Self::Decay,
+            "imported" => Self::Imported,
             _ => return None,
         })
     }

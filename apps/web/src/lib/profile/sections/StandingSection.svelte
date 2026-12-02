@@ -175,7 +175,7 @@
       <div><dt>Lowest possible</dt><dd>{count(karma.floor)}</dd></div>
       <div><dt>Instant approval from</dt><dd>{count(karma.threshold)}</dd></div>
     </dl>
-    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the 30 days, approved or not, so a long review queue never costs points, and time alone never takes points below 0. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Uploads approved instantly and imports earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
+    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the 30 days, approved or not, so a long review queue never costs points, and time alone never takes points below 0. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Each imported emote adds a flat +1 and leaves the streak alone. Uploads approved instantly earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
   </details>
   </div>
 {/if}
