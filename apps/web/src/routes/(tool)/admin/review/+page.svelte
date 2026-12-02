@@ -547,7 +547,7 @@
       {#snippet tools()}
         <div class="tb"><div class="tbi">
           <div class="tabs"><Segmented label="Queue" size="s" options={TABS} value={tab} onchange={(v) => go({ tab: v === 'pending' ? null : v, sort: null, order: null })} /></div>
-          <div class="find-row">
+          <div class="find-row ui-compact">
             <label class="adm-find find">
               <Icon name="search" size={15} />
               <span class="sr-only">Search by emote or uploader</span>

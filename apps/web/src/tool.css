@@ -107,6 +107,11 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
    the activity filter bar) is the small size, so a button, a field and a segmented control in it are level; 44px on touch. */
 .adm-toolbar, .ui-compact { --ctl-h: var(--ctl-s); }
 input.ui-input, select.ui-input { height: var(--ctl-h); }
+/* A small button that shares a row with a field takes the field's height, so the row is level whatever the markup:
+   directly after a field (.ui-input ~ .ui-btn.small), in a .ui-row, or in a label/value row's value (.adm-lv > .v).
+   A compact row already reads 32px for both. Small buttons that stand alone stay 32px. */
+.ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.ui-row .ui-btn.small, .ui-input ~ .ui-btn.small, .ui-input ~ * .ui-btn.small, .adm-lv > .v .ui-btn.small { height: var(--ctl-h); }
 @media (hover: none) and (pointer: coarse) {
   :root, .adm-toolbar, .ui-compact { --ctl-h: 44px; --ctl-s: 32px; }
   .ui-icon { width: 44px; height: 44px; }

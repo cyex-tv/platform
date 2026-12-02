@@ -113,6 +113,32 @@ describe('the sign-up prompt', () => {
     expect(calls('DismissImportPrompt').length).toBe(0);
   });
 
+  it('does not open on the admin or the /me task pages, and shows on the next page that allows it', async () => {
+    const view = render(ImportPrompt, { path: '/admin/review' });
+    await waitFor(() => expect(calls('ImportSources').length).toBe(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dialogOpen()).toBeNull();
+    await view.rerender({ path: '/me/settings' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dialogOpen()).toBeNull();
+    await view.rerender({ path: '/search' });
+    expect(await screen.findByText(/We found 4 emotes/)).toBeTruthy();
+    expect(dialogOpen()).toBeTruthy();
+  });
+
+  it('waits while another dialog is open and asks again on the next page', async () => {
+    const other = document.createElement('dialog');
+    other.setAttribute('open', '');
+    document.body.append(other);
+    const view = render(ImportPrompt, { path: '/' });
+    await waitFor(() => expect(calls('ImportSources').length).toBe(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.querySelectorAll('dialog[open]').length).toBe(1); // only the other one
+    other.remove();
+    await view.rerender({ path: '/emotes/x' });
+    await waitFor(() => expect(dialogOpen()?.textContent).toMatch(/We found 4 emotes/));
+  });
+
   it('Import dismisses it and opens the import', async () => {
     render(ImportPrompt);
     await fireEvent.click(await screen.findByRole('button', { name: 'Import' }));

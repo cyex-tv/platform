@@ -490,6 +490,6 @@
   .band { position: absolute; z-index: 2; pointer-events: none; border: 1px solid var(--accent-border); border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--primary) 8%, transparent); }
 
-  @media (max-width: 639.98px) { .grid { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
+  @media (max-width: 639.98px) { .grid { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); } }
   @media (forced-colors: active) { .band { border-color: Highlight; } }
 </style>

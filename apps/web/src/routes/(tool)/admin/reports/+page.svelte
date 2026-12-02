@@ -353,7 +353,7 @@
   .more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   @media (max-width: 719.98px) {
     .row { height: 64px; }
-    .item { grid-template-columns: 40px minmax(0, 1fr) 30px 40px; gap: 10px; }
+    .item { grid-template-columns: 40px minmax(0, 1fr) 30px minmax(40px, max-content); gap: 10px; }
     .why { display: none; }
     .size { min-height: 120px; }
   }

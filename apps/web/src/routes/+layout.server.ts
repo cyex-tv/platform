@@ -5,6 +5,7 @@
 // `undefined` tells the bar to ask from the browser, where app.html's hint holds its place.
 import { building } from '$app/environment';
 import { fetchWith, gqlPublic } from '$lib/api';
+import { COLS_COOKIE, parseCols } from '$lib/components/browse/params';
 import { ACTIVE_ANNOUNCEMENT } from '$lib/queries';
 import { CLOSED_COOKIE, readClosedCookie } from '$lib/shell/announcement';
 import type { Announcement } from '$lib/shell/announcement.svelte';
@@ -14,7 +15,9 @@ import type { LayoutServerLoad } from './$types';
 const ANNOUNCE_WAIT_MS = 1500;
 
 export const load: LayoutServerLoad = async ({ fetch, cookies }) => {
-  if (building) return { announcement: undefined, announceClosed: [] as string[] };
+  // `searchColumns`: the columns the browse grid measured on this device's last visit (a cookie), so /search renders its exact page on the server.
+  if (building) return { announcement: undefined, announceClosed: [] as string[], searchColumns: null as number | null };
+  const searchColumns = parseCols(cookies.get(COLS_COOKIE));
   const announceClosed = readClosedCookie(cookies.get(CLOSED_COOKIE));
   let announcement: Announcement | null | undefined = null;
   try {
@@ -22,5 +25,5 @@ export const load: LayoutServerLoad = async ({ fetch, cookies }) => {
   } catch {
     /* no bar this time */
   }
-  return { announcement, announceClosed };
+  return { announcement, announceClosed, searchColumns };
 };

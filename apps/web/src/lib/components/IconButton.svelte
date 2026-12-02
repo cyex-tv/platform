@@ -20,6 +20,7 @@
   // An icon-only control: `label` is its accessible name and its tooltip (shown on mouse hover
   // after a short delay, at once within half a second of another one hiding, and at once on
   // keyboard focus). A link when `href` is set. Touch screens get a 44px target.
+  import { onDestroy, tick } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import Icon, { type IconName } from './Icon.svelte';
 
@@ -39,33 +40,58 @@
   let shift = $state(0);
   let tipEl: HTMLElement | undefined = $state();
   let host: HTMLElement | undefined = $state();
-  /** Keeps a centred tooltip inside the window: a button at the edge would push the page wider. */
+  // The tooltip exists only while it shows (`on`), so a hidden one never takes room: at the window's edge it
+  // used to widen the page. It is built on hover or focus, measured then (once, no window listener) and faded
+  // in a frame later (`vis`). The mouse waits out --delay-tip; focus and a warm tooltip show at once.
+  let on = $state(false);
+  let vis = $state(false);
+  let slow = $state(false);
+  let off: ReturnType<typeof setTimeout> | undefined;
+  let frame = 0;
+  /** Keeps a centred tooltip inside the window. */
   const fit = () => {
     if (!tipEl || !host || tip === 'bottom-end') return;
     const b = host.getBoundingClientRect();
     shift = tipShift(b.left, b.width, tipEl.offsetWidth, document.documentElement.clientWidth);
   };
-  // A hidden tooltip still takes room: at the window's edge it would widen the page, so fit it as
-  // soon as it exists and again when the window changes size.
-  $effect(() => {
-    if (tipEl && host) fit();
-  });
-  const enter = () => {
+  async function show(mouse: boolean) {
+    clearTimeout(off);
+    cancelAnimationFrame(frame);
+    slow = mouse && !warm;
+    on = true;
+    await tick();
     fit();
+    frame = requestAnimationFrame(() => (vis = on));
+  }
+  function hide() {
+    cancelAnimationFrame(frame);
+    vis = false;
+    clearTimeout(off);
+    off = setTimeout(() => (on = false), 160);
+  }
+  onDestroy(() => {
+    clearTimeout(off);
+    if (frame) cancelAnimationFrame(frame);
+  });
+  const enter = (e: PointerEvent) => {
+    if (tip === 'none' || e.pointerType === 'touch') return;
     warm = performance.now() - lastHide < WARM_MS;
+    void show(true);
   };
   const leave = () => {
     lastHide = performance.now();
     warm = false;
+    hide();
+  };
+  const focus = (e: FocusEvent) => {
+    if (tip !== 'none' && (e.currentTarget as HTMLElement).matches(':focus-visible')) void show(false);
   };
 </script>
 
-<svelte:window onresize={fit} />
-
 {#if href}
-  <a class="ib {size} {variant} {cls}" class:warm {href} aria-label={label} bind:this={host} style:--tip-x="{shift}px" onpointerenter={enter} onfocus={fit} onpointerleave={leave}>
+  <a class="ib {size} {variant} {cls}" class:warm {href} aria-label={label} bind:this={host} style:--tip-x="{shift}px" onpointerenter={enter} onfocus={focus} onblur={hide} onpointerleave={leave}>
     <Icon name={icon} size={size === 's' ? 16 : 18} />
-    {#if tip !== 'none'}<span class="tip {tip}" aria-hidden="true" bind:this={tipEl}>{label}</span>{/if}
+    {#if on}<span class="tip {tip}" class:vis class:slow aria-hidden="true" bind:this={tipEl}>{label}</span>{/if}
   </a>
 {:else}
   <button
@@ -78,11 +104,15 @@
     aria-pressed={pressed}
     {...rest}
     onfocus={(e) => {
-      fit();
+      focus(e);
       rest.onfocus?.(e);
     }}
+    onblur={(e) => {
+      hide();
+      rest.onblur?.(e);
+    }}
     onpointerenter={(e) => {
-      enter();
+      enter(e);
       rest.onpointerenter?.(e);
     }}
     onpointerleave={(e) => {
@@ -91,7 +121,7 @@
     }}
   >
     <Icon name={icon} size={size === 's' ? 16 : 18} />
-    {#if tip !== 'none'}<span class="tip {tip}" aria-hidden="true" bind:this={tipEl}>{label}</span>{/if}
+    {#if on}<span class="tip {tip}" class:vis class:slow aria-hidden="true" bind:this={tipEl}>{label}</span>{/if}
   </button>
 {/if}
 
@@ -121,20 +151,18 @@
   .tip.top { bottom: calc(100% + 6px); transform-origin: 50% 100%; }
   /* At the right edge of a row: lined up with the button's right edge, so it never runs past the window. */
   .tip.bottom-end { top: calc(100% + 6px); left: auto; right: 0; transform: scale(.97); transform-origin: 100% 0; }
-  .ib:focus-visible .tip { opacity: 1; transform: translateX(calc(-50% + var(--tip-x, 0px))); }
-  .ib:focus-visible .tip.bottom-end { transform: none; }
-
+  .tip.vis { opacity: 1; transform: translateX(calc(-50% + var(--tip-x, 0px))); }
+  .tip.vis.bottom-end { transform: none; }
+  /* The mouse waits out the delay; a warm tooltip (another just hid) and focus show at once and without the scale. */
+  @media (hover: hover) { .tip.vis.slow { transition-delay: var(--delay-tip); } }
+  .ib.warm .tip { transition-duration: 0s; }
+  @media (prefers-reduced-motion: reduce) {
+    :global(html:not([data-motion='full'])) .tip { transform: translateX(calc(-50% + var(--tip-x, 0px))); }
+    :global(html:not([data-motion='full'])) .tip.bottom-end { transform: none; }
+  }
   @media (hover: hover) {
     .ib:hover { color: var(--text); }
     .ib[aria-pressed='true']:hover { color: var(--accent-text); }
     .outline:hover { border-color: var(--border-strong); }
-    .ib:hover .tip { opacity: 1; transform: translateX(calc(-50% + var(--tip-x, 0px))); transition-delay: var(--delay-tip); }
-    .ib:hover .tip.bottom-end { transform: none; }
-    /* Warm: another tooltip just hid, so this one shows at once and without the scale. */
-    .ib.warm:hover .tip { transition-delay: 0s; transition-duration: 0s; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    :global(html:not([data-motion='full'])) .tip, :global(html:not([data-motion='full'])) .ib:focus-visible .tip { transform: translateX(calc(-50% + var(--tip-x, 0px))); }
-    :global(html:not([data-motion='full'])) .tip.bottom-end { transform: none; }
   }
 </style>

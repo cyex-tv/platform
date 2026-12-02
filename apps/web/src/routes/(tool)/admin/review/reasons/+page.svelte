@@ -107,9 +107,9 @@
             </label>
             {#if editable}
               <span class="tools">
-                <IconButton label="Move up" icon="arrow-up" size="s" disabled={i === 0} onclick={() => moveRow(i, -1)} />
-                <IconButton label="Move down" icon="arrow-down" size="s" disabled={i === rows.length - 1} onclick={() => moveRow(i, 1)} />
-                <IconButton label="Remove" icon="trash" size="s" onclick={() => remove(i)} />
+                <IconButton label="Move up" icon="arrow-up" disabled={i === 0} onclick={() => moveRow(i, -1)} />
+                <IconButton label="Move down" icon="arrow-down" disabled={i === rows.length - 1} onclick={() => moveRow(i, 1)} />
+                <IconButton label="Remove" icon="trash" onclick={() => remove(i)} />
               </span>
             {/if}
           </li>
@@ -133,7 +133,7 @@
   .rows li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; min-height: 48px; padding-right: 6px; }
   .rows li:focus-within { box-shadow: inset 0 0 0 1px var(--accent-border); }
   .no { color: var(--dim); font-size: var(--t-fine); text-align: center; }
-  .field input { width: 100%; height: 44px; border: 0; border-radius: 0; background: transparent; padding-inline: 4px; }
+  .field input { width: 100%; height: var(--ctl-h); border: 0; border-radius: 0; background: transparent; padding-inline: 4px; }
   .field input:focus-visible { outline-offset: -2px; }
   .tools { display: flex; gap: 2px; }
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

@@ -5,6 +5,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { session } from '$lib/tool/session.svelte';
 import { parse } from '$lib/components/browse/params';
+import { goto } from '$app/navigation';
 import Page from './+page.svelte';
 
 const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
@@ -52,5 +53,29 @@ describe('browse page', () => {
     expect(container.querySelector('.tray-col')?.children.length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Adding to/ })).toBeTruthy();
     expect(screen.queryByText(/to add emotes to your channel/)).toBeNull();
+  });
+
+  it('first paint: the grid is cut to 15 rows until it is measured, then the first page is cut to the columns it makes and they are remembered', async () => {
+    session.me = null;
+    session.known = true;
+    const many = Array.from({ length: 120 }, (_, i) => ({ ...items[0], id: `E${i}` }));
+    const wide = { view: parse(new URLSearchParams()), total: 500, items: many, perPage: 120, error: null, late: false } as never;
+    // Unmeasured (jsdom has no layout): clipped, all 120 tiles in the page, the server's page size.
+    const first = render(Page, { data: wide });
+    expect(first.container.querySelector('.results')?.classList.contains('clip')).toBe(true);
+    first.unmount();
+    // Measured at a 6-column width (150 + 16 gap each): 90 tiles shown, no request for more, the columns in a cookie.
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(6 * 150 + 5 * 16);
+    document.cookie = 'cyexCols=; Max-Age=0; Path=/';
+    try {
+      const { container } = render(Page, { data: wide });
+      await waitFor(() => expect(container.querySelector('.results')?.classList.contains('clip')).toBe(false));
+      expect(container.querySelectorAll('.results li[data-id]').length).toBe(90);
+      expect(document.cookie).toContain('cyexCols=6');
+      expect(goto).not.toHaveBeenCalled();
+    } finally {
+      width.mockRestore();
+      document.cookie = 'cyexCols=; Max-Age=0; Path=/';
+    }
   });
 });

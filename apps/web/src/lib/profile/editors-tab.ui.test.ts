@@ -83,6 +83,7 @@ describe('the Editors tab', () => {
     const pencil = await screen.findByRole('button', { name: /^Edit permissions for \W?nora\W?$/ });
     // An icon with its tooltip: no visible "Edit" text button any more.
     expect(pencil.querySelector('svg')).not.toBeNull();
+    await user.hover(pencil); // the tooltip is built on hover or focus
     expect(pencil.querySelector('.tip')?.textContent).toBe(pencil.getAttribute('aria-label'));
     expect(screen.queryByRole('button', { name: /^Edit$/ })).toBeNull();
     await user.click(pencil);

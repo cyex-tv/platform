@@ -264,7 +264,7 @@
             <div class="stage" use:fillDown>
               <div class="strip">
                 <p class="who"><span class="dot" style:--c="var(--node-{graph.byId.get(graph.root)?.kind})"></span><strong><bdi>{rootLabel}</bdi></strong></p>
-                <div class="ctl">
+                <div class="ctl ui-compact">
                   <Segmented label="Layout" size="s" options={[{ value: 'force', label: 'Force' }, { value: 'radial', label: 'Radial' }]} value={layout} onchange={(v) => (layout = v)} />
                   <label class="fix"><input type="checkbox" checked={fixed} disabled={layout !== 'force'} onchange={(e) => setFixed(e.currentTarget.checked)} /><span>Fix layout</span></label>
                   <label class="size"><span class="sl">Node size</span>
@@ -379,7 +379,7 @@
   .fix { display: flex; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--muted); cursor: pointer; }
   .fix input { accent-color: var(--accent); }
   .size { display: flex; align-items: center; gap: 8px; font-size: var(--t-small); color: var(--muted); }
-  .size input { width: 64px; min-height: 30px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .size input { width: 64px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .zoom { display: flex; align-items: center; gap: 2px; }
   .ground { position: relative; min-height: 0; overflow: hidden; }
   .ground :global(.state) { height: 100%; }

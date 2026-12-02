@@ -214,7 +214,7 @@
           <div class="f tid"><UserFilter label="Target account" hideLabel placeholder="Any account" width="100%" value={target} onchange={(id) => apply({ target: id })}
             top={topOf('TARGET')} topKey={targetKey} topLabel="Most entries about" ids={asId} /></div>
         {:else}
-          <input class="ui-input f tid" bind:value={target} oninput={later} placeholder="Target ID" aria-label="Target ID" spellcheck="false" autocomplete="off" />
+          <input class="ui-input f tid" bind:value={target} oninput={later} placeholder="Target ID" aria-label="Target ID" maxlength="64" spellcheck="false" autocomplete="off" />
         {/if}
         <div class="f act"><ActionPicker options={ACTIONS} value={actions} onchange={(list) => apply({ actions: list })} /></div>
         <div class="f date"><DateField label="From" value={from} onchange={(d) => apply({ from: d })} /></div>
@@ -339,7 +339,8 @@
 
   .log td { overflow-wrap: anywhere; }
   .when { width: 1%; white-space: nowrap; }
-  .lead { display: block; min-height: 0; height: auto; margin: 0; line-height: 1.4; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+  .lead::after { content: ''; position: absolute; inset: -3px 0; } /* 24px to hit, no layout change */
+  .lead { position: relative; display: block; min-height: 0; height: auto; margin: 0; line-height: 1.4; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
   .lead:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .entry.on .lead { color: var(--text); font-weight: 700; }
   .by { max-width: 180px; }

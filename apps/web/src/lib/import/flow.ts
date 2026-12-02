@@ -27,6 +27,9 @@ export function shouldPrompt(seen: boolean, sources: readonly Source[]): boolean
   return !seen && offered(sources).length > 0;
 }
 
+/** Where the prompt may open: not while someone is working (the admin and the /me task pages) or signing in. */
+export const promptAllowedOn = (pathname: string) => !/^\/(admin|me|signin|authorize|restore)(\/|$)/.test(pathname);
+
 /** "We found 57 emotes you uploaded on 7TV and 12 on FFZ." */
 export function promptText(sources: readonly Source[]): string {
   const list = offered(sources);

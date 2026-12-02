@@ -271,7 +271,7 @@
   {:else}
     {#if !session.me}
       {#if session.known}
-        <a role="menuitem" class="item" href={signin} tabindex="-1"><Icon name="plus" size={14} /><span>Sign in to add.</span></a>
+        <a role="menuitem" class="item" href={signin} tabindex="-1"><Icon name="plus" size={14} /><span>Sign in to add</span></a>
       {/if}
     {:else if store.error}
       <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => store.refresh()}>

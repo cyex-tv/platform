@@ -72,18 +72,29 @@ describe('profile rows', () => {
   it('the rail is the same public rows for every viewer: active emotes, cosmetics, uploads, standing, sets, activity', () => {
     const rows = profileRail('a1', null, true).flatMap((g) => g.items);
     expect(rows.map((r) => r.label)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Activity']);
-    expect(rows.map((r) => r.href)).toEqual(['/users/a1?s=active', '/users/a1?s=cosmetics', '/users/a1', '/users/a1?s=standing', '/users/a1?s=sets', '/users/a1?s=activity']);
+    expect(rows.map((r) => r.href)).toEqual(['/users/a1?s=active', '/users/a1?s=cosmetics', '/users/a1?s=uploads', '/users/a1?s=standing', '/users/a1?s=sets', '/users/a1?s=activity']);
     expect(RAIL_SECTIONS.every((k) => sectionsFor(NOBODY, true).includes(k))).toBe(true);
     // Nothing that only the owner may open: no /me page, no Overview, Active emotes or Channels.
     expect(rows.some((r) => r.href.startsWith('/me'))).toBe(false);
     expect(profileRail('a1', null, false).flatMap((g) => g.items).map((r) => r.label)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets']);
   });
-  it('links the default section without a parameter', () => {
-    expect(sectionHref('a1', 'uploads')).toBe('/users/a1');
+  it('gives every tab its own address, Uploaded emotes included', () => {
+    expect(sectionHref('a1', 'uploads')).toBe('/users/a1?s=uploads');
     expect(sectionHref('a1', 'sets')).toBe('/users/a1?s=sets');
   });
-  it('falls back to uploads for sections the viewer lacks', () => {
-    expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(NOBODY, true))).toBe('uploads');
+  it('opens the first tab the viewer has when the address names none: Overview for the owner and staff, else Active emotes', () => {
+    const none = new URLSearchParams();
+    expect(sectionFrom(none, sectionsFor(NOBODY, true))).toBe('active');
+    expect(sectionFrom(none, sectionsFor(editor, true))).toBe('active');
+    expect(sectionFrom(none, sectionsFor(mine, true))).toBe('overview');
+    // Exactly one tab is current on the default page, for each viewer.
+    for (const r of [NOBODY, editor, mine]) {
+      const section = sectionFrom(none, sectionsFor(r, true));
+      expect(profileTabs('a1', r, section, '/users/a1', true).filter((t) => t.current)).toHaveLength(1);
+    }
+  });
+  it('falls back to the first tab for sections the viewer lacks', () => {
+    expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(NOBODY, true))).toBe('active');
     expect(sectionFrom(new URLSearchParams('s=sets'), sectionsFor(mine, false))).toBe('sets');
     expect(sectionFrom(new URLSearchParams('s=cosmetics'), sectionsFor(NOBODY, false))).toBe('cosmetics');
   });
@@ -134,12 +145,12 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     expect(sectionFrom(new URLSearchParams('s=notifications'), sectionsFor(mine, true))).toBe('notifications');
     for (const r of visitors) {
       expect(sectionsFor(r, true)).not.toContain('notifications');
-      expect(sectionFrom(new URLSearchParams('s=notifications'), sectionsFor(r, true))).toBe('uploads');
+      expect(sectionFrom(new URLSearchParams('s=notifications'), sectionsFor(r, true))).toBe('active');
       expect(sectionsFor(r, true)).not.toContain('account');
       expect(sectionsFor(r, true)).not.toContain('editors');
       // Asked for by address, someone else gets the public default.
-      expect(sectionFrom(new URLSearchParams('s=account'), sectionsFor(r, true))).toBe('uploads');
-      expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(r, true))).toBe('uploads');
+      expect(sectionFrom(new URLSearchParams('s=account'), sectionsFor(r, true))).toBe('active');
+      expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(r, true))).toBe('active');
     }
     expect(sectionFrom(new URLSearchParams('s=account'), sectionsFor(mine, true))).toBe('account');
     expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(mine, true))).toBe('editors');
@@ -192,10 +203,10 @@ describe('staff on someone else\'s profile', () => {
     expect(labels(NOBODY)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Activity']);
     expect(labels({ ...viewer, staff: { view: true, editors: false, karma: true } })).toEqual(labels(viewer));
   });
-  it('asked by address, staff without the permission fall back to Uploaded emotes', () => {
-    expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(NOBODY, true))).toBe('uploads');
+  it('asked by address, staff without the permission fall back to the first tab', () => {
+    expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(NOBODY, true))).toBe('active');
     expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(viewer, true))).toBe('editors');
-    expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(managerOnly, true))).toBe('uploads');
+    expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(managerOnly, true))).toBe('active');
   });
   it('is not applied on your own account', () => {
     expect(sectionsFor({ ...mine, staff: { view: true, editors: true } }, true)).toEqual(sectionsFor(mine, true));
