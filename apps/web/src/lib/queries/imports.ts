@@ -88,16 +88,7 @@ export const IMPORT_JOB = graphql(`
   }
 `);
 
-// The sign-up prompt shows once: read whether it was dismissed, and dismiss it.
-export const IMPORT_PROMPT_SEEN = graphql(`
-  query ImportPromptSeen {
-    me {
-      id
-      importPromptSeen
-    }
-  }
-`);
-
+// The sign-up prompt shows once: whether it was dismissed comes with `Me` (`importPromptSeen`); this dismisses it.
 export const DISMISS_IMPORT_PROMPT = graphql(`
   mutation DismissImportPrompt {
     dismissImportPrompt
