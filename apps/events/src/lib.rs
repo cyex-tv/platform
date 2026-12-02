@@ -12,7 +12,8 @@
 //!   current topics together would pass the 500 limit (`too_many_topics`).
 //! - Limits: 500 topics, 10 frames a second, 16 KB a frame. Breaking one ends the connection
 //!   with `error`.
-//! - On shutdown the server sends `reconnect` and closes.
+//! - On shutdown the server sends `reconnect` (with `retry_in_ms`, a random 0 to 15 s a client
+//!   may wait before it reconnects, to spread the load) and closes.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -225,6 +226,25 @@ impl Bucket {
     }
 }
 
+/// `reconnect` tells a client to wait a random time under this before it reconnects, so a
+/// deploy does not bring every client back in the same second.
+pub const RECONNECT_SPREAD_MS: u64 = 15_000;
+
+/// A random wait in `0..RECONNECT_SPREAD_MS` for one `reconnect` frame.
+fn retry_in_ms() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    // A freshly seeded hasher is a random number; no extra dependency for this.
+    spread(
+        std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish(),
+    )
+}
+
+fn spread(random: u64) -> u64 {
+    random % RECONNECT_SPREAD_MS
+}
+
 /// Topic changes are saved this long after the first one, not on each: a client that
 /// subscribes to a hundred channels in a burst writes once. A crash loses at most this much,
 /// which resume already tolerates (it replays from the last event the client saw).
@@ -369,7 +389,9 @@ impl Connection {
                 })
             }
             End::Reconnect => {
-                let _ = self.send(frame("reconnect", json!({}))).await;
+                let _ = self
+                    .send(frame("reconnect", json!({ "retry_in_ms": retry_in_ms() })))
+                    .await;
                 Some(CloseFrame {
                     code: 1012,
                     reason: "restarting".into(),
@@ -715,6 +737,15 @@ mod tests {
         let later = t0 + Duration::from_secs(10);
         s.changed(later);
         assert_eq!(s.deadline(), Some(later + SAVE_DELAY));
+    }
+
+    #[test]
+    fn the_reconnect_wait_stays_under_the_spread_and_varies() {
+        assert_eq!(spread(u64::MAX), u64::MAX % RECONNECT_SPREAD_MS);
+        assert!(spread(RECONNECT_SPREAD_MS) == 0);
+        let waits: HashSet<u64> = (0..50).map(|_| retry_in_ms()).collect();
+        assert!(waits.iter().all(|w| *w < RECONNECT_SPREAD_MS));
+        assert!(waits.len() > 1, "{waits:?}");
     }
 
     #[test]
