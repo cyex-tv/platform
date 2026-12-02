@@ -2608,3 +2608,61 @@ async fn one_import_runs_per_account_and_stale_ones_close() {
             .unwrap()
     );
 }
+
+#[tokio::test]
+async fn delete_done_before_removes_old_done_jobs_in_batches() {
+    let db = db!();
+    let mut c = db.pool.acquire().await.unwrap();
+    // 25 000 old done jobs (three batches), plus rows that must stay.
+    sqlx::query(
+        "INSERT INTO jobs (kind, state, updated_at)
+         SELECT 'test.old', 'done', now() - interval '10 days' FROM generate_series(1, 25000)",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    for (state, age) in [
+        ("done", "1 hour"),
+        ("failed", "10 days"),
+        ("queued", "10 days"),
+        ("running", "10 days"),
+    ] {
+        sqlx::query(&format!(
+            "INSERT INTO jobs (kind, state, updated_at) VALUES ('test.keep', '{state}', now() - interval '{age}')"
+        ))
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    let removed = cyex_tv_db::jobs::delete_done_before(&mut c, Utc::now() - Duration::days(7))
+        .await
+        .unwrap();
+    assert_eq!(removed, 25_000);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, 4);
+    assert_eq!(
+        cyex_tv_db::jobs::delete_done_before(&mut c, Utc::now() - Duration::days(7))
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn jobs_indexes_exist() {
+    let db = db!();
+    for name in ["jobs_done_updated", "jobs_open"] {
+        let valid: Option<bool> = sqlx::query_scalar(
+            "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)",
+        )
+        .bind(name)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(valid, Some(true), "{name}");
+    }
+}
+
