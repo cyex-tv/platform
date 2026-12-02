@@ -320,7 +320,7 @@ async fn bad_cursors_are_bad_cursor_and_the_page_size_cap_holds() {
         "a search cursor is no myEmotes cursor: {r}"
     );
 
-    // The cap: at most 100 a page, with a cursor as without.
+    // The cap: at most 300 a page for search, with a cursor as without.
     let r = w
         .gql(
             None,
@@ -329,10 +329,10 @@ async fn bad_cursors_are_bad_cursor_and_the_page_size_cap_holds() {
         )
         .await;
     let page = data(&r, "searchEmotes");
-    assert_eq!(page["perPage"], 100);
-    assert_eq!(ids_of(page).len(), 100);
+    assert_eq!(page["perPage"], 300);
+    assert_eq!(ids_of(page).len(), 102, "the 102 after the first 3");
     assert_eq!(page["total"], 105);
-    assert!(page["next"].is_string(), "2 are left after 3 + 100");
+    assert!(page["next"].is_null(), "nothing is left after 3 + 102");
     let r = w.gql(Some(&owner), MY_EMOTES, json!({ "per": 500 })).await;
     assert_eq!(ids_of(data(&r, "myEmotes")).len(), 100);
     w.db.close().await;
