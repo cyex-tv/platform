@@ -12,10 +12,11 @@
   import { tick } from 'svelte';
   import { page as route } from '$app/state';
   import { gql } from '$lib/api';
-  import { batchState, batchUsage, codeBits, codeShape, codesCsv, customCode, daysText, givesText, LENGTH_MAX, LENGTH_MIN } from '$lib/admin/shop-codes';
+  import { BATCH_STEPS, batchState, batchUsage, codeShape, codesCsv, customCode, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, LENGTH_MAX, LENGTH_MIN, shownProblems } from '$lib/admin/shop-codes';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
   import { copy } from '$lib/clipboard.svelte';
+  import Dialog from '$lib/components/Dialog.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -96,7 +97,7 @@
   }
 
   // The make-a-batch form.
-  let dialog: HTMLDialogElement;
+  let dialog = $state<Dialog>();
   let catalog = $state<Catalog | null>(null);
   let itemChoices = $state<{ id: string; name: string }[]>([]);
   let mode = $state<'generate' | 'custom'>('generate');
@@ -119,7 +120,13 @@
   let days = $state('');
   let checkout = $state(false);
   let priceId = $state('');
-  let tried = $state(false);
+  // Two steps (what it grants, then limits and dates); each shows its mistakes once it was tried.
+  let step = $state(0);
+  let tried = $state<boolean[]>([false, false]);
+  // "Code format" is one line until it is opened (or holds a mistake).
+  let formatOpen = $state(false);
+  // The expiry quick pick last pressed; typing a date by hand clears it.
+  let expiryPick = $state('');
   let saving = $state(false);
   let problem = $state<string | null>(null);
 
@@ -128,26 +135,32 @@
   const opt = (s: string) => (s.trim() ? num(s) : null);
   const custom = $derived(mode === 'custom');
   const inRange = (v: number | null, lo: number, hi: number) => v === null || (v >= lo && v <= hi);
-  const errors = $derived({
-    name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters). Visible to staff only.' : null,
-    prefix: tried && !custom && !/^[A-Za-z0-9]{0,12}$/.test(prefix.trim()) ? 'Enter up to 12 letters or digits, or leave it empty.' : null,
-    own: tried && custom && !customCode(own) ? 'Enter 4 to 32 letters, digits or dashes. No spaces.' : null,
-    amount: tried && !custom && !(num(amount) >= 1 && num(amount) <= 1000) ? 'Enter between 1 and 1.000 codes.' : null,
-    length: tried && !custom && !(num(length) >= LENGTH_MIN && num(length) <= LENGTH_MAX) ? `Enter ${LENGTH_MIN} to ${LENGTH_MAX} characters.` : null,
-    uses: tried && !(num(uses) >= 1 && num(uses) <= 1_000_000) ? 'Enter between 1 and 1.000.000 uses. Each account can redeem a code once.' : null,
-    maxUses: tried && (Number.isNaN(opt(maxUses)) || !inRange(opt(maxUses), 1, 1_000_000)) ? 'Enter 1 to 1.000.000, or leave it empty for no total limit.' : null,
-    perAccount: tried && (Number.isNaN(opt(perAccount)) || !inRange(opt(perAccount), 1, 1000)) ? 'Enter 1 to 1.000, or leave it empty for no limit.' : null,
-    starts: tried && starts && Date.parse(starts) < Date.now() - 60_000 ? 'Choose a time from now on, or leave it empty to start now.' : null,
+  const problems = $derived({
+    name: (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters). Visible to staff only.' : null,
+    prefix: !custom && !/^[A-Za-z0-9]{0,12}$/.test(prefix.trim()) ? 'Enter up to 12 letters or digits, or leave it empty.' : null,
+    own: custom && !customCode(own) ? 'Enter 4 to 32 letters, digits or dashes. No spaces.' : null,
+    amount: !custom && !(num(amount) >= 1 && num(amount) <= 1000) ? 'Enter between 1 and 1.000 codes.' : null,
+    length: !custom && !(num(length) >= LENGTH_MIN && num(length) <= LENGTH_MAX) ? `Enter ${LENGTH_MIN} to ${LENGTH_MAX} characters.` : null,
+    uses: !(num(uses) >= 1 && num(uses) <= 1_000_000) ? 'Enter between 1 and 1.000.000 uses. Each account can redeem a code once.' : null,
+    maxUses: (Number.isNaN(opt(maxUses)) || !inRange(opt(maxUses), 1, 1_000_000)) ? 'Enter 1 to 1.000.000, or leave it empty for no total limit.' : null,
+    perAccount: (Number.isNaN(opt(perAccount)) || !inRange(opt(perAccount), 1, 1000)) ? 'Enter 1 to 1.000, or leave it empty for no limit.' : null,
+    starts: starts && Date.parse(starts) < Date.now() - 60_000 ? 'Choose a time from now on, or leave it empty to start now.' : null,
     expires:
-      tried && expires && (Date.parse(expires) <= Date.now() || (starts && Date.parse(expires) <= Date.parse(starts)))
+      expires && (Date.parse(expires) <= Date.now() || (starts && Date.parse(expires) <= Date.parse(starts)))
         ? 'Choose a time in the future and after the start, or leave it empty.'
         : null,
-    note: tried && note.trim().length > 500 ? 'Keep the note to 500 characters.' : null,
-    days: tried && (Number.isNaN(opt(days)) || !inRange(opt(days), 1, 3650)) ? 'Enter 1 to 3.650 days, or leave it empty.' : null,
-    price: tried && checkout && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID, like pri_01h…' : null,
-    gives: tried && !itemId && badgeIds.length + paintIds.length + eventIds.length === 0 && !opt(days) ? 'Select a shop item, an event, a badge or paint, or days of subscription.' : null,
+    note: note.trim().length > 500 ? 'Keep the note to 500 characters.' : null,
+    days: (Number.isNaN(opt(days)) || !inRange(opt(days), 1, 3650)) ? 'Enter 1 to 3.650 days, or leave it empty.' : null,
+    price: checkout && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID, like pri_01h…' : null,
+    gives: !itemId && badgeIds.length + paintIds.length + eventIds.length === 0 && !opt(days) ? 'Select a shop item, an event, a badge or paint, or days of subscription.' : null,
   });
-  const invalid = $derived(Object.values(errors).some(Boolean));
+  // What the form shows: only the mistakes on steps already tried.
+  const errors = $derived(shownProblems(problems, tried));
+  // Anything typed or picked: Escape and a click outside ask before throwing it away.
+  const dirty = $derived(
+    !!(name || prefix || own || maxUses || starts || expires || note || itemId || days || checkout || priceId || badgeIds.length || paintIds.length) ||
+      mode !== 'generate' || amount !== '10' || length !== '12' || uses !== '1' || perAccount !== '1',
+  );
   const shape = $derived(custom ? (customCode(own) ?? 'YOUR-CODE') : codeShape(prefix, num(length) || 0));
 
   function make(d: { shopItems: { id: string; name: string }[]; catalog: Catalog; events: { id: string; title: string }[] }) {
@@ -175,9 +188,38 @@
     days = '';
     checkout = false;
     priceId = '';
-    tried = false;
+    step = 0;
+    tried = [false, false];
+    formatOpen = false;
+    expiryPick = '';
     problem = null;
-    dialog.showModal();
+    dialog?.open();
+  }
+
+  async function focusFirst(invalidOnly = false) {
+    await tick();
+    const root = dialog?.element();
+    (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? (invalidOnly ? null : root?.querySelector<HTMLElement>('.body input, .body [role="radio"][tabindex="0"]')))?.focus();
+  }
+  /** Checks the steps up to `upTo`; on a mistake goes to its step, opens what hides it and focuses it. */
+  async function check(upTo: number): Promise<boolean> {
+    tried = tried.map((t, i) => t || i <= upTo);
+    const bad = firstBadStep(problems, upTo);
+    if (bad < 0) return true;
+    step = bad;
+    if (FORMAT_FIELDS.some((f) => problems[f as keyof typeof problems])) formatOpen = true;
+    // The errors render after `tried` flips: wait for them before looking for the first one.
+    await focusFirst(true);
+    return false;
+  }
+  async function forward() {
+    if (!(await check(0))) return;
+    step = 1;
+    await focusFirst();
+  }
+  async function back() {
+    step = 0;
+    await focusFirst();
   }
 
   // Arriving from an event's Grant tab (?event=<id>) opens the form with that event picked.
@@ -189,6 +231,19 @@
   });
 
   // Expiry quick picks, counted from the start (or now).
+  const EXPIRY = [
+    { value: '1', label: '1 day' },
+    { value: '7', label: '7 days' },
+    { value: '30', label: '30 days' },
+    { value: 'month', label: 'Month end' },
+    { value: 'never', label: 'Never' },
+  ];
+  const DAYS = [7, 30, 90].map((n) => ({ value: String(n), label: daysText(n) }));
+  function pickExpiry(v: string) {
+    expiryPick = v;
+    if (v === 'never') expires = '';
+    else expireIn(v === 'month' ? 'month' : Number(v));
+  }
   function expireIn(daysFrom: number | 'month') {
     const from = starts ? new Date(starts) : new Date();
     const d = new Date(from);
@@ -205,13 +260,9 @@
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (saving) return;
-    tried = true;
-    if (invalid) {
-      // The errors render after `tried` flips: wait for them before looking for the first one.
-      await tick();
-      dialog.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-      return;
-    }
+    // Enter on the first step goes on; the one mutation is sent from the last.
+    if (step < BATCH_STEPS.length - 1) return void forward();
+    if (!(await check(BATCH_STEPS.length - 1))) return;
     saving = true;
     problem = null;
     try {
@@ -239,7 +290,7 @@
           },
         })
       ).createCodeBatch;
-      dialog.close();
+      dialog?.close();
       codesDialog.show(r.batch.name, r.codes, r.batch.id ? codesCsv(r.batch, r.codes) : null, Boolean(r.batch.custom));
       await L.reload();
       loadShopCounts();
@@ -483,88 +534,28 @@
     {/snippet}
   </Split>
 
-  <dialog class="ui-dialog wide" bind:this={dialog} aria-labelledby="batch-title">
-    <form onsubmit={save} novalidate>
-      <div class="body">
-        <h2 id="batch-title">New codes</h2>
-        <div class="shape" aria-live="polite">
-          <code>{shape}</code>
-          <span class="dim">{custom ? 'One code, typed by you' : `${count(num(amount) || 0)} ${num(amount) === 1 ? 'code' : 'codes'} · ${codeBits(num(length) || 0)} random bits each · no 0, 1, I, L or O`}</span>
-        </div>
-        <h3 class="adm-label">Code</h3>
-        <div>
+  <Dialog bind:this={dialog} title="New codes" wide class="batch-dialog" busy={saving} guard={dirty} onsubmit={save}>
+    <ol class="steps" aria-label="Steps">
+      {#each BATCH_STEPS as st, i (st.label)}
+        <li class:on={step === i} class:done={step > i} aria-current={step === i ? 'step' : undefined}>
+          {#if i < step}<button type="button" onclick={back}><span class="no">{i + 1}</span>{st.label}</button>{:else}<span class="st"><span class="no">{i + 1}</span>{st.label}</span>{/if}
+        </li>
+      {/each}
+    </ol>
+    {#if step === 0}
+      <div>
           <label class="adm-lv">
             <span class="l">Name<small>For staff</small></span>
             <span class="v"><input class="ui-input" bind:value={name} maxlength="64" aria-invalid={errors.name ? 'true' : undefined} />{#if errors.name}<span class="ui-error" role="alert">{errors.name}</span>{/if}</span>
           </label>
-          <div class="adm-lv">
-            <span class="l">Kind</span>
-            <span class="v"><Segmented label="Kind" size="s" options={[{ value: 'generate', label: 'Generate codes' }, { value: 'custom', label: 'My own code' }]} value={mode} onchange={(v) => (mode = v)} /></span>
-          </div>
-          {#if custom}
-            <label class="adm-lv">
-              <span class="l">Code<small>4 to 32, letters, digits, dashes</small></span>
-              <span class="v"><input class="ui-input mono" bind:value={own} maxlength="32" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-invalid={errors.own ? 'true' : undefined} />{#if errors.own}<span class="ui-error" role="alert">{errors.own}</span>{/if}</span>
-            </label>
-          {:else}
-            <label class="adm-lv">
-              <span class="l">Prefix<small>Optional, up to 12</small></span>
-              <span class="v"><input class="ui-input mono" bind:value={prefix} maxlength="12" autocapitalize="characters" autocomplete="off" aria-invalid={errors.prefix ? 'true' : undefined} />{#if errors.prefix}<span class="ui-error" role="alert">{errors.prefix}</span>{/if}</span>
-            </label>
-            <label class="adm-lv">
-              <span class="l">How many codes<small>1 to 1.000</small></span>
-              <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={amount} aria-invalid={errors.amount ? 'true' : undefined} />{#if errors.amount}<span class="ui-error" role="alert">{errors.amount}</span>{/if}</span>
-            </label>
-            <label class="adm-lv">
-              <span class="l">Length<small>{LENGTH_MIN} to {LENGTH_MAX} characters</small></span>
-              <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={length} aria-invalid={errors.length ? 'true' : undefined} />{#if errors.length}<span class="ui-error" role="alert">{errors.length}</span>{/if}</span>
-            </label>
-          {/if}
-        </div>
-        <h3 class="adm-label sect">Limits</h3>
-        <div>
-          <label class="adm-lv">
-            <span class="l">Uses per code<small>Once per account</small></span>
-            <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={uses} aria-invalid={errors.uses ? 'true' : undefined} />{#if errors.uses}<span class="ui-error" role="alert">{errors.uses}</span>{/if}</span>
-          </label>
-          <label class="adm-lv">
-            <span class="l">Total uses<small>Empty: no total limit</small></span>
-            <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={maxUses} aria-invalid={errors.maxUses ? 'true' : undefined} />{#if errors.maxUses}<span class="ui-error" role="alert">{errors.maxUses}</span>{/if}</span>
-          </label>
-          <label class="adm-lv">
-            <span class="l">Codes per account<small>Empty: no limit</small></span>
-            <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={perAccount} aria-invalid={errors.perAccount ? 'true' : undefined} />{#if errors.perAccount}<span class="ui-error" role="alert">{errors.perAccount}</span>{/if}</span>
-          </label>
-        </div>
-        <h3 class="adm-label sect">Valid</h3>
-        <div>
-          <label class="adm-lv">
-            <span class="l">Starts<small>Empty: now · your time zone</small></span>
-            <span class="v"><input class="ui-input" type="datetime-local" bind:value={starts} aria-invalid={errors.starts ? 'true' : undefined} />{#if errors.starts}<span class="ui-error" role="alert">{errors.starts}</span>{/if}</span>
-          </label>
-          <label class="adm-lv">
-            <span class="l">Expires<small>Empty: never</small></span>
-            <span class="v"><input class="ui-input" type="datetime-local" bind:value={expires} aria-invalid={errors.expires ? 'true' : undefined} />{#if errors.expires}<span class="ui-error" role="alert">{errors.expires}</span>{/if}</span>
-          </label>
-          <div class="adm-lv">
-            <span class="l"></span>
-            <span class="v picks" role="group" aria-label="Expire after">
-              {#each [[1, '1 day'], [7, '7 days'], [30, '30 days'], ['month', 'End of month']] as const as [v, label] (label)}
-                <button class="ui-btn secondary small" type="button" onclick={() => expireIn(v)}>{label}</button>
-              {/each}
-              {#if expires}<button class="ui-btn secondary small" type="button" onclick={() => (expires = '')}>Never</button>{/if}
-            </span>
-          </div>
-        </div>
-        <h3 class="adm-label sect">Grants</h3>
-        <label class="adm-lv">
-          <span class="l">Subscription<small>Days, added after a running one</small></span>
+        <div class="adm-lv">
+          <span class="l" id="cb-days">Subscription<small>Days, added after a running one</small></span>
           <span class="v">
-            <input class="ui-input adm-num" inputmode="numeric" bind:value={days} placeholder="None" aria-invalid={errors.days ? 'true' : undefined} />
-            <span class="picks">{#each [7, 30, 90] as n (n)}<button class="ui-btn secondary small" type="button" onclick={() => (days = String(n))}>{daysText(n)}</button>{/each}</span>
+            <input class="ui-input adm-num" inputmode="numeric" bind:value={days} placeholder="None" aria-labelledby="cb-days" aria-invalid={errors.days ? 'true' : undefined} />
+            <Segmented label="Subscription days" size="s" options={DAYS} value={days.trim()} onchange={(v) => (days = v)} />
             {#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}
           </span>
-        </label>
+        </div>
         {#if itemChoices.length}
           <label class="adm-lv">
             <span class="l">Shop item</span>
@@ -591,8 +582,8 @@
         {:else if errors.gives}
           <p class="ui-error" role="alert">{errors.gives}</p>
         {/if}
-        <h3 class="adm-label sect">Checkout</h3>
-        <div>
+      </div>
+      <div class="sect">
           <label class="ui-check"><input type="checkbox" bind:checked={checkout} />Redeeming goes through a Paddle checkout first</label>
           <p class="hint">Like the cyex deck’s Supporter+ codes: the person enters payment details in Paddle’s checkout (for example a free trial of a subscription price), and the code gives its rewards only once Paddle confirms it. A use is held for an hour while the checkout is open.</p>
           {#if checkout}
@@ -602,19 +593,81 @@
             </label>
           {/if}
         </div>
-        <h3 class="adm-label sect">Note</h3>
+    {:else}
+      <div>
+        {#if formatOpen}
+          <div class="adm-lv">
+            <span class="l">Code format<small>{formatLine(custom, shape, num(amount), num(length))}</small></span>
+            <span class="v"><Segmented label="Kind" size="s" options={[{ value: 'generate', label: 'Generate codes' }, { value: 'custom', label: 'My own code' }]} value={mode} onchange={(v) => (mode = v)} /></span>
+          </div>
+          {#if custom}
+            <label class="adm-lv">
+              <span class="l">Code<small>4 to 32, letters, digits, dashes</small></span>
+              <span class="v"><input class="ui-input mono" bind:value={own} maxlength="32" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-invalid={errors.own ? 'true' : undefined} />{#if errors.own}<span class="ui-error" role="alert">{errors.own}</span>{/if}</span>
+            </label>
+          {:else}
+            <label class="adm-lv">
+              <span class="l">Prefix<small>Optional, up to 12</small></span>
+              <span class="v"><input class="ui-input mono" bind:value={prefix} maxlength="12" autocapitalize="characters" autocomplete="off" aria-invalid={errors.prefix ? 'true' : undefined} />{#if errors.prefix}<span class="ui-error" role="alert">{errors.prefix}</span>{/if}</span>
+            </label>
+            <label class="adm-lv">
+              <span class="l">How many codes<small>1 to 1.000</small></span>
+              <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={amount} aria-invalid={errors.amount ? 'true' : undefined} />{#if errors.amount}<span class="ui-error" role="alert">{errors.amount}</span>{/if}</span>
+            </label>
+            <label class="adm-lv">
+              <span class="l">Length<small>{LENGTH_MIN} to {LENGTH_MAX} characters</small></span>
+              <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={length} aria-invalid={errors.length ? 'true' : undefined} />{#if errors.length}<span class="ui-error" role="alert">{errors.length}</span>{/if}</span>
+            </label>
+          {/if}
+        {:else}
+          <div class="adm-lv">
+            <span class="l">Code format</span>
+            <span class="v fmt"><code aria-live="polite">{formatLine(custom, shape, num(amount), num(length))}</code><button class="ui-btn secondary small" type="button" aria-expanded="false" onclick={() => ((formatOpen = true), void focusFirst())}>Change</button></span>
+          </div>
+        {/if}
+      </div>
+      <div class="sect">
+          <label class="adm-lv">
+            <span class="l">Uses per code<small>Once per account</small></span>
+            <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={uses} aria-invalid={errors.uses ? 'true' : undefined} />{#if errors.uses}<span class="ui-error" role="alert">{errors.uses}</span>{/if}</span>
+          </label>
+          <label class="adm-lv">
+            <span class="l">Total uses<small>Empty: no total limit</small></span>
+            <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={maxUses} aria-invalid={errors.maxUses ? 'true' : undefined} />{#if errors.maxUses}<span class="ui-error" role="alert">{errors.maxUses}</span>{/if}</span>
+          </label>
+          <label class="adm-lv">
+            <span class="l">Codes per account<small>Empty: no limit</small></span>
+            <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={perAccount} aria-invalid={errors.perAccount ? 'true' : undefined} />{#if errors.perAccount}<span class="ui-error" role="alert">{errors.perAccount}</span>{/if}</span>
+          </label>
+          <label class="adm-lv">
+            <span class="l">Starts<small>Empty: now · your time zone</small></span>
+            <span class="v"><input class="ui-input" type="datetime-local" bind:value={starts} aria-invalid={errors.starts ? 'true' : undefined} />{#if errors.starts}<span class="ui-error" role="alert">{errors.starts}</span>{/if}</span>
+          </label>
+        <div class="adm-lv">
+          <span class="l" id="cb-exp">Expires<small>Empty: never</small></span>
+          <span class="v">
+            <input class="ui-input" type="datetime-local" bind:value={expires} oninput={() => (expiryPick = '')} aria-labelledby="cb-exp" aria-invalid={errors.expires ? 'true' : undefined} />
+            <Segmented label="Expire after" size="s" options={EXPIRY} value={expires ? expiryPick : 'never'} onchange={pickExpiry} />
+            {#if errors.expires}<span class="ui-error" role="alert">{errors.expires}</span>{/if}
+          </span>
+        </div>
         <label class="adm-lv">
           <span class="l">Note<small>Staff only · {count(note.trim().length)} / 500</small></span>
           <span class="v"><textarea class="ui-input" rows="2" bind:value={note} maxlength="500" aria-invalid={errors.note ? 'true' : undefined}></textarea>{#if errors.note}<span class="ui-error" role="alert">{errors.note}</span>{/if}</span>
         </label>
-        {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       </div>
-      <footer>
-        <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
+    {/if}
+    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    {#snippet footer()}
+      <button class="ui-btn secondary" type="button" onclick={() => dialog?.close()}>Cancel</button>
+      {#if step === 0}
+        <button class="ui-btn primary" type="submit">Next</button>
+      {:else}
+        <button class="ui-btn secondary" type="button" onclick={back}>Back</button>
         <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Creating…' : custom ? 'Create code' : 'Create codes'}</button>
-      </footer>
-    </form>
-  </dialog>
+      {/if}
+    {/snippet}
+  </Dialog>
 
   <CodesDialog bind:this={codesDialog} />
 </Gate>
@@ -630,23 +683,35 @@
   .tag { margin-left: 6px; font-size: var(--t-fine); font-weight: 600; color: var(--accent-text); }
   .pk { font-weight: 600; }
   .dim { color: var(--dim); }
-  .wide { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
-  form { max-height: calc(100dvh - 24px); grid-template-rows: minmax(0, 1fr) auto; }
-  .body { overflow-y: auto; overscroll-behavior: contain; }
-  h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
-  .sect { padding-top: 12px; border-top: 1px solid var(--border); }
+  /* The two steps: a quiet numbered line under the title; the current one is bold, a finished one is a way back. */
+  .steps { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: -6px 0 0; padding: 0 0 10px; list-style: none; border-bottom: 1px solid var(--border); font-size: var(--t-small); color: var(--dim); }
+  .steps li { display: flex; min-width: 0; }
+  .steps .st, .steps button { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-s); padding: 0; border: 0; background: none; font: inherit; color: inherit; }
+  .steps button { cursor: pointer; color: var(--muted); border-radius: var(--radius); }
+  .steps button:active { opacity: .6; }
+  .steps .on { color: var(--text); font-weight: 700; }
+  .no { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border-strong); border-radius: 50%; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 600; }
+  .steps .on .no { border-color: var(--accent-border); color: var(--accent-text); }
+  @media (hover: hover) { .steps button:hover { color: var(--text); } }
+  @media (hover: none) and (pointer: coarse) { .steps .st, .steps button { min-height: 44px; } }
+  .sect { border-top: 1px solid var(--border); }
+  /* Room for a field and its quick picks side by side; the second step is shorter, so the footer stays at the
+     bottom of the size the dialog opened at (it never shrinks while open). */
+  :global(.batch-dialog.ui-dialog) { width: min(720px, calc(100vw - 24px)); }
+  :global(.batch-dialog[open]) { display: flex; flex-direction: column; }
+  :global(.batch-dialog > form) { flex: 1 0 auto; grid-template-rows: minmax(0, 1fr) auto; }
+  :global(.batch-dialog .body) { align-content: start; }
+  /* Quick picks sit in the field's row at the field's height. */
+  .adm-lv .v { --seg-h: var(--ctl-h); }
+  .fmt code { flex: 1 1 200px; min-width: 0; font-family: var(--font-mono); font-size: var(--t-fine); color: var(--muted); overflow-wrap: anywhere; }
   .mono { font-family: var(--font-mono); }
   .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }
-  .adm-lv .v .ui-input.adm-num { flex: 0 1 120px; }
+  .adm-lv .v .ui-input.adm-num { flex: 0 1 96px; }
   .adm-lv .v .ui-error { flex-basis: 100%; }
   .evs { display: grid; gap: 4px; }
   .ev { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: var(--t-small); }
   .adm-lv.top { align-items: start; }
-  .picks { display: flex; flex-wrap: wrap; gap: 6px; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
-  .shape { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
-  .shape code { font-family: var(--font-mono); font-size: var(--t-ui); letter-spacing: .06em; overflow-wrap: anywhere; }
-  .shape .dim { font-size: var(--t-fine); }
   .own { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
   .own code { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--font-mono); font-size: var(--t-ui); overflow-wrap: anywhere; }
   .note-text { margin: 8px 0 0; font-size: var(--t-small); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
