@@ -40,6 +40,8 @@
     label: string;
     loading?: boolean;
     skeletons?: number;
+    /** Exactly this many columns (a wide screen where the page can't fill more); else as many as fit. */
+    columns?: number;
     eager?: number;
     ranked?: boolean;
     selecting: boolean;
@@ -53,7 +55,7 @@
     /** What the tile menu adds here (a set's Remove, Delete emote). */
     extras?: MenuExtras;
   };
-  let { items, label, loading = false, skeletons = 10, eager = 0, ranked = false, selecting, sel, onstep, onstart, onstop, extras }: Props = $props();
+  let { items, label, loading = false, skeletons = 10, columns, eager = 0, ranked = false, selecting, sel, onstep, onstart, onstop, extras }: Props = $props();
   // The set Add goes to: emotes already in it get an "In set" mark (the tile menu says Remove for them).
   const held = $derived.by(() => {
     const t = store.current;
@@ -369,7 +371,7 @@
   ondragend={endDrag}
 >
   {#if long}<a class="skip" href="#{endId}" onclick={skip}>Skip results</a>{/if}
-  <ul class="grid" aria-label={label} aria-busy={loading}>
+  <ul class="grid" class:capped={columns} style:--cols={columns} aria-label={label} aria-busy={loading}>
     {#each items as e, i (e.id)}
       <li data-id={e.id}>
         <EmoteTile
@@ -445,6 +447,7 @@
   .end { position: absolute; width: 0; height: 0; outline: none; }
   .grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px;
     grid-template-columns: repeat(auto-fill, minmax(var(--emote-tile), 1fr)); }
+  .grid.capped { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
   li { position: relative; min-width: 0; }
   /* Long-press is ours on touch: no link callout, no text selection. */
   .pick-area :global(.tile) { -webkit-touch-callout: none; }
