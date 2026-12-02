@@ -1079,14 +1079,18 @@ pub async fn account_profile(
         .collect();
     // A channel may show another account's set (ADR 0048): one anyone may open, so not one of
     // an account whose deletion is pending.
-    let mut by_id: std::collections::HashMap<Uuid, Set> = HashMap::new();
-    for set in sets::get_many(&mut conn, &set_ids)
+    // The account's own sets show; the others go through the module's rule once, for all.
+    let (own, others): (Vec<Set>, Vec<Set>) = sets::get_many(&mut conn, &set_ids)
         .await
         .map_err(db_error)?
+        .into_iter()
+        .partition(|set| set.owner_account_id == Some(id));
+    let mut by_id: std::collections::HashMap<Uuid, Set> = HashMap::new();
+    for set in own
+        .into_iter()
+        .chain(visible_sets(&mut conn, None, others).await?)
     {
-        if set.owner_account_id == Some(id) || may_view(&mut conn, None, &set).await? {
-            by_id.insert(set.id, set);
-        }
+        by_id.insert(set.id, set);
     }
     let active_sets = channel_rows
         .into_iter()
