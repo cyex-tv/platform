@@ -37,7 +37,7 @@ impl EmoteQuery {
     }
 
     /// Approved, listed emotes by name and tag, best match first, then the most used.
-    /// `perPage` is 1 to 100, default 50. `nsfw` is retired and changes nothing: NSFW emotes
+    /// `perPage` is 1 to 300, default 50. `nsfw` is retired and changes nothing: NSFW emotes
     /// aren't allowed, so none is ever listed. `sort` is
     /// `RELEVANCE` (default: best match, then most used), `TOP` (most used, then name), `NEW`
     /// (newest first) or `TRENDING` (most channels added it in `window`, net of removals, then

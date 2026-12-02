@@ -111,6 +111,9 @@ pub enum Paged {
 /// rule. Changing a number here changes behaviour for clients (the extension and the deck read
 /// these), so a number only moves with an ADR.
 pub const OVERRIDES: &[(Paged, PageParams)] = &[
+    // Emote search: the site shows 15 whole rows of tiles at every width (up to 20 columns on a
+    // 4K screen), so its page is larger. Additive: the default and anything below 100 are as before.
+    (Paged::SearchEmotes, PageParams::new(50, 300)),
     // Account search: short pages, and the rate limit counts every call.
     (Paged::SearchAccounts, PageParams::new(20, 50)),
     // A set page: chat clients read whole sets, which can hold up to 1.000 emotes.
@@ -162,9 +165,18 @@ mod tests {
     }
 
     #[test]
+    fn emote_search_pages_up_to_300_for_full_rows_on_wide_screens() {
+        let p = Paged::SearchEmotes.paging(Some(2), Some(300));
+        assert_eq!((p.per_page, p.limit, p.offset), (300, 300, 300));
+        let p = Paged::SearchEmotes.paging(Some(1), Some(100_000));
+        assert_eq!(p.per_page, 300);
+        assert_eq!(Paged::SearchEmotes.paging(None, None).per_page, 50);
+    }
+
+    #[test]
     fn the_rule_is_50_and_100_and_only_the_table_differs() {
         assert_eq!(PageParams::STANDARD, PageParams::new(50, 100));
-        assert_eq!(Paged::SearchEmotes.params(), PageParams::STANDARD);
+        assert_eq!(Paged::SearchEmotes.params(), PageParams::new(50, 300));
         assert_eq!(Paged::Audit.params(), PageParams::STANDARD);
         // The numbers each list had before the rule: no behaviour change.
         assert_eq!(Paged::SearchAccounts.params(), PageParams::new(20, 50));

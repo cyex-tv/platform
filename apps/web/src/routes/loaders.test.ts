@@ -13,7 +13,8 @@ vi.mock('$lib/components/emote/data', () => ({
 
 const { ApiError } = await import('$lib/api');
 const { SEARCH, SEARCH_BY_OWNER, ACCOUNT_PROFILE, ACCOUNT_COSMETICS, EMOTE, PUBLIC_SET, SHOP_ITEMS } = await import('$lib/queries');
-const { PER_PAGE } = await import('$lib/components/browse/params');
+const { ROWS, gridColumns, perPageFor } = await import('$lib/components/browse/params');
+const PER_PAGE = perPageFor(6);
 
 const fetch = vi.fn() as unknown as typeof globalThis.fetch;
 const at = (path: string) => new URL(`http://localhost${path}`);
@@ -22,6 +23,7 @@ const call = (load: unknown, event: Record<string, unknown>) => (load as (e: unk
 
 beforeEach(() => {
   gql.mockReset();
+  gridColumns.set(6);
 });
 
 describe('/search', () => {
@@ -39,14 +41,15 @@ describe('/search', () => {
     expect(out.error).toBeNull();
   });
 
-  it('a link with page=3 loads that one page of 100, with the total', async () => {
+  it('a link with page=3 loads that one page of whole rows, with the total', async () => {
     gql.mockImplementation(async (_d: unknown, v: { page: number }) => ({ searchEmotes: { total: PER_PAGE * 2 + 1, items: [{ id: `p${v.page}` }] } }));
     const out = await call(await page(), { url: at('/search?q=a&page=3') });
-    expect(PER_PAGE).toBe(100);
+    expect(PER_PAGE).toBe(6 * ROWS);
     expect(gql.mock.calls.map(([, v]) => v.page)).toEqual([3]);
-    expect(gql.mock.calls[0][1]).toMatchObject({ perPage: 100 });
+    expect(gql.mock.calls[0][1]).toMatchObject({ perPage: 90 });
+    expect(out.perPage).toBe(90);
     expect(out.view.page).toBe(3);
-    expect(out.total).toBe(201);
+    expect(out.total).toBe(PER_PAGE * 2 + 1);
     expect(out.items.map((i: { id: string }) => i.id)).toEqual(['p3']);
   });
 

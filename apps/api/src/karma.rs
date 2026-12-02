@@ -10,10 +10,14 @@
 //! rest. Every write first folds the decay in, so it is taken once.
 //!
 //! Amendment 2: a listing verdict on an emote its owner kept unlisted (no listing asked for)
-//! never moves karma (a removal by staff still costs), imports never earn, and
+//! never moves karma (a removal by staff still costs), and
 //! staff can grant an account instant approval directly (`accounts.instant_approval_at`), which
 //! pauses its rating: nothing changes it and no decay runs until the flag is removed, and then
 //! the decay clock goes on from where it stood.
+//!
+//! Amendment 3 (owner, 2026/12/02), replacing "imports never earn": every emote that comes in
+//! through an import gives its owner a flat +1 (`imported` in the history), without touching the
+//! streak, and not while the rating is paused. Past imports were paid out once by a migration.
 
 use chrono::{DateTime, Duration, Utc};
 use cyex_tv_auth::Caller;
@@ -43,6 +47,8 @@ pub const REMOVED: i32 = 10;
 /// Lost for every full [`DECAY_DAYS`] since the last upload (any upload or import, approved or
 /// not), never below [`DECAY_FLOOR`].
 pub const DECAY: i32 = 10;
+/// What an imported emote adds, whatever the streak (amendment 3).
+pub const IMPORTED: i32 = 1;
 /// Decay alone never takes points below this (owner, 2026/11/30): at or under it, time takes
 /// nothing. Penalties still go down to [`FLOOR`].
 pub const DECAY_FLOOR: i32 = 0;
@@ -110,6 +116,16 @@ pub fn uploaded(k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma {
         decay_from: Some(now),
         decayed_periods: 0,
         ..folded(k, now)
+    }
+}
+
+/// `k` after one of its emotes came in through an import at `now` (amendment 3): the decay clock
+/// starts again as for an upload, and the points go up by a flat 1. The streak stays.
+pub fn imported(k: &karma::Karma, now: DateTime<Utc>) -> karma::Karma {
+    let k = uploaded(k, now);
+    karma::Karma {
+        points: k.points.saturating_add(IMPORTED),
+        ..k
     }
 }
 
@@ -275,6 +291,20 @@ pub async fn upload_made(conn: &mut PgConnection, owner: Uuid) -> ApiResult<()> 
     let now = Utc::now();
     let events = decay_events(&k, now);
     write(conn, owner, &uploaded(&k, now), &events).await
+}
+
+/// `emote` came in through an import (amendment 3): `owner` earns a flat +1 and the decay clock
+/// starts again, after the decay due so far is folded in and written. Nothing while the rating is
+/// paused. In the import's transaction.
+pub async fn import_made(conn: &mut PgConnection, owner: Uuid, emote: Uuid) -> ApiResult<()> {
+    if paused_since(&mut *conn, owner).await?.is_some() {
+        return Ok(());
+    }
+    let k = karma::lock(&mut *conn, owner).await.map_err(db_error)?;
+    let now = Utc::now();
+    let after = imported(&k, now);
+    let events = change_events(&k, &after, now, KarmaEventKind::Imported, Some(emote), None);
+    write(conn, owner, &after, &events).await
 }
 
 /// A reviewer approved `emote`'s public listing: its owner earns, once per emote. An emote that
@@ -699,6 +729,37 @@ mod tests {
         let k = penalized(&k, DENIED, at(0));
         assert_eq!(k.points, 126);
         assert!(view(&k, at(0), None).instant_approval);
+    }
+
+    #[test]
+    fn an_import_adds_one_and_keeps_the_streak() {
+        let now = at(35);
+        let after = imported(&k(40, 12, Some(0)), now);
+        assert_eq!((after.points, after.streak), (40 - DECAY + IMPORTED, 12));
+        assert_eq!(after.decay_from, Some(now));
+        assert_eq!(after.decayed_periods, 0);
+        let fresh = imported(&k(0, 0, None), now);
+        assert_eq!((fresh.points, fresh.streak), (1, 0));
+        let below = imported(&k(-5, 0, None), now);
+        assert_eq!(below.points, -4);
+    }
+
+    #[test]
+    fn an_import_writes_the_decay_then_one_imported_change() {
+        let now = at(35);
+        let before = k(20, 3, Some(0));
+        let events = change_events(
+            &before,
+            &imported(&before, now),
+            now,
+            KarmaEventKind::Imported,
+            None,
+            None,
+        );
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].kind, "decay");
+        assert_eq!((events[1].kind, events[1].delta), ("imported", 1));
+        assert_eq!(events[1].points_after, 11);
     }
 
     #[test]

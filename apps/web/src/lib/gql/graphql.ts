@@ -555,6 +555,8 @@ export type KarmaEventKind =
   | 'DECAY'
   /** Staff denied an upload's public listing, rejected it, or unlisted it. */
   | 'DENIED'
+  /** One of its emotes came in through an import (amendment 3): a flat +1. */
+  | 'IMPORTED'
   /** Staff deleted or took down an upload. */
   | 'REMOVED'
   /** Staff reset the standing. */
