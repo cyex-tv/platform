@@ -45,7 +45,8 @@ export const DEFAULT_COLUMNS = 8;
 
 /** The grid's smallest column and its gap, as the CSS has them (BrowseGrid): phones differ from the rest. */
 export function tileSpec(viewport: number, tileMin = 150): { min: number; gap: number } {
-  return viewport < 640 ? { min: 140, gap: 8 } : { min: tileMin, gap: 16 };
+  // 136 on phones so two tiles fit a 320px screen (280px of room: 2 x 136 + 8).
+  return viewport < 640 ? { min: 136, gap: 8 } : { min: tileMin, gap: 16 };
 }
 
 /** The columns `repeat(auto-fill, minmax(min, 1fr))` makes in `width` px: floor((width + gap) / (min + gap)), at least 1. */
@@ -60,12 +61,49 @@ export function perPageFor(columns: number): number {
   return Math.min(MAX_COLUMNS, Math.max(1, c)) * ROWS;
 }
 
-/** A first guess of the columns from the window alone (page padding, and the rail from 900px), for a load before the grid is measured. */
-export function estimateColumns(viewport?: number): number {
+/** What the layout puts beside the grid, as the CSS has it (routes/search +page.svelte): the page padding, and from 900px the set rail (248 + 24 gap) and from 1100px the tray (--aside-w 300 + 24 gap). Only a signed-in viewer has the rail and the tray; a folded tray is 44px. */
+const PAGE_PAD = 20;
+const RAIL = 248 + 24;
+const TRAY = 300 + 24;
+const TRAY_SHUT = 44 + 24;
+
+/**
+ * A first guess of the columns from the layout width alone (`clientWidth`, without the scrollbar), for a load before
+ * the grid is measured. `signed` is the document's `data-signed` (the rail and the tray are there); `trayShut` its folded tray.
+ */
+export function estimateColumns(viewport?: number, opts: { signed?: boolean; trayShut?: boolean } = {}): number {
   if (!viewport) return DEFAULT_COLUMNS;
   const { min, gap } = tileSpec(viewport);
-  const room = viewport - 48 - (viewport >= 900 ? 272 : 0) - (viewport >= 1100 ? 320 : 0);
-  return Math.min(MAX_COLUMNS, columnsFor(room, min, gap));
+  const rail = opts.signed && viewport >= 900 ? RAIL : 0;
+  const tray = opts.signed && viewport >= 1100 ? (opts.trayShut ? TRAY_SHUT : TRAY) : 0;
+  return Math.min(MAX_COLUMNS, columnsFor(viewport - 2 * PAGE_PAD - rail - tray, min, gap));
+}
+
+/** The cookie that remembers the grid's measured columns, so the next visit renders the right page on the server. */
+export const COLS_COOKIE = 'cyexCols';
+
+/** A remembered column count (1 to MAX_COLUMNS) from a cookie value; anything else is null. */
+export function parseCols(raw: string | null | undefined): number | null {
+  if (!raw || !/^\d{1,2}$/.test(raw)) return null;
+  const n = Number.parseInt(raw, 10);
+  return n >= 1 && n <= MAX_COLUMNS ? n : null;
+}
+
+/** The remembered columns out of a `document.cookie` string. */
+export function readCols(cookie: string | null | undefined): number | null {
+  const hit = (cookie ?? '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COLS_COOKIE}=`));
+  return hit ? parseCols(hit.slice(COLS_COOKIE.length + 1)) : null;
+}
+
+/** The `document.cookie` assignment that remembers `columns` for a year (read by the server, so not HttpOnly). */
+export function colsCookie(columns: number, secure = false): string {
+  const n = Math.min(MAX_COLUMNS, Math.max(1, Math.floor(columns)));
+  return `${COLS_COOKIE}=${n}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+/** What a page shows of the `loaded` emotes it holds: the first page, asked for more than `wanted` columns need, is cut to whole rows locally instead of asked for again. */
+export function shownPerPage(page: number, loaded: number, wanted: number): number {
+  return page === 1 && wanted < loaded ? wanted : loaded;
 }
 
 /** The page (from 1) of `perPage` emotes that holds the emote at `index` (from 0), to stay at the same emote when the page size changes. */
