@@ -35,8 +35,52 @@ export type Browse = {
   page: number;
 };
 
-/** 100 emotes a page (the API's largest page). */
-export const PER_PAGE = 100;
+/** Rows of tiles on every page: the last row of a page is always whole. */
+export const ROWS = 15;
+/** The API's largest search page (`Paged::SearchEmotes`), so the grid shows at most 300 / ROWS columns. */
+export const MAX_PER_PAGE = 300;
+export const MAX_COLUMNS = MAX_PER_PAGE / ROWS;
+/** The columns assumed where the width is not known (the server, before the grid is measured). */
+export const DEFAULT_COLUMNS = 8;
+
+/** The grid's smallest column and its gap, as the CSS has them (BrowseGrid): phones differ from the rest. */
+export function tileSpec(viewport: number, tileMin = 150): { min: number; gap: number } {
+  return viewport < 640 ? { min: 140, gap: 8 } : { min: tileMin, gap: 16 };
+}
+
+/** The columns `repeat(auto-fill, minmax(min, 1fr))` makes in `width` px: floor((width + gap) / (min + gap)), at least 1. */
+export function columnsFor(width: number, tileMin: number, gap: number): number {
+  if (!Number.isFinite(width) || width <= 0) return 1;
+  return Math.max(1, Math.floor((width + gap) / (tileMin + gap)));
+}
+
+/** Emotes a page holds for `columns` columns: ROWS whole rows, never more than the API's page. */
+export function perPageFor(columns: number): number {
+  const c = Number.isFinite(columns) ? Math.floor(columns) : 1;
+  return Math.min(MAX_COLUMNS, Math.max(1, c)) * ROWS;
+}
+
+/** A first guess of the columns from the window alone (page padding, and the rail from 900px), for a load before the grid is measured. */
+export function estimateColumns(viewport?: number): number {
+  if (!viewport) return DEFAULT_COLUMNS;
+  const { min, gap } = tileSpec(viewport);
+  const room = viewport - 48 - (viewport >= 900 ? 272 : 0) - (viewport >= 1100 ? 320 : 0);
+  return Math.min(MAX_COLUMNS, columnsFor(room, min, gap));
+}
+
+/** The page (from 1) of `perPage` emotes that holds the emote at `index` (from 0), to stay at the same emote when the page size changes. */
+export function pageHolding(index: number, perPage: number): number {
+  return Math.min(MAX_PAGES, Math.floor(Math.max(0, index) / Math.max(1, perPage)) + 1);
+}
+
+/** What the grid measured: the load asks for `perPageFor` this many columns. Set in the browser only. */
+let measured: number | null = null;
+export const gridColumns = {
+  get: () => measured,
+  set: (n: number | null) => {
+    measured = n;
+  },
+};
 /** The deepest numbered page the API serves (`paging::MAX_PAGE`). */
 export const MAX_PAGES = 1000;
 /** The API looks at ten tags at most. */
@@ -153,7 +197,7 @@ export function cleanTags(tags: readonly string[]): string[] {
 }
 
 /** The variables of the SEARCH query for a state and a page. */
-export function apiVars(b: Browse, page: number) {
+export function apiVars(b: Browse, page: number, perPage: number) {
   const flags = [b.zeroWidth && 'ZERO_WIDTH', b.wide && 'WIDE', b.personal && 'PERSONAL_USE'].filter(Boolean) as ('ZERO_WIDTH' | 'WIDE' | 'PERSONAL_USE')[];
   return {
     query: b.q,
@@ -165,7 +209,7 @@ export function apiVars(b: Browse, page: number) {
     exact: b.exact && !!b.q ? true : null,
     includeDeleted: b.deleted ? true : null,
     page,
-    perPage: PER_PAGE,
+    perPage,
   };
 }
 

@@ -30,12 +30,18 @@
   import State from '$lib/components/State.svelte';
   import {
     CLEARED,
+    MAX_COLUMNS,
     MAX_PAGES,
-    PER_PAGE,
+    ROWS,
     WINDOWS,
     active as activeOf,
     change,
+    columnsFor,
+    gridColumns,
+    pageHolding,
     parse,
+    perPageFor,
+    tileSpec,
     toSearch,
     without,
     type Active,
@@ -69,10 +75,44 @@
   });
   const filters = $derived(activeOf(view));
 
-  // ---- Results: one numbered page (?page=, PER_PAGE emotes), read by the load.
+  // ---- Results: one numbered page (?page=), read by the load: ROWS whole rows of the columns the grid
+  // renders (data.perPage). The grid is measured once it is there; when its columns change (a resize
+  // across a breakpoint) the page is asked for again at the new size, at the page holding the emote that
+  // was first.
   const loaded = $derived(data.items);
   const pageNo = $derived(view.page);
-  const totalPages = $derived(Math.min(MAX_PAGES, pageCount(data.total, PER_PAGE)));
+  const perPage = $derived(data.perPage);
+  const totalPages = $derived(Math.min(MAX_PAGES, pageCount(data.total, perPage)));
+  let results = $state<HTMLElement>();
+  /** The columns the grid makes now (null until measured), and whether that is more than a page can fill. */
+  let rendered = $state<number | null>(null);
+  $effect(() => {
+    const el = results;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      if (!w) return;
+      const tile = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--emote-tile')) || undefined;
+      const { min, gap } = tileSpec(window.innerWidth, tile);
+      rendered = columnsFor(w, min, gap);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  const wantPerPage = $derived(rendered == null ? perPage : perPageFor(rendered));
+  // Debounced, and not while a request is in flight: the last size wins once it has landed.
+  $effect(() => {
+    if (rendered != null) gridColumns.set(Math.min(rendered, MAX_COLUMNS));
+    const want = wantPerPage;
+    if (want === perPage || switching) return;
+    const t = setTimeout(() => {
+      const first = (untrack(() => pageNo) - 1) * untrack(() => perPage);
+      void goto(`/search${toSearch({ ...untrack(() => here), page: pageHolding(first, want) })}`, { replaceState: true, keepFocus: true, noScroll: true, invalidateAll: true });
+    }, 200);
+    return () => clearTimeout(t);
+  });
   // What you hid for yourself ("Hide for me") drops out here; the API answers the same for everyone.
   $effect(() => personal.ensure());
   const shown = $derived(personal.visible(loaded));
@@ -341,12 +381,13 @@
         </State>
       </div>
     {:else}
-      <div class="results" class:dim={switching}>
+      <div class="results" class:dim={switching} bind:this={results}>
         <BrowseGrid
           items={shown}
           eager={12}
           loading={switching && shown.length === 0}
-          skeletons={10}
+          skeletons={wantPerPage}
+          columns={rendered != null && rendered > MAX_COLUMNS ? MAX_COLUMNS : undefined}
           label={trending ? `Trending emotes, ${windowLabel}` : 'Emotes'}
           ranked={trending}
           {selecting}
@@ -357,7 +398,7 @@
         />
       </div>
       <div class="more">
-        <Pagination page={pageNo} last={totalPages} href={pageHref} onpage={toPage} busy={switching} total={data.total} perPage={PER_PAGE} label="Emote pages" />
+        <Pagination page={pageNo} last={totalPages} href={pageHref} onpage={toPage} busy={switching} total={data.total} {perPage} label="Emote pages" />
       </div>
     {/if}
     {#if selecting && !data.error}
