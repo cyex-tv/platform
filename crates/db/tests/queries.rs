@@ -2759,3 +2759,83 @@ async fn refresh_popularity_matches_the_statement_it_replaced() {
     assert_eq!(search::refresh_popularity(&mut c).await.unwrap(), 0);
 }
 
+#[tokio::test]
+async fn prune_changes_removes_by_age_and_by_versions_and_raises_the_floors() {
+    let db = db!();
+    let mut c = db.pool.acquire().await.unwrap();
+    let owner = account(&mut c, "9101").await;
+    let a = sets::create(&mut c, owner, "a", SetKind::Channel)
+        .await
+        .unwrap();
+    let b = sets::create(&mut c, owner, "b", SetKind::Channel)
+        .await
+        .unwrap();
+    for (set, version) in [(a.id, 10_i64), (b.id, 3)] {
+        sqlx::query("UPDATE emote_sets SET version = $2 WHERE id = $1")
+            .bind(set)
+            .bind(version)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM emote_set_changes")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    // Set a (version 10): versions 1-3 are old, 4-10 recent. Keeping 5 versions drops
+    // versions <= 5, so 1-3 go by age (and by version too), 4-5 by version only.
+    // Set b (version 3): version 1 is old and goes by age; 2 and 3 stay.
+    for (set, version, age_days) in [
+        (a.id, 1, 10),
+        (a.id, 2, 10),
+        (a.id, 3, 10),
+        (a.id, 4, 0),
+        (a.id, 5, 0),
+        (a.id, 6, 0),
+        (a.id, 7, 0),
+        (a.id, 8, 0),
+        (a.id, 9, 0),
+        (a.id, 10, 0),
+        (b.id, 1, 10),
+        (b.id, 2, 0),
+        (b.id, 3, 0),
+    ] {
+        sqlx::query(
+            "INSERT INTO emote_set_changes (set_id, version, kind, changed_at)
+             VALUES ($1, $2, 'set', now() - $3 * interval '1 day')",
+        )
+        .bind(set)
+        .bind(version as i64)
+        .bind(age_days)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    let removed = sets::prune_changes(&mut c, Utc::now() - Duration::days(7), 5)
+        .await
+        .unwrap();
+    assert_eq!(removed, 6);
+    let left: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT set_id, version FROM emote_set_changes ORDER BY set_id, version")
+            .fetch_all(&mut *c)
+            .await
+            .unwrap();
+    let mut expected: Vec<(Uuid, i64)> = (6..=10).map(|v| (a.id, v)).collect();
+    expected.extend([(b.id, 2), (b.id, 3)]);
+    expected.sort();
+    assert_eq!(left, expected);
+    for (set, floor) in [(a.id, 5_i64), (b.id, 1)] {
+        let got: i64 = sqlx::query_scalar("SELECT change_floor FROM emote_sets WHERE id = $1")
+            .bind(set)
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+        assert_eq!(got, floor);
+    }
+    assert_eq!(
+        sets::prune_changes(&mut c, Utc::now() - Duration::days(7), 5)
+            .await
+            .unwrap(),
+        0
+    );
+}
