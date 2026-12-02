@@ -20,14 +20,14 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::State;
-use axum::extract::ws::{CloseFrame, Message as WsMessage, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message as WsMessage, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::header::RETRY_AFTER;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use cyex_tv_db::{event_sessions, ids, outbox};
 use cyex_tv_hub::topics::{self, MAX_TOPICS, TopicError};
-use cyex_tv_hub::{Hub, Message, Subscription, wire};
+use cyex_tv_hub::{Delivery, Hub, Message, Subscription, wire};
 use cyex_tv_shared::ratelimit::{Limiter, OpenCap, Peer, Rate, SOCKETS_PER_IP, client_ip};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -152,10 +152,35 @@ fn frame(op: &str, d: Value) -> WsMessage {
     WsMessage::Text(json!({ "op": op, "d": d }).to_string().into())
 }
 
+fn dispatch_text(id: &str, event_type: &str, data: Value) -> String {
+    json!({ "op": "dispatch", "d": { "id": id, "type": event_type, "data": data } }).to_string()
+}
+
 fn dispatch(id: &str, event_type: &str, data: Value) -> WsMessage {
-    frame(
-        "dispatch",
-        json!({ "id": id, "type": event_type, "data": data }),
+    WsMessage::Text(dispatch_text(id, event_type, data).into())
+}
+
+/// The `dispatch` frame for a live delivery, under the client's own name for the topic when it
+/// has one (`alias`). Without an alias the frame is the same for every subscriber, so it is
+/// built once per delivery and the buffer shared.
+fn live_frame(d: &Delivery, alias: Option<&str>) -> WsMessage {
+    let Some(alias) = alias else {
+        let bytes = d.rendered.get_or_init(|| {
+            bytes::Bytes::from(dispatch_text(
+                &d.event.id.to_string(),
+                &d.event.event_type,
+                wire(&d.event, &d.topic),
+            ))
+        });
+        return match Utf8Bytes::try_from(bytes.clone()) {
+            Ok(text) => WsMessage::Text(text),
+            Err(_) => unreachable!("a rendered frame is JSON text"),
+        };
+    };
+    dispatch(
+        &d.event.id.to_string(),
+        &d.event.event_type,
+        wire(&d.event, alias),
     )
 }
 
@@ -269,6 +294,13 @@ impl Connection {
         }
     }
 
+    /// The `dispatch` frame for a live delivery. A topic sent under its stored name has the same
+    /// frame for every subscriber, so it is built once and shared; one under an alias (the
+    /// client's own name for it) is built for this connection.
+    fn live_frame(&self, d: &Delivery) -> WsMessage {
+        live_frame(d, self.aliases.get(&d.topic).map(String::as_str))
+    }
+
     async fn send(&mut self, msg: WsMessage) -> Result<(), End> {
         self.socket.send(msg).await.map_err(|_| End::Gone)
     }
@@ -336,8 +368,7 @@ impl Connection {
                             if self.replayed.remove(&d.event.id) {
                                 continue;
                             }
-                            let topic = self.aliases.get(&d.topic).unwrap_or(&d.topic);
-                            let msg = dispatch(&d.event.id.to_string(), &d.event.event_type, wire(&d.event, topic));
+                            let msg = self.live_frame(&d);
                             self.send(msg).await?;
                         }
                         Some(Message::Lagged) => self.send(resync()).await?,
@@ -547,6 +578,70 @@ impl Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn event() -> Arc<cyex_tv_db::outbox::Event> {
+        Arc::new(cyex_tv_db::outbox::Event {
+            id: 42,
+            event_type: "set.emote_added".into(),
+            topics: vec!["set:abc".into()],
+            set_id: None,
+            payload: json!({ "emote_id": "e1", "name": "kappa" }),
+            created_at: chrono::Utc::now(),
+        })
+    }
+
+    fn text(msg: &WsMessage) -> String {
+        match msg {
+            WsMessage::Text(t) => t.as_str().to_owned(),
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn every_subscriber_gets_the_same_bytes_from_one_shared_frame() {
+        let hub = Hub::new();
+        let mut subs: Vec<Subscription> = (0..3).map(|_| hub.subscriber()).collect();
+        for s in &subs {
+            s.subscribe(["set:abc"]);
+        }
+        let ev = event();
+        hub.publish(ev.clone());
+        let mut got = Vec::new();
+        for s in &mut subs {
+            let Some(Message::Event(d)) = s.recv().await else {
+                panic!("no event");
+            };
+            got.push(d);
+        }
+        let frames: Vec<String> = got.iter().map(|d| text(&live_frame(d, None))).collect();
+        // Exactly what the per-subscriber build produced before.
+        let expected = text(&dispatch("42", "set.emote_added", wire(&ev, "set:abc")));
+        assert!(frames.iter().all(|f| *f == expected), "{frames:?}");
+        // Built once: all three deliveries point at one buffer.
+        let ptrs: HashSet<*const u8> = got
+            .iter()
+            .map(|d| d.rendered.get().unwrap().as_ptr())
+            .collect();
+        assert_eq!(ptrs.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_alias_gets_its_own_frame_and_leaves_the_shared_one_alone() {
+        let hub = Hub::new();
+        let mut sub = hub.subscriber();
+        sub.subscribe(["set:abc"]);
+        let ev = event();
+        hub.publish(ev.clone());
+        let Some(Message::Event(d)) = sub.recv().await else {
+            panic!("no event");
+        };
+        let aliased = text(&live_frame(&d, Some("set:OLD")));
+        assert_eq!(
+            aliased,
+            text(&dispatch("42", "set.emote_added", wire(&ev, "set:OLD")))
+        );
+        assert!(d.rendered.get().is_none());
+    }
 
     #[test]
     fn the_bucket_allows_ten_a_second() {

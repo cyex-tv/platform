@@ -13,7 +13,7 @@ pub mod topics;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use chrono::SecondsFormat;
 use cyex_tv_db::outbox::Event;
@@ -29,7 +29,13 @@ pub const QUEUE: usize = 1024;
 pub struct Delivery {
     pub event: Arc<Event>,
     pub topic: String,
+    /// The wire frame for this event and topic, built by the first subscriber that needs it and
+    /// shared by every other subscriber of the same delivery.
+    pub rendered: Rendered,
 }
+
+/// A frame rendered once and cloned cheaply (a reference-counted buffer) to every subscriber.
+pub type Rendered = Arc<OnceLock<bytes::Bytes>>;
 
 /// What a subscriber receives.
 #[derive(Clone, Debug)]
@@ -119,6 +125,7 @@ impl Hub {
             let Some(ids) = inner.by_topic.get(topic) else {
                 continue;
             };
+            let rendered = Rendered::default();
             for id in ids {
                 if !seen.insert(*id) {
                     continue;
@@ -131,6 +138,7 @@ impl Hub {
                     .try_send(Delivery {
                         event: event.clone(),
                         topic: topic.clone(),
+                        rendered: rendered.clone(),
                     })
                     .is_err()
                 {
