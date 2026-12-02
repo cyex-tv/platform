@@ -252,7 +252,7 @@ fn spread(random: u64) -> u64 {
 /// Topic changes are saved this long after the first one, not on each: a client that
 /// subscribes to a hundred channels in a burst writes once. A crash loses at most this much,
 /// which resume already tolerates (it replays from the last event the client saw).
-pub const SAVE_DELAY: Duration = Duration::from_secs(3);
+pub const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 /// Write-behind timing for one connection's saved topics: when a save is due, kept apart from
 /// the database so it can be tested with plain instants.
@@ -730,8 +730,8 @@ mod tests {
         assert_eq!(s.deadline(), None);
         s.changed(t0);
         // More changes in the burst do not push the save back.
-        s.changed(t0 + Duration::from_secs(2));
-        s.changed(t0 + Duration::from_millis(2900));
+        s.changed(t0 + Duration::from_millis(400));
+        s.changed(t0 + Duration::from_millis(900));
         assert!(s.pending());
         assert_eq!(s.deadline(), Some(t0 + SAVE_DELAY));
         s.saved();
