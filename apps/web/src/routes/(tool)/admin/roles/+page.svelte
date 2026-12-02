@@ -503,7 +503,7 @@
   .cdot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; margin-left: 6px; }
   .cdot.none { border: 1px dashed var(--border-strong); margin-left: 0; }
   .cpick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .swatches { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+  .swatches { list-style: none; margin: 0; padding: 0; display: flex; flex: 1 0 100%; gap: 6px; } /* its own row: the hex field and Clear below it share one height */
   .swatch { width: 24px; height: 24px; padding: 0; border: 2px solid var(--bg); border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--border-strong); }
   .swatch[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--text); }
   .swatch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
