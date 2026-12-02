@@ -6,7 +6,7 @@
   // is a bottom sheet opened from the "Adding to" button. Signed out the grid has the full width
   // and a short line offers sign in; sorting, filters and search work the same. Every filter
   // lives in the address (params.ts).
-  import { goto, invalidateAll, replaceState } from '$app/navigation';
+  import { goto, invalidate, replaceState } from '$app/navigation';
   import { navigating, page } from '$app/state';
   import { tick, untrack } from 'svelte';
   import Chip from '$lib/components/Chip.svelte';
@@ -36,11 +36,14 @@
     WINDOWS,
     active as activeOf,
     change,
+    colsCookie,
     columnsFor,
     gridColumns,
     pageHolding,
     parse,
     perPageFor,
+    readCols,
+    shownPerPage,
     tileSpec,
     toSearch,
     without,
@@ -56,7 +59,7 @@
   let { data } = $props();
   // Rendered on the server without deleted emotes (no session there): ask again from the browser.
   $effect(() => {
-    if (data.late) void invalidateAll();
+    if (data.late) void invalidate('app:search');
   });
 
   // The keys of the emote grid and of Select mode, in the shortcut sheet.
@@ -79,13 +82,16 @@
   // renders (data.perPage). The grid is measured once it is there; when its columns change (a resize
   // across a breakpoint) the page is asked for again at the new size, at the page holding the emote that
   // was first.
-  const loaded = $derived(data.items);
   const pageNo = $derived(view.page);
-  const perPage = $derived(data.perPage);
-  const totalPages = $derived(Math.min(MAX_PAGES, pageCount(data.total, perPage)));
-  let results = $state<HTMLElement>();
   /** The columns the grid makes now (null until measured), and whether that is more than a page can fill. */
   let rendered = $state<number | null>(null);
+  // The first page, loaded for more columns than the grid makes (the server's guess, a wider window before), is cut to
+  // whole rows here instead of being asked for again.
+  const loadedPerPage = $derived(data.perPage);
+  const perPage = $derived(rendered == null ? loadedPerPage : shownPerPage(pageNo, loadedPerPage, perPageFor(rendered)));
+  const loaded = $derived(perPage < loadedPerPage ? data.items.slice(0, perPage) : data.items);
+  const totalPages = $derived(Math.min(MAX_PAGES, pageCount(data.total, perPage)));
+  let results = $state<HTMLElement>();
   $effect(() => {
     const el = results;
     if (!el) return;
@@ -101,15 +107,24 @@
     ro.observe(el);
     return () => ro.disconnect();
   });
-  const wantPerPage = $derived(rendered == null ? perPage : perPageFor(rendered));
+  const wantPerPage = $derived(rendered == null ? loadedPerPage : perPageFor(rendered));
   // Debounced, and not while a request is in flight: the last size wins once it has landed.
   $effect(() => {
-    if (rendered != null) gridColumns.set(Math.min(rendered, MAX_COLUMNS));
+    if (rendered != null) {
+      const c = Math.min(rendered, MAX_COLUMNS);
+      gridColumns.set(c);
+      // Remembered for the next visit: the server then renders this exact page and the browser asks for nothing more.
+      try {
+        if (readCols(document.cookie) !== c) document.cookie = colsCookie(c, location.protocol === 'https:');
+      } catch {
+        /* cookies off: the page works without */
+      }
+    }
     const want = wantPerPage;
-    if (want === perPage || switching) return;
+    if (want === loadedPerPage || switching || perPage === want) return;
     const t = setTimeout(() => {
-      const first = (untrack(() => pageNo) - 1) * untrack(() => perPage);
-      void goto(`/search${toSearch({ ...untrack(() => here), page: pageHolding(first, want) })}`, { replaceState: true, keepFocus: true, noScroll: true, invalidateAll: true });
+      const first = (untrack(() => pageNo) - 1) * untrack(() => loadedPerPage);
+      void goto(`/search${toSearch({ ...untrack(() => here), page: pageHolding(first, want) })}`, { replaceState: true, keepFocus: true, noScroll: true, invalidate: ['app:search'] });
     }, 200);
     return () => clearTimeout(t);
   });
@@ -298,6 +313,9 @@
       </div>
       {#if session.known && !signed}
         <p class="invite"><a href={signin}>Sign in</a> to add emotes to your channel.</p>
+      {:else if !session.known}
+        <!-- Not known yet: the line's place (hidden, and gone when signed in last time), so the head doesn't grow when the session lands. -->
+        <p class="invite invite-hold" aria-hidden="true">Sign in to add emotes to your channel.</p>
       {/if}
     </div>
 
@@ -355,7 +373,7 @@
 
     {#if data.error}
       <div class="state">
-        <Problem cause="server" onretry={() => invalidateAll()} />
+        <Problem cause="server" onretry={() => invalidate('app:search')} />
       </div>
     {:else if shown.length === 0 && pageNo === 1 && !switching}
       <div class="state">
@@ -381,7 +399,7 @@
         </State>
       </div>
     {:else}
-      <div class="results" class:dim={switching} bind:this={results}>
+      <div class="results" class:dim={switching} class:clip={rendered == null} bind:this={results}>
         <BrowseGrid
           items={shown}
           eager={12}
@@ -451,6 +469,8 @@
   .hold span { display: block; height: 40px; border-radius: var(--radius-btn); }
   .invite { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .invite a { color: var(--accent-text); font-weight: 600; }
+  .invite-hold { visibility: hidden; pointer-events: none; }
+  :global(html[data-signed]) .invite-hold { display: none; }
   .tgt { height: var(--tb-h); max-width: 260px; min-width: 0; }
   .tgt bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .tgt .tw { color: var(--muted); font-weight: 500; }
@@ -500,6 +520,10 @@
 
   .results { margin-top: 16px; transition: opacity var(--dur-color) ease-out; }
   .results.dim { opacity: .55; transition-delay: .15s; }
+  /* Until the grid is measured (server render, then hydration) it is cut to the page's 15 rows, so a phone's two columns of a
+     120-tile page don't push the footer 60 rows down and then jump back. A row is the tile's height (EmoteTile: 163.7px) and the grid's gap. */
+  .results.clip { --row-gap: 16px; overflow: clip; max-height: calc(15 * 163.7px + 14 * var(--row-gap)); }
+  @media (max-width: 639.98px) { .results.clip { --row-gap: 8px; } }
   .more { padding: 32px 0 8px; }
   .state { margin-top: 16px; }
 
