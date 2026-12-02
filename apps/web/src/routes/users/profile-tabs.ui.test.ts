@@ -70,7 +70,8 @@ describe('profile tabs', () => {
       const first = nav.querySelector('a');
       expect(first?.getAttribute('aria-label')).toBe('Overview');
       expect(first?.getAttribute('href')).toBe('/users/U1?s=overview');
-      expect(first?.getAttribute('aria-current')).toBeNull();
+      // With no tab in the address the owner opens Overview, so that is the one current tab; on any other tab it is not.
+      expect(first?.getAttribute('aria-current')).toBe(s ? null : 'page');
       cleanup();
     }
   });
