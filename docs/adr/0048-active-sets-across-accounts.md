@@ -41,4 +41,4 @@ Checked and, where needed, fixed:
 - **Deleting a set:** `set_in_use` while any channel shows it, unchanged. A's set shown on O's channel can't be deleted by A until O, O's editors or staff pick another. Accepted for now; a later change may let A take their set off other channels.
 
 ### API
-Additive only: the permission `channels.manage_any`, the query `channelActivatableSets`, the type `ActivatableSetGroup`. `updateChannelSettings` accepts more than before and refuses nothing it accepted; `invalid_active_set` keeps its code with a wider meaning. Descriptions of `UpdateChannelSettingsInput.activeSetId`, `ChannelEditableSets.sets` and the error code are updated. Migration `20270107000101_channels_manage_any.sql`.
+Additive only: the permission `channels.manage_any`, the query `channelActivatableSets`, the type `ActivatableSetGroup`. `updateChannelSettings` accepts more than before and refuses nothing it accepted; `invalid_active_set` keeps its code with a wider meaning. Descriptions of `UpdateChannelSettingsInput.activeSetId`, `ChannelEditableSets.sets` and the error code are updated. Migration `20270107000201_channels_manage_any.sql`.
