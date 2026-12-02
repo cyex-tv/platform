@@ -77,3 +77,13 @@ Owner decisions of 2026/11/30. Migration `20270103000501_karma_rules_v2.sql`.
 - Imports count as uploads for the decay clock (each imported emote starts it again, `karma::upload_made` in the import's transaction), but imported emotes never earn and never add to the streak: they are marked `karma_counted` on import whatever their carried listing state, so a reviewer approving a pending import later earns nothing. Penalties on them apply as usual.
 - **Decay stops at 0** (`karma::DECAY_FLOOR`): inactivity alone never takes points below 0, and takes nothing from points already at or below 0. Denials and removals still go down to the -50 floor. `nextDecayAt` is null at or below 0.
 - Auditing a kept-unlisted upload as `emote.approved` with `"via": "keep_unlisted"` stays, and asking for the listing later always goes to the queue (never instant).
+
+## Amendment 3 (2026/12/02): imports earn a flat +1
+
+Owner decision, replacing "imports never earn" (amendment 2, owner answers): every emote that comes in through an import (ADR 0043) gives its owner a flat **+1** upload standing.
+
+- The streak is not touched, and the +1 is not the streak step. A reviewer approving an imported emote later still earns nothing more (it stays `karma_counted`); penalties on it apply as usual.
+- Nothing while the rating is paused (`accounts.instant_approval_at` set), as for every other change.
+- The import's transaction calls `karma::import_made(owner, emote)`: it folds the decay in, restarts the decay clock as an upload does, adds `karma::IMPORTED` (1) and writes a history change of the new kind `imported` with the emote. API (additive): `KarmaEventKind.IMPORTED`; the website labels it "Imported".
+- Past imports are paid out once by the migration `20270107000101_import_standing.sql`: +1 for every emote an account imported (every emote on record with `imported_from`), for accounts not paused, with one `imported` history row per account for the whole amount, dated at the migration, and the decay clock left alone.
+- Tests: unit tests in `apps/api/src/karma.rs`; `apps/api/tests/import_flow.rs` checks the points, the streak and one `imported` event per emote.

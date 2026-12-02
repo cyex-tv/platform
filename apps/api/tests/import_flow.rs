@@ -566,7 +566,7 @@ async fn seventv_statuses_carry_over() {
         true
     );
 
-    // No karma for any of it, and the pending ones don't count against the upload cap.
+    // Approving an import later earns nothing more, and the pending ones don't count against the upload cap.
     let listed_id = w.db.row(&World::made(&job, S_LISTED)).await;
     let counted: bool = w
         .scalar("SELECT karma_counted FROM emotes WHERE id = $1", listed_id)
@@ -583,13 +583,25 @@ async fn seventv_statuses_carry_over() {
         counted,
         "a pending import never earns or adds to the streak, even once approved (ADR 0041)"
     );
-    let points: Option<i32> = w
+    // Each of the 7 imported emotes gave a flat +1 (ADR 0041, amendment 3), the streak untouched,
+    // and one `imported` change each in the history.
+    let (points, streak): (i32, i32) = {
+        let mut conn = w.db.conn().await;
+        sqlx::query_as("SELECT points, streak FROM uploader_karma WHERE account_id = $1")
+            .bind(alice.id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap()
+    };
+    assert_eq!((points, streak), (7, 0));
+    let events: i64 = w
         .scalar(
-            "SELECT (SELECT points FROM uploader_karma WHERE account_id = $1)",
+            "SELECT count(*) FROM uploader_karma_events
+              WHERE account_id = $1 AND kind = 'imported' AND delta = 1 AND emote_id IS NOT NULL",
             alice.id,
         )
         .await;
-    assert_eq!(points.unwrap_or(0), 0);
+    assert_eq!(events, 7);
     // An import counts as an upload for the decay clock (ADR 0041, amendment 2).
     let clock: bool = w
         .scalar(

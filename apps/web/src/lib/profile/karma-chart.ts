@@ -70,6 +70,7 @@ export const KIND_LABEL: Record<KarmaEventKind, string> = {
   REMOVED: 'Removed',
   RESET: 'Reset',
   DECAY: 'No uploads for 30 days',
+  IMPORTED: 'Imported',
 };
 
 /** What an approval adds when it makes the streak `streak` (ADR 0041): +1 to the 10th, +2 to the 20th, +3 after. */

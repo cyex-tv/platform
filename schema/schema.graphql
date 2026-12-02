@@ -2738,6 +2738,10 @@ enum KarmaEventKind {
 	30 days passed without an upload (before amendment 2: without a reviewer-approved one).
 	"""
 	DECAY
+	"""
+	One of its emotes came in through an import (amendment 3): a flat +1.
+	"""
+	IMPORTED
 }
 
 """

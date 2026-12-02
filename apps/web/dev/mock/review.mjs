@@ -170,6 +170,7 @@ let MY_KARMA;
     [138, 'DENIED'],
     ...Array.from({ length: 8 }, (_, i) => [136 - i * 2, 'APPROVED']),
     [92, 'DECAY'],
+    [90, 'IMPORTED'],
     [80, 'REMOVED'],
     ...Array.from({ length: 30 }, (_, i) => [70 - i * 2.1, 'APPROVED']),
   ];
@@ -184,7 +185,8 @@ let MY_KARMA;
       streak += 1;
       points += stepFor(streak);
       last = at;
-    } else if (kind === 'DECAY') points = Math.max(0, points - 10);
+    } else if (kind === 'IMPORTED') points += 1;
+    else if (kind === 'DECAY') points = Math.max(0, points - 10);
     else {
       points = Math.max(-50, points - (kind === 'REMOVED' ? 10 : 3));
       streak = 0;
