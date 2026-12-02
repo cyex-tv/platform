@@ -237,7 +237,7 @@ async fn search_finds_approved_listed_emotes_in_rank_order() {
     );
     assert_eq!(names(&r).len(), 2);
     let r = find(&app, r#"query: "pog", perPage: 500"#).await;
-    assert_eq!(r["perPage"], 100);
+    assert_eq!(r["perPage"], 300);
 
     // LIKE wildcards are literal.
     let r = find(&app, r#"query: "%""#).await;
