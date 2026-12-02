@@ -152,10 +152,12 @@
   .panel { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
   .top { display: flex; align-items: center; gap: 12px; padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
   .text { flex: 1; min-width: 0; }
-  h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; }
+  h2 { margin: 0; font-size: var(--t-dialog); font-weight: 600; letter-spacing: -.01em; line-height: 1.35; }
   .top p { margin: 2px 0 0; font-size: var(--t-small); color: var(--muted); }
   .modes { flex: none; }
-  .close { flex: none; margin: -4px -6px 0 0; }
+  /* The same height as the mode switch beside it (32px; 44px for fingers, like the switch). */
+  .close { flex: none; width: 32px; height: 32px; margin: 0 -4px 0 0; }
+  @media (hover: none) and (pointer: coarse) { .close { width: 44px; height: 44px; } }
   /* The form and the editor scroll their own columns. */
   /* clip: focus or scrollIntoView inside can't scroll the whole mode out of place. */
   .scroll { min-height: 0; overflow: clip; }
