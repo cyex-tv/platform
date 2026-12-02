@@ -104,7 +104,7 @@
   });
 </script>
 
-<Popover label="Download emote" bind:open sheet width="280px" align="end">
+<Popover label="Download emote" bind:open sheet dense width="248px" align="end">
   {#snippet trigger(props)}
     <button class="btn btn-s dl-btn" class:bar={variant === 'bar'} type="button" aria-label="Download" title="Download" {...props}><Icon name="download" /></button>
   {/snippet}
@@ -154,33 +154,37 @@
 
 <style>
   p { margin: 0; }
-  .dl { display: grid; gap: 4px; }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-  .head { padding: 4px 10px 2px; color: var(--dim); }
-  .opt, .back { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px;
-    border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; font-size: var(--t-ui);
+  /* Menu density (the menu tokens in tokens.css): 28px rows, 13px text; finger sizes behind the coarse-pointer query. */
+  .dl { display: grid; gap: 2px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; }
+  .head { padding: 4px var(--menu-row-pad) 2px; color: var(--dim); font-size: 12px; }
+  .opt, .back { width: 100%; display: flex; align-items: center; gap: 8px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad);
+    border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; font-size: var(--menu-text);
     text-align: left; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
     transition: background-color var(--dur-color), transform var(--dur-press) ease-out; }
   .opt .t { font-weight: 600; }
-  .opt .d { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .opt .d { margin-left: auto; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
   .opt :global(.icon), .back :global(.icon) { flex: none; color: var(--muted); }
   .opt[aria-disabled='true'] { cursor: progress; }
   .back { gap: 6px; padding-left: 4px; font-weight: 600; }
-  .kind { margin-left: auto; color: var(--dim); font-weight: 400; }
+  .kind { margin-left: auto; color: var(--dim); font-size: 12px; font-weight: 400; }
   .opt:active:not([aria-disabled='true']), .back:active { transform: scale(var(--press)); }
   .opt:focus-visible, .back:focus-visible { outline-offset: -2px; }
-  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; margin-bottom: 4px; border: 1px solid var(--border); border-radius: var(--radius-btn); }
-  .seg label { position: relative; display: grid; place-items: center; min-height: 32px; border-radius: var(--radius-btn); color: var(--muted);
-    font-size: var(--t-ui); cursor: pointer; transition: background-color var(--dur-color); }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; margin-bottom: 2px; border: 1px solid var(--border); border-radius: var(--radius-btn); }
+  .seg label { position: relative; display: grid; place-items: center; min-height: 24px; border-radius: var(--radius-sm); color: var(--muted);
+    font-size: var(--menu-text); cursor: pointer; transition: background-color var(--dur-color); }
   .seg label.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
   .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
   .seg label:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
-  .note { padding: 4px 10px 0; color: var(--dim); }
+  .note { padding: 4px var(--menu-row-pad) 2px; color: var(--dim); font-size: 12px; line-height: 16px; }
   .err { color: var(--text); }
-  .say { padding: 4px 10px 0; text-align: center; color: var(--muted); }
+  .say { padding: 4px var(--menu-row-pad) 2px; text-align: center; color: var(--muted); font-size: 12px; line-height: 16px; }
   .dl-btn { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   .dl-btn.bar { width: 44px; height: 44px; }
-  @media (hover: hover) { .opt { min-height: var(--ctl-s); } }
+  @media (hover: none) and (pointer: coarse) {
+    .opt, .back { min-height: var(--menu-row-touch); font-size: var(--t-ui); }
+    .seg label { min-height: 36px; font-size: var(--t-ui); }
+  }
   @media (hover: hover) { .opt:hover:not([aria-disabled='true']), .back:hover { background: var(--surface-2); } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .opt, :global(html:not([data-motion='full'])) .back { transition: background-color var(--dur-color); } }
 </style>
