@@ -7,12 +7,16 @@
 //!   `GET`, and the personal-set, set and channel lookups), with `Access-Control-Allow-Origin: *` and no credentials, so chat clients running in
 //!   other pages (the extension on twitch.tv) can read them. Nothing signed-in is offered to other
 //!   origins: the cookie is `SameSite=Lax` and isn't sent anyway, and Bearer clients aren't browsers.
+//! - **A public read that names no account** (no `Cookie`, no `Authorization`) gets that same
+//!   `Access-Control-Allow-Origin: *` whoever asks, the site and requests without an `Origin`
+//!   included, and no `Vary: origin`: one answer for every origin, so a shared cache (the CDN) can
+//!   keep a single copy. Preflights are answered as before.
 
 use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_CREDENTIALS, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
-    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE, ORIGIN,
-    VARY,
+    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE,
+    AUTHORIZATION, COOKIE, ORIGIN, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
@@ -45,17 +49,33 @@ pub fn is_public_read(method: &Method, path: &str) -> bool {
         ) && matches!(*method, Method::POST | Method::OPTIONS))
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Who {
     Site,
     Public,
+    /// A public read that names no account: the same headers for every origin, and for none.
+    Shared,
     None,
 }
 
-fn who(state: &AppState, headers: &HeaderMap, method: &Method, path: &str) -> Who {
+fn who(
+    site_origin: &str,
+    headers: &HeaderMap,
+    method: &Method,
+    path: &str,
+    preflight: bool,
+) -> Who {
+    if !preflight
+        && is_public_read(method, path)
+        && !headers.contains_key(COOKIE)
+        && !headers.contains_key(AUTHORIZATION)
+    {
+        return Who::Shared;
+    }
     let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()) else {
         return Who::None;
     };
-    if origin == state.auth.config().site_origin() {
+    if origin == site_origin {
         Who::Site
     } else if is_public_read(method, path) {
         Who::Public
@@ -87,6 +107,12 @@ fn decorate(headers: &mut HeaderMap, who: &Who, site_origin: &str, preflight: bo
                 set(headers, ACCESS_CONTROL_ALLOW_HEADERS, PUBLIC_HEADERS);
             }
         }
+        // Nothing here depends on the request's `Origin`, so the answer doesn't vary by it.
+        Who::Shared => {
+            set(headers, ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+            set(headers, ACCESS_CONTROL_EXPOSE_HEADERS, EXPOSED);
+            return;
+        }
         Who::None => return,
     }
     set(headers, ACCESS_CONTROL_EXPOSE_HEADERS, EXPOSED);
@@ -100,11 +126,11 @@ pub async fn middleware(State(state): State<AppState>, request: Request, next: N
     let site_origin = state.auth.config().site_origin();
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
-    let who = who(&state, request.headers(), &method, &path);
     let preflight = method == Method::OPTIONS
         && request
             .headers()
             .contains_key("access-control-request-method");
+    let who = who(&site_origin, request.headers(), &method, &path, preflight);
     if preflight {
         let mut response = StatusCode::NO_CONTENT.into_response();
         decorate(response.headers_mut(), &who, &site_origin, true);
@@ -133,5 +159,100 @@ mod tests {
         assert!(!is_public_read(&Method::POST, "/v1/gql"));
         assert!(!is_public_read(&Method::POST, "/v1/emotes"));
         assert!(!is_public_read(&Method::GET, "/v1/auth/twitch/login"));
+    }
+
+    const SITE: &str = "https://cyex.tv";
+
+    fn request(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for (name, value) in pairs {
+            headers.insert(*name, HeaderValue::from_static(value));
+        }
+        headers
+    }
+
+    fn answered(who: &Who, preflight: bool) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        decorate(&mut headers, who, SITE, preflight);
+        headers
+    }
+
+    #[test]
+    fn a_public_read_without_an_account_is_the_same_for_every_origin() {
+        let get = Method::GET;
+        let mut answers = Vec::new();
+        for asked in [
+            request(&[]),
+            request(&[("origin", SITE)]),
+            request(&[("origin", "https://www.twitch.tv")]),
+        ] {
+            for (method, path) in [
+                (&get, "/v1/sets/global"),
+                (&get, "/v1/channels/twitch/1"),
+                (&get, "/v1/gql"),
+                (&Method::POST, "/v1/sets/lookup"),
+            ] {
+                let who = who(SITE, &asked, method, path, false);
+                assert_eq!(who, Who::Shared, "{method} {path}");
+                answers.push(answered(&who, false));
+            }
+        }
+        let first = &answers[0];
+        assert_eq!(first[ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+        assert!(!first.contains_key(ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        assert!(!first.contains_key(VARY), "nothing varies by origin");
+        assert!(
+            first[ACCESS_CONTROL_EXPOSE_HEADERS]
+                .to_str()
+                .unwrap()
+                .contains("etag")
+        );
+        assert!(answers.iter().all(|a| a == first));
+    }
+
+    #[test]
+    fn requests_naming_an_account_and_preflights_are_answered_per_origin() {
+        let get = Method::GET;
+        let path = "/v1/sets/global";
+        for credential in [("cookie", "session=x"), ("authorization", "Bearer x")] {
+            // The site: credentialed, and the answer varies by origin.
+            let asked = request(&[("origin", SITE), credential]);
+            let who_site = who(SITE, &asked, &get, path, false);
+            assert_eq!(who_site, Who::Site);
+            let h = answered(&who_site, false);
+            assert_eq!(h[ACCESS_CONTROL_ALLOW_ORIGIN], SITE);
+            assert_eq!(h[ACCESS_CONTROL_ALLOW_CREDENTIALS], "true");
+            assert_eq!(h[VARY], "origin");
+            // Another origin: the public headers, varying by origin.
+            let asked = request(&[("origin", "https://www.twitch.tv"), credential]);
+            let who_other = who(SITE, &asked, &get, path, false);
+            assert_eq!(who_other, Who::Public);
+            let h = answered(&who_other, false);
+            assert_eq!(h[ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+            assert_eq!(h[VARY], "origin");
+            // No origin: no CORS headers at all.
+            let who_none = who(SITE, &request(&[credential]), &get, path, false);
+            assert_eq!(who_none, Who::None);
+            assert!(answered(&who_none, false).is_empty());
+        }
+        // Preflights never take the shared answer.
+        let options = Method::OPTIONS;
+        let lookup = "/v1/sets/lookup";
+        let from_site = request(&[("origin", SITE)]);
+        assert_eq!(who(SITE, &from_site, &options, lookup, true), Who::Site);
+        let other = request(&[("origin", "https://www.twitch.tv")]);
+        let who_other = who(SITE, &other, &options, lookup, true);
+        assert_eq!(who_other, Who::Public);
+        let h = answered(&who_other, true);
+        assert_eq!(h[ACCESS_CONTROL_ALLOW_METHODS], PUBLIC_METHODS);
+        assert_eq!(h[VARY], "origin");
+        assert_eq!(who(SITE, &request(&[]), &options, lookup, true), Who::None);
+        // Anything but a public read is as before, with or without an account.
+        let post = Method::POST;
+        let gql = "/v1/gql";
+        assert_eq!(who(SITE, &request(&[]), &post, gql, false), Who::None);
+        let evil = request(&[("origin", "https://evil.example")]);
+        assert_eq!(who(SITE, &evil, &post, gql, false), Who::None);
+        assert_eq!(who(SITE, &from_site, &post, gql, false), Who::Site);
     }
 }
