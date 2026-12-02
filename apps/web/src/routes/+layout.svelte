@@ -5,6 +5,7 @@
   import { navigating, page } from '$app/state';
   import Footer from '$lib/components/Footer.svelte';
   import Meta from '$lib/components/Meta.svelte';
+  import { preconnectOrigins } from '$lib/api';
   import { siteMeta, type Meta as PageMeta } from '$lib/meta';
   import AnnouncementBar from '$lib/shell/AnnouncementBar.svelte';
   import AppHeader from '$lib/shell/AppHeader.svelte';
@@ -172,6 +173,11 @@
 
 <svelte:document onpointerover={titleTruncated} />
 <svelte:window onkeydown={sheetKey} />
+
+<svelte:head>
+  <!-- The API and the picture CDN: their connections open while the page loads, not at its first request. -->
+  {#each preconnectOrigins() as origin (origin)}<link rel="preconnect" href={origin} />{/each}
+</svelte:head>
 
 <!-- Link previews: the page's own card (from its load) or the site's. -->
 <Meta meta={(page.data.meta as PageMeta | undefined) ?? siteMeta(page.url.pathname)} />
