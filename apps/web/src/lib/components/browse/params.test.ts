@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { active, apiSort, apiVars, change, cleanTags, CLEARED, parse, toSearch, without } from './params';
+import { active, apiSort, apiVars, change, cleanTags, CLEARED, columnsFor, estimateColumns, MAX_COLUMNS, pageHolding, parse, perPageFor, ROWS, tileSpec, toSearch, without } from './params';
 
 const u = (s: string) => parse(new URLSearchParams(s));
 
@@ -21,7 +21,7 @@ describe('browse params', () => {
   });
   it('filters on personal use: the PERSONAL_USE flag, a chip, and cleared with the rest', () => {
     const b = u('personal=1');
-    expect(apiVars(b, 1).flags).toEqual(['PERSONAL_USE']);
+    expect(apiVars(b, 1, 150).flags).toEqual(['PERSONAL_USE']);
     expect(active(b).map((a) => a.label)).toEqual(['Personal use']);
     expect(without(b, 'personal')).toEqual({ personal: false });
     expect(toSearch(change(b, CLEARED))).toBe('');
@@ -30,7 +30,7 @@ describe('browse params', () => {
     const b = u('nsfw=1&tag=cat');
     expect(toSearch(b)).toBe('?tag=cat');
     expect(active(b).map((a) => a.label)).toEqual(['#cat']);
-    expect(apiVars(b, 1).flags).toBeNull();
+    expect(apiVars(b, 1, 150).flags).toBeNull();
   });
   it('clamps pages and junk; an old n= is dropped', () => {
     expect(u('page=99999').page).toBe(1000);
@@ -93,7 +93,7 @@ describe('apiSort and apiVars', () => {
     expect(apiSort(u('sort=trending').sort)).toBe('TRENDING');
   });
   it('sends every filter to the API', () => {
-    expect(apiVars(u('q=pog&kind=still&zw=1&wide=1&tag=cat&exact=1&deleted=1&sort=trending&t=day'), 2)).toEqual({
+    expect(apiVars(u('q=pog&kind=still&zw=1&wide=1&tag=cat&exact=1&deleted=1&sort=trending&t=day'), 2, 120)).toEqual({
       query: 'pog',
       animated: false,
       sort: 'TRENDING',
@@ -103,11 +103,11 @@ describe('apiSort and apiVars', () => {
       exact: true,
       includeDeleted: true,
       page: 2,
-      perPage: 100,
+      perPage: 120,
     });
   });
   it('leaves out what is off', () => {
-    expect(apiVars(u(''), 1)).toEqual({
+    expect(apiVars(u(''), 1, 150)).toEqual({
       query: '',
       animated: null,
       sort: 'TOP',
@@ -117,9 +117,9 @@ describe('apiSort and apiVars', () => {
       exact: null,
       includeDeleted: null,
       page: 1,
-      perPage: 100,
+      perPage: 150,
     });
-    expect(apiVars(u('kind=animated&sort=new&t=day'), 1)).toMatchObject({ animated: true, window: null });
+    expect(apiVars(u('kind=animated&sort=new&t=day'), 1, 150)).toMatchObject({ animated: true, window: null });
   });
 });
 
@@ -160,5 +160,48 @@ describe('browse params: emotes only (people are found from the header search)',
     expect('tab' in u('tab=users')).toBe(false);
     expect(toSearch(u('tab=users&q=fox&page=2'))).toBe('?q=fox&page=2');
     expect(toSearch(u('tab=users'))).toBe('');
+  });
+});
+
+describe('full rows', () => {
+  it('counts columns as auto-fill does: floor((width + gap) / (min + gap)), at least 1', () => {
+    expect(columnsFor(1000, 150, 16)).toBe(6); // 1016 / 166
+    expect(columnsFor(332, 150, 16)).toBe(2); // 348 / 166 = 2.09
+    expect(columnsFor(315, 150, 16)).toBe(1); // 331 / 166 = 1.99
+    expect(columnsFor(100, 150, 16)).toBe(1);
+    expect(columnsFor(0, 150, 16)).toBe(1);
+    expect(columnsFor(Number.NaN, 150, 16)).toBe(1);
+    expect(columnsFor(343, 140, 8)).toBe(2); // a 375px phone: 351 / 148
+  });
+  it('uses the phone grid under 640px', () => {
+    expect(tileSpec(375)).toEqual({ min: 140, gap: 8 });
+    expect(tileSpec(1280)).toEqual({ min: 150, gap: 16 });
+    expect(tileSpec(1280, 160)).toEqual({ min: 160, gap: 16 });
+  });
+  it('a page is ROWS whole rows, up to the API page of 300', () => {
+    expect(ROWS).toBe(15);
+    expect(perPageFor(1)).toBe(15);
+    expect(perPageFor(2)).toBe(30);
+    expect(perPageFor(8)).toBe(120);
+    expect(perPageFor(MAX_COLUMNS)).toBe(300);
+    expect(perPageFor(MAX_COLUMNS + 6)).toBe(300);
+    expect(perPageFor(0)).toBe(15);
+    expect(perPageFor(Number.NaN)).toBe(15);
+    for (let c = 1; c < 60; c++) expect(perPageFor(c) % ROWS).toBe(0);
+  });
+  it('guesses the columns from the window alone', () => {
+    expect(estimateColumns()).toBe(8);
+    expect(estimateColumns(375)).toBe(2);
+    expect(estimateColumns(5000)).toBe(MAX_COLUMNS);
+    expect(estimateColumns(1280)).toBeGreaterThan(1);
+  });
+  it('keeps the first emote when the page size changes', () => {
+    // Page 3 of 120 starts at emote 240: with 150 a page that is page 2 (emotes 150 to 299).
+    expect(pageHolding((3 - 1) * 120, 150)).toBe(2);
+    expect(pageHolding(0, 300)).toBe(1);
+    expect(pageHolding(299, 300)).toBe(1);
+    expect(pageHolding(300, 300)).toBe(2);
+    expect(pageHolding(999_999_999, 15)).toBe(1000);
+    expect(pageHolding(-5, 15)).toBe(1);
   });
 });

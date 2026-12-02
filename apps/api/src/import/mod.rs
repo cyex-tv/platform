@@ -10,9 +10,10 @@
 //!   runs it through the upload checks (`upload::check_file`, `upload::store_file`), and makes the
 //!   emote with the statuses carried over. Each emote is remembered by (provider, external ID),
 //!   so it never comes twice. One running import per account, at most [`MAX_PER_IMPORT`] emotes.
-//! - Imports earn no karma and never add to the streak, even once a reviewer approves one, but
-//!   each one starts the decay clock again as an upload does (ADR 0041, amendment 2). They don't
-//!   count against the pending-upload cap.
+//! - Each imported emote gives its owner a flat +1 upload standing (never the streak step, and
+//!   nothing while the rating is paused) and starts the decay clock again as an upload does (ADR
+//!   0041, amendment 3). A reviewer approving one later earns nothing more. They don't count
+//!   against the pending-upload cap.
 
 pub mod providers;
 
@@ -1010,8 +1011,8 @@ async fn import_one(
     )
     .await
     .map_err(|e| internal(&e))?;
-    // An import counts as an upload for the decay clock (ADR 0041, amendment 2, owner 2026/11/30).
-    crate::karma::upload_made(&mut tx, account)
+    // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3).
+    crate::karma::import_made(&mut tx, account, emote.id)
         .await
         .map_err(|e| internal(&format!("{e:?}")))?;
     tx.commit().await.map_err(|e| internal(&e))?;

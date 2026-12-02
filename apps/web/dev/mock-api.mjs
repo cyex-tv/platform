@@ -187,7 +187,7 @@ function baseAnswer(body, session, admin) {
     if (flags.has('PERSONAL_USE')) hits = hits.filter((e) => e.approvals?.personalUse === 'APPROVED');
     if (tags.length) hits = hits.filter((e) => tags.every((t) => e.tags.some((g) => g.toLowerCase() === t)));
     hits = sorted(hits, v.sort ?? 'RELEVANCE', v.window ?? 'WEEK');
-    const p = pageOf(hits, v);
+    const p = pageOf(hits, v, 50, 300); // the API's search page: 1 to 300
     if (!p) return badCursor();
     return { data: { searchEmotes: { total: hits.length, ...p } } };
   }
