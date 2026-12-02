@@ -1320,6 +1320,14 @@ export type ChannelQueryVariables = Exact<{
 
 export type ChannelQuery = { channelByLogin: { platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, account: { id: string, displayName: string, avatar: string | null } } | null };
 
+export type ChannelActivatableSetsQueryVariables = Exact<{
+  platform: Platform;
+  id: string;
+}>;
+
+
+export type ChannelActivatableSetsQuery = { channelActivatableSets: Array<{ account: { id: string, displayName: string, avatar: string | null }, sets: Array<{ id: string, name: string, visibility: SetVisibility, capacity: number, slotsUsed: number }> }> };
+
 export type CosmeticImageFieldsFragment = { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> };
 
 export type BadgeFieldsFragment = { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } };
@@ -4218,6 +4226,24 @@ export const ChannelDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<ChannelQuery, ChannelQueryVariables>;
+export const ChannelActivatableSetsDocument = new TypedDocumentString(`
+    query ChannelActivatableSets($platform: Platform!, $id: String!) {
+  channelActivatableSets(platform: $platform, id: $id) {
+    account {
+      id
+      displayName
+      avatar
+    }
+    sets {
+      id
+      name
+      visibility
+      capacity
+      slotsUsed
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ChannelActivatableSetsQuery, ChannelActivatableSetsQueryVariables>;
 export const CosmeticsDocument = new TypedDocumentString(`
     query Cosmetics {
   cosmetics {

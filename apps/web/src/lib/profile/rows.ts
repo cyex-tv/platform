@@ -1,11 +1,12 @@
 // The profile's sections and its rail. The rail is public: every viewer (signed out, an editor,
 // the owner) gets the same rows, and each opens something anyone may see (owner rule, 2026/11/20):
-//   Cosmetics (what the account shows in chat), Uploaded emotes, Emote sets (the listed ones, ADR
-//   0017) and Activity (public, ADR 0016, when the API has it), in that order.
+//   Active emotes (what each channel shows in chat now; owner rule 2026/12/02: the first tab, and
+//   where search lands), Cosmetics (what the account shows in chat), Uploaded emotes, Upload
+//   standing, Emote sets (the listed ones, ADR 0017) and Activity (public, ADR 0016, when the API
+//   has it), in that order.
 // Sections that are not for everyone stay openable by address but live off the rail:
 //   - Overview (?s=overview), the owner's dashboard: the account menu opens it, and it is the
 //     owner's first tab. It links on to Active emotes and Channels.
-//   - Active emotes (?s=active): the owner and editors of the account.
 //   - Account (?s=account: display name, connections, sign out everywhere, your data, deleting the
 //     account) and Editors (?s=editors: your editors and the accounts you edit), owner rule
 //     2026/11/22: they moved here from Settings. Owner-only tabs after the public ones
@@ -26,7 +27,7 @@ export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
 export const OWNER_SECTIONS = ['account', 'editors', 'notifications'] as const satisfies readonly SectionKey[];
 /** The sections in the rail, for everyone. */
-export const RAIL_SECTIONS = ['cosmetics', 'uploads', 'standing', 'sets', 'activity'] as const satisfies readonly SectionKey[];
+export const RAIL_SECTIONS = ['active', 'cosmetics', 'uploads', 'standing', 'sets', 'activity'] as const satisfies readonly SectionKey[];
 /** A profile section, or a /me page that sits in the profile's rail. */
 export type RailKey = SectionKey | 'channels' | null;
 
@@ -66,7 +67,7 @@ export function sectionHref(accountId: string, key: SectionKey): string {
 export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
   const out: SectionKey[] = [];
   if (r.mine || staffView(r)) out.push('overview');
-  if (manages(r)) out.push('active');
+  out.push('active');
   out.push('cosmetics');
   out.push('uploads');
   // Upload standing is public (ADR 0041, amendment 2): every profile has it.
@@ -121,24 +122,24 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
   editors: 'users',
 };
 
-/** The profile's rail: the same public rows for every viewer (Cosmetics, Uploaded emotes, Emote sets, Activity), the current one marked. */
+/** The profile's rail: the same public rows for every viewer (Active emotes, Cosmetics, Uploaded emotes, Upload standing, Emote sets, Activity), the current one marked. */
 export function profileRail(accountId: string, current: RailKey, activity: boolean): RailGroup[] {
   const item = (k: SectionKey): RailItem => ({ href: sectionHref(accountId, k), label: LABEL[k], icon: ICON[k], current: current === k });
   // Upload standing is public (ADR 0041, amendment 2), right after Uploaded emotes.
-  const keys: SectionKey[] = activity ? ['cosmetics', 'uploads', 'standing', 'sets', 'activity'] : ['cosmetics', 'uploads', 'standing', 'sets'];
+  const keys: SectionKey[] = activity ? [...RAIL_SECTIONS] : RAIL_SECTIONS.filter((k) => k !== 'activity');
   return [{ items: keys.map(item) }];
 }
 
 /**
  * The pages that have no row in the profile rail (the /me pages Upload and Channels, and the
- * off-rail sections Overview and Active emotes), as the extra tab the phone strip shows while you are on one, so the strip always
+ * off-rail section Overview), as the extra tab the phone strip shows while you are on one, so the strip always
  * says where you are. Null on every other page.
  */
 export function stripExtra(path: string, section?: SectionKey | null): RailItem | null {
   const at = (base: string) => path === base || path.startsWith(`${base}/`);
   if (at('/me/upload')) return { href: '/me/upload', label: 'Upload', icon: 'upload', current: true };
   if (at('/me/channels')) return { href: '/me/channels', label: 'Channels', icon: 'tv', current: true };
-  if (path.startsWith('/users/') && (section === 'overview' || section === 'active'))
+  if (path.startsWith('/users/') && section === 'overview')
     return { href: `${path}?s=${section}`, label: LABEL[section], icon: ICON[section], current: true };
   return null;
 }
@@ -162,8 +163,8 @@ export function staffTabs(accountId: string, r: Relation, current: SectionKey | 
 }
 
 /**
- * The profile's tab row, in this order: the owner's Overview, Cosmetics, Uploaded emotes, Upload
- * standing (public), Emote sets, the off-row section you are on (Active emotes), the owner's Account, Editors and
+ * The profile's tab row, in this order: the owner's Overview, Active emotes, Cosmetics, Uploaded
+ * emotes, Upload standing (public), Emote sets, the owner's Account, Editors and
  * Notifications, then Activity last. Everyone else gets the public rows in that same order.
  * Exactly one tab is current.
  */

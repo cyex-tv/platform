@@ -38,7 +38,7 @@ describe('HeaderSearch keyboard', () => {
     await search(user);
     expect(box().getAttribute('aria-expanded')).toBe('true');
     expect(gql).toHaveBeenCalledTimes(1);
-    expect(screen.getAllByRole('option').map((o) => o.getAttribute('href'))).toEqual(['/emotes/E1', '/emotes/E2', '/users/U1', '/search?q=pog']);
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('href'))).toEqual(['/emotes/E1', '/emotes/E2', '/users/U1?s=active', '/search?q=pog']);
   });
 
   it('arrows move the active row (and wrap), focus stays in the field', async () => {
@@ -120,7 +120,7 @@ describe('HeaderSearch: the field is just "Search"', () => {
     const user = userEvent.setup();
     await search(user);
     expect(box().getAttribute('placeholder')).toBe('Search');
-    expect(screen.getAllByRole('option').map((o) => o.getAttribute('href'))).toContain('/users/U1');
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('href'))).toContain('/users/U1?s=active');
   });
 });
 
@@ -160,7 +160,7 @@ describe('HeaderSearch: the empty field lists the channels you edit', () => {
     render(HeaderSearch);
     await user.click(box());
     await vi.waitFor(() => expect(screen.getAllByRole('option').length).toBe(44));
-    const logins = screen.getAllByRole('option').map((o) => o.getAttribute('href')!.split('/').pop());
+    const logins = screen.getAllByRole('option').map((o) => /\/users\/A-([^?&]+)/.exec(o.getAttribute('href')!)?.[1]);
     expect(logins.slice(0, 5)).toEqual(['me', 'amy', 'Zed', 'bob', 'zz00']);
     expect(screen.queryByText(/Recent searches/)).toBeNull();
     expect(screen.getByRole('listbox').getAttribute('aria-label')).toBe('Channels you edit');

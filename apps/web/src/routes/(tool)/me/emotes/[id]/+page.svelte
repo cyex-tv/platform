@@ -125,7 +125,7 @@
     void quiet(
       gql(MY_SETS, {}).then((r) => {
         sets = r.mySets.filter((s) => s.kind !== 'GLOBAL' && !s.emotes.some((m) => m.emote.id === id));
-        target = sets[0]?.id ?? '';
+        target = (sets.find((s) => !blocked(s.kind)) ?? sets[0])?.id ?? '';
       }),
       'your sets',
       () => (setsFailed = true),
@@ -169,6 +169,15 @@
 
   // A personal set takes only emotes approved for personal use.
   const blocked = (kind: string) => (kind === 'PERSONAL' ? personalBlock(emote?.approvals) : null);
+  // One short line per set: its name, its kind unless the name already says it ("Personal"), and
+  // why it can't take the emote in two words (a hint under the picker says the rest).
+  function optionLabel(s: { name: string; kind: string }): string {
+    const kind = s.kind === 'PERSONAL' ? 'personal' : 'channel';
+    const name = iso(s.name);
+    const base = s.name.trim().toLowerCase() === kind ? name : `${name} (${kind})`;
+    if (!blocked(s.kind)) return base;
+    return `${base} · ${emote?.approvals?.personalUse === 'DENIED' ? 'not approved' : 'awaiting approval'}`;
+  }
   async function addTo() {
     if (!emote || !target || blocked(sets.find((s) => s.id === target)?.kind ?? '')) return;
     adding = true;
@@ -177,7 +186,7 @@
       const set = sets.find((s) => s.id === target);
       notify(`Added to ${set ? iso(set.name) : 'the set'}.`);
       sets = sets.filter((s) => s.id !== target);
-      target = sets[0]?.id ?? '';
+      target = (sets.find((s) => !blocked(s.kind)) ?? sets[0])?.id ?? '';
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
       else fail(err);
@@ -217,10 +226,11 @@
         {#if sets.length}
           <div class="add">
             <select class="ui-input" bind:value={target} aria-label="Set">
-              {#each sets as s}<option value={s.id} disabled={!!blocked(s.kind)}>{iso(s.name)} ({s.kind === 'PERSONAL' ? 'personal' : 'channel'}){blocked(s.kind) ? `: ${blocked(s.kind)}` : ''}</option>{/each}
+              {#each sets as s}<option value={s.id} disabled={!!blocked(s.kind)}>{optionLabel(s)}</option>{/each}
             </select>
             <button class="ui-btn secondary" type="button" disabled={adding || !!blocked(sets.find((s) => s.id === target)?.kind ?? '')} onclick={addTo}>Add</button>
           </div>
+          {#if sets.some((s) => blocked(s.kind))}<p class="pb-hint">Personal sets take it once it’s approved for personal use.</p>{/if}
         {:else if setsFailed}
           <RetryNote onretry={loadSets}>Couldn’t load your sets.</RetryNote>
         {:else}

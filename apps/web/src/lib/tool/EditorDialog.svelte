@@ -209,10 +209,15 @@
   .all { gap: 8px; min-height: 32px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
   .all.on .name { font-weight: 600; }
 
-  /* Two columns of groups; each group a label over one-line rows. */
-  .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
-  .group { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .group legend { padding: 0; margin-bottom: 2px; }
+  /* Two columns of groups, each its own panel: a header strip (the group's tickbox) over a
+     hairline, then its one-line rows, so a group reads as one category. The legend floats into
+     the panel (a fieldset's legend sits on the border otherwise). */
+  .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .group { margin: 0; padding: 0 12px 6px; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); }
+  .group legend { float: left; width: calc(100% + 24px); margin: 0 -12px 4px; padding: 4px 12px; border-bottom: 1px solid var(--border);
+    background: var(--surface-2); border-radius: var(--radius-btn) var(--radius-btn) 0 0; }
+  .group legend + * { clear: left; }
+  .group legend .head-check { color: var(--text); }
   /* The group's heading is its tickbox: the label's small caps beside a box lined up with the rows'. */
   .head-check { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
   .head-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
