@@ -7,9 +7,6 @@ import { loadEnv } from 'vite';
 // The footer links the legal pages; until their routes land, prerendering a page that links
 // them must not fail the build. Every other broken link still does.
 const PENDING = new Set(['/contact']);
-// Panchang is fetched at deploy (`npm run fonts`), not kept in the repository: the front page, prerendered,
-// links it, and a build without it (CI, a fresh clone) must not fail on that one file.
-const FETCHED = new Set(['/fonts/Panchang-Bold.woff2']);
 
 // `vite dev` (or plain `vite`); `vite build` and `vite preview` are not dev.
 const dev = !process.argv.includes('build') && !process.argv.includes('preview');
@@ -103,7 +100,7 @@ export default {
         throw new Error(message);
       },
       handleHttpError: ({ path, message }) => {
-        if (PENDING.has(path) || FETCHED.has(path)) return;
+        if (PENDING.has(path)) return;
         throw new Error(message);
       },
     },
