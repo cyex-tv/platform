@@ -263,7 +263,7 @@ sandbox account in use, so the first purchase is real: make a cheap item and ref
    product's ID (a UUID) into the item's "Polar product ID" on the cyex.tv admin page.
 4. **Settings → Developers → New access token** with only `checkouts:write` and `refunds:write`.
 5. **Settings → Webhooks → Add endpoint**: URL `https://api.cyex.tv/v1/shop/polar/webhook`, format
-   Raw, and subscribe to exactly: `order.paid`, `order.refunded`, `refund.created`,
+   Raw, API version `2027-01` (the api sends the same `Polar-Version` header), and subscribe to exactly: `order.paid`, `order.refunded`, `refund.created`,
    `refund.updated`, `checkout.expired`. Copy the secret.
 6. Cloudflare: make sure no WAF or bot rule challenges `POST api.cyex.tv/v1/shop/polar/webhook`.
 7. Server `.env` (then `docker compose up -d api worker`):

@@ -2786,7 +2786,14 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
             .get("authorization")
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default();
-        fake.tokens.lock().unwrap().push(token.to_owned());
+        let version = headers
+            .get("polar-version")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        fake.tokens
+            .lock()
+            .unwrap()
+            .push(format!("{token} {version}"));
         let n = fake.next.fetch_add(1, Ordering::SeqCst);
         if path == "/v1/refunds/" {
             let failing = fake.refund_error.lock().unwrap().clone();
@@ -3071,7 +3078,7 @@ async fn polar_order_paid_fulfils_once_and_only_when_signed() {
         );
         assert_eq!(
             *w.polar.tokens.lock().unwrap(),
-            vec![format!("Bearer {POLAR_TOKEN}")]
+            vec![format!("Bearer {POLAR_TOKEN} 2027-01")]
         );
     }
     // Asking again hands out the same checkout, without asking Polar again.
@@ -3536,5 +3543,93 @@ async fn a_pending_order_of_the_other_provider_is_replaced_when_the_choice_chang
         *w.fake.cancels.lock().unwrap(),
         vec!["txn_waiting".to_owned()]
     );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn polar_events_of_other_products_are_acknowledged_and_ignored() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("591").await;
+    let badge = w.badge("Early").await;
+    let item = w
+        .item(&owner, bundle_input("Starter", &[&badge], &[]))
+        .await;
+    let (txn, order) = w.checkout(&buyer, &item, None).await;
+    // Orders of something else the organisation sells: no tag, a tag that is no order of ours,
+    // or one that isn't an order ID at all.
+    let foreign = |tag: Value| {
+        json!({
+            "id": "polar_order_f", "status": "paid", "checkout_id": "checkout_foreign",
+            "product_id": "00000000-0000-4000-8000-000000000000", "currency": "usd",
+            "total_amount": 900, "metadata": tag
+        })
+    };
+    let tags = [
+        json!({}),
+        json!({ "cyex_tv_order_id": ids::to_text(ids::new_id()) }),
+        json!({ "cyex_tv_order_id": "not an id" }),
+        json!({ "cyex_tv_order_id": 7 }),
+    ];
+    for (n, tag) in tags.into_iter().enumerate() {
+        assert_eq!(
+            w.polar_hook(&format!("msg_f{n}"), "order.paid", foreign(tag))
+                .await,
+            StatusCode::OK,
+            "{n}"
+        );
+    }
+    let mut no_metadata = foreign(json!({}));
+    no_metadata.as_object_mut().unwrap().remove("metadata");
+    assert_eq!(
+        w.polar_hook("msg_f4", "order.paid", no_metadata).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        w.polar_hook(
+            "msg_f5",
+            "checkout.expired",
+            json!({ "id": "checkout_foreign" })
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        w.polar_hook(
+            "msg_f6",
+            "order.refunded",
+            json!({ "id": "polar_order_f", "checkout_id": "checkout_foreign", "status": "refunded" })
+        )
+        .await,
+        StatusCode::OK
+    );
+    for (n, kind) in ["refund.created", "refund.updated"].into_iter().enumerate() {
+        let refund = json!({ "id": "refund_f", "status": "succeeded", "order_id": "polar_order_f", "amount": 900 });
+        assert_eq!(
+            w.polar_hook(&format!("msg_g{n}"), kind, refund).await,
+            StatusCode::OK
+        );
+    }
+    // Nothing of ours moved, and nothing was audited.
+    assert_eq!(w.status(&order).await, "pending");
+    assert!(w.owned(buyer.id).await.is_empty());
+    for action in [
+        "shop.order_paid",
+        "shop.order_mismatch",
+        "shop.order_paid_unfulfilled",
+        "shop.order_refunded",
+        "shop.refund_rejected",
+    ] {
+        assert_eq!(w.audit_count(action).await, 0, "{action}");
+    }
+    // Ours still works afterwards.
+    let ours = polar_order(&txn, &order, "polar_order_ours", 499);
+    assert_eq!(
+        w.polar_hook("msg_ours", "order.paid", ours).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "paid");
     w.db.close().await;
 }

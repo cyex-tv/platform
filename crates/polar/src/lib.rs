@@ -18,6 +18,9 @@ use sha2::Sha256;
 
 /// How far a webhook's timestamp may be from now, either way.
 pub const WEBHOOK_TOLERANCE_SECS: i64 = 300;
+/// The API version every request pins (the `Polar-Version` header). The webhook endpoint in
+/// Polar's dashboard is set to the same one, so payloads and calls agree.
+pub const API_VERSION: &str = "2027-01";
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +148,7 @@ impl Polar {
             .http
             .post(format!("{}{path}", self.cfg.api_url))
             .bearer_auth(token)
+            .header("Polar-Version", API_VERSION)
             .json(&body)
             .send()
             .await?;

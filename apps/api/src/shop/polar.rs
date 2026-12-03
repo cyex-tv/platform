@@ -74,19 +74,16 @@ async fn order_of(
         .await
         .map_err(db_error)?
     else {
-        if let Some(tagged) = tagged {
-            tracing::warn!(%checkout, order = tagged, "polar checkout isn't stored on any order; ignored, check it by hand");
-        } else {
-            tracing::info!(%checkout, "polar checkout isn't one of ours; ignored");
-        }
+        // The Polar organisation may sell other things too: not ours, nothing to do.
+        tracing::debug!(%checkout, order = tagged, "polar checkout isn't one of ours; ignored");
         return Ok(None);
     };
     if order.provider != "polar" {
-        tracing::warn!(%checkout, "polar checkout names a paddle order; ignored");
+        tracing::debug!(%checkout, "polar checkout names a paddle order; ignored");
         return Ok(None);
     }
     if tagged.is_some_and(|t| ids::from_text(t) != Some(order.id)) {
-        tracing::warn!(%checkout, "polar checkout names another order; ignored");
+        tracing::debug!(%checkout, "polar checkout names another order; ignored");
         return Ok(None);
     }
     Ok(Some(order))
