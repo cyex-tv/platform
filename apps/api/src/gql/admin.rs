@@ -4,7 +4,7 @@ use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{AccountSession, AccountStatus, AdminAccount, EmotePage, Notification};
 
 use super::{api_error, caller, state};
-use crate::{abuse, account, moderation, staff};
+use crate::{abuse, account, admin, moderation, staff};
 
 #[derive(Default)]
 pub struct AdminQuery;
@@ -125,6 +125,24 @@ impl AdminQuery {
     ) -> Result<Vec<AccountSession>> {
         let caller = caller(ctx)?;
         staff::account_sessions(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+}
+
+#[derive(Default)]
+pub struct AdminMutation;
+
+#[Object]
+impl AdminMutation {
+    /// Start the one-off AVIF backfill: the worker removes every still AVIF that is not smaller
+    /// than the WebP of the same size (emote files, badges and paints), in batches of 200,
+    /// newest first. Animated AVIF and WebP files are never touched; running it again changes
+    /// nothing. Returns the first batch's job ID. `avif_backfill_running` (409) while an earlier
+    /// run is queued or running. Needs `roles.manage`. Audited, and the worker audits each batch.
+    async fn start_avif_backfill(&self, ctx: &Context<'_>) -> Result<String> {
+        let caller = caller(ctx)?;
+        admin::start_avif_backfill(state(ctx), caller)
             .await
             .map_err(api_error)
     }
