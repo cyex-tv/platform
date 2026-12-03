@@ -72,7 +72,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .nav-toc::details-content { display: contents; }
 
 /* min-height: 0 lets the list shrink inside the column so it scrolls instead of overflowing. */
-.docs .nav-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; padding-right: 12px; flex: 1; min-height: 0; }
+.docs .nav-scroll { overflow-y: auto; overscroll-behavior: contain; padding-right: 12px; flex: 1; min-height: 0; }
 .docs .nav-group + .nav-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .docs .nav-group[hidden], .docs .nav-item[hidden], .docs .nav-empty[hidden] { display: none; }
 .docs .nav-group-title { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: var(--text-label); text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 600; padding: 0 10px 0 0; }

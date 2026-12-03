@@ -256,10 +256,15 @@ createServer(async (req, res) => {
     return res.end();
   }
 
-  const tw = url.pathname.match(/^\/twitch\/(\d+)\/(\d)x(_static)?\.webp$/);
+  const tw = url.pathname.match(/^\/twitch\/(\d+)\/(\d)x(_static)?\.(?:webp|avif)$/);
   if (tw) {
     const to = twitchUrl(Number(tw[1]), Number(tw[2]), Boolean(tw[3]));
     if (!to) return res.writeHead(404).end();
+    // MOCK_LOCAL_IMAGES=1 (the leak test, offline machines): the generated art instead of the CDN.
+    if (process.env.MOCK_LOCAL_IMAGES) {
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' });
+      return res.end(picture(Number(tw[1]), Number(tw[2]), Boolean(tw[3])));
+    }
     res.writeHead(302, { location: to, 'cache-control': 'max-age=3600' });
     return res.end();
   }

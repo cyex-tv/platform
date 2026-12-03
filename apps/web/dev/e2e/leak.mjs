@@ -40,6 +40,10 @@ const ROUTES = process.env.ROUTES
       '/shop',
     ];
 
+// The 1 x 1 AVIF the site itself decodes to find out (src/lib/avif-support.ts).
+const AVIF_PROBE =
+  'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQAMAAAAABNjb2xybmNseAACAAIABoAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgABogQEAwgMg8f8D///8WfhwB8+ErK42A=';
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // One browser-level socket, one fresh tab attached with a flat session.
@@ -98,6 +102,9 @@ try {
     return (await S('Performance.getMetrics')).metrics.find((m) => m.name === 'Nodes').value;
   };
 
+  // The leak only means something if stills really load as AVIF here: say what the browser reports.
+  console.log(`AVIF support in this browser: ${await ev(`new Promise((r) => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = ${JSON.stringify(AVIF_PROBE)}; })`)}`);
+
   // One pass over every route first, so chunks, caches and stores made once are not counted.
   for (const r of ROUTES) await go(r, 1500);
   const rows = [];
@@ -107,16 +114,18 @@ try {
     await go('/guidelines', 700);
     const before = await nodes();
     let imgs = 0;
+    let avif = 0;
     for (let i = 0; i < VISITS; i++) {
       await go(r, 1500);
       imgs = await ev('document.images.length'); // shows the page really rendered
+      avif = await ev(`[...document.images].filter((i) => /[.]avif([?]|$)/.test(i.currentSrc || i.src)).length`); // stills that took their AVIF
       await go('/guidelines', 700);
     }
     const after = await nodes();
     const per = Math.round((after - before) / VISITS);
     const ok = per < MAX;
     rows.push(ok);
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${r.padEnd(46)} nodes ${String(before).padStart(6)} -> ${String(after).padStart(6)}  ${String(per).padStart(5)} per visit  (${imgs} images on the page)`);
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${r.padEnd(46)} nodes ${String(before).padStart(6)} -> ${String(after).padStart(6)}  ${String(per).padStart(5)} per visit  (${imgs} images, ${avif} AVIF)`);
   }
   const bad = rows.filter((x) => !x).length;
   console.log(`\n${rows.length - bad}/${rows.length} routes under ${MAX} nodes left behind per visit (${VISITS} visits each)`);
