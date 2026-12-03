@@ -121,6 +121,24 @@ async fn variants(db: &TestDb, id: uuid::Uuid) -> Vec<Value> {
     file.variants.as_array().unwrap().clone()
 }
 
+/// Every still AVIF in `variants` is smaller than the still WebP of the same name.
+fn assert_avif_only_where_smaller(variants: &[serde_json::Value]) {
+    for e in variants.iter().filter(|e| e["format"] == "avif") {
+        let name = e["name"].as_str().unwrap();
+        let animated_file =
+            e["is_static"] == false && variants.iter().any(|w| w["is_static"] == true);
+        if animated_file {
+            continue;
+        }
+        let twin = name.replace(".avif", ".webp");
+        let webp = variants
+            .iter()
+            .find(|w| w["name"] == twin.as_str())
+            .unwrap();
+        assert!(e["size"].as_u64() < webp["size"].as_u64(), "{name}");
+    }
+}
+
 #[tokio::test]
 async fn a_still_upload_gets_eight_files() {
     let Some(db) = TestDb::new().await else {
@@ -140,12 +158,10 @@ async fn a_still_upload_gets_eight_files() {
 
     let v = variants(&db, file).await;
     let names: Vec<&str> = v.iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(
-        names,
-        [
-            "1x.webp", "2x.webp", "3x.webp", "4x.webp", "1x.avif", "2x.avif", "3x.avif", "4x.avif"
-        ]
-    );
+    assert_eq!(names[..4], ["1x.webp", "2x.webp", "3x.webp", "4x.webp"]);
+    // An AVIF at a size only where it is smaller than the WebP there (this smooth gradient
+    // compresses better as WebP).
+    assert_avif_only_where_smaller(&v);
     assert_eq!(v[0]["format"], "webp");
     assert_eq!(
         (v[0]["width"].as_u64(), v[0]["height"].as_u64()),
@@ -153,7 +169,8 @@ async fn a_still_upload_gets_eight_files() {
     );
     // 100 px tall: 3x and 4x keep the original size.
     assert_eq!(v[3]["height"], 100);
-    assert_eq!(v[4]["format"], "avif");
+    assert!(v[4..].iter().all(|e| e["format"] == "avif"));
+    assert!(v.len() >= 4);
     for entry in &v {
         let key = format!("emotes/{hex}/{}", entry["name"].as_str().unwrap());
         let object = store
@@ -195,10 +212,16 @@ async fn an_animated_upload_gets_animated_webp_and_static_frames() {
         Outcome::Done
     );
     let v = variants(&db, file).await;
-    assert_eq!(v.len(), 12);
-    let statics = v.iter().filter(|e| e["is_static"] == true).count();
-    assert_eq!(statics, 8);
-    assert!(v.iter().any(|e| e["name"] == "4x_static.avif"));
+    let statics: Vec<&str> = v
+        .iter()
+        .filter(|e| e["is_static"] == true)
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    // A still WebP of every size; a still AVIF beside it only where smaller.
+    for s in 1..=4 {
+        assert!(statics.contains(&format!("{s}x_static.webp").as_str()));
+    }
+    assert_avif_only_where_smaller(&v);
     db.close().await;
 }
 
