@@ -14,6 +14,7 @@
   import ReasonDialog from '$lib/tool/ReasonDialog.svelte';
   import AccountLink from './AccountLink.svelte';
   import { KIND_LABEL, how, type Grant } from './graph';
+  import { stepHref } from './subscriber-rewards';
   import { lookUp } from './names.svelte';
 
   type Props = { accountId: string; mayRevoke?: boolean };
@@ -84,7 +85,7 @@
             {#each rows as g (g.kind + g.itemId + g.source + (g.grantedAt ?? '') + (g.revokedAt ?? ''))}
               <tr class:past={!g.active}>
                 <td><span class="item"><bdi>{clean(g.itemName)}</bdi><span class="sub">{KIND_LABEL[g.kind]}</span></span></td>
-                <td>{how(g)}{#if g.reason}<span class="sub reason" title={g.reason}><bdi>{clean(g.reason)}</bdi></span>{/if}</td>
+                <td>{#if g.rewardId}<a href={stepHref(g.rewardId)}>{how(g)}</a>{:else}{how(g)}{/if}{#if g.reason}<span class="sub reason" title={g.reason}><bdi>{clean(g.reason)}</bdi></span>{/if}</td>
                 <td>{#if g.grantedBy}<AccountLink id={g.grantedBy} />{:else}<span class="ui-hint">-</span>{/if}</td>
                 <td class="when">{g.grantedAt ? dateTime(g.grantedAt) : '-'}</td>
                 <td>{#if g.revokedAt}<span class="when">{dateTime(g.revokedAt)}</span>{#if g.revokedBy}<span class="sub">by <AccountLink id={g.revokedBy} /></span>{/if}{:else}<span class="ui-hint">Active</span>{/if}</td>

@@ -2750,14 +2750,14 @@ export type AccountSubscriptionsQueryVariables = Exact<{
 
 export type AccountSubscriptionsQuery = { accountSubscriptions: Array<{ id: string, plan: string, state: SubscriptionState, startsAt: string, endsAt: string | null, source: string }> };
 
-export type GrantFieldsFragment = { kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean };
+export type GrantFieldsFragment = { kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean };
 
 export type EntitlementGraphQueryVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type EntitlementGraphQuery = { entitlementGraph: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
+export type EntitlementGraphQuery = { entitlementGraph: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
 
 export type EntitlementHoldersQueryVariables = Exact<{
   kind: GrantKind;
@@ -2765,7 +2765,7 @@ export type EntitlementHoldersQueryVariables = Exact<{
 }>;
 
 
-export type EntitlementHoldersQuery = { entitlementHolders: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
+export type EntitlementHoldersQuery = { entitlementHolders: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
 
 export type SubscriberRewardFieldsFragment = { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
@@ -3547,6 +3547,9 @@ export const GrantFieldsFragmentDoc = new TypedDocumentString(`
   orderStatus
   codeBatchId
   codeBatchName
+  rewardId
+  rewardMonths
+  months
   revokedAt
   revokedBy
   revokeReason
@@ -9080,6 +9083,9 @@ export const EntitlementGraphDocument = new TypedDocumentString(`
   orderStatus
   codeBatchId
   codeBatchName
+  rewardId
+  rewardMonths
+  months
   revokedAt
   revokedBy
   revokeReason
@@ -9105,6 +9111,9 @@ export const EntitlementHoldersDocument = new TypedDocumentString(`
   orderStatus
   codeBatchId
   codeBatchName
+  rewardId
+  rewardMonths
+  months
   revokedAt
   revokedBy
   revokeReason
