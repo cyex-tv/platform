@@ -940,12 +940,6 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
-        "already_subscribed",
-        "You already have a subscription.",
-        "Starting a subscription checkout while one renews or is past due (409).",
-    ),
-    e(
-        "Shop",
         "no_subscription",
         "There is no subscription to change.",
         "Cancelling, resuming or opening the portal without a live subscription (404).",
@@ -1062,7 +1056,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "already_subscribed",
         "You already have a subscription.",
-        "Redeeming a checkout code that gives subscription days while a subscription runs (409).",
+        "Redeeming a checkout code that gives subscription days while a subscription runs, or starting a subscription checkout while one renews or is past due (409).",
     ),
     e(
         "Codes",
