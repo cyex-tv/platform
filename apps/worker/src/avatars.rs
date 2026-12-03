@@ -73,11 +73,20 @@ pub async fn transcode(ctx: Ctx, job: Job) -> Result<(), JobError> {
         return Ok(());
     }
     let sha_hex = avatars::hex(&avatar.sha256);
-    let original = store
+    let Some(original) = store
         .get(&avatar_original_key(&sha_hex))
         .await
         .map_err(retry)?
-        .ok_or_else(|| JobError::Permanent(format!("the original of {sha_hex} is missing")))?;
+    else {
+        let message = "The uploaded file is missing. Upload it again.";
+        let mut conn = ctx.db.acquire().await.map_err(retry)?;
+        avatars::set_failed(&mut conn, avatar.id, message)
+            .await
+            .map_err(retry)?;
+        return Err(JobError::Permanent(format!(
+            "the original of {sha_hex} is missing"
+        )));
+    };
     let bytes = original.bytes.clone();
     let cancel = CancelOnDrop::default();
     let flag = cancel.flag();
@@ -98,21 +107,43 @@ pub async fn transcode(ctx: Ctx, job: Job) -> Result<(), JobError> {
             return Err(failure);
         }
     };
-    store_all(&store, &sha_hex, &encoded.webp).await?;
     let webp: Vec<&Variant> = encoded.webp.iter().collect();
-    let mut conn = ctx.db.acquire().await.map_err(retry)?;
-    avatars::set_ready_content(&mut conn, &avatar.sha256, &crate::cosmetics::entries(&webp))
-        .await
-        .map_err(retry)?;
-    drop(conn);
-    store_all(&store, &sha_hex, &encoded.avif).await?;
+    if !store_while_named(&ctx, &store, &avatar.sha256, &encoded.webp, &webp).await? {
+        return Ok(());
+    }
     let all: Vec<&Variant> = encoded.webp.iter().chain(&encoded.avif).collect();
-    let mut conn = ctx.db.acquire().await.map_err(retry)?;
-    avatars::set_ready_content(&mut conn, &avatar.sha256, &crate::cosmetics::entries(&all))
-        .await
-        .map_err(retry)?;
+    if !store_while_named(&ctx, &store, &avatar.sha256, &encoded.avif, &all).await? {
+        return Ok(());
+    }
     tracing::info!(avatar = %cyex_tv_db::ids::to_text(avatar.id), files = all.len(), "profile picture made");
     Ok(())
+}
+
+/// Stores `new` and records `all` as the hash's files, under the hash's lock and only while a
+/// picture still names it: a picture deleted while it was encoded (by its owner, a 6th upload,
+/// erase or staff) doesn't get its public files made again after `avatar.delete` ran. False
+/// when nothing names the hash any more (nothing written).
+pub async fn store_while_named(
+    ctx: &Ctx,
+    store: &Store,
+    sha256: &[u8],
+    new: &[Variant],
+    all: &[&Variant],
+) -> Result<bool, JobError> {
+    let mut tx = ctx.db.begin().await.map_err(retry)?;
+    avatars::lock_content(&mut tx, sha256)
+        .await
+        .map_err(retry)?;
+    if avatars::references(&mut tx, sha256).await.map_err(retry)? == 0 {
+        tracing::info!(sha256 = %avatars::hex(sha256), "profile picture deleted while it was made; files not stored");
+        return Ok(false);
+    }
+    store_all(store, &avatars::hex(sha256), new).await?;
+    avatars::set_ready_content(&mut tx, sha256, &crate::cosmetics::entries(all))
+        .await
+        .map_err(retry)?;
+    tx.commit().await.map_err(retry)?;
+    Ok(true)
 }
 
 /// Every name the avatar profile can produce.
