@@ -110,8 +110,8 @@
   --gutter: var(--page-pad);
   --page: calc(100% - 2 * var(--page-pad)); /* the content column */
   --nav-h: 56px;               /* AppHeader, the same on every route */
-  --announce-h: 0px;           /* the announcement bar under the header; AnnouncementBar measures it */
-  --top-h: calc(var(--nav-h) + var(--announce-h)); /* what stays stuck at the top: header and bar */
+  --announce-h: 0px;           /* the announcement bar under the header (it scrolls away with the page); AnnouncementBar measures it */
+  --top-h: var(--nav-h);       /* what stays stuck at the top: the header only; sticky parts and offsets add this */
   --rail-w: 240px;             /* the left rail (SideRail) */
   --aside-w: 300px;            /* every right-hand panel (Inspector, Workspace, admin Split, docs panel, the emotes tray): one width, 320px with the window edge */
   --aside-gap: 24px;           /* between the content column and a right-hand panel; the header search ends here too */
