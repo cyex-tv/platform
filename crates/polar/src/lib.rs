@@ -5,8 +5,10 @@
 //! No card data ever reaches cyex.tv; the buyer pays in Polar's checkout (an overlay on our page,
 //! or Polar's hosted page).
 
+use std::collections::HashMap;
 use std::fmt;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -57,6 +59,12 @@ pub struct PolarConfig {
     /// The Polar product of the renewing subscription (ADR 0049); unset, subscribing is
     /// unavailable and nothing else changes.
     pub subscription_product_id: Option<String>,
+    /// The yearly renewing subscription (ADR 0053); unset, only monthly is offered.
+    pub subscription_yearly_product_id: Option<String>,
+    /// The one-time products of a gifted month and a gifted year (ADR 0053); unset, that gift
+    /// isn't offered.
+    pub gift_month_product_id: Option<String>,
+    pub gift_year_product_id: Option<String>,
     /// The API's origin; `env`'s unless a test points it at a fake server.
     pub api_url: String,
 }
@@ -69,6 +77,12 @@ impl fmt::Debug for PolarConfig {
             .field("access_token", &set(&self.access_token))
             .field("webhook_secret", &set(&self.webhook_secret))
             .field("subscription_product_id", &self.subscription_product_id)
+            .field(
+                "subscription_yearly_product_id",
+                &self.subscription_yearly_product_id,
+            )
+            .field("gift_month_product_id", &self.gift_month_product_id)
+            .field("gift_year_product_id", &self.gift_year_product_id)
             .field("api_url", &self.api_url)
             .finish()
     }
@@ -91,13 +105,58 @@ impl PolarConfig {
                 });
             }
         };
-        Ok(Self {
+        let cfg = Self {
             env,
             access_token: value("CYEX_TV_POLAR_ACCESS_TOKEN"),
             webhook_secret: value("CYEX_TV_POLAR_WEBHOOK_SECRET"),
             subscription_product_id: value("CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID"),
+            subscription_yearly_product_id: value("CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID"),
+            gift_month_product_id: value("CYEX_TV_POLAR_GIFT_MONTH_PRODUCT_ID"),
+            gift_year_product_id: value("CYEX_TV_POLAR_GIFT_YEAR_PRODUCT_ID"),
             api_url: env.api_url().to_owned(),
-        })
+        };
+        cfg.check_products()?;
+        Ok(cfg)
+    }
+
+    /// The configured products by what they sell, set ones only.
+    pub fn products(&self) -> Vec<(&'static str, &str)> {
+        [
+            (
+                "CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID",
+                &self.subscription_product_id,
+            ),
+            (
+                "CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID",
+                &self.subscription_yearly_product_id,
+            ),
+            (
+                "CYEX_TV_POLAR_GIFT_MONTH_PRODUCT_ID",
+                &self.gift_month_product_id,
+            ),
+            (
+                "CYEX_TV_POLAR_GIFT_YEAR_PRODUCT_ID",
+                &self.gift_year_product_id,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(name, id)| id.as_deref().map(|id| (name, id)))
+        .collect()
+    }
+
+    /// Each product sells one thing: the same ID set for two of them would let an order of one
+    /// be read as the other (a gift as a subscription, a month as a year), so it refuses to start.
+    pub fn check_products(&self) -> Result<(), ConfigError> {
+        let set = self.products();
+        for (i, (name, id)) in set.iter().enumerate() {
+            if let Some((other, _)) = set[..i].iter().find(|(_, o)| o == id) {
+                return Err(ConfigError::Invalid {
+                    name: *name,
+                    reason: format!("is the same product as {other}; each product sells one thing"),
+                });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -125,9 +184,26 @@ pub struct Checkout {
     pub expires_at: Option<String>,
 }
 
+/// A product's price as Polar lists it: the smallest unit of `currency` (upper case).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Price {
+    pub amount_cents: i64,
+    pub currency: String,
+}
+
+/// How long a product's price is kept before Polar is asked again.
+pub const PRICE_TTL: Duration = Duration::from_secs(600);
+/// A price lookup waits this long at most: pages that show prices don't hang on Polar.
+const PRICE_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long a failed price lookup is remembered (no price shown meanwhile).
+const PRICE_FAILURE_TTL: Duration = Duration::from_secs(60);
+
+type PriceCache = Mutex<HashMap<String, (Instant, Option<Price>)>>;
+
 pub struct Polar {
     pub cfg: PolarConfig,
     http: reqwest::Client,
+    prices: PriceCache,
 }
 
 impl Polar {
@@ -138,7 +214,11 @@ impl Polar {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent("cyex.tv (+https://cyex.tv)")
             .build()?;
-        Ok(Self { cfg, http })
+        Ok(Self {
+            cfg,
+            http,
+            prices: Mutex::new(HashMap::new()),
+        })
     }
 
     pub fn checkout_ready(&self) -> bool {
@@ -155,6 +235,16 @@ impl Polar {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, PolarError> {
+        self.send_timed(method, path, body, TIMEOUT).await
+    }
+
+    async fn send_timed(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+        timeout: Duration,
+    ) -> Result<Value, PolarError> {
         let token = self
             .cfg
             .access_token
@@ -164,6 +254,7 @@ impl Polar {
             .http
             .request(method, format!("{}{path}", self.cfg.api_url))
             .bearer_auth(token)
+            .timeout(timeout)
             .header("Polar-Version", API_VERSION);
         if let Some(body) = &body {
             request = request.json(body);
@@ -238,6 +329,70 @@ impl Polar {
             )
             .await?;
         checkout_of(&value)
+    }
+
+    /// `POST /v1/checkouts/` for a gift's one-time product, tagged with our gift ID and the
+    /// buyer's account ID. The tags are an audit hint only: who gets the gift, whether it is
+    /// anonymous and which product it is are read from our own row, found by the checkout ID
+    /// the caller stores (ADR 0053).
+    pub async fn create_gift_checkout(
+        &self,
+        product_id: &str,
+        gift_id: &str,
+        buyer_id: &str,
+        embed_origin: &str,
+        success_url: &str,
+    ) -> Result<Checkout, PolarError> {
+        let value = self
+            .post(
+                "/v1/checkouts/",
+                json!({
+                    "products": [product_id],
+                    "metadata": { "cyex_tv_kind": "gift", "cyex_tv_gift_id": gift_id },
+                    "external_customer_id": buyer_id,
+                    "embed_origin": embed_origin,
+                    "success_url": success_url,
+                    "allow_discount_codes": false,
+                }),
+            )
+            .await?;
+        checkout_of(&value)
+    }
+
+    /// `GET /v1/products/{id}`: the product's fixed price, kept for [`PRICE_TTL`]. `None` when
+    /// Polar doesn't answer or the product has no fixed price (the site then says "price at
+    /// checkout"); a failure is remembered for a minute so a page view can't hammer Polar.
+    pub async fn product_price(&self, product_id: &str) -> Option<Price> {
+        let now = Instant::now();
+        if let Ok(cache) = self.prices.lock()
+            && let Some((at, price)) = cache.get(product_id)
+        {
+            let ttl = if price.is_some() {
+                PRICE_TTL
+            } else {
+                PRICE_FAILURE_TTL
+            };
+            if now.duration_since(*at) < ttl {
+                return price.clone();
+            }
+        }
+        let price = match safe_path("/v1/products/", product_id) {
+            Ok(path) => match self
+                .send_timed(reqwest::Method::GET, &path, None, PRICE_TIMEOUT)
+                .await
+            {
+                Ok(value) => price_of(&value),
+                Err(err) => {
+                    tracing::warn!(error = %err, product = %product_id, "polar product price unavailable");
+                    None
+                }
+            },
+            Err(_) => None,
+        };
+        if let Ok(mut cache) = self.prices.lock() {
+            cache.insert(product_id.to_owned(), (now, price.clone()));
+        }
+        price
     }
 
     /// `PATCH /v1/subscriptions/{id}`: stop (or, with `false`, resume) renewing at the end of
@@ -344,16 +499,42 @@ fn checkout_of(value: &Value) -> Result<Checkout, PolarError> {
 
 /// A subscription's path, only for an ID that is safe in one (what Polar's IDs are made of).
 fn subscription_path(id: &str) -> Result<String, PolarError> {
+    safe_path("/v1/subscriptions/", id)
+}
+
+/// `prefix` and `id`, only for an ID that is safe in a path.
+fn safe_path(prefix: &str, id: &str) -> Result<String, PolarError> {
     let ok = !id.is_empty()
         && id.len() <= 64
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if ok {
-        Ok(format!("/v1/subscriptions/{id}"))
+        Ok(format!("{prefix}{id}"))
     } else {
         Err(PolarError::Shape)
     }
+}
+
+/// The first fixed price of a product that isn't archived, if any.
+fn price_of(product: &Value) -> Option<Price> {
+    product["prices"].as_array()?.iter().find_map(|p| {
+        if p["is_archived"].as_bool() == Some(true) {
+            return None;
+        }
+        if p["amount_type"].as_str().is_some_and(|t| t != "fixed") {
+            return None;
+        }
+        let amount = p["price_amount"].as_i64().filter(|a| *a >= 0)?;
+        let currency = p["price_currency"]
+            .as_str()
+            .map(str::to_ascii_uppercase)
+            .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()))?;
+        Some(Price {
+            amount_cents: amount,
+            currency,
+        })
+    })
 }
 
 /// A customer-portal link from Polar, when it is `https` on `polar.sh` or one of its
@@ -546,6 +727,63 @@ mod tests {
         let cfg = load(&[("CYEX_TV_POLAR_ENV", "sandbox")]).unwrap();
         assert_eq!(cfg.api_url, "https://sandbox-api.polar.sh");
         assert!(load(&[("CYEX_TV_POLAR_ENV", "live")]).is_err());
+    }
+
+    #[test]
+    fn plan_and_gift_products_are_optional_and_never_the_same() {
+        let cfg = load(&[]).unwrap();
+        assert!(cfg.subscription_yearly_product_id.is_none());
+        assert!(cfg.gift_month_product_id.is_none() && cfg.gift_year_product_id.is_none());
+        let cfg = load(&[
+            ("CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID", "prod-month"),
+            ("CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID", "prod-year"),
+            ("CYEX_TV_POLAR_GIFT_MONTH_PRODUCT_ID", "prod-gift-month"),
+            ("CYEX_TV_POLAR_GIFT_YEAR_PRODUCT_ID", " prod-gift-year "),
+        ])
+        .unwrap();
+        assert_eq!(cfg.gift_year_product_id.as_deref(), Some("prod-gift-year"));
+        assert_eq!(cfg.products().len(), 4);
+        // Any two equal: refused, whichever pair it is.
+        let names = [
+            "CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID",
+            "CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID",
+            "CYEX_TV_POLAR_GIFT_MONTH_PRODUCT_ID",
+            "CYEX_TV_POLAR_GIFT_YEAR_PRODUCT_ID",
+        ];
+        for a in 0..names.len() {
+            for b in (a + 1)..names.len() {
+                let err = load(&[(names[a], "same"), (names[b], " same")]).unwrap_err();
+                assert!(err.to_string().contains(names[a]), "{err}");
+            }
+        }
+        // Unset ones don't count as equal.
+        assert!(load(&[("CYEX_TV_POLAR_GIFT_MONTH_PRODUCT_ID", "x")]).is_ok());
+    }
+
+    #[test]
+    fn prices_are_the_first_fixed_live_one() {
+        let product = json!({ "prices": [
+            { "amount_type": "fixed", "price_amount": 100, "price_currency": "usd", "is_archived": true },
+            { "amount_type": "custom", "price_currency": "usd" },
+            { "amount_type": "fixed", "price_amount": 399, "price_currency": "usd", "is_archived": false },
+        ]});
+        assert_eq!(
+            price_of(&product),
+            Some(Price {
+                amount_cents: 399,
+                currency: "USD".into()
+            })
+        );
+        assert_eq!(price_of(&json!({ "prices": [] })), None);
+        assert_eq!(price_of(&json!({})), None);
+        assert_eq!(
+            price_of(&json!({ "prices": [{ "price_amount": -1, "price_currency": "usd" }] })),
+            None
+        );
+        assert_eq!(
+            price_of(&json!({ "prices": [{ "price_amount": 5, "price_currency": "dollars" }] })),
+            None
+        );
     }
 
     #[test]
