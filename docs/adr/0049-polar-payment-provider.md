@@ -21,6 +21,18 @@ ADR 0016 sells the shop through cyex.tv's own Paddle account. The owner wants Po
 - **Database (additive):** `shop_items.polar_product_id`; `shop_orders.polar_product_id`, `provider_order_id`; the order's provider check allows `polar`.
 - **Redeem-code checkouts (ADR 0047) stay on Paddle.**
 
+## Subscription (renewing, monthly)
+- **Product:** `CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID`. Unset, or Paddle as provider: `startSubscriptionCheckout` answers `subscription_unavailable`.
+- **Money-to-time:** a paid subscription order adds one period of the subscriber plan (`account_subscriptions`, source `purchase`, `polar_order_id` unique), ending at Polar's `current_period_end` (a month when that is missing or odd), starting after a period still running, so days from codes and renewals add up. One Polar order grants once, however often it is delivered.
+- **Which account:** the site stores the checkout ID it made (`polar_subscriptions`, status `pending`). The first `order.paid` (`billing_reason` `subscription_create`) finds the row by that ID and stores Polar's subscription ID; renewals (`subscription_cycle`) find it by that ID. Metadata never finds an account; anything not tied to a stored checkout or subscription (another product of the same Polar organisation) is answered 200 and ignored. `subscription_update` and `purchase` orders add nothing.
+- **State:** `subscription.updated`, `.canceled`, `.uncanceled`, `.revoked` keep the row (status, period end, cancel flag) in step with Polar. A cancel or revoke never shortens paid time.
+- **Cancel, resume:** `PATCH /v1/subscriptions/{id}` with `cancel_at_period_end` true or false. **Portal:** `POST /v1/customer-sessions/` with `external_customer_id` and `return_url`; the link is handed out only on `polar.sh` or a subdomain.
+- **Refund:** a fully refunded subscription order (`order.refunded`, status `refunded`) ends its period at once (`revoked_at`) and the subscription is revoked at Polar (`DELETE /v1/subscriptions/{id}`) so it doesn't renew. If Polar refuses, the period still ends and the audit row says so. Refunds are done in Polar's dashboard. A partial refund changes nothing.
+- **Account deletion:** scheduling it asks Polar to stop renewing (best effort); the erase removes the rows.
+- **API (additive):** `mySubscription`, `startSubscriptionCheckout`, `cancelSubscription`, `resumeSubscription`, `subscriptionPortal`, `accountSubscriptionBilling` (staff, read-only), the types `SubscriptionBilling`, `SubscriptionCheckout`, and the codes `subscription_unavailable`, `already_subscribed`, `no_subscription`.
+- **Tokens and events:** extra scopes `subscriptions:write`, `customer_sessions:write`; extra events `subscription.updated`, `.canceled`, `.uncanceled`, `.revoked`.
+- **Not verified against real Polar:** the shapes of the subscription events and of `order.subscription`, the portal link's host, whether a refund also ends the subscription at Polar by itself, whether renewal orders carry the checkout metadata (not relied on), and the error body of a revoke of an ended subscription.
+
 ## Consequences
 - Staff paste a Polar product ID per item (a Paddle price can stay beside it for a switch back).
 - The API only grew: `Checkout.provider`, `ShopItem.polarProductId`, `ShopItemInput.polarProductId`, the Polar webhook route, the error code `bad_polar_product_id`.

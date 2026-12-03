@@ -261,10 +261,12 @@ sandbox account in use, so the first purchase is real: make a cheap item and ref
    and Google Pay, also add the domain under **Settings → Domains**.
 3. **Products**: one product per shop item, a one-time price in the item's currency. Copy each
    product's ID (a UUID) into the item's "Polar product ID" on the cyex.tv admin page.
-4. **Settings → Developers → New access token** with only `checkouts:write` and `refunds:write`.
+4. **Settings → Developers → New access token** with only `checkouts:write`, `refunds:write`,
+   `subscriptions:write` and `customer_sessions:write`.
 5. **Settings → Webhooks → Add endpoint**: URL `https://api.cyex.tv/v1/shop/polar/webhook`, format
    Raw, API version `2027-01` (the api sends the same `Polar-Version` header), and subscribe to exactly: `order.paid`, `order.refunded`, `refund.created`,
-   `refund.updated`, `checkout.expired`. Copy the secret.
+   `refund.updated`, `checkout.expired`, `subscription.updated`, `subscription.canceled`,
+   `subscription.uncanceled`, `subscription.revoked`. Copy the secret.
 6. Cloudflare: make sure no WAF or bot rule challenges `POST api.cyex.tv/v1/shop/polar/webhook`.
 7. Server `.env` (then `docker compose up -d api worker`):
 ```
@@ -278,6 +280,25 @@ CYEX_TV_POLAR_WEBHOOK_SECRET=<the endpoint's secret>
    see Polar's webhook deliveries answer `200`. To go back to Paddle, set
    `CYEX_TV_PAYMENT_PROVIDER=paddle` and restart; orders keep refunding through the provider that
    took them.
+
+## The monthly subscription (ADR 0049)
+
+Optional; without these steps nothing else changes.
+
+1. Polar → **Products**: create the monthly subscription product (recurring, monthly, in the
+   currency you sell in). Copy its ID (a UUID).
+2. Server `.env` (then `docker compose up -d api worker`):
+```
+CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID=<the product's ID>
+```
+   The access token needs the four scopes of step 4 and the webhook endpoint the four
+   `subscription.*` events of step 5 (the endpoint of the shop steps above, no second one).
+3. Check: Account → Billing shows "Subscribe". Subscribe once, see "Active" and the renewal date, cancel
+   (it says when it ends, and Resume appears), then resume. Refund that order in Polar's dashboard: the
+   subscription must end at once. Polar's portal link ("Manage payment and invoices") opens from the same
+   page.
+4. A refund done in Polar's dashboard ends the subscription (the `order.refunded` event); there is no
+   refund button for subscription orders on the site.
 
 
 # Hardening checks 2026/11
