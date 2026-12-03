@@ -80,9 +80,13 @@ const HOLDERS_TOP: &str =
 
 impl World {
     async fn new() -> Option<Self> {
+        Self::with_state(|state| state).await
+    }
+
+    async fn with_state(tune: impl FnOnce(AppState) -> AppState) -> Option<Self> {
         let db = TestDb::new().await?;
         let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
-        let state = AppState::new(db.pool.clone(), auth);
+        let state = tune(AppState::new(db.pool.clone(), auth));
         Some(Self {
             app: cyex_tv_api::app(state),
             db,
@@ -326,6 +330,44 @@ async fn an_accounts_top_actors_follow_its_feed() {
         code(&w.gql(None, ACTIVITY_TOP, json!({ "a": a, "e": a })).await),
         "bad_scope"
     );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_kept_top_actors_list_is_the_same_but_the_feeds_visibility_stays_live() {
+    let long = std::time::Duration::from_secs(60);
+    let Some(w) = World::with_state(|s| s.with_hot_caches(long, long)).await else {
+        return;
+    };
+    let alice = w.user("7151").await;
+    let bob = w.user("7152").await;
+    let set = w.set(&alice, "Main").await;
+    w.ok(
+        Some(&alice),
+        ADD_EDITOR,
+        json!({ "a": bob.tid(), "f": ["EMOTES", "PROFILE"] }),
+    )
+    .await;
+    for name in ["one", "two"] {
+        let e = w.emote(&alice, name, EmoteState::Approved, false).await;
+        assert!(w.add(&bob, &set, &e, None).await["errors"].is_null());
+    }
+    let (a, b) = (w.pub_id(&alice).await, w.pub_id(&bob).await);
+    let top = |v: Value| w.top(None, ACTIVITY_TOP, "activityTopActors", v);
+
+    let first = top(json!({ "a": alice.tid() })).await;
+    assert_eq!(first, [(b.clone(), 2), (a.clone(), 1)]);
+    // A new line is not counted until the kept list is old; the list itself is the same.
+    w.pick(&bob, &alice, true).await;
+    assert_eq!(top(json!({ "a": alice.tid() })).await, first);
+    // Another filter is another list.
+    assert_eq!(
+        top(json!({ "a": alice.tid(), "f": { "groups": ["SETS"] } })).await,
+        [(a.clone(), 1)]
+    );
+    // A blocked owner has no feed, kept list or not.
+    w.block(&alice, true).await;
+    assert!(top(json!({ "a": alice.tid() })).await.is_empty());
     w.db.close().await;
 }
 

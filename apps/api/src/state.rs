@@ -52,6 +52,12 @@ pub struct AppState {
     pub search_totals: Arc<crate::short_cache::ShortCache<i64>>,
     /// Header searches, kept briefly (`search::quick`). Off like `search_totals`.
     pub quick_searches: Arc<crate::short_cache::ShortCache<cyex_tv_shared::model::QuickSearch>>,
+    /// Where an emote stands in the trending top (`search::trending`): rank and net adds, or
+    /// none. Public data. Off unless `with_hot_caches` turns it on.
+    pub trending_ranks: Arc<crate::short_cache::ShortCache<Option<(i64, i64)>>>,
+    /// Who shows most in a public activity feed (`top_people::activity_top_actors`), kept after
+    /// the feed's own visibility checks. Public data. Off like `trending_ranks`.
+    pub top_actors: Arc<crate::short_cache::ShortCache<Vec<cyex_tv_shared::model::PersonCount>>>,
 }
 
 impl AppState {
@@ -73,6 +79,8 @@ impl AppState {
             ids: Arc::default(),
             search_totals: Arc::default(),
             quick_searches: Arc::default(),
+            trending_ranks: Arc::default(),
+            top_actors: Arc::default(),
         }
     }
 
@@ -106,6 +114,18 @@ impl AppState {
     ) -> Self {
         self.search_totals = Arc::new(crate::short_cache::ShortCache::new(totals));
         self.quick_searches = Arc::new(crate::short_cache::ShortCache::new(quick));
+        self
+    }
+
+    /// Keeps a trending rank for `trending` and a top-actors list for `actors` (zero: off, each
+    /// on its own). Only answers that are the same for everyone are kept.
+    pub fn with_hot_caches(
+        mut self,
+        trending: std::time::Duration,
+        actors: std::time::Duration,
+    ) -> Self {
+        self.trending_ranks = Arc::new(crate::short_cache::ShortCache::new(trending));
+        self.top_actors = Arc::new(crate::short_cache::ShortCache::new(actors));
         self
     }
 

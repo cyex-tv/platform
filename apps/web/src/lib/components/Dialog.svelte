@@ -12,7 +12,8 @@
   // (the accessible name). `bare` leaves out the .body wrapper (content that brings its own).
   // `guard` is "this form has unsaved changes": the first Escape or click outside then asks
   // (Keep editing / Discard) in the footer's place instead of closing; a second one discards.
-  // The caller's own Cancel button still closes at once: pressing it is the answer.
+  // The caller's own Cancel button still closes at once: pressing it is the answer. In a `bare`
+  // dialog the question comes after the content and hides the content's own footer while it shows.
   import { tick, type Snippet } from 'svelte';
 
   type Props = {
@@ -95,6 +96,7 @@
 <dialog
   class={['ui-dialog', className]}
   class:wide
+  class:asking-bare={asking && bare}
   bind:this={dialog}
   aria-labelledby={title || heading ? headingId : titleId}
   aria-label={title || heading ? undefined : label}
@@ -129,5 +131,7 @@
 <style>
   .wide { width: min(640px, calc(100vw - 24px)); }
   .ask { align-items: center; }
+  /* A bare dialog's content brings its own footer: while the question shows, it takes that footer's place. */
+  .asking-bare :global(footer:not(.ask)) { display: none; }
   .q { flex: 1 1 auto; min-width: 0; font-size: var(--t-small); font-weight: 600; }
 </style>

@@ -65,6 +65,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cyex_tv_api::short_cache::DEFAULT_QUICK_TTL,
         )?,
     );
+    state = state.with_hot_caches(
+        millis(
+            "CYEX_TV_TRENDING_CACHE_MS",
+            cyex_tv_api::short_cache::DEFAULT_TRENDING_TTL,
+        )?,
+        millis(
+            "CYEX_TV_TOP_ACTORS_CACHE_MS",
+            cyex_tv_api::short_cache::DEFAULT_TOP_ACTORS_TTL,
+        )?,
+    );
     if let Ok(cdn) = std::env::var("CYEX_TV_CDN_URL") {
         state = state.with_cdn_url(&cdn);
     }
