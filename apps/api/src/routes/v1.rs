@@ -48,7 +48,7 @@ fn upload_body_limit() -> usize {
     cyex_tv_media::config::MediaConfig::current().max_upload_bytes() + 64 * 1024
 }
 
-/// Paddle's notifications are a few KB; anything over 64 KB is refused before it is read.
+/// Paddle's and Polar's notifications are a few KB; anything over 64 KB is refused before it is read.
 const WEBHOOK_BODY_LIMIT: usize = 64 * 1024;
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -58,6 +58,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .layer(DefaultBodyLimit::max(upload_body_limit()));
     let webhook = OpenApiRouter::new()
         .routes(routes!(paddle_webhook))
+        .routes(routes!(polar_webhook))
         .layer(DefaultBodyLimit::max(WEBHOOK_BODY_LIMIT));
     OpenApiRouter::new()
         .merge(upload)
@@ -1394,6 +1395,45 @@ async fn paddle_webhook(
         .get("paddle-signature")
         .and_then(|v| v.to_str().ok());
     shop::webhook(&state, signature, &body).await?;
+    Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
+}
+
+/// Polar's webhook for cyex.tv's own Polar account (ADR 0049). Not for clients.
+///
+/// The raw body is checked against the Standard Webhooks headers (`webhook-signature` is
+/// HMAC-SHA256 of `"<webhook-id>.<webhook-timestamp>.<body>"`; the timestamp within 5 minutes).
+/// Each event is handled once, by its `webhook-id`. `order.paid` fulfils an order,
+/// `checkout.expired` fails a pending one, and `order.refunded` and succeeded `refund.*` events
+/// take the cosmetics back. Other events are acknowledged and ignored.
+#[utoipa::path(
+    post,
+    path = "/v1/shop/polar/webhook",
+    tag = "shop",
+    request_body(content = String, content_type = "application/json", description = "A Polar event."),
+    params(
+        ("webhook-id" = String, Header, description = "The event's ID."),
+        ("webhook-timestamp" = String, Header, description = "Unix seconds."),
+        ("webhook-signature" = String, Header, description = "`v1,<base64>`, several separated by spaces.")
+    ),
+    responses(
+        (status = 200, description = "Processed, already seen, or ignored."),
+        (status = 400, description = "`bad_payload`.", body = ErrorBody),
+        (status = 401, description = "`bad_signature` or `stale_signature`.", body = ErrorBody),
+        (status = 503, description = "`unavailable`: the webhook secret isn't set.", body = ErrorBody)
+    )
+)]
+async fn polar_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: bytes::Bytes,
+) -> ApiResult<Response> {
+    let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let signed = crate::polar::WebhookHeaders {
+        id: get("webhook-id"),
+        timestamp: get("webhook-timestamp"),
+        signature: get("webhook-signature"),
+    };
+    shop::polar_webhook(&state, signed, &body).await?;
     Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
 }
 

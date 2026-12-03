@@ -117,14 +117,15 @@ const STAFF: Record<string, string> = {
   not_refundable: 'Only paid orders can be refunded, and only once.',
   already_refunded: 'This order has already been refunded.',
   refund_in_progress: 'A refund is already in progress for this order. If it remains stuck, you can try again after 10 minutes.',
-  refund_unavailable: 'Refunds are unavailable; Paddle isn’t configured on this server.',
-  refund_failed: 'The payment provider declined the refund. Nothing was changed. Try again, or process it directly in Paddle.',
+  refund_unavailable: 'Refunds are unavailable; the payment provider isn’t configured on this server.',
+  refund_failed: 'The payment provider declined the refund. Nothing was changed. Try again, or process it directly with the payment provider.',
   bad_reason: 'Enter a reason between 1 and 500 characters.',
   bad_name: 'Names must be 1 to 64 characters.',
   bad_description: 'Description must be 500 characters or fewer.',
   bad_price: 'Price must be between 0 and 1.000,00.',
   bad_currency: 'Use a three-letter currency code like EUR.',
   bad_price_id: 'Use a Paddle price ID like pri_01abc.',
+  bad_polar_product_id: 'Use a Polar product ID: a lowercase UUID.',
   bad_time: 'Enter valid start and end times. The sale end time must be after the start time.',
   bad_stock: 'Stock must be 1 or more, or left blank for unlimited.',
   bad_cosmetics: 'Select 1 to 10 badges and paints in total.',
@@ -308,9 +309,12 @@ export function codesFilename(name: string): string {
 
 export { fromLocalInput, toLocalInput } from '$lib/format';
 
-const CHECKOUT_HOSTS = new Set(['cyex.tv', 'buy.paddle.com', 'sandbox-buy.paddle.com']);
+/** The payment provider's name for a sentence (`polar`, `paddle`). */
+export const providerName = (provider: string | null | undefined) => (provider === 'polar' ? 'Polar' : 'Paddle');
 
-/** The hosted checkout page, only when it is https on cyex.tv or Paddle's checkout hosts; else null. */
+const CHECKOUT_HOSTS = new Set(['cyex.tv', 'buy.paddle.com', 'sandbox-buy.paddle.com', 'polar.sh', 'buy.polar.sh', 'sandbox.polar.sh']);
+
+/** The hosted checkout page, only when it is https on cyex.tv or Paddle's or Polar's checkout hosts; else null. */
 export function safeCheckoutUrl(u: string | null | undefined): string | null {
   if (!u) return null;
   try {

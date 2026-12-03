@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const gql = vi.fn();
 let paddleConfig: unknown = null;
 let paddleEvent: ((e: { name?: string }) => void) | null = null;
+const polarOpen = vi.fn();
+let polarEvent: ((e: { name: 'success' | 'close' }) => void) | null = null;
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError: class extends Error {} }));
 vi.mock('$lib/queries', () => ({ ORDER: 'ORDER', START_CHECKOUT: 'START' }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
@@ -14,12 +16,19 @@ vi.mock('./paddle', () => ({
   },
 }));
 
+vi.mock('./polar', () => ({
+  openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
+    polarEvent = onevent;
+    return polarOpen(url);
+  },
+}));
+
 import { safeCheckoutUrl } from './shop';
 import { buy, checkAgain, dismiss, flow } from './checkout.svelte';
 
 const order = (status: string) => ({ id: 'o1', status, itemId: 'i', itemName: 'Item', gift: false });
 const started = (extra: object = {}) => ({
-  startCheckout: { order: order('PENDING'), clientToken: 'tok', transactionId: 't', environment: 'sandbox', checkoutUrl: null, ...extra },
+  startCheckout: { order: order('PENDING'), clientToken: 'tok', transactionId: 't', environment: 'sandbox', checkoutUrl: null, provider: 'paddle', ...extra },
 });
 
 describe('safeCheckoutUrl', () => {
@@ -27,6 +36,9 @@ describe('safeCheckoutUrl', () => {
     expect(safeCheckoutUrl('https://buy.paddle.com/checkout/x')).toBe('https://buy.paddle.com/checkout/x');
     expect(safeCheckoutUrl('https://sandbox-buy.paddle.com/c')).toBeTruthy();
     expect(safeCheckoutUrl('https://cyex.tv/shop/pay')).toBeTruthy();
+    expect(safeCheckoutUrl('https://polar.sh/checkout/x')).toBe('https://polar.sh/checkout/x');
+    expect(safeCheckoutUrl('https://buy.polar.sh/polar_c_x')).toBeTruthy();
+    expect(safeCheckoutUrl('https://sandbox.polar.sh/checkout/x')).toBeTruthy();
   });
   it('refuses other schemes, hosts, look-alikes and credentials', () => {
     for (const u of ['http://buy.paddle.com/x', 'javascript:alert(1)', 'https://evil.example/x', 'https://buy.paddle.com.evil.example/x', 'https://cyex.tv@evil.example/', 'https://a:b@cyex.tv/', 'nope', '', null, undefined]) {
@@ -83,6 +95,71 @@ describe('checkout after the poll gave up', () => {
   it('refuses an unsafe hosted page', async () => {
     gql.mockImplementation(async () => started({ clientToken: null, checkoutUrl: 'javascript:alert(1)' }));
     await buy({ itemId: 'i', itemName: 'Item', gift: null, to: null });
+    expect(flow.phase).toBe('failed');
+  });
+});
+
+describe('checkout with Polar', () => {
+  const polar = (extra: object = {}) => started({ provider: 'polar', clientToken: null, environment: 'production', checkoutUrl: 'https://buy.polar.sh/polar_c_x', ...extra });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    gql.mockReset();
+    polarOpen.mockReset();
+    polarOpen.mockResolvedValue(undefined);
+    polarEvent = null;
+    paddleConfig = null;
+  });
+  afterEach(() => {
+    dismiss();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('opens the overlay for the link the API gave, not Paddle.js, and waits for the order', async () => {
+    gql.mockImplementation(async (q: string) => (q === 'START' ? polar() : { order: order('PENDING') }));
+    await buy({ itemId: 'i', itemName: 'Item', gift: null, to: null });
+    expect(polarOpen).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x');
+    expect(paddleConfig).toBeNull();
+    expect(flow.phase).toBe('paying');
+  });
+
+  it('the window saying success only starts the wait: the order has to be PAID', async () => {
+    gql.mockImplementation(async (q: string) => (q === 'START' ? polar() : { order: order('PENDING') }));
+    await buy({ itemId: 'i', itemName: 'Item', gift: null, to: null });
+    polarEvent!({ name: 'success' });
+    expect(flow.phase).toBe('confirming');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(flow.phase).toBe('confirming');
+    gql.mockImplementation(async () => ({ order: order('PAID') }));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(flow.phase).toBe('paid');
+  });
+
+  it('closing the window without paying says so', async () => {
+    gql.mockImplementation(async (q: string) => (q === 'START' ? polar() : { order: order('PENDING') }));
+    await buy({ itemId: 'i', itemName: 'Item', gift: null, to: null });
+    polarEvent!({ name: 'close' });
+    expect(flow.phase).toBe('cancelled');
+  });
+
+  it('falls back to the hosted page, in this tab, when the overlay does not load', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('window', { location: { assign } });
+    polarOpen.mockRejectedValue(new Error('blocked'));
+    gql.mockImplementation(async (q: string) => (q === 'START' ? polar() : { order: order('PENDING') }));
+    await buy({ itemId: 'i', itemName: 'Item', gift: null, to: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(assign).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x');
+  });
+
+  it('never opens a link on another host', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('window', { location: { assign } });
+    gql.mockImplementation(async () => polar({ checkoutUrl: 'https://polar.sh.evil.example/checkout' }));
+    await buy({ itemId: 'i', itemName: 'Item', gift: null, to: null });
+    expect(polarOpen).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
     expect(flow.phase).toBe('failed');
   });
 });

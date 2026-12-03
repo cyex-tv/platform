@@ -2106,6 +2106,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("uploader_karma_events", "account_id", "deleted"),
         ("uploader_karma_events", "actor", "set to NULL"),
         ("account_subscriptions", "account_id", "deleted"),
+        ("polar_subscriptions", "account_id", "deleted"),
         ("emote_imports", "account_id", "deleted"),
         ("imported_emotes", "account_id", "deleted"),
         (

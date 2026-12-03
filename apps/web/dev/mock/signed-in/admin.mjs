@@ -71,6 +71,8 @@ export function signedInAdmin(op, body, v, ADMIN) {
     }
     case 'AccountSubscriptions':
       return { data: { accountSubscriptions: [] } };
+    case 'AccountSubscriptionBilling':
+      return { data: { accountSubscriptionBilling: { available: true, state: 'NONE', paidUntil: null, renewsAt: null, canManage: false } } };
     case 'EntitlementGraph':
       // The staff-given badges and paints are the cosmetics grants the mock keeps (grant and revoke change them).
       const given = C_GRANTS.filter((g) => g.accountId === v.accountId).map((g) => ({ kind: g.kind, itemId: g.cosmeticId,

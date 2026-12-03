@@ -261,6 +261,60 @@ warns for anything still unset.
   are gone.
 
 
+# Owner steps 2026/12/03: Polar for the cyex.tv shop
+
+ADR 0049. Polar becomes the main payment provider; Paddle stays switchable. There is no Polar
+sandbox account in use, so the first purchase is real: make a cheap item and refund it yourself.
+
+1. Polar dashboard (https://polar.sh): create an organisation for cyex.tv and finish its payout and
+   tax setup.
+2. **Settings → Embedding**: add `cyex.tv` (the overlay only opens on listed sites). For Apple Pay
+   and Google Pay, also add the domain under **Settings → Domains**.
+3. **Products**: one product per shop item, a one-time price in the item's currency. Copy each
+   product's ID (a UUID) into the item's "Polar product ID" on the cyex.tv admin page.
+4. **Settings → Developers → New access token** with only `checkouts:write`, `refunds:write`,
+   `subscriptions:write` and `customer_sessions:write`.
+5. **Settings → Webhooks → Add endpoint**: URL `https://api.cyex.tv/v1/shop/polar/webhook`, format
+   Raw, API version `2027-01` (the api sends the same `Polar-Version` header), and subscribe to exactly: `order.paid`, `order.refunded`, `refund.created`,
+   `refund.updated`, `checkout.expired`, `subscription.updated`, `subscription.canceled`,
+   `subscription.uncanceled`, `subscription.revoked`. Copy the secret.
+6. Cloudflare: make sure no WAF or bot rule challenges `POST api.cyex.tv/v1/shop/polar/webhook`.
+7. Server `.env` (then `docker compose up -d api worker`):
+```
+CYEX_TV_PAYMENT_PROVIDER=polar
+CYEX_TV_POLAR_ACCESS_TOKEN=<the access token>
+CYEX_TV_POLAR_WEBHOOK_SECRET=<the endpoint's secret>
+```
+   `CYEX_TV_POLAR_ENV` stays unset (production). The logs say `polar` and which provider new
+   checkouts go to. Keep the Paddle variables while Paddle orders may still need a refund.
+8. Check: buy the cheap item, see the order turn paid, refund it from the admin orders page, and
+   see Polar's webhook deliveries answer `200`. To go back to Paddle, set
+   `CYEX_TV_PAYMENT_PROVIDER=paddle` and restart; orders keep refunding through the provider that
+   took them.
+
+## The monthly subscription (ADR 0049)
+
+Optional; without these steps nothing else changes.
+
+1. Polar → **Products**: create the monthly subscription product (recurring, monthly, in the
+   currency you sell in). Copy its ID (a UUID).
+2. Server `.env` (then `docker compose up -d api worker`):
+```
+CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID=<the product's ID>
+```
+   The access token needs the four scopes of step 4 and the webhook endpoint the four
+   `subscription.*` events of step 5 (the endpoint of the shop steps above, no second one).
+   The worker reads the same `CYEX_TV_POLAR_*` lines: it revokes the subscription of an erased
+   account at Polar and retries a revoke the webhook couldn't finish. Without the token there,
+   those jobs wait.
+3. Check: Account → Billing shows "Subscribe". Subscribe once, see "Active" and the renewal date, cancel
+   (it says when it ends, and Resume appears), then resume. Refund that order in Polar's dashboard: the
+   subscription must end at once. Polar's portal link ("Manage payment and invoices") opens from the same
+   page.
+4. A refund done in Polar's dashboard ends the subscription (the `order.refunded` event); there is no
+   refund button for subscription orders on the site.
+
+
 # Hardening checks 2026/11
 
 Three checks and rules for the Cloudflare dashboard, from the security assessment

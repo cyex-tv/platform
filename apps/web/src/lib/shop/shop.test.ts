@@ -95,7 +95,7 @@ describe('error messages', () => {
     expect(staffMessage(e('bad_price_id'))).toContain('pri_');
     expect(staffMessage(e('not_refundable'))).toContain('paid');
     for (const code of ['already_refunded', 'refund_in_progress']) expect(staffMessage(e(code))).not.toBe('raw');
-    expect(staffMessage(e('refund_unavailable'))).toBe('Refunds are unavailable; Paddle isn’t configured on this server.');
+    expect(staffMessage(e('refund_unavailable'))).toBe('Refunds are unavailable; the payment provider isn’t configured on this server.');
     expect(staffMessage(e('refund_in_progress'))).toContain('after 10 minutes');
     expect(staffMessage(e('unknown_thing', 'As the API says.'))).toBe('As the API says.');
     expect(staffMessage(new Error('x'))).toBe('Something went wrong. Nothing was changed.');
