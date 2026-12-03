@@ -407,7 +407,7 @@
   .grid :global(.below) { min-height: 36px; }
   .grid :global(li) { position: relative; }
   /* ⋯ on the tile that has keyboard focus: the menu's button, in the tile's top-right corner (the pointer has the buttons under it). */
-  .more { position: absolute; top: 6px; right: 6px; z-index: 1; display: none; place-items: center; width: 28px; height: 28px;
+  .more { position: absolute; top: 6px; right: 6px; z-index: 1; display: none; place-items: center; width: var(--ctl-s); height: var(--ctl-s);
     padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
   .grid :global(li:has(:focus-visible) .more) { display: inline-grid; }
   .more:focus-visible { outline-offset: 0; }
