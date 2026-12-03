@@ -149,6 +149,10 @@ describe('one control height', () => {
     expect(src('./DateField.svelte')).toMatch(/\.date\.ui-btn\s*\{\s*height:\s*var\(--ctl-h, 40px\)/);
     expect(src('../profile/DateRangePicker.svelte')).toMatch(/\.ui-btn\.trig\s*\{[^}]*height:\s*var\(--ctl-h, 32px\)/);
   });
+  it('the set emotes filter field reads the token', () => {
+    expect(src('../tool/SetEmotes.svelte')).toMatch(/\.filter\s*\{[^}]*height:\s*var\(--ctl-h\)/);
+    expect(src('../tool/SetEmotes.svelte')).not.toMatch(/\.filter\s*\{[^}]*height:\s*\d+px/);
+  });
   it('the audit log row no longer sets heights of its own', () => {
     expect(src('../../routes/(tool)/admin/audit/+page.svelte')).not.toMatch(/\.filters[^{]*\{[^}]*height:/);
   });
