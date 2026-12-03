@@ -91,12 +91,13 @@
 </div>
 
 <style>
-  .adm-shell { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  /* --adm-top: where a page's own sticky head goes: under the site header, and on narrow windows under the admin bar too. */
+  .adm-shell { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; --adm-top: calc(var(--top-h) + 62px + env(safe-area-inset-top, 0px)); }
   .main { min-width: 0; padding: var(--rail-gap) 0 48px; }
   .rail { display: none; }
 
   @media (min-width: 900px) {
-    .adm-shell { grid-template-columns: 232px minmax(0, 1fr); column-gap: 24px; }
+    .adm-shell { grid-template-columns: 232px minmax(0, 1fr); column-gap: 24px; --adm-top: var(--top-h); }
     .bar { display: none; }
     /* Full height, flush with the window's left edge, a hairline on its right: the set rail's shape. */
     .rail { display: flex; flex-direction: column; position: sticky; top: var(--top-h); align-self: start;
@@ -147,7 +148,7 @@
   .menu .chev { margin-left: auto; }
   .in-sheet .row { min-height: 48px; font-size: var(--t-ui); }
   .in-sheet .nested .row { padding-left: 38px; }
-  @media (max-height: 499.98px) { .bar { position: static; } }
+  @media (max-height: 499.98px) { .bar { position: static; } .adm-shell { --adm-top: var(--top-h); } }
 
   @media (hover: hover) {
     .row:not(:disabled):hover { background: var(--row-hover); color: var(--text); }
