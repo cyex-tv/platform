@@ -1,0 +1,378 @@
+//! Subscriber rewards (ADR 0050) through the real router against a real Postgres: who may define
+//! and who may run, a code's days giving at once, and the public reads (GraphQL `userCosmetics`
+//! and REST `/v1/cosmetics/users`) not showing a worn reward cosmetic while the account has no
+//! running subscription, and showing it again on resubscribe. Runs when
+//! `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips otherwise.
+
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use chrono::Duration;
+use common::TestDb;
+use cyex_tv_api::state::AppState;
+use cyex_tv_auth::{Auth, AuthConfig, tokens};
+use cyex_tv_db::accounts::{self, Profile};
+use cyex_tv_db::cosmetics::{self, NewImage};
+use cyex_tv_db::ids;
+use cyex_tv_db::roles::{self, NewRole};
+use cyex_tv_db::sessions::{self, SessionKind};
+use cyex_tv_shared::model::{CosmeticKind, Platform};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PEER: SocketAddr = SocketAddr::new(
+    std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1)),
+    40002,
+);
+
+struct World {
+    db: TestDb,
+    app: Router,
+}
+
+struct User {
+    id: Uuid,
+    token: String,
+}
+
+fn code(response: &Value) -> &str {
+    response["errors"][0]["extensions"]["code"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+const CREATE: &str = "mutation($input: SubscriberRewardInput!) {
+    createSubscriberReward(input: $input) { id minMonths state launchedAt items { kind id name } } }";
+const BOARD: &str = "{ subscriberRewards { subscribers waiting nextRunAt openRun { id state } rewards { id minMonths state holders waiting } runs { id } } }";
+const RUN: &str = "mutation { runSubscriberRewards { id trigger state } }";
+const PUSH: &str =
+    "mutation($id: String!) { pushSubscriberReward(id: $id) { id trigger state rewardId } }";
+const MINE: &str = "{ myCosmetics { badgeId paintId subscribed lockedBadgeIds lockedPaintIds rewardBadgeIds rewardPaintIds } }";
+const REDEEM: &str = "mutation($code: String!) { redeemCode(code: $code) { subscriptionDays } }";
+
+impl World {
+    async fn new() -> Option<Self> {
+        let db = TestDb::new().await?;
+        let cfg = AuthConfig::from_source(|_| None).unwrap();
+        let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
+            .with_cdn_url("https://cdn.example.test");
+        Some(Self {
+            app: cyex_tv_api::app(state),
+            db,
+        })
+    }
+
+    async fn user(&self, twitch_id: &str) -> User {
+        let mut conn = self.db.conn().await;
+        let login = format!("user{twitch_id}");
+        let signed = accounts::sign_in(
+            &mut conn,
+            Profile {
+                platform: Platform::Twitch,
+                platform_user_id: twitch_id,
+                login: &login,
+                display_name: &login,
+                avatar: None,
+            },
+        )
+        .await
+        .unwrap();
+        let token = tokens::random_token();
+        sessions::create(
+            &mut conn,
+            &tokens::hash(&token),
+            signed.account.id,
+            SessionKind::Site,
+            Duration::days(1),
+        )
+        .await
+        .unwrap();
+        User {
+            id: signed.account.id,
+            token,
+        }
+    }
+
+    async fn staff(&self, twitch_id: &str, perms: &[&str]) -> User {
+        let user = self.user(twitch_id).await;
+        let mut conn = self.db.conn().await;
+        let role = roles::create(
+            &mut conn,
+            &NewRole {
+                name: &format!("role{twitch_id}"),
+                description: None,
+                position: 10,
+                permissions: perms,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+        roles::assign(&mut conn, user.id, role.id, None)
+            .await
+            .unwrap();
+        user
+    }
+
+    async fn gql(&self, user: &User, query: &str, variables: Value) -> Value {
+        let mut request = Request::post("/v1/gql")
+            .header("content-type", "application/json")
+            .header(
+                "cookie",
+                format!("{}={}", cyex_tv_auth::cookies::SESSION, user.token),
+            )
+            .header("origin", "https://cyex.tv")
+            .body(Body::from(
+                json!({ "query": query, "variables": variables }).to_string(),
+            ))
+            .unwrap();
+        request.extensions_mut().insert(ConnectInfo(PEER));
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        let mut request = Request::get(path).body(Body::empty()).unwrap();
+        request.extensions_mut().insert(ConnectInfo(PEER));
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn sql(&self, query: &str, id: Uuid) {
+        let mut conn = self.db.conn().await;
+        sqlx::query(query)
+            .bind(id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+
+    async fn badge(&self, name: &str) -> String {
+        let mut conn = self.db.conn().await;
+        let mut sha = [0u8; 32];
+        sha[..16].copy_from_slice(ids::new_id().as_bytes());
+        let (image, _) = cosmetics::insert_image(
+            &mut conn,
+            &NewImage {
+                kind: CosmeticKind::Badge,
+                sha256: &sha,
+                mime: "image/png",
+                width: 72,
+                height: 72,
+                frame_count: 1,
+                animated: false,
+                storage_key: "originals/cosmetics/x",
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+        let badge = cosmetics::create_badge(&mut conn, name, "tip", image.id, None)
+            .await
+            .unwrap();
+        ids::to_text(badge.id)
+    }
+
+    /// Finishes the queued run as the worker would.
+    async fn work(&self) {
+        let mut conn = self.db.conn().await;
+        let run = cyex_tv_db::subscriber_rewards::open_run(&mut conn)
+            .await
+            .unwrap()
+            .expect("a queued run");
+        drop(conn);
+        cyex_tv_db::subscriber_rewards::execute(&self.db.pool, run.id, true)
+            .await
+            .unwrap()
+            .expect("it ran");
+    }
+}
+
+#[tokio::test]
+async fn defining_and_running_are_separate_permissions() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let definer = w.staff("801", &["cosmetics.subscriber_rewards"]).await;
+    let runner = w.staff("802", &["cosmetics.subscriber_run"]).await;
+    let plain = w.user("803").await;
+    let badge = w.badge("Month one").await;
+    let input =
+        json!({ "minMonths": 1, "items": [{ "kind": "BADGE", "id": badge }], "launch": "DRAFT" });
+
+    // Plain accounts see and do nothing.
+    assert_eq!(code(&w.gql(&plain, BOARD, json!({})).await), "forbidden");
+    assert_eq!(
+        code(&w.gql(&plain, CREATE, json!({ "input": input })).await),
+        "forbidden"
+    );
+    // The runner sees the board but can't define.
+    let r = w.gql(&runner, BOARD, json!({})).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        code(&w.gql(&runner, CREATE, json!({ "input": input })).await),
+        "forbidden"
+    );
+    // The definer defines but can't run.
+    let r = w.gql(&definer, CREATE, json!({ "input": input })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let step = r["data"]["createSubscriberReward"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(r["data"]["createSubscriberReward"]["state"], "DRAFT");
+    assert_eq!(code(&w.gql(&definer, RUN, json!({})).await), "forbidden");
+    // Pushing a draft launches it, which the runner alone may not do.
+    assert_eq!(
+        code(&w.gql(&runner, PUSH, json!({ "id": step })).await),
+        "forbidden"
+    );
+    // Same step twice, the same badge twice: refused with their own codes.
+    let r = w.gql(&definer, CREATE, json!({ "input": input })).await;
+    assert_eq!(code(&r), "months_taken");
+    let other = json!({ "minMonths": 3, "items": [{ "kind": "BADGE", "id": badge }] });
+    assert_eq!(
+        code(&w.gql(&definer, CREATE, json!({ "input": other })).await),
+        "cosmetic_in_reward"
+    );
+    // A launch time in the past is refused.
+    let past =
+        json!({ "minMonths": 6, "items": [], "launch": "AT", "launchAt": "2020-01-01T00:00:00Z" });
+    assert_eq!(
+        code(&w.gql(&definer, CREATE, json!({ "input": past })).await),
+        "bad_time"
+    );
+
+    // The runner runs; a second request while it is open is refused.
+    let r = w.gql(&runner, RUN, json!({})).await;
+    assert_eq!(r["data"]["runSubscriberRewards"]["state"], "QUEUED", "{r}");
+    assert_eq!(
+        code(&w.gql(&runner, RUN, json!({})).await),
+        "reward_run_busy"
+    );
+    let r = w.gql(&runner, BOARD, json!({})).await;
+    assert_eq!(r["data"]["subscriberRewards"]["openRun"]["state"], "QUEUED");
+    w.work().await;
+    let r = w.gql(&runner, BOARD, json!({})).await;
+    assert!(r["data"]["subscriberRewards"]["openRun"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_code_gives_at_once_and_public_reads_hide_a_locked_pick() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .staff(
+            "901",
+            &[
+                "cosmetics.subscriber_rewards",
+                "cosmetics.subscriber_run",
+                "codes.manage",
+            ],
+        )
+        .await;
+    let fan = w.user("902").await;
+    let badge = w.badge("Welcome").await;
+    let r = w
+        .gql(
+            &staff,
+            CREATE,
+            json!({ "input": { "minMonths": 0, "items": [{ "kind": "BADGE", "id": badge }], "launch": "NOW" } }),
+        )
+        .await;
+    assert_eq!(r["data"]["createSubscriberReward"]["state"], "LIVE", "{r}");
+
+    // A code with days: the reward comes with the redeem, no run needed.
+    let r = w
+        .gql(
+            &staff,
+            "mutation($input: CodeBatchInput!) { createCodeBatch(input: $input) { codes } }",
+            json!({ "input": { "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 30 } }),
+        )
+        .await;
+    let c = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = w.gql(&fan, REDEEM, json!({ "code": c })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let mine = w.gql(&fan, MINE, json!({})).await;
+    assert_eq!(
+        mine["data"]["myCosmetics"]["rewardBadgeIds"][0],
+        badge.as_str(),
+        "{mine}"
+    );
+    assert_eq!(
+        mine["data"]["myCosmetics"]["lockedBadgeIds"],
+        json!([]),
+        "{mine}"
+    );
+    let r = w
+        .gql(
+            &fan,
+            "mutation($b: String) { selectCosmetics(badgeId: $b) { badgeId } }",
+            json!({ "b": badge }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let shown = w.get("/v1/cosmetics/users?platform=twitch&ids=902").await;
+    assert_eq!(shown["users"][0]["badge_id"], badge.as_str(), "{shown}");
+
+    // The period ends: kept, locked, not shown anywhere public, not pickable.
+    w.sql(
+        "UPDATE account_subscriptions SET starts_at = now() - interval '40 days', ends_at = now() - interval '1 minute' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    let mine = w.gql(&fan, MINE, json!({})).await;
+    let owned = &mine["data"]["myCosmetics"];
+    assert_eq!(owned["lockedBadgeIds"][0], badge.as_str(), "{mine}");
+    assert!(owned["badgeId"].is_null(), "{mine}");
+    let gql_users = w
+        .gql(
+            &fan,
+            "{ userCosmetics(platform: TWITCH, userIds: [\"902\"]) { platformUserId badgeId } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(gql_users["data"]["userCosmetics"], json!([]), "{gql_users}");
+    // A fresh URL, so no cached answer is read.
+    let shown = w
+        .get("/v1/cosmetics/users?platform=twitch&ids=902,903")
+        .await;
+    assert_eq!(shown["users"], json!([]), "{shown}");
+    let r = w
+        .gql(
+            &fan,
+            "mutation($b: String) { selectCosmetics(badgeId: $b) { badgeId } }",
+            json!({ "b": badge }),
+        )
+        .await;
+    assert_eq!(code(&r), "subscription_required");
+
+    // Subscribing again shows the stored pick at once.
+    w.sql(
+        "UPDATE account_subscriptions SET ends_at = now() + interval '10 days' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    let shown = w
+        .get("/v1/cosmetics/users?platform=twitch&ids=902,904")
+        .await;
+    assert_eq!(shown["users"][0]["badge_id"], badge.as_str(), "{shown}");
+    w.db.close().await;
+}
