@@ -13,9 +13,11 @@
 //! chain; starting it again begins at the newest and finds nothing to do where it already was.
 //!
 //! For each picture, under its row lock: the still AVIFs that are not smaller than their WebP
-//! (see [`stills_to_drop`]) leave the recorded list, their objects are deleted and their CDN URLs
-//! purged (as `files.delete` does); the lock is held until all that is done, so a failure leaves
-//! the picture as it was and the retry does it all again. Running it again changes nothing.
+//! (see [`stills_to_drop`]) leave the recorded list, and that is committed. Only then are their
+//! objects deleted and their CDN URLs purged (as `files.delete` does), so the list never names a
+//! missing file. A delete or purge that fails after the commit does not fail the job (a retry
+//! would find nothing to do): it is logged, and the batch's audit entry counts the objects left
+//! behind as `orphaned`. Running it again changes nothing.
 
 use cyex_tv_db::jobs::{self, Job};
 use cyex_tv_db::{audit, cosmetics, files, ids};
@@ -123,6 +125,8 @@ struct Counts {
     changed: u64,
     removed: u64,
     bytes: u64,
+    /// Objects the store would not delete after their entries were gone: left behind, unlisted.
+    orphaned: u64,
 }
 
 pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
@@ -166,10 +170,11 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
             Phase::Cosmetics => cosmetic_image(&ctx, &store, *id).await?,
         };
         counts.scanned += 1;
-        if let Some((removed, bytes)) = done {
+        if let Some((removed, bytes, orphaned)) = done {
             counts.changed += 1;
             counts.removed += removed;
             counts.bytes += bytes;
+            counts.orphaned += orphaned;
         }
     }
 
@@ -198,6 +203,7 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
                 "changed": counts.changed,
                 "removed": counts.removed,
                 "bytes": counts.bytes,
+                "orphaned": counts.orphaned,
                 "last": next.is_none(),
             })),
         },
@@ -214,14 +220,19 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         changed = counts.changed,
         removed = counts.removed,
         bytes = counts.bytes,
+        orphaned = counts.orphaned,
         done = next.is_none(),
         "avif backfill batch"
     );
     Ok(())
 }
 
-/// One emote file: `Some((files removed, bytes freed))` when it changed.
-async fn emote_file(ctx: &Ctx, store: &Store, id: Uuid) -> Result<Option<(u64, u64)>, JobError> {
+/// One emote file: `Some((files removed, bytes freed, objects left behind))` when it changed.
+async fn emote_file(
+    ctx: &Ctx,
+    store: &Store,
+    id: Uuid,
+) -> Result<Option<(u64, u64, u64)>, JobError> {
     let mut conn = ctx.db.acquire().await.map_err(retry)?;
     let mut tx = conn.begin().await.map_err(retry)?;
     let Some(file) = files::lock(&mut tx, id).await.map_err(retry)? else {
@@ -239,9 +250,12 @@ async fn emote_file(ctx: &Ctx, store: &Store, id: Uuid) -> Result<Option<(u64, u
     files::set_variants(&mut tx, file.id, &without(&file.variants, &drop))
         .await
         .map_err(retry)?;
-    remove(ctx, store, &keys).await?;
+    // The list is right once this commits; only then are the objects deleted, so a failed commit
+    // never leaves a list that names missing files.
     tx.commit().await.map_err(retry)?;
-    Ok(Some(totals(&drop)))
+    let orphaned = remove(ctx, store, &keys).await;
+    let (removed, bytes) = totals(&drop);
+    Ok(Some((removed, bytes, orphaned)))
 }
 
 /// One badge or paint picture, the same.
@@ -249,7 +263,7 @@ async fn cosmetic_image(
     ctx: &Ctx,
     store: &Store,
     id: Uuid,
-) -> Result<Option<(u64, u64)>, JobError> {
+) -> Result<Option<(u64, u64, u64)>, JobError> {
     let mut conn = ctx.db.acquire().await.map_err(retry)?;
     let mut tx = conn.begin().await.map_err(retry)?;
     let Some(image) = cosmetics::lock_image(&mut tx, id).await.map_err(retry)? else {
@@ -270,9 +284,12 @@ async fn cosmetic_image(
     cosmetics::set_image_variants(&mut tx, image.id, &without(&image.variants, &drop))
         .await
         .map_err(retry)?;
-    remove(ctx, store, &keys).await?;
+    // The list is right once this commits; only then are the objects deleted, so a failed commit
+    // never leaves a list that names missing files.
     tx.commit().await.map_err(retry)?;
-    Ok(Some(totals(&drop)))
+    let orphaned = remove(ctx, store, &keys).await;
+    let (removed, bytes) = totals(&drop);
+    Ok(Some((removed, bytes, orphaned)))
 }
 
 fn totals(drop: &[(String, u64)]) -> (u64, u64) {
@@ -282,12 +299,18 @@ fn totals(drop: &[(String, u64)]) -> (u64, u64) {
     )
 }
 
-/// Deletes the objects and purges their CDN URLs, as a takedown does. Without a purge token the
-/// cached copies expire on their own (they are immutable, and nothing links to these names any
-/// more).
-async fn remove(ctx: &Ctx, store: &Store, keys: &[String]) -> Result<(), JobError> {
+/// Deletes the objects and purges their CDN URLs, as a takedown does, after the list was
+/// committed. A failure here never fails the job (a retry would find nothing to do): it is logged
+/// with the keys, and the objects that could not be deleted are returned. Without a purge token
+/// the cached copies expire on their own (they are immutable, and nothing links to these names
+/// any more).
+async fn remove(ctx: &Ctx, store: &Store, keys: &[String]) -> u64 {
+    let mut orphaned = 0;
     for key in keys {
-        store.delete(key).await.map_err(retry)?;
+        if let Err(err) = store.delete(key).await {
+            orphaned += 1;
+            tracing::warn!(%key, error = %err, "avif backfill: object not deleted, left unlisted");
+        }
     }
     match &ctx.purge {
         Some(purge) => {
@@ -295,14 +318,16 @@ async fn remove(ctx: &Ctx, store: &Store, keys: &[String]) -> Result<(), JobErro
                 .iter()
                 .map(|key| format!("{}/{key}", purge.cdn_url))
                 .collect();
-            purge.purge(&urls).await?;
+            if let Err(err) = purge.purge(&urls).await {
+                tracing::warn!(?keys, error = %err, "avif backfill: CDN purge failed");
+            }
         }
         None => tracing::warn!(
             files = keys.len(),
             "no Cloudflare purge token; cached copies expire on their own"
         ),
     }
-    Ok(())
+    orphaned
 }
 
 #[cfg(test)]

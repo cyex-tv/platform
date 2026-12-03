@@ -310,6 +310,7 @@ async fn larger_still_avifs_are_removed_deleted_and_purged_in_batches() {
     assert_eq!(total("changed"), 3);
     assert_eq!(total("removed"), 3);
     assert_eq!(total("bytes"), 150 + 60 + 10);
+    assert_eq!(total("orphaned"), 0);
     drop(conn);
 
     // Again: nothing changes, nothing is purged.
@@ -326,5 +327,71 @@ async fn larger_still_avifs_are_removed_deleted_and_purged_in_batches() {
         ["1x.webp", "2x.webp", "2x.avif"]
     );
     assert_eq!(store.keys(), keys);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_delete_does_not_fail_the_batch() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    // A store nobody answers at: every delete fails at once (connection refused).
+    let dead = Store::s3(cyex_tv_storage::S3Config {
+        endpoint: Url::parse("http://127.0.0.1:1").unwrap(),
+        bucket: "none".to_owned(),
+        credentials: cyex_tv_storage::sigv4::Credentials {
+            access_key_id: "test-key".to_owned(),
+            secret_access_key: "test-secret".to_owned(),
+            region: "auto".to_owned(),
+        },
+        upload_endpoint: None,
+    })
+    .unwrap();
+    let id = emote_file(
+        &db,
+        &Store::memory(),
+        5,
+        1,
+        &json!([
+            entry("1x.webp", 100, false),
+            entry("1x.avif", 150, false),
+            entry("2x.webp", 100, false),
+            entry("2x.avif", 150, false),
+        ]),
+    )
+    .await;
+    let ctx = Ctx {
+        db: db.pool.clone(),
+        store: Some(dead),
+        purge: None,
+        paddle: None,
+        polar: None,
+    };
+    let mut conn = db.conn().await;
+    jobs::enqueue(&mut conn, avif_backfill::KIND, &json!({}), 5)
+        .await
+        .unwrap();
+    drop(conn);
+    // The batch succeeds (emotes, then cosmetics), the list is already right, and the two
+    // objects it could not delete are counted.
+    assert_eq!(run_all(&ctx).await, 2);
+    assert_eq!(names_of(&db, id).await, ["1x.webp", "2x.webp"]);
+    let mut conn = db.conn().await;
+    let entries = audit::list(
+        &mut conn,
+        &audit::Filter {
+            action: Some(AUDIT_ACTION),
+            ..Default::default()
+        },
+        10,
+    )
+    .await
+    .unwrap();
+    let orphaned: u64 = entries
+        .iter()
+        .map(|e| e.after_json.as_ref().unwrap()["orphaned"].as_u64().unwrap())
+        .sum();
+    assert_eq!(orphaned, 2);
+    drop(conn);
     db.close().await;
 }
