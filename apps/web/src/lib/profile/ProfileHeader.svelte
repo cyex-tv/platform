@@ -13,6 +13,8 @@
   import type { Snippet } from 'svelte';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
+  import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { dot } from '$lib/admin/role-color';
   import { looks, NO_LOOK, seedLook, wantLooks, type Look } from '$lib/cosmetics/store.svelte';
@@ -46,6 +48,7 @@
   /** localStorage: '1' when your roles show only to you (app.html holds their line on a phone). */
   const OWN_FLAGS_KEY = 'cyexOwnFlags';
   const name = $derived(clean(account.displayName));
+  const hint = $props.id();
   const look = $derived(looks[account.id] ?? seed ?? NO_LOOK);
   const connections = $derived(profile?.identities ?? []);
   const active = $derived(profile?.activeSets ?? []);
@@ -121,7 +124,29 @@
   <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap"><Avatar src={account.avatar} {name} size={64} eager /></span></span>
   <div class="id">
     <div class="top">
-      <svelte:element this={heading ? 'h1' : 'p'} class="name"><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} badgeSize={22} /></svelte:element>
+      <div class="name">
+        {#if look.badge}
+          {@const b = look.badge}
+          <CosmeticPreview kind="badge" badge={b} {name} mine={relation.mine} how="public">
+            {#snippet trigger(p)}
+              <button class="cos" type="button" {...p} aria-label="Preview badge: {clean(b.name)}"><BadgeIcon badge={b} size={22} /></button>
+            {/snippet}
+          </CosmeticPreview>
+        {/if}
+        <svelte:element this={heading ? 'h1' : 'p'} class="nm">
+          {#if look.paint}
+            {@const pt = look.paint}
+            <CosmeticPreview kind="paint" paint={pt} {name} mine={relation.mine} how="public">
+              {#snippet trigger(p)}
+                <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} color={look.nameColor} /></button>
+              {/snippet}
+            </CosmeticPreview>
+          {:else}
+            <PaintedName {name} color={look.nameColor} />
+          {/if}
+        </svelte:element>
+        {#if look.paint}<span class="sr-only" id="{hint}-paint">Opens a preview of the paint {clean(look.paint.name)}.</span>{/if}
+      </div>
       {#if roles.length}
         <ul class="flags" aria-label="Roles">
           {#each folded.head as r (r.id)}{@render flag(r)}{/each}
@@ -208,7 +233,15 @@
   .ph-fact { display: block; width: 220px; max-width: 100%; height: 28px; border-radius: var(--radius); }
   .ph-btn { display: block; width: 104px; height: 40px; border-radius: var(--radius-btn); }
   .top { min-height: 29px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-  .name { margin: 0; min-width: 0; max-width: 100%; font-size: 24px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; overflow-wrap: anywhere; }
+  .name { display: flex; align-items: center; gap: .35em; margin: 0; min-width: 0; max-width: 100%; font-size: 24px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; overflow-wrap: anywhere; }
+  .nm { margin: 0; min-width: 0; font: inherit; letter-spacing: inherit; }
+  /* The badge and the painted name open their preview (CosmeticPreview): plain buttons that look like what they hold. */
+  .cos { position: relative; display: inline-flex; align-items: center; max-width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm);
+    background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; transition: background-color var(--fast); }
+  .cos::after { content: ''; position: absolute; inset: -9px -4px; }
+  .cos:active { opacity: .6; transition: none; }
+  .cos:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+  @media (hover: hover) { .cos:hover { background: var(--surface-hover); box-shadow: 0 0 0 3px var(--surface-hover); } }
   .flags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 100%; }
   .flag { display: inline-flex; align-items: center; gap: 4px; height: 22px; max-width: 100%; padding: 0 7px; border-radius: var(--radius);
     background: var(--neutral-chip); color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }

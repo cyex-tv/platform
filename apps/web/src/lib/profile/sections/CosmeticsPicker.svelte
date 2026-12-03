@@ -10,8 +10,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import State from '$lib/components/State.svelte';
-  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
+  import PickTile from './PickTile.svelte';
   import { loadOwned, picked, type Owned } from '$lib/cosmetics/store.svelte';
   import { clean, iso } from '$lib/format';
   import { SELECT_COSMETICS } from '$lib/queries';
@@ -23,6 +22,7 @@
   type Props = { accountId: string; mine: boolean; name: string };
   let { accountId, mine, name }: Props = $props();
 
+  const owner = $derived(clean(name));
   const L = loader(() => loadOwned(accountId, mine));
 
   let badgeFind = $state('');
@@ -85,6 +85,10 @@
 
 <LoadGate source={L} label="Loading cosmetics…">
   {#snippet children(owned)}
+    <p class="hint">
+      {mine ? 'Click one to wear it.' : `Click one to change what ${iso(owner)} wears; you’re asked first.`}
+      Press and hold it, or use its eye button, to preview<span class="kb">{' '}(Shift+Enter on a keyboard)</span>.
+    </p>
     {@const badges = owned.badges.filter((b) => match(badgeFind)(b.name))}
     {@const paints = owned.paints.filter((p) => match(paintFind)(p.name))}
     <section class="panel" aria-labelledby="badge-h">
@@ -101,19 +105,11 @@
       {:else}
         <div class="opts" role="radiogroup" aria-labelledby="badge-h" aria-busy={saving}>
           {#if !badgeFind.trim()}
-            <label class="opt" class:on={!owned.badgeId}>
-              <input type="radio" name="badge" disabled={saving} checked={!owned.badgeId} onchange={() => choose(owned, 'badge', null)} />
-              <span class="dot" aria-hidden="true"></span><Icon name="ban" size={18} /><span class="lb">None</span>
-            </label>
+            <PickTile kind="badge" item={null} {owner} {mine} on={!owned.badgeId} locked={false} reward={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {/if}
           {#each badges as b (b.id)}
             {@const locked = isLocked(owned, 'badge', b)}
-            <label class="opt" class:on={owned.badgeId === b.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it again once you subscribe.` : undefined}>
-              <input type="radio" name="badge" disabled={saving || locked} checked={owned.badgeId === b.id} onchange={() => choose(owned, 'badge', b.id)}
-                aria-label={locked ? `${b.name}, ${LOCKED.toLowerCase()}` : undefined} aria-describedby={locked ? 'cos-locked' : undefined} />
-              <span class="dot" aria-hidden="true"></span><BadgeIcon badge={b} size={28} />
-              <span class="lb"><bdi>{clean(b.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{LOCKED}</span>{/if}</span>
-            </label>
+            <PickTile kind="badge" item={b} {owner} {mine} on={owned.badgeId === b.id} {locked} reward={!!owned.rewardBadgeIds?.includes(b.id)} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {:else}
             <p class="none">No badge matches “{badgeFind.trim()}”.</p>
           {/each}
@@ -137,22 +133,12 @@
       {:else}
         <div class="opts" role="radiogroup" aria-labelledby="paint-h" aria-busy={saving}>
           {#if !paintFind.trim()}
-            <label class="opt" class:on={!owned.paintId}>
-              <input type="radio" name="paint" disabled={saving} checked={!owned.paintId} onchange={() => choose(owned, 'paint', null)} />
-              <span class="dot" aria-hidden="true"></span><Icon name="ban" size={18} /><span class="lb">None</span>
-            </label>
+            <PickTile kind="paint" item={null} {owner} {mine} on={!owned.paintId} locked={false} reward={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'paint', id)} />
           {/if}
           {#each paints as p (p.id)}
             {@const locked = isLocked(owned, 'paint', p)}
-            <label class="opt" class:on={owned.paintId === p.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it again once you subscribe.` : undefined}>
-              <input type="radio" name="paint" disabled={saving || locked} checked={owned.paintId === p.id} onchange={() => choose(owned, 'paint', p.id)}
-                aria-label={locked ? `${p.name}, ${LOCKED.toLowerCase()}` : p.name} aria-describedby={locked ? 'cos-locked' : undefined} />
-              <span class="dot" aria-hidden="true"></span>
-              <span class="lb paint" aria-hidden="true">
-                <PaintedName name={preview === 'paint' ? p.name : name} paint={p} />
-                {#if locked}<span class="why"><Icon name="lock" size={12} />{LOCKED}</span>{/if}
-              </span>
-            </label>
+            <PickTile kind="paint" item={p} {owner} {mine} on={owned.paintId === p.id} {locked} reward={!!owned.rewardPaintIds?.includes(p.id)} busy={saving} why={LOCKED}
+              sample={preview === 'paint' ? p.name : name} onchoose={(id) => choose(owned, 'paint', id)} />
           {:else}
             <p class="none">No paint matches “{paintFind.trim()}”.</p>
           {/each}
@@ -174,31 +160,14 @@
   .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
   .find .input { width: 100%; height: var(--ctl-s, 32px); padding-left: 32px; font-size: var(--t-small); }
 
-  .opts { display: grid; gap: 2px 8px; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
-  .opt { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px; border-radius: var(--radius);
-    cursor: pointer; color: var(--muted); font-size: var(--t-small); font-weight: 500; transition: background-color var(--fast), color var(--fast); }
-  .opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-  .opt > :global(svg) { flex: none; color: var(--dim); }
-  .dot { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--field-border); display: grid; place-items: center; }
-  .on { color: var(--text); font-weight: 700; }
-  .on .dot { border-color: var(--accent-text); }
-  .on .dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); }
-  .opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  .lb { display: grid; min-width: 0; line-height: 1.3; }
-  .lb > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .paint { font-size: var(--t-ui); }
+  .opts { display: grid; gap: 2px 8px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
+  .hint { margin: 0 0 12px; font-size: var(--t-small); color: var(--muted); }
+  @media (pointer: coarse) { .kb { display: none; } }
   .none { margin: 0; padding: 10px; color: var(--dim); font-size: var(--t-small); }
-  .locked { cursor: not-allowed; }
-  .locked :global(.badge) { opacity: .55; }
-  .locked .paint { opacity: .7; }
-  .why { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-fine); font-weight: 500; color: var(--dim); white-space: nowrap; }
-  .why :global(svg) { flex: none; }
   .lock-note { display: flex; align-items: center; gap: 6px; margin: 0 0 16px; font-size: var(--t-small); color: var(--muted); }
   .lock-note :global(svg) { flex: none; color: var(--dim); }
-  @media (hover: hover) { .opt:hover { color: var(--text); } }
   @media (max-width: 639.98px) {
     .tools { width: 100%; }
     .find { order: 3; flex: 1 1 100%; width: auto; }
   }
-  @media (forced-colors: active) { .on .dot::after { background: Highlight; } .on .dot { border-color: Highlight; } }
 </style>
