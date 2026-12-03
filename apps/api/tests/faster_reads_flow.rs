@@ -471,6 +471,10 @@ async fn bulk_reads_cost_the_same_queries_for_2_ids_as_for_20() {
             (EMOTES, &emote_ids),
             (CHANNELS, &channel_ids),
         ] {
+            // The first read of the whole list also looks up the ID pairs this instance doesn't
+            // know yet (one statement each way, whatever the length); after it they are known.
+            let (cold, c) = statements(w.gql(who, query, json!({ "ids": list }))).await;
+            assert!(c["errors"].is_null(), "{c}");
             let (few, a) = statements(w.gql(who, query, json!({ "ids": list[..2] }))).await;
             let (all, b) = statements(w.gql(who, query, json!({ "ids": list }))).await;
             assert!(a["errors"].is_null() && b["errors"].is_null(), "{a} {b}");
@@ -478,6 +482,10 @@ async fn bulk_reads_cost_the_same_queries_for_2_ids_as_for_20() {
             assert_eq!(
                 few, all,
                 "{query}: {few} statements for 2 IDs, {all} for 20"
+            );
+            assert!(
+                cold <= all + 2,
+                "{query}: {cold} statements for 20 unknown IDs, {all} once known"
             );
         }
     }

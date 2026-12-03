@@ -189,6 +189,120 @@ fn names(result: &Value) -> Vec<String> {
         .collect()
 }
 
+/// With the search caches on (as the api binary runs), a search's total and the header search
+/// may be a little old; the page of a search never is, and an instance without them reads
+/// everything fresh.
+#[tokio::test]
+async fn search_totals_and_the_header_search_are_kept_briefly() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let made = seed(&db).await;
+    let auth = || Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+    let long = std::time::Duration::from_secs(600);
+    let cached =
+        cyex_tv_api::app(AppState::new(db.pool.clone(), auth()).with_search_caches(long, long));
+    let plain = cyex_tv_api::app(AppState::new(db.pool.clone(), auth()));
+    async fn quick(app: &axum::Router, text: &str) -> Vec<String> {
+        let query = format!("{{ quickSearch(query: \"{text}\") {{ emotes {{ name }} }} }}");
+        let request = Request::post("/v1/gql")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "query": query }).to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(v["errors"].is_null(), "{v}");
+        v["data"]["quickSearch"]["emotes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    // A full page, so the total is counted apart (and kept).
+    let page = r#"query: "pog", perPage: 2"#;
+    let before = find(&cached, page).await;
+    let total = before["total"].as_u64().unwrap();
+    assert!(total > 2, "{before}");
+    assert_eq!(find(&plain, page).await["total"], total);
+    let quick_before = quick(&cached, "pog").await;
+    assert!(quick_before.contains(&"pog".to_owned()), "{quick_before:?}");
+
+    // One more match, and the exact match gone.
+    {
+        let mut c = db.conn().await;
+        let new = emotes::create(
+            &mut c,
+            &NewEmote {
+                owner_account_id: made.owner,
+                name: "PogNew",
+                ..NewEmote::default()
+            },
+        )
+        .await
+        .unwrap();
+        emotes::set_state(&mut c, new.id, EmoteState::Approved)
+            .await
+            .unwrap();
+        let gone: Uuid = sqlx::query_scalar("SELECT id FROM emotes WHERE name = 'pog'")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+        emotes::delete(&mut c, gone).await.unwrap();
+    }
+    // Without the caches: fresh. One added, one removed: the same total, so count names.
+    let fresh = find(&plain, r#"query: "pog", perPage: 50"#).await;
+    assert!(names(&fresh).contains(&"PogNew".to_owned()));
+    assert!(!names(&fresh).contains(&"pog".to_owned()));
+    assert!(!quick(&plain, "pog").await.contains(&"pog".to_owned()));
+    {
+        let mut c = db.conn().await;
+        let more = emotes::create(
+            &mut c,
+            &NewEmote {
+                owner_account_id: made.owner,
+                name: "PogMore",
+                ..NewEmote::default()
+            },
+        )
+        .await
+        .unwrap();
+        emotes::set_state(&mut c, more.id, EmoteState::Approved)
+            .await
+            .unwrap();
+    }
+    assert_eq!(find(&plain, page).await["total"], total + 1);
+
+    // With them: the total and the header search are the kept ones...
+    let after = find(&cached, page).await;
+    assert_eq!(after["total"], total, "the kept total");
+    assert_eq!(quick(&cached, "pog").await, quick_before);
+    // ...the page is read fresh (the deleted exact match no longer leads it)...
+    assert!(!names(&after).contains(&"pog".to_owned()), "{after}");
+    // ...another order shares the total, and another filter or text has its own.
+    assert_eq!(
+        find(&cached, r#"query: "pog", perPage: 2, sort: NEW"#).await["total"],
+        total
+    );
+    let animated = r#"query: "pog", perPage: 1, animated: false"#;
+    assert_eq!(
+        find(&cached, animated).await["total"],
+        find(&plain, animated).await["total"]
+    );
+    assert_eq!(
+        find(&cached, r#"query: "po", perPage: 2"#).await["total"],
+        find(&plain, r#"query: "po", perPage: 2"#).await["total"]
+    );
+    // A short page gives its own exact total, kept or not.
+    assert_eq!(
+        find(&cached, r#"query: "pog", perPage: 50"#).await["total"],
+        total + 1
+    );
+    db.close().await;
+}
+
 #[tokio::test]
 async fn search_finds_approved_listed_emotes_in_rank_order() {
     let Some(db) = TestDb::new().await else {

@@ -110,6 +110,9 @@ const EMOTE_ROW: &str = "SELECT e.id, e.owner_account_id AS owner, e.name, e.zer
 
 /// Emotes by ID, in no particular order. Deleted ones are left out.
 pub async fn emotes(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<EmoteRow>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     Ok(sqlx::query_as(&format!(
         "{EMOTE_ROW} WHERE e.id = ANY($1) AND e.deleted_at IS NULL"
     ))
@@ -780,6 +783,9 @@ pub async fn tags(
     conn: &mut PgConnection,
     emote_ids: &[Uuid],
 ) -> DbResult<HashMap<Uuid, Vec<String>>> {
+    if emote_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT emote_id, tag FROM emote_tags WHERE emote_id = ANY($1) ORDER BY emote_id, tag",
     )
@@ -817,6 +823,9 @@ pub async fn summaries(
     conn: &mut PgConnection,
     account_ids: &[Uuid],
 ) -> DbResult<HashMap<Uuid, Summary>> {
+    if account_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
     let rows: Vec<Summary> = sqlx::query_as(
         "SELECT DISTINCT ON (i.account_id) i.account_id, i.display_name, i.avatar
          FROM identities i
@@ -844,6 +853,9 @@ pub async fn channel_counts(
     conn: &mut PgConnection,
     emote_ids: &[Uuid],
 ) -> DbResult<HashMap<Uuid, u32>> {
+    if emote_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
     let rows: Vec<(Uuid, i32)> = sqlx::query_as(CHANNEL_COUNTS_SQL)
         .bind(emote_ids)
         .fetch_all(conn)
