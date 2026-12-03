@@ -843,7 +843,8 @@ impl From<&Summary> for AccountSummary {
     }
 }
 
-/// Summaries of live accounts. Deleted accounts and accounts with no identity are left out.
+/// Summaries of live accounts. Deleted accounts and accounts with no identity are left out; a
+/// blocked account shows its connection's picture, not its custom one (as `avatars::for_users`).
 pub async fn summaries(
     conn: &mut PgConnection,
     account_ids: &[Uuid],
@@ -859,6 +860,7 @@ pub async fn summaries(
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
          LEFT JOIN account_avatars av ON av.id = a.current_avatar_id AND av.state = 'ready'
                                      AND account_is_subscriber(a.id)
+                                     AND (a.blocked_at IS NULL OR a.blocked_until <= now())
          WHERE i.account_id = ANY($1)
          ORDER BY i.account_id, i.platform IS NOT DISTINCT FROM a.display_platform DESC,
                   i.platform DESC",
