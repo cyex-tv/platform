@@ -2240,7 +2240,10 @@ fn an_animated_avatar_animates_at_every_size_with_still_frames() {
     let names: Vec<&str> = encoded.webp.iter().map(|v| v.name.as_str()).collect();
     for stem in ["1x", "2x", "4x", "8x"] {
         assert!(names.contains(&format!("{stem}.webp").as_str()), "{stem}");
-        assert!(names.contains(&format!("{stem}_static.webp").as_str()), "{stem}");
+        assert!(
+            names.contains(&format!("{stem}_static.webp").as_str()),
+            "{stem}"
+        );
     }
     assert!(encoded.webp.iter().all(|v| v.width == v.height));
 }
@@ -2252,5 +2255,5 @@ fn avatar_rules_are_fixed() {
     assert_eq!((l.max_side, l.max_frames), (2048, 250));
     assert_eq!(l.max_duration_ms, 15_000);
     assert_eq!((l.max_aspect, l.max_tall), (None, None));
-    assert!(!encode::Profile::EMOTE.crop_square && encode::Profile::AVATAR.crop_square);
+    const { assert!(!encode::Profile::EMOTE.crop_square && encode::Profile::AVATAR.crop_square) };
 }
