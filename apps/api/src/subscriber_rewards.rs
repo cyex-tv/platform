@@ -62,22 +62,24 @@ pub fn note(raw: Option<&str>) -> ApiResult<Option<String>> {
     Ok(Some(n.to_owned()))
 }
 
-/// The cosmetics of a reward: up to 20, no repeats (a repeat is dropped).
+/// The cosmetics of a reward: up to 20, no repeats (a repeat is dropped). A long list stops at
+/// the 21st distinct cosmetic, so the work done for a request stays small.
 pub fn items(raw: &[SubscriberRewardItemRef]) -> ApiResult<Vec<(CosmeticKind, Uuid)>> {
     let mut out: Vec<(CosmeticKind, Uuid)> = Vec::new();
     for item in raw {
         let id = parse_id(&item.id)?;
-        if !out.contains(&(item.kind, id)) {
-            out.push((item.kind, id));
+        if out.contains(&(item.kind, id)) {
+            continue;
         }
-    }
-    if out.len() > db::MAX_ITEMS {
-        return Err(ApiError::limit(
-            "too_many",
-            "A reward holds up to 20 badges and paints.",
-            u32::try_from(db::MAX_ITEMS).unwrap_or(20),
-            cyex_tv_shared::limit_errors::n(out.len()),
-        ));
+        out.push((item.kind, id));
+        if out.len() > db::MAX_ITEMS {
+            return Err(ApiError::limit(
+                "too_many",
+                "A reward holds up to 20 badges and paints.",
+                u32::try_from(db::MAX_ITEMS).unwrap_or(20),
+                cyex_tv_shared::limit_errors::n(raw.len()),
+            ));
+        }
     }
     Ok(out)
 }
@@ -624,6 +626,13 @@ mod tests {
             })
             .collect();
         assert_eq!(items(&many).unwrap_err().code, "too_many");
+        // It stops at the 21st: a bad id further on is never read.
+        let mut long = many.clone();
+        long.push(SubscriberRewardItemRef {
+            kind: CosmeticKind::Paint,
+            id: "not an id".to_owned(),
+        });
+        assert_eq!(items(&long).unwrap_err().code, "too_many");
     }
 
     #[test]
