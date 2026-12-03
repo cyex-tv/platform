@@ -2106,6 +2106,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("uploader_karma_events", "account_id", "deleted"),
         ("uploader_karma_events", "actor", "set to NULL"),
         ("account_subscriptions", "account_id", "deleted"),
+        ("polar_subscriptions", "account_id", "deleted"),
         ("emote_imports", "account_id", "deleted"),
         ("imported_emotes", "account_id", "deleted"),
         (
@@ -2237,11 +2238,6 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "shop_order_entitlements",
             "account_id",
             "what an order delivered, kept with the order",
-        ),
-        (
-            "polar_subscriptions",
-            "account_id",
-            "Polar's IDs are kept with the payments, so its later events still find their row",
         ),
         ("code_batches", "created_by", "who made a code batch"),
         (
