@@ -293,6 +293,9 @@ CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID=<the product's ID>
 ```
    The access token needs the four scopes of step 4 and the webhook endpoint the four
    `subscription.*` events of step 5 (the endpoint of the shop steps above, no second one).
+   The worker reads the same `CYEX_TV_POLAR_*` lines: it revokes the subscription of an erased
+   account at Polar and retries a revoke the webhook couldn't finish. Without the token there,
+   those jobs wait.
 3. Check: Account → Billing shows "Subscribe". Subscribe once, see "Active" and the renewal date, cancel
    (it says when it ends, and Resume appears), then resume. Refund that order in Polar's dashboard: the
    subscription must end at once. Polar's portal link ("Manage payment and invoices") opens from the same
