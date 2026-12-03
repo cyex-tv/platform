@@ -223,11 +223,31 @@ impl ShopMutation {
     /// cosmetics back at once (only those no other paid order, code or staff grant covers).
     /// `already_refunded` when the provider says it was refunded already; `refund_in_progress` while
     /// another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-    /// when the order has a provider transaction and the provider isn't set up. Needs `shop.orders`.
+    /// when the order has a provider transaction and the provider isn't set up. Needs `shop.refund`.
     /// Audited.
     async fn refund_order(&self, ctx: &Context<'_>, id: String, reason: String) -> Result<Order> {
         let caller = caller(ctx)?;
         shop::refund_order(state(ctx), caller, &id, &reason)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Refund one payment of the renewing subscription in full through Polar (`polarOrderId`
+    /// from `accountSubscriptionPayments`), with a reason for the trail (1 to 500 characters).
+    /// Only asks Polar: the payment reads `REFUND_REQUESTED` until Polar's webhook confirms it,
+    /// which ends the subscription at once and stops it renewing. `already_refunded` once it is
+    /// refunded; `refund_in_progress` while a refund of it is under way; `not_refundable` for a
+    /// one-time order's Polar order (use `refundOrder`); `refund_unavailable` without Polar;
+    /// `refund_failed` when Polar says no (nothing changed). Needs `subscriptions.refund`.
+    /// Audited.
+    async fn refund_subscription_payment(
+        &self,
+        ctx: &Context<'_>,
+        polar_order_id: String,
+        reason: String,
+    ) -> Result<cyex_tv_shared::model::SubscriptionPayment> {
+        let caller = caller(ctx)?;
+        subscription::refund_payment(state(ctx), caller, &polar_order_id, &reason)
             .await
             .map_err(api_error)
     }

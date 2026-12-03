@@ -232,6 +232,7 @@ pub async fn order_paid(
     }
     let seen = seen(&row, sub_id, &data["subscription"], data);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    remember_payment(conn, row.account_id, sub_id, order_id, data, true).await?;
     let Some(period) = subscriptions::grant_polar_order(
         conn,
         row.account_id,
@@ -264,6 +265,44 @@ pub async fn order_paid(
         ),
     )
     .await
+}
+
+/// Keeps a paid subscription order, so staff see it and can refund it from the site (once per
+/// Polar order). One without a readable amount or currency isn't kept (logged): it can still be
+/// refunded in Polar's dashboard.
+async fn remember_payment(
+    conn: &mut PgConnection,
+    account: Uuid,
+    sub_id: &str,
+    order_id: &str,
+    data: &Value,
+    granted: bool,
+) -> ApiResult<()> {
+    let currency = data["currency"]
+        .as_str()
+        .map(str::to_ascii_uppercase)
+        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
+    let (Some(amount), Some(currency)) =
+        (data["total_amount"].as_i64().filter(|a| *a >= 0), currency)
+    else {
+        tracing::warn!(order = %order_id, "polar subscription payment without amount or currency; not listed for staff");
+        return Ok(());
+    };
+    let reason = data["billing_reason"].as_str().and_then(status_word);
+    db::record_payment(
+        conn,
+        db::NewPayment {
+            polar_order_id: order_id,
+            polar_subscription_id: sub_id,
+            account,
+            amount_cents: amount,
+            currency: &currency,
+            billing_reason: reason,
+            granted,
+        },
+    )
+    .await
+    .map_err(db_error)
 }
 
 /// Ends a row of ours at Polar's side too: marked revoked here, and queued for Polar once the
@@ -349,6 +388,7 @@ async fn duplicate_paid(
     live: Option<&str>,
 ) -> ApiResult<()> {
     tracing::warn!(order = %order_id, subscription = %sub_id, "second polar subscription of an account paid; nothing granted");
+    remember_payment(conn, row.account_id, sub_id, order_id, data, false).await?;
     record_audit(
         conn,
         None,
@@ -608,6 +648,10 @@ pub async fn order_refunded(
     let Some(order_id) = data["id"].as_str() else {
         return Ok(());
     };
+    // The payment staff see reads refunded from now on (whoever refunded it).
+    db::mark_payment_refunded(conn, order_id)
+        .await
+        .map_err(db_error)?;
     let Some((account, subscription)) = subscriptions::end_polar_order(conn, order_id)
         .await
         .map_err(db_error)?

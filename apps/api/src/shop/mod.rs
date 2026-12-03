@@ -3,7 +3,8 @@
 //! only, refunds (to the provider the order was paid through), and orders.
 //!
 //! - `shop.manage`: create, change and delete items.
-//! - `shop.orders`: see every order, refund.
+//! - `shop.orders`: see every order.
+//! - `shop.refund`: refund a one-time order.
 //! - Anyone signed in buys for themselves or as a gift (recipient by Twitch or Kick login). An
 //!   account that owns every cosmetic in an item can only gift it.
 //!
@@ -1261,8 +1262,8 @@ pub async fn orders(
     let item = filter_id(item_id)?;
     let (limit, offset) = paging(page, per_page);
     let mut conn = errors::conn(state).await?;
-    // `billing.view` reads one account's orders (the staff account page); every order, and
-    // refunds, need `shop.orders`.
+    // `billing.view` reads one account's orders (the staff account page); every order needs
+    // `shop.orders` (refunds are `shop.refund`).
     if account.is_none() || !holds(&mut conn, caller, permissions::BILLING_VIEW).await? {
         require_any(&mut conn, caller, &[permissions::SHOP_ORDERS]).await?;
     }
@@ -1391,9 +1392,50 @@ pub fn already_refunded(code: &str) -> bool {
         )
 }
 
+/// Whether a provider's answer to a refund was a refusal, so nothing was refunded: a 4xx other
+/// than 408 and 429, or a refund the provider reports as failed (Polar's 200 with status
+/// `failed`). Anything else (a timeout, a dropped connection, 408, 429, a 5xx, an answer that
+/// couldn't be read) leaves it unknown: the refund may still go through.
+pub(crate) fn refund_refused(status: u16) -> bool {
+    status == 200 || ((400..500).contains(&status) && !matches!(status, 408 | 429))
+}
+
+/// [`refund_refused`] for a Polar error. Not configured: nothing was sent.
+pub(crate) fn polar_refused(err: &PolarError) -> bool {
+    match err {
+        PolarError::NotConfigured => true,
+        PolarError::Api { status, .. } => refund_refused(*status),
+        PolarError::Http(_) | PolarError::Shape => false,
+    }
+}
+
+/// [`refund_refused`] for a Paddle error.
+fn paddle_refused(err: &PaddleError) -> bool {
+    match err {
+        PaddleError::NotConfigured => true,
+        PaddleError::Api { status, .. } => refund_refused(*status),
+        PaddleError::Http(_) | PaddleError::Shape => false,
+    }
+}
+
+/// A refund whose outcome the provider didn't tell: the request stays marked, so it isn't sent
+/// again before [`REFUND_RETRY_MINUTES`] (the provider's webhook settles it meanwhile).
+fn refund_unknown(provider: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_GATEWAY,
+        "refund_failed",
+        format!(
+            "{provider} didn't answer. The refund may still go through; try again in 10 minutes if the payment isn't marked refunded."
+        ),
+    )
+}
+
 /// Polar answers an order that was refunded already with an error type naming it.
-fn polar_refund_error(err: &PolarError) -> ApiError {
+pub(crate) fn polar_refund_error(err: &PolarError) -> ApiError {
     tracing::error!(error = %err, "polar refund failed");
+    if !polar_refused(err) {
+        return refund_unknown("Polar");
+    }
     match err {
         PolarError::Api { code, .. } if code.to_ascii_lowercase().contains("already") => conflict(
             "already_refunded",
@@ -1409,6 +1451,9 @@ fn polar_refund_error(err: &PolarError) -> ApiError {
 
 fn refund_error(err: &PaddleError) -> ApiError {
     tracing::error!(error = %err, "paddle refund failed");
+    if !paddle_refused(err) {
+        return refund_unknown("Paddle");
+    }
     match err {
         PaddleError::Api { code, .. } if already_refunded(code) => conflict(
             "already_refunded",
@@ -1426,7 +1471,7 @@ fn refund_error(err: &PaddleError) -> ApiError {
 /// finishing) may be tried again. Paddle answers a duplicate as `already_refunded`.
 pub const REFUND_RETRY_MINUTES: i64 = 10;
 
-/// Refunds a paid order (needs `shop.orders`). The refund is recorded as requested first, then
+/// Refunds a paid order (needs `shop.refund`). The refund is recorded as requested first, then
 /// Paddle is asked for a full refund (when Paddle is set up and the order has a transaction)
 /// without holding the order's lock, then the cosmetics are taken back. When Paddle says no, the
 /// order is paid again.
@@ -1439,7 +1484,7 @@ pub async fn refund_order(
     let id = parse_id(id)?;
     let why = refund_reason(reason)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_ORDERS]).await?;
+    require_any(&mut conn, caller, &[permissions::SHOP_REFUND]).await?;
     staff_rate_limited(state, caller)?;
 
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
@@ -1513,14 +1558,16 @@ pub async fn refund_order(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    let refunded: Result<Option<String>, (String, ApiError)> =
+    // On an error: what went wrong, what staff are told, and whether the provider refused (else
+    // the outcome is unknown and the request stays marked).
+    let refunded: Result<Option<String>, (String, ApiError, bool)> =
         match (is_polar, order.provider_transaction_id.as_deref()) {
             (true, Some(_)) => match (&polar, &polar_target) {
                 (Some(polar), Some((polar_order, cents))) => polar
                     .refund(polar_order, *cents, "customer_request", &why)
                     .await
                     .map(Some)
-                    .map_err(|e| (e.to_string(), polar_refund_error(&e))),
+                    .map_err(|e| (e.to_string(), polar_refund_error(&e), polar_refused(&e))),
                 _ => Ok(None),
             },
             (false, Some(txn)) => match &paddle {
@@ -1528,27 +1575,31 @@ pub async fn refund_order(
                     .refund(txn, &why)
                     .await
                     .map(Some)
-                    .map_err(|e| (e.to_string(), refund_error(&e))),
+                    .map_err(|e| (e.to_string(), refund_error(&e), paddle_refused(&e))),
                 None => Ok(None),
             },
             _ => Ok(None),
         };
     let adjustment = match refunded {
         Ok(adjustment) => adjustment,
-        Err((error, shown)) => {
+        Err((error, shown, refused)) => {
             let mut tx = conn.begin().await.map_err(sqlx_error)?;
-            if let Some(now) = db::lock_order(&mut tx, id).await.map_err(db_error)?
+            // Only a refusal makes the order refundable again; an unknown outcome stays
+            // requested (retried after REFUND_RETRY_MINUTES, settled by the webhook).
+            if refused
+                && let Some(now) = db::lock_order(&mut tx, id).await.map_err(db_error)?
                 && now.status == "refund_requested"
             {
                 db::cancel_refund_request(&mut tx, id)
                     .await
                     .map_err(db_error)?;
             }
+            let outcome = if refused { "refused" } else { "unknown" };
             record_audit(
                 &mut tx,
                 Some(caller.account_id),
                 Audit::new("shop.refund_failed", "shop_order", &ids::to_text(id))
-                    .change(None, Some(json!({ "error": error }))),
+                    .change(None, Some(json!({ "error": error, "outcome": outcome }))),
             )
             .await?;
             tx.commit().await.map_err(sqlx_error)?;
@@ -2607,6 +2658,28 @@ mod tests {
         assert_eq!(paging(None, None), (50, 0));
         assert_eq!(paging(Some(3), Some(10)), (10, 20));
         assert_eq!(paging(Some(0), Some(1000)), (100, 0));
+    }
+
+    #[test]
+    fn only_a_refusal_makes_a_refund_safe_to_send_again() {
+        for refused in [200, 400, 403, 404, 409, 422] {
+            assert!(refund_refused(refused), "{refused}");
+        }
+        for unknown in [408, 429, 500, 502, 503, 504] {
+            assert!(!refund_refused(unknown), "{unknown}");
+        }
+        assert!(!polar_refused(&PolarError::Shape));
+        assert!(polar_refused(&PolarError::NotConfigured));
+        let shown = polar_refund_error(&PolarError::Api {
+            status: 503,
+            code: "already_refunded".into(),
+        });
+        assert_eq!(shown.code, "refund_failed");
+        assert!(
+            shown.message.contains("may still go through"),
+            "{}",
+            shown.message
+        );
     }
 
     #[test]

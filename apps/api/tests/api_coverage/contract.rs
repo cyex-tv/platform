@@ -132,6 +132,11 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "no payment provider keys in tests; shop_flow covers refunds against stubs",
     ),
     (
+        "RefundSubscriptionPayment",
+        "refund_unavailable",
+        "no payment provider keys in tests; shop_flow covers subscription refunds against stubs",
+    ),
+    (
         "StartSubscriptionCheckout",
         "subscription_unavailable",
         "no payment provider keys in tests; shop_flow covers the subscription against stubs",
@@ -848,6 +853,41 @@ async fn every_site_operation_runs_against_the_real_api() {
         os,
         "AccountSubscriptionBilling",
         json!({ "accountId": tid }),
+    )
+    .await;
+    // A subscription payment, as Polar's webhook leaves it (shop_flow tests that path).
+    {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::polar_subscriptions::record_payment(
+            &mut conn,
+            cyex_tv_db::polar_subscriptions::NewPayment {
+                polar_order_id: "contract_order_1",
+                polar_subscription_id: "contract_sub_1",
+                account: f.id,
+                amount_cents: 300,
+                currency: "EUR",
+                billing_reason: Some("subscription_create"),
+                granted: true,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let data = c
+        .op(
+            os,
+            "AccountSubscriptionPayments",
+            json!({ "accountId": f.tid() }),
+        )
+        .await;
+    c.check(
+        data["accountSubscriptionPayments"][0]["polarOrderId"] == "contract_order_1",
+        format!("AccountSubscriptionPayments: {data}"),
+    );
+    c.op(
+        os,
+        "RefundSubscriptionPayment",
+        json!({ "polarOrderId": "contract_order_1", "reason": "contract test" }),
     )
     .await;
     c.op(fs, "StartSubscriptionCheckout", json!({})).await;
