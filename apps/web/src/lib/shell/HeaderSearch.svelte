@@ -429,7 +429,7 @@
   .field { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px 0 12px; border: 1px solid var(--border);
     border-radius: var(--radius-btn); background: var(--surface); color: var(--muted); cursor: text;
     transition: border-color var(--fast), color var(--fast); }
-  .field:focus-within { border-color: var(--border-strong); color: var(--text); outline: 2px solid var(--accent-text); outline-offset: -1px; }
+  .field:focus-within { border-color: var(--border-strong); color: var(--text); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-nav); }
   input:focus, input:focus-visible { outline: none; }
   input::placeholder { color: var(--muted); opacity: 1; }

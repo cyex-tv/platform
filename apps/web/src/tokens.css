@@ -53,7 +53,7 @@
   --purple: #b083ff;
   --danger-solid: #e81123;
 
-  --focus-ring: var(--accent-text);
+  --focus-ring: var(--text); /* the design system's ring: the text colour, 2px, offset 2px (inset inside lists, menus and clipped boxes) */
   --shadow: 0 1px 0 rgb(255 255 255 / .04) inset, 0 40px 90px -40px rgb(0 0 0 / .9);
   --shadow-pop: 0 1px 0 rgb(255 255 255 / .04) inset, 0 18px 44px -14px rgb(0 0 0 / .75);
   --shadow-dialog: 0 1px 0 rgb(255 255 255 / .04) inset, 0 28px 70px -20px rgb(0 0 0 / .85);
@@ -200,6 +200,7 @@
 
 [data-theme="light"] {
   color-scheme: light;
+  --focus-ring: var(--text);
   --bg: #ffffff;
   --surface: #f6f7f9;
   --surface-hover: #eef0f3;
@@ -290,7 +291,9 @@ p, li, figcaption { text-wrap: pretty; }
 a { color: inherit; text-decoration: none; }
 ::selection { background: var(--accent-glow); }
 
-:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Inside lists, menus, tab strips and dialogs the ring would be clipped by the box: it sits inset. */
+:is([role='menu'], [role='menubar'], [role='listbox'], [role='tablist'], [role='tree'], [role='grid'], [role='toolbar'], dialog, [role='dialog']) :focus-visible { outline-offset: -2px; }
 [tabindex="-1"]:focus { outline: none; }
 
 .page { width: var(--page); margin-inline: auto; }

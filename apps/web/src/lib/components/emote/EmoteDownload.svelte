@@ -175,7 +175,7 @@
     font-size: var(--menu-text); cursor: pointer; transition: background-color var(--dur-color); }
   .seg label.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
   .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-  .seg label:has(input:focus-visible) { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
+  .seg label:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .note { padding: 4px var(--menu-row-pad) 2px; color: var(--dim); font-size: 12px; line-height: 16px; }
   .err { color: var(--text); }
   .say { padding: 4px var(--menu-row-pad) 2px; text-align: center; color: var(--muted); font-size: 12px; line-height: 16px; }
