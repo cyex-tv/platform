@@ -1687,3 +1687,505 @@ fn a_released_source_drops_its_float_copy_and_still_resizes() {
     assert!(!src.holds_copy());
     assert_eq!(src.resize((16, 16)), small);
 }
+
+// Animations made of sub-rectangles, with every dispose and blend mode: each decoded frame must be
+// the composite the format's spec gives, and the transcoded files must keep it (no ghost trails).
+
+mod compositing {
+    use super::*;
+    use crate::encode::transcode;
+
+    const W: u32 = 48;
+    const H: u32 = 32;
+    const SIDE: u32 = 12;
+    const FRAMES: u32 = 5;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Dispose {
+        None,
+        Background,
+        Previous,
+    }
+
+    /// One frame: its rectangle's pixels, where it goes, and how it is drawn and cleared.
+    #[derive(Clone, Debug)]
+    struct Sub {
+        x: u32,
+        y: u32,
+        img: RgbaImage,
+        dispose: Dispose,
+        blend: bool,
+    }
+
+    /// The moving content of frame `i`: an opaque square in a transparent border, and (with
+    /// `soft`) a half-transparent top row, so blending shows.
+    fn sprite(i: u32, soft: bool) -> RgbaImage {
+        let colour = [
+            [220, 40, 40],
+            [40, 200, 40],
+            [40, 40, 220],
+            [230, 200, 30],
+            [200, 40, 200],
+        ];
+        let [r, g, b] = colour[(i % 5) as usize];
+        RgbaImage::from_fn(SIDE, SIDE, |x, y| {
+            if (2..SIDE - 2).contains(&x) && (2..SIDE - 2).contains(&y) {
+                Rgba([r, g, b, 255])
+            } else if soft && y == 0 {
+                Rgba([0, 0, 255, 128])
+            } else {
+                Rgba([0, 0, 0, 0])
+            }
+        })
+    }
+
+    /// Frames that move right and down, one mode for all; `full_first`: frame 0 covers the
+    /// canvas (APNG's default image must). `opaque`: solid squares with no transparent pixels.
+    fn frames(
+        dispose: Dispose,
+        blend: bool,
+        soft: bool,
+        full_first: bool,
+        opaque: bool,
+    ) -> Vec<Sub> {
+        (0..FRAMES)
+            .map(|i| {
+                let img = if opaque {
+                    let [r, g, b, _] = sprite(i, false).get_pixel(SIDE / 2, SIDE / 2).0;
+                    RgbaImage::from_pixel(SIDE, SIDE, Rgba([r, g, b, 255]))
+                } else {
+                    sprite(i, soft)
+                };
+                let (x, y) = (8 * i, 4 * i);
+                if i == 0 && full_first {
+                    let mut full = RgbaImage::new(W, H);
+                    image::imageops::replace(&mut full, &img, 0, 0);
+                    Sub {
+                        x: 0,
+                        y: 0,
+                        img: full,
+                        dispose,
+                        blend,
+                    }
+                } else {
+                    Sub {
+                        x,
+                        y,
+                        img,
+                        dispose,
+                        blend,
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// Non-premultiplied alpha-over, as the WebP and APNG specs give it.
+    fn over(src: Rgba<u8>, dst: Rgba<u8>) -> Rgba<u8> {
+        let sa = f32::from(src[3]) / 255.0;
+        let da = f32::from(dst[3]) / 255.0;
+        let a = sa + da * (1.0 - sa);
+        if a <= 0.0 {
+            return Rgba([0, 0, 0, 0]);
+        }
+        let c = |i: usize| {
+            ((f32::from(src[i]) * sa + f32::from(dst[i]) * da * (1.0 - sa)) / a).round() as u8
+        };
+        Rgba([c(0), c(1), c(2), (a * 255.0).round() as u8])
+    }
+
+    /// The frames as the spec composites them over a transparent canvas ("dispose to
+    /// background" clears to transparent, whatever background colour the file names).
+    fn reference(frames: &[Sub], apng: bool) -> Vec<RgbaImage> {
+        let mut canvas = RgbaImage::new(W, H);
+        let mut out = Vec::new();
+        for (i, f) in frames.iter().enumerate() {
+            let before = canvas.clone();
+            for (dx, dy, p) in f.img.enumerate_pixels() {
+                let c = canvas.get_pixel_mut(f.x + dx, f.y + dy);
+                *c = if f.blend { over(*p, *c) } else { *p };
+            }
+            out.push(canvas.clone());
+            // APNG: "previous" on the first frame is "background".
+            let dispose = if apng && i == 0 && f.dispose == Dispose::Previous {
+                Dispose::Background
+            } else {
+                f.dispose
+            };
+            match dispose {
+                Dispose::None => {}
+                Dispose::Background => {
+                    for dy in 0..f.img.height() {
+                        for dx in 0..f.img.width() {
+                            canvas.put_pixel(f.x + dx, f.y + dy, Rgba([0, 0, 0, 0]));
+                        }
+                    }
+                }
+                Dispose::Previous => canvas = before,
+            }
+        }
+        out
+    }
+
+    /// The first pixel where `got` is off `want` by more than `tol` (colour compared only where
+    /// both are visible), or `None`.
+    fn mismatch(got: &RgbaImage, want: &RgbaImage, tol: u8) -> Option<String> {
+        assert_eq!(got.dimensions(), want.dimensions());
+        for (x, y, w) in want.enumerate_pixels() {
+            let g = got.get_pixel(x, y);
+            let alpha_off = g[3].abs_diff(w[3]) > tol;
+            let colour_off = g[3] > 32 && w[3] > 32 && (0..3).any(|i| g[i].abs_diff(w[i]) > tol);
+            if alpha_off || colour_off {
+                return Some(format!("({x},{y}) is {:?}, should be {:?}", g.0, w.0));
+            }
+        }
+        None
+    }
+
+    /// Every frame, and every delay, of a decoded file.
+    fn decoded(bytes: &[u8]) -> (Vec<RgbaImage>, Vec<u32>) {
+        let (mut out, mut delays) = (Vec::new(), Vec::new());
+        decode_frames(bytes, &Limits::emote_original(), &mut |_, frame, delay| {
+            delays.push(delay);
+            out.push(frame);
+            Ok(())
+        })
+        .unwrap();
+        (out, delays)
+    }
+
+    fn check_decode(label: &str, bytes: &[u8], want: &[RgbaImage], tol: u8) {
+        let (got, delays) = decoded(bytes);
+        assert_eq!(got.len(), want.len(), "{label}");
+        assert!(delays.iter().all(|&d| d == 100), "{label}: {delays:?}");
+        for (i, (g, w)) in got.iter().zip(want).enumerate() {
+            if let Some(m) = mismatch(g, w, tol) {
+                panic!("{label}: frame {i}: {m}");
+            }
+        }
+    }
+
+    /// The transcoded 4x file (the canvas's own size here) decodes to the same frames: nothing
+    /// that should be transparent shows, nothing that should show is gone.
+    fn check_transcode(label: &str, bytes: &[u8], want: &[RgbaImage]) {
+        let out = transcode(bytes, &Limits::default()).unwrap();
+        let file = out.webp.iter().find(|v| v.name == "4x.webp").unwrap();
+        assert_eq!((file.width, file.height), (W, H), "{label}");
+        let (got, delays) = decoded(&file.bytes);
+        assert_eq!(got.len(), want.len(), "{label}");
+        assert!(delays.iter().all(|&d| d == 100), "{label}: {delays:?}");
+        for (i, (g, w)) in got.iter().zip(want).enumerate() {
+            for (x, y, wp) in w.enumerate_pixels() {
+                let a = g.get_pixel(x, y)[3];
+                assert!(
+                    !(wp[3] == 0 && a > 16) && !(wp[3] == 255 && a < 230),
+                    "{label}: transcoded frame {i} ({x},{y}) has alpha {a}, should be {}",
+                    wp[3]
+                );
+            }
+        }
+    }
+
+    fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(data);
+        if data.len() % 2 == 1 {
+            out.push(0);
+        }
+        out
+    }
+
+    fn le24(v: u32) -> [u8; 3] {
+        let b = v.to_le_bytes();
+        [b[0], b[1], b[2]]
+    }
+
+    /// The image chunks (`ALPH`, `VP8 `, `VP8L`) of a still WebP.
+    fn image_chunks(webp: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut pos = 12;
+        while pos + 8 <= webp.len() {
+            let size = u32::from_le_bytes(webp[pos + 4..pos + 8].try_into().unwrap()) as usize;
+            let end = pos + 8 + size + (size & 1);
+            if matches!(&webp[pos..pos + 4], b"ALPH" | b"VP8 " | b"VP8L") {
+                out.extend_from_slice(&webp[pos..end.min(webp.len())]);
+            }
+            pos = end;
+        }
+        assert!(!out.is_empty());
+        out
+    }
+
+    /// A frame's pixels as a still WebP's chunks: lossless (`image`'s encoder) or lossy
+    /// (libwebp; an opaque frame comes out as a bare `VP8 ` chunk, without `ALPH`).
+    fn frame_chunks(img: &RgbaImage, lossy: bool) -> Vec<u8> {
+        if lossy {
+            use webp_animation::{
+                EncoderOptions, EncodingConfig, EncodingType, LossyEncodingConfig,
+            };
+            let mut enc = webp_animation::Encoder::new_with_options(
+                img.dimensions(),
+                EncoderOptions {
+                    encoding_config: Some(EncodingConfig {
+                        quality: 95.0,
+                        method: 4,
+                        encoding_type: EncodingType::Lossy(LossyEncodingConfig::default()),
+                    }),
+                    ..EncoderOptions::default()
+                },
+            )
+            .unwrap();
+            enc.add_frame(img.as_raw(), 0).unwrap();
+            image_chunks(&enc.finalize(1).unwrap())
+        } else {
+            let mut out = Cursor::new(Vec::new());
+            img.write_to(&mut out, ImageFormat::WebP).unwrap();
+            image_chunks(&out.into_inner())
+        }
+    }
+
+    /// An animated WebP assembled by hand (RIFF, VP8X, ANIM, one ANMF per frame), so each frame
+    /// carries its own rectangle and flags. The ANIM background is opaque white, which readers
+    /// ignore (browsers clear to transparent).
+    fn anim_webp(frames: &[Sub], lossy: bool) -> Vec<u8> {
+        let mut body = b"WEBP".to_vec();
+        let mut vp8x = vec![0x12, 0, 0, 0]; // alpha, animation
+        vp8x.extend_from_slice(&le24(W - 1));
+        vp8x.extend_from_slice(&le24(H - 1));
+        body.extend(chunk(b"VP8X", &vp8x));
+        body.extend(chunk(b"ANIM", &[255, 255, 255, 255, 0, 0]));
+        for f in frames {
+            assert!(f.x % 2 == 0 && f.y % 2 == 0);
+            let mut anmf = Vec::new();
+            anmf.extend_from_slice(&le24(f.x / 2));
+            anmf.extend_from_slice(&le24(f.y / 2));
+            anmf.extend_from_slice(&le24(f.img.width() - 1));
+            anmf.extend_from_slice(&le24(f.img.height() - 1));
+            anmf.extend_from_slice(&le24(100));
+            let no_blend = if f.blend { 0 } else { 2 };
+            let dispose = u8::from(f.dispose == Dispose::Background);
+            anmf.push(no_blend | dispose);
+            anmf.extend(frame_chunks(&f.img, lossy));
+            body.extend(chunk(b"ANMF", &anmf));
+        }
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend(body);
+        out
+    }
+
+    #[test]
+    fn animated_webp_sub_rectangles_composite_per_the_spec() {
+        for dispose in [Dispose::None, Dispose::Background] {
+            for blend in [true, false] {
+                // Lossless frames with transparency and a half-transparent row.
+                let subs = frames(dispose, blend, true, false, false);
+                let want = reference(&subs, false);
+                let label = format!("lossless {dispose:?} blend={blend}");
+                let bytes = anim_webp(&subs, false);
+                check_decode(&label, &bytes, &want, 2);
+                check_transcode(&label, &bytes, &want);
+                // Opaque lossy frames: a bare VP8 chunk, no ALPH.
+                let subs = frames(dispose, blend, false, false, true);
+                let want = reference(&subs, false);
+                let label = format!("lossy opaque {dispose:?} blend={blend}");
+                let bytes = anim_webp(&subs, true);
+                check_decode(&label, &bytes, &want, 12);
+                check_transcode(&label, &bytes, &want);
+            }
+        }
+        // The shape other emote sites write: dispose to background on every frame, no blend on
+        // the first, blend on the rest.
+        let mut subs = frames(Dispose::Background, true, true, false, false);
+        subs[0].blend = false;
+        let want = reference(&subs, false);
+        let bytes = anim_webp(&subs, false);
+        check_decode("emote-site shape", &bytes, &want, 2);
+        check_transcode("emote-site shape", &bytes, &want);
+    }
+
+    #[test]
+    fn a_webp_frame_that_does_not_decode_is_an_error_not_a_shorter_animation() {
+        let subs = frames(Dispose::Background, true, true, false, false);
+        let mut bytes = anim_webp(&subs, false);
+        // Break the last frame's bitstream; the chunk structure stays whole.
+        let last = bytes.len() - 20;
+        for b in &mut bytes[last..] {
+            *b = 0xff;
+        }
+        let result = decode_frames(&bytes, &Limits::default(), &mut |_, _, _| Ok(()));
+        assert!(matches!(result, Err(MediaError::Invalid(_))), "{result:?}");
+    }
+
+    #[test]
+    fn too_many_webp_frames_stop_before_any_frame_is_decoded() {
+        let bytes = anim_webp(&frames(Dispose::None, true, true, false, false), false);
+        let limits = Limits {
+            max_frames: FRAMES - 1,
+            ..Limits::default()
+        };
+        let mut calls = 0;
+        let result = decode_frames(&bytes, &limits, &mut |_, _, _| {
+            calls += 1;
+            Ok(())
+        });
+        assert!(matches!(result, Err(MediaError::TooLarge(_))), "{result:?}");
+        assert_eq!(calls, 0);
+    }
+
+    /// An animated GIF written frame by frame with the `gif` crate: exact palette colours,
+    /// index 0 transparent.
+    fn anim_gif(frames: &[Sub]) -> Vec<u8> {
+        let mut palette: Vec<[u8; 3]> = vec![[0, 0, 0]];
+        for f in frames {
+            for p in f.img.pixels() {
+                let rgb = [p[0], p[1], p[2]];
+                if p[3] == 255 && !palette.contains(&rgb) {
+                    palette.push(rgb);
+                }
+            }
+        }
+        let flat: Vec<u8> = palette.iter().flatten().copied().collect();
+        let mut out = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut out, W as u16, H as u16, &flat).unwrap();
+            enc.set_repeat(gif::Repeat::Infinite).unwrap();
+            for f in frames {
+                let indices: Vec<u8> = f
+                    .img
+                    .pixels()
+                    .map(|p| {
+                        if p[3] == 0 {
+                            0
+                        } else {
+                            palette
+                                .iter()
+                                .position(|c| *c == [p[0], p[1], p[2]])
+                                .unwrap() as u8
+                        }
+                    })
+                    .collect();
+                let mut frame = gif::Frame {
+                    left: f.x as u16,
+                    top: f.y as u16,
+                    width: f.img.width() as u16,
+                    height: f.img.height() as u16,
+                    transparent: Some(0),
+                    delay: 10,
+                    dispose: match f.dispose {
+                        Dispose::None => gif::DisposalMethod::Keep,
+                        Dispose::Background => gif::DisposalMethod::Background,
+                        Dispose::Previous => gif::DisposalMethod::Previous,
+                    },
+                    ..gif::Frame::default()
+                };
+                frame.buffer = std::borrow::Cow::Owned(indices);
+                enc.write_frame(&frame).unwrap();
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn animated_gif_disposal_composites_per_the_spec() {
+        for dispose in [Dispose::None, Dispose::Background, Dispose::Previous] {
+            // GIF has no partial alpha, and transparent pixels never draw (always "blend").
+            let subs = frames(dispose, true, false, false, false);
+            let want = reference(&subs, false);
+            let label = format!("gif {dispose:?}");
+            let bytes = anim_gif(&subs);
+            check_decode(&label, &bytes, &want, 0);
+            check_transcode(&label, &bytes, &want);
+        }
+    }
+
+    fn anim_png(frames: &[Sub]) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, W, H);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_animated(frames.len() as u32, 0).unwrap();
+            let mut writer = enc.write_header().unwrap();
+            for (i, f) in frames.iter().enumerate() {
+                if i > 0 {
+                    writer.set_frame_position(0, 0).unwrap();
+                    writer
+                        .set_frame_dimension(f.img.width(), f.img.height())
+                        .unwrap();
+                    writer.set_frame_position(f.x, f.y).unwrap();
+                }
+                writer.set_frame_delay(1, 10).unwrap();
+                writer
+                    .set_dispose_op(match f.dispose {
+                        Dispose::None => png::DisposeOp::None,
+                        Dispose::Background => png::DisposeOp::Background,
+                        Dispose::Previous => png::DisposeOp::Previous,
+                    })
+                    .unwrap();
+                writer
+                    .set_blend_op(if f.blend {
+                        png::BlendOp::Over
+                    } else {
+                        png::BlendOp::Source
+                    })
+                    .unwrap();
+                writer.write_image_data(f.img.as_raw()).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn apng_dispose_and_blend_composite_per_the_spec() {
+        for dispose in [Dispose::None, Dispose::Background, Dispose::Previous] {
+            for blend in [true, false] {
+                let subs = frames(dispose, blend, true, true, false);
+                let want = reference(&subs, true);
+                let label = format!("apng {dispose:?} blend={blend}");
+                let bytes = anim_png(&subs);
+                check_decode(&label, &bytes, &want, 1);
+                check_transcode(&label, &bytes, &want);
+            }
+        }
+    }
+
+    /// The owner's real file, when `CYEX_TV_GHOST_SAMPLE` names it (never in the repo): writes a
+    /// contact sheet of the decoded source and of the transcoded 4x file next to it. Skipped when
+    /// unset.
+    #[test]
+    fn ghost_sample_contact_sheet() {
+        let Some(path) = std::env::var_os("CYEX_TV_GHOST_SAMPLE") else {
+            return;
+        };
+        let path = std::path::PathBuf::from(path);
+        let bytes = std::fs::read(&path).unwrap();
+        let out = transcode(&bytes, &Limits::emote_original()).unwrap();
+        let file = out.webp.iter().find(|v| v.name == "4x.webp").unwrap();
+        let (source, source_delays) = decoded(&bytes);
+        let (made, made_delays) = decoded(&file.bytes);
+        assert_eq!(made.len(), source.len());
+        let shown: Vec<u32> = source_delays.iter().map(|&d| shown_ms(d)).collect();
+        assert_eq!(made_delays, shown, "source delays {source_delays:?}");
+        for (name, frames) in [("sheet-source.png", source), ("sheet-4x.png", made)] {
+            let (w, h) = frames[0].dimensions();
+            let cols = 6u32;
+            let rows = (frames.len() as u32).div_ceil(cols);
+            let mut sheet = RgbaImage::from_pixel(w * cols, h * rows, Rgba([128, 128, 128, 255]));
+            for (i, f) in frames.iter().enumerate() {
+                let i = i as u32;
+                let mut tile = RgbaImage::from_pixel(w, h, Rgba([128, 128, 128, 255]));
+                image::imageops::overlay(&mut tile, f, 0, 0);
+                image::imageops::replace(
+                    &mut sheet,
+                    &tile,
+                    i64::from(i % cols * w),
+                    i64::from(i / cols * h),
+                );
+            }
+            sheet.save(path.with_file_name(name)).unwrap();
+        }
+    }
+}
