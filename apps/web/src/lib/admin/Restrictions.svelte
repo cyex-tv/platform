@@ -202,7 +202,7 @@
   {/if}
 </Box>
 
-<Dialog bind:this={dialog} class="restrict" titleId="rd-title" {busy} guard={!!(reason.trim() || custom)} onsubmit={place}>
+<Dialog bind:this={dialog} class="restrict" titleId="rd-title" {busy} guard={!!reason.trim()} onsubmit={place}>
   {#snippet heading()}Restrict: {label(kind)}{/snippet}
   <div class="ui-field">
     <span class="ui-label" aria-hidden="true">Duration</span>
