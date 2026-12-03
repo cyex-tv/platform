@@ -169,8 +169,6 @@ impl AccountMutation {
             .map_err(internal)?;
         tx.commit().await.map_err(internal)?;
         drop(conn);
-        // The identity may have been what made the account an owner.
-        state(ctx).auth.forget_owner(caller.account_id);
         me_of(ctx, caller).await
     }
 
