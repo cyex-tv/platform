@@ -1,10 +1,13 @@
 <script lang="ts">
   // A rejection or a denial, with an optional reason: pick a ready reason (a click, or its number
-  // key 1-9 while the text field isn't focused), type one, or neither and send it as it is. The
+  // key 1-9 while the text field isn't focused), type one, or neither and send it as it is. With
+  // `quick` (the review queue) a number key sends that reason at once: R then 3 is the whole verdict. The
   // button says which: "Reject" with a reason, "Reject without reason" without one. The reason
   // goes to the uploader. Ctrl/Cmd+Enter sends from the field.
   //   <ReasonPicker bind:this={rp} title="Reject pupHmm" action="Reject" presets={reasons} onsubmit={(r) => …} />
   //   rp.open()      onsubmit gets the trimmed reason, '' for none
+  import { reasonOfKey } from '$lib/admin/review-keys';
+  import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
 
   type Props = {
@@ -14,9 +17,11 @@
     hint?: string;
     presets?: string[];
     max?: number;
+    /** A number key sends its ready reason at once, instead of only picking it. */
+    quick?: boolean;
     onsubmit: (reason: string) => Promise<void> | void;
   };
-  let { title, action, hint = 'Optional. Shown to the uploader.', presets = [], max = 500, onsubmit }: Props = $props();
+  let { title, action, hint = 'Optional. Shown to the uploader.', presets = [], max = 500, quick = false, onsubmit }: Props = $props();
 
   let dialog: Dialog;
   let field = $state<HTMLTextAreaElement>();
@@ -25,10 +30,16 @@
   const id = $props.id();
   const given = $derived(reason.trim());
 
+  let wired = false;
   export function open() {
     reason = '';
     busy = false;
+    // Keys count anywhere in the dialog (the footer's buttons too), not only over the reasons.
+    if (!wired) dialog.element().addEventListener('keydown', onkeydown);
+    wired = true;
     dialog.open();
+    // Keyboard first: Enter sends without a reason, a number sends a ready one, Shift+Tab is the field.
+    if (quick) void tick().then(() => dialog.element().querySelector<HTMLElement>('button[type="submit"]')?.focus());
   }
   export function close() {
     dialog.close();
@@ -58,17 +69,18 @@
     }
     const inField = (ev.target as HTMLElement | null)?.closest('textarea, input');
     if (inField || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    const n = Number(ev.key);
-    if (Number.isInteger(n) && n >= 1 && n <= Math.min(9, presets.length)) {
-      ev.preventDefault();
-      toggle(presets[n - 1]);
-    }
+    const preset = ev.shiftKey ? null : reasonOfKey(ev.key, presets);
+    if (preset === null) return;
+    ev.preventDefault();
+    if (quick) {
+      reason = preset;
+      void submit();
+    } else toggle(preset);
   }
 </script>
 
 <Dialog bind:this={dialog} {title} {busy} guard={!!given} onsubmit={submit} class="reason-picker">
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="rp" {onkeydown}>
+  <div class="rp">
     {#if presets.length}
       <div class="presets" role="group" aria-label="Ready reasons">
         {#each presets as p, i (p)}
@@ -81,7 +93,7 @@
     <label class="ui-field">
       <span class="ui-label">Reason <span class="opt">(optional)</span></span>
       <textarea class="ui-input" rows="3" maxlength={max} bind:value={reason} bind:this={field} aria-describedby="{id}-hint" placeholder="Write a reason or leave empty"></textarea>
-      <span class="ui-hint" id="{id}-hint">{hint}</span>
+      <span class="ui-hint" id="{id}-hint">{hint}{#if quick && presets.length} <span class="keys">Press {presets.length === 1 ? '1' : `1-${Math.min(9, presets.length)}`} to send a ready reason, Enter to send without one.</span>{/if}</span>
     </label>
   </div>
   {#snippet footer()}
@@ -105,6 +117,8 @@
   .chip:active { opacity: .6; transition: none; }
   @media (hover: hover) { .chip:hover { color: var(--text); } }
   @media (hover: none) and (pointer: coarse) { .chip { min-height: 40px; } .chip .n { display: none; } }
+  .keys { display: block; }
+  @media (hover: none) and (pointer: coarse) { .keys { display: none; } }
   .opt { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--dim); }
   textarea { resize: vertical; min-height: 72px; }
 </style>

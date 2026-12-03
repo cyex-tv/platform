@@ -39,6 +39,12 @@ describe('verdicts', () => {
     expect(actionOfKey('a', 'personal', both)).toBe('personal');
     expect(actionOfKey('r', 'personal', both)).toBe('deny-personal');
     expect(actionOfKey('z', 'main', both)).toBeNull();
+    // N moves on (review-keys.ts): it is not a verdict. Denying personal use is Shift+P.
+    expect(actionOfKey('n', 'main', both)).toBeNull();
+    expect(actionOfKey('P', 'main', both, true)).toBe('deny-personal');
+    expect(actionOfKey('p', 'main', both)).toBe('personal');
+    expect(actionOfKey('a', 'main', both, true)).toBeNull();
+    expect(actionOfKey('r', 'personal', both, true)).toBeNull();
     expect(keyOf('both')).toBe('B');
     expect(keyOf('deny-personal', 'personal')).toBe('D');
   });
