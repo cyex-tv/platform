@@ -1,7 +1,7 @@
 <script lang="ts">
   // The profile's identity band, cyex's own take on the 7TV profile: the person heads the page,
   // left-aligned like a cyex tool header. One surface band across the content column: the
-  // avatar ringed in the colour of the account's highest role that has one (never the paint or badge), the name (the page's h1, drawn in the paint, with the badge) and the first
+  // avatar (a rounded square, ADR 0051) ringed in the colour of the account's highest role that has one (never the paint or badge), the name (the page's h1, drawn in the paint, with the badge) and the first
   // roles as flags right after it; under them one line of facts. Lists that can grow (connections,
   // with the set each channel shows; editors; roles past the first three) are collapsed behind
   // count chips that open a panel on purpose (FactPopover), so the band keeps its height for an
@@ -24,6 +24,8 @@
   import { connectionUrl } from './public';
   import type { Relation } from './rows';
   import { EDITORS_STEP, fold, moreText, ROLES_SHOWN, shown, showing } from './scale';
+  import QuickAvatar from './QuickAvatar.svelte';
+  import { avatars } from './avatars.svelte';
 
   type Props = {
     account: { id: string; displayName: string; avatar?: string | null };
@@ -46,6 +48,8 @@
   /** localStorage: '1' when your roles show only to you (app.html holds their line on a phone). */
   const OWN_FLAGS_KEY = 'cyexOwnFlags';
   const name = $derived(clean(account.displayName));
+  // Your own picture follows what you just uploaded or picked, without a reload.
+  const picture = $derived(relation.mine && avatars.shown !== undefined ? avatars.shown : (account.avatar ?? null));
   const look = $derived(looks[account.id] ?? seed ?? NO_LOOK);
   const connections = $derived(profile?.identities ?? []);
   const active = $derived(profile?.activeSets ?? []);
@@ -118,7 +122,7 @@
   </header>
 {:else}
 <header class="band" class:flat>
-  <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap"><Avatar src={account.avatar} {name} size={64} eager /></span></span>
+  <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap">{#if relation.mine}<QuickAvatar accountId={account.id} src={picture} {name} size={64} />{:else}<Avatar src={picture} {name} size={64} eager />{/if}</span></span>
   <div class="id">
     <div class="top">
       <svelte:element this={heading ? 'h1' : 'p'} class="name"><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} badgeSize={22} /></svelte:element>
@@ -200,10 +204,11 @@
     padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
   .band.flat { padding: 24px 0 18px; background: none; border: 0; border-radius: 0; }
   .band.flat .gap { background: var(--bg); }
-  .ring { display: inline-grid; padding: 2px; border-radius: 50%; background: var(--border); }
-  .gap { display: inline-grid; padding: 2px; border-radius: 50%; background: var(--surface); }
+  .band.flat { --cam-ring: var(--bg); }
+  .ring { display: inline-grid; padding: 2px; border-radius: calc(var(--radius) + 4px); background: var(--border); }
+  .gap { display: inline-grid; padding: 2px; border-radius: calc(var(--radius) + 2px); background: var(--surface); }
   .id { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
-  .ph-av { display: block; width: 64px; height: 64px; border-radius: 50%; }
+  .ph-av { display: block; width: 64px; height: 64px; border-radius: var(--radius); }
   .ph-name { display: block; width: 160px; max-width: 100%; height: 24px; border-radius: var(--radius); }
   .ph-fact { display: block; width: 220px; max-width: 100%; height: 28px; border-radius: var(--radius); }
   .ph-btn { display: block; width: 104px; height: 40px; border-radius: var(--radius-btn); }

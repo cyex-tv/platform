@@ -30,3 +30,4 @@ export * from './imports';
 export * from './global-sets';
 export * from './events';
 export * from './admin-events';
+export * from './avatars';

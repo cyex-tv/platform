@@ -11,6 +11,8 @@
 //     account) and Editors (?s=editors: your editors and the accounts you edit), owner rule
 //     2026/11/22: they moved here from Settings. Owner-only tabs after the public ones
 //     (ownerTabs); nobody else ever sees them, so the public profile is unchanged.
+//   - Profile picture (?s=avatar, ADR 0051): your cyex.tv picture, its history and the animated
+//     switch. Owner-only, after Account.
 //   - Notifications (?s=notifications: the filters, the list and the picked one in the panel),
 //     owner rule 2026/11/22: it was /me/notifications (which now opens this tab). The first of
 //     the owner-only tabs; private like the others.
@@ -22,10 +24,10 @@
 import type { EditorPermission } from '$lib/gql/graphql';
 import type { RailGroup, RailItem } from '$lib/shell/rail';
 
-export const SECTIONS = ['overview', 'uploads', 'standing', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'account', 'editors'] as const;
+export const SECTIONS = ['overview', 'uploads', 'standing', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'account', 'avatar', 'editors'] as const;
 export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
-export const OWNER_SECTIONS = ['account', 'editors', 'notifications'] as const satisfies readonly SectionKey[];
+export const OWNER_SECTIONS = ['account', 'avatar', 'editors', 'notifications'] as const satisfies readonly SectionKey[];
 /** The sections in the rail, for everyone. */
 export const RAIL_SECTIONS = ['active', 'cosmetics', 'uploads', 'standing', 'sets', 'activity'] as const satisfies readonly SectionKey[];
 /** A profile section, or a /me page that sits in the profile's rail. */
@@ -113,6 +115,7 @@ const LABEL: Record<SectionKey, string> = {
   activity: 'Activity',
   notifications: 'Notifications',
   account: 'Account',
+  avatar: 'Profile picture',
   editors: 'Editors',
 };
 const ICON: Record<SectionKey, RailItem['icon']> = {
@@ -125,6 +128,7 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
   activity: 'activity',
   notifications: 'bell',
   account: 'user',
+  avatar: 'image',
   editors: 'users',
 };
 

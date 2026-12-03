@@ -268,14 +268,29 @@ export function uploadEmote(
   ownerId?: string | null,
   options: UploadOptions = {},
 ): Promise<Uploaded> {
-  const form = uploadForm(file, name, tags, flags, ownerId);
+  return sendForm<Uploaded>('/v1/emotes', uploadForm(file, name, tags, flags, ownerId), progress, options);
+}
+
+/**
+ * Uploads your profile picture (`POST /v1/me/avatar`, multipart, ADR 0051), with progress and the
+ * same stall and cancel rules as an emote upload. The answer is read back through GraphQL
+ * (`myAvatars`), so nothing of the REST shape is used.
+ */
+export function uploadAvatar(file: File, progress?: (share: number) => void, options: UploadOptions = {}): Promise<unknown> {
+  const form = new FormData();
+  form.set('file', file);
+  return sendForm<unknown>('/v1/me/avatar', form, progress, options);
+}
+
+/** Sends a multipart form with XHR (fetch can't report an upload's progress). */
+function sendForm<T>(path: string, form: FormData, progress: ((share: number) => void) | undefined, options: UploadOptions): Promise<T> {
   const { signal, stallMs = UPLOAD_STALL_MS, answerMs = UPLOAD_ANSWER_MS } = options;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new ApiError(CANCELLED, 'aborted'));
     const xhr = new XMLHttpRequest();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
-    const end = (fail?: ApiError, ok?: Uploaded) => {
+    const end = (fail?: ApiError, ok?: T) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -291,7 +306,7 @@ export function uploadEmote(
     };
     const onAbort = () => end(new ApiError(CANCELLED, 'aborted'));
     signal?.addEventListener('abort', onAbort);
-    xhr.open('POST', `${apiUrl()}/v1/emotes`);
+    xhr.open('POST', `${apiUrl()}${path}`);
     xhr.withCredentials = true;
     xhr.responseType = 'text';
     xhr.upload.onprogress = (e) => {
@@ -306,7 +321,7 @@ export function uploadEmote(
       const response = new Response(xhr.responseText || null, { status: xhr.status });
       if (xhr.status < 200 || xhr.status >= 300) return end(await restError(response));
       try {
-        end(undefined, JSON.parse(xhr.responseText) as Uploaded);
+        end(undefined, JSON.parse(xhr.responseText) as T);
       } catch {
         end(new ApiError(serverMessage(), 'bad_answer'));
       }
