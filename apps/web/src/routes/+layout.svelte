@@ -14,6 +14,7 @@
   import Toasts from '$lib/tool/Toasts.svelte';
   import { syncMotion } from '$lib/shell/motion.svelte';
   import { watchDpr } from '$lib/dpr.svelte';
+  import { startAvif } from '$lib/avif-support';
   import { installDialogRules } from '$lib/shell/dialogs';
   import { installKeepFocus } from '$lib/shell/keep-focus';
   import { keepCosmeticsFresh } from '$lib/cosmetics/store.svelte';
@@ -36,6 +37,8 @@
   $effect(syncMotion);
   // The screen's pixel ratio, for the pictures that pick their file in script (no srcset).
   $effect(watchDpr);
+  // Whether still pictures can come as AVIF (checked once; see avif-support.ts).
+  $effect(startAvif);
   // Every pop-up: holds its size, closes on a click outside, locks the page behind.
   $effect(installDialogRules);
   // A submit button that goes disabled while it sends keeps the keyboard's place.
