@@ -126,7 +126,7 @@
     <div class="adm-lv pic">
       <span class="media">
         {#if current?.state === 'READY'}
-          <Avatar src={current.files.animatedUrl ?? current.files.staticUrl} {name} size={48} tone="tool" />
+          <Avatar src={current.files.animatedUrl ?? current.files.staticUrl} animated={current.animated} {name} size={48} tone="tool" />
         {:else}
           <Avatar src={null} {name} size={48} tone="tool" />
         {/if}

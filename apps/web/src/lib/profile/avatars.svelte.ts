@@ -35,7 +35,8 @@ export function effective(mine: Mine | null): string | null {
   const current = mine.pictures.find((p) => p.id === mine.currentId);
   if (mine.subscribed && current?.state === 'READY') {
     const f = current.files;
-    return mine.animated && f.animatedUrl ? f.animatedUrl : f.staticUrl;
+    // Marked as the API marks an account's URL, so reduced motion asks for the still only here.
+    return mine.animated && f.animatedUrl ? `${f.animatedUrl}#animated` : f.staticUrl;
   }
   return mine.fallbackAvatar ?? null;
 }

@@ -169,7 +169,7 @@
                   title={p.state === 'FAILED' ? (p.error ?? "Couldn't process this picture.") : undefined}
                   onclick={() => !on && pick(p.id)}>
                   {#if p.state === 'READY'}
-                    <Avatar src={mine.animated && p.files.animatedUrl ? p.files.animatedUrl : p.files.staticUrl} {name} size={64} />
+                    <Avatar src={mine.animated && p.files.animatedUrl ? p.files.animatedUrl : p.files.staticUrl} animated={mine.animated && p.animated} {name} size={64} />
                   {:else}
                     <span class="ph" class:bad={p.state === 'FAILED'}>{#if p.state === 'PROCESSING'}<span class="spin"></span>{:else}<Icon name="ban" size={18} />{/if}</span>
                   {/if}

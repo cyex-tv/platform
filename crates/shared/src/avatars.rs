@@ -63,12 +63,17 @@ pub fn custom_avatar(
     }
 }
 
-/// The one URL an account shows: its custom picture when one shows (animated when it moves and
-/// the account prefers that), else its connection's picture.
+/// What marks the one URL of a picture that moves: a fragment, so the file fetched and its cache
+/// stay the same, and a page that keeps motion down asks for the still frame only for these
+/// (a still picture has no `_static` file).
+pub const MOVING_MARK: &str = "#animated";
+
+/// The one URL an account shows: its custom picture when one shows (animated, with
+/// [`MOVING_MARK`], when it moves and the account prefers that), else its connection's picture.
 pub fn effective_url(custom: Option<&CustomAvatar>, platform: Option<&str>) -> Option<String> {
     match custom {
         Some(c) => Some(match (&c.animated_url, c.animated_preferred) {
-            (Some(animated), true) => animated.clone(),
+            (Some(animated), true) => format!("{animated}{MOVING_MARK}"),
             _ => c.static_url.clone(),
         }),
         None => platform.map(str::to_owned),
@@ -134,7 +139,7 @@ mod tests {
         let moving = custom_avatar("", "ab", true, true);
         assert_eq!(
             effective_url(Some(&moving), twitch).as_deref(),
-            Some("/avatars/ab/4x.webp")
+            Some("/avatars/ab/4x.webp#animated")
         );
         let still_pref = custom_avatar("", "ab", true, false);
         assert_eq!(

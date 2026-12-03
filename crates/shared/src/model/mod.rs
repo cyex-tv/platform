@@ -204,7 +204,9 @@ pub struct AccountSummary {
     pub id: String,
     pub display_name: String,
     /// The picture the account shows (ADR 0051): its cyex.tv picture (128 px, animated or still
-    /// as the account prefers) while it is a subscriber, else its connection's picture.
+    /// as the account prefers) while it is a subscriber, else its connection's picture. An
+    /// animated one ends in `#animated` (the file is the same); its still frame is the same URL
+    /// with `_static` before `.webp`.
     pub avatar: Option<String>,
     /// Its cyex.tv picture, while it shows (a subscriber with a ready picture set); else null.
     #[serde(default)]

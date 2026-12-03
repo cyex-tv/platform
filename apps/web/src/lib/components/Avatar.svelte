@@ -7,19 +7,19 @@
   // and decode off the main thread; `eager` is for the ones in view at first paint (the header's,
   // the profile's own).
   //
-  // A cyex.tv picture that moves (ADR 0051, `…/avatars/<sha>/4x.webp`) shows its still first frame
-  // (`4x_static.webp`) under reduced motion; a still picture has no such file, so that miss falls
-  // back to the picture itself.
+  // A cyex.tv picture that moves (ADR 0051: an account's URL ending `#animated`, or `animated` for
+  // a picture's own files) shows its still first frame (`4x_static.webp`) under reduced motion. A
+  // still picture has no such file and isn't asked for it; a miss still falls back to `src`.
   //   <Avatar src={me.avatar} name={me.displayName} size={28} />
   import { clean } from '$lib/format';
   import { media, REDUCED_MOTION } from '$lib/media.svelte';
   import { stillOf } from './avatar';
 
-  type Props = { src?: string | null; name: string; size?: number; tone?: 'web' | 'tool'; eager?: boolean };
-  let { src = null, name, size = 72, tone = 'web', eager = false }: Props = $props();
+  type Props = { src?: string | null; name: string; size?: number; tone?: 'web' | 'tool'; eager?: boolean; animated?: boolean };
+  let { src = null, name, size = 72, tone = 'web', eager = false, animated = false }: Props = $props();
 
   const calm = $derived(media(REDUCED_MOTION).matches);
-  const still = $derived(calm ? stillOf(src) : null);
+  const still = $derived(calm ? stillOf(src, animated) : null);
   // The URLs that failed to load: a still that isn't there falls back to `src`, a `src` that
   // fails shows the letter; a different `src` gets a fresh try.
   let failed = $state<string[]>([]);

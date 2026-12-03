@@ -101,7 +101,7 @@ export function effectiveAvatar(id) {
   const cur = a.pictures.find((p) => p.id === a.currentId);
   if (!cur || cur.state !== 'READY' || !subscriber(id)) return null;
   const f = files(cur.sha, cur.animated, a.animated);
-  return a.animated && f.animatedUrl ? f.animatedUrl : f.staticUrl;
+  return a.animated && f.animatedUrl ? `${f.animatedUrl}#animated` : f.staticUrl;
 }
 
 /** The mock account's summary follows its picture, so every page shows the new one. */
