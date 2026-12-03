@@ -8,11 +8,16 @@ const holder = (b: HTMLElement) => b.closest<HTMLElement>('dialog, form, main') 
 export function installKeepFocus(): () => void {
   if (typeof MutationObserver === 'undefined') return () => {};
   let last: HTMLButtonElement | null = null;
-  let waiting: { button: HTMLButtonElement; rest: HTMLElement } | null = null;
+  let waiting: { button: HTMLButtonElement; rest: HTMLElement; outline: string } | null = null;
+  // The form or dialog only holds the keyboard's place: it shows no focus ring of its own while it does.
+  const release = () => {
+    if (waiting) waiting.rest.style.outline = waiting.outline;
+    waiting = null;
+  };
 
   const onFocusIn = (e: FocusEvent) => {
     const t = e.target;
-    if (waiting && t !== waiting.rest) waiting = null; // the user moved on
+    if (waiting && t !== waiting.rest) release(); // the user moved on
     last = t instanceof HTMLButtonElement && !t.disabled ? t : null;
   };
 
@@ -25,13 +30,15 @@ export function installKeepFocus(): () => void {
         const rest = holder(b);
         if (rest && (!active || active === b || active === document.body)) {
           if (!rest.hasAttribute('tabindex')) rest.tabIndex = -1;
+          const outline = rest.style.outline;
+          rest.style.outline = 'none';
           rest.focus({ preventScroll: true });
-          waiting = { button: b, rest };
+          waiting = { button: b, rest, outline };
         }
       } else if (!b.disabled && waiting?.button === b) {
         const active = document.activeElement;
         const w = waiting;
-        waiting = null;
+        release();
         if (active === w.rest || active === document.body || !active) b.focus({ preventScroll: true });
       }
     }
