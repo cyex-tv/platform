@@ -40,7 +40,7 @@
   import type { PageEmote } from '$lib/components/emote/emote-page';
   import Icon from '$lib/components/Icon.svelte';
   import AdminLink from '$lib/profile/AdminLink.svelte';
-  import { canProfile, canSets, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
+  import { canProfile, canSets, holdsDefaultTab, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
   import { activeHref, channelsOf, pickChannel } from '$lib/profile/active';
   import SwapSetDialog from '$lib/profile/SwapSetDialog.svelte';
@@ -251,7 +251,7 @@
     {/snippet}
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" bind:this={body} onclickcapture={pick}>
+    <div class="body" class:deciding={holdsDefaultTab(asked, session.known)} bind:this={body} onclickcapture={pick}>
       {#if waiting}
         <State kind="loading" title="Loading…" />
       {:else if lazyKey && lazyFailed(lazyKey)}
@@ -315,4 +315,15 @@
 
   /* The picked emote's tile is ringed in the accent while it shows in the panel. */
   .body :global(a.tile[aria-current='true']) { border-color: var(--accent-border); }
+
+  /* A bare address opens Overview for the owner and staff and Active emotes for everyone else, and only the browser
+     knows which: for someone who was signed in last time (app.html's hint) the tab area waits, as a quiet block of
+     the tab's usual size, until the session answers. Signed-out visitors can't be either, so they never wait. */
+  :global(html[data-signed]) .body.deciding { position: relative; min-height: 70svh; }
+  :global(html[data-signed]) .body.deciding > :global(*) { visibility: hidden; }
+  :global(html[data-signed]) .body.deciding::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 240px; background: var(--surface-hover);
+    border-radius: var(--radius-card); animation: deciding-pulse 1.4s ease-in-out infinite alternate; }
+  @keyframes deciding-pulse { from { opacity: .45; } to { opacity: .9; } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .body.deciding::before { animation: none; } }
+  :global(html[data-motion='reduce']) .body.deciding::before { animation: none; }
 </style>
