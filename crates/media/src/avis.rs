@@ -377,11 +377,11 @@ impl AvisEncoder {
 
     /// The luma error of an animated WebP of the same frames (`None` if it doesn't decode to
     /// them). libwebp folds a frame identical to the one before into it, so frames are matched
-    /// by time.
+    /// by time. Decoded by libwebp, as [`crate::decode_frames`] does: `image`'s decoder gets
+    /// sub-rectangle frames wrong.
     fn webp_error(&self, webp: &[u8]) -> Option<Error> {
-        use image::AnimationDecoder;
         let n = self.frame_px();
-        let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(webp)).ok()?;
+        let decoder = crate::libwebp_frames(webp).ok()?;
         let mut starts = Vec::with_capacity(self.durations.len());
         let mut t = 0u64;
         for &d in &self.durations {
@@ -390,7 +390,7 @@ impl AvisEncoder {
         }
         let mut error = Error::default();
         let (mut at, mut next) = (0u64, 0usize);
-        for frame in decoder.into_frames() {
+        for frame in decoder {
             let frame = frame.ok()?;
             let (num, den) = frame.delay().numer_denom_ms();
             let end = at + u64::from(num) / u64::from(den.max(1));

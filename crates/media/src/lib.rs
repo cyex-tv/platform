@@ -309,9 +309,16 @@ pub struct Canvas {
 /// (0 for a still image).
 pub type OnFrame<'f> = dyn FnMut(&Canvas, RgbaImage, u32) -> Result<(), MediaError> + 'f;
 
+fn too_many_frames(limits: &Limits) -> MediaError {
+    MediaError::TooLarge(format!(
+        "Animation exceeds the limit of {} frames.",
+        limits.max_frames
+    ))
+}
+
 /// Walks the frames, stopping as soon as a limit is passed.
 fn walk<'a>(
-    iter: impl Iterator<Item = image::ImageResult<Frame>> + 'a,
+    iter: impl Iterator<Item = Result<Frame, MediaError>> + 'a,
     canvas: &Canvas,
     limits: &Limits,
     on_frame: &mut OnFrame<'_>,
@@ -320,13 +327,10 @@ fn walk<'a>(
     let mut count: u32 = 0;
     let mut duration: u64 = 0;
     for frame in iter {
-        let frame = frame.map_err(invalid)?;
+        let frame = frame?;
         count += 1;
         if count > limits.max_frames {
-            return Err(MediaError::TooLarge(format!(
-                "Animation exceeds the limit of {} frames.",
-                limits.max_frames
-            )));
+            return Err(too_many_frames(limits));
         }
         if u64::from(count) * per_frame > limits.max_total_pixels {
             return Err(MediaError::TooLarge(format!(
@@ -349,6 +353,86 @@ fn walk<'a>(
         return Err(MediaError::Invalid("the animation has no frames".into()));
     }
     Ok(count)
+}
+
+/// The largest canvas libwebp's animation decoder (through `webp-animation`) takes, in pixels.
+const LIBWEBP_MAX_CANVAS: u64 = 3840 * 2160;
+
+/// How many frames (`ANMF` chunks) an animated WebP declares, read from the chunk headers alone.
+fn webp_frame_count(bytes: &[u8]) -> u32 {
+    let mut pos: usize = 12;
+    let mut count: u32 = 0;
+    while let Some(header) = bytes.get(pos..pos.saturating_add(8)) {
+        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        if &header[..4] == b"ANMF" {
+            count = count.saturating_add(1);
+        }
+        pos = pos
+            .saturating_add(8)
+            .saturating_add(size)
+            .saturating_add(size & 1);
+    }
+    count
+}
+
+/// The frames of an animated WebP, composited by libwebp's own animation decoder, one at a time.
+///
+/// Not `image`'s WebP decoder: it doesn't clear a frame's rectangle when the frame says "dispose
+/// to background" (it clears only to a background colour the caller sets, and none is set by
+/// default), and it clears an opaque frame's rectangle with the wrong row stride, so animations
+/// made of sub-rectangles (the usual shape from other emote sites) kept every earlier frame. libwebp
+/// clears to transparent, ignoring the file's background colour, as browsers do.
+///
+/// A frame that doesn't decode ends libwebp's iterator early; that is an error here, not a
+/// shorter animation.
+pub(crate) fn libwebp_frames(
+    bytes: &[u8],
+) -> Result<impl Iterator<Item = Result<Frame, MediaError>> + '_, MediaError> {
+    let expected = webp_frame_count(bytes);
+    let decoder = webp_animation::Decoder::new_with_options(
+        bytes,
+        webp_animation::DecoderOptions {
+            // The worker runs jobs side by side; one thread each.
+            use_threads: false,
+            color_mode: webp_animation::ColorMode::Rgba,
+        },
+    )
+    .map_err(|err| invalid(format!("{err:?}")))?;
+    let mut frames = decoder.into_iter();
+    let mut seen: u32 = 0;
+    let mut last_timestamp: i32 = 0;
+    let mut done = false;
+    Ok(std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        let Some(frame) = frames.next() else {
+            done = true;
+            return (seen < expected).then(|| {
+                Err(MediaError::Invalid(format!(
+                    "frame {} of {expected} is broken",
+                    seen + 1
+                )))
+            });
+        };
+        seen += 1;
+        // libwebp gives each frame's end time; its delay is the step from the one before.
+        let delay = u32::try_from(frame.timestamp().saturating_sub(last_timestamp)).unwrap_or(0);
+        last_timestamp = frame.timestamp();
+        let (width, height) = frame.dimensions();
+        let Some(buffer) = RgbaImage::from_raw(width, height, frame.data().to_vec()) else {
+            done = true;
+            return Some(Err(MediaError::Invalid(
+                "a frame has the wrong size".into(),
+            )));
+        };
+        Some(Ok(Frame::from_parts(
+            buffer,
+            0,
+            0,
+            image::Delay::from_numer_denom_ms(delay, 1),
+        )))
+    }))
 }
 
 fn still(
@@ -393,7 +477,12 @@ pub fn decode_frames(
             let c = canvas(width, height);
             let count = if decoder.is_apng().map_err(invalid)? {
                 let apng = decoder.apng().map_err(invalid)?;
-                walk(apng.into_frames(), &c, limits, on_frame)?
+                walk(
+                    apng.into_frames().map(|f| f.map_err(invalid)),
+                    &c,
+                    limits,
+                    on_frame,
+                )?
             } else {
                 still(decoder, &c, on_frame)?
             };
@@ -407,7 +496,12 @@ pub fn decode_frames(
             let (width, height) = decoder.dimensions();
             check_side(width, height, limits)?;
             let c = canvas(width, height);
-            let count = walk(decoder.into_frames(), &c, limits, on_frame)?;
+            let count = walk(
+                decoder.into_frames().map(|f| f.map_err(invalid)),
+                &c,
+                limits,
+                on_frame,
+            )?;
             Ok((c, count))
         }
         Format::Jpeg => {
@@ -430,7 +524,26 @@ pub fn decode_frames(
             check_side(width, height, limits)?;
             let c = canvas(width, height);
             let count = if decoder.has_animation() {
-                walk(decoder.into_frames(), &c, limits, on_frame)?
+                // The frame count is in the chunk headers: too many stops here, before decoding.
+                if webp_frame_count(bytes) > limits.max_frames {
+                    return Err(too_many_frames(limits));
+                }
+                if u64::from(width) * u64::from(height) <= LIBWEBP_MAX_CANVAS {
+                    walk(libwebp_frames(bytes)?, &c, limits, on_frame)?
+                } else {
+                    // Past libwebp's animation decoder's canvas cap (only a very large paint
+                    // gets here): `image`'s decoder, with "dispose to background" clearing to
+                    // transparent, which it doesn't do unless told.
+                    decoder
+                        .set_background_color(image::Rgba([0, 0, 0, 0]))
+                        .map_err(invalid)?;
+                    walk(
+                        decoder.into_frames().map(|f| f.map_err(invalid)),
+                        &c,
+                        limits,
+                        on_frame,
+                    )?
+                }
             } else {
                 still(decoder, &c, on_frame)?
             };
