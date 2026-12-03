@@ -176,6 +176,51 @@ pub struct Checkout {
     pub provider: String,
 }
 
+/// What `startSubscriptionCheckout` gives: open `checkoutUrl` in Polar's overlay (or as a page).
+/// The subscription starts when Polar's webhook says the first payment went through; poll
+/// `mySubscription` until `state` is `ACTIVE`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriptionCheckout {
+    /// Polar's checkout ID.
+    pub transaction_id: String,
+    pub checkout_url: String,
+    pub provider: String,
+}
+
+/// Where the renewing subscription stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum BillingState {
+    /// Never subscribed through the shop.
+    None,
+    /// Renews at the end of the paid time.
+    Active,
+    /// Cancelled: the paid time runs out and it doesn't renew. May be resumed until then.
+    Canceling,
+    /// The last renewal failed; Polar is retrying.
+    PastDue,
+    /// Over, or refunded.
+    Ended,
+}
+
+/// The renewing subscription of an account (ADR 0049). The days it pays for are periods of the
+/// subscriber plan like a redeem code's; this says whether it renews.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriptionBilling {
+    /// Whether subscribing is set up (the payment provider is Polar, with its token and product).
+    pub available: bool,
+    pub state: BillingState,
+    /// When the paid time ends (any period, whatever gave it); null when none runs.
+    pub paid_until: Option<String>,
+    /// Polar's next renewal, while it renews.
+    pub renews_at: Option<String>,
+    /// Whether a Polar customer exists to open the portal for.
+    pub can_manage: bool,
+}
+
 /// Who gets a gift: their Twitch or Kick login.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]

@@ -171,6 +171,7 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM account_roles WHERE account_id = $1",
         // Subscription periods (ADR 0047): the account is gone, so its time as a subscriber goes too.
         "DELETE FROM account_subscriptions WHERE account_id = $1",
+        "DELETE FROM polar_subscriptions WHERE account_id = $1",
         "DELETE FROM uploader_karma WHERE account_id = $1",
         "DELETE FROM uploader_karma_events WHERE account_id = $1",
         "UPDATE uploader_karma_events SET actor = NULL WHERE actor = $1",

@@ -934,6 +934,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "subscription_unavailable",
+        "Subscribing isn't available.",
+        "The subscription product or Polar isn't set up (503).",
+    ),
+    e(
+        "Shop",
+        "already_subscribed",
+        "You already have a subscription.",
+        "Starting a subscription checkout while one renews or is past due (409).",
+    ),
+    e(
+        "Shop",
+        "no_subscription",
+        "There is no subscription to change.",
+        "Cancelling, resuming or opening the portal without a live subscription (404).",
+    ),
+    e(
+        "Shop",
         "bad_currency",
         "Invalid currency.",
         "Currency must be a 3-letter code, such as EUR.",

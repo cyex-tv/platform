@@ -52,6 +52,9 @@ pub struct PolarConfig {
     pub env: PolarEnv,
     pub access_token: Option<String>,
     pub webhook_secret: Option<String>,
+    /// The Polar product of the renewing subscription (ADR 0049); unset, subscribing is
+    /// unavailable and nothing else changes.
+    pub subscription_product_id: Option<String>,
     /// The API's origin; `env`'s unless a test points it at a fake server.
     pub api_url: String,
 }
@@ -63,6 +66,7 @@ impl fmt::Debug for PolarConfig {
             .field("env", &self.env)
             .field("access_token", &set(&self.access_token))
             .field("webhook_secret", &set(&self.webhook_secret))
+            .field("subscription_product_id", &self.subscription_product_id)
             .field("api_url", &self.api_url)
             .finish()
     }
@@ -89,6 +93,7 @@ impl PolarConfig {
             env,
             access_token: value("CYEX_TV_POLAR_ACCESS_TOKEN"),
             webhook_secret: value("CYEX_TV_POLAR_WEBHOOK_SECRET"),
+            subscription_product_id: value("CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID"),
             api_url: env.api_url().to_owned(),
         })
     }
@@ -139,21 +144,37 @@ impl Polar {
     }
 
     async fn post(&self, path: &str, body: Value) -> Result<Value, PolarError> {
+        self.send(reqwest::Method::POST, path, Some(body)).await
+    }
+
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, PolarError> {
         let token = self
             .cfg
             .access_token
             .as_deref()
             .ok_or(PolarError::NotConfigured)?;
-        let response = self
+        let mut request = self
             .http
-            .post(format!("{}{path}", self.cfg.api_url))
+            .request(method, format!("{}{path}", self.cfg.api_url))
             .bearer_auth(token)
-            .header("Polar-Version", API_VERSION)
-            .json(&body)
-            .send()
-            .await?;
+            .header("Polar-Version", API_VERSION);
+        if let Some(body) = &body {
+            request = request.json(body);
+        }
+        let response = request.send().await?;
         let status = response.status();
-        let value: Value = response.json().await.map_err(|_| PolarError::Shape)?;
+        // An empty body (a delete may answer one) is `null`.
+        let bytes = response.bytes().await?;
+        let value: Value = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).map_err(|_| PolarError::Shape)?
+        };
         if !status.is_success() {
             // Polar's errors are `{"error": "<type>", "detail": ...}`.
             let code = value["error"].as_str().unwrap_or("unknown").to_owned();
@@ -188,21 +209,82 @@ impl Polar {
                 }),
             )
             .await?;
-        let id = value["id"].as_str().ok_or(PolarError::Shape)?.to_owned();
-        let url = value["url"].as_str().and_then(|raw| {
-            let ok = checkout_url(raw);
-            if ok.is_none() {
-                tracing::warn!(checkout = %id, "polar gave a checkout link outside the allowed hosts; not handed out");
-            }
-            ok
-        });
-        Ok(Checkout {
-            id,
-            url,
-            currency: value["currency"].as_str().map(str::to_uppercase),
-            total_amount: value["total_amount"].as_i64(),
-            expires_at: value["expires_at"].as_str().map(str::to_owned),
-        })
+        checkout_of(&value)
+    }
+
+    /// `POST /v1/checkouts/` for the renewing subscription's product, tagged with the buyer's
+    /// account ID (metadata is never what finds the account; the checkout ID stored by the
+    /// caller is).
+    pub async fn create_subscription_checkout(
+        &self,
+        product_id: &str,
+        account_id: &str,
+        embed_origin: &str,
+        success_url: &str,
+    ) -> Result<Checkout, PolarError> {
+        let value = self
+            .post(
+                "/v1/checkouts/",
+                json!({
+                    "products": [product_id],
+                    "metadata": { "cyex_tv_account_id": account_id, "cyex_tv_kind": "subscription" },
+                    "external_customer_id": account_id,
+                    "embed_origin": embed_origin,
+                    "success_url": success_url,
+                    "allow_discount_codes": false,
+                }),
+            )
+            .await?;
+        checkout_of(&value)
+    }
+
+    /// `PATCH /v1/subscriptions/{id}`: stop (or, with `false`, resume) renewing at the end of
+    /// the paid period. Nothing already paid for is cut short.
+    pub async fn set_cancel_at_period_end(
+        &self,
+        subscription_id: &str,
+        cancel: bool,
+    ) -> Result<(), PolarError> {
+        let path = subscription_path(subscription_id)?;
+        self.send(
+            reqwest::Method::PATCH,
+            &path,
+            Some(json!({ "cancel_at_period_end": cancel })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `DELETE /v1/subscriptions/{id}`: end it at once (after a refund), so it doesn't renew.
+    pub async fn revoke_subscription(&self, subscription_id: &str) -> Result<(), PolarError> {
+        let path = subscription_path(subscription_id)?;
+        self.send(reqwest::Method::DELETE, &path, None)
+            .await
+            .map(|_| ())
+    }
+
+    /// `POST /v1/customer-sessions/`: a link to Polar's customer portal for the buyer (payment
+    /// method, invoices), found by our account ID. `None` when Polar's link isn't on an allowed
+    /// host.
+    pub async fn customer_portal(
+        &self,
+        account_id: &str,
+        return_url: &str,
+    ) -> Result<Option<String>, PolarError> {
+        let value = self
+            .post(
+                "/v1/customer-sessions/",
+                json!({ "external_customer_id": account_id, "return_url": return_url }),
+            )
+            .await?;
+        let raw = value["customer_portal_url"]
+            .as_str()
+            .ok_or(PolarError::Shape)?;
+        let url = portal_url(raw);
+        if url.is_none() {
+            tracing::warn!("polar gave a portal link outside the allowed hosts; not handed out");
+        }
+        Ok(url)
     }
 
     /// `POST /v1/refunds/`: a refund of `amount_cents` of a paid order. Polar answers
@@ -238,6 +320,52 @@ impl Polar {
             .map(str::to_owned)
             .ok_or(PolarError::Shape)
     }
+}
+
+fn checkout_of(value: &Value) -> Result<Checkout, PolarError> {
+    let id = value["id"].as_str().ok_or(PolarError::Shape)?.to_owned();
+    let url = value["url"].as_str().and_then(|raw| {
+        let ok = checkout_url(raw);
+        if ok.is_none() {
+            tracing::warn!(checkout = %id, "polar gave a checkout link outside the allowed hosts; not handed out");
+        }
+        ok
+    });
+    Ok(Checkout {
+        id,
+        url,
+        currency: value["currency"].as_str().map(str::to_uppercase),
+        total_amount: value["total_amount"].as_i64(),
+        expires_at: value["expires_at"].as_str().map(str::to_owned),
+    })
+}
+
+/// A subscription's path, only for an ID that is safe in one (what Polar's IDs are made of).
+fn subscription_path(id: &str) -> Result<String, PolarError> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        Ok(format!("/v1/subscriptions/{id}"))
+    } else {
+        Err(PolarError::Shape)
+    }
+}
+
+/// A customer-portal link from Polar, when it is `https` on `polar.sh` or one of its
+/// subdomains (default port, no credentials). Its host isn't documented, so this is wider than
+/// [`checkout_url`] but still only Polar's.
+pub fn portal_url(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    let ok = url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && (host == "polar.sh" || host.ends_with(".polar.sh"));
+    ok.then(|| url.to_string())
 }
 
 /// Hosts a checkout link may point at: Polar's hosted checkout, live and sandbox.
@@ -534,6 +662,35 @@ mod tests {
             "not a url",
         ] {
             assert_eq!(checkout_url(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn portal_links_only_go_to_polar() {
+        for ok in [
+            "https://polar.sh/cyex/portal?x=1",
+            "https://cyex.polar.sh/portal",
+        ] {
+            assert!(portal_url(ok).is_some(), "{ok}");
+        }
+        for bad in [
+            "http://polar.sh/x",
+            "https://evil.example/polar.sh",
+            "https://polar.sh.evil.example/",
+            "https://notpolar.sh/",
+            "https://polar.sh:8443/",
+            "https://u:p@polar.sh/",
+            "",
+        ] {
+            assert_eq!(portal_url(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn subscription_ids_are_safe_in_a_path() {
+        assert!(subscription_path("3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90").is_ok());
+        for bad in ["", "../x", "a/b", "a?b", "a b"] {
+            assert!(subscription_path(bad).is_err(), "{bad}");
         }
     }
 }

@@ -32,6 +32,7 @@ pub mod notifications;
 pub mod oauth_states;
 pub mod outbox;
 pub mod personal;
+pub mod polar_subscriptions;
 pub mod prefs;
 pub mod privacy;
 pub mod public_ids;

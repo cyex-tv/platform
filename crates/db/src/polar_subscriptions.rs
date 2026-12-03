@@ -1,0 +1,150 @@
+//! The renewing subscription sold through Polar (ADR 0049): which Polar subscription belongs to
+//! which account, and where it stands there. The paid time itself is in `subscriptions`
+//! (periods); this table decides whether it renews.
+
+use chrono::{DateTime, Utc};
+use sqlx::{FromRow, PgConnection};
+use uuid::Uuid;
+
+use crate::error::DbResult;
+use crate::ids::new_id;
+
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct PolarSubscriptionRow {
+    pub id: Uuid,
+    pub account_id: Uuid,
+    pub checkout_id: String,
+    pub polar_subscription_id: Option<String>,
+    pub polar_customer_id: Option<String>,
+    pub status: String,
+    pub current_period_end: Option<DateTime<Utc>>,
+    pub cancel_at_period_end: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
+    current_period_end, cancel_at_period_end, created_at, updated_at";
+
+/// Statuses of Polar's that mean it may still renew or be paid for.
+pub const LIVE: [&str; 5] = ["active", "trialing", "past_due", "unpaid", "incomplete"];
+
+/// Records a checkout the site just made for an account.
+pub async fn insert_pending(
+    conn: &mut PgConnection,
+    account: Uuid,
+    checkout_id: &str,
+) -> DbResult<PolarSubscriptionRow> {
+    Ok(sqlx::query_as(&format!(
+        "INSERT INTO polar_subscriptions (id, account_id, checkout_id) VALUES ($1, $2, $3)
+         RETURNING {ROW}"
+    ))
+    .bind(new_id())
+    .bind(account)
+    .bind(checkout_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The account's subscription that is live at Polar, newest first, if any.
+pub async fn live_of_account(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE account_id = $1 AND polar_subscription_id IS NOT NULL AND status = ANY($2)
+          ORDER BY created_at DESC LIMIT 1"
+    ))
+    .bind(account)
+    .bind(LIVE.as_slice())
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The account's latest subscription that Polar has confirmed (live or not).
+pub async fn latest_of_account(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE account_id = $1 AND polar_subscription_id IS NOT NULL
+          ORDER BY created_at DESC LIMIT 1"
+    ))
+    .bind(account)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// By the stored checkout ID, locked.
+pub async fn lock_by_checkout(
+    conn: &mut PgConnection,
+    checkout_id: &str,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions WHERE checkout_id = $1 FOR UPDATE"
+    ))
+    .bind(checkout_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// By Polar's subscription ID, locked.
+pub async fn lock_by_subscription(
+    conn: &mut PgConnection,
+    polar_subscription_id: &str,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions WHERE polar_subscription_id = $1 FOR UPDATE"
+    ))
+    .bind(polar_subscription_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// What Polar says about a subscription.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub polar_subscription_id: String,
+    pub polar_customer_id: Option<String>,
+    pub status: String,
+    pub current_period_end: Option<DateTime<Utc>>,
+    pub cancel_at_period_end: bool,
+}
+
+/// Writes what Polar says into the row (the first paid order names the subscription too).
+pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscriptions
+            SET polar_subscription_id = $2,
+                polar_customer_id = coalesce($3, polar_customer_id),
+                status = $4,
+                current_period_end = coalesce($5, current_period_end),
+                cancel_at_period_end = $6,
+                updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&seen.polar_subscription_id)
+    .bind(&seen.polar_customer_id)
+    .bind(&seen.status)
+    .bind(seen.current_period_end)
+    .bind(seen.cancel_at_period_end)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Sets just the cancel flag (after our own cancel or resume call), so the page is right before
+/// Polar's event arrives.
+pub async fn set_cancel_flag(conn: &mut PgConnection, id: Uuid, cancel: bool) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscriptions SET cancel_at_period_end = $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(cancel)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
