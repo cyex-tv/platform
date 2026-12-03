@@ -5,12 +5,15 @@ const polarOpen = vi.fn();
 let polarEvent: ((e: { name: 'success' | 'close' }) => void) | null = null;
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError: class extends Error {} }));
 vi.mock('$lib/queries', () => ({
-  MY_SUBSCRIPTION: 'MY',
-  START_SUBSCRIPTION: 'START',
-  CANCEL_SUBSCRIPTION: 'CANCEL',
-  RESUME_SUBSCRIPTION: 'RESUME',
+  HUB_BILLING: 'BILLING',
+  HUB_PROGRESS: 'PROGRESS',
+  MY_RECEIVED_GIFTS: 'GIFTS',
+  HUB_START_SUBSCRIPTION: 'START',
+  HUB_CANCEL_SUBSCRIPTION: 'CANCEL',
+  HUB_RESUME_SUBSCRIPTION: 'RESUME',
   SUBSCRIPTION_PORTAL: 'PORTAL',
 }));
+vi.mock('$lib/tool/session.svelte', () => ({ loadMe: vi.fn().mockResolvedValue({}) }));
 vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
 vi.mock('./polar', () => ({
   openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
@@ -19,9 +22,9 @@ vi.mock('./polar', () => ({
   },
 }));
 
-import { cancel, loadBilling, resetSubscription, resume, safePortal, subscribe, subscription } from './subscription.svelte';
+import { cancel, loadBilling, loadHub, resetSubscription, resume, safePortal, subscribe, subscription } from './subscription.svelte';
 
-const billing = (state: string, over: object = {}) => ({ available: true, state, paidUntil: null, renewsAt: null, canManage: false, ...over });
+const billing = (state: string, over: object = {}) => ({ available: true, state, plan: null, paidUntil: null, renewsAt: null, canManage: false, offers: [], giftOffers: [], ...over });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -49,6 +52,7 @@ describe('subscribing', () => {
     gql.mockResolvedValueOnce(started).mockResolvedValue({ mySubscription: billing('NONE') });
     await subscribe();
     expect(polarOpen).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x');
+    expect(gql).toHaveBeenCalledWith('START', { plan: 'MONTHLY' });
     expect(subscription.phase).toBe('paying');
     // "success" in the window only starts the wait.
     polarEvent!({ name: 'success' });
@@ -102,5 +106,36 @@ describe('cancel and resume', () => {
     expect(subscription.billing?.state).toBe('ACTIVE');
     expect(subscription.error).toBeTruthy();
     expect(subscription.busy).toBe(false);
+  });
+});
+
+describe('the yearly plan', () => {
+  it('asks for the plan it was given', async () => {
+    gql.mockResolvedValueOnce({ startSubscriptionCheckout: { transactionId: 'c2', checkoutUrl: 'https://buy.polar.sh/polar_c_y', provider: 'polar', giftId: null } });
+    await subscribe('YEARLY');
+    expect(gql).toHaveBeenCalledWith('START', { plan: 'YEARLY' });
+    expect(subscription.phase).toBe('paying');
+  });
+});
+
+describe('loadHub', () => {
+  it('keeps what arrived when one part fails, and flags it', async () => {
+    gql.mockImplementation(async (doc: string) => {
+      if (doc === 'BILLING') return { mySubscription: billing('ACTIVE', { plan: 'MONTHLY' }) };
+      if (doc === 'PROGRESS') return { mySubscriberProgress: { subscribed: true, months: 2, steps: [3], nextStep: 3, totalDays: 40, currentCosmetics: [] } };
+      throw new Error('down');
+    });
+    await loadHub();
+    expect(subscription.billing?.plan).toBe('MONTHLY');
+    expect(subscription.progress?.months).toBe(2);
+    expect(subscription.gifts).toBeNull();
+    expect(subscription.hubFailed).toBe(true);
+  });
+
+  it('says so when the billing is missing', async () => {
+    gql.mockRejectedValue(new Error('down'));
+    await loadHub();
+    expect(subscription.billing).toBeNull();
+    expect(subscription.error).toBeTruthy();
   });
 });
