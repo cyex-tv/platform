@@ -413,7 +413,9 @@ pub struct EntitlementRow {
     pub granted_at: DateTime<Utc>,
 }
 
-/// Gives `account` the cosmetic. False when they had it already (nothing changes then).
+/// Gives `account` the cosmetic. False when they had it already (nothing changes then). One held
+/// only through a subscriber reward (source `subscriber`, ADR 0050) takes the new source: it is
+/// no longer locked without a subscription, and that counts as given (true).
 pub async fn grant(
     conn: &mut PgConnection,
     kind: CosmeticKind,
@@ -427,7 +429,10 @@ pub async fn grant(
     let done = sqlx::query(&format!(
         "INSERT INTO {table} (account_id, {column}, source, reason, granted_by)
          VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT DO NOTHING"
+         ON CONFLICT (account_id, {column}) DO UPDATE
+            SET source = EXCLUDED.source, reason = EXCLUDED.reason,
+                granted_by = EXCLUDED.granted_by, granted_at = now()
+          WHERE {table}.source = 'subscriber' AND EXCLUDED.source <> 'subscriber'"
     ))
     .bind(account)
     .bind(cosmetic)
@@ -671,15 +676,84 @@ pub async fn selection(
     )
 }
 
-/// What an account's selection shows (ADR 0047): a subscriber-only badge or paint picked by an
-/// account that isn't a subscriber (any more) shows as none. The stored pick and the ownership
-/// stay; it shows again once they subscribe.
-const SHOWN_BADGE: &str = "CASE WHEN s.badge_id IS NOT NULL
-         AND (SELECT b.requires_subscription FROM badges b WHERE b.id = s.badge_id)
-         AND NOT account_is_subscriber(s.account_id) THEN NULL ELSE s.badge_id END";
-const SHOWN_PAINT: &str = "CASE WHEN s.paint_id IS NOT NULL
-         AND (SELECT p.requires_subscription FROM paints p WHERE p.id = s.paint_id)
-         AND NOT account_is_subscriber(s.account_id) THEN NULL ELSE s.paint_id END";
+/// Whether `account` can't show or pick the cosmetic `id` of a kind now, as SQL (both are SQL
+/// expressions). Two reasons: a subscriber-only one (ADR 0047) while the account isn't a
+/// subscriber, and one held only through a subscriber reward (ADR 0050, source `subscriber`)
+/// while the account has no running subscription and "all cosmetics" is off. Worked out on
+/// every read from the periods, so a lapse or a new period shows at once.
+fn locked_sql(kind: CosmeticKind, account: &str, id: &str) -> String {
+    let (table, column) = table(kind);
+    let parent = parent(kind);
+    format!(
+        "(coalesce((SELECT c.requires_subscription FROM {parent} c WHERE c.id = {id}), false)
+           AND NOT account_is_subscriber({account}))
+         OR (EXISTS (SELECT 1 FROM {table} le
+                      WHERE le.account_id = {account} AND le.{column} = {id} AND le.source = 'subscriber')
+             AND NOT account_has_subscription({account})
+             AND NOT EXISTS (SELECT 1 FROM accounts la
+                              WHERE la.id = {account} AND la.all_cosmetics_at IS NOT NULL))"
+    )
+}
+
+/// What an account's selection shows (ADR 0047, 0050): a locked pick (see [`locked_sql`])
+/// shows as none. The stored pick and the ownership stay; it shows again once they subscribe.
+fn shown_sql(kind: CosmeticKind) -> String {
+    let column = table(kind).1;
+    let locked = locked_sql(kind, "s.account_id", &format!("s.{column}"));
+    format!("CASE WHEN s.{column} IS NOT NULL AND ({locked}) THEN NULL ELSE s.{column} END")
+}
+
+/// Whether the account can't show or pick this cosmetic now (see [`locked_sql`]).
+pub async fn locked(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    account: Uuid,
+    id: Uuid,
+) -> DbResult<bool> {
+    Ok(
+        sqlx::query_scalar(&format!("SELECT {}", locked_sql(kind, "$1", "$2")))
+            .bind(account)
+            .bind(id)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+/// Of the cosmetics of a kind an account owns, the locked ones (see [`locked_sql`]).
+pub async fn locked_ids(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    account: Uuid,
+) -> DbResult<Vec<Uuid>> {
+    let owned = owned(&mut *conn, kind, account).await?;
+    if owned.is_empty() {
+        return Ok(owned);
+    }
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT o.id FROM unnest($2::uuid[]) AS o(id) WHERE {} ORDER BY o.id",
+        locked_sql(kind, "$1", "o.id")
+    ))
+    .bind(account)
+    .bind(&owned)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The cosmetics of a kind an account holds through a subscriber reward (source `subscriber`).
+pub async fn reward_ids(
+    conn: &mut PgConnection,
+    kind: CosmeticKind,
+    account: Uuid,
+) -> DbResult<Vec<Uuid>> {
+    let (table, column) = table(kind);
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT {column} FROM {table} WHERE account_id = $1 AND source = 'subscriber'
+          ORDER BY granted_at, {column}"
+    ))
+    .bind(account)
+    .fetch_all(conn)
+    .await?)
+}
 
 /// What an account shows now: its selection, less a subscriber-only pick it can't show.
 pub async fn shown_selection(
@@ -687,7 +761,9 @@ pub async fn shown_selection(
     account: Uuid,
 ) -> DbResult<(Option<Uuid>, Option<Uuid>)> {
     Ok(sqlx::query_as(&format!(
-        "SELECT {SHOWN_BADGE}, {SHOWN_PAINT} FROM cosmetic_selections s WHERE s.account_id = $1"
+        "SELECT {}, {} FROM cosmetic_selections s WHERE s.account_id = $1",
+        shown_sql(CosmeticKind::Badge),
+        shown_sql(CosmeticKind::Paint)
     ))
     .bind(account)
     .fetch_optional(conn)
@@ -790,13 +866,15 @@ pub async fn selections_for_accounts(
 ) -> DbResult<Vec<(Uuid, Option<Uuid>, Option<Uuid>)>> {
     Ok(sqlx::query_as(&format!(
         "SELECT account_id, badge_id, paint_id FROM (
-             SELECT s.account_id, {SHOWN_BADGE} AS badge_id, {SHOWN_PAINT} AS paint_id
+             SELECT s.account_id, {badge} AS badge_id, {paint} AS paint_id
              FROM cosmetic_selections s
              JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
              WHERE s.account_id = ANY($1) AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
          ) shown
          WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL
-         ORDER BY account_id"
+         ORDER BY account_id",
+        badge = shown_sql(CosmeticKind::Badge),
+        paint = shown_sql(CosmeticKind::Paint)
     ))
     .bind(account_ids)
     .fetch_all(conn)
@@ -810,7 +888,7 @@ pub async fn selections_for_users(
 ) -> DbResult<Vec<UserSelection>> {
     Ok(sqlx::query_as(&format!(
         "SELECT platform_user_id, badge_id, paint_id FROM (
-             SELECT i.platform_user_id, {SHOWN_BADGE} AS badge_id, {SHOWN_PAINT} AS paint_id
+             SELECT i.platform_user_id, {badge} AS badge_id, {paint} AS paint_id
              FROM identities i
              JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
              JOIN cosmetic_selections s ON s.account_id = i.account_id
@@ -819,7 +897,9 @@ pub async fn selections_for_users(
                AND (s.badge_id IS NOT NULL OR s.paint_id IS NOT NULL)
          ) shown
          WHERE badge_id IS NOT NULL OR paint_id IS NOT NULL
-         ORDER BY platform_user_id"
+         ORDER BY platform_user_id",
+        badge = shown_sql(CosmeticKind::Badge),
+        paint = shown_sql(CosmeticKind::Paint)
     ))
     .bind(platform)
     .bind(platform_user_ids)

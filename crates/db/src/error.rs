@@ -68,6 +68,12 @@ pub enum DbError {
     /// An event's slug is taken (ADR 0044).
     #[error("the slug is taken")]
     SlugTaken,
+    /// Another subscriber reward has this month step (ADR 0050).
+    #[error("a subscriber reward for these months exists")]
+    MonthsTaken,
+    /// The cosmetic is in another subscriber reward (ADR 0050).
+    #[error("the cosmetic is in another subscriber reward")]
+    CosmeticInReward,
 }
 
 pub type DbResult<T> = Result<T, DbError>;

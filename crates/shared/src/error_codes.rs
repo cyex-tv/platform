@@ -1113,6 +1113,36 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it.",
     ),
     e(
+        "Cosmetics",
+        "bad_months",
+        "Invalid number of months.",
+        "A subscriber reward's `minMonths` is above 1200.",
+    ),
+    e(
+        "Cosmetics",
+        "months_taken",
+        "There is a subscriber reward for that many months already.",
+        "Creating or moving a reward to a month step another reward has (409). Add the cosmetics to that one.",
+    ),
+    e(
+        "Cosmetics",
+        "cosmetic_in_reward",
+        "That cosmetic is in another subscriber reward.",
+        "A badge or paint can be in one reward only (409).",
+    ),
+    e(
+        "Cosmetics",
+        "reward_launched",
+        "That subscriber reward is launched already.",
+        "Putting a launched reward back to draft or to a launch time (409). It has given cosmetics.",
+    ),
+    e(
+        "Cosmetics",
+        "reward_run_busy",
+        "A subscriber reward run is queued or running.",
+        "\"Run now\" or \"Push now\" while a run hasn't finished (409). Try again when it has.",
+    ),
+    e(
         "Admin",
         "bad_permissions",
         "Conflicting permissions in the list.",
