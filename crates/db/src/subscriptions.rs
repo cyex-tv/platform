@@ -319,6 +319,7 @@ pub async fn revoke_period(conn: &mut PgConnection, id: Uuid) -> DbResult<Option
     .await?;
     Ok(Some(period))
 }
+
 /// Ends the period a Polar order bought, at once (a refund). Returns the account and Polar
 /// subscription of a period that was running or to come; `None` when no period of that order
 /// exists or it was ended already.
@@ -334,4 +335,50 @@ pub async fn end_polar_order(
     .bind(polar_order_id)
     .fetch_optional(conn)
     .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_period_is_polars_billing_period_or_the_plans_length() {
+        let start = Utc::now();
+        let days = |plan, s, e| period_length(plan, s, e).num_days();
+        // Polar's own period, whatever the plan.
+        assert_eq!(
+            days(Plan::Monthly, Some(start), Some(start + Duration::days(31))),
+            31
+        );
+        assert_eq!(
+            days(Plan::Yearly, Some(start), Some(start + Duration::days(366))),
+            366
+        );
+        // Missing, too short or too long: the plan's length.
+        assert_eq!(
+            days(Plan::Monthly, None, Some(start + Duration::days(31))),
+            30
+        );
+        assert_eq!(days(Plan::Yearly, None, None), 365);
+        assert_eq!(
+            days(Plan::Yearly, Some(start), Some(start + Duration::hours(2))),
+            365
+        );
+        assert_eq!(
+            days(Plan::Monthly, Some(start), Some(start - Duration::days(30))),
+            30
+        );
+        assert_eq!(
+            days(
+                Plan::Yearly,
+                Some(start),
+                Some(start + Duration::days(MAX_PERIOD_DAYS + 1))
+            ),
+            365
+        );
+        assert_eq!(Plan::from_db("yearly"), Plan::Yearly);
+        assert_eq!(Plan::from_db("anything"), Plan::Monthly);
+    }
 }

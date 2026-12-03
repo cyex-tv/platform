@@ -169,3 +169,27 @@ async fn root_fields_are_capped() {
         "fields through fragments count: {errors:?}"
     );
 }
+
+#[tokio::test]
+async fn aliased_gift_lists_are_refused() {
+    let one =
+        "g0: myReceivedGifts(limit: 50) { id kind state startsAt endsAt from { id displayName } }";
+    let (errors, _) = check(&format!("{{ {one} }}")).await;
+    assert!(errors.is_empty(), "one full list passes: {errors:?}");
+
+    let many: String = (0..10)
+        .map(|i| {
+            format!(
+                "r{i}: myReceivedGifts(limit: 50) {{ id kind state startsAt endsAt from {{ id displayName }} }} \
+                 s{i}: mySentGifts(limit: 50) {{ id status recipient {{ id displayName }} }} "
+            )
+        })
+        .collect();
+    let (errors, _) = check(&format!("{{ {many} }}")).await;
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.to_lowercase().contains("complex")),
+        "10 aliased pairs of full gift lists are refused for complexity: {errors:?}"
+    );
+}

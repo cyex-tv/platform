@@ -95,7 +95,9 @@ impl ShopQuery {
     /// Gifted subscriptions you got that gave you time, newest first (ADR 0053): kind, when its
     /// days run, and who gave it (null for an anonymous gift, which never names its buyer).
     /// `limit` 1 to 50, default 20 (`bad_limit`).
-    #[graphql(complexity = "10 + child_complexity")]
+    #[graphql(
+        complexity = "10 + (limit.unwrap_or(20).clamp(1, 50) as usize).div_ceil(10) * (10 + child_complexity)"
+    )]
     async fn my_received_gifts(
         &self,
         ctx: &Context<'_>,
@@ -109,7 +111,9 @@ impl ShopQuery {
 
     /// Gifted subscriptions you bought, newest first, pending ones too. Poll it after
     /// `startGiftCheckout` until the gift is `PAID`. `limit` 1 to 50, default 20 (`bad_limit`).
-    #[graphql(complexity = "10 + child_complexity")]
+    #[graphql(
+        complexity = "10 + (limit.unwrap_or(20).clamp(1, 50) as usize).div_ceil(10) * (10 + child_complexity)"
+    )]
     async fn my_sent_gifts(&self, ctx: &Context<'_>, limit: Option<i32>) -> Result<Vec<SentGift>> {
         let caller = caller(ctx)?;
         subscription_gifts::sent(state(ctx), caller, limit)

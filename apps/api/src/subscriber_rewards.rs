@@ -686,6 +686,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn this_months_cosmetics_are_the_base_and_the_highest_step_reached() {
+        let now = Utc::now();
+        let reward =
+            |n: u128, min_months: i32, launched: bool| cyex_tv_db::subscriber_rewards::RewardRow {
+                id: Uuid::from_u128(n),
+                min_months,
+                note: None,
+                launch_at: None,
+                launched_at: launched.then_some(now),
+                created_by: None,
+                created_at: now,
+                updated_at: now,
+            };
+        let rows = [
+            reward(1, 0, true),
+            reward(2, 1, true),
+            reward(3, 3, true),
+            reward(4, 6, false),
+            reward(5, 12, true),
+        ];
+        let ids = |v: &[u128]| v.iter().map(|n| Uuid::from_u128(*n)).collect::<Vec<_>>();
+        assert_eq!(current_steps(&rows, 0), ids(&[1]));
+        assert_eq!(current_steps(&rows, 2), ids(&[1, 2]));
+        // A step not launched yet doesn't count; the highest launched one reached does.
+        assert_eq!(current_steps(&rows, 7), ids(&[1, 3]));
+        assert_eq!(current_steps(&rows, 40), ids(&[1, 5]));
+        assert_eq!(current_steps(&rows[1..], 4), ids(&[3]));
+    }
+
+    #[test]
     fn months_and_notes_are_checked() {
         assert_eq!(months(0).unwrap(), 0);
         assert_eq!(months(1200).unwrap(), 1200);

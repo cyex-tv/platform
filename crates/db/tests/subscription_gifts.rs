@@ -1,0 +1,419 @@
+//! Gifted subscriptions (ADR 0053) against a real Postgres: the gift row and its checks, gifted
+//! periods (stacked, once per gift, revoked without leaving a gap), settling once, what the
+//! recipient sees, and the plan of a Polar subscription.
+
+mod common;
+
+use chrono::{Duration, Utc};
+use common::TestDb;
+use cyex_tv_db::accounts::{self, Profile};
+use cyex_tv_db::ids::new_id;
+use cyex_tv_db::polar_subscriptions::{self as polar, NewCheckout};
+use cyex_tv_db::subscription_gifts::{self as gifts, Kind, NewGift, Paid};
+use cyex_tv_db::subscriptions::{self, Plan};
+use cyex_tv_shared::model::Platform;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+macro_rules! db {
+    () => {
+        match TestDb::new().await {
+            Some(db) => db,
+            None => return,
+        }
+    };
+}
+
+async fn account(conn: &mut PgConnection, id: &str) -> Uuid {
+    accounts::sign_in(
+        conn,
+        Profile {
+            platform: Platform::Twitch,
+            platform_user_id: id,
+            login: &format!("gift{id}"),
+            display_name: &format!("gift{id}"),
+            avatar: None,
+        },
+    )
+    .await
+    .unwrap()
+    .account
+    .id
+}
+
+async fn gift(conn: &mut PgConnection, buyer: Uuid, recipient: Uuid, kind: Kind, n: u32) -> Uuid {
+    gifts::insert(
+        conn,
+        NewGift {
+            id: new_id(),
+            buyer,
+            recipient,
+            kind,
+            anonymous: false,
+            product_id: "prod_test_gift",
+            checkout_id: &format!("checkout_test_g{n}"),
+            checkout_url: Some("https://buy.polar.sh/polar_c_test"),
+            checkout_expires_at: Some(Utc::now() + Duration::hours(1)),
+            currency: Some("USD"),
+        },
+    )
+    .await
+    .unwrap()
+    .id
+}
+
+fn paid(order: &str) -> Paid<'_> {
+    Paid {
+        polar_order_id: order,
+        amount_cents: Some(399),
+        currency: Some("USD"),
+    }
+}
+
+/// Live periods of an account, oldest first: start, end.
+async fn live(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> Vec<(chrono::DateTime<Utc>, chrono::DateTime<Utc>)> {
+    sqlx::query_as(
+        "SELECT starts_at, ends_at FROM account_subscriptions
+          WHERE account_id = $1 AND revoked_at IS NULL ORDER BY starts_at, id",
+    )
+    .bind(account)
+    .fetch_all(conn)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_gift_to_yourself_is_refused_by_the_database() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let a = account(&mut c, "9900").await;
+    let err = gifts::insert(
+        &mut c,
+        NewGift {
+            id: new_id(),
+            buyer: a,
+            recipient: a,
+            kind: Kind::Month,
+            anonymous: false,
+            product_id: "prod_test_gift",
+            checkout_id: "checkout_test_self",
+            checkout_url: None,
+            checkout_expires_at: None,
+            currency: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("subscription_gifts_not_self"),
+        "{err}"
+    );
+    // Kind and length go together.
+    let b = account(&mut c, "9901").await;
+    let err = sqlx::query(
+        "INSERT INTO subscription_gifts (id, buyer_id, recipient_id, kind, months, days,
+                                         product_id, checkout_id)
+         VALUES ($1, $2, $3, 'month', 1, 365, 'p', 'checkout_test_len')",
+    )
+    .bind(new_id())
+    .bind(a)
+    .bind(b)
+    .execute(&mut *c)
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("check"), "{err}");
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn gifted_days_come_after_paid_time_once_per_gift() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let buyer = account(&mut c, "9910").await;
+    let to = account(&mut c, "9911").await;
+    // Paid time running for 10 more days.
+    let paid_end = Utc::now() + Duration::days(10);
+    sqlx::query(
+        "INSERT INTO account_subscriptions (id, account_id, plan, source, starts_at, ends_at)
+         VALUES ($1, $2, 'subscriber', 'staff', now() - interval '20 days', $3)",
+    )
+    .bind(new_id())
+    .bind(to)
+    .bind(paid_end)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+
+    let g = gift(&mut c, buyer, to, Kind::Month, 1).await;
+    let period = subscriptions::grant_gift(&mut c, to, g, Kind::Month.days())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(period.gift_id, Some(g));
+    assert!((period.starts_at - paid_end).num_seconds().abs() < 1);
+    assert_eq!((period.ends_at - period.starts_at).num_days(), 30);
+    // The same gift again gives nothing more.
+    assert!(
+        subscriptions::grant_gift(&mut c, to, g, 30)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(live(&mut c, to).await.len(), 2);
+    assert_eq!(
+        subscriptions::of_gift(&mut c, g).await.unwrap().unwrap().id,
+        period.id
+    );
+
+    // A year from another gift stacks after the month.
+    let y = gift(&mut c, buyer, to, Kind::Year, 2).await;
+    let year = subscriptions::grant_gift(&mut c, to, y, Kind::Year.days())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(year.starts_at, period.ends_at);
+    assert_eq!((year.ends_at - year.starts_at).num_days(), 365);
+
+    // A gift period has to be a gift: the source check holds.
+    let err = sqlx::query("UPDATE account_subscriptions SET source = 'staff' WHERE id = $1")
+        .bind(year.id)
+        .execute(&mut *c)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("account_subscriptions_gift_source"),
+        "{err}"
+    );
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_revoked_gift_takes_back_what_is_left_and_later_time_moves_up() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let buyer = account(&mut c, "9920").await;
+    let to = account(&mut c, "9921").await;
+    let first = gift(&mut c, buyer, to, Kind::Month, 1).await;
+    let second = gift(&mut c, buyer, to, Kind::Month, 2).await;
+    let p1 = subscriptions::grant_gift(&mut c, to, first, 30)
+        .await
+        .unwrap()
+        .unwrap();
+    let p2 = subscriptions::grant_gift(&mut c, to, second, 30)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(p2.starts_at, p1.ends_at);
+
+    // The queued one goes: nothing after it to move, the running one stays.
+    let gone = subscriptions::revoke_period(&mut c, p2.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(gone.id, p2.id);
+    assert!(
+        subscriptions::revoke_period(&mut c, p2.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let periods = live(&mut c, to).await;
+    assert_eq!(periods.len(), 1);
+    assert_eq!(periods[0].1, p1.ends_at);
+
+    // A third queued after the first; revoking the running first moves it up to now, keeping
+    // its 30 days.
+    let third = gift(&mut c, buyer, to, Kind::Month, 3).await;
+    let p3 = subscriptions::grant_gift(&mut c, to, third, 30)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(p3.starts_at, p1.ends_at);
+    subscriptions::revoke_period(&mut c, p1.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let periods = live(&mut c, to).await;
+    assert_eq!(periods.len(), 1);
+    assert!(
+        (periods[0].0 - Utc::now()).num_seconds().abs() < 5,
+        "{periods:?}"
+    );
+    assert_eq!((periods[0].1 - periods[0].0).num_days(), 30);
+    assert!(subscriptions::has_period(&mut c, to).await.unwrap());
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_gift_settles_once_and_only_paid_ones_that_gave_time_are_received() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let buyer = account(&mut c, "9930").await;
+    let to = account(&mut c, "9931").await;
+    let g = gift(&mut c, buyer, to, Kind::Month, 1).await;
+    assert_eq!(gifts::open_count(&mut c, buyer).await.unwrap(), 1);
+    assert!(
+        gifts::reusable(&mut c, buyer, to, Kind::Month, false, "prod_test_gift")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    // Another anonymity or kind is another checkout.
+    assert!(
+        gifts::reusable(&mut c, buyer, to, Kind::Month, true, "prod_test_gift")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Pending: the recipient sees nothing.
+    assert!(gifts::received(&mut c, to, 10).await.unwrap().is_empty());
+
+    assert!(
+        gifts::settle(&mut c, g, gifts::PAID, paid("order_test_1"))
+            .await
+            .unwrap()
+    );
+    // A second order can't settle it again, nor can the first.
+    assert!(
+        !gifts::settle(&mut c, g, gifts::PAID, paid("order_test_2"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !gifts::settle(&mut c, g, gifts::PAID, paid("order_test_1"))
+            .await
+            .unwrap()
+    );
+    let row = gifts::lock_by_order(&mut c, "order_test_1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.status, gifts::PAID);
+    assert_eq!(row.checkout_url, None);
+    assert_eq!(gifts::open_count(&mut c, buyer).await.unwrap(), 0);
+    // Paid but no period yet: still not shown.
+    assert!(gifts::received(&mut c, to, 10).await.unwrap().is_empty());
+    subscriptions::grant_gift(&mut c, to, g, 30).await.unwrap();
+    assert_eq!(gifts::received(&mut c, to, 10).await.unwrap().len(), 1);
+    assert_eq!(gifts::sent(&mut c, buyer, 10).await.unwrap().len(), 1);
+    assert!(gifts::sent(&mut c, to, 10).await.unwrap().is_empty());
+
+    // An expired one that was never paid can take a late payment; a mismatch is kept as such.
+    let late = gift(&mut c, buyer, to, Kind::Month, 2).await;
+    assert!(gifts::expire(&mut c, late).await.unwrap());
+    assert!(!gifts::expire(&mut c, late).await.unwrap());
+    assert!(
+        gifts::settle(&mut c, late, gifts::MISMATCH, paid("order_test_3"))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        gifts::get(&mut c, late).await.unwrap().unwrap().status,
+        gifts::MISMATCH
+    );
+    assert!(gifts::mark_refunded(&mut c, g).await.unwrap());
+    assert!(!gifts::mark_refunded(&mut c, g).await.unwrap());
+    assert_eq!(gifts::of_account(&mut c, to, 10).await.unwrap().len(), 2);
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn one_gift_start_per_buyer_at_a_time() {
+    let db = db!();
+    let mut a = db.conn().await;
+    let mut b = db.conn().await;
+    let buyer = account(&mut a, "9940").await;
+    let mut ta = sqlx::Connection::begin(&mut *a).await.unwrap();
+    let mut tb = sqlx::Connection::begin(&mut *b).await.unwrap();
+    assert!(gifts::try_lock_buyer(&mut ta, buyer).await.unwrap());
+    assert!(!gifts::try_lock_buyer(&mut tb, buyer).await.unwrap());
+    ta.commit().await.unwrap();
+    assert!(gifts::try_lock_buyer(&mut tb, buyer).await.unwrap());
+    tb.commit().await.unwrap();
+    drop(a);
+    drop(b);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_polar_checkout_keeps_its_plan_and_product() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let a = account(&mut c, "9950").await;
+    let row = polar::insert_pending(
+        &mut c,
+        a,
+        NewCheckout {
+            checkout_id: "checkout_test_y",
+            currency: Some("USD"),
+            url: Some("https://buy.polar.sh/polar_c_test"),
+            expires_at: Some(Utc::now() + Duration::hours(1)),
+            plan: Plan::Yearly,
+            product_id: "prod_test_yearly",
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(row.plan, "yearly");
+    assert_eq!(row.product_id.as_deref(), Some("prod_test_yearly"));
+    assert!(
+        polar::open_checkout_of_plan(&mut c, a, Plan::Yearly, "prod_test_yearly")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        polar::open_checkout_of_plan(&mut c, a, Plan::Monthly, "prod_test_yearly")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let err = sqlx::query("UPDATE polar_subscriptions SET plan = 'weekly' WHERE id = $1")
+        .bind(row.id)
+        .execute(&mut *c)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("check"), "{err}");
+    polar::set_plan(&mut c, row.id, Plan::Monthly, "prod_test_monthly")
+        .await
+        .unwrap();
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn the_gift_checks_end_up_validated() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let open: Vec<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint
+          WHERE conname IN ('account_subscriptions_gift_fkey', 'account_subscriptions_gift_source',
+                            'account_subscriptions_source_check', 'polar_subscriptions_plan_check',
+                            'polar_subscriptions_product_check')
+            AND NOT convalidated",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert!(open.is_empty(), "{open:?}");
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint
+          WHERE conname IN ('account_subscriptions_gift_fkey', 'account_subscriptions_gift_source',
+                            'account_subscriptions_source_check', 'polar_subscriptions_plan_check',
+                            'polar_subscriptions_product_check')",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    assert_eq!(count, 5);
+    drop(c);
+    db.close().await;
+}

@@ -151,7 +151,7 @@ impl PolarConfig {
         for (i, (name, id)) in set.iter().enumerate() {
             if let Some((other, _)) = set[..i].iter().find(|(_, o)| o == id) {
                 return Err(ConfigError::Invalid {
-                    name: *name,
+                    name,
                     reason: format!("is the same product as {other}; each product sells one thing"),
                 });
             }
