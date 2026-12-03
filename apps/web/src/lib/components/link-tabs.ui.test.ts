@@ -3,7 +3,7 @@
 // and the arrow keys move between them.
 import { cleanup, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import LinkTabs from './LinkTabs.svelte';
 
 afterEach(cleanup);
@@ -45,5 +45,31 @@ describe('LinkTabs with icons', () => {
     const a = screen.getByRole('link', { name: 'Emotes' });
     expect(a.getAttribute('aria-label')).toBeNull();
     expect(a.querySelector('svg')).toBeNull();
+  });
+
+  // Icon-only is decided by whether the labelled row fits, not by a fixed width.
+  it('keeps the words when the labelled row fits and drops them to icons when it overflows', () => {
+    const widths = { scroll: 800, client: 900 };
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => widths.scroll);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => widths.client);
+    let notify: () => void = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { notify = cb; } observe() {} disconnect() {} });
+    try {
+      render(LinkTabs, { label: 'Sections', items });
+      const nav = screen.getByRole('navigation');
+      expect(nav.getAttribute('data-fit')).toBe('full');
+      widths.client = 700;
+      notify();
+      expect(nav.getAttribute('data-fit')).toBe('compact');
+      widths.client = 900;
+      notify();
+      expect(nav.getAttribute('data-fit')).toBe('full');
+      // Every tab still names itself when the words are hidden.
+      expect(screen.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual(['Overview', 'Uploaded emotes, 12', 'Emote sets']);
+    } finally {
+      scroll.mockRestore();
+      client.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
