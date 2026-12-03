@@ -2978,6 +2978,12 @@
           "bad_price_id",
           "bad_polar_product_id",
           "subscription_unavailable",
+          "plan_unavailable",
+          "gift_unavailable",
+          "self_gift",
+          "gift_limit_reached",
+          "too_many_open_gifts",
+          "no_gift",
           "no_subscription",
           "bad_currency",
           "bad_stock",
@@ -3925,6 +3931,42 @@
             "group": "Shop",
             "meaning": "Subscribing isn't available.",
             "when": "The subscription product or Polar isn't set up (503)."
+          },
+          {
+            "code": "plan_unavailable",
+            "group": "Shop",
+            "meaning": "That plan isn't available.",
+            "when": "Starting a subscription checkout for a plan whose Polar product isn't set up (503)."
+          },
+          {
+            "code": "gift_unavailable",
+            "group": "Shop",
+            "meaning": "Gifting isn't available.",
+            "when": "Starting a gift checkout while Polar or that gift's product isn't set up (503)."
+          },
+          {
+            "code": "self_gift",
+            "group": "Shop",
+            "meaning": "You can't gift yourself.",
+            "when": "Starting a gift checkout for your own account (400)."
+          },
+          {
+            "code": "gift_limit_reached",
+            "group": "Shop",
+            "meaning": "They have as much subscription time queued as a gift can add.",
+            "when": "A gift would take the recipient's queued subscription time past ten years from now (409)."
+          },
+          {
+            "code": "too_many_open_gifts",
+            "group": "Shop",
+            "meaning": "You have too many gift checkouts open.",
+            "when": "Starting a fourth gift checkout while three of yours can still be paid (409)."
+          },
+          {
+            "code": "no_gift",
+            "group": "Shop",
+            "meaning": "There is no paid gift to refund.",
+            "when": "Refunding a gift that doesn't exist or was never paid (404)."
           },
           {
             "code": "no_subscription",

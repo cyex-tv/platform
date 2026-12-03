@@ -2385,6 +2385,70 @@ enum EventType {
 	RESYNC
 }
 
+"""
+A gifted subscription: one month (30 days) or one year (365 days, counted as 12 for event
+gift goals). One-time payments; they never renew.
+"""
+enum GiftKind {
+	MONTH
+	YEAR
+}
+
+"""
+A gift on offer, with Polar's price when it could be read (null: "price at checkout").
+"""
+type GiftOffer {
+	kind: GiftKind!
+	"""
+	What it counts as for event gift goals: 1 or 12.
+	"""
+	months: Int!
+	"""
+	What it gives: 30 or 365.
+	"""
+	days: Int!
+	priceCents: Int
+	currency: String
+}
+
+"""
+Someone a gift names, as the site shows a person.
+"""
+type GiftParty {
+	id: String!
+	displayName: String!
+	login: String!
+	platform: Platform!
+	avatar: String
+}
+
+"""
+Where a gift you bought stands.
+"""
+enum GiftStatus {
+	"""
+	Waiting for the payment.
+	"""
+	PENDING
+	"""
+	Paid: the recipient has the days.
+	"""
+	PAID
+	REFUNDED
+	"""
+	The checkout ran out unpaid.
+	"""
+	EXPIRED
+	"""
+	Paid, but not what the checkout was for: nothing given; staff refund it.
+	"""
+	MISMATCH
+	"""
+	Paid, but the recipient's account is gone: nothing given; staff refund it.
+	"""
+	UNDELIVERABLE
+}
+
 type GlobalSetEntry {
 	id: String!
 	name: String!
@@ -2905,6 +2969,11 @@ type Me {
 	dismissed (`dismissImportPrompt`, ADR 0043): it doesn't show again.
 	"""
 	importPromptSeen: Boolean!
+	"""
+	Subscribed time is running now (paid or gifted; a subscriber role doesn't count): the
+	website shows its Subscription entry (ADR 0053).
+	"""
+	subscribed: Boolean!
 }
 
 """
@@ -3226,12 +3295,34 @@ type Mutation {
 	"""
 	refundSubscriptionPayment(polarOrderId: String!, reason: String!): SubscriptionPayment!
 	"""
-	Start the renewing monthly subscription: answers Polar's checkout to open (overlay or
-	page). The paid time is added when Polar confirms the first payment, and again at each
-	renewal. `subscription_unavailable` while it isn't set up, `already_subscribed` while one
-	renews (or is past due).
+	Start the renewing subscription, monthly (the default) or yearly: answers Polar's
+	checkout to open (overlay or page). The paid time is added when Polar confirms the first
+	payment, and again at each renewal. `subscription_unavailable` while no plan is set up,
+	`plan_unavailable` for a plan that isn't, `already_subscribed` while one renews (or is
+	past due).
 	"""
-	startSubscriptionCheckout: SubscriptionCheckout!
+	startSubscriptionCheckout(plan: SubscriptionPlan! = MONTHLY): SubscriptionCheckout!
+	"""
+	Gift someone a month (30 days) or a year (365 days) of the subscription, paid once
+	through Polar (ADR 0053): answers Polar's checkout to open, with `giftId`. The days are
+	added after any time the recipient has once Polar confirms the payment; poll
+	`mySentGifts`. With `anonymous` the recipient never sees who gave it (staff can).
+	`gift_unavailable` while that gift isn't set up; `self_gift` for yourself;
+	`recipient_not_found` for an account that can't get one; `gift_limit_reached` when
+	they have ten years queued; `too_many_open_gifts` with three checkouts open. The same
+	recipient, kind and anonymity again while its checkout is open hands out that checkout.
+	"""
+	startGiftCheckout(recipientId: String!, kind: GiftKind!, anonymous: Boolean! = false): SubscriptionCheckout!
+	"""
+	Refund a gifted subscription in full through Polar (`id` from
+	`accountSubscriptionGifts`), with a reason for the trail (1 to 500 characters). Only
+	asks Polar: the gift reads refunded once Polar's webhook confirms it, which takes the
+	recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
+	`already_refunded`; `refund_in_progress` while a refund of it is under way;
+	`refund_unavailable` without Polar; `refund_failed` when Polar says no (nothing
+	changed). Needs `subscriptions.refund`. Audited.
+	"""
+	refundSubscriptionGift(giftId: String!, reason: String!): StaffGift!
 	"""
 	Stop the subscription renewing at the end of the paid time; what was paid for stays.
 	`no_subscription` when none renews.
@@ -4713,6 +4804,17 @@ type Query {
 	"""
 	mySubscription: SubscriptionBilling!
 	"""
+	Gifted subscriptions you got that gave you time, newest first (ADR 0053): kind, when its
+	days run, and who gave it (null for an anonymous gift, which never names its buyer).
+	`limit` 1 to 50, default 20 (`bad_limit`).
+	"""
+	myReceivedGifts(limit: Int): [ReceivedGift!]!
+	"""
+	Gifted subscriptions you bought, newest first, pending ones too. Poll it after
+	`startGiftCheckout` until the gift is `PAID`. `limit` 1 to 50, default 20 (`bad_limit`).
+	"""
+	mySentGifts(limit: Int): [SentGift!]!
+	"""
 	Redeem code batches, newest first. Needs `codes.manage`. The codes themselves are shown
 	only once, by `createCodeBatch`. `perPage` is 1 to 100, default 50.
 	"""
@@ -4933,6 +5035,12 @@ type Query {
 	"""
 	accountSubscriptionPayments(accountId: String!): [SubscriptionPayment!]!
 	"""
+	Gifted subscriptions an account bought or got (the last 100), any status, with the
+	buyer whether the gift is anonymous or not. Needs `billing.view`, `subscriptions.manage`
+	or `shop.orders`; refunding one is `refundSubscriptionGift`.
+	"""
+	accountSubscriptionGifts(accountId: String!): [StaffGift!]!
+	"""
 	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
 	`cosmetics.grant` or `entitlements.view`.
 	"""
@@ -4999,6 +5107,44 @@ type RateInfo {
 	"""
 	count: Int!
 	windowSeconds: Int!
+}
+
+"""
+A gift you got (`myReceivedGifts`). An anonymous one never names its buyer here.
+"""
+type ReceivedGift {
+	id: String!
+	kind: GiftKind!
+	"""
+	Who gave it; null when it is anonymous (or the buyer's account is gone).
+	"""
+	from: GiftParty
+	anonymous: Boolean!
+	"""
+	When its days start and end.
+	"""
+	startsAt: String
+	endsAt: String
+	state: ReceivedGiftState!
+}
+
+"""
+Where a gift's time stands, for its recipient.
+"""
+enum ReceivedGiftState {
+	"""
+	Its days are running now.
+	"""
+	RUNNING
+	"""
+	Its days start when the time before it ends.
+	"""
+	QUEUED
+	ENDED
+	"""
+	Refunded: its days were taken back.
+	"""
+	REFUNDED
 }
 
 """
@@ -5450,6 +5596,26 @@ type SearchResults {
 }
 
 """
+A gift you bought (`mySentGifts`): poll it after `startGiftCheckout` until it is `PAID`.
+"""
+type SentGift {
+	id: String!
+	kind: GiftKind!
+	"""
+	Null when the recipient's account is gone.
+	"""
+	recipient: GiftParty
+	anonymous: Boolean!
+	status: GiftStatus!
+	createdAt: String!
+	paidAt: String
+	"""
+	Polar's checkout ID (`startGiftCheckout`'s `transactionId`).
+	"""
+	checkoutId: String!
+}
+
+"""
 How a session signed in.
 """
 enum SessionKind {
@@ -5778,6 +5944,35 @@ input ShopItemInput {
 }
 
 """
+A gift as staff see it (`accountSubscriptionGifts`): the buyer always, anonymous or not.
+"""
+type StaffGift {
+	id: String!
+	kind: GiftKind!
+	buyer: GiftParty
+	recipient: GiftParty
+	anonymous: Boolean!
+	status: GiftStatus!
+	"""
+	What was paid, tax included, in the smallest unit of `currency`; null until paid.
+	"""
+	amountCents: Int
+	currency: String
+	"""
+	Polar's order; null until paid.
+	"""
+	polarOrderId: String
+	checkoutId: String!
+	createdAt: String!
+	paidAt: String
+	"""
+	A staff refund was asked of Polar; it reads `REFUNDED` once Polar's webhook says so.
+	"""
+	refundRequestedAt: String
+	refundedAt: String
+}
+
+"""
 A note staff keep on an account (`users.notes`).
 """
 type StaffNote {
@@ -5821,6 +6016,15 @@ type SubscriberProgress {
 	The next launched step above `months`; null when none is left.
 	"""
 	nextStep: Int
+	"""
+	Whole days of subscribed time so far, gifted time included (ADR 0053).
+	"""
+	totalDays: Int!
+	"""
+	This month's cosmetics while subscribed: the every-subscriber reward's and the highest
+	step reached's (launched ones only). Empty when not subscribed.
+	"""
+	currentCosmetics: [SubscriberRewardItem!]!
 }
 
 """
@@ -6081,6 +6285,18 @@ type SubscriptionBilling {
 	Whether a Polar customer exists to open the portal for.
 	"""
 	canManage: Boolean!
+	"""
+	The plan of the renewing subscription; null when there is none.
+	"""
+	plan: SubscriptionPlan
+	"""
+	The plans set up, with their prices.
+	"""
+	offers: [SubscriptionOffer!]!
+	"""
+	The gifts set up, with their prices.
+	"""
+	giftOffers: [GiftOffer!]!
 }
 
 """
@@ -6095,6 +6311,22 @@ type SubscriptionCheckout {
 	transactionId: String!
 	checkoutUrl: String!
 	provider: String!
+	"""
+	The gift this checkout pays for (`startGiftCheckout`); null for a subscription.
+	"""
+	giftId: String
+}
+
+"""
+A plan on offer, with Polar's price when it could be read (null: "price at checkout").
+"""
+type SubscriptionOffer {
+	plan: SubscriptionPlan!
+	"""
+	In the smallest unit of `currency`, before tax.
+	"""
+	priceCents: Int
+	currency: String
 }
 
 """
@@ -6136,6 +6368,17 @@ enum SubscriptionPaymentStatus {
 	"""
 	REFUND_REQUESTED
 	REFUNDED
+}
+
+"""
+The renewing plans (ADR 0053).
+"""
+enum SubscriptionPlan {
+	MONTHLY
+	"""
+	Renews every year; priced at ten months.
+	"""
+	YEARLY
 }
 
 """
