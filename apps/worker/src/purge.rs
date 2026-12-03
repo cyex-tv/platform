@@ -69,7 +69,7 @@ impl Purge {
         }))
     }
 
-    pub async fn purge(&self, urls: &[String]) -> Result<(), JobError> {
+    pub(crate) async fn purge(&self, urls: &[String]) -> Result<(), JobError> {
         let endpoint = self
             .api
             .join(&format!("zones/{}/purge_cache", self.zone_id))

@@ -27,6 +27,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 
 pub mod avatars;
+pub mod avif_backfill;
 pub mod cosmetics;
 pub mod polar;
 pub mod purge;
@@ -253,6 +254,7 @@ pub fn main_handlers() -> Handlers {
         .on(polar::KIND, polar::run)
         .on(avatars::TRANSCODE, avatars::transcode)
         .on(avatars::DELETE, avatars::delete)
+        .on(avif_backfill::KIND, avif_backfill::run)
 }
 
 /// Webhook deliveries only (ADR 0034), for `webhooks::LANES` lanes of `run_lane`.

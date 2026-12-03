@@ -1980,7 +1980,7 @@
               "string",
               "null"
             ],
-            "description": "The picture the account shows (ADR 0051): its cyex.tv picture (128 px, animated or still\nas the account prefers) while it is a subscriber, else its connection's picture."
+            "description": "The picture the account shows (ADR 0051): its cyex.tv picture (128 px, animated or still\nas the account prefers) while it is a subscriber, else its connection's picture. An\nanimated one ends in `#animated` (the file is the same); its still frame is the same URL\nwith `_static` before `.webp`."
           },
           "avatar_custom": {
             "oneOf": [
@@ -3386,6 +3386,7 @@
           "role_name_taken",
           "built_in_role",
           "implicit_role",
+          "avif_backfill_running",
           "bad_position",
           "bad_limit",
           "unknown_limit",
@@ -4503,6 +4504,12 @@
             "group": "Admin",
             "meaning": "This built-in role can't be assigned manually.",
             "when": "Assigning or removing a built-in role (such as User or the owner role)."
+          },
+          {
+            "code": "avif_backfill_running",
+            "group": "Admin",
+            "meaning": "The AVIF backfill is already queued or running.",
+            "when": "Starting the AVIF backfill while an earlier one is still working through its batches (409)."
           },
           {
             "code": "bad_position",

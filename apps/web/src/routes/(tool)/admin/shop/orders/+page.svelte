@@ -3,7 +3,7 @@
   // state, gift. Narrowed by state, item or account; the filters, the page and the picked order
   // (?status= ?item= ?account= ?page= ?order=) live in the address. The picked order opens in the
   // inspector: who paid, who got it, the amounts, the provider's transaction, the dates and the refund
-  // reason staff gave. A paid order can be refunded with a reason: the provider is asked for a full
+  // reason staff gave. With shop.refund a paid order can be refunded with a reason: the provider is asked for a full
   // refund and the cosmetics are taken back at once. Buyers never see that reason. The account
   // filter is a people filter (UserFilter): focused empty, the buyers with the most orders in this
   // state and item; typing, the people search.
@@ -32,8 +32,11 @@
   import ReasonDialog from '$lib/tool/ReasonDialog.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
+  import { can } from '$lib/tool/session.svelte';
 
   const PER = 25;
+  // Seeing orders is shop.orders; refunding one is shop.refund (the page is read-only without it).
+  const canRefund = $derived(can('shop.refund'));
   type Row = NonNullable<Awaited<ReturnType<typeof ask>>['items']>[number];
   const ask = async (status: Status | null, itemId: string, accountId: string, page: number, f?: typeof fetch) =>
     (await gql(ADMIN_ORDERS, { status, itemId: itemId || null, accountId: accountId || null, page, perPage: PER }, f)).orders;
@@ -72,7 +75,7 @@
       loadShopCounts();
     } catch (e) {
       // The dialog says why. When the order changed under us (refunded already, a refund running), show its real state.
-      if (e instanceof ApiError && (e.code === 'already_refunded' || e.code === 'refund_in_progress')) void L.reload();
+      if (e instanceof ApiError && ['already_refunded', 'refund_in_progress', 'refund_failed'].includes(e.code)) void L.reload();
       throw e;
     }
   }
@@ -232,7 +235,7 @@
               <p class="reason"><bdi>{clean(o.refundReason)}</bdi></p>
             </section>
           {/if}
-          {#if o.status === 'PAID'}
+          {#if o.status === 'PAID' && canRefund}
             <section class="adm-sec">
               <div class="adm-acts">
                 <button class="ui-btn danger small" type="button" onclick={() => { target = o; refund.open(); }}>Refund</button>

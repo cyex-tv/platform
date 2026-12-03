@@ -89,7 +89,8 @@
   .adm-table.stack tbody tr:last-child { border-bottom: 0; }
   .adm-table.stack td { display: flex; justify-content: space-between; gap: 8px; height: auto; max-width: none; padding: 2px 0; border: 0; text-align: left; }
   .adm-table.stack td.pk { grid-column: 1 / -1; }
-  .adm-table.stack td[data-l]::before { content: attr(data-l); flex: none; color: var(--dim); font-size: var(--t-fine); }
+  .adm-table.stack td[data-l]::before { content: attr(data-l); flex: none; color: var(--dim); font-size: var(--t-fine); font-family: var(--font-ui); font-weight: 400; }
+  .adm-table.stack td:empty { display: none; }
   .adm-table.stack td.ell { overflow: visible; white-space: normal; text-overflow: clip; }
 }
 /* The narrowest phones: one pair per line, so a long value never runs into the next label. */
@@ -167,7 +168,7 @@
 .adm-facts dd.mono { font-family: var(--font-mono); }
 
 .adm-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 190px); overflow-x: auto;
-  border-left: 1px solid var(--border); scrollbar-width: thin; }
+  border-left: 1px solid var(--border); }
 .adm-strip > li { min-width: 0; border: 1px solid var(--border); border-left: 0; }
 
 

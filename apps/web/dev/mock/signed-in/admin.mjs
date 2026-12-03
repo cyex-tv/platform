@@ -8,9 +8,36 @@ import { STAFF_NOTES, graphOf } from '../entitlements.mjs';
 import { publicAccount } from '../directory.mjs';
 import { err } from '../sets.mjs';
 
+// Payments of the renewing subscription (Polar) per account, made on first look: the first
+// payment two months ago and a renewal last month. A staff refund marks one requested; the mock
+// "webhook" (the next read after 8 seconds) marks it refunded, as Polar's order.refunded would.
+const SUB_PAYMENTS = new Map();
+const REFUND_SETTLES_MS = 8000;
+function subPaymentsOf(accountId) {
+  if (!SUB_PAYMENTS.has(accountId)) {
+    const day = 86400000;
+    const at = (days) => new Date(Date.now() - days * day).toISOString();
+    const row = (n, reason, days) => ({ polarOrderId: `mockord-${accountId}-${n}`, polarSubscriptionId: `mocksub-${accountId}`, amountCents: 299, currency: 'EUR',
+      billingReason: reason, granted: true, status: 'PAID', paidAt: at(days), refundRequestedAt: null, refundedAt: null });
+    SUB_PAYMENTS.set(accountId, [row(2, 'subscription_cycle', 30), row(1, 'subscription_create', 60)]);
+  }
+  const list = SUB_PAYMENTS.get(accountId);
+  for (const p of list) {
+    if (p.status === 'REFUND_REQUESTED' && Date.now() - Date.parse(p.refundRequestedAt) > REFUND_SETTLES_MS) Object.assign(p, { status: 'REFUNDED', refundedAt: new Date().toISOString() });
+  }
+  return list;
+}
+
 // The signed-in operations of this area, by operation name: null when the operation is not here.
+// The AVIF clean-up the worker runs in batches: one at a time, as the API allows.
+let avifBackfillStarted = false;
 export function signedInAdmin(op, body, v, ADMIN) {
   switch (op) {
+    case 'StartAvifBackfill':
+      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
+      if (avifBackfillStarted) return err('The AVIF backfill is already queued or running.', 'avif_backfill_running');
+      avifBackfillStarted = true;
+      return { data: { startAvifBackfill: '1' } };
     case 'AdminAccount': {
       const a = publicAccount(v.accountId);
       if (!ADMIN) return err('Requires users.view or users.restrict.', 'forbidden');
@@ -71,6 +98,21 @@ export function signedInAdmin(op, body, v, ADMIN) {
     }
     case 'AccountSubscriptions':
       return { data: { accountSubscriptions: [] } };
+    case 'AccountSubscriptionPayments':
+      if (!ADMIN) return err('Requires billing.view, subscriptions.manage or shop.orders.', 'forbidden');
+      return { data: { accountSubscriptionPayments: subPaymentsOf(v.accountId).map((p) => ({ ...p })) } };
+    case 'RefundSubscriptionPayment': {
+      if (!ADMIN) return err('Requires subscriptions.refund.', 'forbidden');
+      const reason = typeof v.reason === 'string' ? v.reason.trim() : '';
+      if (!reason || reason.length > 500) return err('Enter a reason between 1 and 500 characters.', 'bad_reason');
+      const m = /^mockord-(.+)-\d+$/.exec(String(v.polarOrderId ?? ''));
+      const p = m ? subPaymentsOf(m[1]).find((x) => x.polarOrderId === v.polarOrderId) : null;
+      if (!p) return err('Not found.', 'not_found');
+      if (p.status === 'REFUNDED') return err('This payment has already been refunded.', 'already_refunded');
+      if (p.status === 'REFUND_REQUESTED') return err('A refund of this payment is under way already.', 'refund_in_progress');
+      Object.assign(p, { status: 'REFUND_REQUESTED', refundRequestedAt: new Date().toISOString() });
+      return { data: { refundSubscriptionPayment: { ...p } } };
+    }
     case 'AccountSubscriptionBilling':
       return { data: { accountSubscriptionBilling: { available: true, state: 'NONE', paidUntil: null, renewsAt: null, canManage: false } } };
     case 'EntitlementGraph':

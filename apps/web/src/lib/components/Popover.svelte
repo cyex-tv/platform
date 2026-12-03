@@ -290,7 +290,7 @@
   .pop-body:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   .pop-body.stable { scrollbar-gutter: stable; }
   .pop-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
-  .dense .pop-body { padding: var(--menu-pad); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  .dense .pop-body { padding: var(--menu-pad); }
   .dense .pop-foot { align-items: center; min-height: 32px; padding: 0 var(--menu-pad); }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .pop { border-color: var(--muted); } }
 </style>

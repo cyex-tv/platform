@@ -3,12 +3,13 @@
   // the current one bold, never a bar or a fill (owner rule). The profile's section tabs; the
   // /me pages use the same row. Arrow keys move between them; the row scrolls sideways on a phone.
   // A tab with an `icon` leads with it: icon and words, the row scrolling sideways on a phone; in a
-  // narrow row (not a phone) only the current tab keeps its words and the rest turn into a tooltip.
+  // row too narrow for every label (not a phone) only the current tab keeps its words and the rest
+  // turn into a tooltip. Whether the labelled row fits is measured, so a wide row keeps its words.
   //   <LinkTabs label="lumen_fox's profile" items={[{ href, label, icon, count, current }]} />
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import { arrowNav } from '$lib/shell/rail';
 
-  type Tab = { href: string; label: string; icon?: IconName; count?: string | number; current?: boolean };
+  type Tab = { href: string; label: string; name?: string; icon?: IconName; count?: string | number; current?: boolean };
   let { label, items }: { label: string; items: Tab[] } = $props();
 
   // On a phone the row scrolls: keep the current tab in view (the owner's Account and Editors sit
@@ -24,6 +25,28 @@
     if (left < el.scrollLeft || left + a.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, left - 16);
   });
 
+  // Fit: with every label shown, does the row overflow? Measured in one go (labelled, read, then
+  // compact only if it overflows), so no frame is painted in between and the switch depends on the
+  // words' real width, not a fixed breakpoint. Before this runs (server render, first paint) the
+  // CSS falls back to a container width; the label widths don't depend on which tab is current.
+  let fitted = $state<'full' | 'compact'>();
+  function fit() {
+    if (!row) return;
+    row.dataset.fit = 'full';
+    fitted = row.scrollWidth > row.clientWidth ? 'compact' : 'full';
+    row.dataset.fit = fitted;
+  }
+  $effect(() => {
+    void items;
+    const el = row;
+    if (!el) return;
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
   // Icon-only tabs (a phone) name themselves in a tooltip. It sits outside the scrolling row, so the
   // row never clips it; shown on hover (after the tooltip delay) and at once on keyboard focus.
   let tip = $state<{ text: string; x: number; y: number } | null>(null);
@@ -35,7 +58,7 @@
     const words = a instanceof HTMLElement ? a.querySelector('.tl') : null;
     if (!(a instanceof HTMLElement) || !words || getComputedStyle(words).display !== 'none') return (tip = null);
     const r = a.getBoundingClientRect();
-    const text = a.querySelector('.tl')?.textContent ?? '';
+    const text = a.dataset.tip ?? '';
     const put = () => (tip = { text, x: Math.min(Math.max(r.left + r.width / 2, 40), document.documentElement.clientWidth - 40), y: r.bottom + 6 });
     if (ev.type === 'focusin') put();
     else timer = setTimeout(put, 300);
@@ -47,9 +70,9 @@
 </script>
 
 <div class="row">
-<nav class="tabs" aria-label={label} use:arrowNav={'horizontal'} bind:this={row} onpointerover={showTip} onfocusin={showTip} onpointerout={hideTip} onfocusout={hideTip}>
+<nav class="tabs" aria-label={label} use:arrowNav={'horizontal'} bind:this={row} data-fit={fitted} onpointerover={showTip} onfocusin={showTip} onpointerout={hideTip} onfocusout={hideTip}>
   {#each items as t (t.href)}
-    <a href={t.href} class:icon={!!t.icon} aria-current={t.current ? 'page' : undefined} aria-label={t.icon ? (t.count !== undefined ? `${t.label}, ${t.count}` : t.label) : undefined}>
+    <a href={t.href} class:icon={!!t.icon} data-tip={t.name ?? t.label} aria-current={t.current ? 'page' : undefined} aria-label={t.icon ? (t.count !== undefined ? `${t.name ?? t.label}, ${t.count}` : (t.name ?? t.label)) : undefined}>
       {#if t.icon}<Icon name={t.icon} size={18} />{/if}
       <span class="tl" data-t={t.label} aria-hidden={t.icon ? 'true' : undefined}>{t.label}</span>{#if t.count !== undefined}<span class="n" aria-hidden={t.icon ? 'true' : undefined}>{t.count}</span>{/if}
     </a>
@@ -59,7 +82,8 @@
 {#if tip}<span class="tip" aria-hidden="true" style:left="{tip.x}px" style:top="{tip.y}px">{tip.text}</span>{/if}
 
 <style>
-  /* The row is a size container: when it is narrow, only the current tab keeps its words. */
+  /* The row is a size container: until the fit is measured, a narrow row keeps only the current
+     tab's words; then data-fit (set from the real label widths) decides. */
   .row { container-type: inline-size; }
   .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); margin-inline: -10px; }
   .tabs a { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px; color: var(--muted);
@@ -72,9 +96,13 @@
   .n { font-size: var(--t-small); color: var(--dim); font-weight: 500; font-variant-numeric: tabular-nums; }
   @media (hover: hover) { .tabs a:hover { color: var(--text); } }
 
-  @container (max-width: 1000px) {
-    .tabs a.icon:not([aria-current='page']) { justify-content: center; min-width: 40px; padding: 0 6px; }
-    .tabs a.icon:not([aria-current='page']) .tl, .tabs a.icon:not([aria-current='page']) .n { display: none; }
+  @media (min-width: 720px) {
+    @container (max-width: 1000px) {
+      .tabs:not([data-fit]) a.icon:not([aria-current='page']) { justify-content: center; min-width: 40px; padding: 0 6px; }
+      .tabs:not([data-fit]) a.icon:not([aria-current='page']) .tl, .tabs:not([data-fit]) a.icon:not([aria-current='page']) .n { display: none; }
+    }
+    .tabs[data-fit='compact'] a.icon:not([aria-current='page']) { justify-content: center; min-width: 40px; padding: 0 6px; }
+    .tabs[data-fit='compact'] a.icon:not([aria-current='page']) .tl, .tabs[data-fit='compact'] a.icon:not([aria-current='page']) .n { display: none; }
   }
   /* Icon tabs: icon first, then the words. On a phone the row keeps every label and scrolls sideways
      (the current tab is brought into view), so no tab is an unlabelled icon. */

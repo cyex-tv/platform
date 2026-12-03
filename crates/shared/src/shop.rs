@@ -221,6 +221,38 @@ pub struct SubscriptionBilling {
     pub can_manage: bool,
 }
 
+/// Where a payment of the renewing subscription stands, for staff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum SubscriptionPaymentStatus {
+    Paid,
+    /// A staff refund was asked of Polar; it reads refunded once Polar's webhook says so.
+    RefundRequested,
+    Refunded,
+}
+
+/// One payment of the renewing subscription (ADR 0049), as Polar took it: for staff, who can
+/// refund it (`refundSubscriptionPayment`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriptionPayment {
+    /// Polar's order ID: what a refund names.
+    pub polar_order_id: String,
+    pub polar_subscription_id: String,
+    /// What was paid, tax included, in the smallest unit of `currency`.
+    pub amount_cents: i64,
+    pub currency: String,
+    /// Polar's reason: `subscription_create` (the first payment) or `subscription_cycle`.
+    pub billing_reason: Option<String>,
+    /// Whether it bought subscriber time; false for an account's second subscription.
+    pub granted: bool,
+    pub status: SubscriptionPaymentStatus,
+    pub paid_at: String,
+    pub refund_requested_at: Option<String>,
+    pub refunded_at: Option<String>,
+}
+
 /// Who gets a gift: their Twitch or Kick login.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]

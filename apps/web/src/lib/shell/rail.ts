@@ -5,6 +5,8 @@ import type { IconName } from '$lib/components/Icon.svelte';
 export type RailItem = {
   href: string;
   label: string;
+  /** The full name where `label` is a short form (a tab row): read by screen readers and shown in the icon-only tooltip. */
+  name?: string;
   icon?: IconName;
   count?: number | string;
   current?: boolean;

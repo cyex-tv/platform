@@ -136,6 +136,8 @@ const STAFF: Record<string, string> = {
 /** The sentence for a failed staff write (items, refunds, code batches). */
 export function staffMessage(err: unknown): string {
   if (!(err instanceof ApiError)) return 'Something went wrong. Nothing was changed.';
+  // The API says whether the provider refused (nothing changed) or didn't answer (it may still go through).
+  if (err.code === 'refund_failed' && err.message) return err.message;
   return STAFF[err.code] ?? err.message;
 }
 

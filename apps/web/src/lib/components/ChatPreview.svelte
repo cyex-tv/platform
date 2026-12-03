@@ -16,7 +16,8 @@
   // through `lines`; it pauses off screen and in a hidden tab, and never runs under reduced motion.
   import { flip } from 'svelte/animate';
   import { fly } from 'svelte/transition';
-  import { hasStill, pictureFor, ready, size } from '$lib/emote';
+  import { avifFailed, hasStill, pictureFor, ready, size } from '$lib/emote';
+  import { avifSupported } from '$lib/avif-support';
   import { display } from '$lib/dpr.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { clean } from '$lib/format';
@@ -140,7 +141,7 @@
               {#each p.emotes as e, i}
                 {#if ready(e)}
                   {@const st = !moving && hasStill(e)}
-                  {@const pic = pictureFor(e, display.dpr, st, width(e))}
+                  {@const pic = pictureFor(e, display.dpr, st, width(e), avifSupported())}
                   <img
                     class:over={i > 0}
                     src={pic.src}
@@ -151,6 +152,7 @@
                     alt={e.name}
                     loading="lazy"
                     decoding="async"
+                    onerror={(ev) => avifFailed(ev, pic.fallback)}
                   />
                 {:else}<span class="missing"><bdi>{clean(e.name)}</bdi></span>{/if}
               {/each}

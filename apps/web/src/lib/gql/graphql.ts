@@ -888,6 +888,13 @@ export type StartImportInput = {
   provider: ImportProvider;
 };
 
+/** Where a payment of the renewing subscription stands, for staff. */
+export type SubscriptionPaymentStatus =
+  | 'PAID'
+  | 'REFUNDED'
+  /** A staff refund was asked of Polar; it reads refunded once Polar's webhook says so. */
+  | 'REFUND_REQUESTED';
+
 /** Where a subscription is in time. */
 export type SubscriptionState =
   | 'CURRENT'
@@ -1332,6 +1339,11 @@ export type UnassignRoleMutationVariables = Exact<{
 
 
 export type UnassignRoleMutation = { unassignRole: boolean };
+
+export type StartAvifBackfillMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StartAvifBackfillMutation = { startAvifBackfill: string };
 
 export type AuditQueryVariables = Exact<{
   targetKind?: string | null | undefined;
@@ -2756,6 +2768,23 @@ export type AccountSessionsQueryVariables = Exact<{
 
 export type AccountSessionsQuery = { accountSessions: Array<{ id: string, kind: SessionKind, device: string, createdAt: string, lastSeenAt: string, expiresAt: string }> };
 
+export type SubscriptionPaymentFieldsFragment = { polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null };
+
+export type AccountSubscriptionPaymentsQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountSubscriptionPaymentsQuery = { accountSubscriptionPayments: Array<{ polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null }> };
+
+export type RefundSubscriptionPaymentMutationVariables = Exact<{
+  polarOrderId: string;
+  reason: string;
+}>;
+
+
+export type RefundSubscriptionPaymentMutation = { refundSubscriptionPayment: { polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null } };
+
 export type AccountSubscriptionsQueryVariables = Exact<{
   accountId: string;
 }>;
@@ -3612,6 +3641,20 @@ export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"AnnouncementFields"}) as unknown as TypedDocumentString<AnnouncementFieldsFragment, unknown>;
+export const SubscriptionPaymentFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SubscriptionPaymentFields on SubscriptionPayment {
+  polarOrderId
+  polarSubscriptionId
+  amountCents
+  currency
+  billingReason
+  granted
+  status
+  paidAt
+  refundRequestedAt
+  refundedAt
+}
+    `, {"fragmentName":"SubscriptionPaymentFields"}) as unknown as TypedDocumentString<SubscriptionPaymentFieldsFragment, unknown>;
 export const GrantFieldsFragmentDoc = new TypedDocumentString(`
     fragment GrantFields on EntitlementGrant {
   kind
@@ -4468,6 +4511,11 @@ export const UnassignRoleDocument = new TypedDocumentString(`
   unassignRole(accountId: $accountId, roleId: $roleId)
 }
     `) as unknown as TypedDocumentString<UnassignRoleMutation, UnassignRoleMutationVariables>;
+export const StartAvifBackfillDocument = new TypedDocumentString(`
+    mutation StartAvifBackfill {
+  startAvifBackfill
+}
+    `) as unknown as TypedDocumentString<StartAvifBackfillMutation, StartAvifBackfillMutationVariables>;
 export const AuditDocument = new TypedDocumentString(`
     query Audit($targetKind: String, $targetId: String, $actorId: String, $action: String, $actions: [String!], $since: String, $until: String, $before: String, $limit: Int) {
   auditLog(
@@ -9383,6 +9431,42 @@ export const AccountSessionsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<AccountSessionsQuery, AccountSessionsQueryVariables>;
+export const AccountSubscriptionPaymentsDocument = new TypedDocumentString(`
+    query AccountSubscriptionPayments($accountId: String!) {
+  accountSubscriptionPayments(accountId: $accountId) {
+    ...SubscriptionPaymentFields
+  }
+}
+    fragment SubscriptionPaymentFields on SubscriptionPayment {
+  polarOrderId
+  polarSubscriptionId
+  amountCents
+  currency
+  billingReason
+  granted
+  status
+  paidAt
+  refundRequestedAt
+  refundedAt
+}`) as unknown as TypedDocumentString<AccountSubscriptionPaymentsQuery, AccountSubscriptionPaymentsQueryVariables>;
+export const RefundSubscriptionPaymentDocument = new TypedDocumentString(`
+    mutation RefundSubscriptionPayment($polarOrderId: String!, $reason: String!) {
+  refundSubscriptionPayment(polarOrderId: $polarOrderId, reason: $reason) {
+    ...SubscriptionPaymentFields
+  }
+}
+    fragment SubscriptionPaymentFields on SubscriptionPayment {
+  polarOrderId
+  polarSubscriptionId
+  amountCents
+  currency
+  billingReason
+  granted
+  status
+  paidAt
+  refundRequestedAt
+  refundedAt
+}`) as unknown as TypedDocumentString<RefundSubscriptionPaymentMutation, RefundSubscriptionPaymentMutationVariables>;
 export const AccountSubscriptionsDocument = new TypedDocumentString(`
     query AccountSubscriptions($accountId: String!) {
   accountSubscriptions(accountId: $accountId) {

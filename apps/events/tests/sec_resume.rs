@@ -127,7 +127,9 @@ fn topics(platform: &str, n: usize) -> Vec<String> {
 }
 
 /// A session subscribed to `topics`, then left.
-async fn old_session(server: &Server, topics: &[String]) -> String {
+/// A closed connection's session id, returned once the session is in the database: the server
+/// saves it after the close, so resuming straight away could race the save.
+async fn old_session(server: &Server, db: &TestDb, topics: &[String]) -> String {
     let (mut ws, hello) = server.connect().await;
     send(&mut ws, "subscribe", json!({ "topics": topics })).await;
     let ack = next(&mut ws).await;
@@ -137,7 +139,25 @@ async fn old_session(server: &Server, topics: &[String]) -> String {
         "{ack}"
     );
     ws.close(None).await.unwrap();
-    hello["session_id"].as_str().unwrap().to_owned()
+    let session = hello["session_id"].as_str().unwrap().to_owned();
+    let id = cyex_tv_db::ids::from_text(&session).expect("a session id");
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut conn = db.conn().await;
+        let found =
+            cyex_tv_db::event_sessions::topics(&mut conn, id, chrono::Duration::seconds(60))
+                .await
+                .unwrap();
+        drop(conn);
+        if found.is_some_and(|(saved, _)| saved.len() == topics.len()) {
+            return session;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "the session was never saved"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 #[tokio::test]
@@ -146,8 +166,8 @@ async fn a_connection_resumes_once() {
         return;
     };
     let server = Server::start(&db).await;
-    let first = old_session(&server, &topics("twitch", 3)).await;
-    let second = old_session(&server, &topics("kick", 3)).await;
+    let first = old_session(&server, &db, &topics("twitch", 3)).await;
+    let second = old_session(&server, &db, &topics("kick", 3)).await;
 
     let (mut ws, _) = server.connect().await;
     send(
@@ -198,7 +218,7 @@ async fn resume_past_the_topic_limit_is_refused() {
     };
     let server = Server::start(&db).await;
     let old = topics("twitch", 300);
-    let session = old_session(&server, &old).await;
+    let session = old_session(&server, &db, &old).await;
 
     let (mut ws, _) = server.connect().await;
     let current = topics("kick", 300);

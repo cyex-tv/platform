@@ -16,7 +16,8 @@
   import { goto } from '$app/navigation';
   import { fetchWith, gql } from '$lib/api';
   import type { Snippet } from 'svelte';
-  import { pictureFor, ready, size } from '$lib/emote';
+  import { avifFailed, pictureFor, ready, size } from '$lib/emote';
+  import { avifSupported } from '$lib/avif-support';
   import { display } from '$lib/dpr.svelte';
   import { clean, count } from '$lib/format';
   import type { EditableChannelsQuery, QuickSearchQuery } from '$lib/gql/graphql';
@@ -345,8 +346,8 @@
                 {#if r.kind === 'emote'}
                   <span class="art emote-art">
                     {#if ready(r.emote)}
-                      {@const pic = pictureFor(r.emote, display.dpr, false, emoteWidth(r.emote))}
-                      <img src={pic.src} srcset={pic.srcset} sizes={pic.srcset ? `${emoteWidth(r.emote)}px` : undefined} width={emoteWidth(r.emote)} height="28" alt="" decoding="async" />
+                      {@const pic = pictureFor(r.emote, display.dpr, false, emoteWidth(r.emote), avifSupported())}
+                      <img src={pic.src} srcset={pic.srcset} sizes={pic.srcset ? `${emoteWidth(r.emote)}px` : undefined} width={emoteWidth(r.emote)} height="28" alt="" decoding="async" onerror={(ev) => avifFailed(ev, pic.fallback)} />
                     {/if}
                   </span>
                   <span class="label"><bdi>{clean(r.emote.name)}</bdi></span>

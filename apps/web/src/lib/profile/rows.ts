@@ -105,18 +105,27 @@ export function railKeyForPath(path: string): RailKey {
   return null;
 }
 
+// Short on the tab row, so the words fit a narrow window before the row falls back to icons
+// (owner rule 2026/12/03); NAME has the full names for screen readers and the icon tooltip.
 const LABEL: Record<SectionKey, string> = {
   overview: 'Overview',
-  active: 'Active emotes',
-  uploads: 'Uploaded emotes',
-  standing: 'Upload standing',
-  sets: 'Emote sets',
+  active: 'Active',
+  uploads: 'Uploads',
+  standing: 'Standing',
+  sets: 'Sets',
   cosmetics: 'Cosmetics',
   activity: 'Activity',
   notifications: 'Notifications',
   account: 'Account',
-  avatar: 'Profile picture',
+  avatar: 'Picture',
   editors: 'Editors',
+};
+const NAME: Partial<Record<SectionKey, string>> = {
+  active: 'Active emotes',
+  uploads: 'Uploaded emotes',
+  standing: 'Upload standing',
+  sets: 'Emote sets',
+  avatar: 'Profile picture',
 };
 const ICON: Record<SectionKey, RailItem['icon']> = {
   overview: 'gauge',
@@ -134,7 +143,7 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
 
 /** The profile's rail: the same public rows for every viewer (Active emotes, Cosmetics, Uploaded emotes, Upload standing, Emote sets, Activity), the current one marked. */
 export function profileRail(accountId: string, current: RailKey, activity: boolean): RailGroup[] {
-  const item = (k: SectionKey): RailItem => ({ href: sectionHref(accountId, k), label: LABEL[k], icon: ICON[k], current: current === k });
+  const item = (k: SectionKey): RailItem => ({ href: sectionHref(accountId, k), label: LABEL[k], name: NAME[k], icon: ICON[k], current: current === k });
   // Upload standing is public (ADR 0041, amendment 2), right after Uploaded emotes.
   const keys: SectionKey[] = activity ? [...RAIL_SECTIONS] : RAIL_SECTIONS.filter((k) => k !== 'activity');
   return [{ items: keys.map(item) }];
@@ -150,7 +159,7 @@ export function stripExtra(path: string, section?: SectionKey | null): RailItem 
   if (at('/me/upload')) return { href: '/me/upload', label: 'Upload', icon: 'upload', current: true };
   if (at('/me/channels')) return { href: '/me/channels', label: 'Channels', icon: 'tv', current: true };
   if (path.startsWith('/users/') && section === 'overview')
-    return { href: `${path}?s=${section}`, label: LABEL[section], icon: ICON[section], current: true };
+    return { href: `${path}?s=${section}`, label: LABEL[section], name: NAME[section], icon: ICON[section], current: true };
   return null;
 }
 
@@ -163,7 +172,7 @@ export function stripTabs(groups: RailGroup[], extra: RailItem | null): RailItem
 /** The owner's tabs (Account, Editors, Notifications) on their own profile; none for anyone else. */
 export function ownerTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
   if (!r.mine) return [];
-  return OWNER_SECTIONS.map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], icon: ICON[k], current: current === k }));
+  return OWNER_SECTIONS.map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], name: NAME[k], icon: ICON[k], current: current === k }));
 }
 
 /** Staff viewing someone else: their Editors tab (after the public ones, as it is the owner's), none for anyone else. */

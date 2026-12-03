@@ -71,12 +71,12 @@ describe('profile rows', () => {
   });
   it('the rail is the same public rows for every viewer: active emotes, cosmetics, uploads, standing, sets, activity', () => {
     const rows = profileRail('a1', null, true).flatMap((g) => g.items);
-    expect(rows.map((r) => r.label)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Activity']);
+    expect(rows.map((r) => r.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     expect(rows.map((r) => r.href)).toEqual(['/users/a1?s=active', '/users/a1?s=cosmetics', '/users/a1?s=uploads', '/users/a1?s=standing', '/users/a1?s=sets', '/users/a1?s=activity']);
     expect(RAIL_SECTIONS.every((k) => sectionsFor(NOBODY, true).includes(k))).toBe(true);
     // Nothing that only the owner may open: no /me page, no Overview, Active emotes or Channels.
     expect(rows.some((r) => r.href.startsWith('/me'))).toBe(false);
-    expect(profileRail('a1', null, false).flatMap((g) => g.items).map((r) => r.label)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets']);
+    expect(profileRail('a1', null, false).flatMap((g) => g.items).map((r) => r.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets']);
   });
   it('gives every tab its own address, Uploaded emotes included', () => {
     expect(sectionHref('a1', 'uploads')).toBe('/users/a1?s=uploads');
@@ -114,7 +114,7 @@ describe('profile rows', () => {
   });
   it('marks one current row; an owner-only section marks none', () => {
     const rows = profileRail('a1', 'sets', false).flatMap((g) => g.items);
-    expect(rows.filter((r) => r.current).map((r) => r.label)).toEqual(['Emote sets']);
+    expect(rows.filter((r) => r.current).map((r) => r.label)).toEqual(['Sets']);
     expect(profileRail('a1', 'overview', true).flatMap((g) => g.items).some((r) => r.current)).toBe(false);
   });
 });
@@ -139,7 +139,7 @@ describe('the phone strip on pages without a rail row', () => {
   it('marks the extra tab and no other', () => {
     const groups = profileRail('a', 'uploads', false);
     expect(stripTabs(groups, stripExtra('/me/upload')).filter((t) => t.current).map((t) => t.label)).toEqual(['Upload']);
-    expect(stripTabs(groups, null).filter((t) => t.current).map((t) => t.label)).toEqual(['Uploaded emotes']);
+    expect(stripTabs(groups, null).filter((t) => t.current).map((t) => t.label)).toEqual(['Uploads']);
   });
 });
 
@@ -162,12 +162,12 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
   });
   it('puts the owner tabs between Emote sets and Activity for the owner, and nothing for anyone else', () => {
     const own = profileTabs('a1', mine, 'uploads', '/users/a1', true);
-    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Account', 'Profile picture', 'Editors', 'Notifications', 'Activity']);
+    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Picture', 'Editors', 'Notifications', 'Activity']);
     expect(own.find((t) => t.label === 'Notifications')?.href).toBe('/users/a1?s=notifications');
     expect(own.find((t) => t.label === 'Account')?.href).toBe('/users/a1?s=account');
     expect(own.find((t) => t.label === 'Editors')?.href).toBe('/users/a1?s=editors');
     const pub = profileTabs('a1', NOBODY, 'uploads', '/users/a1', true);
-    expect(pub.map((t) => t.label)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Activity']);
+    expect(pub.map((t) => t.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     // The public rows are the same for every viewer.
     for (const r of visitors) expect(profileTabs('a1', r, 'uploads', '/users/a1', true)).toEqual(pub);
     for (const r of visitors) expect(ownerTabs('a1', r, 'account')).toEqual([]);
@@ -178,13 +178,13 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     expect(cur('editors')).toEqual(['Editors']);
     expect(cur('notifications')).toEqual(['Notifications']);
     expect(cur('overview')).toEqual(['Overview']);
-    expect(cur('sets')).toEqual(['Emote sets']);
+    expect(cur('sets')).toEqual(['Sets']);
     // Overview leads the owner's row on every section, not only when opened from the account menu.
     for (const k of ['uploads', 'sets', 'cosmetics', 'activity', 'overview', 'notifications'] as const)
       expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1?s=overview', icon: 'gauge' });
-    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Account', 'Profile picture', 'Editors', 'Notifications', 'Activity']);
+    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Picture', 'Editors', 'Notifications', 'Activity']);
     // The off-row sections still show while you are on them, after Emote sets.
-    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Account', 'Profile picture', 'Editors', 'Notifications', 'Activity']);
+    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Picture', 'Editors', 'Notifications', 'Activity']);
   });
 });
 
@@ -203,9 +203,9 @@ describe('staff on someone else\'s profile', () => {
     expect(sectionsFor(manager, true)).not.toContain('notifications');
   });
   it('shows the tabs in the owner order, and the public view is unchanged', () => {
-    expect(labels(viewer)).toEqual(['Overview', 'Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Editors', 'Activity']);
-    expect(labels(managerOnly)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Editors', 'Activity']);
-    expect(labels(NOBODY)).toEqual(['Active emotes', 'Cosmetics', 'Uploaded emotes', 'Upload standing', 'Emote sets', 'Activity']);
+    expect(labels(viewer)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
+    expect(labels(managerOnly)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
+    expect(labels(NOBODY)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     expect(labels({ ...viewer, staff: { view: true, editors: false, karma: true } })).toEqual(labels(viewer));
   });
   it('asked by address, staff without the permission fall back to the first tab', () => {
@@ -230,8 +230,8 @@ describe('the Upload standing tab', () => {
   });
   it('sits right after Uploaded emotes in the tab row', () => {
     const labels = profileTabs('a1', mine, 'standing', '/users/a1', true).map((t) => t.label);
-    expect(labels.indexOf('Upload standing')).toBe(labels.indexOf('Uploaded emotes') + 1);
-    expect(profileTabs('a1', mine, 'standing', '/users/a1', true).filter((t) => t.current).map((t) => t.label)).toEqual(['Upload standing']);
-    expect(profileTabs('a1', NOBODY, 'uploads', '/users/a1', true).some((t) => t.label === 'Upload standing')).toBe(true);
+    expect(labels.indexOf('Standing')).toBe(labels.indexOf('Uploads') + 1);
+    expect(profileTabs('a1', mine, 'standing', '/users/a1', true).filter((t) => t.current).map((t) => t.label)).toEqual(['Standing']);
+    expect(profileTabs('a1', NOBODY, 'uploads', '/users/a1', true).some((t) => t.label === 'Standing')).toBe(true);
   });
 });
