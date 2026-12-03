@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::config::{AuthConfig, ProviderConfig};
 use crate::error::AuthError;
 use crate::providers::{self, Provider};
-use crate::session::{Caller, Via, ttl};
+use crate::session::{Caller, OwnerCache, Via, ttl};
 use crate::{cookies, return_to, tokens};
 
 /// Where signing in to an account whose deletion can still be undone lands (ADR 0019).
@@ -37,6 +37,8 @@ pub struct Auth {
     http: reqwest::Client,
     twitch: Option<Arc<Provider>>,
     kick: Option<Arc<Provider>>,
+    /// Which accounts are owners, as last looked up (`session::OwnerCache`).
+    pub(crate) owners: OwnerCache,
 }
 
 /// Where to send the browser to sign in, and the pre-login cookie to set on the way.
@@ -92,6 +94,7 @@ impl Auth {
             kick: provider(Platform::Kick, &cfg.kick),
             http,
             cfg,
+            owners: OwnerCache::default(),
         })
     }
 
@@ -227,6 +230,8 @@ impl Auth {
                     Err(cyex_tv_db::DbError::NotFound) => return Err(AuthError::AccountDeleted),
                     other => other?,
                 };
+                // The new identity may be one of the owners'.
+                self.forget_owner(account_id);
                 // A hold the identity carried may have blocked the account.
                 if accounts::get(&mut conn, account_id)
                     .await?

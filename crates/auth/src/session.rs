@@ -1,6 +1,10 @@
 //! Who is calling: a site session from the cookie, or an app session or console token
 //! (ADR 0028) from a Bearer token.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
 use axum::http::header::AUTHORIZATION;
 use axum::http::{HeaderMap, Method};
 use chrono::{Duration, Utc};
@@ -46,6 +50,63 @@ pub fn ttl(kind: SessionKind) -> Duration {
 /// A session is written back (`last_seen_at`, sliding expiry) at most this often.
 pub fn touch_after() -> Duration {
     Duration::hours(1)
+}
+
+/// How long an account's owner check is kept (`OwnerCache`).
+pub const OWNER_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+/// Accounts kept at most; past this, expired ones go, then all of them.
+const OWNER_ENTRIES: usize = 10_000;
+
+/// Whether an account is an owner, as last looked up, per instance. Every request of a site
+/// session asks, and the answer only changes when an identity is linked or unlinked (which
+/// drops the entry here, `Auth::forget_owner`) or the owner list is edited (a restart). Another
+/// instance learns of a link or unlink when its entry runs out, [`OWNER_TTL`] at most.
+pub(crate) struct OwnerCache {
+    ttl: std::time::Duration,
+    seen: Mutex<HashMap<Uuid, (Instant, bool)>>,
+}
+
+impl OwnerCache {
+    pub(crate) fn new(ttl: std::time::Duration) -> Self {
+        Self {
+            ttl,
+            seen: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn seen(&self) -> MutexGuard<'_, HashMap<Uuid, (Instant, bool)>> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The answer looked up less than `ttl` ago, if there is one.
+    pub(crate) fn get(&self, account_id: Uuid) -> Option<bool> {
+        self.seen()
+            .get(&account_id)
+            .filter(|(at, _)| at.elapsed() < self.ttl)
+            .map(|(_, owner)| *owner)
+    }
+
+    pub(crate) fn put(&self, account_id: Uuid, owner: bool) {
+        let mut seen = self.seen();
+        if seen.len() >= OWNER_ENTRIES && !seen.contains_key(&account_id) {
+            let ttl = self.ttl;
+            seen.retain(|_, (at, _)| at.elapsed() < ttl);
+            if seen.len() >= OWNER_ENTRIES {
+                seen.clear();
+            }
+        }
+        seen.insert(account_id, (Instant::now(), owner));
+    }
+
+    pub(crate) fn forget(&self, account_id: Uuid) {
+        self.seen().remove(&account_id);
+    }
+}
+
+impl Default for OwnerCache {
+    fn default() -> Self {
+        Self::new(OWNER_TTL)
+    }
 }
 
 /// The token from `Authorization: Bearer <token>`, if the header has that form.
@@ -108,8 +169,10 @@ impl Auth {
         // Only the website's own session is ever the owner. An app sign-in (ADR 0021) holds no
         // staff grants at all; a console token (ADR 0028) holds the account's roles, but not the
         // owner's all-permissions (owner-only work stays on the website).
-        let owner =
-            kind == SessionKind::Site && self.is_owner(&mut conn, session.account_id).await?;
+        let owner = kind == SessionKind::Site
+            && self
+                .is_owner_recently(&mut conn, session.account_id)
+                .await?;
         Ok(Some(Caller {
             account_id: session.account_id,
             owner,
@@ -172,6 +235,31 @@ impl Auth {
         )
     }
 
+    /// [`Self::is_owner`] for the caller of a request: the answer of the last [`OWNER_TTL`] when
+    /// there is one, so a signed-in request doesn't ask the database each time. Checks that
+    /// decide something about an owner (demoting, restricting) use `is_owner` itself.
+    async fn is_owner_recently(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        account_id: Uuid,
+    ) -> Result<bool, AuthError> {
+        if self.config().owners.is_empty() {
+            return Ok(false);
+        }
+        if let Some(owner) = self.owners.get(account_id) {
+            return Ok(owner);
+        }
+        let owner = self.is_owner(conn, account_id).await?;
+        self.owners.put(account_id, owner);
+        Ok(owner)
+    }
+
+    /// Drops what this instance remembers about whether the account is an owner. Call it when
+    /// one of the account's identities is linked or unlinked.
+    pub fn forget_owner(&self, account_id: Uuid) {
+        self.owners.forget(account_id);
+    }
+
     /// Ends the caller's session, and the account's console token with it (ADR 0029: it rotates
     /// whenever a session signs out). Returns the `Set-Cookie` that clears the cookie, which is
     /// sent even when there was no session, so a stale cookie goes away too.
@@ -207,6 +295,55 @@ mod tests {
         assert_eq!(bearer(&headers), Some("abc"));
         headers.insert(AUTHORIZATION, HeaderValue::from_static("Basic abc"));
         assert_eq!(bearer(&headers), None);
+    }
+
+    #[test]
+    fn owner_checks_are_kept_until_forgotten_or_old() {
+        let cache = OwnerCache::default();
+        let (owner, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(cache.get(owner), None);
+        cache.put(owner, true);
+        cache.put(other, false);
+        assert_eq!(cache.get(owner), Some(true));
+        assert_eq!(cache.get(other), Some(false));
+        // A link or unlink drops the account's answer, and only that one.
+        cache.forget(owner);
+        assert_eq!(cache.get(owner), None);
+        assert_eq!(cache.get(other), Some(false));
+        // A newer answer replaces the old one.
+        cache.put(other, true);
+        assert_eq!(cache.get(other), Some(true));
+
+        // An old answer is not used.
+        let short = OwnerCache::new(std::time::Duration::from_millis(30));
+        short.put(owner, true);
+        assert_eq!(short.get(owner), Some(true));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        assert_eq!(short.get(owner), None);
+        assert_eq!(OWNER_TTL, std::time::Duration::from_secs(60));
+    }
+
+    #[test]
+    fn the_owner_cache_stays_bounded() {
+        let cache = OwnerCache::default();
+        for n in 0..(OWNER_ENTRIES as u128 + 10) {
+            cache.put(Uuid::from_u128(n), false);
+        }
+        assert!(cache.seen().len() <= OWNER_ENTRIES);
+        // The newest answer is there.
+        assert_eq!(
+            cache.get(Uuid::from_u128(OWNER_ENTRIES as u128 + 9)),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn forgetting_an_owner_reaches_the_cache_of_auth() {
+        let auth = Auth::new(crate::AuthConfig::from_source(|_| None).unwrap()).unwrap();
+        let account = Uuid::from_u128(7);
+        auth.owners.put(account, true);
+        auth.forget_owner(account);
+        assert_eq!(auth.owners.get(account), None);
     }
 
     #[test]
