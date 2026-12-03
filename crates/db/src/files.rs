@@ -174,3 +174,21 @@ pub async fn set_variants(
         .await?;
     Ok(done.rows_affected() > 0)
 }
+
+/// The IDs of up to `limit` files that have variants, newest first, older than `before` (IDs are
+/// ULIDs, so this pages back in time). For the one-off jobs that walk every file.
+pub async fn ids_with_variants_before(
+    conn: &mut PgConnection,
+    before: Option<Uuid>,
+    limit: i64,
+) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM files
+         WHERE ($1::uuid IS NULL OR id < $1) AND purged_at IS NULL AND variants <> '[]'::jsonb
+         ORDER BY id DESC LIMIT $2",
+    )
+    .bind(before)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
