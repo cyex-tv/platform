@@ -106,8 +106,8 @@ async fn order_of(
     Ok(Some(order))
 }
 
-/// Whether a paid order is what the checkout made: the order's Polar product, in the currency
-/// Polar gave the checkout, and not less than the order's price (tax comes on top; discounts
+/// Whether a paid order is what the checkout made: the order's Polar product, in the order's
+/// currency, and not less than the order's price (tax comes on top; discounts
 /// aren't allowed at checkout).
 pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str> {
     let expected = order
@@ -120,11 +120,9 @@ pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str>
     if product != Some(expected) {
         return Err("another product");
     }
-    let currency = order
-        .provider_currency
-        .as_deref()
-        .unwrap_or(&order.currency)
-        .to_ascii_uppercase();
+    // The order's own currency: the price is in it, so a checkout Polar priced in another
+    // currency (a misconfigured product) can't pass by its number alone.
+    let currency = order.currency.to_ascii_uppercase();
     if data["currency"]
         .as_str()
         .map(str::to_ascii_uppercase)
@@ -402,6 +400,13 @@ mod tests {
                 &json!({ "product": { "id": PRODUCT }, "currency": "eur" })
             ),
             Err("no amount")
+        );
+        // The checkout's currency doesn't decide: the order's does.
+        let mut yen = order();
+        yen.provider_currency = Some("JPY".into());
+        assert_eq!(
+            matches_order(&yen, &paid(PRODUCT, "jpy", 500)),
+            Err("another currency")
         );
         let mut unpriced = order();
         unpriced.polar_product_id = None;

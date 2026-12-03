@@ -85,7 +85,13 @@ async fn fake_paddle() -> (String, Arc<Fake>) {
         }
         let n = fake.next.fetch_add(1, Ordering::SeqCst);
         let data = if path == "/transactions" {
-            let url = if fake.bad_url.load(Ordering::SeqCst) {
+            let currency = fake
+            .checkout_currency
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "eur".to_owned());
+        let url = if fake.bad_url.load(Ordering::SeqCst) {
                 format!("https://pay.example.test/checkout?_ptxn=txn_test{n}")
             } else {
                 format!("https://sandbox-buy.paddle.com/checkout?_ptxn=txn_test{n}")
@@ -2775,6 +2781,8 @@ struct FakePolar {
     revoke_fails: AtomicBool,
     /// The portal link is on a host we don't hand out.
     bad_portal: AtomicBool,
+    /// Checkouts come priced in this currency (default `eur`).
+    checkout_currency: Mutex<Option<String>>,
     next: AtomicUsize,
     /// The test database: a revoke checks from its own connection whether the webhook's
     /// changes were already committed (no call to Polar while its rows are locked).
@@ -2821,6 +2829,12 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
                 axum::Json(json!({ "id": format!("refund_test{n}"), "status": "succeeded" })),
             );
         }
+        let currency = fake
+            .checkout_currency
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "eur".to_owned());
         let url = if fake.bad_url.load(Ordering::SeqCst) {
             format!("https://pay.example.test/c/test{n}")
         } else {
@@ -2830,7 +2844,7 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
             StatusCode::CREATED,
             axum::Json(json!({
                 "id": format!("checkout_test{n}"), "url": url, "status": "open",
-                "currency": "eur", "total_amount": 499,
+                "currency": currency, "total_amount": 499,
                 "expires_at": (Utc::now() + Duration::days(1)).to_rfc3339()
             })),
         )
@@ -3360,6 +3374,33 @@ async fn polar_checkouts_expire_and_replaced_ones_still_take_a_late_payment() {
     );
     assert_eq!(w.status(&order3).await, "failed");
     assert_eq!(w.audits("shop.order_paid_unfulfilled").await.len(), 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn polar_checkout_in_another_currency_than_the_order_fails() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("543").await;
+    let badge = w.badge("Early").await;
+    let item = w
+        .item(&owner, bundle_input("Starter", &[&badge], &[]))
+        .await;
+    // The Polar product is priced in yen (a misconfiguration): the checkout isn't handed out.
+    *w.polar.checkout_currency.lock().unwrap() = Some("jpy".into());
+    let r = w
+        .gql(Some(&buyer), CHECKOUT, json!({ "itemId": item["id"] }))
+        .await;
+    assert_eq!(code(&r), "payment_provider_error", "{r}");
+    assert_eq!(w.audit_count("shop.checkout_failed").await, 1);
+    // Priced right, it works.
+    *w.polar.checkout_currency.lock().unwrap() = None;
+    let r = w
+        .gql(Some(&buyer), CHECKOUT, json!({ "itemId": item["id"] }))
+        .await;
+    assert_eq!(r["data"]["startCheckout"]["provider"], "polar", "{r}");
     w.db.close().await;
 }
 
