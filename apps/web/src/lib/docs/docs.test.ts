@@ -120,3 +120,12 @@ describe('collapsible groups', () => {
     expect(restGroupId('Live Events!')).toBe('rest-live-events');
   });
 });
+
+describe('events socket sample', () => {
+  it('waits retry_in_ms (none: at once) before it reconnects, and says so in the frame table', async () => {
+    const { socketClient, socketFrames } = await import('./events');
+    expect(socketClient).toContain('setTimeout(connect, d.retry_in_ms ?? 0)');
+    expect(() => new Function(`const WebSocket = class {}; ${socketClient.replace(/connect\(\);$/, '')}`)).not.toThrow();
+    expect(socketFrames.find(([, op]) => op === 'reconnect')?.[2]).toContain('retry_in_ms');
+  });
+});

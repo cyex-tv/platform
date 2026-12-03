@@ -356,11 +356,11 @@
   .tb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .field { display: grid; gap: 4px; }
   .ta { width: 100%; min-height: 56px; padding: 6px 8px; resize: vertical; border: 1px solid var(--field-border, var(--border-strong)); border-radius: var(--radius-btn); background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-small); }
-  .ta:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .ta:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .colors { display: flex; gap: 12px; }
   .swatch { display: grid; gap: 4px; }
   .swatch input { width: 56px; height: 32px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--bg); cursor: pointer; }
-  .swatch input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .swatch input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .recent { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { width: 22px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-btn); cursor: pointer; }
   .chip[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--text); }

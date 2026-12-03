@@ -178,7 +178,7 @@
   .tag::after { content: ''; position: absolute; inset: -4px 0; }
   .tag[aria-pressed='true'] { color: var(--text); font-weight: 700; } /* bold, no fill or accent border */
   .tag:active { opacity: .6; transition: none; }
-  .tag:focus-visible { outline-offset: 1px; }
+  .tag:focus-visible { outline-offset: 2px; }
   /* High contrast drops bold, the tick colour and the border cue: the selected option keeps a system-colour outline. */
   @media (forced-colors: active) {
     .tag[aria-pressed='true'] { outline: 1px solid Highlight; outline-offset: -2px; }

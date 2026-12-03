@@ -4,7 +4,7 @@
   // page uses LoadGate; an empty list says so in its own words (`.box-none`).
   //   {#if problem || !rows}<PanelState {problem} what="sessions" onretry={load} />{:else}…{/if}
   type Props = {
-    /** Truthy: loading failed (a string is shown as the reason). Falsy: still loading. */
+    /** Truthy: loading failed (a string is shown as the reason). Falsy, an empty string included (several panels keep their error as '' until one happens): still loading. Loading is not announced (a page holds several panels): the spinner is visual and the error is an alert. */
     problem?: string | boolean | null;
     /** What is loading, lowercase: "sessions", "audit log". */
     what: string;
@@ -20,7 +20,7 @@
     {#if onretry}<button class="ui-btn secondary small" type="button" onclick={onretry}>Try again</button>{/if}
   </div>
 {:else}
-  <p class="ps" role="status" aria-busy="true"><span class="ui-spinner" aria-hidden="true"></span><span class="t">Loading {what}…</span></p>
+  <p class="ps" aria-busy="true"><span class="ui-spinner" aria-hidden="true"></span><span class="t">Loading {what}…</span></p>
 {/if}
 
 <style>

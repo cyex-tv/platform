@@ -88,7 +88,7 @@ kbd { font: inherit; }
   font: inherit; font-size: 16px; transition: border-color var(--dur-hover); }
 .input::placeholder { color: var(--muted); }
 @media (hover: hover) { .input:hover { border-color: var(--muted); } }
-.input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-color: var(--field-border); }
+.input:focus-visible { border-color: var(--field-border); }
 
 .muted { color: var(--muted); }
 .fine { font-size: var(--t-fine); color: var(--muted); }

@@ -34,7 +34,7 @@
   });
 </script>
 
-<Dialog wide bare class="shop-item" bind:this={dialog} titleId="shop-item-title" {onclose}>
+<Dialog wide bare class="shop-item" bind:this={dialog} titleId="shop-item-title" guard={!!buy?.dirty()} {onclose}>
   {#if item}
     {#key `${item.id}:${gift}`}
       <ItemBuy bind:this={buy} {item} {gift} {name} {signedIn} onclose={() => dialog.close()} onstarted={() => dialog.close()} showing={() => !!dialog?.isOpen()} />

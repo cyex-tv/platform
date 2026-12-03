@@ -395,6 +395,31 @@ async fn paging_and_the_limit_clamp() {
     w.db.close().await;
 }
 
+/// A visitor's first full page reuses the round the 100-line window read; it must answer what two
+/// chained half pages (which read their own rounds) answer.
+#[tokio::test]
+async fn a_full_first_page_matches_the_same_lines_paged() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2111").await;
+    for _ in 0..130 {
+        w.pick(&alice, &alice, false).await;
+    }
+    let ids = |page: &[Value]| -> Vec<String> {
+        page.iter()
+            .map(|e| e["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let full = w.feed(&alice.tid(), None, Some(100)).await;
+    assert_eq!(full.len(), 100);
+    let head = w.feed(&alice.tid(), None, Some(50)).await;
+    let cursor = head.last().map(|e| e["id"].as_str().unwrap().to_owned());
+    let tail = w.feed(&alice.tid(), cursor.as_deref(), Some(50)).await;
+    let mut chained = ids(&head);
+    chained.extend(ids(&tail));
+    assert_eq!(ids(&full), chained);
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn private_and_moderation_things_stay_out() {
     let Some(w) = World::new().await else { return };

@@ -346,7 +346,7 @@
   .delay { display: inline-flex; align-items: center; gap: 6px; margin-right: 2px; }
   .num { width: 62px; height: 30px; padding: 0 8px; border: 1px solid var(--field-border, var(--border-strong)); border-radius: var(--radius-btn); background: var(--bg); color: var(--text);
     font: inherit; font-size: var(--t-fine); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
-  .num:focus-visible, .slider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .num:focus-visible, .slider:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .speedbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 4px 8px; border-bottom: 1px solid var(--border); }
   .spd { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 340px; max-width: 480px; }
   .spd .ui-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

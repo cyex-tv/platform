@@ -1080,6 +1080,13 @@ export type MyNotificationsQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type MyNotificationsQuery = { myNotifications: Array<{ id: string, kind: string, payload: string, createdAt: string, read: boolean }> };
 
+export type NoteEmotesQueryVariables = Exact<{
+  ids: Array<string | number> | string | number;
+}>;
+
+
+export type NoteEmotesQuery = { emotes: Array<{ id: string, host: string, animated: boolean, processing: EmoteProcessing, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }> };
+
 export type MarkReadMutationVariables = Exact<{
   ids?: Array<string> | string | null | undefined;
 }>;
@@ -3623,6 +3630,22 @@ export const MyNotificationsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<MyNotificationsQuery, MyNotificationsQueryVariables>;
+export const NoteEmotesDocument = new TypedDocumentString(`
+    query NoteEmotes($ids: [ID!]!) {
+  emotes(ids: $ids) {
+    id
+    host
+    animated
+    processing
+    files {
+      name
+      width
+      height
+      isStatic
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<NoteEmotesQuery, NoteEmotesQueryVariables>;
 export const MarkReadDocument = new TypedDocumentString(`
     mutation MarkRead($ids: [String!]) {
   markNotificationsRead(ids: $ids)

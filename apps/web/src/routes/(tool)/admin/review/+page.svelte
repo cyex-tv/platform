@@ -284,7 +284,7 @@
       return;
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    if (ev.key === 'Escape' && sel.ids.length && !openDialog && !t?.closest('input, textarea, select')) {
+    if (ev.key === 'Escape' && sel.ids.length && !openDialog && !t?.closest(TYPING)) {
       ev.preventDefault();
       sel = EMPTY;
       return;

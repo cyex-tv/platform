@@ -418,6 +418,7 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "query": "user70", "page": 1, "perPage": 10 }),
     )
     .await;
+    c.op(As::Nobody, "NoteEmotes", json!({ "ids": [e1] })).await;
     let data = c.op(As::Nobody, "Emote", json!({ "id": e1 })).await;
     c.check(data["emote"]["name"] == "covPog", format!("Emote: {data}"));
     c.op(

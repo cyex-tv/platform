@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_TOTAL_TTL: Duration = Duration::from_secs(45);
 /// How long a header search is kept by the api binary (`CYEX_TV_QUICK_SEARCH_CACHE_MS`).
 pub const DEFAULT_QUICK_TTL: Duration = Duration::from_secs(10);
+/// How long a trending rank is kept by the api binary (`CYEX_TV_TRENDING_CACHE_MS`).
+pub const DEFAULT_TRENDING_TTL: Duration = Duration::from_secs(30);
+/// How long a top-actors list is kept by the api binary (`CYEX_TV_TOP_ACTORS_CACHE_MS`).
+pub const DEFAULT_TOP_ACTORS_TTL: Duration = Duration::from_secs(60);
 /// Entries kept at most; past this, old ones go, then all of them.
 pub const MAX_ENTRIES: usize = 4096;
 

@@ -476,7 +476,7 @@
   .add:active { transform: scale(var(--press)); }
   .add.on { border-color: var(--accent-border); color: var(--accent-text); }
   .add[aria-busy='true'] { opacity: .6; pointer-events: none; }
-  .add:focus-visible { outline-offset: 1px; }
+  .add:focus-visible { outline-offset: 2px; }
   .more.low { top: 42px; }
   @media (hover: hover) {
     .add:hover { border-color: var(--accent-border); color: var(--accent-text); }

@@ -219,3 +219,32 @@ describe('forgetting', () => {
     expect([inbox.count, inbox.known, inbox.items, inbox.error]).toEqual([0, false, null, null]);
   });
 });
+
+describe('answers that outlive what they were asked for', () => {
+  it('a list asked before signing out never shows to the next account', async () => {
+    let answer!: (v: unknown) => void;
+    api({ list: () => new Promise((r) => (answer = r)), count: () => ({ unreadNotificationCount: 0 }) });
+    const first = loadInbox();
+    forgetInbox();
+    answer({ myNotifications: [note('old')] });
+    await first;
+    expect(inbox.items).toBeNull();
+    expect(inbox.count).toBe(0);
+    expect(inbox.loading).toBe(false);
+    // The next account's own request is not joined to the dead one.
+    api({ list: () => ({ myNotifications: [note('new')] }) });
+    await loadInbox();
+    expect(inbox.items?.map((n) => n.id)).toEqual(['new']);
+  });
+
+  it('a list asked before a mark read keeps the mark when it lands', async () => {
+    let answer!: (v: unknown) => void;
+    api({ list: () => new Promise((r) => (answer = r)), mark: () => ({ markNotificationsRead: 1 }), count: () => ({ unreadNotificationCount: 0 }) });
+    const load = loadInbox();
+    expect(await markRead(['a'])).toBe(true);
+    answer({ myNotifications: [note('a'), note('b')] });
+    await load;
+    expect(inbox.items?.map((n) => n.read)).toEqual([true, false]);
+    expect(inbox.count).toBe(1);
+  });
+});
