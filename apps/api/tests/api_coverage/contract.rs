@@ -131,6 +131,26 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "refund_unavailable",
         "no payment provider keys in tests; shop_flow covers refunds against stubs",
     ),
+    (
+        "StartSubscriptionCheckout",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
+    (
+        "CancelSubscription",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
+    (
+        "ResumeSubscription",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
+    (
+        "SubscriptionPortal",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
 ];
 
 struct Contract<'a> {
@@ -822,6 +842,17 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "items": true, "orders": true, "codes": true }),
     )
     .await;
+    c.op(fs, "MySubscription", json!({})).await;
+    c.op(
+        os,
+        "AccountSubscriptionBilling",
+        json!({ "accountId": tid }),
+    )
+    .await;
+    c.op(fs, "StartSubscriptionCheckout", json!({})).await;
+    c.op(fs, "CancelSubscription", json!({})).await;
+    c.op(fs, "ResumeSubscription", json!({})).await;
+    c.op(fs, "SubscriptionPortal", json!({})).await;
     c.op(fs, "StartCheckout", json!({ "itemId": item })).await;
     c.op(
         fs,
