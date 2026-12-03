@@ -2890,3 +2890,55 @@ async fn prune_changes_removes_by_age_and_by_versions_and_raises_the_floors() {
         0
     );
 }
+
+#[tokio::test]
+async fn a_late_save_from_a_connection_that_was_taken_over_is_skipped() {
+    use cyex_tv_db::event_sessions::{self, Claim};
+
+    let db = db!();
+    let mut c = db.conn().await;
+    let id = ids::new_id();
+    let old_topics = vec!["set:a".to_owned()];
+    // The first connection makes the session.
+    let first = event_sessions::save(&mut c, id, &old_topics, Claim::New)
+        .await
+        .unwrap()
+        .expect("a new session is written");
+    // A resume reads it and takes it over, writing its own topics.
+    let (read, seen) = event_sessions::topics(&mut c, id, Duration::hours(1))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((read, seen), (old_topics.clone(), first));
+    let new_topics = vec!["set:a".to_owned(), "set:b".to_owned()];
+    let taken = event_sessions::save(&mut c, id, &new_topics, Claim::Takeover)
+        .await
+        .unwrap()
+        .expect("a takeover writes");
+    // The old connection's delayed save and touch find another stamp and write nothing.
+    let late = vec!["set:z".to_owned()];
+    assert_eq!(
+        event_sessions::save(&mut c, id, &late, Claim::Stamp(first))
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        event_sessions::touch(&mut c, id, first).await.unwrap(),
+        None
+    );
+    let (kept, stamp) = event_sessions::topics(&mut c, id, Duration::hours(1))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((kept, stamp), (new_topics.clone(), taken));
+    // The owner keeps writing with the stamp it got.
+    let again = event_sessions::save(&mut c, id, &late, Claim::Stamp(taken))
+        .await
+        .unwrap();
+    assert!(again.is_some());
+    let touched = event_sessions::touch(&mut c, id, again.unwrap())
+        .await
+        .unwrap();
+    assert!(touched.is_some());
+}

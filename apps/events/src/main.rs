@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::routing::get;
 use axum::{Json, Router};
-use cyex_tv_events::{EventsState, router};
+use cyex_tv_events::{EventsState, SHUTDOWN_WAIT, router};
 use cyex_tv_hub::Hub;
 use cyex_tv_shared::config::Config;
 use cyex_tv_shared::model::Health;
@@ -68,14 +68,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
 
+    let state = EventsState::new(db, hub, stop_rx).trusting_cloudflare(matches!(
+        std::env::var("CYEX_TV_TRUST_CLOUDFLARE").as_deref(),
+        Ok("true" | "1")
+    ));
+    let open = state.open.clone();
     let app = Router::new()
         .route("/health", get(health))
-        .merge(router(
-            EventsState::new(db, hub, stop_rx).trusting_cloudflare(matches!(
-                std::env::var("CYEX_TV_TRUST_CLOUDFLARE").as_deref(),
-                Ok("true" | "1")
-            )),
-        ))
+        .merge(router(state))
         .route_layer(axum::middleware::from_fn_with_state(
             registry,
             metrics::track,
@@ -93,6 +93,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = stop_tx.send(true);
     })
     .await?;
+    // Upgraded sockets are not waited for by the server: give them a few seconds to write the
+    // topics of their last second before the process goes.
+    let left = open.wait_idle(SHUTDOWN_WAIT).await;
+    if left > 0 {
+        tracing::warn!(left, "event sockets still open at exit");
+    }
     feeder.await??;
     Ok(())
 }
