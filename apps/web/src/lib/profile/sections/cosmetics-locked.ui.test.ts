@@ -39,7 +39,7 @@ describe('locked cosmetics in the profile picker', () => {
     // The others stay pickable.
     expect((screen.getByRole('radio', { name: /Early/ }) as HTMLInputElement).disabled).toBe(false);
     expect((screen.getByRole('radio', { name: /Sunset/ }) as HTMLInputElement).disabled).toBe(false);
-    expect(screen.getByText(/Locked ones need a running subscription/)).toBeTruthy();
+    expect(screen.getByText(/Locked ones show in chat only with a running subscription/)).toBeTruthy();
   });
 
   it('falls back to the subscriber-only rule when the lists are missing', async () => {

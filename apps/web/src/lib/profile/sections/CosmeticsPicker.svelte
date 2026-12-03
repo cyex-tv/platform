@@ -160,7 +160,7 @@
       {/if}
     </section>
     {#if owned.badges.some((b) => isLocked(owned, 'badge', b)) || owned.paints.some((p) => isLocked(owned, 'paint', p))}
-      <p class="lock-note" id="cos-locked"><Icon name="lock" size={13} />Locked ones need a running subscription to show in chat. {mine ? 'You keep them' : 'They keep them'}, and can pick them once subscribed.</p>
+      <p class="lock-note" id="cos-locked"><Icon name="lock" size={13} />Locked ones show in chat only with a running subscription. {mine ? 'You keep them' : 'They keep them'}.</p>
     {/if}
   {/snippet}
 </LoadGate>
