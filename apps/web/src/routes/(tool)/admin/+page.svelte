@@ -20,6 +20,7 @@
   import AccountLink from '$lib/admin/AccountLink.svelte';
   import { adminCountVars, reviewWaiting } from '$lib/admin/review-count';
   import { quiet } from '$lib/quiet';
+  import PanelState from '$lib/admin/ui/PanelState.svelte';
 
   const review = can('emotes.review');
   const reports = review || can('emotes.takedown') || can('reports.manage');
@@ -33,14 +34,34 @@
   let orders = $state<AdminOrdersQuery['orders']['items'] | null>(null);
   const NEXT = 6;
 
-  $effect(() => {
+  // A request that failed: its figures show a dash and a retry line, not a skeleton for ever.
+  let countsFailed = $state(false);
+  let ordersFailed = $state(false);
+
+  function loadCounts() {
+    countsFailed = false;
     gql(ADMIN_COUNTS, adminCountVars(can))
       .then((r) => (counts = r))
-      .catch(fail);
+      .catch((e) => {
+        countsFailed = true;
+        fail(e);
+      });
+  }
+  function loadOrders() {
+    ordersFailed = false;
+    void quiet(gql(ADMIN_ORDERS, { page: 1, perPage: 100 }).then((r) => (orders = r.orders.items)), 'overview orders', () => (ordersFailed = true));
+  }
+  function retry() {
+    if (countsFailed) loadCounts();
+    if (ordersFailed) loadOrders();
+  }
+
+  $effect(() => {
+    loadCounts();
     if (review) void quiet(gql(REVIEW_QUEUE, { page: 1, perPage: NEXT, filter: null }).then((r) => (nextReview = r.reviewQueue.items)), 'overview review');
     if (reports) void quiet(gql(REPORT_QUEUE, { page: 1, perPage: 40 }).then((r) => (nextReports = r.reportQueue.items)), 'overview reports');
     if (auditOk) void quiet(gql(AUDIT, { limit: 8 }).then((r) => (recent = r.auditLog)), 'overview audit');
-    if (ordersOk) void quiet(gql(ADMIN_ORDERS, { page: 1, perPage: 100 }).then((r) => (orders = r.orders.items)), 'overview orders');
+    if (ordersOk) loadOrders();
     if (session.me) loadOwned(session.me.id, true).catch(() => {});
   });
   const me = $derived(session.me);
@@ -101,30 +122,33 @@
         {#if review}
           <li><a class="fig" href="/admin/review">
             <span class="adm-label"><Icon name="inbox" size={14} />Review</span>
-            <span class="num" class:some={waiting > 0}>{#if loaded}{count(waiting)}{:else}<span class="ph ui-skeleton"></span>{/if}</span>
+            <span class="num" class:some={waiting > 0}>{#if loaded}{count(waiting)}{:else if countsFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
             <span class="sub">{waiting ? 'waiting for a verdict' : 'nothing waiting'}</span>
           </a></li>
         {/if}
         {#if reports}
           <li><a class="fig" href="/admin/reports">
             <span class="adm-label"><Icon name="flag" size={14} />Reports</span>
-            <span class="num" class:some={open > 0}>{#if loaded}{count(open)}{:else}<span class="ph ui-skeleton"></span>{/if}</span>
+            <span class="num" class:some={open > 0}>{#if loaded}{count(open)}{:else if countsFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
             <span class="sub">{open ? 'open, oldest first' : 'none open'}</span>
           </a></li>
         {/if}
         {#if ordersOk}
           <li><a class="fig" href="/admin/shop/orders">
             <span class="adm-label"><Icon name="list" size={14} />Orders today</span>
-            <span class="num quiet">{#if today}{count(today.paid)}{:else}<span class="ph ui-skeleton"></span>{/if}</span>
+            <span class="num quiet">{#if today}{count(today.paid)}{:else if ordersFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
             <span class="sub">{today ? `paid of ${count(today.started)} started` : 'paid'}</span>
           </a></li>
           <li><a class="fig" href="/admin/shop/orders">
             <span class="adm-label"><Icon name="tag" size={14} />Revenue today</span>
-            <span class="num quiet">{#if today}{today.revenue.join(' + ') || '0'}{:else}<span class="ph ui-skeleton"></span>{/if}</span>
+            <span class="num quiet">{#if today}{today.revenue.join(' + ') || '0'}{:else if ordersFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
             <span class="sub">tax included{today?.refunded ? `, ${count(today.refunded)} refunded` : ''}</span>
           </a></li>
         {/if}
       </ul>
+      {#if (countsFailed && !loaded) || (ordersFailed && !today)}
+        <PanelState problem={true} what={countsFailed && ordersFailed ? 'the figures' : countsFailed ? 'the review and report counts' : 'the shop figures'} onretry={retry} />
+      {/if}
 
       {#if review && nextReview?.length}
         <ul class="adm-sheet tiles" aria-label="Next in review">
