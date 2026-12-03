@@ -2155,6 +2155,18 @@ type EntitlementGrant {
 	Held now.
 	"""
 	active: Boolean!
+	"""
+	The subscriber reward that gave it (ADR 0050), also when another source covers it now.
+	"""
+	rewardId: String
+	"""
+	That reward's month step (0: every subscriber).
+	"""
+	rewardMonths: Int
+	"""
+	The account's subscribed months when the reward gave it.
+	"""
+	months: Int
 }
 
 type EntitlementPage {
@@ -2171,6 +2183,11 @@ enum EntitlementSource {
 	PURCHASE
 	EVENT
 	CODE
+	"""
+	A subscriber reward (ADR 0050): kept forever, locked while the account has no running
+	subscription.
+	"""
+	SUBSCRIBER
 }
 
 """
@@ -2460,6 +2477,10 @@ enum GrantSource {
 	The account's "all cosmetics" flag: every badge and paint, computed, not stored per item.
 	"""
 	ALL_COSMETICS
+	"""
+	A subscriber reward (ADR 0050, `rewardId`): given for subscribed months, kept forever.
+	"""
+	SUBSCRIBER
 }
 
 """
@@ -3130,6 +3151,29 @@ type Mutation {
 	Needs `cosmetics.grant`. Audited.
 	"""
 	revokeCosmetic(accountId: String!, kind: CosmeticKind!, cosmeticId: String!, reason: String): Boolean!
+	"""
+	Makes a reward from existing badges and paints. Needs `cosmetics.subscriber_rewards`.
+	"""
+	createSubscriberReward(input: SubscriberRewardInput!): SubscriberReward!
+	"""
+	Changes a reward. Nothing it gave is taken back. Needs `cosmetics.subscriber_rewards`.
+	"""
+	updateSubscriberReward(id: String!, input: SubscriberRewardInput!): SubscriberReward!
+	"""
+	Removes a reward; whoever got its cosmetics keeps them. Needs
+	`cosmetics.subscriber_rewards`.
+	"""
+	deleteSubscriberReward(id: String!): Boolean!
+	"""
+	Gives one reward now to everyone who qualifies, launching it if it isn't live. Needs
+	`cosmetics.subscriber_run` (and `cosmetics.subscriber_rewards` to launch).
+	"""
+	pushSubscriberReward(id: String!): SubscriberRewardRun!
+	"""
+	Runs everything pending now, like the 00:00 and 12:00 runs. Needs
+	`cosmetics.subscriber_run`.
+	"""
+	runSubscriberRewards: SubscriberRewardRun!
 	"""
 	Make a shop item: a bundle of 1 to 10 badges and paints. Needs `shop.manage`. Audited.
 	"""
@@ -3837,6 +3881,24 @@ type OwnedCosmetics {
 	doesn't end).
 	"""
 	subscriptionEndsAt: String
+	"""
+	Owned badges that can't be shown or picked now (ADR 0050): subscriber-only ones without
+	a subscription, and ones held through a subscriber reward without a running subscription.
+	Listed greyed out: "Needs a running subscription".
+	"""
+	lockedBadgeIds: [String!]!
+	"""
+	Owned paints that can't be shown or picked now (as `lockedBadgeIds`).
+	"""
+	lockedPaintIds: [String!]!
+	"""
+	Owned badges held through a subscriber reward (ADR 0050), locked or not.
+	"""
+	rewardBadgeIds: [String!]!
+	"""
+	Owned paints held through a subscriber reward (ADR 0050), locked or not.
+	"""
+	rewardPaintIds: [String!]!
 }
 
 """
@@ -4542,6 +4604,22 @@ type Query {
 	`cosmeticId`. `perPage` is 1 to 100, default 50. Needs `cosmetics.grant`.
 	"""
 	cosmeticEntitlements(kind: CosmeticKind!, accountId: String, cosmeticId: String, page: Int, perPage: Int): EntitlementPage!
+	"""
+	The Subscribers admin page: every reward (one per month step, every subscriber first)
+	with its badges and paints and how many accounts have it or wait for it, the running
+	subscribers, the next run (00:00 or 12:00 Europe/Berlin), a run going now and the last
+	ten. Needs `cosmetics.subscriber_rewards` or `cosmetics.subscriber_run`.
+	"""
+	subscriberRewards: SubscriberRewardBoard!
+	"""
+	What a reward of `minMonths` with these cosmetics would give now: accounts that qualify
+	and miss one, and how many cosmetics. Needs `cosmetics.subscriber_rewards`.
+	"""
+	subscriberRewardPreview(minMonths: Int!, items: [SubscriberRewardItemInput!]!): SubscriberRewardPreview!
+	"""
+	Your subscribed time in months (30 days each, in total) and the launched reward steps.
+	"""
+	mySubscriberProgress: SubscriberProgress!
 	"""
 	Your developer API keys, oldest first, each with its requests per day for the last 30
 	days. Never the keys themselves.
@@ -5695,6 +5773,257 @@ input StartImportInput {
 	ticks by default.
 	"""
 	externalIds: [String!]
+}
+
+"""
+The signed-in account's subscribed time and the launched steps (ADR 0050). Drafts and
+scheduled steps never show.
+"""
+type SubscriberProgress {
+	"""
+	A running subscription now.
+	"""
+	subscribed: Boolean!
+	"""
+	Whole months of subscribed time so far (30 days each, in total).
+	"""
+	months: Int!
+	"""
+	The launched steps, in months, ascending.
+	"""
+	steps: [Int!]!
+	"""
+	The next launched step above `months`; null when none is left.
+	"""
+	nextStep: Int
+}
+
+"""
+A bundle of badges and paints given to subscribers with at least `minMonths` of subscribed
+time (a month is 30 days in total, not in a row). One per month step.
+"""
+type SubscriberReward {
+	id: String!
+	"""
+	0: every subscriber.
+	"""
+	minMonths: Int!
+	"""
+	Staff's own note.
+	"""
+	note: String
+	state: SubscriberRewardState!
+	"""
+	When it launches by itself (RFC 3339); null without a time.
+	"""
+	launchAt: String
+	"""
+	When it was launched; null until then.
+	"""
+	launchedAt: String
+	items: [SubscriberRewardItem!]!
+	"""
+	Accounts it gave at least one cosmetic to.
+	"""
+	holders: Int!
+	"""
+	Accounts that qualify now and still miss one of its cosmetics.
+	"""
+	waiting: Int!
+	createdAt: String!
+	updatedAt: String!
+}
+
+"""
+The Subscribers admin page in one read.
+"""
+type SubscriberRewardBoard {
+	"""
+	By `minMonths`, every subscriber first.
+	"""
+	rewards: [SubscriberReward!]!
+	"""
+	Accounts with a running subscription now.
+	"""
+	subscribers: Int!
+	"""
+	Accounts that qualify for a launched reward and still miss something of it.
+	"""
+	waiting: Int!
+	"""
+	The next scheduled run (00:00 or 12:00 Europe/Berlin), RFC 3339.
+	"""
+	nextRunAt: String!
+	"""
+	A run queued or running now; "Run now" and "Push now" wait for it.
+	"""
+	openRun: SubscriberRewardRun
+	"""
+	The last 10 runs, newest first.
+	"""
+	runs: [SubscriberRewardRun!]!
+}
+
+"""
+A reward to create or change.
+"""
+input SubscriberRewardInput {
+	"""
+	0 to 1200; 0 is every subscriber. One reward per step (`months_taken`).
+	"""
+	minMonths: Int!
+	"""
+	Up to 200 characters; blank is none.
+	"""
+	note: String
+	"""
+	Up to 20 badges and paints, each in no other reward (`cosmetic_in_reward`).
+	"""
+	items: [SubscriberRewardItemInput!]!
+	"""
+	Left out on a change: unchanged. On create: draft.
+	"""
+	launch: SubscriberRewardLaunch
+	"""
+	With `launch: AT`: when (RFC 3339, in the future).
+	"""
+	launchAt: String
+}
+
+"""
+One badge or paint in a reward.
+"""
+type SubscriberRewardItem {
+	kind: CosmeticKind!
+	id: String!
+	name: String!
+	"""
+	The badge, for its picture (`kind` badge).
+	"""
+	badge: Badge
+	"""
+	The paint, for its swatch (`kind` paint).
+	"""
+	paint: Paint
+}
+
+"""
+A badge or paint to put in a reward.
+"""
+input SubscriberRewardItemInput {
+	kind: CosmeticKind!
+	id: String!
+}
+
+"""
+When a reward launches.
+"""
+enum SubscriberRewardLaunch {
+	"""
+	Keep as draft (a launched reward can't go back: `reward_launched`).
+	"""
+	DRAFT
+	"""
+	Launch now: given at the next run, or push it.
+	"""
+	NOW
+	"""
+	Launch at `launchAt`.
+	"""
+	AT
+}
+
+"""
+What a reward would give now.
+"""
+type SubscriberRewardPreview {
+	"""
+	Accounts that qualify now and miss at least one of the cosmetics.
+	"""
+	accounts: Int!
+	"""
+	Cosmetics that would be given.
+	"""
+	cosmetics: Int!
+}
+
+"""
+One pass that gives subscriber rewards.
+"""
+type SubscriberRewardRun {
+	id: String!
+	trigger: SubscriberRunTrigger!
+	state: SubscriberRunState!
+	"""
+	The reward pushed (`PUSH`).
+	"""
+	rewardId: String
+	"""
+	Who started it; null for the schedule.
+	"""
+	requestedBy: AccountSummary
+	"""
+	Scheduled rewards it launched.
+	"""
+	launched: Int!
+	"""
+	Cosmetics it gave.
+	"""
+	given: Int!
+	"""
+	Accounts it gave something to.
+	"""
+	accounts: Int!
+	error: String
+	createdAt: String!
+	startedAt: String
+	finishedAt: String
+}
+
+"""
+Where a subscriber reward stands.
+"""
+enum SubscriberRewardState {
+	"""
+	Not launched and no launch time: gives nothing.
+	"""
+	DRAFT
+	"""
+	Launches by itself at the first run after `launchAt`.
+	"""
+	SCHEDULED
+	"""
+	Launched: every run gives it to whoever qualifies.
+	"""
+	LIVE
+}
+
+"""
+Where a run stands.
+"""
+enum SubscriberRunState {
+	QUEUED
+	RUNNING
+	DONE
+	FAILED
+}
+
+"""
+What started a run.
+"""
+enum SubscriberRunTrigger {
+	"""
+	The 00:00 or 12:00 Europe/Berlin run.
+	"""
+	SCHEDULE
+	"""
+	Staff's "Run now".
+	"""
+	MANUAL
+	"""
+	Staff's "Push now" of one reward.
+	"""
+	PUSH
 }
 
 type Subscription {

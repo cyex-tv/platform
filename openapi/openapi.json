@@ -3007,6 +3007,11 @@
           "bad_window",
           "bad_checkout",
           "subscription_required",
+          "bad_months",
+          "months_taken",
+          "cosmetic_in_reward",
+          "reward_launched",
+          "reward_run_busy",
           "bad_permissions",
           "unknown_permission",
           "role_name_taken",
@@ -4093,6 +4098,36 @@
             "group": "Cosmetics",
             "meaning": "Only subscribers can show that cosmetic.",
             "when": "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it."
+          },
+          {
+            "code": "bad_months",
+            "group": "Cosmetics",
+            "meaning": "Invalid number of months.",
+            "when": "A subscriber reward's `minMonths` is above 1200."
+          },
+          {
+            "code": "months_taken",
+            "group": "Cosmetics",
+            "meaning": "There is a subscriber reward for that many months already.",
+            "when": "Creating or moving a reward to a month step another reward has (409). Add the cosmetics to that one."
+          },
+          {
+            "code": "cosmetic_in_reward",
+            "group": "Cosmetics",
+            "meaning": "That cosmetic is in another subscriber reward.",
+            "when": "A badge or paint can be in one reward only (409)."
+          },
+          {
+            "code": "reward_launched",
+            "group": "Cosmetics",
+            "meaning": "That subscriber reward is launched already.",
+            "when": "Putting a launched reward back to draft or to a launch time (409). It has given cosmetics."
+          },
+          {
+            "code": "reward_run_busy",
+            "group": "Cosmetics",
+            "meaning": "A subscriber reward run is queued or running.",
+            "when": "\"Run now\" or \"Push now\" while a run hasn't finished (409). Try again when it has."
           },
           {
             "code": "bad_permissions",
