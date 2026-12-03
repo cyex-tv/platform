@@ -250,7 +250,10 @@ async fn resume_works_across_a_restart() {
 
     // The server restarts: the client hears `reconnect`.
     let _ = first_server.stop.send(true);
-    assert_eq!(next(&mut ws).await["op"], "reconnect");
+    let reconnect = next(&mut ws).await;
+    assert_eq!(reconnect["op"], "reconnect");
+    // An optional spread: a client that knows it waits this long (under 15 s) before retrying.
+    assert!(reconnect["d"]["retry_in_ms"].as_u64().unwrap() < 15_000);
     first_server.stop().await;
     let missed = publish(&db, EventType::SetEmoteRenamed, CHANNEL, "during").await;
 

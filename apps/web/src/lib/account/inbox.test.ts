@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const gql = vi.fn();
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 
-const { forgetInbox, inbox, loadInbox, markRead, refreshCount, watchInbox } = await import('./inbox.svelte');
+const { forgetInbox, inbox, loadInbox, markRead, prefetchInbox, refreshCount, watchInbox } = await import('./inbox.svelte');
+const { byDay, shortAgo } = await import('./notifications');
 const { session } = await import('$lib/tool/session.svelte');
 
 const note = (id: string, read = false) => ({ id, kind: 'x', payload: '{}', createdAt: '', read });
@@ -52,6 +53,68 @@ describe('the list', () => {
     expect(inbox.items).toHaveLength(1);
     expect(inbox.error).toBe('offline');
     expect(inbox.loading).toBe(false);
+  });
+});
+
+describe('an inbox longer than the list', () => {
+  const many = Array.from({ length: 100 }, (_, i) => note(`n${i}`, i >= 97)); // 97 unread in the latest 100
+  it('keeps the API count when the list is only the latest', async () => {
+    api({ list: () => ({ myNotifications: many }), count: () => ({ unreadNotificationCount: 199 }) });
+    await loadInbox();
+    expect(inbox.count).toBe(199);
+  });
+  it('takes marked ones off the API count instead of recounting the list', async () => {
+    api({ list: () => ({ myNotifications: many }), count: () => ({ unreadNotificationCount: 199 }), mark: () => ({}) });
+    await loadInbox();
+    expect(await markRead(['n0', 'n1'])).toBe(true);
+    expect(inbox.count).toBe(197);
+    expect(await markRead()).toBe(true);
+    expect(inbox.count).toBe(0);
+  });
+});
+
+describe('loading ahead (the bell on hover, focus and press)', () => {
+  it('asks once however often it is called while the answer is on its way', async () => {
+    let done: (v: unknown) => void = () => {};
+    api({ list: () => new Promise((r) => (done = r)) });
+    prefetchInbox();
+    prefetchInbox();
+    const joined = loadInbox();
+    expect(gql).toHaveBeenCalledTimes(1);
+    expect(inbox.loading).toBe(true);
+    done({ myNotifications: [note('a')] });
+    await joined;
+    expect(inbox.items).toHaveLength(1);
+    expect(inbox.loading).toBe(false);
+  });
+
+  it('asks nothing while the list it holds is fresh, and again once it is not', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    api({ list: () => ({ myNotifications: [note('a')] }) });
+    await loadInbox();
+    prefetchInbox();
+    expect(gql).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 16_000);
+    prefetchInbox();
+    expect(gql).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('short times and day groups', () => {
+  const now = new Date(2026, 10, 20, 15, 0, 0).getTime();
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  it('says how long ago in a few characters', () => {
+    const M = 60_000, H = 60 * M, D = 24 * H;
+    expect([20_000, 5 * M, 59 * M, 2 * H, 23 * H, 3 * D, 13 * D, 400 * D].map((ms) => shortAgo(ago(ms), now))).toEqual(['now', '5m', '59m', '2h', '23h', '3d', '1w', '1y']);
+    expect(shortAgo('not a date', now)).toBe('');
+    expect(shortAgo(new Date(now + 5000).toISOString(), now)).toBe('now');
+  });
+  it('splits into Today and Earlier only when both have something', () => {
+    const a = { createdAt: ago(2 * 3_600_000) }, b = { createdAt: ago(40 * 3_600_000) };
+    expect(byDay([a, b], now).map((g) => [g.label, g.items.length])).toEqual([['Today', 1], ['Earlier', 1]]);
+    expect(byDay([a], now)).toEqual([{ label: null, items: [a] }]);
+    expect(byDay([b], now)).toEqual([{ label: null, items: [b] }]);
+    expect(byDay([], now)).toEqual([]);
   });
 });
 

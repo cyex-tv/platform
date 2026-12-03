@@ -1542,7 +1542,7 @@ fn png_of(img: &RgbaImage) -> Vec<u8> {
 #[test]
 fn resizing_keeps_soft_edges_clean() {
     let src = soft_disc(128);
-    let small = encode::resized(&src, (32, 32));
+    let small = encode::Source::new(&src).resize((32, 32));
     let mut rim = 0;
     for p in small.pixels() {
         if p[3] == 0 {
@@ -1591,5 +1591,70 @@ fn emote_files_keep_soft_alpha_edges() {
             p[0] >= 200 && p[1] <= 50 && p[2] <= 50,
             "1x edge pixel darkened: {p:?}"
         );
+    }
+}
+
+/// The resize as it was before frames were premultiplied once: kept here to prove the shared
+/// premultiply gives the same pixels.
+fn resized_each_time(frame: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
+    if frame.dimensions() == (w, h) {
+        return frame.clone();
+    }
+    let (sw, sh) = frame.dimensions();
+    let mut pre = image::Rgba32FImage::new(sw, sh);
+    for (src, dst) in frame.pixels().zip(pre.pixels_mut()) {
+        let a = f32::from(src[3]) / 255.0;
+        dst.0 = [
+            f32::from(src[0]) / 255.0 * a,
+            f32::from(src[1]) / 255.0 * a,
+            f32::from(src[2]) / 255.0 * a,
+            a,
+        ];
+    }
+    let small = image::imageops::resize(&pre, w, h, image::imageops::FilterType::Lanczos3);
+    let mut out = RgbaImage::new(w, h);
+    for (src, dst) in small.pixels().zip(out.pixels_mut()) {
+        let a = src[3].clamp(0.0, 1.0);
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        if a <= 0.5 / 255.0 {
+            dst.0 = [0, 0, 0, 0];
+        } else {
+            dst.0 = [
+                byte(src[0] / a),
+                byte(src[1] / a),
+                byte(src[2] / a),
+                byte(a),
+            ];
+        }
+    }
+    out
+}
+
+#[test]
+fn shared_premultiply_gives_identical_pixels() {
+    let frames = [
+        soft_disc(128),
+        gradient(96, 64, 0),
+        gradient(96, 64, 120),
+        RgbaImage::from_fn(80, 80, |x, y| {
+            Rgba([
+                (x * 3) as u8,
+                (y * 3) as u8,
+                90,
+                ((x + y) * 255 / 158) as u8,
+            ])
+        }),
+    ];
+    for frame in &frames {
+        let src = encode::Source::new(frame);
+        // Several sizes from one source, as one frame is for every scale; a same-size pass too.
+        let (w, h) = frame.dimensions();
+        for size in [(32, 32), (48, 32), (w / 2, h / 2), (w, h), (20, 20)] {
+            assert_eq!(
+                src.resize(size).as_raw(),
+                resized_each_time(frame, size).as_raw(),
+                "size {size:?}"
+            );
+        }
     }
 }

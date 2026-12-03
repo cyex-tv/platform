@@ -4,12 +4,13 @@ import { DISPLAY_PLATFORM, IDENTITIES, MY_ROLES, NOTES, goBy, myIdentities, setD
 import { ROLES } from '../roles.mjs';
 import { PERMISSIONS } from '../editors.mjs';
 import { err } from '../sets.mjs';
+import { state as imports } from '../imports.mjs';
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 export function signedInAccount(op, body, v, ADMIN) {
   switch (op) {
     case 'Me':
-      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? PERMISSIONS : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, roles: MY_ROLES(ADMIN) } } };
+      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? PERMISSIONS : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, importPromptSeen: imports.promptSeen, roles: MY_ROLES(ADMIN) } } };
     case 'SetDisplayPlatform': {
       if (!IDENTITIES.some((i) => i.platform === v.platform)) return err('That platform isn’t linked to your account.', 'not_found');
       setDisplayPlatform(v.platform);

@@ -439,6 +439,7 @@ async fn graphql_ws(
     };
     upgrade
         .protocols(ALL_WEBSOCKET_PROTOCOLS)
+        .read_buffer_size(16 * 1024)
         .max_message_size(gql::MAX_SOCKET_MESSAGE)
         .max_frame_size(gql::MAX_SOCKET_MESSAGE)
         .on_upgrade(move |stream| async move {

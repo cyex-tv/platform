@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, gql, safeBack, signInUrl } from './api';
+import { ApiError, gql, preconnectOrigins, safeBack, signInUrl } from './api';
 import { COPY } from './components/problem';
 
 describe('safeBack', () => {
@@ -226,5 +226,14 @@ describe('uploadCosmeticImage (direct upload first, ADR 0036)', () => {
     const finalize = await run([answer(201, presigned), new Response(null, { status: 200 }), answer(422, { error: 'bad_dimensions', message: 'Badge pictures are square.' })]);
     expect((finalize.error as ApiError).code).toBe('bad_dimensions');
     expect(finalize.calls).toHaveLength(3);
+  });
+});
+
+describe('preconnectOrigins', () => {
+  it('names the API and the picture CDN by origin, once each', () => {
+    const origins = preconnectOrigins();
+    expect(origins.length).toBeGreaterThan(0);
+    expect(new Set(origins).size).toBe(origins.length);
+    for (const o of origins) expect(new URL(o).origin).toBe(o);
   });
 });

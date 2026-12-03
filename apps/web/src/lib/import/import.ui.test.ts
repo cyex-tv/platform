@@ -61,8 +61,6 @@ beforeEach(() => {
   gql.mockReset();
   gql.mockImplementation(async (doc: unknown, v: Record<string, any>) => {
     switch (op(doc)) {
-      case 'ImportPromptSeen':
-        return { me: { id: 'ME', importPromptSeen: seen } };
       case 'DismissImportPrompt':
         seen = true;
         return { dismissImportPrompt: true };
@@ -82,7 +80,7 @@ beforeEach(() => {
     }
     throw new Error(`not in this test: ${op(doc)}`);
   });
-  session.me = { id: 'ME', identities: [{ displayName: 'me' }], permissions: [], roles: [] } as unknown as typeof session.me;
+  session.me = { id: 'ME', importPromptSeen: false, identities: [{ displayName: 'me' }], permissions: [], roles: [] } as unknown as typeof session.me;
 });
 
 const calls = (name: string) => gql.mock.calls.filter((c) => op(c[0]) === name);
@@ -96,10 +94,10 @@ describe('the sign-up prompt', () => {
   });
 
   it('never shows once dismissed', async () => {
-    seen = true;
+    session.me!.importPromptSeen = true;
     render(ImportPrompt);
-    await waitFor(() => expect(calls('ImportPromptSeen').length).toBe(1));
     await new Promise((r) => setTimeout(r, 0));
+    expect(calls('ImportPromptSeen').length).toBe(0);
     expect(dialogOpen()).toBeNull();
     expect(calls('ImportSources').length).toBe(0);
   });
@@ -111,6 +109,32 @@ describe('the sign-up prompt', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(dialogOpen()).toBeNull();
     expect(calls('DismissImportPrompt').length).toBe(0);
+  });
+
+  it('does not open on the admin or the /me task pages, and shows on the next page that allows it', async () => {
+    const view = render(ImportPrompt, { path: '/admin/review' });
+    await waitFor(() => expect(calls('ImportSources').length).toBe(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dialogOpen()).toBeNull();
+    await view.rerender({ path: '/me/settings' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dialogOpen()).toBeNull();
+    await view.rerender({ path: '/search' });
+    expect(await screen.findByText(/We found 4 emotes/)).toBeTruthy();
+    expect(dialogOpen()).toBeTruthy();
+  });
+
+  it('waits while another dialog is open and asks again on the next page', async () => {
+    const other = document.createElement('dialog');
+    other.setAttribute('open', '');
+    document.body.append(other);
+    const view = render(ImportPrompt, { path: '/' });
+    await waitFor(() => expect(calls('ImportSources').length).toBe(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.querySelectorAll('dialog[open]').length).toBe(1); // only the other one
+    other.remove();
+    await view.rerender({ path: '/emotes/x' });
+    await waitFor(() => expect(dialogOpen()?.textContent).toMatch(/We found 4 emotes/));
   });
 
   it('Import dismisses it and opens the import', async () => {

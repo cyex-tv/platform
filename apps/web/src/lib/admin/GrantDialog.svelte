@@ -74,7 +74,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title="Grant {fixed ? iso(fixed.name) : `a ${noun}`}{account ? ` to ${iso(account.displayName)}` : ''}" titleId="grant-title" onsubmit={submit}>
+<Dialog bind:this={dialog} title="Grant {fixed ? iso(fixed.name) : `a ${noun}`}{account ? ` to ${iso(account.displayName)}` : ''}" titleId="grant-title" {busy} guard={!!(target || reason.trim())} onsubmit={submit}>
   <div>
     {#if !account}
       <div class="adm-lv">

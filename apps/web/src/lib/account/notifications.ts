@@ -219,6 +219,35 @@ export function describe(kind: string, payload: string | null | undefined): Line
   }
 }
 
+/** How long ago, as short as it gets for a narrow column: `now`, `5m`, `2h`, `3d`, `6w`, `2y`; '' if invalid. */
+export function shortAgo(iso: string, now = Date.now()): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const mins = Math.floor(Math.max(0, now - t) / 60_000);
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d`;
+  if (days < 365) return `${Math.floor(days / 7)}w`;
+  return `${Math.floor(days / 365)}y`;
+}
+
+/**
+ * A list (newest first) split into Today and Earlier, by the reader's calendar day. The labels
+ * only show when there is something in both; otherwise it is one unlabelled group.
+ */
+export function byDay<T extends { createdAt: string }>(items: readonly T[], now = Date.now()): { label: string | null; items: T[] }[] {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const today: T[] = [];
+  const earlier: T[] = [];
+  for (const n of items) (new Date(n.createdAt).getTime() >= start.getTime() ? today : earlier).push(n);
+  if (today.length && earlier.length) return [{ label: 'Today', items: today }, { label: 'Earlier', items: earlier }];
+  return items.length ? [{ label: null, items: [...items] }] : [];
+}
+
 /** The badge on the bell: nothing at 0, the number up to 99, then `99+`. */
 export function badge(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '';

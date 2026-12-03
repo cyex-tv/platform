@@ -7,33 +7,51 @@
   import { onMount, tick } from 'svelte';
   import { gql } from '$lib/api';
   import Dialog from '$lib/components/Dialog.svelte';
-  import { DISMISS_IMPORT_PROMPT, IMPORT_PROMPT_SEEN, IMPORT_SOURCES } from '$lib/queries';
-  import { promptText, shouldPrompt } from './flow';
+  import { DISMISS_IMPORT_PROMPT, IMPORT_SOURCES } from '$lib/queries';
+  import { session } from '$lib/tool/session.svelte';
+  import { promptAllowedOn, promptText, shouldPrompt } from './flow';
   import { openImport } from './import.svelte';
+
+  // `path` is where the visitor is. The prompt waits (it does not give up) while the page is one where it
+  // would be in the way, or another dialog is open, and shows on the next navigation that allows it.
+  let { path = '/' }: { path?: string } = $props();
 
   let dlg = $state<Dialog>();
   let text = $state('');
+  let wanted = $state(false);
+  let shown = false;
   let dismissed = false;
 
   onMount(() => {
     let gone = false;
     (async () => {
-      const seen = (await gql(IMPORT_PROMPT_SEEN, {})).me?.importPromptSeen ?? true;
+      // Whether it was dismissed already comes with the account (`Me`): no request of its own.
+      const seen = session.me?.importPromptSeen ?? true;
       if (seen || gone) return;
       const sources = (await gql(IMPORT_SOURCES, {})).importSources;
       if (gone || !shouldPrompt(seen, sources)) return;
       text = promptText(sources);
-      await tick();
-      // Another pop-up is open (the upload dialog, sign-in): not now; it asks again next time.
-      if (gone || document.querySelector('dialog[open]')) return;
-      dlg?.open();
+      wanted = true;
     })().catch(() => {});
     return () => (gone = true);
+  });
+
+  $effect(() => {
+    if (!wanted || shown || !promptAllowedOn(path)) return;
+    let stale = false;
+    void tick().then(() => {
+      // Another pop-up is open (the upload dialog, sign-in): not now; it asks again on the next page.
+      if (stale || shown || document.querySelector('dialog[open]')) return;
+      shown = true;
+      dlg?.open();
+    });
+    return () => (stale = true);
   });
 
   function dismiss() {
     if (dismissed) return;
     dismissed = true;
+    if (session.me) session.me.importPromptSeen = true;
     void gql(DISMISS_IMPORT_PROMPT, {}).catch(() => {});
   }
 

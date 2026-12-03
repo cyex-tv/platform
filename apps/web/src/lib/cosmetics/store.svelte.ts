@@ -12,7 +12,7 @@
 //     file address). An open tab asks for the catalog again when it comes back into view after a
 //     minute, and every 5 minutes while in view (refreshCosmetics), and swaps each badge and paint
 //     it shows for its current version by id, so nobody keeps an old version until a reload.
-import { gql } from '$lib/api';
+import { gql, gqlPublic } from '$lib/api';
 import type { BadgeFieldsFragment, MyCosmeticsQuery, PaintFieldsFragment, Platform } from '$lib/gql/graphql';
 import { ACCOUNT_COSMETICS, COSMETICS, MY_COSMETICS, USER_COSMETICS } from '$lib/queries';
 import { batches, mergeLooks, toAsk } from './merge';
@@ -27,15 +27,21 @@ export type Catalog = { badges: Map<string, Badge>; paints: Map<string, Paint> }
 export const NO_LOOK: Look = { badge: null, paint: null };
 
 let catalogAsk: Promise<Catalog> | null = null;
+// Set once the catalog is dropped (staff edited it, or a refresh): the next ask checks with the API
+// instead of taking the browser's 30 s copy of the last answer.
+let recheck = false;
+const revalidate: typeof fetch = (input, init) => fetch(input, { ...init, cache: 'no-cache' });
 
 /** Every badge and paint, by id. A failed request isn't kept, so the next call tries again. */
 export function loadCatalog(): Promise<Catalog> {
   if (catalogAsk) return catalogAsk;
-  const mine = gql(COSMETICS, {}).then(({ cosmetics }) => ({
+  // The same for everyone, so it goes as a cacheable GET.
+  const mine = gqlPublic(COSMETICS, {}, recheck ? revalidate : fetch).then(({ cosmetics }) => ({
     badges: new Map(cosmetics.badges.map((b) => [b.id, b])),
     paints: new Map(cosmetics.paints.map((p) => [p.id, p])),
   }));
   catalogAsk = mine;
+  recheck = false;
   mine.catch(() => {
     if (catalogAsk === mine) catalogAsk = null;
   });
@@ -45,6 +51,7 @@ export function loadCatalog(): Promise<Catalog> {
 /** Forget the catalog (after staff change a badge or paint). */
 export function forgetCatalog() {
   catalogAsk = null;
+  recheck = true;
 }
 
 /** A look with its badge and paint swapped for their versions in `c` (gone ones drop to none). */
@@ -64,6 +71,7 @@ let refreshing: Promise<void> | null = null;
 export function refreshCosmetics(): Promise<void> {
   if (refreshing) return refreshing;
   catalogAsk = null;
+  recheck = true;
   const run = loadCatalog()
     .then((c) => {
       catalogAt = Date.now();
@@ -118,7 +126,7 @@ function flush() {
     const ids = [...waiting.keys()];
     for (let i = 0; i < ids.length; i += MAX_IDS) {
       const chunk = ids.slice(i, i + MAX_IDS);
-      Promise.all([gql(USER_COSMETICS, { platform, userIds: chunk }), loadCatalog()])
+      Promise.all([gqlPublic(USER_COSMETICS, { platform, userIds: chunk }), loadCatalog()])
         .then(([{ userCosmetics }, cat]) => {
           const found = new Map(userCosmetics.map((u) => [u.platformUserId, u]));
           for (const id of chunk) {

@@ -8,6 +8,7 @@ export const ME = graphql(`
       createdAt
       permissions
       displayPlatform
+      importPromptSeen
       identities {
         platform
         platformUserId

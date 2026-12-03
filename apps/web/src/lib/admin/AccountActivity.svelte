@@ -1,11 +1,11 @@
 <script lang="ts">
   // The latest audited changes that target an account (auditLog by target), with a way on to the
   // whole log, and to what the account did itself.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import { dateTime } from '$lib/format';
   import type { AuditQuery } from '$lib/gql/graphql';
   import { AUDIT } from '$lib/queries';
-  import State from '$lib/components/State.svelte';
   import AccountLink from './AccountLink.svelte';
   import Box from './ui/Box.svelte';
   import { actionText } from './audit';
@@ -34,13 +34,8 @@
 </script>
 
 <Box title="Audit log">
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load audit log">
-      {problem}
-      {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !rows}
-    <State bare kind="loading" title="Loading audit log…" />
+  {#if problem || !rows}
+    <PanelState problem={problem} what="audit log" onretry={load} />
   {:else}
     {#if rows.length}
       <table class="adm-table stack">

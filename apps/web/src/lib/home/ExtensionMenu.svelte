@@ -14,7 +14,7 @@
   const list = $derived(mine ? [...STORES].sort((a, b) => Number(b.key === mine) - Number(a.key === mine)) : STORES);
 </script>
 
-<Popover label="Get the extension" kind="disclosure" width="248px" bind:open>
+<Popover label="Get the extension" kind="disclosure" width="232px" dense bind:open>
   {#snippet trigger(props)}
     <button class="btn btn-s" type="button" {...props}>Get the extension <Icon name="chevron-down" size={16} /></button>
   {/snippet}
@@ -31,12 +31,14 @@
 </Popover>
 
 <style>
-  .stores { list-style: none; margin: 0; padding: 0; display: grid; font-size: var(--t-nav); }
-  a { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px; border-radius: var(--radius);
+  /* Menu density (the menu tokens in tokens.css). */
+  .stores { list-style: none; margin: 0; padding: 0; display: grid; font-size: var(--menu-text); }
+  a { display: flex; align-items: center; gap: 12px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border-radius: var(--radius);
     color: var(--text); text-decoration: none; transition: background-color var(--fast); }
   a:focus-visible { outline-offset: -2px; }
   a:active { opacity: .6; transition: none; }
   .name { font-weight: 500; }
-  .hint { margin-left: auto; color: var(--dim); font-size: var(--t-fine); }
+  .hint { margin-left: auto; color: var(--dim); font-size: 12px; }
   @media (hover: hover) { a:hover { background: var(--row-hover); } }
+  @media (hover: none) and (pointer: coarse) { .stores { font-size: var(--t-nav); } a { min-height: var(--menu-row-touch); } }
 </style>

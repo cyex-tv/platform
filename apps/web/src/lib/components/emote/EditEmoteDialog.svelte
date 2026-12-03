@@ -173,7 +173,7 @@
   const busy = $derived(saving || busyPart !== null || transferring);
 </script>
 
-<Dialog bind:this={dialog} title="Edit emote" titleId="{uid}-title" wide {busy} class="edit-emote">
+<Dialog bind:this={dialog} title="Edit emote" titleId="{uid}-title" wide {busy} guard={changed} class="edit-emote">
   <div class="parts">
     {#if canEdit}
       <form class="part" onsubmit={save} novalidate aria-label="Details">

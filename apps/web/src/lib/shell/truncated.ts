@@ -9,7 +9,8 @@ export function clippedUntitled(from: EventTarget | null, depth = 4): HTMLElemen
   for (let i = 0; el && i < depth; i++, el = el.parentElement) {
     if (!(el instanceof HTMLElement)) continue;
     if (el.title || el.hasAttribute('aria-label')) return null;
-    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis') return el;
+    // The style first: it is cheap, and reading a width forces the page to lay out (on every pointer move over a new element).
+    if (getComputedStyle(el).textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) return el;
   }
   return null;
 }

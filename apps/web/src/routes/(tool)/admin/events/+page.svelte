@@ -11,6 +11,7 @@
   import BannerPicker from '$lib/admin/BannerPicker.svelte';
   import { DESCRIPTION_MAX, eventMessage, slugify, STATE_LABEL, TITLE_MAX, validSlug, zoneName, type EventState } from '$lib/admin/events';
   import Bar from '$lib/admin/ui/Bar.svelte';
+  import Dialog from '$lib/components/Dialog.svelte';
   import { withParam } from '$lib/admin/ui/pick';
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
@@ -31,7 +32,7 @@
   const tabHref = (s: EventState | null) => withParam(route.url, 'state', s);
 
   // The new-event form.
-  let dialog: HTMLDialogElement;
+  let dialog: Dialog;
   let catalog = $state<Catalog | null>(null);
   let roles = $state<{ id: string; name: string }[]>([]);
   let title = $state('');
@@ -60,6 +61,9 @@
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
+  // Anything typed or picked: Escape and a click outside ask before throwing it away.
+  const dirty = $derived(!!(title || slug || description || from || until || roleId || bannerId || badgeIds.length || paintIds.length || capacity !== '20'));
+
   async function make() {
     title = slug = description = from = until = roleId = '';
     slugEdited = false;
@@ -69,7 +73,7 @@
     bannerId = '';
     tried = false;
     problem = null;
-    dialog.showModal();
+    dialog.open();
     // The pickers load when the form opens; the form works without them.
     try {
       const [c, r] = await Promise.all([loadCatalog(), gql(ALL_ROLES, {}).then((x) => x.roles).catch(() => [])]);
@@ -90,7 +94,7 @@
     tried = true;
     if (invalid) {
       await tick();
-      dialog.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      dialog.element().querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
     saving = true;
@@ -168,10 +172,7 @@
   {/snippet}
 </LoadGate>
 
-<dialog class="ui-dialog wide" bind:this={dialog} aria-labelledby="event-title">
-  <form onsubmit={save} novalidate>
-    <div class="body">
-      <h2 id="event-title">New event</h2>
+<Dialog bind:this={dialog} title="New event" wide busy={saving} guard={dirty} onsubmit={save}>
       <h3 class="adm-label">Event</h3>
       <div>
         <label class="adm-lv">
@@ -219,13 +220,11 @@
         <CosmeticsPick badges={[...catalog.badges.values()]} paints={[...catalog.paints.values()]} bind:badgeIds bind:paintIds />
       {/if}
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-    </div>
-    <footer>
-      <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="ui-btn primary" type="submit" disabled={saving || bannerBusy}>{saving ? 'Creating…' : 'Create draft'}</button>
-    </footer>
-  </form>
-</dialog>
+  {#snippet footer()}
+    <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
+    <button class="ui-btn primary" type="submit" disabled={saving || bannerBusy}>{saving ? 'Creating…' : 'Create draft'}</button>
+  {/snippet}
+</Dialog>
 
 <style>
   .stack { table-layout: fixed; }
@@ -243,10 +242,6 @@
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
   @media (hover: hover) { .tabs a:hover { color: var(--text); } }
   @media (hover: none) and (pointer: coarse) { .tabs a { height: 44px; } }
-  .wide { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
-  form { max-height: calc(100dvh - 24px); grid-template-rows: minmax(0, 1fr) auto; }
-  .body { overflow-y: auto; overscroll-behavior: contain; }
-  h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
   .sect { padding-top: 12px; border-top: 1px solid var(--border); }
   .ui-hint { margin: 0; }
   .adm-lv.top { align-items: start; }

@@ -2608,3 +2608,234 @@ async fn one_import_runs_per_account_and_stale_ones_close() {
             .unwrap()
     );
 }
+
+#[tokio::test]
+async fn delete_done_before_removes_old_done_jobs_in_batches() {
+    let db = db!();
+    let mut c = db.pool.acquire().await.unwrap();
+    // 25 000 old done jobs (three batches), plus rows that must stay.
+    sqlx::query(
+        "INSERT INTO jobs (kind, state, updated_at)
+         SELECT 'test.old', 'done', now() - interval '10 days' FROM generate_series(1, 25000)",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    for (state, age) in [
+        ("done", "1 hour"),
+        ("failed", "10 days"),
+        ("queued", "10 days"),
+        ("running", "10 days"),
+    ] {
+        sqlx::query(&format!(
+            "INSERT INTO jobs (kind, state, updated_at) VALUES ('test.keep', '{state}', now() - interval '{age}')"
+        ))
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    let removed = cyex_tv_db::jobs::delete_done_before(&mut c, Utc::now() - Duration::days(7))
+        .await
+        .unwrap();
+    assert_eq!(removed, 25_000);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs")
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(left, 4);
+    assert_eq!(
+        cyex_tv_db::jobs::delete_done_before(&mut c, Utc::now() - Duration::days(7))
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn jobs_indexes_exist() {
+    let db = db!();
+    for name in ["jobs_done_updated", "jobs_open"] {
+        let valid: Option<bool> = sqlx::query_scalar(
+            "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)",
+        )
+        .bind(name)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(valid, Some(true), "{name}");
+    }
+}
+
+/// The statement `search::refresh_popularity` replaced, kept here to compare against.
+const OLD_REFRESH_POPULARITY: &str = "WITH used AS (
+         SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
+         FROM channels c
+         JOIN emote_set_members m ON m.set_id = c.active_set_id
+         GROUP BY m.emote_id
+     )
+     UPDATE emotes e SET popularity = coalesce(u.n, 0)
+     FROM emotes e2
+     LEFT JOIN used u ON u.emote_id = e2.id
+     WHERE e.id = e2.id AND e.popularity <> coalesce(u.n, 0)";
+
+async fn set_popularity(c: &mut PgConnection, values: [(Uuid, i32); 5]) {
+    for (id, n) in values {
+        sqlx::query("UPDATE emotes SET popularity = $2 WHERE id = $1")
+            .bind(id)
+            .bind(n)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+}
+
+async fn read_popularity(c: &mut PgConnection) -> Vec<(Uuid, i32)> {
+    sqlx::query_as("SELECT id, popularity FROM emotes ORDER BY id")
+        .fetch_all(c)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn refresh_popularity_matches_the_statement_it_replaced() {
+    let db = db!();
+    let mut c = db.pool.acquire().await.unwrap();
+    let owner = account(&mut c, "9001").await;
+    let (e1, e2, e3, e4, e5) = (
+        emote(&mut c, owner, "one", EmoteState::Approved).await,
+        emote(&mut c, owner, "two", EmoteState::Approved).await,
+        emote(&mut c, owner, "three", EmoteState::Approved).await,
+        emote(&mut c, owner, "four", EmoteState::Approved).await,
+        emote(&mut c, owner, "five", EmoteState::Approved).await,
+    );
+    // Two channels show set s1 (e1, e2), one shows s2 (e2, e3), one set is shown by none (e4).
+    let s1 = sets::create(&mut c, owner, "s1", SetKind::Channel)
+        .await
+        .unwrap();
+    let s2 = sets::create(&mut c, owner, "s2", SetKind::Channel)
+        .await
+        .unwrap();
+    let s3 = sets::create(&mut c, owner, "s3", SetKind::Channel)
+        .await
+        .unwrap();
+    for (set, emote_id) in [(&s1, e1), (&s1, e2), (&s2, e2), (&s2, e3), (&s3, e4)] {
+        sets::add_member(&mut c, set.id, member(emote_id))
+            .await
+            .unwrap();
+    }
+    for (n, set) in [
+        ("1", Some(s1.id)),
+        ("2", Some(s1.id)),
+        ("3", Some(s2.id)),
+        ("4", None),
+    ] {
+        let ch = channels::upsert(&mut c, owner, Platform::Twitch, n, &format!("chan{n}"))
+            .await
+            .unwrap();
+        channels::set_active_set(&mut c, ch.id, set).await.unwrap();
+    }
+    // Stored values that are wrong in each direction, plus one already right.
+    set_popularity(&mut c, [(e1, 0), (e2, 5), (e3, 1), (e4, 9), (e5, 0)]).await;
+    let old_changed = sqlx::query(OLD_REFRESH_POPULARITY)
+        .execute(&mut *c)
+        .await
+        .unwrap()
+        .rows_affected();
+    let old = read_popularity(&mut c).await;
+
+    set_popularity(&mut c, [(e1, 0), (e2, 5), (e3, 1), (e4, 9), (e5, 0)]).await;
+    let new_changed = search::refresh_popularity(&mut c).await.unwrap();
+    let new = read_popularity(&mut c).await;
+
+    assert_eq!(new, old);
+    assert_eq!(new_changed, old_changed);
+    let by_id = |id: Uuid| new.iter().find(|(i, _)| *i == id).unwrap().1;
+    assert_eq!(
+        [e1, e2, e3, e4, e5].map(by_id),
+        [2, 3, 1, 0, 0],
+        "channels showing each emote"
+    );
+    // A second run has nothing to change.
+    assert_eq!(search::refresh_popularity(&mut c).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn prune_changes_removes_by_age_and_by_versions_and_raises_the_floors() {
+    let db = db!();
+    let mut c = db.pool.acquire().await.unwrap();
+    let owner = account(&mut c, "9101").await;
+    let a = sets::create(&mut c, owner, "a", SetKind::Channel)
+        .await
+        .unwrap();
+    let b = sets::create(&mut c, owner, "b", SetKind::Channel)
+        .await
+        .unwrap();
+    for (set, version) in [(a.id, 10_i64), (b.id, 3)] {
+        sqlx::query("UPDATE emote_sets SET version = $2 WHERE id = $1")
+            .bind(set)
+            .bind(version)
+            .execute(&mut *c)
+            .await
+            .unwrap();
+    }
+    sqlx::query("DELETE FROM emote_set_changes")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    // Set a (version 10): versions 1-3 are old, 4-10 recent. Keeping 5 versions drops
+    // versions <= 5, so 1-3 go by age (and by version too), 4-5 by version only.
+    // Set b (version 3): version 1 is old and goes by age; 2 and 3 stay.
+    for (set, version, age_days) in [
+        (a.id, 1, 10),
+        (a.id, 2, 10),
+        (a.id, 3, 10),
+        (a.id, 4, 0),
+        (a.id, 5, 0),
+        (a.id, 6, 0),
+        (a.id, 7, 0),
+        (a.id, 8, 0),
+        (a.id, 9, 0),
+        (a.id, 10, 0),
+        (b.id, 1, 10),
+        (b.id, 2, 0),
+        (b.id, 3, 0),
+    ] {
+        sqlx::query(
+            "INSERT INTO emote_set_changes (set_id, version, kind, changed_at)
+             VALUES ($1, $2, 'set', now() - $3 * interval '1 day')",
+        )
+        .bind(set)
+        .bind(version as i64)
+        .bind(age_days)
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    }
+    let removed = sets::prune_changes(&mut c, Utc::now() - Duration::days(7), 5)
+        .await
+        .unwrap();
+    assert_eq!(removed, 6);
+    let left: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT set_id, version FROM emote_set_changes ORDER BY set_id, version")
+            .fetch_all(&mut *c)
+            .await
+            .unwrap();
+    let mut expected: Vec<(Uuid, i64)> = (6..=10).map(|v| (a.id, v)).collect();
+    expected.extend([(b.id, 2), (b.id, 3)]);
+    expected.sort();
+    assert_eq!(left, expected);
+    for (set, floor) in [(a.id, 5_i64), (b.id, 1)] {
+        let got: i64 = sqlx::query_scalar("SELECT change_floor FROM emote_sets WHERE id = $1")
+            .bind(set)
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+        assert_eq!(got, floor);
+    }
+    assert_eq!(
+        sets::prune_changes(&mut c, Utc::now() - Duration::days(7), 5)
+            .await
+            .unwrap(),
+        0
+    );
+}

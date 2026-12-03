@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
-import { loginHint, queryOf, searchable, step, topList, type Person } from './user-filter';
+import { loginHint, opensUp, queryOf, searchable, step, topList, type Person } from './user-filter';
 import { pastedAccount } from '$lib/admin/people';
 
 const p = (id: string, count?: number): Person => ({ account: { id, displayName: id }, identities: [], ...(count === undefined ? {} : { count }) });
@@ -42,5 +42,16 @@ describe('user filter logic', () => {
   it('reads a pasted ID or admin link', () => {
     expect(pastedAccount('https://cyex.tv/admin/users/01jd8x0000000000000000meme/')).toBe('01JD8X0000000000000000MEME');
     expect(pastedAccount('nora')).toBeNull();
+  });
+});
+
+describe('opensUp', () => {
+  it('stays below when the list fits, even with little room', () => {
+    expect(opensUp(300, 500, 200)).toBe(false);
+    expect(opensUp(150, 500, 100)).toBe(false);
+  });
+  it('flips only when it does not fit below and there is more room above', () => {
+    expect(opensUp(150, 500, 300)).toBe(true);
+    expect(opensUp(150, 100, 300)).toBe(false);
   });
 });

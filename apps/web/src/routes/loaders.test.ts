@@ -19,7 +19,8 @@ const PER_PAGE = perPageFor(6);
 const fetch = vi.fn() as unknown as typeof globalThis.fetch;
 const at = (path: string) => new URL(`http://localhost${path}`);
 // The load functions take SvelteKit's event; the tests pass only what they read.
-const call = (load: unknown, event: Record<string, unknown>) => (load as (e: unknown) => Promise<any>)({ fetch, url: at('/'), ...event });
+const call = (load: unknown, event: Record<string, unknown>) =>
+  (load as (e: unknown) => Promise<any>)({ fetch, url: at('/'), depends: vi.fn(), parent: async () => ({ searchColumns: null }), ...event });
 
 beforeEach(() => {
   gql.mockReset();
@@ -58,6 +59,37 @@ describe('/search', () => {
     const out = await call(await page(), { url: at('/search?q=a&page=99999&sort=bogus&kind=nope') });
     expect(out.view.page).toBeLessThanOrEqual(1000);
     expect(gql.mock.calls[0][1]).toMatchObject({ sort: 'RELEVANCE', animated: null });
+  });
+
+  it('sizes the page for the columns the device remembered (the root load reads the cookie), else the server’s 8', async () => {
+    gql.mockResolvedValue(emotes(5));
+    gridColumns.set(null);
+    await call(await page(), { url: at('/search'), parent: async () => ({ searchColumns: 11 }) });
+    expect(gql.mock.calls[0][1]).toMatchObject({ perPage: perPageFor(11) });
+    await call(await page(), { url: at('/search') });
+    expect(gql.mock.calls[1][1]).toMatchObject({ perPage: perPageFor(8) });
+    gridColumns.set(3);
+    await call(await page(), { url: at('/search'), parent: async () => ({ searchColumns: 11 }) });
+    expect(gql.mock.calls[2][1]).toMatchObject({ perPage: perPageFor(3) });
+  });
+
+  it('declares its dependency, so a resize asks again without the root load', async () => {
+    gql.mockResolvedValue(emotes(1));
+    const depends = vi.fn();
+    await call(await page(), { url: at('/search'), depends });
+    expect(depends).toHaveBeenCalledWith('app:search');
+  });
+
+  it('a page past the last one lands on the last page', async () => {
+    gql.mockImplementation(async (_d: unknown, v: { page: number }) => ({ searchEmotes: { total: PER_PAGE * 2 + 1, items: v.page > 3 ? [] : [{ id: `p${v.page}` }] } }));
+    // 2 x PER_PAGE + 1 emotes: three pages. The address is replaced with the last one, the pager then highlights it.
+    await expect(call(await page(), { url: at('/search?q=a&page=9999') })).rejects.toMatchObject({ status: 307, location: '/search?q=a&page=3' });
+    expect(gql.mock.calls.map(([, v]) => v.page)).toEqual([1000]);
+    // The last page itself, and an empty result, stay where they are.
+    const out = await call(await page(), { url: at('/search?page=3') });
+    expect(out.view.page).toBe(3);
+    gql.mockResolvedValue(emotes(0, 0));
+    expect((await call(await page(), { url: at('/search?page=4') })).view.page).toBe(4);
   });
 
   it('hands over the API’s message, or a plain one, when the search fails', async () => {
@@ -241,13 +273,11 @@ describe('/shop', () => {
     expect(gql.mock.calls[0][1]).toEqual({ all: false });
   });
 
-  it('tells offline from a server problem', async () => {
-    gql.mockRejectedValueOnce(new ApiError('x', 'offline'));
-    expect((await call(await page(), {})).error).toBe('offline');
-    gql.mockRejectedValueOnce(new ApiError('x', 'server'));
-    expect((await call(await page(), {})).error).toBe('server');
-    gql.mockRejectedValueOnce(new TypeError('x'));
-    expect((await call(await page(), {})).error).toBe('server');
+  it('any failure is one server problem: the page words it, and says offline only when the browser has no network', async () => {
+    for (const e of [new ApiError('x', 'offline'), new ApiError('x', 'server'), new TypeError('x')]) {
+      gql.mockRejectedValueOnce(e);
+      expect(await call(await page(), {})).toEqual({ items: [], error: 'server' });
+    }
   });
 });
 

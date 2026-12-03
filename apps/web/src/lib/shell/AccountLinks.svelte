@@ -74,7 +74,7 @@
 <div class="acct" class:touch role={menu ? 'none' : undefined}>
   {#if me}
     <a class="head" href={profile?.href} role={item} aria-current={profile?.match(path, search) ? 'page' : undefined} onclick={() => onpick?.()}>
-      <Avatar src={who?.avatar} {name} size={40} />
+      <Avatar src={who?.avatar} {name} size={40} eager />
       <span class="id">
         <strong><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} /></strong>
         <span class="sub">
@@ -128,7 +128,7 @@
 </div>
 
 <style>
-  .acct { --row: 30px; display: grid; font-size: var(--t-small); }
+  .acct { --row: var(--menu-row-nav); display: grid; font-size: var(--t-small); }
   .touch { --row: 48px; font-size: var(--t-ui); }
   .head { position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 8px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border);
     border-radius: var(--radius) var(--radius) 0 0; color: var(--text); text-decoration: none; transition: background-color var(--fast); }
@@ -145,7 +145,7 @@
   .role { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--radius);
     background: var(--neutral-chip); color: var(--muted); font-size: 12px; font-weight: 600; }
   .list { display: grid; }
-  .list a, .list button { display: flex; align-items: center; gap: 10px; min-height: var(--row); padding: 0 8px; border: 0;
+  .list a, .list button { display: flex; align-items: center; gap: 10px; min-height: var(--row); padding: 0 var(--menu-row-pad); border: 0;
     border-radius: var(--radius); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
     transition: background-color var(--fast); }
   .list :global(svg) { color: var(--muted); }
@@ -157,7 +157,7 @@
   /* New: a small accent dot at the row's end (the text says it too, for screen readers). */
   .dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--accent); }
   @media (forced-colors: active) { .dot { background: Highlight; } }
-  hr { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--border); }
+  hr { width: 100%; margin: var(--menu-gap) 0; border: 0; border-top: 1px solid var(--border); }
   @media (hover: hover) {
     .head:hover { background: var(--row-hover); }
     .head:hover > :global(svg) { color: var(--text); transform: translateX(2px); }

@@ -85,10 +85,10 @@
   .lbl { min-width: 0; }
   .item.set .lbl { font-weight: 600; }
   .box { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-  .num { width: 84px; height: 30px; min-height: 30px; padding: 0 8px; text-align: right; }
+  .num { width: 84px; height: var(--ctl-s); min-height: var(--ctl-s); padding: 0 8px; text-align: right; }
   .unit { width: 64px; font-size: var(--t-fine); color: var(--dim); }
   .ui-error { font-size: 12px; text-align: right; }
-  @media (hover: none) and (pointer: coarse) { .row { min-height: 44px; } .num { height: 40px; } }
+  @media (hover: none) and (pointer: coarse) { .row { min-height: 44px; } .num { height: var(--ctl-h); } }
 
   /* The tooltip: below the row, after the usual delay on hover; at once on keyboard focus. */
   .tip { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: var(--z-tip); display: block;

@@ -1,10 +1,10 @@
 <script lang="ts">
   // Where an account is signed in (accountSessions, users.sessions): device, kind, last use and
   // expiry. Never tokens. Blocking the account (Restrictions) ends them all.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import type { AccountSessionsQuery } from '$lib/gql/graphql';
   import { ACCOUNT_SESSIONS } from '$lib/queries';
-  import State from '$lib/components/State.svelte';
   import { count, date, dateTime } from '$lib/format';
   import Box from './ui/Box.svelte';
   import More from './ui/More.svelte';
@@ -36,12 +36,8 @@
 </script>
 
 <Box title="Sessions" count={rows ? count(rows.length) : null}>
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load sessions">
-      {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !rows}
-    <State bare kind="loading" title="Loading sessions…" />
+  {#if problem || !rows}
+    <PanelState problem={problem} what="sessions" onretry={load} />
   {:else if rows.length === 0}
     <p class="box-none">No active sessions.</p>
   {:else}

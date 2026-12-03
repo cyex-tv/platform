@@ -10,7 +10,10 @@
   //   </Dialog>      dlg.open()   dlg.close()
   // With `onsubmit` the content sits in a <form novalidate>. Without `title` pass `label`
   // (the accessible name). `bare` leaves out the .body wrapper (content that brings its own).
-  import type { Snippet } from 'svelte';
+  // `guard` is "this form has unsaved changes": the first Escape or click outside then asks
+  // (Keep editing / Discard) in the footer's place instead of closing; a second one discards.
+  // The caller's own Cancel button still closes at once: pressing it is the answer.
+  import { tick, type Snippet } from 'svelte';
 
   type Props = {
     title?: string;
@@ -25,6 +28,8 @@
     /** Extra class on the <dialog>, for the caller's own styles (via :global). */
     class?: string;
     busy?: boolean;
+    /** There are unsaved changes: Escape and a click outside ask once before closing. */
+    guard?: boolean;
     /** Esc was pressed. Call `event.preventDefault()` to keep the dialog open. */
     oncancel?: (e: Event) => void;
     onclose?: () => void;
@@ -33,16 +38,19 @@
     children?: Snippet;
     footer?: Snippet;
   };
-  let { title, heading, label, titleId, describedby, wide = false, class: className = '', busy = false, oncancel, onclose, onsubmit, bare = false, children, footer }: Props = $props();
+  let { title, heading, label, titleId, describedby, wide = false, class: className = '', busy = false, guard = false, oncancel, onclose, onsubmit, bare = false, children, footer }: Props = $props();
 
   const generated = $props.id();
   const headingId = $derived(titleId ?? `${generated}-title`);
   let dialog: HTMLDialogElement;
 
   let opener: HTMLElement | null = null;
+  let asking = $state(false);
+  let keep = $state<HTMLButtonElement>();
 
   export function open() {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    asking = false;
     dialog.showModal();
   }
   export function close() {
@@ -60,12 +68,27 @@
     // The browser returns focus on its own; this covers the ones that don't (and a test DOM).
     if (opener?.isConnected && document.activeElement !== opener) opener.focus();
     opener = null;
+    asking = false;
     onclose?.();
   }
 
   function cancel(e: Event) {
-    if (busy) e.preventDefault();
-    else oncancel?.(e);
+    if (busy) {
+      e.preventDefault();
+      return;
+    }
+    if (guard && !asking) {
+      e.preventDefault();
+      asking = true;
+      void tick().then(() => keep?.focus());
+      return;
+    }
+    oncancel?.(e);
+  }
+  function stay() {
+    asking = false;
+    // Back to the first field, where the typing was.
+    dialog.querySelector<HTMLElement>('.body input, .body textarea, .body select, .body button')?.focus();
   }
 </script>
 
@@ -84,11 +107,17 @@
       {@render children?.()}
     {:else}
       <div class="body">
-        {#if title}<h2 id={headingId}>{title}</h2>{:else if heading}<h2 id={headingId}>{@render heading()}</h2>{/if}
+        {#if title}<h2 class="ui-dialog-title" id={headingId}>{title}</h2>{:else if heading}<h2 class="ui-dialog-title" id={headingId}>{@render heading()}</h2>{/if}
         {@render children?.()}
       </div>
     {/if}
-    {#if footer}<footer>{@render footer()}</footer>{/if}
+    {#if asking}
+      <footer class="ask" role="alert">
+        <span class="q">Discard your changes?</span>
+        <button class="ui-btn secondary" type="button" bind:this={keep} onclick={stay}>Keep editing</button>
+        <button class="ui-btn danger" type="button" onclick={close}>Discard</button>
+      </footer>
+    {:else if footer}<footer>{@render footer()}</footer>{/if}
   {/snippet}
   {#if onsubmit}
     <form {onsubmit} novalidate>{@render content()}</form>
@@ -99,4 +128,6 @@
 
 <style>
   .wide { width: min(640px, calc(100vw - 24px)); }
+  .ask { align-items: center; }
+  .q { flex: 1 1 auto; min-width: 0; font-size: var(--t-small); font-weight: 600; }
 </style>

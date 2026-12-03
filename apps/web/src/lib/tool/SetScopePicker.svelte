@@ -94,7 +94,7 @@
 </script>
 
 <div class="scope" onkeydowncapture={guardEscape} role="presentation">
-  <Popover label="Sets they can edit" bind:open width="{width}px">
+  <Popover label="Sets they can edit" bind:open dense width="{width}px">
     {#snippet trigger(props)}
       <button {...props} class="ui-input pick" type="button" bind:this={button} aria-labelledby="{labelledby ?? ''} {uid}-value"
         onclick={() => (open ? (open = false) : show())} onkeydown={onTriggerKey}>
@@ -137,21 +137,22 @@
   .pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pick :global(svg) { flex: none; color: var(--muted); }
   .list { display: grid; }
-  .find { position: relative; display: flex; align-items: center; margin-bottom: 4px; }
+  /* Menu density (the menu tokens in tokens.css). */
+  .find { position: relative; display: flex; align-items: center; margin-bottom: var(--menu-pad); }
   .find :global(svg) { position: absolute; left: 9px; color: var(--dim); pointer-events: none; }
-  .find input { width: 100%; height: 32px; padding: 0 8px 0 28px; border: 1px solid var(--field-border); border-radius: var(--radius-btn);
-    background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-small); }
+  .find input { width: 100%; height: var(--menu-row); padding: 0 var(--menu-row-pad) 0 28px; border: 1px solid var(--field-border); border-radius: var(--radius-btn);
+    background: var(--surface); color: var(--text); font: inherit; font-size: var(--menu-text); }
   .find input::-webkit-search-cancel-button { display: none; }
   .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-  .row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: var(--radius-btn); cursor: pointer;
-    font-size: var(--t-small); }
-  .row input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+  .row { display: flex; align-items: center; gap: 8px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border-radius: var(--radius-btn); cursor: pointer;
+    font-size: var(--menu-text); }
+  .row input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--primary); }
   .row input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row.on .name { font-weight: 600; }
-  .aside { flex: none; font-size: var(--t-fine); color: var(--dim); }
-  .none { margin: 0; padding: 8px 6px; font-size: var(--t-small); color: var(--muted); }
+  .aside { flex: none; font-size: 12px; color: var(--dim); }
+  .none { margin: 0; padding: 6px var(--menu-row-pad); font-size: var(--menu-text); color: var(--muted); }
   @media (hover: hover) { .row:hover { background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .row { min-height: 44px; } .pick { min-height: 44px; } .find input { height: 44px; font-size: 16px; } }
+  @media (hover: none) and (pointer: coarse) { .row { min-height: var(--menu-row-touch); font-size: var(--t-small); } .row input { width: 16px; height: 16px; } .pick { min-height: 44px; } .find input { height: 44px; font-size: 16px; } }
   @media (max-width: 639.98px) { .find input { font-size: 16px; } }
 </style>

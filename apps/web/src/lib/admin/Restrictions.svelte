@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PanelState from './ui/PanelState.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   // An account's restrictions on its staff page: uploads, reports and tickets, the whole account.
   // Each row says what holds now and until when, and places one (a reason and a length: 1 hour,
@@ -9,7 +10,6 @@
   import type { AccountRestrictionsQuery } from '$lib/gql/graphql';
   import { ACCOUNT_RESTRICTIONS, LIFT_RESTRICTION, PLACE_RESTRICTION } from '$lib/queries';
   import Segmented from '$lib/components/Segmented.svelte';
-  import State from '$lib/components/State.svelte';
   import { dateTime, toLocalInput } from '$lib/format';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
@@ -163,12 +163,8 @@
 
   {#if seesHistory}
   <h3 class="box-sub">History</h3>
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load history">
-      {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={loadHistory}>Try again</button>{/snippet}
-    </State>
-  {:else if !history}
-    <p class="box-none">Loading…</p>
+  {#if problem || !history}
+    <PanelState problem={problem} what="history" onretry={loadHistory} />
   {:else if history.length === 0}
     <p class="box-none">Never restricted.</p>
   {:else}
@@ -206,7 +202,7 @@
   {/if}
 </Box>
 
-<Dialog bind:this={dialog} class="restrict" titleId="rd-title" onsubmit={place}>
+<Dialog bind:this={dialog} class="restrict" titleId="rd-title" {busy} guard={!!(reason.trim() || custom)} onsubmit={place}>
   {#snippet heading()}Restrict: {label(kind)}{/snippet}
   <div class="ui-field">
     <span class="ui-label" aria-hidden="true">Duration</span>

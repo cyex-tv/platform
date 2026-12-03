@@ -1,11 +1,13 @@
 <script lang="ts">
   // The review queue's ready reject reasons (review.settings): what the reject dialog offers in one
-  // click. A short list, edited in place: change the words, move a reason up or down, remove it,
-  // add one (at most 12, each up to 200 characters on one line). Save sends the whole list
+  // click. A short list, edited in place: change the words, drag a reason by its handle (or move
+  // it with the arrow keys on the handle, or from its "..." menu: up, down, to the top, to the
+  // bottom), remove it, add one (at most 12, each up to 200 characters on one line). Save sends the whole list
   // (setReviewReasons, audited). Reviewers without review.settings see the list read-only.
   import { gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
-  import IconButton from '$lib/components/IconButton.svelte';
+  import Popover from '$lib/components/Popover.svelte';
+  import { indexAt, moved, movedNote, target } from '$lib/admin/reorder';
   import State from '$lib/components/State.svelte';
   import { count } from '$lib/format';
   import { REVIEW_REASONS, SET_REVIEW_REASONS } from '$lib/queries';
@@ -52,12 +54,57 @@
     rows = rows.filter((_, k) => k !== i);
     void focusRow(Math.min(i, rows.length - 1));
   }
-  function moveRow(i: number, d: -1 | 1) {
-    const j = i + d;
-    if (j < 0 || j >= rows.length) return;
-    const next = [...rows];
-    [next[i], next[j]] = [next[j], next[i]];
-    rows = next;
+  // Moving: the menu and the handle's arrow keys go through `moveTo`; a drag moves the row as the
+  // pointer crosses its neighbours. `said` is what a screen reader hears.
+  let said = $state('');
+  let menu = $state<number | null>(null);
+  function moveTo(i: number, to: number | null, focus: 'grip' | 'more' | null = null) {
+    if (to === null) return;
+    const row = rows[i];
+    rows = moved(rows, i, to);
+    said = movedNote(row.text.trim() || `Reason ${i + 1}`, to, rows.length);
+    if (focus) void tick().then(() => list?.querySelectorAll<HTMLElement>(`.${focus}`)[to]?.focus());
+  }
+  function fromMenu(i: number, how: 'up' | 'down' | 'top' | 'bottom') {
+    menu = null;
+    moveTo(i, target(i, rows.length, how), 'more');
+  }
+  function removeFromMenu(i: number) {
+    menu = null;
+    remove(i);
+  }
+  function gripKey(ev: KeyboardEvent, i: number) {
+    const how = ev.key === 'ArrowUp' ? 'up' : ev.key === 'ArrowDown' ? 'down' : ev.key === 'Home' ? 'top' : ev.key === 'End' ? 'bottom' : null;
+    if (!how || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    ev.preventDefault();
+    moveTo(i, target(i, rows.length, how), 'grip');
+  }
+
+  // The drag, by hand: the pointer is followed on the window (a row that moves in the list would
+  // drop a capture), and the row takes the place of the one the pointer is over.
+  let dragging = $state<number | null>(null);
+  function startDrag(ev: PointerEvent, key: number) {
+    if (ev.button !== 0 || !list) return;
+    ev.preventDefault();
+    dragging = key;
+    const move = (e: PointerEvent) => {
+      const from = rows.findIndex((r) => r.key === key);
+      const boxes = [...list!.children].map((li) => {
+        const b = li.getBoundingClientRect();
+        return { top: b.top, height: b.height };
+      });
+      const to = indexAt(e.clientY, boxes);
+      if (from >= 0 && to >= 0 && to !== from) moveTo(from, to);
+    };
+    const end = () => {
+      dragging = null;
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
   }
   function reset() {
     rows = saved.map((text) => ({ key: ++seq, text }));
@@ -98,7 +145,10 @@
     {:else}
       <ol class="adm-rows rows" aria-label="Rejection reasons" bind:this={list}>
         {#each rows as r, i (r.key)}
-          <li>
+          <li class:drag={dragging === r.key}>
+            {#if editable}
+              <button class="grip" type="button" aria-label="Move reason {i + 1}: drag, or use the arrow keys" title="Drag to reorder" onpointerdown={(e) => startDrag(e, r.key)} onkeydown={(e) => gripKey(e, i)}><Icon name="grip" size={15} /></button>
+            {/if}
             <span class="no ui-num" aria-hidden="true">{i + 1}</span>
             <label class="field">
               <span class="sr-only">Reason {i + 1}</span>
@@ -106,16 +156,25 @@
                 aria-invalid={!r.text.trim() || undefined} />
             </label>
             {#if editable}
-              <span class="tools">
-                <IconButton label="Move up" icon="arrow-up" size="s" disabled={i === 0} onclick={() => moveRow(i, -1)} />
-                <IconButton label="Move down" icon="arrow-down" size="s" disabled={i === rows.length - 1} onclick={() => moveRow(i, 1)} />
-                <IconButton label="Remove" icon="trash" size="s" onclick={() => remove(i)} />
-              </span>
+              <Popover label="Reason {i + 1}" kind="menu" align="end" width="200px" sheet dense open={menu === i} onclose={() => menu === i && (menu = null)}>
+                {#snippet trigger(props)}
+                  <button class="ui-icon more" type="button" {...props} onclick={() => (menu = menu === i ? null : i)} aria-label="More for reason {i + 1}" title="More"><Icon name="more" size={16} /></button>
+                {/snippet}
+                <div class="menu">
+                  <button class="item" type="button" role="menuitem" tabindex="-1" disabled={i === 0} onclick={() => fromMenu(i, 'up')}><Icon name="arrow-up" size={14} />Move up</button>
+                  <button class="item" type="button" role="menuitem" tabindex="-1" disabled={i === rows.length - 1} onclick={() => fromMenu(i, 'down')}><Icon name="arrow-down" size={14} />Move down</button>
+                  <button class="item" type="button" role="menuitem" tabindex="-1" disabled={i === 0} onclick={() => fromMenu(i, 'top')}><Icon name="chevrons-left" size={14} />Move to top</button>
+                  <button class="item" type="button" role="menuitem" tabindex="-1" disabled={i === rows.length - 1} onclick={() => fromMenu(i, 'bottom')}><Icon name="chevrons-right" size={14} />Move to bottom</button>
+                  <hr />
+                  <button class="item danger" type="button" role="menuitem" tabindex="-1" onclick={() => removeFromMenu(i)}><Icon name="trash" size={14} />Remove</button>
+                </div>
+              </Popover>
             {/if}
           </li>
         {/each}
       </ol>
     {/if}
+    <p class="sr-only" aria-live="polite">{said}</p>
     {#if editable}
       <footer>
         <button class="ui-btn secondary small" type="button" disabled={rows.length >= MAX} onclick={add}><Icon name="plus" size={15} />Add reason</button>
@@ -130,16 +189,32 @@
 
 <style>
   .reasons { display: grid; gap: 12px; margin: 0; }
-  .rows li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; min-height: 48px; padding-right: 6px; }
+  .rows li { display: grid; grid-template-columns: auto 28px minmax(0, 1fr) auto; align-items: center; min-height: 44px; }
   .rows li:focus-within { box-shadow: inset 0 0 0 1px var(--accent-border); }
+  /* The row being dragged: one step up and a rail, so the eye keeps it while its neighbours make room. */
+  .rows li.drag { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--border-strong); }
+  .grip { display: inline-grid; place-items: center; width: var(--ctl-s); height: var(--ctl-h); padding: 0; border: 0; border-radius: var(--radius); background: none;
+    color: var(--dim); cursor: grab; touch-action: none; transition: color var(--fast); }
+  .drag .grip { cursor: grabbing; color: var(--text); }
+  .grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  @media (hover: hover) { .grip:hover { color: var(--text); } }
+  @media (hover: none) and (pointer: coarse) { .grip { width: 44px; } }
   .no { color: var(--dim); font-size: var(--t-fine); text-align: center; }
-  .field input { width: 100%; height: 44px; border: 0; border-radius: 0; background: transparent; padding-inline: 4px; }
+  .field input { width: 100%; height: var(--ctl-h); border: 0; border-radius: 0; background: transparent; padding-inline: 4px; }
   .field input:focus-visible { outline-offset: -2px; }
-  .tools { display: flex; gap: 2px; }
+  /* The row menu: the site's menu rows (one height, an icon, the words). */
+  .menu { display: grid; gap: 1px; }
+  .menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+  .item { display: flex; align-items: center; gap: 9px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border: 0; border-radius: var(--radius); background: none; color: var(--text);
+    font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer; transition: background-color var(--fast); }
+  .item :global(svg) { flex: none; color: var(--muted); }
+  .item.danger, .item.danger :global(svg) { color: var(--red); }
+  .item:disabled { opacity: .5; cursor: not-allowed; }
+  .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .item:active { opacity: .6; transition: none; }
+  @media (hover: hover) { .item:not(:disabled):hover { background: var(--row-hover); } }
+  @media (hover: none) and (pointer: coarse) { .item { min-height: var(--menu-row-touch); } }
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .ro { margin: 0; }
-  @media (max-width: 639.98px) {
-    .rows li { grid-template-columns: minmax(0, 1fr) auto; padding-left: 8px; }
-    .no { display: none; }
-  }
+  @media (max-width: 639.98px) { .rows li { grid-template-columns: auto 0 minmax(0, 1fr) auto; } .no { display: none; } }
 </style>

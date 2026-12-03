@@ -23,7 +23,7 @@
   <Popover label="Your account" kind="menu" align="end" width="260px" hover bind:open>
     {#snippet trigger(props)}
       <button class="who" type="button" {...props}>
-        <span class="pic"><Avatar src={who?.avatar} {name} size={24} />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}</span>
+        <span class="pic"><Avatar src={who?.avatar} {name} size={24} eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}</span>
         <span class="sr-only">Your account: <bdi>{name}</bdi>{#if whatsNew.unseen}, something new in What’s new{/if}</span>
       </button>
     {/snippet}

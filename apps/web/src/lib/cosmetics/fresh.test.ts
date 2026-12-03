@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The catalog the "server" answers with; each test sets it.
 let answer: { badges: { id: string; name: string }[]; paints: { id: string; name: string }[] } = { badges: [], paints: [] };
-vi.mock('$lib/api', () => ({ gql: vi.fn(async () => ({ cosmetics: answer })) }));
+const asked: { fetcher: unknown }[] = [];
+vi.mock('$lib/api', () => ({
+  gql: vi.fn(async () => ({ cosmetics: answer })),
+  gqlPublic: vi.fn(async (_doc: unknown, _vars: unknown, fetcher: unknown) => {
+    asked.push({ fetcher });
+    return { cosmetics: answer };
+  }),
+}));
 
 const store = await import('./store.svelte');
 type Look = import('./store.svelte').Look;
@@ -35,5 +42,17 @@ describe('refreshCosmetics', () => {
     await store.refreshCosmetics();
     expect(store.looks.A1.paint?.name).toBe('after');
     expect(store.looks.A2.paint?.name).toBe('after');
+  });
+});
+
+describe('the catalog request', () => {
+  it('goes out as a public read that checks with the API once the catalog was dropped', async () => {
+    asked.length = 0;
+    store.forgetCatalog();
+    await store.loadCatalog();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].fetcher).not.toBe(fetch);
+    await store.refreshCosmetics();
+    expect(asked[1].fetcher).not.toBe(fetch);
   });
 });

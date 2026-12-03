@@ -15,7 +15,7 @@
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { lookUp, who } from '$lib/admin/names.svelte';
   import { clean, count as fmt } from '$lib/format';
-  import { DEBOUNCE, loginHint, queryOf, searchPeople, searchable, step, topList, type Person } from './user-filter';
+  import { DEBOUNCE, loginHint, opensUp, queryOf, searchPeople, searchable, step, topList, type Person } from './user-filter';
 
   type Props = {
     /** The picked account's ID, '' for anyone. */
@@ -197,7 +197,7 @@
     const below = window.innerHeight - r.bottom;
     drop.style.left = `${left}px`;
     drop.style.width = `${w}px`;
-    if (below < 220 && r.top > below) {
+    if (opensUp(below, r.top, drop.offsetHeight)) {
       drop.style.top = '';
       drop.style.bottom = `${window.innerHeight - r.top + 4}px`;
     } else {
@@ -216,11 +216,15 @@
         /* no popover API: it is positioned fixed all the same */
       }
       const follow = () => place();
+      // The list grows and shrinks as results arrive: flip on its real height, not a guess.
+      const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(follow) : null;
+      watch?.observe(el);
       window.addEventListener('scroll', follow, true);
       window.addEventListener('resize', follow);
       return () => {
         window.removeEventListener('scroll', follow, true);
         window.removeEventListener('resize', follow);
+        watch?.disconnect();
       };
     }
     try {
@@ -370,7 +374,7 @@
     </span>
   {/if}
 
-  <div class="drop" bind:this={drop} popover="manual" hidden={!open}>
+  <div class="drop" bind:this={drop} popover="manual" hidden={!open} data-lenis-prevent>
     <div class="list" id={listId} role="listbox" aria-label={q ? `People matching ${q}` : topLabel}>
       {#if q}
         {#if pastedId}
@@ -435,13 +439,14 @@
   .drop { position: fixed; inset: auto; margin: 0; padding: 0; z-index: var(--z-pop); border: 1px solid var(--border-strong); border-radius: var(--radius-m);
     background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); overflow: hidden; }
   .drop[hidden] { display: none; }
-  .list { max-height: min(340px, 60dvh); overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
-  .group { margin: 0; padding: 8px 8px 4px; font-size: var(--t-label, .7rem); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .opt { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: var(--radius-btn); cursor: pointer; font-size: var(--t-small); }
-  .opt.id { color: var(--muted); gap: 8px; }
-  .who { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+  /* Menu density (the menu tokens in tokens.css): a 36px row holds the 24px avatar and two lines. */
+  .list { max-height: min(340px, 60dvh); overflow-y: auto; overscroll-behavior: contain; padding: var(--menu-pad); }
+  .group { margin: 0; padding: 6px var(--menu-row-pad) 4px; font-size: var(--t-label, .7rem); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .opt { display: flex; align-items: center; gap: 8px; min-height: var(--menu-row-art); padding: 2px var(--menu-row-pad); border-radius: var(--radius-btn); cursor: pointer; font-size: var(--menu-text); }
+  .opt.id { color: var(--muted); gap: 8px; min-height: var(--menu-row); }
+  .who { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 16px; }
   .who .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-  .login { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--t-fine); color: var(--muted); overflow: hidden; white-space: nowrap; }
+  .login { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; line-height: 14px; color: var(--muted); overflow: hidden; white-space: nowrap; }
   .login :global(svg) { flex: none; color: var(--dim); }
   .flag { flex: none; padding: 0 5px; border: 1px solid var(--border); border-radius: var(--radius-btn); font-size: var(--t-fine); color: var(--muted); line-height: 18px; }
   .n { flex: none; min-width: 2ch; text-align: right; font: var(--t-fine) var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -450,7 +455,7 @@
   .opt[aria-selected='true'] .who .nm { font-weight: 700; }
   .opt[aria-selected='true'] .login :global(svg) { color: var(--accent-text); }
   .opt[aria-selected='true'] .login { color: var(--text); }
-  .line { margin: 0; padding: 8px 8px 10px; color: var(--muted); font-size: var(--t-fine); overflow-wrap: anywhere; }
+  .line { margin: 0; padding: 6px var(--menu-row-pad) 8px; color: var(--muted); font-size: var(--t-fine); overflow-wrap: anywhere; }
   .mono { font-family: var(--font-mono); }
 
   @media (max-width: 639.98px) {
@@ -458,9 +463,9 @@
     .uf.labelled .field, .uf.labelled .chip { flex: 1; width: auto; max-width: none; }
     .uf:not(.labelled) .field, .uf:not(.labelled) .chip { width: 100%; max-width: none; }
     input { font-size: 16px; } /* no zoom on focus (iOS) */
-    .opt { min-height: 48px; }
     .x { width: 32px; height: 32px; }
   }
+  @media (hover: none) and (pointer: coarse) { .opt, .opt.id { min-height: 48px; font-size: var(--t-small); } }
   @media (forced-colors: active) {
     .opt[aria-selected='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
   }

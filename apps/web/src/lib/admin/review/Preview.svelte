@@ -89,7 +89,7 @@
   .sizes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .size { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 8px; min-width: 0; min-height: 156px; margin: 0; padding: 12px 6px 8px; }
   .size + .size { box-shadow: -1px 0 0 var(--border); }
-  .size .pic { display: grid; place-items: end center; min-width: 0; max-width: 100%; }
+  .size .pic { display: grid; grid-template-columns: minmax(0, 1fr); place-items: end center; min-width: 0; max-width: 100%; }
   .size img { display: block; max-width: 100%; height: auto; object-fit: contain; }
   figcaption { display: grid; justify-items: center; gap: 1px; font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
   figcaption b { color: var(--text); font-weight: 700; }

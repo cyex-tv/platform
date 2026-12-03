@@ -17,8 +17,10 @@
   // Leaving the page sends what is waiting.
   //
   // The picked upload opens in the inspector: beside the list on very wide windows, otherwise in
-  // a drawer (a bottom sheet on phones). Keys: J/K (and the arrows) move, Enter opens, A approves,
-  // B approves both, R rejects, P/D/N the single decisions, X selects, U undoes, Esc clears.
+  // a drawer (a bottom sheet on phones). Keys (review-keys.ts, shown in a line under the toolbar):
+  // N or J next, K previous (and the arrows), Enter opens, A approves, B approves both, R rejects
+  // and then 1-9 sends a ready reason, P / Shift+P / D the single decisions, X selects, U undoes,
+  // Esc clears. Every filter (uploader, sort, order, origin) is in the one Filters popover.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchWith, gql } from '$lib/api';
@@ -51,7 +53,9 @@
   import Drawer from '$lib/admin/review/Drawer.svelte';
   import ReasonPicker from '$lib/admin/review/ReasonPicker.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
-  import { REVIEW_DETAIL_KEYS, REVIEW_KEYS } from '$lib/admin/review-keys';
+  import { keyHints, moveOfKey, REVIEW_DETAIL_KEYS, REVIEW_KEYS, TYPING } from '$lib/admin/review-keys';
+  import Popover from '$lib/components/Popover.svelte';
+  import { shortcuts } from '$lib/shell/shortcuts.svelte';
   import { registerShortcuts } from '$lib/shell/shortcuts.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { dismiss, fail, notify } from '$lib/tool/notices.svelte';
@@ -153,6 +157,9 @@
   // Filters set beyond the tab and the search: the count on the narrow Filters button.
   const filtersSet = $derived((uploader ? 1 : 0) + (p.has('sort') ? 1 : 0) + (p.has('order') ? 1 : 0) + (origin.region ? 1 : 0) + (origin.country ? 1 : 0) + (origin.script ? 1 : 0));
   const originSet = $derived(!!(origin.region || origin.country || origin.script));
+  const clearFilters = () => go({ uploader: null, sort: null, order: null, region: null, country: null, script: null });
+  // The keys under the toolbar: what a reviewer presses all day, each also a button on screen.
+  const hints = $derived(keyHints(mode, resolved, reasons.length));
   let filtersOpen = $state(false);
 
   // Verdicts waiting out their undo time, and the uploads in them.
@@ -266,7 +273,6 @@
     }
   }
 
-  const TYPING = 'input, textarea, select, [contenteditable], [role="radiogroup"], [role="menu"], [role="menuitem"]';
   function onkeydown(ev: KeyboardEvent) {
     if (ev.defaultPrevented || !items.length) return;
     const openDialog = document.querySelector('dialog[open]');
@@ -288,9 +294,9 @@
     const onButton = !!t?.closest('a, button');
     const inPanel = !!openDialog || !!t?.closest('[data-inspector]');
 
-    // Moving: J/K everywhere; the arrows by view (grid in two directions, list up and down, focus
-    // and the inspector left and right).
-    let delta: 1 | -1 | null = k === 'j' ? 1 : k === 'k' ? -1 : null;
+    // Moving: N or J next and K previous, everywhere; the arrows by view (grid in two directions,
+    // list up and down, focus and the inspector left and right).
+    let delta: 1 | -1 | null = moveOfKey(ev.key, { shift: ev.shiftKey });
     if (delta === null && (view === 'focus' || inPanel)) delta = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : null;
     if (delta === null && view !== 'focus' && !inPanel) {
       if (view === 'grid') {
@@ -319,8 +325,8 @@
     } else if (k === 'u' && !ev.repeat && waiting.size) {
       ev.preventDefault();
       undo([...waiting.keys()].pop()!);
-    } else if (!resolved && !ev.repeat && !ev.shiftKey) {
-      const a = actionOfKey(ev.key, mode, reviewer);
+    } else if (!resolved && !ev.repeat) {
+      const a = actionOfKey(ev.key, mode, reviewer, ev.shiftKey);
       if (a) {
         ev.preventDefault();
         act(e, a);
@@ -545,54 +551,79 @@
         {#if editReasons}<a class="ui-btn secondary small reasons" href="/admin/review/reasons" aria-label="Rejection reasons" title="Rejection reasons"><Icon name="settings" size={15} /><span>Rejection reasons</span></a>{/if}
       {/snippet}
       {#snippet tools()}
-        <div class="tb"><div class="tbi">
+        <div class="tb">
           <div class="tabs"><Segmented label="Queue" size="s" options={TABS} value={tab} onchange={(v) => go({ tab: v === 'pending' ? null : v, sort: null, order: null })} /></div>
-          <div class="find-row">
+          <div class="find-row ui-compact">
             <label class="adm-find find">
               <Icon name="search" size={15} />
               <span class="sr-only">Search by emote or uploader</span>
               <input class="ui-input" type="search" bind:value={search} oninput={onsearch} placeholder="Emote or uploader…" autocomplete="off" spellcheck="false" maxlength="100" />
             </label>
-            <button class="ui-btn secondary small ftoggle" type="button" aria-expanded={filtersOpen} aria-controls="review-filters" onclick={() => (filtersOpen = !filtersOpen)}>
-              <Icon name="sliders" size={15} /><span>Filters</span>{#if filtersSet}<span class="fc adm-num">{filtersSet}</span>{/if}
-            </button>
-          </div>
-          <div class="filters" id="review-filters" class:open={filtersOpen}>
-            <UserFilter label="Uploader" hideLabel placeholder="Any uploader" width="180px" value={uploader} onchange={(id) => go({ uploader: id || null })}
-              top={topUploaders} topKey="{tab}|{p.get('q') ?? ''}" topLabel="Most uploads here" />
-            <select class="ui-input pick" aria-label="Sort" value={sort} onchange={(e) => go({ sort: e.currentTarget.value })}>
-              <option value="uploaded">Upload date</option>
-              {#if resolved}<option value="reviewed">Review date</option>{/if}
-              <option value="uploader">Uploader</option>
-              <option value="name">Name</option>
-            </select>
-            <select class="ui-input pick" aria-label="Order" value={desc ? 'desc' : 'asc'} onchange={(e) => go({ order: e.currentTarget.value })}>
-              {#if byText}
-                <option value="asc">A to Z</option>
-                <option value="desc">Z to A</option>
-              {:else}
-                <option value="desc">Newest first</option>
-                <option value="asc">Oldest first</option>
-              {/if}
-            </select>
-            <select class="ui-input pick og" aria-label="Region" value={origin.region ?? ''} onchange={(e) => go({ region: e.currentTarget.value || null })}>
-              <option value="">Any region</option>
-              {#each regionOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-            </select>
-            <select class="ui-input pick og" aria-label="Country" value={origin.country ?? ''} onchange={(e) => go({ country: e.currentTarget.value || null })}>
-              <option value="">Any country</option>
-              {#each countryOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-            </select>
-            <select class="ui-input pick og" aria-label="Name script" value={origin.script ?? ''} onchange={(e) => go({ script: e.currentTarget.value || null })}>
-              <option value="">Any script</option>
-              {#each scriptOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-            </select>
+            <Popover label="Filters" align="end" width="320px" sheet bind:open={filtersOpen}>
+              {#snippet trigger(props)}
+                <button class="ui-btn secondary small ftoggle" type="button" {...props} aria-label={filtersSet ? `Filters, ${filtersSet} set` : 'Filters'}>
+                  <Icon name="sliders" size={15} /><span>Filters</span>{#if filtersSet}<span class="fc adm-num" aria-hidden="true">{filtersSet}</span>{/if}
+                </button>
+              {/snippet}
+              <div class="fl ui-compact" id="review-filters">
+              <label class="fr"><span class="ui-label">Sort</span>
+                <select class="ui-input" aria-label="Sort" value={sort} onchange={(e) => go({ sort: e.currentTarget.value })}>
+                  <option value="uploaded">Upload date</option>
+                  {#if resolved}<option value="reviewed">Review date</option>{/if}
+                  <option value="uploader">Uploader</option>
+                  <option value="name">Name</option>
+                </select>
+              </label>
+              <label class="fr"><span class="ui-label">Order</span>
+                <select class="ui-input" aria-label="Order" value={desc ? 'desc' : 'asc'} onchange={(e) => go({ order: e.currentTarget.value })}>
+                  {#if byText}
+                    <option value="asc">A to Z</option>
+                    <option value="desc">Z to A</option>
+                  {:else}
+                    <option value="desc">Newest first</option>
+                    <option value="asc">Oldest first</option>
+                  {/if}
+                </select>
+              </label>
+              <label class="fr"><span class="ui-label">Region</span>
+                <select class="ui-input" aria-label="Region" value={origin.region ?? ''} onchange={(e) => go({ region: e.currentTarget.value || null })}>
+                  <option value="">Any region</option>
+                  {#each regionOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+                </select>
+              </label>
+              <label class="fr"><span class="ui-label">Country</span>
+                <select class="ui-input" aria-label="Country" value={origin.country ?? ''} onchange={(e) => go({ country: e.currentTarget.value || null })}>
+                  <option value="">Any country</option>
+                  {#each countryOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+                </select>
+              </label>
+              <label class="fr"><span class="ui-label">Name script</span>
+                <select class="ui-input" aria-label="Name script" value={origin.script ?? ''} onchange={(e) => go({ script: e.currentTarget.value || null })}>
+                  <option value="">Any script</option>
+                  {#each scriptOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+                </select>
+              </label>
+                <div class="fr"><span class="ui-label">Uploader</span>
+                <UserFilter label="Uploader" hideLabel placeholder="Any uploader" width="100%" value={uploader} onchange={(id) => go({ uploader: id || null })}
+                  top={topUploaders} topKey="{tab}|{p.get('q') ?? ''}" topLabel="Most uploads here" />
+                </div>
+              </div>
+              {#snippet footer()}
+                <button class="ui-btn ghost small" type="button" disabled={!filtersSet} onclick={clearFilters}>Clear filters</button>
+              {/snippet}
+            </Popover>
             <IconButton label="Refresh" icon="refresh" variant="outline" tip="bottom-end" disabled={L.loading} onclick={() => L.reload()} />
           </div>
-        </div></div>
+        </div>
       {/snippet}
     </Bar>
-    <p class="sr-only" id="queue-keys">J and K or the arrow keys move between uploads. Enter opens one. A approves the public listing, B approves listing and personal use, R rejects, P approves personal use only, D denies the listing, N denies personal use. X selects uploads for bulk actions. U undoes the last verdict while its toast is visible.</p>
+    {#if items.length}
+      <div class="keys" aria-hidden="true">
+        {#each hints as h (h.keys)}<span class="kh"><kbd>{h.keys}</kbd>{h.label}</span>{/each}
+        <button class="kh all" type="button" tabindex="-1" onclick={() => (shortcuts.open = true)}><kbd>?</kbd>All keys</button>
+      </div>
+    {/if}
+    <p class="sr-only" id="queue-keys">N or J moves to the next upload, K to the previous one; the arrow keys move too. Enter opens one. A approves the public listing, B approves listing and personal use, R rejects: then a number key sends that ready reason and Enter sends none. P approves personal use only, Shift+P denies it, D denies the listing. X selects uploads for bulk actions. U undoes the last verdict while its toast is visible. Question mark lists every key.</p>
 
     <LoadGate source={L} label="Loading queue…">
       {#snippet children()}
@@ -656,7 +687,7 @@
 <Drawer bind:open={drawerOpen} label="Upload">{@render inspector(true)}</Drawer>
 
 <ReasonPicker bind:this={reasonPicker} title={reasonTitle} action={asking?.action === 'reject' ? 'Reject' : 'Deny'} presets={reasons}
-  hint={asking && asking.es.length > 1 ? 'Optional. Shown to each uploader.' : 'Optional. Shown to the uploader.'} onsubmit={submitReason} />
+  hint={asking && asking.es.length > 1 ? 'Optional. Shown to each uploader.' : 'Optional. Shown to the uploader.'} quick onsubmit={submitReason} />
 
 <style>
   /* The queue, and on very wide windows the inspector beside it (the admin Split's shape). */
@@ -679,27 +710,28 @@
     .reasons { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   }
 
-  /* The toolbar: tabs, search and filters in one row where they fit; narrower, the filters fold
-     behind a Filters button under the search. Never wider than the column. */
-  .tb { flex: 1 1 100%; min-width: 0; container-type: inline-size; }
-  .tbi { display: grid; grid-template-columns: auto minmax(200px, 1fr) auto; align-items: center; gap: 8px; min-width: 0; }
-  .tabs { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  /* The toolbar: tabs, then the search with Filters and Refresh beside it; they wrap under the tabs
+     when the row is short. Every filter lives in the one Filters popover (a sheet on phones). */
+  .tb { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .tabs { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .find-row { display: flex; gap: 8px; min-width: 0; }
+  .find-row { flex: 1 1 320px; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .find { flex: 1 1 auto; min-width: 0; max-width: none !important; }
-  .ftoggle { display: none; flex: none; }
+  .ftoggle { flex: none; }
   .fc { min-width: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--neutral-chip); font-size: 11px; line-height: 18px; text-align: center; }
-  .filters { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .pick { flex: none; width: auto; padding-left: 10px; }
-  /* Origin selects: a long region or country name is cut, not the row widened. */
-  .og { max-width: 150px; text-overflow: ellipsis; }
-  @container (max-width: 1460px) {
-    .tbi { grid-template-columns: minmax(0, 1fr); }
-    .ftoggle { display: inline-flex; }
-    .filters { display: none; flex-wrap: wrap; }
-    .filters.open { display: flex; }
-    .filters > :global(*) { flex: 1 1 160px; min-width: 0; }
-    .filters > :global(.ib) { flex: none; }
-    .og { max-width: none; }
-  }
+  .fl { display: grid; gap: 8px; padding: 4px; }
+  .fr { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; }
+  .fr > :global(*) { min-width: 0; }
+  .fr select { padding-top: 0; padding-bottom: 0; }
+  @media (max-width: 479.98px) { .ftoggle span:not(.fc) { display: none; } }
+
+  /* The keys, one quiet line under the toolbar: a reminder for a mouse hand, gone on touch. */
+  .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 28px; margin: -6px 0 6px; font-size: var(--t-fine); color: var(--dim); }
+  .kh { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; white-space: nowrap; }
+  .kh kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--surface); font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--muted); }
+  .kh.all { margin-left: auto; cursor: pointer; }
+  .kh.all:active { opacity: .6; }
+  @media (hover: hover) { .kh.all:hover { color: var(--text); } }
+  @media (hover: none) and (pointer: coarse) { .keys { display: none; } }
 </style>
