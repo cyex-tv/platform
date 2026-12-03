@@ -17,6 +17,7 @@ mod account;
 mod activity;
 mod admin;
 mod audit;
+mod avatars;
 mod channels;
 mod cosmetics;
 mod developers;
@@ -71,6 +72,7 @@ pub struct Query(
     admin::AdminQuery,
     entitlements::EntitlementQuery,
     roles::RoleQuery,
+    avatars::AvatarQuery,
 );
 
 // The root mutation: one object per area, merged in the order the schema lists the fields.
@@ -92,6 +94,7 @@ pub struct Mutation(
     account::AccountSessionMutation,
     developers::DeveloperMutation,
     roles::RoleMutation,
+    avatars::AvatarMutation,
 );
 
 pub type ApiSchema = Schema<Query, Mutation, Subscription>;

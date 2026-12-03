@@ -36,7 +36,7 @@ Every account shows the picture of the Twitch or Kick account it goes by. The ow
 - The same bytes uploaded again by the same account reuse its row (moved to the front, made current) instead of taking a slot.
 
 ### Moderation
-- `avatars.remove`: remove a user's current custom picture (and so its content everywhere), reason required, audited `avatar.removed`, the owner notified `avatar_removed` ("Your profile picture was removed by staff." with the reason). The account falls back to its connection's picture.
+- `avatars.remove`: remove a user's current custom picture (and so its content everywhere), reason required, audited `avatar.removed`, the owner notified `account.avatar_removed` ("Your profile picture was removed by staff." with the reason). The account falls back to its connection's picture.
 - `avatars.restrict`: stop an account uploading, for good or until a time (the same 10-year cap and time format as other restrictions), reason required, audited `avatar.restricted` / `avatar.restriction_lifted`; optional `removeCurrent` removes the current picture in the same step (with `avatars.remove` too). The admin account page shows the running restriction (who, when, why, until) with Lift. The user sees "You can't upload profile pictures until 2026/12/24" or "You can't upload profile pictures anymore" in the settings tab; their existing pictures stay unless staff also removed them.
 - The same guards as other restrictions: not the owner, not yourself, not an account at or above your highest role.
 - Both permissions are new and granted by migration to every role that holds `users.restrict` today, with that role's effect.
