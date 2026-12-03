@@ -12,7 +12,10 @@ use cyex_tv_worker::{Ctx, Limits};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The worker serves no HTTP; the bind address is unused.
-    let cfg = Config::from_env(SocketAddr::from(([127, 0, 0, 1], 0)))?;
+    let mut cfg = Config::from_env(SocketAddr::from(([127, 0, 0, 1], 0)))?;
+    // The hourly clean-up outlasts the api's 5 s statement timeout; the worker has its own.
+    cfg.db_statement_timeout =
+        cyex_tv_worker::worker_statement_timeout(|name| std::env::var(name).ok())?;
     logging::init(&cfg.log_filter, cfg.log_format);
     // The media limits and size ladder (`CYEX_TV_LIMIT_*`); the api reads the same variables.
     cyex_tv_media::config::MediaConfig::init_from_env()?;

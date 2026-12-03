@@ -123,7 +123,7 @@
       <IconButton icon="search" label="Search" tip="none" onclick={openPhoneSearch} />
       {#if me}<NotificationBell phone />{:else if !session.known}<span class="bell-hold" aria-hidden="true"></span>{/if}
       <button class="menu-btn" type="button" aria-label={me && whatsNew.unseen ? 'Menu, new updates' : 'Menu'} aria-expanded={menu} aria-haspopup="dialog" onclick={() => (menu = true)}>
-        {#if me}<Avatar src={who?.avatar} name={clean(who?.displayName)} size={28} />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}{:else}<Icon name="menu" size={18} />{/if}
+        {#if me}<Avatar src={who?.avatar} name={clean(who?.displayName)} size={28} eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}{:else}<Icon name="menu" size={18} />{/if}
       </button>
     </div>
 

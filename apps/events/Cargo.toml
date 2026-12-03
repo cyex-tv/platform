@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum.workspace = true
+bytes.workspace = true
 chrono.workspace = true
 cyex-tv-db.workspace = true
 cyex-tv-hub.workspace = true

@@ -1129,7 +1129,7 @@ export type MyRolesQuery = { me: { id: string, roles: Array<{ id: string, name: 
 export type MeQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
+export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, importPromptSeen: boolean, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
 
 export type AccountActivityQueryVariables = Exact<{
   accountId: string;
@@ -1841,11 +1841,6 @@ export type ImportJobQueryVariables = Exact<{
 
 
 export type ImportJobQuery = { importJob: { id: string, provider: ImportProvider, state: ImportJobState, total: number, done: number, imported: number, skipped: number, failed: number, error: string | null, createdAt: string, finishedAt: string | null, items: Array<{ externalId: string, name: string, outcome: ImportOutcome, reason: string | null, emoteId: string | null }> } };
-
-export type ImportPromptSeenQueryVariables = Exact<{ [key: string]: never; }>;
-
-
-export type ImportPromptSeenQuery = { me: { id: string, importPromptSeen: boolean } };
 
 export type DismissImportPromptMutationVariables = Exact<{ [key: string]: never; }>;
 
@@ -3657,6 +3652,7 @@ export const MeDocument = new TypedDocumentString(`
     createdAt
     permissions
     displayPlatform
+    importPromptSeen
     identities {
       platform
       platformUserId
@@ -5939,14 +5935,6 @@ export const ImportJobDocument = new TypedDocumentString(`
     emoteId
   }
 }`) as unknown as TypedDocumentString<ImportJobQuery, ImportJobQueryVariables>;
-export const ImportPromptSeenDocument = new TypedDocumentString(`
-    query ImportPromptSeen {
-  me {
-    id
-    importPromptSeen
-  }
-}
-    `) as unknown as TypedDocumentString<ImportPromptSeenQuery, ImportPromptSeenQueryVariables>;
 export const DismissImportPromptDocument = new TypedDocumentString(`
     mutation DismissImportPrompt {
   dismissImportPrompt

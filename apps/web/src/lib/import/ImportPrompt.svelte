@@ -7,7 +7,8 @@
   import { onMount, tick } from 'svelte';
   import { gql } from '$lib/api';
   import Dialog from '$lib/components/Dialog.svelte';
-  import { DISMISS_IMPORT_PROMPT, IMPORT_PROMPT_SEEN, IMPORT_SOURCES } from '$lib/queries';
+  import { DISMISS_IMPORT_PROMPT, IMPORT_SOURCES } from '$lib/queries';
+  import { session } from '$lib/tool/session.svelte';
   import { promptAllowedOn, promptText, shouldPrompt } from './flow';
   import { openImport } from './import.svelte';
 
@@ -24,7 +25,8 @@
   onMount(() => {
     let gone = false;
     (async () => {
-      const seen = (await gql(IMPORT_PROMPT_SEEN, {})).me?.importPromptSeen ?? true;
+      // Whether it was dismissed already comes with the account (`Me`): no request of its own.
+      const seen = session.me?.importPromptSeen ?? true;
       if (seen || gone) return;
       const sources = (await gql(IMPORT_SOURCES, {})).importSources;
       if (gone || !shouldPrompt(seen, sources)) return;
@@ -49,6 +51,7 @@
   function dismiss() {
     if (dismissed) return;
     dismissed = true;
+    if (session.me) session.me.importPromptSeen = true;
     void gql(DISMISS_IMPORT_PROMPT, {}).catch(() => {});
   }
 

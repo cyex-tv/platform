@@ -130,13 +130,24 @@ pub async fn get(conn: &mut PgConnection, id: i64) -> DbResult<Option<Job>> {
     )
 }
 
-/// Removes finished jobs older than `cutoff`. Failed ones are kept for a look.
+/// Removes finished jobs older than `cutoff`, 10 000 at a time. Failed ones are kept for a look.
 pub async fn delete_done_before(conn: &mut PgConnection, cutoff: DateTime<Utc>) -> DbResult<u64> {
-    let done = sqlx::query("DELETE FROM jobs WHERE state = 'done' AND updated_at < $1")
+    let mut n = 0;
+    loop {
+        let done = sqlx::query(
+            "DELETE FROM jobs WHERE ctid IN (
+                 SELECT ctid FROM jobs
+                 WHERE state = 'done' AND updated_at < $1 LIMIT 10000)",
+        )
         .bind(cutoff)
-        .execute(conn)
-        .await?;
-    Ok(done.rows_affected())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        n += done;
+        if done < 10_000 {
+            return Ok(n);
+        }
+    }
 }
 
 /// Jobs not yet done, by kind and state, for metrics. A queued job is `due` once its

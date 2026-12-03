@@ -589,50 +589,115 @@ pub async fn erase_due_accounts(db: &PgPool) -> Result<u64, cyex_tv_db::DbError>
 /// the search ranking, the trending counts and every stored channel count. The worker's loop also runs [`cancel_stale_checkouts`] after it.
 pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
     let mut conn = db.acquire().await?;
-    let sessions = sessions::delete_expired(&mut conn).await?;
-    let states = oauth_states::delete_expired(&mut conn).await?;
-    // Trending (ADR 0004): count channel adds from the outbox first, then it may be pruned. A
-    // failure stops here, so nothing is pruned before it is counted.
-    let trending = search::rollup_channel_adds(&mut conn).await?;
-    let events =
-        outbox::delete_older_than(&mut conn, Utc::now() - chrono::Duration::hours(48)).await?;
+    // Every step runs on its own: one that fails is logged by name and the rest still run; the
+    // run reports an error at the end if any failed (see [`Steps`]).
+    let mut steps = Steps::default();
+    let sessions = steps
+        .record("sessions", sessions::delete_expired(&mut conn).await)
+        .unwrap_or(0);
+    let states = steps
+        .record(
+            "oauth_states",
+            oauth_states::delete_expired(&mut conn).await,
+        )
+        .unwrap_or(0);
+    // Trending (ADR 0004): count channel adds from the outbox first, then it may be pruned. If
+    // counting fails, the outbox is left alone, so nothing is pruned before it is counted.
+    let trending = steps.record("trending", search::rollup_channel_adds(&mut conn).await);
+    let events = if trending.is_some() {
+        steps
+            .record(
+                "outbox",
+                outbox::delete_older_than(&mut conn, Utc::now() - chrono::Duration::hours(48))
+                    .await,
+            )
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let trending = trending.unwrap_or(0);
     // Delta sync (ADR 0035): a week of set changes, at most the last 1.000 versions of a set.
-    let set_changes = cyex_tv_db::sets::prune_changes(
-        &mut conn,
-        Utc::now() - chrono::Duration::days(cyex_tv_db::sets::CHANGES_KEEP_DAYS),
-        cyex_tv_db::sets::CHANGES_KEEP_VERSIONS,
-    )
-    .await?;
-    let done = jobs::delete_done_before(&mut conn, Utc::now() - chrono::Duration::days(7)).await?;
-    let sockets =
-        event_sessions::delete_older_than(&mut conn, Utc::now() - chrono::Duration::hours(24))
-            .await?;
-    let paddle_events = shop::delete_events_before(
-        &mut conn,
-        Utc::now() - chrono::Duration::days(PADDLE_EVENT_DAYS),
-    )
-    .await?;
-    let idempotency_keys = idempotency::delete_older_than(
-        &mut conn,
-        Utc::now() - chrono::Duration::hours(idempotency::KEEP_HOURS),
-    )
-    .await?;
+    let set_changes = steps
+        .record(
+            "set_changes",
+            cyex_tv_db::sets::prune_changes(
+                &mut conn,
+                Utc::now() - chrono::Duration::days(cyex_tv_db::sets::CHANGES_KEEP_DAYS),
+                cyex_tv_db::sets::CHANGES_KEEP_VERSIONS,
+            )
+            .await,
+        )
+        .unwrap_or(0);
+    let done = steps
+        .record(
+            "jobs",
+            jobs::delete_done_before(&mut conn, Utc::now() - chrono::Duration::days(7)).await,
+        )
+        .unwrap_or(0);
+    let sockets = steps
+        .record(
+            "event_sessions",
+            event_sessions::delete_older_than(&mut conn, Utc::now() - chrono::Duration::hours(24))
+                .await,
+        )
+        .unwrap_or(0);
+    let paddle_events = steps
+        .record(
+            "paddle_events",
+            shop::delete_events_before(
+                &mut conn,
+                Utc::now() - chrono::Duration::days(PADDLE_EVENT_DAYS),
+            )
+            .await,
+        )
+        .unwrap_or(0);
+    let idempotency_keys = steps
+        .record(
+            "idempotency_keys",
+            idempotency::delete_older_than(
+                &mut conn,
+                Utc::now() - chrono::Duration::hours(idempotency::KEEP_HOURS),
+            )
+            .await,
+        )
+        .unwrap_or(0);
     // Search ranking (ADR 0004): channels showing each emote.
-    let ranked = search::refresh_popularity(&mut conn).await?;
+    let ranked = steps
+        .record("popularity", search::refresh_popularity(&mut conn).await)
+        .unwrap_or(0);
     // Stored channel counts, all of them (the minutely refresh only does the queued ones).
-    let counts_reconciled = channel_counts::reconcile_all(&mut conn).await?;
+    let counts_reconciled = steps
+        .record(
+            "channel_counts",
+            channel_counts::reconcile_all(&mut conn).await,
+        )
+        .unwrap_or(0);
     // Developer platform (ADR 0033, 0034): key usage past the 30 days shown, and deliveries
     // whose job was lost.
-    let key_usage = cyex_tv_db::api_keys::delete_usage_before(
-        &mut conn,
-        Utc::now().date_naive() - chrono::Duration::days(31),
-    )
-    .await?;
-    let stale_deliveries = cyex_tv_db::webhooks::fail_stale(&mut conn).await?;
+    let key_usage = steps
+        .record(
+            "api_key_usage",
+            cyex_tv_db::api_keys::delete_usage_before(
+                &mut conn,
+                Utc::now().date_naive() - chrono::Duration::days(31),
+            )
+            .await,
+        )
+        .unwrap_or(0);
+    let stale_deliveries = steps
+        .record(
+            "stale_deliveries",
+            cyex_tv_db::webhooks::fail_stale(&mut conn).await,
+        )
+        .unwrap_or(0);
     drop(conn);
-    let orders_expired = expire_orders(db).await?;
-    let refunds_reverted = revert_refunds(db).await?;
-    let accounts_erased = erase_due_accounts(db).await?;
+    let orders_expired = steps.record("orders", expire_orders(db).await).unwrap_or(0);
+    let refunds_reverted = steps
+        .record("refunds", revert_refunds(db).await)
+        .unwrap_or(0);
+    let accounts_erased = steps
+        .record("erase_accounts", erase_due_accounts(db).await)
+        .unwrap_or(0);
     tracing::info!(
         sessions,
         states,
@@ -652,7 +717,61 @@ pub async fn clean_up(db: &PgPool) -> Result<(), cyex_tv_db::DbError> {
         stale_deliveries,
         "cleaned up"
     );
-    Ok(())
+    steps.finish()
+}
+
+/// The worker's own database statement timeout: its clean-up runs statements that take far
+/// longer than a request may (`CYEX_TV_DB_STATEMENT_TIMEOUT_MS` is the api's 5 s).
+pub const WORKER_STATEMENT_TIMEOUT_VAR: &str = "CYEX_TV_WORKER_DB_STATEMENT_TIMEOUT_MS";
+
+/// The default of [`WORKER_STATEMENT_TIMEOUT_VAR`].
+pub const WORKER_STATEMENT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Reads [`WORKER_STATEMENT_TIMEOUT_VAR`] (milliseconds) from `get`; the default when unset.
+pub fn worker_statement_timeout(get: impl Fn(&str) -> Option<String>) -> Result<Duration, String> {
+    match get(WORKER_STATEMENT_TIMEOUT_VAR) {
+        None => Ok(WORKER_STATEMENT_TIMEOUT),
+        Some(raw) => raw
+            .trim()
+            .parse::<u64>()
+            .map(Duration::from_millis)
+            .map_err(|err| format!("{WORKER_STATEMENT_TIMEOUT_VAR}: {err}")),
+    }
+}
+
+/// The outcome of the steps of one clean-up run. A step that fails is logged with its name and
+/// the others still run; [`Steps::finish`] then reports one error naming every step that failed.
+#[derive(Default)]
+struct Steps {
+    failed: Vec<&'static str>,
+}
+
+impl Steps {
+    /// The step's result, or `None` after logging its error.
+    fn record<T, E: std::fmt::Display>(
+        &mut self,
+        step: &'static str,
+        result: Result<T, E>,
+    ) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(err) => {
+                tracing::error!(step, error = %err, "clean-up step failed");
+                self.failed.push(step);
+                None
+            }
+        }
+    }
+
+    fn finish(self) -> Result<(), cyex_tv_db::DbError> {
+        if self.failed.is_empty() {
+            return Ok(());
+        }
+        Err(cyex_tv_db::DbError::Sqlx(sqlx::Error::Protocol(format!(
+            "clean-up steps failed: {}",
+            self.failed.join(", ")
+        ))))
+    }
 }
 
 /// How often the queued channel counts are recounted ([`refresh_channel_counts`]).
@@ -737,6 +856,37 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failing_clean_up_step_does_not_stop_the_rest() {
+        let mut steps = Steps::default();
+        let mut ran = Vec::new();
+        for (name, fails) in [("a", false), ("b", true), ("c", false), ("d", true)] {
+            let result: Result<u64, String> = if fails { Err("boom".into()) } else { Ok(1) };
+            if steps.record(name, result).is_some() {
+                ran.push(name);
+            }
+        }
+        // Every step was tried, the successful ones counted, and the run still reports failure.
+        assert_eq!(ran, ["a", "c"]);
+        let err = steps.finish().unwrap_err().to_string();
+        assert!(err.contains("b, d"), "{err}");
+        assert!(Steps::default().finish().is_ok());
+    }
+
+    #[test]
+    fn the_worker_statement_timeout_defaults_to_two_minutes() {
+        assert_eq!(
+            worker_statement_timeout(|_| None),
+            Ok(Duration::from_secs(120))
+        );
+        let set = |v: &'static str| move |_: &str| Some(v.to_owned());
+        assert_eq!(
+            worker_statement_timeout(set(" 30000 ")),
+            Ok(Duration::from_secs(30))
+        );
+        assert!(worker_statement_timeout(set("soon")).is_err());
+    }
 
     #[test]
     fn a_job_decodes_under_the_limits_stored_on_it_cut_at_the_ceiling() {

@@ -611,22 +611,31 @@ impl EmoteSearch for PgSearch {
 }
 
 /// Recomputes `popularity`: channels whose active set holds the emote. Returns rows changed.
+/// The used set is computed once; emotes in it change when the count differs, and the others
+/// drop to zero when they were above it.
 pub async fn refresh_popularity(conn: &mut PgConnection) -> DbResult<u64> {
-    let done = sqlx::query(
+    let changed: i64 = sqlx::query_scalar(
         "WITH used AS (
              SELECT m.emote_id, count(DISTINCT c.id)::integer AS n
              FROM channels c
              JOIN emote_set_members m ON m.set_id = c.active_set_id
              GROUP BY m.emote_id
+         ), raised AS (
+             UPDATE emotes e SET popularity = u.n
+             FROM used u
+             WHERE e.id = u.emote_id AND e.popularity <> u.n
+             RETURNING 1
+         ), zeroed AS (
+             UPDATE emotes e SET popularity = 0
+             WHERE e.popularity > 0
+               AND NOT EXISTS (SELECT 1 FROM used u WHERE u.emote_id = e.id)
+             RETURNING 1
          )
-         UPDATE emotes e SET popularity = coalesce(u.n, 0)
-         FROM emotes e2
-         LEFT JOIN used u ON u.emote_id = e2.id
-         WHERE e.id = e2.id AND e.popularity <> coalesce(u.n, 0)",
+         SELECT (SELECT count(*) FROM raised) + (SELECT count(*) FROM zeroed)",
     )
-    .execute(conn)
+    .fetch_one(conn)
     .await?;
-    Ok(done.rows_affected())
+    Ok(u64::try_from(changed).unwrap_or(0))
 }
 
 /// Adds the hourly buckets of `emote_channel_adds` up from the events outbox: how many distinct

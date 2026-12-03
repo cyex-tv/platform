@@ -15,7 +15,7 @@
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { lookUp, who } from '$lib/admin/names.svelte';
   import { clean, count as fmt } from '$lib/format';
-  import { DEBOUNCE, loginHint, queryOf, searchPeople, searchable, step, topList, type Person } from './user-filter';
+  import { DEBOUNCE, loginHint, opensUp, queryOf, searchPeople, searchable, step, topList, type Person } from './user-filter';
 
   type Props = {
     /** The picked account's ID, '' for anyone. */
@@ -197,7 +197,7 @@
     const below = window.innerHeight - r.bottom;
     drop.style.left = `${left}px`;
     drop.style.width = `${w}px`;
-    if (below < 220 && r.top > below) {
+    if (opensUp(below, r.top, drop.offsetHeight)) {
       drop.style.top = '';
       drop.style.bottom = `${window.innerHeight - r.top + 4}px`;
     } else {
@@ -216,11 +216,15 @@
         /* no popover API: it is positioned fixed all the same */
       }
       const follow = () => place();
+      // The list grows and shrinks as results arrive: flip on its real height, not a guess.
+      const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(follow) : null;
+      watch?.observe(el);
       window.addEventListener('scroll', follow, true);
       window.addEventListener('resize', follow);
       return () => {
         window.removeEventListener('scroll', follow, true);
         window.removeEventListener('resize', follow);
+        watch?.disconnect();
       };
     }
     try {

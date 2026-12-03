@@ -61,8 +61,6 @@ beforeEach(() => {
   gql.mockReset();
   gql.mockImplementation(async (doc: unknown, v: Record<string, any>) => {
     switch (op(doc)) {
-      case 'ImportPromptSeen':
-        return { me: { id: 'ME', importPromptSeen: seen } };
       case 'DismissImportPrompt':
         seen = true;
         return { dismissImportPrompt: true };
@@ -82,7 +80,7 @@ beforeEach(() => {
     }
     throw new Error(`not in this test: ${op(doc)}`);
   });
-  session.me = { id: 'ME', identities: [{ displayName: 'me' }], permissions: [], roles: [] } as unknown as typeof session.me;
+  session.me = { id: 'ME', importPromptSeen: false, identities: [{ displayName: 'me' }], permissions: [], roles: [] } as unknown as typeof session.me;
 });
 
 const calls = (name: string) => gql.mock.calls.filter((c) => op(c[0]) === name);
@@ -96,10 +94,10 @@ describe('the sign-up prompt', () => {
   });
 
   it('never shows once dismissed', async () => {
-    seen = true;
+    session.me!.importPromptSeen = true;
     render(ImportPrompt);
-    await waitFor(() => expect(calls('ImportPromptSeen').length).toBe(1));
     await new Promise((r) => setTimeout(r, 0));
+    expect(calls('ImportPromptSeen').length).toBe(0);
     expect(dialogOpen()).toBeNull();
     expect(calls('ImportSources').length).toBe(0);
   });
