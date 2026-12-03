@@ -5,16 +5,20 @@
 //! we stored is another product's (the same Polar organisation may sell other things) and is
 //! ignored.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use cyex_tv_db::polar_subscriptions::{self as db, PolarSubscriptionRow, Seen};
 use cyex_tv_db::{ids, subscriptions};
 use cyex_tv_shared::error::ApiResult;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
+use uuid::Uuid;
 
 use crate::catalog::db_error;
-use crate::errors::{Audit, record_audit};
-use crate::polar::{Polar, PolarError};
+use crate::errors::{Audit, record_audit, sqlx_error};
+use crate::polar::PolarError;
+use crate::state::AppState;
 use crate::views::time;
 
 /// Polar's subscription ID in an order payload.
@@ -186,14 +190,88 @@ pub async fn subscription_event(
     db::record(conn, row.id, &seen).await.map_err(db_error)
 }
 
+/// A subscription to revoke at Polar once the webhook's transaction is committed: no call to
+/// Polar is made while it holds its rows.
+#[derive(Clone, Debug)]
+pub struct Revoke {
+    pub account: Uuid,
+    pub subscription: String,
+    pub polar_order_id: String,
+    /// Why (`polar_refund`, ...), for the audit row.
+    pub reason: &'static str,
+}
+
+/// How long the webhook waits for Polar to revoke a subscription before it answers anyway.
+const REVOKE_WAIT: Duration = Duration::from_secs(5);
+
+/// Revokes at Polar what the committed webhook asked for, then records each outcome
+/// (`shop.subscription_revoke`) in a short transaction of its own. No database connection is
+/// held while Polar answers. Errors here are logged, not
+/// returned: the event is handled and Polar shouldn't send it again.
+pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
+    for revoke in list {
+        let outcome = match state.polar.as_deref() {
+            None => "polar_not_set_up",
+            Some(polar) => {
+                match tokio::time::timeout(
+                    REVOKE_WAIT,
+                    polar.revoke_subscription(&revoke.subscription),
+                )
+                .await
+                {
+                    Ok(Ok(())) => "revoked",
+                    // Already ended there.
+                    Ok(Err(PolarError::Api { status: 404, .. })) => "already_gone",
+                    Ok(Err(err)) => {
+                        tracing::error!(error = %err, subscription = %revoke.subscription, "revoking a polar subscription failed");
+                        "failed"
+                    }
+                    Err(_) => {
+                        tracing::error!(subscription = %revoke.subscription, "revoking a polar subscription timed out");
+                        "timed_out"
+                    }
+                }
+            }
+        };
+        if let Err(err) = record_revoke(state, &revoke, outcome).await {
+            tracing::error!(error = ?err, subscription = %revoke.subscription, outcome, "recording a polar revoke failed");
+        }
+    }
+}
+
+async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiResult<()> {
+    let mut tx = state.db.begin().await.map_err(sqlx_error)?;
+    record_audit(
+        &mut tx,
+        None,
+        Audit::new(
+            "shop.subscription_revoke",
+            "account",
+            &ids::to_text(revoke.account),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_subscription_id": revoke.subscription,
+                "polar_order_id": revoke.polar_order_id,
+                "reason": revoke.reason,
+                "outcome": outcome,
+            })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)
+}
+
 /// `order.refunded` of a subscription order, refunded in full: its period ends now and the
-/// subscription is revoked at Polar so it doesn't renew. Time the other orders paid for stays.
-/// A partial refund changes nothing. When Polar can't be told (its error is logged and
-/// audited for staff), the period is still ended: a refunded buyer doesn't keep the time.
+/// subscription is to be revoked at Polar so it doesn't renew (after the commit; see
+/// [`revoke_after_commit`]). Time the other orders paid for stays. A partial refund changes
+/// nothing. When Polar can't be told, the period is still ended: a refunded buyer doesn't keep
+/// the time.
 pub async fn order_refunded(
     conn: &mut PgConnection,
-    polar: Option<&Polar>,
     data: &Value,
+    after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     if data["status"].as_str() != Some("refunded") {
         return Ok(());
@@ -220,18 +298,13 @@ pub async fn order_refunded(
             seen.cancel_at_period_end = false;
             db::record(conn, row.id, &seen).await.map_err(db_error)?;
         }
-        revoke = match polar {
-            None => json!("polar_not_set_up"),
-            Some(polar) => match polar.revoke_subscription(sub_id).await {
-                Ok(()) => json!("revoked"),
-                // Already ended there.
-                Err(PolarError::Api { status: 404, .. }) => json!("already_gone"),
-                Err(err) => {
-                    tracing::error!(error = %err, subscription = %sub_id, "revoking a refunded polar subscription failed");
-                    json!("failed")
-                }
-            },
-        };
+        after.push(Revoke {
+            account,
+            subscription: sub_id.to_owned(),
+            polar_order_id: order_id.to_owned(),
+            reason: "polar_refund",
+        });
+        revoke = json!("pending");
     }
     record_audit(
         conn,

@@ -44,6 +44,8 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
         return Err(bad("bad_payload", "Invalid Polar webhook payload."));
     }
     let mut conn = errors::conn(state).await?;
+    // Subscriptions to revoke at Polar: only after the commit, never while rows are locked.
+    let mut after = Vec::new();
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     if !db::record_event(&mut tx, &format!("polar:{id}"), &event.event_type)
         .await
@@ -55,7 +57,7 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
     match event.event_type.as_str() {
         "order.paid" => fulfil(&mut tx, &event.data).await?,
         "checkout.expired" => expired(&mut tx, &event.data).await?,
-        "order.refunded" => order_refunded(&mut tx, state, &event.data).await?,
+        "order.refunded" => order_refunded(&mut tx, &event.data, &mut after).await?,
         "subscription.updated"
         | "subscription.canceled"
         | "subscription.uncanceled"
@@ -66,6 +68,8 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
         other => tracing::debug!(event_type = other, "polar event not used"),
     }
     tx.commit().await.map_err(sqlx_error)?;
+    drop(conn);
+    polar_sub::revoke_after_commit(state, after).await;
     Ok(())
 }
 
@@ -220,9 +224,13 @@ async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
 }
 
 /// `order.refunded`: a full refund takes the cosmetics back; a partial one is audited only.
-async fn order_refunded(conn: &mut PgConnection, state: &AppState, data: &Value) -> ApiResult<()> {
+async fn order_refunded(
+    conn: &mut PgConnection,
+    data: &Value,
+    after: &mut Vec<polar_sub::Revoke>,
+) -> ApiResult<()> {
     if polar_sub::is_subscription_order(data) {
-        return polar_sub::order_refunded(conn, state.polar.as_deref(), data).await;
+        return polar_sub::order_refunded(conn, data, after).await;
     }
     let status = data["status"].as_str().unwrap_or("");
     if !matches!(status, "refunded" | "partially_refunded") {

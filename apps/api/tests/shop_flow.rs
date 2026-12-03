@@ -212,6 +212,7 @@ impl World {
         .unwrap();
         let (url, fake) = fake_paddle().await;
         let (polar_url, polar) = fake_polar().await;
+        *polar.db.lock().unwrap() = Some(db.pool.clone());
         let mut state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()))
             .with_cdn_url("https://cdn.example.test")
             .with_payment_provider(provider);
@@ -2775,6 +2776,11 @@ struct FakePolar {
     /// The portal link is on a host we don't hand out.
     bad_portal: AtomicBool,
     next: AtomicUsize,
+    /// The test database: a revoke checks from its own connection whether the webhook's
+    /// changes were already committed (no call to Polar while its rows are locked).
+    db: Mutex<Option<sqlx::PgPool>>,
+    /// Per revoke: whether the subscription's row was already committed as revoked.
+    revoked_committed: Mutex<Vec<bool>>,
 }
 
 async fn fake_polar() -> (String, Arc<FakePolar>) {
@@ -2870,6 +2876,23 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or_default();
                 f.tokens.lock().unwrap().push(format!("{token} {version}"));
+                let pool = f.db.lock().unwrap().clone();
+                if method == "DELETE"
+                    && let Some(pool) = pool
+                {
+                    let id = path.rsplit('/').next().unwrap_or_default().to_owned();
+                    // `NOWAIT`: a row still locked by the webhook fails at once.
+                    let committed: bool = sqlx::query_scalar(
+                        "SELECT count(*) = 1 FROM (SELECT 1 FROM polar_subscriptions
+                          WHERE polar_subscription_id = $1 AND status = 'revoked'
+                          FOR UPDATE NOWAIT) x",
+                    )
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap_or(false);
+                    f.revoked_committed.lock().unwrap().push(committed);
+                }
                 if method == "DELETE" && f.revoke_fails.load(Ordering::SeqCst) {
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -4070,6 +4093,14 @@ async fn polar_subscription_refund_ends_it_at_once() {
         w.polar_calls("DELETE /v1/subscriptions/sub_1").await.len(),
         1
     );
+    // Polar was called after the webhook committed, with no row of it still locked.
+    assert_eq!(*w.polar.revoked_committed.lock().unwrap(), vec![true]);
+    let ended = w.audits("shop.subscription_ended").await;
+    assert_eq!(ended[0]["revoke"], "pending", "{ended:?}");
+    let revokes = w.audits("shop.subscription_revoke").await;
+    assert_eq!(revokes.len(), 1);
+    assert_eq!(revokes[0]["outcome"], "revoked", "{revokes:?}");
+    assert_eq!(revokes[0]["polar_subscription_id"], "sub_1");
     assert_eq!(w.billing(&buyer).await["state"], "ENDED");
     // Again: nothing more is done.
     assert_eq!(
@@ -4099,6 +4130,10 @@ async fn polar_subscription_refund_ends_it_at_once() {
         StatusCode::OK
     );
     assert!(!w.subscribed(buyer.id).await);
+    // The failure is audited after the commit, for staff.
+    let revokes = w.audits("shop.subscription_revoke").await;
+    assert_eq!(revokes.len(), 2);
+    assert_eq!(revokes[1]["outcome"], "failed", "{revokes:?}");
 }
 
 #[tokio::test]
