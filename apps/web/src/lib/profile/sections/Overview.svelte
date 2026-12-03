@@ -23,7 +23,8 @@
   import { loadOwned, looks, NO_LOOK, wantLooks } from '$lib/cosmetics/store.svelte';
   import { inbox, loadInbox } from '$lib/account/inbox.svelte';
   import NotificationRow from '$lib/account/NotificationRow.svelte';
-  import { ready, src } from '$lib/emote';
+  import { avifFailed, ready, src, stillAvif } from '$lib/emote';
+  import { avifSupported } from '$lib/avif-support';
   import { clean, count, dateTime } from '$lib/format';
   import type { KarmaFieldsFragment, MyEmotesQuery } from '$lib/gql/graphql';
   import { ACCOUNT_KARMA, MY_EMOTES, MY_KARMA, SEARCH_BY_OWNER } from '$lib/queries';
@@ -154,7 +155,7 @@
             {#each uploads.data.items as e (e.id)}
               {@const pic = { host: e.host, animated: e.animated, files: e.files }}
               <li>
-                <span class="thumb">{#if ready(pic)}<img src={src(pic, 1)} alt="" width="32" height="32" loading="lazy" decoding="async" />{/if}</span>
+                <span class="thumb">{#if ready(pic)}<img src={stillAvif(pic, src(pic, 1), avifSupported())} alt="" width="32" height="32" loading="lazy" decoding="async" onerror={(ev) => avifFailed(ev, src(pic, 1))} />{/if}</span>
                 <a class="nm" href="{mine ? '/me/emotes/' : '/emotes/'}{encodeURIComponent(e.id)}"><bdi>{clean(e.name)}</bdi></a>
                 <span class="sub ui-mono">{dateTime(e.createdAt)}</span>
                 <span class="ui-chip {e.state.toLowerCase()}">{STATE_LABEL[e.state]}</span>

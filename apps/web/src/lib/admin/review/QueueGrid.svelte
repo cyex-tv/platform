@@ -4,7 +4,8 @@
   // Reject) at its top right, shown on hover or focus (always on touch), and a tick at its top
   // left for bulk actions. The focused card is the sheet's one tab stop; the page moves it with
   // the arrow keys and opens it with Enter.
-  import { pictureFor, ready, size } from '$lib/emote';
+  import { avifFailed, pictureFor, ready, size } from '$lib/emote';
+  import { avifSupported } from '$lib/avif-support';
   import { display } from '$lib/dpr.svelte';
   import { clean, date, dateTime } from '$lib/format';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
@@ -49,8 +50,8 @@
       <span class="pic">
         {#if ready(e)}
           {@const shownW = Math.round((56 * d.width) / d.height)}
-          {@const pic = pictureFor(e, display.dpr, false, shownW)}
-          <img src={pic.src} srcset={pic.srcset} sizes={pic.srcset ? `${shownW}px` : undefined} width={d.width} height={d.height} alt="" loading="lazy" decoding="async" />
+          {@const pic = pictureFor(e, display.dpr, false, shownW, avifSupported())}
+          <img src={pic.src} srcset={pic.srcset} sizes={pic.srcset ? `${shownW}px` : undefined} width={d.width} height={d.height} alt="" loading="lazy" decoding="async" onerror={(ev) => avifFailed(ev, pic.fallback)} />
         {:else}
           <span class="ui-spinner" aria-hidden="true"></span>
         {/if}

@@ -8,7 +8,7 @@
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import { arrowNav } from '$lib/shell/rail';
 
-  type Tab = { href: string; label: string; icon?: IconName; count?: string | number; current?: boolean };
+  type Tab = { href: string; label: string; name?: string; icon?: IconName; count?: string | number; current?: boolean };
   let { label, items }: { label: string; items: Tab[] } = $props();
 
   // On a phone the row scrolls: keep the current tab in view (the owner's Account and Editors sit
@@ -35,7 +35,7 @@
     const words = a instanceof HTMLElement ? a.querySelector('.tl') : null;
     if (!(a instanceof HTMLElement) || !words || getComputedStyle(words).display !== 'none') return (tip = null);
     const r = a.getBoundingClientRect();
-    const text = a.querySelector('.tl')?.textContent ?? '';
+    const text = a.dataset.tip ?? '';
     const put = () => (tip = { text, x: Math.min(Math.max(r.left + r.width / 2, 40), document.documentElement.clientWidth - 40), y: r.bottom + 6 });
     if (ev.type === 'focusin') put();
     else timer = setTimeout(put, 300);
@@ -49,7 +49,7 @@
 <div class="row">
 <nav class="tabs" aria-label={label} use:arrowNav={'horizontal'} bind:this={row} onpointerover={showTip} onfocusin={showTip} onpointerout={hideTip} onfocusout={hideTip}>
   {#each items as t (t.href)}
-    <a href={t.href} class:icon={!!t.icon} aria-current={t.current ? 'page' : undefined} aria-label={t.icon ? (t.count !== undefined ? `${t.label}, ${t.count}` : t.label) : undefined}>
+    <a href={t.href} class:icon={!!t.icon} data-tip={t.name ?? t.label} aria-current={t.current ? 'page' : undefined} aria-label={t.icon ? (t.count !== undefined ? `${t.name ?? t.label}, ${t.count}` : (t.name ?? t.label)) : undefined}>
       {#if t.icon}<Icon name={t.icon} size={18} />{/if}
       <span class="tl" data-t={t.label} aria-hidden={t.icon ? 'true' : undefined}>{t.label}</span>{#if t.count !== undefined}<span class="n" aria-hidden={t.icon ? 'true' : undefined}>{t.count}</span>{/if}
     </a>
