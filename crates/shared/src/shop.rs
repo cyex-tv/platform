@@ -1,5 +1,5 @@
 //! The cosmetics shop and redeem codes (ADR 0016), in the API's shapes. Re-exported from `model`.
-//! Payments go through cyex.tv's own Paddle account; no card data ever reaches cyex.tv.
+//! Payments go through cyex.tv's own Polar or Paddle account; no card data ever reaches cyex.tv.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,8 @@ pub struct ShopItem {
     pub currency: String,
     /// The Paddle price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
     pub paddle_price_id: Option<String>,
+    /// The Polar product (a UUID). Only for holders of `shop.manage`; null for everyone else.
+    pub polar_product_id: Option<String>,
     pub badges: Vec<Badge>,
     pub paints: Vec<Paint>,
     /// On sale from (RFC 3339); none: already.
@@ -56,8 +58,10 @@ pub struct ShopItemInput {
     pub price_cents: u32,
     /// ISO 4217, default `EUR`.
     pub currency: Option<String>,
-    /// The Paddle price (`pri_…`). Without one, checkout says it isn't available.
+    /// The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available.
     pub paddle_price_id: Option<String>,
+    /// The Polar product (a UUID). Without one, Polar checkout says it isn't available.
+    pub polar_product_id: Option<String>,
     /// 1 to 10 cosmetics in all.
     #[serde(default)]
     #[cfg_attr(feature = "graphql", graphql(default))]
@@ -152,9 +156,11 @@ pub struct OrderPage {
     pub total: u64,
 }
 
-/// What `startCheckout` gives: open Paddle's checkout for this transaction (Paddle.js
-/// `Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to `checkoutUrl`). The
-/// order turns `PAID` when Paddle's webhook says so; poll `order(id)`.
+/// What `startCheckout` gives. With `provider` `paddle`: open Paddle's checkout for this
+/// transaction (Paddle.js `Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to
+/// `checkoutUrl`). With `polar`: open `checkoutUrl` in Polar's overlay (or as a page);
+/// `transactionId` is Polar's checkout ID. The order turns `PAID` when the provider's webhook
+/// says so; poll `order(id)`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Checkout {
@@ -166,6 +172,8 @@ pub struct Checkout {
     pub client_token: Option<String>,
     /// `sandbox` or `production`: pass to `Paddle.Environment.set`.
     pub environment: String,
+    /// `paddle` or `polar`: who takes this payment.
+    pub provider: String,
 }
 
 /// Who gets a gift: their Twitch or Kick login.

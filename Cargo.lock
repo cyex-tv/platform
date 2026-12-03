@@ -747,6 +747,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cyex-tv-polar"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "cyex-tv-shared",
+ "hmac",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "cyex-tv-shared"
 version = "0.1.0"
 dependencies = [
