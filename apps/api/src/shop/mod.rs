@@ -1061,13 +1061,12 @@ pub async fn start_checkout(
                 Ok(c) if c.url.is_none() => Err("no usable checkout link".to_owned()),
                 // A product priced in another currency, or below the item's price: its payment
                 // could never match the order, so it isn't handed out.
-                Ok(c) if c
-                    .currency
-                    .as_deref()
-                    .is_some_and(|cur| !cur.eq_ignore_ascii_case(&order.currency))
-                    || c
-                        .total_amount
-                        .is_some_and(|t| t < i64::from(order.amount_cents)) =>
+                Ok(c)
+                    if c.currency
+                        .as_deref()
+                        .is_some_and(|cur| !cur.eq_ignore_ascii_case(&order.currency))
+                        || c.total_amount
+                            .is_some_and(|t| t < i64::from(order.amount_cents)) =>
                 {
                     Err(format!(
                         "polar checkout is {} {}, the order {} {}",

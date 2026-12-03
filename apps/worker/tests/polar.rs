@@ -25,10 +25,11 @@ async fn fake_polar() -> (String, Arc<Fake>) {
         .fallback(
             |axum::extract::State(f): axum::extract::State<Arc<Fake>>,
              request: axum::extract::Request| async move {
-                f.calls
-                    .lock()
-                    .unwrap()
-                    .push(format!("{} {}", request.method(), request.uri().path()));
+                f.calls.lock().unwrap().push(format!(
+                    "{} {}",
+                    request.method(),
+                    request.uri().path()
+                ));
                 if f.fails.load(Ordering::SeqCst) {
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -90,9 +91,16 @@ async fn subscriptions_are_revoked_at_polar_retried_and_audited() {
         let pool = db.pool.clone();
         async move {
             let mut conn = pool.acquire().await.unwrap();
-            polar_subscriptions::queue_revoke(&mut conn, account, sub, "account_erased", action, None)
-                .await
-                .unwrap()
+            polar_subscriptions::queue_revoke(
+                &mut conn,
+                account,
+                sub,
+                "account_erased",
+                action,
+                None,
+            )
+            .await
+            .unwrap()
         }
     };
 
@@ -155,7 +163,14 @@ async fn subscriptions_are_revoked_at_polar_retried_and_audited() {
             .execute(&mut *conn)
             .await
             .unwrap();
-        assert_eq!(jobs::get(&mut conn, id).await.unwrap().unwrap().max_attempts, 1);
+        assert_eq!(
+            jobs::get(&mut conn, id)
+                .await
+                .unwrap()
+                .unwrap()
+                .max_attempts,
+            1
+        );
     }
     assert_eq!(
         run_one(&ctx, &handlers, limits()).await.unwrap(),

@@ -316,7 +316,12 @@ async fn unknown_subscription_paid(
     record_audit(
         conn,
         None,
-        Audit::new("shop.subscription_order_unknown", "polar_subscription", sub_id).change(
+        Audit::new(
+            "shop.subscription_order_unknown",
+            "polar_subscription",
+            sub_id,
+        )
+        .change(
             None,
             Some(json!({
                 "polar_order_id": order_id,
@@ -694,7 +699,11 @@ mod tests {
             Err("nothing paid")
         );
         assert_eq!(
-            matches_subscription(&eur, Some(PRODUCT), &json!({ "product_id": PRODUCT, "currency": "eur" })),
+            matches_subscription(
+                &eur,
+                Some(PRODUCT),
+                &json!({ "product_id": PRODUCT, "currency": "eur" })
+            ),
             Err("no amount")
         );
         assert_eq!(

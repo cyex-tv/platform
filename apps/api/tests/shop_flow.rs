@@ -85,13 +85,7 @@ async fn fake_paddle() -> (String, Arc<Fake>) {
         }
         let n = fake.next.fetch_add(1, Ordering::SeqCst);
         let data = if path == "/transactions" {
-            let currency = fake
-            .checkout_currency
-            .lock()
-            .unwrap()
-            .clone()
-            .unwrap_or_else(|| "eur".to_owned());
-        let url = if fake.bad_url.load(Ordering::SeqCst) {
+            let url = if fake.bad_url.load(Ordering::SeqCst) {
                 format!("https://pay.example.test/checkout?_ptxn=txn_test{n}")
             } else {
                 format!("https://sandbox-buy.paddle.com/checkout?_ptxn=txn_test{n}")
@@ -3775,7 +3769,10 @@ async fn polar_payment_tagged_with_an_unsaved_order_is_audited_only_when_it_matc
     assert!(w.audits("shop.order_paid_unfulfilled").await.is_empty());
     // The order's own product, currency and price: audited for staff with what was paid.
     let real = polar_order("checkout_lost", &order, "polar_order_l", 499);
-    assert_eq!(w.polar_hook("msg_t2", "order.paid", real).await, StatusCode::OK);
+    assert_eq!(
+        w.polar_hook("msg_t2", "order.paid", real).await,
+        StatusCode::OK
+    );
     let rows = w.audits("shop.order_paid_unfulfilled").await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     let paid = &rows[0]["provider_transaction_id"];
@@ -4058,33 +4055,72 @@ async fn polar_subscription_orders_must_be_the_product_in_its_currency_and_paid(
     let checkout = w.subscribe(&buyer).await;
     let end = Utc::now() + Duration::days(30);
     // Another product of the same organisation, through our checkout: nothing granted.
-    let mut cheaper = sub_order(Some(&checkout), "sub_1", "order_c0", "subscription_create", end);
+    let mut cheaper = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_c0",
+        "subscription_create",
+        end,
+    );
     cheaper["product_id"] = json!("another-product");
-    assert_eq!(w.polar_hook("c0", "order.paid", cheaper).await, StatusCode::OK);
+    assert_eq!(
+        w.polar_hook("c0", "order.paid", cheaper).await,
+        StatusCode::OK
+    );
     assert!(w.periods(buyer.id).await.is_empty());
     assert_eq!(w.billing(&buyer).await["state"], "NONE");
     let rows = w.audits("shop.subscription_mismatch").await;
     assert_eq!(rows[0]["reason"], "another product", "{rows:?}");
 
-    let paid = sub_order(Some(&checkout), "sub_1", "order_c1", "subscription_create", end);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_c1",
+        "subscription_create",
+        end,
+    );
     assert_eq!(w.polar_hook("c1", "order.paid", paid).await, StatusCode::OK);
     assert_eq!(w.periods(buyer.id).await.len(), 1);
 
     // Renewals that cost nothing, or are in another currency than the checkout's, add no time.
-    let mut free = sub_order(None, "sub_1", "order_c2", "subscription_cycle", end + Duration::days(30));
+    let mut free = sub_order(
+        None,
+        "sub_1",
+        "order_c2",
+        "subscription_cycle",
+        end + Duration::days(30),
+    );
     free["total_amount"] = json!(0);
     assert_eq!(w.polar_hook("c2", "order.paid", free).await, StatusCode::OK);
-    let mut yen = sub_order(None, "sub_1", "order_c3", "subscription_cycle", end + Duration::days(30));
+    let mut yen = sub_order(
+        None,
+        "sub_1",
+        "order_c3",
+        "subscription_cycle",
+        end + Duration::days(30),
+    );
     yen["currency"] = json!("jpy");
     assert_eq!(w.polar_hook("c3", "order.paid", yen).await, StatusCode::OK);
     assert_eq!(w.periods(buyer.id).await.len(), 1);
     let rows = w.audits("shop.subscription_mismatch").await;
     let reasons: Vec<&str> = rows.iter().map(|r| r["reason"].as_str().unwrap()).collect();
-    assert_eq!(reasons, ["another product", "nothing paid", "another currency"]);
+    assert_eq!(
+        reasons,
+        ["another product", "nothing paid", "another currency"]
+    );
 
     // The right renewal still adds its period.
-    let cycle = sub_order(None, "sub_1", "order_c4", "subscription_cycle", end + Duration::days(30));
-    assert_eq!(w.polar_hook("c4", "order.paid", cycle).await, StatusCode::OK);
+    let cycle = sub_order(
+        None,
+        "sub_1",
+        "order_c4",
+        "subscription_cycle",
+        end + Duration::days(30),
+    );
+    assert_eq!(
+        w.polar_hook("c4", "order.paid", cycle).await,
+        StatusCode::OK
+    );
     assert_eq!(w.periods(buyer.id).await.len(), 2);
 }
 
@@ -4116,12 +4152,24 @@ async fn polar_subscription_is_one_per_account() {
 
     // The second checkout is paid: it is the account's subscription.
     let end = Utc::now() + Duration::days(30);
-    let paid = sub_order(Some(&second), "sub_b", "order_b1", "subscription_create", end);
+    let paid = sub_order(
+        Some(&second),
+        "sub_b",
+        "order_b1",
+        "subscription_create",
+        end,
+    );
     assert_eq!(w.polar_hook("d1", "order.paid", paid).await, StatusCode::OK);
     assert_eq!(w.periods(buyer.id).await.len(), 1);
 
     // Then the old one is paid too: nothing more granted, revoked at Polar, audited for staff.
-    let late = sub_order(Some(&first), "sub_a", "order_a1", "subscription_create", end);
+    let late = sub_order(
+        Some(&first),
+        "sub_a",
+        "order_a1",
+        "subscription_create",
+        end,
+    );
     assert_eq!(w.polar_hook("d2", "order.paid", late).await, StatusCode::OK);
     assert_eq!(w.periods(buyer.id).await.len(), 1);
     assert_eq!(
@@ -4134,7 +4182,10 @@ async fn polar_subscription_is_one_per_account() {
     assert_eq!(rows[0]["live_subscription_id"], "sub_b");
     assert_eq!(rows[0]["refund"], "by_staff");
     let revokes = w.audits("shop.subscription_revoke").await;
-    assert_eq!(revokes[0]["reason"], "duplicate_subscription", "{revokes:?}");
+    assert_eq!(
+        revokes[0]["reason"], "duplicate_subscription",
+        "{revokes:?}"
+    );
 
     // Polar's events about it don't make it live again, and a renewal of it grants nothing.
     let data = json!({ "id": "sub_a", "status": "active", "cancel_at_period_end": false });
@@ -4142,8 +4193,17 @@ async fn polar_subscription_is_one_per_account() {
         w.polar_hook("d3", "subscription.updated", data).await,
         StatusCode::OK
     );
-    let renewal = sub_order(None, "sub_a", "order_a2", "subscription_cycle", end + Duration::days(30));
-    assert_eq!(w.polar_hook("d4", "order.paid", renewal).await, StatusCode::OK);
+    let renewal = sub_order(
+        None,
+        "sub_a",
+        "order_a2",
+        "subscription_cycle",
+        end + Duration::days(30),
+    );
+    assert_eq!(
+        w.polar_hook("d4", "order.paid", renewal).await,
+        StatusCode::OK
+    );
     assert_eq!(w.periods(buyer.id).await.len(), 1);
     assert_eq!(w.audit_count("shop.subscription_duplicate").await, 2);
 
@@ -4246,7 +4306,13 @@ async fn polar_subscription_events_out_of_order_keep_the_newest_state() {
     let buyer = w.user("625").await;
     let checkout = w.subscribe(&buyer).await;
     let end = Utc::now() + Duration::days(30);
-    let paid = sub_order(Some(&checkout), "sub_1", "order_s1", "subscription_create", end);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        end,
+    );
     assert_eq!(w.polar_hook("o1", "order.paid", paid).await, StatusCode::OK);
     let revoked = json!({ "id": "sub_1", "status": "canceled",
         "modified_at": "2027-01-05T10:00:00Z" });
@@ -4411,7 +4477,10 @@ async fn polar_subscription_refund_before_the_payment_is_not_lost() {
     assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
     assert!(w.periods(buyer.id).await.is_empty());
     assert!(!w.subscribed(buyer.id).await);
-    assert_eq!(w.audit_count("shop.subscription_paid_after_refund").await, 1);
+    assert_eq!(
+        w.audit_count("shop.subscription_paid_after_refund").await,
+        1
+    );
     assert_eq!(w.billing(&buyer).await["state"], "ENDED");
     // Revoked once only.
     assert_eq!(
@@ -4437,7 +4506,13 @@ async fn polar_subscription_of_an_erased_account_is_revoked_and_its_renewals_aud
     let buyer = w.user("638").await;
     let checkout = w.subscribe(&buyer).await;
     let end = Utc::now() + Duration::days(30);
-    let paid = sub_order(Some(&checkout), "sub_1", "order_s1", "subscription_create", end);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        end,
+    );
     assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
 
     // The erase queues the revoke at Polar for the worker (retried until Polar answers).
@@ -4446,12 +4521,11 @@ async fn polar_subscription_of_an_erased_account_is_revoked_and_its_renewals_aud
         cyex_tv_db::privacy::erase_account(&mut conn, buyer.id)
             .await
             .unwrap();
-        let queued: Vec<Value> = sqlx::query_scalar(
-            "SELECT payload FROM jobs WHERE kind = 'polar.subscription_revoke'",
-        )
-        .fetch_all(&mut *conn)
-        .await
-        .unwrap();
+        let queued: Vec<Value> =
+            sqlx::query_scalar("SELECT payload FROM jobs WHERE kind = 'polar.subscription_revoke'")
+                .fetch_all(&mut *conn)
+                .await
+                .unwrap();
         assert_eq!(queued.len(), 1, "{queued:?}");
         assert_eq!(queued[0]["polar_subscription_id"], "sub_1");
         assert_eq!(queued[0]["action"], "revoke");
@@ -4461,8 +4535,17 @@ async fn polar_subscription_of_an_erased_account_is_revoked_and_its_renewals_aud
 
     // A renewal Polar charged anyway names a subscription we no longer know: audited, not
     // dropped, because the product is ours.
-    let renewal = sub_order(None, "sub_1", "order_s2", "subscription_cycle", end + Duration::days(30));
-    assert_eq!(w.polar_hook("m2", "order.paid", renewal).await, StatusCode::OK);
+    let renewal = sub_order(
+        None,
+        "sub_1",
+        "order_s2",
+        "subscription_cycle",
+        end + Duration::days(30),
+    );
+    assert_eq!(
+        w.polar_hook("m2", "order.paid", renewal).await,
+        StatusCode::OK
+    );
     let rows = w.audits("shop.subscription_order_unknown").await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["polar_order_id"], "order_s2");
@@ -4471,12 +4554,18 @@ async fn polar_subscription_of_an_erased_account_is_revoked_and_its_renewals_aud
     let mut tagged = sub_order(None, "sub_9", "order_s9", "subscription_cycle", end);
     tagged["product_id"] = json!("renamed-product");
     tagged["metadata"] = json!({ "cyex_tv_kind": "subscription" });
-    assert_eq!(w.polar_hook("m3", "order.paid", tagged).await, StatusCode::OK);
+    assert_eq!(
+        w.polar_hook("m3", "order.paid", tagged).await,
+        StatusCode::OK
+    );
     assert_eq!(w.audit_count("shop.subscription_order_unknown").await, 2);
     // Another product's subscription: ignored, not audited.
     let mut theirs = sub_order(None, "sub_x", "order_x", "subscription_cycle", end);
     theirs["product_id"] = json!("deck-product");
-    assert_eq!(w.polar_hook("m4", "order.paid", theirs).await, StatusCode::OK);
+    assert_eq!(
+        w.polar_hook("m4", "order.paid", theirs).await,
+        StatusCode::OK
+    );
     assert_eq!(w.audit_count("shop.subscription_order_unknown").await, 2);
 }
 

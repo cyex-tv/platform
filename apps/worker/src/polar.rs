@@ -2,8 +2,9 @@
 //! doesn't renew. Queued when an account is erased while its subscription is live, and when the
 //! webhook's own revoke (after a refund, or of a second subscription of one account) failed or
 //! timed out. With `"action": "cancel"` it only stops renewal at the period's end (an account
-//! scheduled for deletion, when the api couldn't reach Polar). Each outcome is audited (`shop.subscription_revoke`); a failure is retried with the
-//! jobs' backoff, and the last one is audited as `failed` for staff.
+//! scheduled for deletion, when the api couldn't reach Polar). Each outcome is audited
+//! (`shop.subscription_revoke`); a failure is retried with the jobs' backoff, and the last one is
+//! audited as `failed` for staff.
 //!
 //! Needs the same `CYEX_TV_POLAR_*` settings as the api. Without an access token the job waits
 //! and is retried.
@@ -17,9 +18,18 @@ use crate::{Ctx, JobError};
 
 pub const KIND: &str = polar_subscriptions::REVOKE_JOB;
 
-async fn record(ctx: &Ctx, job: &Job, outcome: &str, error: Option<String>) -> Result<(), JobError> {
+async fn record(
+    ctx: &Ctx,
+    job: &Job,
+    outcome: &str,
+    error: Option<String>,
+) -> Result<(), JobError> {
     let retry = |err: cyex_tv_db::DbError| JobError::Retry(err.to_string());
-    let mut tx = ctx.db.begin().await.map_err(|e| JobError::Retry(e.to_string()))?;
+    let mut tx = ctx
+        .db
+        .begin()
+        .await
+        .map_err(|e| JobError::Retry(e.to_string()))?;
     let account = job.payload["account_id"].as_str().unwrap_or_default();
     audit::write(
         &mut tx,
@@ -42,7 +52,9 @@ async fn record(ctx: &Ctx, job: &Job, outcome: &str, error: Option<String>) -> R
     )
     .await
     .map_err(retry)?;
-    tx.commit().await.map_err(|e| JobError::Retry(e.to_string()))
+    tx.commit()
+        .await
+        .map_err(|e| JobError::Retry(e.to_string()))
 }
 
 pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
@@ -63,7 +75,15 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         polar.revoke_subscription(subscription).await
     };
     match result {
-        Ok(()) => record(&ctx, &job, if cancel { "canceled" } else { "revoked" }, None).await,
+        Ok(()) => {
+            record(
+                &ctx,
+                &job,
+                if cancel { "canceled" } else { "revoked" },
+                None,
+            )
+            .await
+        }
         // Already ended there.
         Err(PolarError::Api { status: 404, .. }) => record(&ctx, &job, "already_gone", None).await,
         Err(err) => {

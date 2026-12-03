@@ -489,7 +489,7 @@ pub fn verify_signature(
     for key in keys(secret) {
         let expected = mac(&key, id, timestamp, body).finalize();
         // `CtOutput`'s equality is constant time.
-        if candidates.iter().any(|candidate| *candidate == expected) {
+        if candidates.contains(&expected) {
             return Ok(());
         }
     }
