@@ -83,7 +83,7 @@ describe('mock imports', () => {
   });
 
   it('shows the sign-up prompt once', async () => {
-    const seen = `query ImportPromptSeen { me { id importPromptSeen } }`;
+    const seen = `query Me { me { id importPromptSeen } }`;
     expect((await gql(seen)).data.me.importPromptSeen).toBe(false);
     expect((await gql(`mutation DismissImportPrompt { dismissImportPrompt }`)).data.dismissImportPrompt).toBe(true);
     expect((await gql(seen)).data.me.importPromptSeen).toBe(true);

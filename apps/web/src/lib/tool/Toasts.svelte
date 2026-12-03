@@ -83,8 +83,8 @@
   {/each}
 {/snippet}
 
-<div class="stack notices" popover="manual" use:layer={stamp(notices)} style:--raise="{raise}px" aria-live="polite">{@render list(notices, 16)}</div>
-<div class="stack errors" popover="manual" use:layer={stamp(errors)} style:--raise="{raise}px" aria-live="assertive">{@render list(errors, -16)}</div>
+<div class="stack notices" popover="manual" use:layer={stamp(notices)} style:--raise="{raise}px">{@render list(notices, 16)}</div>
+<div class="stack errors" popover="manual" use:layer={stamp(errors)} style:--raise="{raise}px">{@render list(errors, -16)}</div>
 
 <style>
   .stack { position: fixed; z-index: var(--z-toast); gap: 8px; width: min(380px, calc(100vw - 36px));

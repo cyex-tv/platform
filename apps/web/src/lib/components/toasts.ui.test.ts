@@ -20,6 +20,14 @@ describe('Toasts', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('It broke.');
   });
 
+  it('announces each toast once: the role on the toast, no live region around the stacks', () => {
+    render(Toasts);
+    notify('Saved.');
+    notify('It broke.', true);
+    flushSync();
+    expect(document.querySelectorAll('.stack[aria-live]')).toHaveLength(0);
+  });
+
   it('keeps at most three of each kind, dropping the oldest', async () => {
     render(Toasts);
     for (const t of ['one', 'two', 'three', 'four']) notify(t);
