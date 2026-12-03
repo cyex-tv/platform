@@ -131,3 +131,15 @@ Owner rule: every ability described as "admins and users with the proper perms" 
 `accounts.view_private` reaches the same accounts as `editors.manage_any`: never the owners' (`owner_protected`) and only below your highest role (`not_below_you`). Where it is refused, the website shows the public names instead.
 
 Already compliant, unchanged: managing another account's editors and the editor permissions dialog (`editors.manage_any`), staff notes (`users.notes`; deleting someone else's note stays the author's or the owners', as decided in part 2), the admin account Overview (each tile follows its own permission), and the emote import (no staff-only part). The profile Activity feed's full history for staff (2026/11/22) still follows `users.view`; it was not part of this audit.
+
+## Amendment 2027/01/12: refunds are permissions of their own
+
+Owner rule: every payment-related staff ability is adjustable one by one in the role editor. Refunding moved off the permissions that read orders and billing. Migration `refund_permissions` gives both new permissions to every role that names `shop.orders`, with the same Allow or Deny, so nobody gains or loses anything.
+
+| Permission | Allows |
+|---|---|
+| `shop.orders` | See every order (the orders page, `orders`, `orderTopBuyers`), and an account's subscription periods, renewal state and subscription payments. No longer refunds. |
+| `shop.refund` (new) | Refund a one-time order (`refundOrder`). Finding it needs `shop.orders` (or `billing.view` on the account page). |
+| `billing.view` | See one account's orders, subscription periods, renewal state and subscription payments. Never refunds. |
+| `subscriptions.manage` | Reads the same subscription data as `billing.view`; changes nothing today. |
+| `subscriptions.refund` (new) | Refund a subscription payment (`refundSubscriptionPayment`, ADR 0049). Finding it needs `billing.view`, `subscriptions.manage` or `shop.orders`: a refund permission alone reads nothing. |

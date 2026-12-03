@@ -2246,6 +2246,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "orders are kept for the accounts (payments)",
         ),
         (
+            "polar_subscription_payments",
+            "account_id",
+            "subscription payments are kept for the accounts, like orders",
+        ),
+        (
             "shop_order_entitlements",
             "account_id",
             "what an order delivered, kept with the order",
@@ -2953,4 +2958,87 @@ async fn a_late_save_from_a_connection_that_was_taken_over_is_skipped() {
         .await
         .unwrap();
     assert!(touched.is_some());
+}
+
+/// The refund permissions' backfill (migration 20270112000101): every role naming `shop.orders`
+/// says the same about `shop.refund` and `subscriptions.refund`, other roles get nothing, and
+/// running it again changes nothing.
+#[tokio::test]
+async fn refund_permissions_follow_shop_orders() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let role = |name: &'static str, position: i32, perms: &'static [&'static str]| roles::NewRole {
+        name,
+        description: None,
+        position,
+        permissions: perms,
+        created_by: None,
+    };
+    let allows = roles::create(&mut c, &role("Orders", 20, &[permissions::SHOP_ORDERS]))
+        .await
+        .unwrap();
+    let denies = roles::create(&mut c, &role("No orders", 21, &[]))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_permissions (role_id, permission, effect) VALUES ($1, 'shop.orders', 'deny')",
+    )
+    .bind(denies.id)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    let other = roles::create(
+        &mut c,
+        &role("Reviewers", 22, &[permissions::EMOTES_REVIEW]),
+    )
+    .await
+    .unwrap();
+    // A role that already says something about one of them keeps what it says.
+    let set = roles::create(
+        &mut c,
+        &role("Set already", 23, &[permissions::SHOP_ORDERS]),
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO role_permissions (role_id, permission, effect)
+         VALUES ($1, 'subscriptions.refund', 'deny')",
+    )
+    .bind(set.id)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    let backfill = include_str!("../migrations/20270112000101_refund_permissions.sql");
+    for _ in 0..2 {
+        c.execute(backfill).await.unwrap();
+    }
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT role_id, permission, effect FROM role_permissions
+          WHERE permission IN ('shop.refund', 'subscriptions.refund') AND role_id = ANY($1)
+          ORDER BY role_id, permission",
+    )
+    .bind(vec![allows.id, denies.id, other.id, set.id])
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    let mut expected = vec![
+        (allows.id, "shop.refund".to_owned(), "allow".to_owned()),
+        (
+            allows.id,
+            "subscriptions.refund".to_owned(),
+            "allow".to_owned(),
+        ),
+        (denies.id, "shop.refund".to_owned(), "deny".to_owned()),
+        (
+            denies.id,
+            "subscriptions.refund".to_owned(),
+            "deny".to_owned(),
+        ),
+        (set.id, "shop.refund".to_owned(), "allow".to_owned()),
+        (set.id, "subscriptions.refund".to_owned(), "deny".to_owned()),
+    ];
+    expected.sort();
+    assert_eq!(rows, expected);
+    assert!(permissions::is_known(permissions::SHOP_REFUND));
+    assert!(permissions::is_known(permissions::SUBSCRIPTIONS_REFUND));
 }

@@ -44,6 +44,37 @@ export const ACCOUNT_SESSIONS = graphql(`
   }
 `);
 
+export const SUBSCRIPTION_PAYMENT_FIELDS = graphql(`
+  fragment SubscriptionPaymentFields on SubscriptionPayment {
+    polarOrderId
+    polarSubscriptionId
+    amountCents
+    currency
+    billingReason
+    granted
+    status
+    paidAt
+    refundRequestedAt
+    refundedAt
+  }
+`);
+
+export const ACCOUNT_SUBSCRIPTION_PAYMENTS = graphql(`
+  query AccountSubscriptionPayments($accountId: String!) {
+    accountSubscriptionPayments(accountId: $accountId) {
+      ...SubscriptionPaymentFields
+    }
+  }
+`);
+
+export const REFUND_SUBSCRIPTION_PAYMENT = graphql(`
+  mutation RefundSubscriptionPayment($polarOrderId: String!, $reason: String!) {
+    refundSubscriptionPayment(polarOrderId: $polarOrderId, reason: $reason) {
+      ...SubscriptionPaymentFields
+    }
+  }
+`);
+
 export const ACCOUNT_SUBSCRIPTIONS = graphql(`
   query AccountSubscriptions($accountId: String!) {
     accountSubscriptions(accountId: $accountId) {

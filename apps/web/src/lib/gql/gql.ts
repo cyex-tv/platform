@@ -258,6 +258,9 @@ type Documents = {
     "\n  mutation AddStaffNote($accountId: String!, $body: String!) {\n    addStaffNote(accountId: $accountId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": typeof types.AddStaffNoteDocument,
     "\n  mutation DeleteStaffNote($id: String!) {\n    deleteStaffNote(id: $id)\n  }\n": typeof types.DeleteStaffNoteDocument,
     "\n  query AccountSessions($accountId: String!) {\n    accountSessions(accountId: $accountId) {\n      id\n      kind\n      device\n      createdAt\n      lastSeenAt\n      expiresAt\n    }\n  }\n": typeof types.AccountSessionsDocument,
+    "\n  fragment SubscriptionPaymentFields on SubscriptionPayment {\n    polarOrderId\n    polarSubscriptionId\n    amountCents\n    currency\n    billingReason\n    granted\n    status\n    paidAt\n    refundRequestedAt\n    refundedAt\n  }\n": typeof types.SubscriptionPaymentFieldsFragmentDoc,
+    "\n  query AccountSubscriptionPayments($accountId: String!) {\n    accountSubscriptionPayments(accountId: $accountId) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": typeof types.AccountSubscriptionPaymentsDocument,
+    "\n  mutation RefundSubscriptionPayment($polarOrderId: String!, $reason: String!) {\n    refundSubscriptionPayment(polarOrderId: $polarOrderId, reason: $reason) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": typeof types.RefundSubscriptionPaymentDocument,
     "\n  query AccountSubscriptions($accountId: String!) {\n    accountSubscriptions(accountId: $accountId) {\n      id\n      plan\n      state\n      startsAt\n      endsAt\n      source\n    }\n  }\n": typeof types.AccountSubscriptionsDocument,
     "\n  fragment GrantFields on EntitlementGrant {\n    kind\n    itemId\n    itemName\n    accountId\n    source\n    reason\n    grantedBy\n    grantedAt\n    orderId\n    orderName\n    orderStatus\n    codeBatchId\n    codeBatchName\n    rewardId\n    rewardMonths\n    months\n    revokedAt\n    revokedBy\n    revokeReason\n    active\n  }\n": typeof types.GrantFieldsFragmentDoc,
     "\n  query EntitlementGraph($accountId: String!) {\n    entitlementGraph(accountId: $accountId) {\n      ...GrantFields\n    }\n  }\n": typeof types.EntitlementGraphDocument,
@@ -523,6 +526,9 @@ const documents: Documents = {
     "\n  mutation AddStaffNote($accountId: String!, $body: String!) {\n    addStaffNote(accountId: $accountId, body: $body) {\n      id\n      authorId\n      body\n      createdAt\n    }\n  }\n": types.AddStaffNoteDocument,
     "\n  mutation DeleteStaffNote($id: String!) {\n    deleteStaffNote(id: $id)\n  }\n": types.DeleteStaffNoteDocument,
     "\n  query AccountSessions($accountId: String!) {\n    accountSessions(accountId: $accountId) {\n      id\n      kind\n      device\n      createdAt\n      lastSeenAt\n      expiresAt\n    }\n  }\n": types.AccountSessionsDocument,
+    "\n  fragment SubscriptionPaymentFields on SubscriptionPayment {\n    polarOrderId\n    polarSubscriptionId\n    amountCents\n    currency\n    billingReason\n    granted\n    status\n    paidAt\n    refundRequestedAt\n    refundedAt\n  }\n": types.SubscriptionPaymentFieldsFragmentDoc,
+    "\n  query AccountSubscriptionPayments($accountId: String!) {\n    accountSubscriptionPayments(accountId: $accountId) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": types.AccountSubscriptionPaymentsDocument,
+    "\n  mutation RefundSubscriptionPayment($polarOrderId: String!, $reason: String!) {\n    refundSubscriptionPayment(polarOrderId: $polarOrderId, reason: $reason) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": types.RefundSubscriptionPaymentDocument,
     "\n  query AccountSubscriptions($accountId: String!) {\n    accountSubscriptions(accountId: $accountId) {\n      id\n      plan\n      state\n      startsAt\n      endsAt\n      source\n    }\n  }\n": types.AccountSubscriptionsDocument,
     "\n  fragment GrantFields on EntitlementGrant {\n    kind\n    itemId\n    itemName\n    accountId\n    source\n    reason\n    grantedBy\n    grantedAt\n    orderId\n    orderName\n    orderStatus\n    codeBatchId\n    codeBatchName\n    rewardId\n    rewardMonths\n    months\n    revokedAt\n    revokedBy\n    revokeReason\n    active\n  }\n": types.GrantFieldsFragmentDoc,
     "\n  query EntitlementGraph($accountId: String!) {\n    entitlementGraph(accountId: $accountId) {\n      ...GrantFields\n    }\n  }\n": types.EntitlementGraphDocument,
@@ -1517,6 +1523,18 @@ export function graphql(source: "\n  mutation DeleteStaffNote($id: String!) {\n 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query AccountSessions($accountId: String!) {\n    accountSessions(accountId: $accountId) {\n      id\n      kind\n      device\n      createdAt\n      lastSeenAt\n      expiresAt\n    }\n  }\n"): typeof import('./graphql').AccountSessionsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SubscriptionPaymentFields on SubscriptionPayment {\n    polarOrderId\n    polarSubscriptionId\n    amountCents\n    currency\n    billingReason\n    granted\n    status\n    paidAt\n    refundRequestedAt\n    refundedAt\n  }\n"): typeof import('./graphql').SubscriptionPaymentFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountSubscriptionPayments($accountId: String!) {\n    accountSubscriptionPayments(accountId: $accountId) {\n      ...SubscriptionPaymentFields\n    }\n  }\n"): typeof import('./graphql').AccountSubscriptionPaymentsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RefundSubscriptionPayment($polarOrderId: String!, $reason: String!) {\n    refundSubscriptionPayment(polarOrderId: $polarOrderId, reason: $reason) {\n      ...SubscriptionPaymentFields\n    }\n  }\n"): typeof import('./graphql').RefundSubscriptionPaymentDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

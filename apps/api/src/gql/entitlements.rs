@@ -37,6 +37,20 @@ impl EntitlementQuery {
             .map_err(api_error)
     }
 
+    /// An account's payments of the renewing subscription (Polar), newest first (the last 50),
+    /// with where each refund stands. Needs `billing.view`, `subscriptions.manage` or
+    /// `shop.orders`; refunding one is `refundSubscriptionPayment`.
+    async fn account_subscription_payments(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<Vec<cyex_tv_shared::model::SubscriptionPayment>> {
+        let caller = caller(ctx)?;
+        staff::account_subscription_payments(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
     /// `cosmetics.grant` or `entitlements.view`.
     async fn account_all_cosmetics(

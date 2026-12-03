@@ -96,9 +96,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Shop and billing',
     items: [
       p('shop.manage', 'Manage shop items', 'Create, edit, schedule, and hide shop items.'),
-      p('shop.orders', 'Orders and refunds', 'View all orders and issue refunds.'),
+      p('shop.orders', 'View orders', 'View all orders, purchases and gifts. Refunding one needs Refund orders.'),
+      p('shop.refund', 'Refund orders', 'Refund a paid shop order in full through the payment provider that took it. Its cosmetics are taken back.'),
       p('billing.view', 'View billing', "View a user’s orders and payments without issuing refunds."),
       p('subscriptions.manage', 'Manage subscriptions', "View and manage users’ subscriptions."),
+      p('subscriptions.refund', 'Refund subscription payments', 'Refund a subscription payment in full through Polar. The subscription ends at once and doesn’t renew. Needs a permission that shows billing to find the payment.'),
       p('codes.manage', 'Manage redeem codes', 'Create and disable redeem code batches.'),
     ],
   },

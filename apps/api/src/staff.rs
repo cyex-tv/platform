@@ -217,6 +217,40 @@ pub async fn account_subscriptions(
         .collect())
 }
 
+/// How many of an account's subscription payments staff see, newest first.
+pub const PAYMENTS_SHOWN: i64 = 50;
+
+/// An account's payments of the renewing subscription (ADR 0049), newest first, for staff to
+/// see and refund. Reading needs `billing.view`, `subscriptions.manage` or `shop.orders`, never
+/// a refund permission alone.
+pub async fn account_subscription_payments(
+    state: &AppState,
+    caller: &Caller,
+    account_id: &str,
+) -> ApiResult<Vec<cyex_tv_shared::model::SubscriptionPayment>> {
+    let account_id = parse_id(account_id)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    require_any(
+        &mut conn,
+        caller,
+        &[
+            permissions::BILLING_VIEW,
+            permissions::SUBSCRIPTIONS_MANAGE,
+            permissions::SHOP_ORDERS,
+        ],
+    )
+    .await?;
+    live_account(&mut conn, account_id).await?;
+    Ok(
+        cyex_tv_db::polar_subscriptions::payments_of_account(&mut conn, account_id, PAYMENTS_SHOWN)
+            .await
+            .map_err(db_error)?
+            .iter()
+            .map(crate::subscription::payment_view)
+            .collect(),
+    )
+}
+
 /// Where an account's renewing subscription stands (ADR 0049), for staff: read-only. Same
 /// permissions as `account_subscriptions`.
 pub async fn account_billing(

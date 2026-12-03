@@ -3210,10 +3210,21 @@ type Mutation {
 	cosmetics back at once (only those no other paid order, code or staff grant covers).
 	`already_refunded` when the provider says it was refunded already; `refund_in_progress` while
 	another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-	when the order has a provider transaction and the provider isn't set up. Needs `shop.orders`.
+	when the order has a provider transaction and the provider isn't set up. Needs `shop.refund`.
 	Audited.
 	"""
 	refundOrder(id: String!, reason: String!): Order!
+	"""
+	Refund one payment of the renewing subscription in full through Polar (`polarOrderId`
+	from `accountSubscriptionPayments`), with a reason for the trail (1 to 500 characters).
+	Only asks Polar: the payment reads `REFUND_REQUESTED` until Polar's webhook confirms it,
+	which ends the subscription at once and stops it renewing. `already_refunded` once it is
+	refunded; `refund_in_progress` while a refund of it is under way; `not_refundable` for a
+	one-time order's Polar order (use `refundOrder`); `refund_unavailable` without Polar;
+	`refund_failed` when Polar says no (nothing changed). Needs `subscriptions.refund`.
+	Audited.
+	"""
+	refundSubscriptionPayment(polarOrderId: String!, reason: String!): SubscriptionPayment!
 	"""
 	Start the renewing monthly subscription: answers Polar's checkout to open (overlay or
 	page). The paid time is added when Polar confirms the first payment, and again at each
@@ -4916,6 +4927,12 @@ type Query {
 	"""
 	accountSubscriptionBilling(accountId: String!): SubscriptionBilling!
 	"""
+	An account's payments of the renewing subscription (Polar), newest first (the last 50),
+	with where each refund stands. Needs `billing.view`, `subscriptions.manage` or
+	`shop.orders`; refunding one is `refundSubscriptionPayment`.
+	"""
+	accountSubscriptionPayments(accountId: String!): [SubscriptionPayment!]!
+	"""
 	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
 	`cosmetics.grant` or `entitlements.view`.
 	"""
@@ -6078,6 +6095,47 @@ type SubscriptionCheckout {
 	transactionId: String!
 	checkoutUrl: String!
 	provider: String!
+}
+
+"""
+One payment of the renewing subscription (ADR 0049), as Polar took it: for staff, who can
+refund it (`refundSubscriptionPayment`).
+"""
+type SubscriptionPayment {
+	"""
+	Polar's order ID: what a refund names.
+	"""
+	polarOrderId: String!
+	polarSubscriptionId: String!
+	"""
+	What was paid, tax included, in the smallest unit of `currency`.
+	"""
+	amountCents: Int!
+	currency: String!
+	"""
+	Polar's reason: `subscription_create` (the first payment) or `subscription_cycle`.
+	"""
+	billingReason: String
+	"""
+	Whether it bought subscriber time; false for an account's second subscription.
+	"""
+	granted: Boolean!
+	status: SubscriptionPaymentStatus!
+	paidAt: String!
+	refundRequestedAt: String
+	refundedAt: String
+}
+
+"""
+Where a payment of the renewing subscription stands, for staff.
+"""
+enum SubscriptionPaymentStatus {
+	PAID
+	"""
+	A staff refund was asked of Polar; it reads refunded once Polar's webhook says so.
+	"""
+	REFUND_REQUESTED
+	REFUNDED
 }
 
 """

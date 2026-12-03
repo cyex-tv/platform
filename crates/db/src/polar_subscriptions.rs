@@ -294,3 +294,147 @@ pub async fn was_refunded(conn: &mut PgConnection, polar_order_id: &str) -> DbRe
     .fetch_one(conn)
     .await?)
 }
+
+// Payments (staff see them and refund one)
+
+/// One paid order of a subscription of ours (`polar_subscription_payments`).
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct PaymentRow {
+    pub polar_order_id: String,
+    pub polar_subscription_id: String,
+    pub account_id: Option<Uuid>,
+    pub amount_cents: i64,
+    pub currency: String,
+    pub billing_reason: Option<String>,
+    pub granted: bool,
+    pub paid_at: DateTime<Utc>,
+    pub refund_requested_at: Option<DateTime<Utc>>,
+    pub polar_refund_id: Option<String>,
+    pub refunded_at: Option<DateTime<Utc>>,
+}
+
+const PAYMENT: &str = "polar_order_id, polar_subscription_id, account_id, amount_cents, currency,
+    billing_reason, granted, paid_at, refund_requested_at, polar_refund_id, refunded_at";
+
+/// A payment as Polar's `order.paid` described it.
+#[derive(Clone, Copy, Debug)]
+pub struct NewPayment<'a> {
+    pub polar_order_id: &'a str,
+    pub polar_subscription_id: &'a str,
+    pub account: Uuid,
+    pub amount_cents: i64,
+    pub currency: &'a str,
+    pub billing_reason: Option<&'a str>,
+    pub granted: bool,
+}
+
+/// Records a paid subscription order once (a replay changes nothing).
+pub async fn record_payment(conn: &mut PgConnection, p: NewPayment<'_>) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO polar_subscription_payments
+                (polar_order_id, polar_subscription_id, account_id, amount_cents, currency,
+                 billing_reason, granted)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (polar_order_id) DO NOTHING",
+    )
+    .bind(p.polar_order_id)
+    .bind(p.polar_subscription_id)
+    .bind(p.account)
+    .bind(p.amount_cents)
+    .bind(p.currency)
+    .bind(p.billing_reason)
+    .bind(p.granted)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// An account's subscription payments, newest first.
+pub async fn payments_of_account(
+    conn: &mut PgConnection,
+    account: Uuid,
+    limit: i64,
+) -> DbResult<Vec<PaymentRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {PAYMENT} FROM polar_subscription_payments
+          WHERE account_id = $1 ORDER BY paid_at DESC, polar_order_id LIMIT $2"
+    ))
+    .bind(account)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// One payment, locked (a staff refund holds it while it decides, never while Polar answers).
+pub async fn lock_payment(
+    conn: &mut PgConnection,
+    polar_order_id: &str,
+) -> DbResult<Option<PaymentRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {PAYMENT} FROM polar_subscription_payments WHERE polar_order_id = $1 FOR UPDATE"
+    ))
+    .bind(polar_order_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Marks a staff refund as asked of Polar (before the call).
+pub async fn mark_refund_requested(conn: &mut PgConnection, polar_order_id: &str) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscription_payments
+            SET refund_requested_at = now(), polar_refund_id = NULL
+          WHERE polar_order_id = $1",
+    )
+    .bind(polar_order_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Polar refused the refund: the payment can be refunded again. Nothing when the webhook marked
+/// it refunded meanwhile.
+pub async fn clear_refund_request(conn: &mut PgConnection, polar_order_id: &str) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscription_payments SET refund_requested_at = NULL
+          WHERE polar_order_id = $1 AND refunded_at IS NULL",
+    )
+    .bind(polar_order_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Polar took the refund: its ID, kept with the payment. Returns the payment.
+pub async fn set_refund_id(
+    conn: &mut PgConnection,
+    polar_order_id: &str,
+    refund_id: &str,
+) -> DbResult<Option<PaymentRow>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE polar_subscription_payments
+            SET polar_refund_id = $2, refund_requested_at = coalesce(refund_requested_at, now())
+          WHERE polar_order_id = $1
+          RETURNING {PAYMENT}"
+    ))
+    .bind(polar_order_id)
+    .bind(refund_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Polar's `order.refunded` (in full): the payment is refunded. `false` when it isn't stored or
+/// was marked already.
+pub async fn mark_payment_refunded(
+    conn: &mut PgConnection,
+    polar_order_id: &str,
+) -> DbResult<bool> {
+    Ok(sqlx::query(
+        "UPDATE polar_subscription_payments SET refunded_at = now()
+          WHERE polar_order_id = $1 AND refunded_at IS NULL",
+    )
+    .bind(polar_order_id)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        == 1)
+}

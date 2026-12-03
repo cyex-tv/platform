@@ -58,7 +58,7 @@ export const SECTIONS: SectionGroup[] = [
     icon: 'shopping-bag',
     items: [
       { href: '/admin/shop/items', label: 'Items', icon: 'tag', text: 'Manage prices, sale schedules, and stock.', any: ['shop.manage'], count: 'items' },
-      { href: '/admin/shop/orders', label: 'Orders', icon: 'list', text: 'View purchases and gifts, and issue refunds.', any: ['shop.orders'], count: 'orders' },
+      { href: '/admin/shop/orders', label: 'Orders', icon: 'list', text: 'View purchases and gifts, and issue refunds (with Refund orders).', any: ['shop.orders'], count: 'orders' },
       { href: '/admin/shop/codes', label: 'Codes', icon: 'key', text: 'Create, distribute, and disable redeem code batches.', any: ['codes.manage'], count: 'codes' },
     ],
   },

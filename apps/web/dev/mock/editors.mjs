@@ -85,7 +85,7 @@ export const flagsOn = (ownerId) => (ownerId === ME_ID ? EDITOR_FLAGS : withImpl
 export const editorOfOut = () => EDITOR_OF.map((g) => ({ ...g }));
 
 export const PERMISSIONS = ['emotes.review', 'emotes.review_personal', 'emotes.transfer', 'emotes.merge', 'emotes.takedown', 'emotes.edit_any', 'sets.edit_any', 'global_set.edit', 'users.view', 'users.restrict', 'roles.manage', 'audit.view', 'cosmetics.manage', 'cosmetics.grant', 'shop.manage', 'shop.orders', 'codes.manage', 'events.manage', 'events.grant', 'events.edit_held', 'events.revoke', 'global_set.switch',
-  'roles.assign', 'reports.manage', 'users.restrict_uploads', 'users.restrict_tickets', 'users.block', 'users.sessions', 'users.notes', 'entitlements.view', 'billing.view', 'subscriptions.manage',
+  'roles.assign', 'reports.manage', 'users.restrict_uploads', 'users.restrict_tickets', 'users.block', 'users.sessions', 'users.notes', 'entitlements.view', 'billing.view', 'subscriptions.manage', 'shop.refund', 'subscriptions.refund',
   'emotes.delete_any', 'editors.manage_any', 'site.announce', 'review.settings', 'emotes.flags', 'uploads.grant_instant', 'emotes.upload', 'reports.file',
   'accounts.view_private', 'cosmetics.grant_all', 'cosmetics.subscriber_rewards', 'cosmetics.subscriber_run', 'users.restriction_history', 'users.karma', 'users.karma_reset', 'emotes.view_deleted'];
 
