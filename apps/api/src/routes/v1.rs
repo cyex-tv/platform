@@ -10,7 +10,8 @@ use axum::Json;
 use axum::extract::multipart::Field;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LINK, LOCATION, SET_COOKIE, VARY,
+    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LINK,
+    LOCATION, SET_COOKIE, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -693,17 +694,55 @@ fn hex(bytes: &[u8]) -> String {
 fn built<T: Serialize>(value: &T) -> ApiResult<Arc<Body>> {
     let json = serde_json::to_vec(value).map_err(|_| ApiError::internal())?;
     let etag = format!("\"{}\"", hex(&Sha256::digest(&json)[..16]));
-    Ok(Arc::new(Body { json, etag }))
+    Ok(Arc::new(Body::new(json, etag)))
+}
+
+/// How a read's body may be sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Encoding {
+    /// As it is. For answers built for this request alone: compressing each one would cost
+    /// more than it saves here (the CDN compresses on the way out).
+    Identity,
+    /// Gzipped when the client accepts it. For answers from the read cache, which keeps the
+    /// gzipped body with the entry, so it is made once.
+    Negotiated,
+}
+
+/// Whether `Accept-Encoding` takes gzip (`gzip` or `x-gzip`, not refused with `q=0`).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|part| {
+            let mut params = part.split(';');
+            let coding = params.next().unwrap_or_default().trim();
+            let refused = params.any(|p| {
+                let p = p.trim().to_ascii_lowercase();
+                p.strip_prefix("q=")
+                    .and_then(|q| q.trim().parse::<f32>().ok())
+                    .is_some_and(|q| q <= 0.0)
+            });
+            (coding.eq_ignore_ascii_case("gzip") || coding.eq_ignore_ascii_case("x-gzip"))
+                && !refused
+        })
 }
 
 /// Answers JSON with a strong `ETag` (a hash of the body), or `304` when `If-None-Match` has it.
 fn cached<T: Serialize>(headers: &HeaderMap, value: &T, cache: ReadCache) -> ApiResult<Response> {
     let body = built(value)?;
-    respond(headers, &body, cache)
+    respond(headers, &body, cache, Encoding::Identity)
 }
 
-/// `cached` for an answer already built.
-fn respond(headers: &HeaderMap, body: &Body, cache: ReadCache) -> ApiResult<Response> {
+/// `cached` for an answer already built. The `ETag` is the same however the body is sent, and
+/// `If-None-Match` is compared weakly, so a copy kept in either form is revalidated by it.
+fn respond(
+    headers: &HeaderMap,
+    body: &Body,
+    cache: ReadCache,
+    encoding: Encoding,
+) -> ApiResult<Response> {
     let etag = body.etag.as_str();
     let control = if cache.is_public_for(headers) {
         cache.public_header()
@@ -718,8 +757,20 @@ fn respond(headers: &HeaderMap, body: &Body, cache: ReadCache) -> ApiResult<Resp
                 .map(str::trim)
                 .any(|t| t == "*" || t == etag || t.strip_prefix("W/") == Some(etag))
         });
+    let gzipped = (!fresh && encoding == Encoding::Negotiated && accepts_gzip(headers))
+        .then(|| body.gzip())
+        .flatten();
     let mut response = if fresh {
         StatusCode::NOT_MODIFIED.into_response()
+    } else if let Some(gzipped) = gzipped {
+        (
+            [
+                (CONTENT_TYPE, "application/json"),
+                (CONTENT_ENCODING, "gzip"),
+            ],
+            gzipped,
+        )
+            .into_response()
     } else {
         ([(CONTENT_TYPE, "application/json")], body.json.clone()).into_response()
     };
@@ -776,7 +827,7 @@ where
         None => build().await?,
     };
     match answer {
-        Some(body) => respond(headers, &body, cache),
+        Some(body) => respond(headers, &body, cache, Encoding::Negotiated),
         None => Ok(not_found(headers, cache)),
     }
 }
@@ -1389,6 +1440,138 @@ mod tests {
         assert!(!is_kept_delta(&delta(42, 41, true)));
         assert!(!is_kept_delta(&delta(41, 99_999, true)));
         assert!(!is_kept_delta(&delta(i64::MAX, i64::MIN, false)));
+    }
+
+    fn asking(pairs: &[(axum::http::HeaderName, &str)]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for (name, value) in pairs {
+            headers.insert(name.clone(), HeaderValue::from_str(value).unwrap());
+        }
+        headers
+    }
+
+    async fn bytes_of(response: Response) -> Vec<u8> {
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec()
+    }
+
+    fn gunzip(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Read;
+        let mut out = Vec::new();
+        flate2::read::GzDecoder::new(bytes)
+            .read_to_end(&mut out)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn accept_encoding_is_read_for_gzip() {
+        for yes in [
+            "gzip",
+            "gzip, deflate, br",
+            "br;q=1.0, GZIP;q=0.5",
+            "x-gzip",
+            "deflate,gzip",
+        ] {
+            assert!(accepts_gzip(&asking(&[(ACCEPT_ENCODING, yes)])), "{yes}");
+        }
+        for no in [
+            "",
+            "identity",
+            "br, deflate",
+            "gzip;q=0",
+            "gzip; q=0.0",
+            "*",
+            "gzipped",
+        ] {
+            assert!(!accepts_gzip(&asking(&[(ACCEPT_ENCODING, no)])), "{no}");
+        }
+        assert!(!accepts_gzip(&HeaderMap::new()));
+    }
+
+    #[tokio::test]
+    async fn a_cached_read_is_sent_gzipped_or_plain_with_one_etag() {
+        let set: Vec<serde_json::Value> = (0..200)
+            .map(|n| serde_json::json!({ "id": n.to_string(), "name": format!("wave{n}") }))
+            .collect();
+        let body = built(&set).unwrap();
+        let json = serde_json::to_vec(&set).unwrap();
+        assert!(json.len() > read_cache::GZIP_MIN_BYTES);
+        let etag = body.etag.clone();
+        let negotiated = Encoding::Negotiated;
+
+        // Without `Accept-Encoding`: the JSON as it is.
+        let plain = respond(&HeaderMap::new(), &body, ReadCache::SET, negotiated).unwrap();
+        assert_eq!(plain.status(), StatusCode::OK);
+        assert!(!plain.headers().contains_key(CONTENT_ENCODING));
+        assert_eq!(plain.headers()[ETAG], etag.as_str());
+        assert_eq!(plain.headers()[VARY], "Accept-Encoding");
+        assert_eq!(bytes_of(plain).await, json);
+
+        // With gzip accepted: the same answer, gzipped, under the same `ETag`.
+        let accepts = asking(&[(ACCEPT_ENCODING, "gzip, br")]);
+        let packed = respond(&accepts, &body, ReadCache::SET, negotiated).unwrap();
+        assert_eq!(packed.status(), StatusCode::OK);
+        assert_eq!(packed.headers()[CONTENT_ENCODING], "gzip");
+        assert_eq!(packed.headers()[CONTENT_TYPE], "application/json");
+        assert_eq!(packed.headers()[ETAG], etag.as_str());
+        assert_eq!(packed.headers()[VARY], "Accept-Encoding");
+        assert_eq!(
+            packed.headers()[CACHE_CONTROL],
+            "public, max-age=30, stale-while-revalidate=60, stale-if-error=600"
+        );
+        let sent = bytes_of(packed).await;
+        assert!(
+            sent.len() < json.len() / 2,
+            "{} of {}",
+            sent.len(),
+            json.len()
+        );
+        assert_eq!(gunzip(&sent), json);
+
+        // `304` either way, for the tag as given or as a weak one, and with no body or encoding.
+        for tag in [
+            etag.clone(),
+            format!("W/{etag}"),
+            format!("\"other\", {etag}"),
+        ] {
+            for accept in [None, Some("gzip")] {
+                let mut headers = asking(&[(IF_NONE_MATCH, tag.as_str())]);
+                if let Some(accept) = accept {
+                    headers.insert(ACCEPT_ENCODING, HeaderValue::from_static(accept));
+                }
+                let fresh = respond(&headers, &body, ReadCache::SET, negotiated).unwrap();
+                assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED, "{tag} {accept:?}");
+                assert_eq!(fresh.headers()[ETAG], etag.as_str());
+                assert_eq!(fresh.headers()[VARY], "Accept-Encoding");
+                assert!(!fresh.headers().contains_key(CONTENT_ENCODING));
+                assert!(bytes_of(fresh).await.is_empty());
+            }
+        }
+        // Another tag: the body again, in the form asked for.
+        let mut stale = asking(&[(IF_NONE_MATCH, "\"other\"")]);
+        stale.insert(ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+        let again = respond(&stale, &body, ReadCache::SET, negotiated).unwrap();
+        assert_eq!(again.status(), StatusCode::OK);
+        assert_eq!(gunzip(&bytes_of(again).await), json);
+    }
+
+    #[tokio::test]
+    async fn small_and_uncached_answers_are_sent_as_they_are() {
+        let accepts = asking(&[(ACCEPT_ENCODING, "gzip")]);
+        // A small body isn't worth it.
+        let small = built(&serde_json::json!({ "active_set_id": "1" })).unwrap();
+        let sent = respond(&accepts, &small, ReadCache::CHANNEL, Encoding::Negotiated).unwrap();
+        assert!(!sent.headers().contains_key(CONTENT_ENCODING));
+        assert_eq!(bytes_of(sent).await, br#"{"active_set_id":"1"}"#);
+        // An answer built for one request is never compressed here.
+        let big = vec!["wave"; 1000];
+        let sent = cached(&accepts, &big, ReadCache::SET).unwrap();
+        assert!(!sent.headers().contains_key(CONTENT_ENCODING));
+        assert_eq!(sent.headers()[VARY], "Accept-Encoding");
+        assert_eq!(bytes_of(sent).await, serde_json::to_vec(&big).unwrap());
     }
 
     #[test]

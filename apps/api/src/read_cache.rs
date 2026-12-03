@@ -13,12 +13,17 @@
 //! publish the internal `cache.forget` event naming the entries, which every instance's feeder
 //! hands here too; the instance that made the change drops them at once as well.
 //! Only reads made without a caller are cached, so every viewer would get the same answer.
+//!
+//! An entry's body is shared by every response (`Bytes`, never copied), and so is its gzipped
+//! form, made the first time a client asks for one.
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::io::Write;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use cyex_tv_db::outbox::{self, Event};
 use cyex_tv_shared::error::ApiResult;
 use tokio::sync::OnceCell;
@@ -29,12 +34,58 @@ pub const DEFAULT_TTL: Duration = Duration::from_secs(5);
 /// Entries kept at most; past this, expired ones go, then all of them.
 pub const MAX_ENTRIES: usize = 4096;
 
-/// A built answer: the JSON body and its strong `ETag`.
-#[derive(Debug, PartialEq, Eq)]
+/// Bodies smaller than this are sent as they are: gzip saves little on them.
+pub const GZIP_MIN_BYTES: usize = 1024;
+
+/// A built answer: the JSON body and its `ETag` (a hash of the JSON, the same whichever way the
+/// body is sent).
+#[derive(Debug)]
 pub struct Body {
-    pub json: Vec<u8>,
+    pub json: Bytes,
     pub etag: String,
+    /// The gzipped body, once someone asked for it; `None` inside when it isn't worth sending.
+    gzip: OnceLock<Option<Bytes>>,
 }
+
+impl Body {
+    pub fn new(json: Vec<u8>, etag: String) -> Self {
+        Self {
+            json: Bytes::from(json),
+            etag,
+            gzip: OnceLock::new(),
+        }
+    }
+
+    /// The body gzipped, for a client that accepts it: made on the first call and kept with
+    /// the entry, so a cached read is compressed once however many clients fetch it. `None` for
+    /// a body under [`GZIP_MIN_BYTES`], or one gzip doesn't make smaller.
+    pub fn gzip(&self) -> Option<Bytes> {
+        self.gzip
+            .get_or_init(|| {
+                if self.json.len() < GZIP_MIN_BYTES {
+                    return None;
+                }
+                let mut encoder = flate2::write::GzEncoder::new(
+                    Vec::with_capacity(self.json.len() / 4),
+                    flate2::Compression::default(),
+                );
+                encoder.write_all(&self.json).ok()?;
+                let packed = encoder.finish().ok()?;
+                (packed.len() < self.json.len()).then(|| Bytes::from(packed))
+            })
+            .clone()
+    }
+}
+
+/// The same answer: the same JSON and `ETag`. Whether the gzipped form was made yet is not part
+/// of it.
+impl PartialEq for Body {
+    fn eq(&self, other: &Self) -> bool {
+        self.json == other.json && self.etag == other.etag
+    }
+}
+
+impl Eq for Body {}
 
 /// `None`: nothing there (the read answers 404).
 pub type Cached = Option<Arc<Body>>;
@@ -232,10 +283,10 @@ mod tests {
     use super::*;
 
     fn body(text: &str) -> Cached {
-        Some(Arc::new(Body {
-            json: text.as_bytes().to_vec(),
-            etag: format!("\"{text}\""),
-        }))
+        Some(Arc::new(Body::new(
+            text.as_bytes().to_vec(),
+            format!("\"{text}\""),
+        )))
     }
 
     fn event(kind: &str, topics: &[&str], set_id: Option<Uuid>) -> Event {
@@ -444,6 +495,39 @@ mod tests {
         assert_eq!(cache.len(), 4);
         assert!(cache.peek(&set_key(set)).is_some());
         assert!(cache.peek(&set_changes_key(set, 40)).is_some());
+    }
+
+    #[test]
+    fn a_body_is_gzipped_once_and_small_ones_never() {
+        use std::io::Read;
+
+        let json = format!("[{}]", vec![r#"{"name":"wave","id":"1"}"#; 200].join(","));
+        let big = Body::new(json.clone().into_bytes(), "\"big\"".to_owned());
+        let packed = big.gzip().expect("a big body is gzipped");
+        assert!(packed.len() < json.len() / 4, "{} bytes", packed.len());
+        let mut unpacked = String::new();
+        flate2::read::GzDecoder::new(&packed[..])
+            .read_to_string(&mut unpacked)
+            .unwrap();
+        assert_eq!(unpacked, json);
+        // Made once: later calls hand out the same buffer, and the plain body is shared too.
+        assert_eq!(big.gzip().unwrap().as_ptr(), packed.as_ptr());
+        assert_eq!(big.json.clone().as_ptr(), big.json.as_ptr());
+        // Whether it was made yet doesn't change what the answer is.
+        assert_eq!(big, Body::new(json.into_bytes(), "\"big\"".to_owned()));
+
+        let small = Body::new(vec![b'x'; GZIP_MIN_BYTES - 1], "\"small\"".to_owned());
+        assert_eq!(small.gzip(), None);
+        // Nothing gained: sent as it is. (Bytes that don't compress.)
+        let mut noise = Vec::with_capacity(4096);
+        let mut x: u32 = 0x9e37_79b9;
+        while noise.len() < 4096 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            noise.extend_from_slice(&x.to_le_bytes());
+        }
+        assert_eq!(Body::new(noise, "\"noise\"".to_owned()).gzip(), None);
     }
 
     #[tokio::test]
