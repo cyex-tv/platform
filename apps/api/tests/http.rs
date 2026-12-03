@@ -439,6 +439,60 @@ async fn other_origins_get_the_public_reads_only() {
     }
 }
 
+/// A public read that names no account is answered the same for every origin (and for none),
+/// so the CDN keeps one copy; one that names an account keeps the per-origin answer.
+#[tokio::test]
+async fn public_reads_without_an_account_do_not_vary_by_origin() {
+    fn varies_by_origin(h: &axum::http::HeaderMap) -> bool {
+        h.get_all("vary")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .any(|t| t.trim().eq_ignore_ascii_case("origin"))
+    }
+    async fn read(headers: &[(&str, &str)]) -> axum::http::HeaderMap {
+        let mut request = Request::get("/v1/meta");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = cyex_tv_api::app(offline_state())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        response.headers().clone()
+    }
+    for headers in [
+        &[][..],
+        &[("origin", "https://cyex.tv")][..],
+        &[("origin", "https://www.twitch.tv")][..],
+    ] {
+        let h = read(headers).await;
+        assert_eq!(h["access-control-allow-origin"], "*", "{headers:?}");
+        assert!(
+            !h.contains_key("access-control-allow-credentials"),
+            "{headers:?}"
+        );
+        assert!(h.contains_key("access-control-expose-headers"));
+        assert!(!varies_by_origin(&h), "{headers:?}");
+    }
+    // With a cookie or a token the answer is per origin, as before.
+    for credential in [
+        ("cookie", "cyex_tv_session=x"),
+        ("authorization", "Bearer x"),
+    ] {
+        let h = read(&[("origin", "https://cyex.tv"), credential]).await;
+        assert_eq!(h["access-control-allow-origin"], "https://cyex.tv");
+        assert_eq!(h["access-control-allow-credentials"], "true");
+        assert!(varies_by_origin(&h));
+        let h = read(&[("origin", "https://www.twitch.tv"), credential]).await;
+        assert_eq!(h["access-control-allow-origin"], "*");
+        assert!(varies_by_origin(&h));
+        let h = read(&[credential]).await;
+        assert!(!h.contains_key("access-control-allow-origin"));
+    }
+}
+
 #[tokio::test]
 async fn requests_are_counted_per_route() {
     let state = offline_state();
