@@ -6,8 +6,10 @@
 
 mod common;
 
+use std::future::Future;
 use std::io::Cursor;
 use std::sync::Arc;
+use std::time::Duration as Wait;
 
 use axum::Router;
 use axum::body::Body;
@@ -30,6 +32,17 @@ use uuid::Uuid;
 
 const SITE: &str = "https://cyex.tv";
 const STV: &str = "https://7tv.io/v4/gql";
+/// Longest any one step of these tests may take. A hang then fails in seconds with a message
+/// instead of running into the CI job timeout.
+const STEP: Wait = Wait::from_secs(30);
+
+async fn bounded<T>(what: &str, fut: impl Future<Output = T>) -> T {
+    match tokio::time::timeout(STEP, fut).await {
+        Ok(v) => v,
+        Err(_) => panic!("timed out after {STEP:?} waiting for {what}"),
+    }
+}
+
 const BOUNDARY: &str = "cyextvboundaryImport42";
 
 // The people: alice signs in with Twitch 501 (7TV user stv-alice, BTTV user b-alice, FFZ user 9
@@ -280,7 +293,7 @@ const QUEUE: &str =
 
 impl World {
     async fn new() -> Option<Self> {
-        let db = TestDb::new().await?;
+        let db = bounded("the test database to be created", TestDb::new()).await?;
         let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
         let state = AppState::new(db.pool.clone(), auth)
             .with_cdn_url("https://cdn.example.test")
@@ -293,7 +306,7 @@ impl World {
     }
 
     async fn user(&self, platform: Platform, id: &str, login: &str, perms: &[&str]) -> User {
-        let mut conn = self.db.conn().await;
+        let mut conn = bounded("a database connection", self.db.conn()).await;
         let signed = accounts::sign_in(
             &mut conn,
             Profile {
@@ -348,9 +361,14 @@ impl World {
                 json!({ "query": query, "variables": variables }).to_string(),
             ))
             .unwrap();
-        let response = self.app.clone().oneshot(request).await.unwrap();
+        let response = bounded("the API's answer", self.app.clone().oneshot(request))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let bytes = bounded("the answer's body", response.into_body().collect())
+            .await
+            .unwrap()
+            .to_bytes();
         serde_json::from_slice(&bytes).unwrap()
     }
 
@@ -388,13 +406,23 @@ impl World {
     where
         T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Unpin,
     {
-        let mut conn = self.db.conn().await;
+        let mut conn = bounded("a database connection", self.db.conn()).await;
         sqlx::query_scalar(sql)
             .bind(id)
             .fetch_one(&mut *conn)
             .await
             .unwrap()
     }
+}
+
+/// Drops the test database. The pool waits for every checked-out connection to come back, so a
+/// test that still holds one here would wait forever: this fails with a message instead.
+async fn finish(w: World) {
+    bounded(
+        "the pool to close (is a connection still held?)",
+        w.db.close(),
+    )
+    .await;
 }
 
 fn item<'a>(job: &'a Value, external: &str) -> &'a Value {
@@ -449,7 +477,7 @@ async fn sources_say_where_you_have_an_account() {
         .gql(&bob, START, json!({ "i": { "provider": "BTTV" } }))
         .await;
     assert_eq!(code(&r), "import_not_linked", "{r}");
-    w.db.close().await;
+    finish(w).await;
 }
 
 #[tokio::test]
@@ -479,7 +507,7 @@ async fn only_your_own_emotes_are_offered_and_imported() {
     assert_eq!(job["state"], "DONE");
     assert_eq!(item(&job, S_OTHERS)["outcome"], "SKIPPED");
     assert_eq!(item(&job, S_LISTED)["outcome"], "IMPORTED");
-    let mut conn = w.db.conn().await;
+    let mut conn = bounded("a database connection", w.db.conn()).await;
     let mallory: i64 =
         sqlx::query_scalar("SELECT count(*) FROM imported_emotes WHERE external_id = $1")
             .bind(S_OTHERS)
@@ -492,7 +520,9 @@ async fn only_your_own_emotes_are_offered_and_imported() {
         .await
         .unwrap();
     assert_eq!(named, 0);
-    w.db.close().await;
+    // The pool waits for checked-out connections when it closes.
+    drop(conn);
+    finish(w).await;
 }
 
 #[tokio::test]
@@ -586,7 +616,7 @@ async fn seventv_statuses_carry_over() {
     // Each of the 7 imported emotes gave a flat +1 (ADR 0041, amendment 3), the streak untouched,
     // and one `imported` change each in the history.
     let (points, streak): (i32, i32) = {
-        let mut conn = w.db.conn().await;
+        let mut conn = bounded("a database connection", w.db.conn()).await;
         sqlx::query_as("SELECT points, streak FROM uploader_karma WHERE account_id = $1")
             .bind(alice.id)
             .fetch_one(&mut *conn)
@@ -611,7 +641,7 @@ async fn seventv_statuses_carry_over() {
         )
         .await;
     assert!(clock, "an import starts the decay clock again");
-    let mut conn = w.db.conn().await;
+    let mut conn = bounded("a database connection", w.db.conn()).await;
     assert_eq!(emotes::count_pending(&mut conn, alice.id).await.unwrap(), 0);
     let from: String = sqlx::query_scalar("SELECT imported_from FROM emotes WHERE id = $1")
         .bind(listed_id)
@@ -653,7 +683,7 @@ async fn seventv_statuses_carry_over() {
     let payload: Value = serde_json::from_str(done[0]["payload"].as_str().unwrap()).unwrap();
     assert_eq!(payload["imported"], 7);
     assert_eq!(payload["provider"], "7tv");
-    w.db.close().await;
+    finish(w).await;
 }
 
 #[tokio::test]
@@ -698,7 +728,7 @@ async fn bttv_and_ffz_statuses_carry_over() {
     assert_eq!(item(&job, "1002")["outcome"], "SKIPPED");
     assert_eq!(item(&job, "1005")["outcome"], "SKIPPED");
     assert_eq!(item(&job, "1006")["outcome"], "SKIPPED");
-    w.db.close().await;
+    finish(w).await;
 }
 
 #[tokio::test]
@@ -730,7 +760,7 @@ async fn nothing_comes_twice_and_one_import_runs_at_a_time() {
     assert_eq!(item(&again, S_LISTED)["outcome"], "SKIPPED");
     assert_eq!(item(&again, S_LISTED)["reason"], "Already imported.");
     assert_eq!(item(&again, S_UNLISTED)["outcome"], "IMPORTED");
-    let mut conn = w.db.conn().await;
+    let mut conn = bounded("a database connection", w.db.conn()).await;
     let rows: i64 =
         sqlx::query_scalar("SELECT count(*) FROM imported_emotes WHERE external_id = $1")
             .bind(S_LISTED)
@@ -761,7 +791,7 @@ async fn nothing_comes_twice_and_one_import_runs_at_a_time() {
         w.ok(&alice, JOB, json!({ "id": first["id"] })).await["importJob"]["state"],
         "DONE"
     );
-    w.db.close().await;
+    finish(w).await;
 }
 
 #[tokio::test]
@@ -801,7 +831,7 @@ async fn wide_uploads_are_denied_personal_use() {
         );
         assert_eq!(body["approvals"]["public_listing"], "pending");
     }
-    w.db.close().await;
+    finish(w).await;
 }
 
 #[tokio::test]
@@ -843,7 +873,7 @@ async fn the_personal_queue_waits_for_five_channels() {
     assert_eq!(q["total"], 1, "{q}");
     assert_eq!(q["items"][0]["id"], id);
     assert_eq!(q["counts"]["personal"], 1);
-    w.db.close().await;
+    finish(w).await;
 }
 
 #[tokio::test]
@@ -868,7 +898,7 @@ async fn the_prompt_shows_once_and_erasure_forgets_imports() {
     );
 
     w.import(&alice, "SEVEN_TV", Some(&[S_LISTED])).await;
-    let mut conn = w.db.conn().await;
+    let mut conn = bounded("a database connection", w.db.conn()).await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await.unwrap();
     cyex_tv_db::privacy::erase_account(&mut tx, alice.id)
         .await
@@ -884,5 +914,6 @@ async fn the_prompt_shows_once_and_erasure_forgets_imports() {
         .unwrap();
         assert_eq!(n, 0, "{table}");
     }
-    w.db.close().await;
+    drop(conn);
+    finish(w).await;
 }
