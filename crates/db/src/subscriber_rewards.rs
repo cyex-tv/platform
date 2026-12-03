@@ -31,11 +31,12 @@ pub const MAX_MONTHS: u32 = 1200;
 pub const MAX_ITEMS: usize = 20;
 /// The worker job that runs a pass.
 pub const RUN_JOB: &str = "subscriber_rewards.run";
-/// How many (account, cosmetic) pairs one transaction gives.
+/// How many accounts one transaction of a run covers (each gets every reward it qualifies for).
 pub const BATCH: i64 = 1000;
 /// The session advisory lock a run holds ("SubRew" in ASCII).
 pub const LOCK_KEY: i64 = 0x5375_6252_6577;
-/// A run queued or running longer than this is marked failed, so the next can start.
+/// A run with no sign of life for this long (queued and never started, or no batch done) is
+/// marked failed, so the next can start.
 pub const STUCK_AFTER_HOURS: i64 = 2;
 
 // Pure rules
@@ -427,6 +428,19 @@ const ELIGIBLE: &str = "SELECT a.id AS account_id, account_subscribed_months(a.i
         AND a.id IN (SELECT s.account_id FROM account_subscriptions s
                       WHERE s.revoked_at IS NULL AND s.starts_at <= now() AND s.ends_at > now())";
 
+/// One page of [`ELIGIBLE`] for a run, by account ID after `$1` (none: from the start), at most
+/// `$2` accounts. Months are worked out only for the accounts of the page.
+const ELIGIBLE_PAGE: &str = "SELECT p.id AS account_id, account_subscribed_months(p.id) AS months
+       FROM (SELECT a.id FROM accounts a
+              WHERE a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+                AND ($1::uuid IS NULL OR a.id > $1)
+                AND EXISTS (SELECT 1 FROM account_subscriptions s
+                             WHERE s.account_id = a.id AND s.revoked_at IS NULL
+                               AND s.starts_at <= now() AND s.ends_at > now())
+              ORDER BY a.id
+              LIMIT $2) p
+      ORDER BY p.id";
+
 /// Whether the account has given record for the item `i`.
 const NOT_GIVEN: &str = "NOT EXISTS (SELECT 1 FROM subscriber_reward_grants g
                     WHERE g.account_id = e.account_id
@@ -559,31 +573,53 @@ pub struct Given {
 /// One ledger row a run wrote: account, badge, paint, months, newly held.
 type GivenRow = (Uuid, Option<Uuid>, Option<Uuid>, i32, bool);
 
-/// Gives one launched reward to everyone who qualifies (or only `account`), at most `limit`
-/// (account, cosmetic) pairs. Records first, then the entitlements; each new entitlement
-/// notifies its account once. Safe to run twice and side by side (`ON CONFLICT DO NOTHING`).
+/// Accounts that qualify for rewards, with their months: (account, months).
+pub type Eligible = Vec<(Uuid, i32)>;
+
+/// One account's [`Eligible`] row (none without a running period).
+pub async fn eligible_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Eligible> {
+    Ok(sqlx::query_as(ELIGIBLE)
+        .bind(account)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// One page of the accounts that qualify, by account ID after `after`, at most `limit`.
+pub async fn eligible_page(
+    conn: &mut PgConnection,
+    after: Option<Uuid>,
+    limit: i64,
+) -> DbResult<Eligible> {
+    Ok(sqlx::query_as(ELIGIBLE_PAGE)
+        .bind(after)
+        .bind(limit)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// Gives one launched reward to the accounts of `eligible` whose months reach it. Records first,
+/// then the entitlements; each new entitlement notifies its account once. Safe to run twice and
+/// side by side (`ON CONFLICT DO NOTHING`).
 pub async fn give(
     conn: &mut PgConnection,
     reward: &RewardRow,
-    account: Option<Uuid>,
-    limit: i64,
+    eligible: &[(Uuid, i32)],
 ) -> DbResult<Vec<Given>> {
-    if reward.launched_at.is_none() {
+    if reward.launched_at.is_none() || eligible.is_empty() {
         return Ok(Vec::new());
     }
+    let (accounts, months): (Vec<Uuid>, Vec<i32>) = eligible.iter().copied().unzip();
     let reason = if reward.min_months == 0 {
         "Subscriber reward".to_owned()
     } else {
         format!("Subscriber reward: {} months", reward.min_months)
     };
     let rows: Vec<GivenRow> = sqlx::query_as(&format!(
-        "WITH e AS ({ELIGIBLE}),
+        "WITH e AS (SELECT * FROM unnest($1::uuid[], $4::int[]) AS e(account_id, months)),
          want AS (
              SELECT e.account_id, e.months, i.badge_id, i.paint_id
                FROM e JOIN subscriber_reward_items i ON i.reward_id = $2
               WHERE e.months >= $3 AND {NOT_GIVEN}
-              ORDER BY e.account_id, i.badge_id, i.paint_id
-              LIMIT $4
          ),
          given AS (
              INSERT INTO subscriber_reward_grants (account_id, badge_id, paint_id, reward_id, months)
@@ -609,10 +645,10 @@ pub async fn give(
            LEFT JOIN nb ON nb.account_id = g.account_id AND nb.badge_id = g.badge_id
            LEFT JOIN np ON np.account_id = g.account_id AND np.paint_id = g.paint_id"
     ))
-    .bind(account)
+    .bind(&accounts)
     .bind(reward.id)
     .bind(reward.min_months)
-    .bind(limit)
+    .bind(&months)
     .bind(&reason)
     .fetch_all(&mut *conn)
     .await?;
@@ -689,12 +725,13 @@ async fn tell(conn: &mut PgConnection, reward: &RewardRow, given: &[Given]) -> D
 /// it a period). The same give the runs use, narrowed to the account. Call it in the
 /// transaction that made the period.
 pub async fn give_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Given>> {
+    let eligible = eligible_account(conn, account).await?;
     let mut out = Vec::new();
+    if eligible.is_empty() {
+        return Ok(out);
+    }
     for reward in list(conn).await? {
-        if reward.launched_at.is_none() {
-            continue;
-        }
-        out.extend(give(conn, &reward, Some(account), i64::from(u16::MAX)).await?);
+        out.extend(give(conn, &reward, &eligible).await?);
     }
     Ok(out)
 }
@@ -716,10 +753,12 @@ pub struct RunRow {
     pub created_at: DateTime<Utc>,
     pub started_at: Option<DateTime<Utc>>,
     pub finished_at: Option<DateTime<Utc>>,
+    /// Last sign of life: set when it starts and after every batch.
+    pub heartbeat_at: Option<DateTime<Utc>>,
 }
 
 const RUN: &str = "id, trigger, slot, reward_id, requested_by, state, launched, given, accounts, \
-                   error, created_at, started_at, finished_at";
+                   error, created_at, started_at, finished_at, heartbeat_at";
 
 /// Records a run and queues its job. `None` when a run is queued or running already (or the
 /// slot has its run). Call it in a transaction.
@@ -755,14 +794,16 @@ pub async fn request_run(
     Ok(run)
 }
 
-/// The scheduler's tick: marks stuck runs failed, then records the run of the latest due slot
+/// The scheduler's tick: marks stuck runs failed (no sign of life for [`STUCK_AFTER_HOURS`]),
+/// then records the run of the latest due slot
 /// when it has none (a slot missed while the worker was down is caught up here). Returns the
 /// run it queued.
 pub async fn tick(conn: &mut PgConnection, now: DateTime<Utc>) -> DbResult<Option<RunRow>> {
     sqlx::query(
         "UPDATE subscriber_reward_runs
             SET state = 'failed', error = coalesce(error, 'stuck'), finished_at = now()
-          WHERE state IN ('queued', 'running') AND created_at < now() - make_interval(hours => $1)",
+          WHERE state IN ('queued', 'running')
+            AND coalesce(heartbeat_at, created_at) < now() - make_interval(hours => $1)",
     )
     .bind(i32::try_from(STUCK_AFTER_HOURS).unwrap_or(2))
     .execute(&mut *conn)
@@ -858,10 +899,35 @@ pub async fn execute(pool: &PgPool, run_id: Uuid, last_try: bool) -> DbResult<Op
     result
 }
 
+/// Marks the run alive. False when it isn't running any more (failed as stuck meanwhile).
+async fn beat(conn: &mut PgConnection, run: Uuid) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE subscriber_reward_runs SET heartbeat_at = now() WHERE id = $1 AND state = 'running'",
+    )
+    .bind(run)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Ends a run that has nothing to do as failed, with why.
+async fn fail_run(conn: &mut PgConnection, run: Uuid, why: &str) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE subscriber_reward_runs SET state = 'failed', error = $2, finished_at = now()
+          WHERE id = $1 AND state = 'running'",
+    )
+    .bind(run)
+    .bind(why)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>> {
     let mut conn = pool.acquire().await?;
     let run: Option<RunRow> = sqlx::query_as(&format!(
-        "UPDATE subscriber_reward_runs SET state = 'running', started_at = coalesce(started_at, now())
+        "UPDATE subscriber_reward_runs
+            SET state = 'running', started_at = coalesce(started_at, now()), heartbeat_at = now()
           WHERE id = $1 AND state IN ('queued', 'running')
           RETURNING {RUN}"
     ))
@@ -871,39 +937,66 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
     let Some(run) = run else {
         return Ok(None);
     };
+    // A push whose reward was deleted before it started: never a run of everything.
+    if run.trigger == "push" && run.reward_id.is_none() {
+        fail_run(&mut conn, run.id, "the pushed reward was deleted").await?;
+        return Ok(None);
+    }
     let launched = launch_due(&mut conn).await?;
-    let rewards: Vec<RewardRow> = list(&mut conn)
+    let wanted: Vec<Uuid> = list(&mut conn)
         .await?
         .into_iter()
         .filter(|r| r.launched_at.is_some())
         .filter(|r| run.reward_id.is_none() || run.reward_id == Some(r.id))
+        .map(|r| r.id)
         .collect();
     let mut outcome = Outcome {
         launched: i32::try_from(launched.len()).unwrap_or(i32::MAX),
         ..Outcome::default()
     };
-    let mut accounts = std::collections::HashSet::new();
-    for reward in &rewards {
-        loop {
-            let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-            let given = give(&mut tx, reward, None, BATCH).await?;
-            tx.commit().await?;
-            if given.is_empty() {
-                break;
-            }
-            for g in &given {
+    // Months are worked out once per account per run: one page of accounts at a time, each
+    // given every reward it qualifies for in one short transaction.
+    let mut after = None;
+    while !wanted.is_empty() {
+        let page = eligible_page(&mut conn, after, BATCH).await?;
+        let Some(last) = page.last() else {
+            break;
+        };
+        after = Some(last.0);
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        if !beat(&mut tx, run.id).await? {
+            return Ok(None);
+        }
+        // The rewards as they are now; a reward deleted meanwhile is skipped, and the key share
+        // lock keeps it from going away under this batch.
+        let rewards: Vec<RewardRow> = sqlx::query_as(&format!(
+            "SELECT {REWARD} FROM subscriber_rewards
+              WHERE id = ANY($1) AND launched_at IS NOT NULL
+              ORDER BY min_months, id
+              FOR KEY SHARE"
+        ))
+        .bind(&wanted)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut accounts = std::collections::HashSet::new();
+        for reward in &rewards {
+            for g in give(&mut tx, reward, &page).await? {
                 outcome.given += 1;
                 accounts.insert(g.account_id);
             }
         }
+        tx.commit().await?;
+        outcome.accounts += i32::try_from(accounts.len()).unwrap_or(i32::MAX);
+        if i64::try_from(page.len()).unwrap_or(i64::MAX) < BATCH {
+            break;
+        }
     }
-    outcome.accounts = i32::try_from(accounts.len()).unwrap_or(i32::MAX);
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-    sqlx::query(
+    let ended = sqlx::query(
         "UPDATE subscriber_reward_runs
             SET state = 'done', launched = $2, given = $3, accounts = $4, error = NULL,
-                finished_at = now()
-          WHERE id = $1",
+                finished_at = now(), heartbeat_at = now()
+          WHERE id = $1 AND state = 'running'",
     )
     .bind(run.id)
     .bind(outcome.launched)
@@ -911,6 +1004,10 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
     .bind(outcome.accounts)
     .execute(&mut *tx)
     .await?;
+    if ended.rows_affected() == 0 {
+        // Failed as stuck meanwhile: what was given stays given, the run stays failed.
+        return Ok(None);
+    }
     let after: Value = json!({
         "trigger": run.trigger,
         "reward_id": run.reward_id.map(crate::ids::to_text),

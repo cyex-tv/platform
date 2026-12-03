@@ -578,8 +578,18 @@ async fn the_schedule_queues_the_due_slot_once_and_frees_stuck_runs() {
             .await
             .unwrap();
     assert_eq!(jobs, 1);
-    // A run stuck for hours is failed by the next tick, so staff can start another.
-    sqlx::query("UPDATE subscriber_reward_runs SET created_at = now() - interval '3 hours'")
+    // Old but alive (a batch just beat): a long run is not stuck.
+    sqlx::query(
+        "UPDATE subscriber_reward_runs SET state = 'running', created_at = now() - interval '3 hours',
+                heartbeat_at = now() - interval '1 minute'",
+    )
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    rewards::tick(&mut c, now).await.unwrap();
+    assert!(rewards::open_run(&mut c).await.unwrap().is_some());
+    // No sign of life for hours: failed by the next tick, so staff can start another.
+    sqlx::query("UPDATE subscriber_reward_runs SET heartbeat_at = now() - interval '3 hours'")
         .execute(&mut *c)
         .await
         .unwrap();
@@ -610,6 +620,191 @@ async fn erase_removes_what_rewards_gave() {
             .unwrap();
     assert_eq!(left, 0);
     assert!(!owns(&mut c, CosmeticKind::Badge, a, b).await);
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_revoke_of_a_takeover_falls_back_to_the_reward() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let staff = account(&mut c, "9700").await;
+    let a = account(&mut c, "9701").await;
+    period(&mut c, a, 10, 10, false).await;
+    let b = badge(&mut c, "kept").await;
+    reward(&mut c, staff, 0, true, None, &[(CosmeticKind::Badge, b)]).await;
+    rewards::give_account(&mut c, a).await.unwrap();
+    // A grant (or an event, a code, a purchase) takes the row over.
+    assert!(
+        cosmetics::grant(
+            &mut c,
+            CosmeticKind::Badge,
+            a,
+            b,
+            "grant",
+            None,
+            Some(staff)
+        )
+        .await
+        .unwrap()
+    );
+    cosmetics::select(&mut c, a, Some(b), None).await.unwrap();
+    // Taking that source away leaves the reward: held as `subscriber`, still picked.
+    let gone = cosmetics::revoke(&mut c, CosmeticKind::Badge, a, b)
+        .await
+        .unwrap()
+        .expect("it was held");
+    assert_eq!(gone.source, "grant");
+    assert!(owns(&mut c, CosmeticKind::Badge, a, b).await);
+    assert_eq!(
+        cosmetics::reward_ids(&mut c, CosmeticKind::Badge, a)
+            .await
+            .unwrap(),
+        vec![b]
+    );
+    assert_eq!(cosmetics::selection(&mut c, a).await.unwrap().0, Some(b));
+    // Revoking the reward row itself takes it away.
+    let gone = cosmetics::revoke(&mut c, CosmeticKind::Badge, a, b)
+        .await
+        .unwrap()
+        .expect("still held");
+    assert_eq!(gone.source, "subscriber");
+    assert!(!owns(&mut c, CosmeticKind::Badge, a, b).await);
+    assert_eq!(cosmetics::selection(&mut c, a).await.unwrap().0, None);
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn the_source_checks_end_up_validated() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let open: Vec<String> = sqlx::query_scalar(
+        "SELECT conname::text FROM pg_constraint
+          WHERE conname IN ('badge_entitlements_source_check', 'paint_entitlements_source_check')
+            AND NOT convalidated",
+    )
+    .fetch_all(&mut *c)
+    .await
+    .unwrap();
+    assert!(open.is_empty(), "{open:?}");
+    let err = sqlx::query(
+        "INSERT INTO badge_entitlements (account_id, badge_id, source) VALUES ($1, $1, 'nope')",
+    )
+    .bind(cyex_tv_db::ids::new_id())
+    .execute(&mut *c)
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("check"), "{err}");
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_push_of_a_deleted_reward_fails_instead_of_giving_everything() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let staff = account(&mut c, "9800").await;
+    let a = account(&mut c, "9801").await;
+    period(&mut c, a, 10, 10, false).await;
+    let other = badge(&mut c, "other").await;
+    let pushed = badge(&mut c, "pushed").await;
+    // A live reward a full run would give, and the one pushed.
+    reward(
+        &mut c,
+        staff,
+        0,
+        true,
+        None,
+        &[(CosmeticKind::Badge, other)],
+    )
+    .await;
+    let r = reward(
+        &mut c,
+        staff,
+        1,
+        true,
+        None,
+        &[(CosmeticKind::Badge, pushed)],
+    )
+    .await;
+    let mut tx = sqlx::Connection::begin(&mut *c).await.unwrap();
+    let run = rewards::request_run(&mut tx, "push", None, Some(r), Some(staff))
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    rewards::delete(&mut c, r).await.unwrap();
+    drop(c);
+    assert!(
+        rewards::execute(&db.pool, run.id, false)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mut c = db.conn().await;
+    let done = rewards::get_run(&mut c, run.id).await.unwrap().unwrap();
+    assert_eq!(done.state, "failed");
+    assert!(!owns(&mut c, CosmeticKind::Badge, a, other).await);
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_run_waiting_for_the_lock_stays_queued_and_keeps_its_attempts() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let mut tx = sqlx::Connection::begin(&mut *c).await.unwrap();
+    let run = rewards::request_run(&mut tx, "manual", None, None, None)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    // Another run holds the lock.
+    let mut holder = db.conn().await;
+    let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(rewards::LOCK_KEY)
+        .fetch_one(&mut *holder)
+        .await
+        .unwrap();
+    assert!(got);
+    assert!(
+        rewards::execute(&db.pool, run.id, true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        rewards::get_run(&mut c, run.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        "queued"
+    );
+    // The worker gives the attempt back while it waits.
+    let (job, attempts): (i64, i32) = sqlx::query_as(
+        "UPDATE jobs SET attempts = attempts + 1 WHERE kind = 'subscriber_rewards.run'
+         RETURNING id, attempts",
+    )
+    .fetch_one(&mut *c)
+    .await
+    .unwrap();
+    cyex_tv_db::jobs::give_back_attempt(&mut c, job)
+        .await
+        .unwrap();
+    let now: i32 = sqlx::query_scalar("SELECT attempts FROM jobs WHERE id = $1")
+        .bind(job)
+        .fetch_one(&mut *c)
+        .await
+        .unwrap();
+    assert_eq!(now, attempts - 1);
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(rewards::LOCK_KEY)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    drop(holder);
     drop(c);
     db.close().await;
 }

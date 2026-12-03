@@ -61,6 +61,8 @@ CREATE TABLE subscriber_reward_runs (
     created_at   timestamptz NOT NULL DEFAULT now(),
     started_at   timestamptz,
     finished_at  timestamptz,
+    -- Last sign of life (start, then every batch): a run without one for 2 hours is stuck.
+    heartbeat_at timestamptz,
     CHECK ((trigger = 'schedule') = (slot IS NOT NULL))
 );
 -- One queued or running run at a time.
@@ -68,15 +70,16 @@ CREATE UNIQUE INDEX subscriber_reward_runs_one_open ON subscriber_reward_runs ((
     WHERE state IN ('queued', 'running');
 CREATE INDEX subscriber_reward_runs_created ON subscriber_reward_runs (created_at DESC);
 
--- A new entitlement source.
+-- A new entitlement source. Added NOT VALID so the swap holds the table lock only briefly;
+-- 20270113000102 validates the existing rows in its own transaction.
 ALTER TABLE badge_entitlements
     DROP CONSTRAINT badge_entitlements_source_check,
     ADD CONSTRAINT badge_entitlements_source_check
-        CHECK (source IN ('grant', 'purchase', 'event', 'code', 'subscriber'));
+        CHECK (source IN ('grant', 'purchase', 'event', 'code', 'subscriber')) NOT VALID;
 ALTER TABLE paint_entitlements
     DROP CONSTRAINT paint_entitlements_source_check,
     ADD CONSTRAINT paint_entitlements_source_check
-        CHECK (source IN ('grant', 'purchase', 'event', 'code', 'subscriber'));
+        CHECK (source IN ('grant', 'purchase', 'event', 'code', 'subscriber')) NOT VALID;
 
 -- Subscribed time so far: the union of the account's periods (overlaps once), each clipped to
 -- `at`, leaving out revoked (refunded) ones. A month is 30 days of it.

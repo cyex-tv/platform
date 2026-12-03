@@ -106,6 +106,16 @@ pub async fn complete(conn: &mut PgConnection, id: i64) -> DbResult<()> {
     Ok(())
 }
 
+/// Gives a claimed job back the attempt it is on: it waited for something else (a lock) rather
+/// than failing, so the retry that follows doesn't count towards `max_attempts`.
+pub async fn give_back_attempt(conn: &mut PgConnection, id: i64) -> DbResult<()> {
+    sqlx::query("UPDATE jobs SET attempts = greatest(attempts - 1, 0) WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Records a failed attempt. The job runs again after `retry_in`, or is `failed` for good once
 /// it has used its attempts (or when `permanent`). Returns the new state.
 pub async fn fail(

@@ -21,6 +21,7 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         .and_then(cyex_tv_db::ids::from_text)
         .ok_or_else(|| JobError::Permanent("no run_id".into()))?;
     let last_try = job.attempts >= job.max_attempts;
+    let job_id = job.id;
     match db::execute(&ctx.db, id, last_try).await {
         Ok(Some(outcome)) => {
             tracing::info!(
@@ -34,10 +35,16 @@ pub async fn run(ctx: Ctx, job: Job) -> Result<(), JobError> {
         }
         // Not open any more (done, or failed as stuck): nothing to do.
         Ok(None) if !open(&ctx.db, id).await => Ok(()),
-        // Another run holds the lock.
-        Ok(None) => Err(JobError::Retry(
-            "another subscriber reward run is going".into(),
-        )),
+        // Another run holds the lock: wait for it without using up an attempt. The run can't
+        // stay queued for ever: the tick fails it once it has shown no sign of life for hours.
+        Ok(None) => {
+            if let Ok(mut conn) = ctx.db.acquire().await {
+                let _ = cyex_tv_db::jobs::give_back_attempt(&mut conn, job_id).await;
+            }
+            Err(JobError::Retry(
+                "another subscriber reward run is going".into(),
+            ))
+        }
         Err(err) => Err(JobError::Retry(err.to_string())),
     }
 }
