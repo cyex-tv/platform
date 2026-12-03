@@ -2,7 +2,7 @@
   // Staff-only notes, newest first, with author and time, and a field to add one. You can delete
   // your own. Shared by account notes (users.notes) and emote review notes (emotes.review): the
   // caller hands in how to load, add and delete, keyed by `key` (it reloads when that changes).
-  import State from '$lib/components/State.svelte';
+  import PanelState from './ui/PanelState.svelte';
   import { dateTime } from '$lib/format';
   import Confirm from '$lib/tool/Confirm.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
@@ -99,12 +99,8 @@
     <button class="ui-btn secondary small" type="submit" disabled={busy || !body.trim()}>{busy ? 'Saving…' : 'Add note'}</button>
   </div>
 </form>
-{#if problem}
-  <State bare kind="error" title="Couldn’t load notes">
-    {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={fetchNotes}>Try again</button>{/snippet}
-  </State>
-{:else if !notes}
-  <State bare kind="loading" title="Loading notes…" />
+{#if problem || !notes}
+  <PanelState problem={problem} what="notes" onretry={fetchNotes} />
 {:else if notes.length === 0}
   <p class="empty">No notes yet.</p>
 {:else}

@@ -1,9 +1,13 @@
 <script lang="ts">
-  // One account as staff see it, the Inspector shape of the public profile: the person in the
-  // panel on the right (above the content under 1100px), the groups as tabs (?s=): overview (the default, the account at a glance), moderation (restrictions, staff notes,
-  // sessions), roles, cosmetics (grants, "all cosmetics", and how each item is attached), billing (orders, subscriptions),
-  // content (uploads, sets, reports about and by them) and activity (the audit log). Each part
+  // One account as staff see it, the Inspector shape of the public profile: a compact head that stays
+  // at the top while the page scrolls (avatar, name, standing, then the tabs), the person's details in
+  // the panel on the right (after the content under 1100px). The tabs (?s=): overview (the default, the
+  // account at a glance), moderation (restrictions, staff notes, sessions), access (roles, cosmetics:
+  // grants, "all cosmetics" and how each item is attached, and billing: orders, subscriptions; the old
+  // ?s=roles, ?s=cosmetics and ?s=billing open it at that part), content (uploads, sets, reports about
+  // and by them) and activity (the audit log). Each part
   // shows only what your permissions allow, and a failure in one part never takes the others down.
+  import { tick } from 'svelte';
   import { page } from '$app/state';
   import { ApiError, gql } from '$lib/api';
   import type { AdminAccountQuery, RoleFieldsFragment } from '$lib/gql/graphql';
@@ -18,6 +22,7 @@
   import AccountKarma from '$lib/admin/AccountKarma.svelte';
   import AccountOverview from '$lib/admin/AccountOverview.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import { accessParts, knownSections, resolveSection, userTabs, type UserParts } from '$lib/admin/user-tabs';
   import Split from '$lib/admin/ui/Split.svelte';
   import Box from '$lib/admin/ui/Box.svelte';
   import { withParam } from '$lib/admin/ui/pick';
@@ -37,7 +42,6 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { lookFor, NO_LOOK, type Look } from '$lib/cosmetics/store.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
-  import Bar from '$lib/admin/ui/Bar.svelte';
   import { platformName } from '$lib/shell/account';
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
@@ -137,20 +141,57 @@
   // Sessions end when the account is blocked: ask again after a change.
   const sessionKey = $derived(status ? `${status.blocked}` : '');
 
-  // The groups this viewer has something in: the tabs (?s=), the first one when none is asked for.
-  const groups = $derived(
-    [
-      { id: 'overview', label: 'Overview', icon: 'circle-user' as const, show: true },
-      { id: 'moderation', label: 'Moderation', icon: 'shield' as const, show: !!status || canNotes || canSessions || canInstant },
-      { id: 'roles', label: 'Roles', icon: 'key' as const, show: canRoles },
-      { id: 'cosmetics', label: 'Cosmetics', icon: 'brush' as const, show: canGraph || canAllCosmetics },
-      { id: 'billing', label: 'Billing', icon: 'shopping-bag' as const, show: canBilling },
-      { id: 'content', label: 'Content', icon: 'folder' as const, show: canUploads || canReports || canEditors },
-      { id: 'activity', label: 'Activity', icon: 'activity' as const, show: can('audit.view') },
-    ].filter((g) => g.show),
-  );
-  const section = $derived(groups.find((g) => g.id === page.url.searchParams.get('s'))?.id ?? groups[0]?.id);
+  // The tabs this viewer has something in (?s=), the first one when none is asked for. Roles,
+  // cosmetics and billing are parts of one tab, Access; their old addresses still open it there.
+  const parts = $derived<UserParts>({
+    moderation: !!status || canNotes || canSessions || canInstant,
+    roles: canRoles,
+    cosmetics: canGraph || canAllCosmetics,
+    billing: canBilling,
+    content: canUploads || canReports || canEditors,
+    activity: can('audit.view'),
+  });
+  const groups = $derived(userTabs(parts));
+  const access = $derived(accessParts(parts));
+  const asked = $derived(resolveSection(page.url.searchParams.get('s'), parts));
+  const section = $derived(asked.tab);
   const tabHref = (id: string) => withParam(page.url, 's', id === groups[0]?.id ? null : id);
+  const partHref = (id: string) => `${withParam(page.url, 's', 'access')}#${id}`;
+
+  // An old part address (?s=billing) or a part link: bring that part under the head. The parts above
+  // it load on their own and grow, so it is brought back until the page settles or the person scrolls.
+  let stack = $state<HTMLElement>();
+  $effect(() => {
+    const hash = page.url.hash.slice(1);
+    const part = asked.part ?? (section === 'access' && (access as string[]).includes(hash) ? hash : null);
+    const root = stack;
+    if (!part || !root || !L.data?.account) return;
+    const go = () => document.getElementById(part)?.scrollIntoView({ block: 'start' });
+    void tick().then(go);
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(go);
+    ro.observe(root);
+    const stop = () => ro.disconnect();
+    const timer = setTimeout(stop, 2500);
+    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+    for (const e of events) window.addEventListener(e, stop, { once: true, passive: true });
+    return () => {
+      clearTimeout(timer);
+      stop();
+      for (const e of events) window.removeEventListener(e, stop);
+    };
+  });
+
+  // The tab row scrolls sideways on a phone: keep the current tab in view. Only the row moves.
+  let tabRow = $state<HTMLElement>();
+  $effect(() => {
+    void section;
+    const row = tabRow;
+    const a = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !a || row.scrollWidth <= row.clientWidth) return;
+    const left = a.offsetLeft - row.offsetLeft;
+    if (left < row.scrollLeft || left + a.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = Math.max(0, left - 16);
+  });
 </script>
 
 <svelte:head><title>{L.data?.account?.displayName ?? 'Account'} - Admin - cyex.tv</title></svelte:head>
@@ -164,7 +205,7 @@
   </State>
 {:else}
   {@const self = account.id === me}
-  <Split label="Account" open={true} stack="top" onclose={() => {}}>
+  <Split label="Account" open={true} stack="bottom" onclose={() => {}}>
     {#snippet panel()}
       <div class="adm-ip-head"><span class="adm-label">Account</span></div>
       <div class="adm-ip-body">
@@ -205,22 +246,35 @@
       </div>
     {/snippet}
 
-    <Bar title={account.displayName} name back={{ href: '/admin/users', label: 'Users' }} count={account.createdAt ? `Joined ${date(account.createdAt)}` : null}>
-      {#snippet tools()}
-        {#if groups.length > 1}
-          <nav class="tabs" aria-label="Sections" use:arrowNav={'horizontal'}>
-            {#each groups as g (g.id)}
-              <a href={tabHref(g.id)} aria-current={g.id === section ? 'page' : undefined} data-sveltekit-noscroll data-sveltekit-keepfocus><Icon name={g.icon} size={15} /><span class="tl" data-t={g.label}>{g.label}</span></a>
-            {/each}
-          </nav>
-        {/if}
-      {/snippet}
-    </Bar>
+    <a class="back" href="/admin/users"><Icon name="arrow-left" size={14} />Users</a>
+    <header class="uh">
+      <div class="id">
+        <Avatar src={account.avatar} name={account.displayName} size={32} tone="tool" />
+        <h1><bdi>{account.displayName}</bdi></h1>
+        <ul class="adm-flags">
+          {#if status?.blocked}<li class="warn"><Icon name="ban" size={13} />Blocked</li>{:else}
+            {#if status?.uploadsBlocked}<li class="warn"><Icon name="upload" size={13} />Uploads restricted</li>{/if}
+            {#if status?.ticketsBlocked}<li class="warn"><Icon name="flag" size={13} />Reports restricted</li>{/if}
+            {#if status && !status.uploadsBlocked && !status.ticketsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
+          {/if}
+          {#each roles.slice(0, 2) as r (r.id)}<li class="on"><Icon name="shield" size={13} /><Name value={r.name} /></li>{/each}
+          {#if roles.length > 2}<li>+{count(roles.length - 2)}</li>{/if}
+          {#if account.createdAt}<li class="since">Joined {date(account.createdAt)}</li>{/if}
+        </ul>
+      </div>
+      {#if groups.length > 1}
+        <nav class="tabs" aria-label="Sections" use:arrowNav={'horizontal'} bind:this={tabRow}>
+          {#each groups as g (g.id)}
+            <a href={tabHref(g.id)} aria-current={g.id === section ? 'page' : undefined} data-sveltekit-noscroll data-sveltekit-keepfocus><Icon name={g.icon} size={15} /><span class="tl" data-t={g.label}>{g.label}</span></a>
+          {/each}
+        </nav>
+      {/if}
+    </header>
 
-    <div class="stack">
+    <div class="stack" bind:this={stack}>
       {#if section === 'overview'}
         <AccountOverview accountId={account.id} createdAt={account.createdAt} identities={account.identities} {status} {roles}
-          href={tabHref} tabs={groups.map((g) => g.id)} can={{ uploads: canUploads, reports: canReports, notes: canNotes, sessions: canSessions, karma: canKarma }} />
+          href={tabHref} tabs={knownSections(parts)} can={{ uploads: canUploads, reports: canReports, notes: canNotes, sessions: canSessions, karma: canKarma }} />
       {:else if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
         {#if canKarma}{#key karmaKey}<AccountKarma accountId={account.id} />{/key}{/if}
@@ -229,7 +283,13 @@
           {#if canNotes}<StaffNotes accountId={account.id} />{/if}
           {#if canSessions}<AccountSessions accountId={account.id} refresh={sessionKey} />{/if}
         </div>
-      {:else if section === 'roles'}
+      {:else if section === 'access'}
+        {#if access.length > 1}
+          <nav class="parts" aria-label="Access">
+            {#each access as p (p)}<a href={partHref(p)} data-sveltekit-noscroll>{p === 'roles' ? 'Roles' : p === 'cosmetics' ? 'Cosmetics' : 'Billing'}</a>{/each}
+          </nav>
+        {/if}
+        <div class="part" id="roles">
         {#if canRoles}
           <Box title="Roles" count={count(roles.length)}>
             {#each roles as r (r.id)}
@@ -254,7 +314,8 @@
           </Box>
           <AccountPermissions accountId={account.id} refresh={roles.map((r) => r.id).join()} />
         {/if}
-      {:else if section === 'cosmetics'}
+        </div>
+        <div class="part" id="cosmetics">
         {#if canAllCosmetics}<AllCosmeticsFlag accountId={account.id} canChange={can('cosmetics.grant_all')} onchange={() => (attached += 1)} />{/if}
         {#if can('cosmetics.grant')}{#key attached}<UserCosmetics account={account} />{/key}{/if}
         {#if canGraph}
@@ -262,8 +323,8 @@
             {#key attached}<AccountEntitlements accountId={account.id} />{/key}
           </Box>
         {/if}
-      {:else if section === 'billing'}
-        <AccountBilling accountId={account.id} />
+        </div>
+        {#if canBilling}<div class="part" id="billing"><AccountBilling accountId={account.id} /></div>{/if}
       {:else if section === 'content'}
         <div class="cols">
           {#if canUploads}<AccountUploads accountId={account.id} />{/if}
@@ -281,7 +342,8 @@
 </LoadGate>
 
 <style>
-  .stack { display: grid; gap: 8px; min-width: 0; }
+  /* Pulled up one pixel: a first section's own hairline lands on the head's, so there is one line, not two. */
+  .stack { display: grid; gap: 8px; min-width: 0; margin-top: -1px; }
   .cols { display: grid; gap: 8px; align-items: start; min-width: 0; }
   @media (min-width: 2200px) { .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; } }
   .cols:empty { display: none; }
@@ -298,18 +360,50 @@
   .links a > :global(svg:last-child) { margin-left: auto; color: var(--dim); }
   @media (hover: hover) { .links a:hover { color: var(--accent-text); } }
 
-  /* The tabs: bold words with an accent icon for the current one, no bar or fill. */
-  .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; }
+  /* The head: a back link that scrolls away, then the account and the tabs, stuck under the site header. */
+  .back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; min-height: 28px; font-size: var(--t-small); font-weight: 600; color: var(--muted); text-decoration: none; }
+  @media (hover: hover) { .back:hover { color: var(--text); } }
+  .back:active { opacity: .6; }
+  .uh { --id-h: 40px; position: sticky; top: var(--adm-top, var(--top-h)); z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: 6px;
+    background: var(--bg); border-bottom: 1px solid var(--border); }
+  .id { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; min-height: var(--id-h); }
+  .id h1 { min-width: 0; font-size: var(--t-page); line-height: 1.25; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .id .since { font-family: var(--font-mono); color: var(--muted); }
+  /* Phones: the name at the size of a row, so the head stays two short lines. */
+  @media (max-width: 639.98px) { .id h1 { font-size: var(--t-ui); letter-spacing: 0; } .id .since { display: none; } }
+  /* Narrow or short windows already keep the site header and the admin bar: only the tabs stay, the account line slides under the bar. */
+  @media (max-width: 899.98px), (max-height: 599.98px) {
+    .uh { top: calc(var(--adm-top, var(--top-h)) - var(--id-h) - 8px); }
+    .id { flex-wrap: nowrap; height: var(--id-h); overflow: hidden; }
+    .id .adm-flags { flex-wrap: nowrap; overflow: hidden; }
+  }
+
+  /* The tabs: bold words with an accent icon for the current one, no bar or fill; the row scrolls sideways when it must. */
+  .tabs { display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -10px; }
+  .tabs::-webkit-scrollbar { display: none; }
   .tabs a { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 10px; color: var(--muted);
     font-size: var(--t-ui); font-weight: 500; white-space: nowrap; text-decoration: none; transition: color var(--fast); }
   .tabs a :global(svg) { color: var(--dim); }
   .tabs a[aria-current='page'] { color: var(--text); font-weight: 700; }
   .tabs a[aria-current='page'] :global(svg) { color: var(--accent-text); }
   .tabs a:focus-visible { outline-offset: -2px; }
+  .tabs a:active { opacity: .6; transition: none; }
   .tl { display: inline-grid; }
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
   @media (hover: hover) { .tabs a:hover { color: var(--text); } }
   @media (hover: none) and (pointer: coarse) { .tabs a { height: 44px; } }
+  /* A phone: words only, so more tabs show before the row has to scroll. */
+  @media (max-width: 479.98px) { .tabs { gap: 0; } .tabs a :global(svg) { display: none; } }
+
+  /* The Access tab: its parts one under the other, each reachable by its own address. */
+  .parts { display: flex; flex-wrap: wrap; gap: 4px 16px; min-height: var(--ctl-s); align-items: center; font-size: var(--t-small); }
+  .parts a { display: inline-flex; align-items: center; min-height: var(--ctl-s); color: var(--muted); font-weight: 600; text-decoration: none; }
+  @media (hover: hover) { .parts a:hover { color: var(--text); } }
+  .parts a:active { opacity: .6; }
+  @media (hover: none) and (pointer: coarse) { .parts a { min-height: 44px; } }
+  .part { display: grid; gap: 8px; min-width: 0; scroll-margin-top: calc(var(--adm-top, var(--top-h)) + 100px); }
+  @media (max-width: 899.98px), (max-height: 599.98px) { .part { scroll-margin-top: calc(var(--adm-top, var(--top-h)) + 56px); } }
+  .part:empty { display: none; }
 
   .rl { grid-template-columns: minmax(0, 1fr) auto; }
   .rl .v { justify-content: flex-end; }

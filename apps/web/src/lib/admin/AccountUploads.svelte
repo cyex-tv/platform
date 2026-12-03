@@ -3,11 +3,11 @@
   // two approvals (public listing, personal use; ADR 0039). A filter narrows the loaded rows to the
   // ones approved (or waiting, or denied) for personal use; staff who review change the approvals
   // of one upload at a time.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import { clean, count, dateTime } from '$lib/format';
   import type { AccountEmotesQuery } from '$lib/gql/graphql';
   import { ACCOUNT_EMOTES } from '$lib/queries';
-  import State from '$lib/components/State.svelte';
   import Thumb from '$lib/tool/Thumb.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
   import Box from './ui/Box.svelte';
@@ -71,13 +71,8 @@
       </select>
     {/if}
   {/snippet}
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load uploads">
-      {problem}
-      {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={() => load(false)}>Try again</button>{/snippet}
-    </State>
-  {:else if loading && !rows.length}
-    <State bare kind="loading" title="Loading uploads…" />
+  {#if problem || (loading && !rows.length)}
+    <PanelState problem={problem} what="uploads" onretry={() => load(false)} />
   {:else if !rows.length}
     <p class="box-none">No uploads yet.</p>
   {:else}

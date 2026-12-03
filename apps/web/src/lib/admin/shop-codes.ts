@@ -97,3 +97,38 @@ export function codesCsv(b: CsvBatch, codes: readonly string[]): string {
   const rows = codes.map((c) => [c, b.name, b.id, givesText(b), b.usesPerCode, b.startsAt ?? '', b.expiresAt ?? '', b.requiresCheckout ? 'yes' : 'no']);
   return `${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
+
+// The make-a-batch form in two steps: what the codes give, then how they look, how often they
+// work and when. Each field belongs to one step; a step's mistakes show once that step was tried.
+export const BATCH_STEPS = [
+  { label: 'What it grants', fields: ['name', 'days', 'gives', 'price'] },
+  { label: 'Limits and dates', fields: ['own', 'prefix', 'amount', 'length', 'uses', 'maxUses', 'perAccount', 'starts', 'expires', 'note'] },
+] as const;
+/** The fields behind the collapsed "Code format" line: a mistake in one opens it. */
+export const FORMAT_FIELDS: readonly string[] = ['own', 'prefix', 'amount', 'length'];
+
+type Problems = Record<string, string | null>;
+
+/** Which step a field is on (the last one for a field nobody listed, so it is never skipped). */
+export function stepOf(field: string): number {
+  const i = BATCH_STEPS.findIndex((s) => (s.fields as readonly string[]).includes(field));
+  return i < 0 ? BATCH_STEPS.length - 1 : i;
+}
+
+/** The mistakes to show: only those on steps already tried (Next or Create pressed there). */
+export function shownProblems<T extends Problems>(all: T, tried: readonly boolean[]): T {
+  return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, tried[stepOf(k)] ? v : null])) as T;
+}
+
+/** The first step with a mistake up to and including `upTo`, or -1 when they are all fine. */
+export function firstBadStep(all: Problems, upTo = BATCH_STEPS.length - 1): number {
+  for (let i = 0; i <= upTo; i++) if (Object.entries(all).some(([k, v]) => v && stepOf(k) === i)) return i;
+  return -1;
+}
+
+/** The collapsed "Code format" line: the shape, how many, and how hard to guess. */
+export function formatLine(custom: boolean, shape: string, amount: number, length: number): string {
+  if (custom) return `${shape} · one code, typed by you`;
+  const n = Number.isFinite(amount) && amount > 0 ? amount : 0;
+  return `${shape} · ${n === 1 ? '1 code' : `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} codes`} · ${codeBits(length || 0)} random bits each`;
+}

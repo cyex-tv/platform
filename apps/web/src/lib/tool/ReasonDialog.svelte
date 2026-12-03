@@ -55,7 +55,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} {title} onsubmit={submit}>
+<Dialog bind:this={dialog} {title} guard={!!reason.trim()} onsubmit={submit}>
   <label class="ui-field">
     <span class="ui-label">{optional ? 'Note (optional)' : 'Reason'}</span>
     <textarea class="ui-input" rows="3" maxlength={max} bind:value={reason} bind:this={field} aria-describedby="rd-hint"></textarea>

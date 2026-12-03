@@ -1,10 +1,10 @@
 <script lang="ts">
   // An account's emote sets as the public sees them (accountSets): name, kind, how full, and
   // which one a channel shows now.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import type { AccountSetsQuery } from '$lib/gql/graphql';
   import { ACCOUNT_SETS } from '$lib/queries';
-  import State from '$lib/components/State.svelte';
   import { clean, count } from '$lib/format';
   import Box from './ui/Box.svelte';
   import More from './ui/More.svelte';
@@ -36,12 +36,8 @@
 </script>
 
 <Box title="Emote sets" count={rows ? count(rows.length) : null}>
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load emote sets">
-      {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !rows}
-    <State bare kind="loading" title="Loading sets…" />
+  {#if problem || !rows}
+    <PanelState problem={problem} what="emote sets" onretry={load} />
   {:else if rows.length === 0}
     <p class="box-none">No sets.</p>
   {:else}

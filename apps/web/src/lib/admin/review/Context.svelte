@@ -4,6 +4,7 @@
   // names) and the upload's own Activity and Notes, plus Approvals once it is resolved (staff
   // change either approval there, ADR 0039). Three side loads per upload; each keeps only its
   // latest answer. Used by the inspector and by the focus view.
+  import PanelState from '../ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import { clean, count, dateTime } from '$lib/format';
   import type { AccountEmotesQuery, EmoteDuplicatesQuery, EmoteFieldsFragment, EmoteHistoryQuery } from '$lib/gql/graphql';
@@ -11,7 +12,6 @@
   import Thumb from '$lib/tool/Thumb.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
   import Segmented from '$lib/components/Segmented.svelte';
-  import State from '$lib/components/State.svelte';
   import { can } from '$lib/tool/session.svelte';
   import AccountLink from '../AccountLink.svelte';
   import NoteList from '../NoteList.svelte';
@@ -172,12 +172,8 @@
     ]} />
   <div class="pane">
     <div hidden={tab !== 'activity'}>
-      {#if historyProblem}
-        <State bare kind="error" title="Couldn’t load activity">
-          {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={() => loadHistory(e.id, seq)}>Try again</button>{/snippet}
-        </State>
-      {:else if !history}
-        <p class="hint" aria-busy="true">Loading activity…</p>
+      {#if historyProblem || !history}
+        <PanelState problem={historyProblem} what="activity" onretry={() => loadHistory(e.id, seq)} />
       {:else}
         <ol class="log">
           {#each history as h (h.id)}

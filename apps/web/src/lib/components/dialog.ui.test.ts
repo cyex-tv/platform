@@ -88,4 +88,51 @@ describe('Dialog', () => {
     expect(onsubmit).toHaveBeenCalledOnce();
     expect(document.querySelector('dialog form footer')).toBeTruthy();
   });
+
+  it('with unsaved changes the first Escape asks, Keep editing stays and a second Escape discards', async () => {
+    const onclose = vi.fn();
+    const footer = createRawSnippet(() => ({ render: () => '<button type="submit">Save</button>' }));
+    const { dialog } = setup({ guard: true, onclose, footer });
+    expect(esc(dialog)).toBe(true);
+    await screen.findByText('Discard your changes?');
+    // The question takes the footer's place: nothing is added under it.
+    expect(dialog.querySelectorAll('footer')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Save', hidden: true })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep editing', hidden: true }));
+    expect(dialog.hasAttribute('open')).toBe(true);
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save', hidden: true })).toBeTruthy();
+    // Asked again, then Escape a second time is the answer.
+    expect(esc(dialog)).toBe(true);
+    expect(esc(dialog)).toBe(false);
+    expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it('Discard closes a guarded dialog, a clean one closes at once and busy still wins', async () => {
+    const onclose = vi.fn();
+    const dirty = setup({ guard: true, onclose });
+    esc(dirty.dialog);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Discard', hidden: true }));
+    expect(dirty.dialog.hasAttribute('open')).toBe(false);
+    expect(onclose).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(dirty.opener);
+    // Opened again it starts without the question.
+    dirty.api.open();
+    expect(dirty.dialog.querySelector('footer.ask')).toBeNull();
+
+    expect(esc(setup({ guard: false }).dialog)).toBe(false);
+    const busy = setup({ guard: true, busy: true });
+    expect(esc(busy.dialog)).toBe(true);
+    expect(busy.dialog.querySelector('footer.ask')).toBeNull();
+  });
+
+  it('a click outside a guarded dialog asks instead of closing', async () => {
+    const undo = installDialogRules();
+    const { dialog } = setup({ guard: true });
+    dialog.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 300 }));
+    await fireEvent.click(dialog, { clientX: 300, clientY: 300, detail: 1 });
+    expect(dialog.hasAttribute('open')).toBe(true);
+    await screen.findByText('Discard your changes?');
+    undo();
+  });
 });

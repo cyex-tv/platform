@@ -2,12 +2,12 @@
   // What an account can actually do, and which role decided each permission (accountPermissions):
   // the roles from the highest position down with the User role last, the first explicit Allow
   // or Deny wins. Read-only; the roles themselves are changed on the Roles page.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import { ACCOUNT_PERMISSIONS } from '$lib/queries';
   import type { AccountPermissionsQuery } from '$lib/gql/graphql';
   import Icon from '$lib/components/Icon.svelte';
   import Name from '$lib/components/Name.svelte';
-  import State from '$lib/components/State.svelte';
   import { count } from '$lib/format';
   import Box from './ui/Box.svelte';
   import { groupsFor } from './permissions';
@@ -42,12 +42,8 @@
 </script>
 
 <Box title="Effective permissions" count={rows ? `${count(granted)} of ${count(rows.length)} granted` : null}>
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load permissions">
-      {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !rows}
-    <State bare kind="loading" title="Loading permissions…" />
+  {#if problem || !rows}
+    <PanelState problem={problem} what="permissions" onretry={load} />
   {:else if rows.length === 0}
     <p class="box-none">No permissions.</p>
   {:else}

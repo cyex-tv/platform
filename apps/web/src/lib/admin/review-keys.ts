@@ -6,15 +6,16 @@ export const REVIEW_KEYS: ShortcutGroup = {
   id: 'review',
   title: 'Review queue',
   items: [
-    { keys: ['J', 'K'], label: 'Next or previous upload' },
+    { keys: ['N', 'J'], label: 'Next upload' },
+    { keys: ['K'], label: 'Previous upload' },
     { keys: ['Arrow keys'], label: 'Move between uploads (grid and list)' },
     { keys: ['Enter', 'Space'], label: 'Open upload in the inspector' },
     { keys: ['A'], label: 'Approve public listing (personal use in the personal queue)' },
     { keys: ['B'], label: 'Approve public listing and personal use' },
-    { keys: ['R'], label: 'Reject upload, reason optional' },
+    { keys: ['R'], label: 'Reject upload, then 1-9 for a ready reason or Enter for none' },
     { keys: ['P'], label: 'Approve personal use only' },
     { keys: ['D'], label: 'Deny public listing (personal use in the personal queue)' },
-    { keys: ['N'], label: 'Deny personal use' },
+    { keys: ['Shift+P'], label: 'Deny personal use' },
     { keys: ['U'], label: 'Undo last verdict while its toast is visible' },
     { keys: ['X'], label: 'Select or deselect upload for bulk action' },
     { keys: ['Shift+X', 'Shift+Click'], label: 'Select or deselect range from last selected upload' },
@@ -28,8 +29,37 @@ export const REVIEW_DETAIL_KEYS: ShortcutGroup = {
   title: 'Focus view and inspector',
   items: [
     { keys: ['←', '→'], label: 'Previous or next upload' },
-    { keys: ['1-9'], label: 'Pick a ready reason in the reject dialog' },
+    { keys: ['1-9'], label: 'Reject with that ready reason, at once' },
     { keys: ['Mod+Enter'], label: 'Send the reject dialog' },
     { keys: ['Esc'], label: 'Close the inspector' },
   ],
 };
+
+/** Typing goes to the field, a menu or a choice group: the queue's keys stay out of it. */
+export const TYPING = 'input, textarea, select, [contenteditable], [role="radiogroup"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"]';
+
+/** The queue's moving keys: N and J next, K previous. Never with a modifier, never while typing. */
+export function moveOfKey(key: string, mods: { ctrl?: boolean; meta?: boolean; alt?: boolean; shift?: boolean } = {}): 1 | -1 | null {
+  if (mods.ctrl || mods.meta || mods.alt || mods.shift) return null;
+  const k = key.toLowerCase();
+  return k === 'n' || k === 'j' ? 1 : k === 'k' ? -1 : null;
+}
+
+/** The ready reason a digit stands for in the reject dialog (1 is the first), or null. */
+export function reasonOfKey(key: string, presets: readonly string[]): string | null {
+  if (!/^[1-9]$/.test(key)) return null;
+  return presets[Number(key) - 1] ?? null;
+}
+
+/** The keys shown under the toolbar, for the queue the reviewer is in. Each is also a button on screen. */
+export function keyHints(mode: 'main' | 'personal', resolved: boolean, presets: number): { keys: string; label: string }[] {
+  if (resolved) return [{ keys: 'N', label: 'Next' }, { keys: 'K', label: 'Previous' }, { keys: 'Enter', label: 'Open' }];
+  const to = Math.min(9, presets);
+  return [
+    { keys: 'A', label: 'Approve' },
+    { keys: 'R', label: mode === 'personal' ? 'Deny' : 'Reject' },
+    ...(to > 0 ? [{ keys: to === 1 ? '1' : `1-${to}`, label: 'Reason' }] : []),
+    { keys: 'N', label: 'Next' },
+    { keys: 'U', label: 'Undo' },
+  ];
+}

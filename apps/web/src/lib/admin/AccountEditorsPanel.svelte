@@ -6,6 +6,7 @@
   // type); picking one opens the Editors page's permissions dialog, and the pencil on a row opens
   // the same dialog with what they hold. Their sets stay as they are (the dialog has no set picker
   // here); someone new works on every set.
+  import PanelState from './ui/PanelState.svelte';
   import { ApiError, gql } from '$lib/api';
   import type { AccountEditorsQuery, EditorPermission } from '$lib/gql/graphql';
   import IconButton from '$lib/components/IconButton.svelte';
@@ -13,7 +14,6 @@
   import type { Person } from '$lib/components/user-filter';
   import { searchStaffPeople } from './people';
   import { ACCOUNT_EDITORS, ADD_ACCOUNT_EDITOR, REMOVE_ACCOUNT_EDITOR, UPDATE_ACCOUNT_EDITOR } from '$lib/queries';
-  import State from '$lib/components/State.svelte';
   import { clean, count, iso } from '$lib/format';
   import Box from './ui/Box.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
@@ -102,12 +102,8 @@
 </script>
 
 <Box title="Editors" count={rows ? count(rows.length) : null}>
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load editors">
-      {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !rows}
-    <State bare kind="loading" title="Loading editors…" />
+  {#if problem || !rows}
+    <PanelState problem={problem} what="editors" onretry={load} />
   {:else}
     {#if rows.length}
       <ul class="ui-list">

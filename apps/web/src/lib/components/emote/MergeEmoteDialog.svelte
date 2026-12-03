@@ -84,7 +84,7 @@
   const busy = $derived(asking || merging);
 </script>
 
-<Dialog bind:this={dialog} title={preview ? 'Merge emotes' : `Merge ${clean(name)}`} titleId="{uid}-title" wide {busy} class="merge-emote" onsubmit={preview ? undefined : next}>
+<Dialog bind:this={dialog} title={preview ? 'Merge emotes' : `Merge ${clean(name)}`} titleId="{uid}-title" wide {busy} guard={!!text.trim()} class="merge-emote" onsubmit={preview ? undefined : next}>
   {#if !preview}
     <div class="step">
       <label class="field" for="{uid}-into">

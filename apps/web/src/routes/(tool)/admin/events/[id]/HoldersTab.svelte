@@ -8,6 +8,7 @@
   import { gql } from '$lib/api';
   import AccountLink from '$lib/admin/AccountLink.svelte';
   import { eventMessage, sourceLabel } from '$lib/admin/events';
+  import Dialog from '$lib/components/Dialog.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count, dateTime, iso } from '$lib/format';
   import type { AdminEventFieldsFragment, EventHoldersQuery } from '$lib/gql/graphql';
@@ -66,7 +67,7 @@
     }
   }
 
-  let dialog: HTMLDialogElement;
+  let dialog: Dialog;
   let target = $state<Holder | null>(null);
   let everything = $state(false);
   let why = $state('');
@@ -78,9 +79,9 @@
     everything = all;
     why = '';
     problem = null;
-    dialog.showModal();
+    dialog.open();
     await tick();
-    dialog.querySelector<HTMLElement>('button.danger, button[type="submit"]')?.focus();
+    dialog.element().querySelector<HTMLElement>('button.danger, button[type="submit"]')?.focus();
   }
 
   async function revoke(e: SubmitEvent) {
@@ -174,11 +175,8 @@
   </LoadGate>
 </section>
 
-<dialog class="ui-dialog" bind:this={dialog} aria-labelledby="rv-title">
-  <form onsubmit={revoke}>
-    <div class="body">
+<Dialog bind:this={dialog} title={everything ? 'Take back everything' : 'Revoke event set'} {busy} guard={!!why.trim()} onsubmit={revoke}>
       {#if everything}
-        <h2 id="rv-title">Take back everything</h2>
         <p>Take everything this event gave <strong><bdi>{target ? clean(target.account.displayName) : ''}</bdi></strong> back? The emotes leave their chat.</p>
         <ul class="goes" aria-label="What goes">
           <li>The event set</li>
@@ -187,7 +185,6 @@
         </ul>
         <p class="ui-hint">Badges and paints they also hold another way stay.</p>
       {:else}
-        <h2 id="rv-title">Revoke event set</h2>
         <p>Take the set back from <strong><bdi>{target ? clean(target.account.displayName) : ''}</bdi></strong>? The emotes leave their chat. The event’s badges and paints stay.</p>
       {/if}
       <label class="adm-lv">
@@ -195,13 +192,11 @@
         <span class="v"><input class="ui-input" bind:value={why} maxlength="500" /></span>
       </label>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-    </div>
-    <footer>
-      <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="ui-btn danger" type="submit" disabled={busy}>{busy ? 'Revoking…' : everything ? 'Take back everything' : 'Revoke'}</button>
-    </footer>
-  </form>
-</dialog>
+  {#snippet footer()}
+    <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
+    <button class="ui-btn danger" type="submit" disabled={busy}>{busy ? 'Revoking…' : everything ? 'Take back everything' : 'Revoke'}</button>
+  {/snippet}
+</Dialog>
 
 <style>
   .n { margin-left: 8px; font-family: var(--font-mono); color: var(--dim); }
@@ -216,7 +211,6 @@
   .kind { flex: none; font-size: var(--t-fine); color: var(--dim); }
   .acts { display: grid; justify-items: start; gap: 2px; }
   .goes { margin: 0; padding-left: 18px; }
-  #rv-title { margin: 0; font-size: 18px; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
   .ui-hint { margin: 8px 0 0; }
 </style>
