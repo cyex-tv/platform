@@ -26,6 +26,7 @@ use cyex_tv_storage::Store;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 
+pub mod avif_backfill;
 pub mod cosmetics;
 pub mod polar;
 pub mod purge;
@@ -250,6 +251,7 @@ pub fn main_handlers() -> Handlers {
         .on(purge::KIND, purge::run)
         .on(cosmetics::KIND, cosmetics::run)
         .on(polar::KIND, polar::run)
+        .on(avif_backfill::KIND, avif_backfill::run)
 }
 
 /// Webhook deliveries only (ADR 0034), for `webhooks::LANES` lanes of `run_lane`.

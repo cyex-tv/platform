@@ -27,7 +27,7 @@ use axum::http::StatusCode;
 use cyex_tv_auth::rbac::{Actor, RuleError};
 use cyex_tv_auth::{AuthError, Caller};
 use cyex_tv_db::roles::{self, NewRole, RolePatch};
-use cyex_tv_db::{accounts, audit, ids};
+use cyex_tv_db::{accounts, audit, ids, jobs};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AuditEntry, BuiltInRole, CreateRole, PermissionDecision, PermissionEffect, Role, RoleLimit,
@@ -1100,6 +1100,47 @@ pub async fn set_limits(
     state.limits.forget_all();
     Ok(limit_view(&state.limits.rates, &wanted))
 }
+
+/// Starts the one-off AVIF backfill (ADR 0012, amendment 2026/12/03): the worker removes the
+/// still AVIFs that are not smaller than their WebP, batch by batch, from the emote files and the
+/// badge and paint pictures. Needs `roles.manage`, the strictest staff permission. `409
+/// avif_backfill_running` while an earlier run is queued or running. Audited as
+/// `emotes.avif_backfill_started`; the worker audits each batch. Returns the first batch's job ID.
+pub async fn start_avif_backfill(state: &AppState, caller: &Caller) -> ApiResult<String> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    crate::catalog::require_any(&mut conn, caller, &[permissions::ROLES_MANAGE]).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    // Two starts at once: the second waits here and then sees the first's job.
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(AVIF_BACKFILL_LOCK)
+        .execute(&mut *tx)
+        .await
+        .map_err(sqlx_error)?;
+    if jobs::active(&mut tx, AVIF_BACKFILL_JOB)
+        .await
+        .map_err(db_error)?
+    {
+        return Err(crate::errors::conflict(
+            "avif_backfill_running",
+            "The AVIF backfill is already queued or running.",
+        ));
+    }
+    let job = jobs::enqueue(&mut tx, AVIF_BACKFILL_JOB, &json!({ "phase": "emotes" }), 5)
+        .await
+        .map_err(db_error)?;
+    crate::errors::record_audit(
+        &mut tx,
+        caller.account_id,
+        crate::errors::Audit::new("emotes.avif_backfill_started", "job", &job.to_string()),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(job.to_string())
+}
+
+/// The job the worker runs (`cyex_tv_worker::avif_backfill::KIND`; the api doesn't link the worker).
+const AVIF_BACKFILL_JOB: &str = "emotes.avif_backfill";
+const AVIF_BACKFILL_LOCK: i64 = 0x6376_6578_6176_6966; // "cvexavif"
 
 #[cfg(test)]
 mod tests {

@@ -1144,6 +1144,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Admin",
+        "avif_backfill_running",
+        "The AVIF backfill is already queued or running.",
+        "Starting the AVIF backfill while an earlier one is still working through its batches (409).",
+    ),
+    e(
+        "Admin",
         "bad_position",
         "Invalid role position.",
         "Moving a role to an out-of-range position.",

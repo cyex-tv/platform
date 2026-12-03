@@ -42,6 +42,16 @@ pub async fn enqueue(
     .await?)
 }
 
+/// Whether a job of `kind` is queued or running (a job waiting for its retry counts as queued).
+pub async fn active(conn: &mut PgConnection, kind: &str) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = $1 AND state IN ('queued', 'running'))",
+    )
+    .bind(kind)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// Claims the oldest due job of one of `kinds` and leases it for `lease`. Several workers can
 /// call this at once; each gets a different job or none.
 pub async fn claim(

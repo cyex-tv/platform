@@ -8,13 +8,15 @@
   import { clean, clock, count, date, dateTime } from '$lib/format';
   import Icon from '$lib/components/Icon.svelte';
   import type { AdminCountsQuery, AdminOrdersQuery, AuditQuery, ReportQueueQuery, ReviewQueueQuery } from '$lib/gql/graphql';
-  import { ADMIN_COUNTS, ADMIN_ORDERS, AUDIT, REPORT_QUEUE, REVIEW_QUEUE } from '$lib/queries';
+  import { ADMIN_COUNTS, ADMIN_ORDERS, AUDIT, REPORT_QUEUE, REVIEW_QUEUE, START_AVIF_BACKFILL } from '$lib/queries';
   import { pictureFor, ready, size } from '$lib/emote';
   import { display } from '$lib/dpr.svelte';
   import { can, session } from '$lib/tool/session.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { loadOwned, looks, NO_LOOK } from '$lib/cosmetics/store.svelte';
-  import { fail } from '$lib/tool/notices.svelte';
+  import { fail, notify } from '$lib/tool/notices.svelte';
+  import { ApiError } from '$lib/api';
+  import Confirm from '$lib/tool/Confirm.svelte';
   import { price } from '$lib/shop/shop';
   import { actionText } from '$lib/admin/audit';
   import AccountLink from '$lib/admin/AccountLink.svelte';
@@ -26,6 +28,7 @@
   const reports = review || can('emotes.takedown') || can('reports.manage');
   const auditOk = can('audit.view');
   const ordersOk = can('shop.orders');
+  const maintenance = can('roles.manage');
 
   let counts = $state<AdminCountsQuery | null>(null);
   let nextReview = $state<ReviewQueueQuery['reviewQueue']['items'] | null>(null);
@@ -64,6 +67,20 @@
     if (ordersOk) loadOrders();
     if (session.me) loadOwned(session.me.id, true).catch(() => {});
   });
+  // Maintenance: the one-off AVIF clean-up (the worker removes stored AVIF stills larger than their WebP).
+  let cleaning = $state(false);
+  async function startCleanup() {
+    cleaning = true;
+    try {
+      await gql(START_AVIF_BACKFILL, {});
+      notify('Clean-up started.');
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'avif_backfill_running') notify('The clean-up is already running.', true);
+      else fail(e);
+    } finally {
+      cleaning = false;
+    }
+  }
   const me = $derived(session.me);
   const look = $derived((me && looks[me.id]) || NO_LOOK);
 
@@ -205,6 +222,16 @@
     </section>
   {/if}
 
+  {#if maintenance}
+    <section class="adm-flat" aria-labelledby="ov-maint">
+      <header><h2 class="adm-label" id="ov-maint">Maintenance</h2></header>
+      <div class="maint">
+        <p class="none">Remove stored AVIF stills that are larger than their WebP. Runs in the background.</p>
+        <Confirm small label="Start clean-up" confirm="Click again to start" busy={cleaning} onconfirm={startCleanup} />
+      </div>
+    </section>
+  {/if}
+
 </div>
 
 <style>
@@ -239,6 +266,8 @@
   .tile .pic img { max-height: 44px; }
   .ph-tile { display: block; height: 100%; border-radius: var(--radius); }
   .none { font-size: var(--t-small); color: var(--muted); }
+  .maint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .maint p { flex: 1 1 260px; min-width: 0; }
 
   .adm-flat > header { justify-content: space-between; }
   .more { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-small); font-weight: 600; color: var(--muted); text-decoration: none; }
