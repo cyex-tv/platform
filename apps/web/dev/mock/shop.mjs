@@ -256,7 +256,7 @@ export function shopAnswer(q, v, session, admin) {
     return { data };
   }
   for (const [field, perm] of [['createShopItem', 'shop.manage'], ['updateShopItem', 'shop.manage'], ['deleteShopItem', 'shop.manage'],
-    ['refundOrder', 'shop.orders'], ['createCodeBatch', 'codes.manage'], ['disableCodeBatch', 'codes.manage'], ['enableCodeBatch', 'codes.manage'],
+    ['refundOrder', 'shop.refund'], ['createCodeBatch', 'codes.manage'], ['disableCodeBatch', 'codes.manage'], ['enableCodeBatch', 'codes.manage'],
     ['setRedeemCodeDisabled', 'codes.manage']]) {
     if (!has(field)) continue;
     const denied = staff(perm);

@@ -3,7 +3,8 @@
 //! only, refunds (to the provider the order was paid through), and orders.
 //!
 //! - `shop.manage`: create, change and delete items.
-//! - `shop.orders`: see every order, refund.
+//! - `shop.orders`: see every order.
+//! - `shop.refund`: refund a one-time order.
 //! - Anyone signed in buys for themselves or as a gift (recipient by Twitch or Kick login). An
 //!   account that owns every cosmetic in an item can only gift it.
 //!
@@ -1261,8 +1262,8 @@ pub async fn orders(
     let item = filter_id(item_id)?;
     let (limit, offset) = paging(page, per_page);
     let mut conn = errors::conn(state).await?;
-    // `billing.view` reads one account's orders (the staff account page); every order, and
-    // refunds, need `shop.orders`.
+    // `billing.view` reads one account's orders (the staff account page); every order needs
+    // `shop.orders` (refunds are `shop.refund`).
     if account.is_none() || !holds(&mut conn, caller, permissions::BILLING_VIEW).await? {
         require_any(&mut conn, caller, &[permissions::SHOP_ORDERS]).await?;
     }
@@ -1392,7 +1393,7 @@ pub fn already_refunded(code: &str) -> bool {
 }
 
 /// Polar answers an order that was refunded already with an error type naming it.
-fn polar_refund_error(err: &PolarError) -> ApiError {
+pub(crate) fn polar_refund_error(err: &PolarError) -> ApiError {
     tracing::error!(error = %err, "polar refund failed");
     match err {
         PolarError::Api { code, .. } if code.to_ascii_lowercase().contains("already") => conflict(
@@ -1426,7 +1427,7 @@ fn refund_error(err: &PaddleError) -> ApiError {
 /// finishing) may be tried again. Paddle answers a duplicate as `already_refunded`.
 pub const REFUND_RETRY_MINUTES: i64 = 10;
 
-/// Refunds a paid order (needs `shop.orders`). The refund is recorded as requested first, then
+/// Refunds a paid order (needs `shop.refund`). The refund is recorded as requested first, then
 /// Paddle is asked for a full refund (when Paddle is set up and the order has a transaction)
 /// without holding the order's lock, then the cosmetics are taken back. When Paddle says no, the
 /// order is paid again.
@@ -1439,7 +1440,7 @@ pub async fn refund_order(
     let id = parse_id(id)?;
     let why = refund_reason(reason)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_ORDERS]).await?;
+    require_any(&mut conn, caller, &[permissions::SHOP_REFUND]).await?;
     staff_rate_limited(state, caller)?;
 
     let mut tx = conn.begin().await.map_err(sqlx_error)?;

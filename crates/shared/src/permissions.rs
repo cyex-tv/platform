@@ -15,8 +15,14 @@ pub const COSMETICS_MANAGE: &str = "cosmetics.manage";
 pub const COSMETICS_GRANT: &str = "cosmetics.grant";
 /// Create, change and delete shop items (ADR 0016).
 pub const SHOP_MANAGE: &str = "shop.manage";
-/// See every order and refund them (ADR 0016).
+/// See every order (ADR 0016). Refunding one is `shop.refund`.
 pub const SHOP_ORDERS: &str = "shop.orders";
+/// Refund a one-time shop order (ADR 0016): the provider is asked for a full refund and the
+/// cosmetics are taken back. Audited.
+pub const SHOP_REFUND: &str = "shop.refund";
+/// Refund a payment of the renewing subscription (ADR 0049): Polar is asked for a full refund,
+/// and its webhook ends the subscription at once. Audited.
+pub const SUBSCRIPTIONS_REFUND: &str = "subscriptions.refund";
 /// Make and disable redeem code batches (ADR 0016).
 pub const CODES_MANAGE: &str = "codes.manage";
 /// Make, change and end events and edit their event sets (ADR 0044). Audited.
@@ -51,7 +57,7 @@ pub const USERS_SESSIONS: &str = "users.sessions";
 pub const USERS_NOTES: &str = "users.notes";
 /// See how an account's cosmetics and roles were given (the entitlement graph).
 pub const ENTITLEMENTS_VIEW: &str = "entitlements.view";
-/// See an account's orders and payments (`shop.orders` also refunds).
+/// See an account's orders and payments. Refunds are `shop.refund` and `subscriptions.refund`.
 pub const BILLING_VIEW: &str = "billing.view";
 /// See and change subscriptions.
 pub const SUBSCRIPTIONS_MANAGE: &str = "subscriptions.manage";
@@ -167,6 +173,8 @@ pub const ALL: &[&str] = &[
     USERS_RESTRICTION_HISTORY,
     USERS_KARMA,
     USERS_KARMA_RESET,
+    SHOP_REFUND,
+    SUBSCRIPTIONS_REFUND,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds
