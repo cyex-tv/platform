@@ -244,9 +244,9 @@ mod tests {
         // A cookie and the site's Origin on a public read: the middleware picks Site, the
         // answer being public turns it into the shared one.
         let asked = request(&[("origin", SITE), ("cookie", "session=x")]);
-        let who = who(SITE, &asked, &Method::GET, "/v1/channels/twitch/1", false);
-        assert_eq!(who, Who::Site);
-        assert_eq!(for_answer(who, &public), Who::Shared);
+        let picked = who(SITE, &asked, &Method::GET, "/v1/channels/twitch/1", false);
+        assert_eq!(picked, Who::Site);
+        assert_eq!(for_answer(picked, &public), Who::Shared);
         // Reads outside `is_public_read` (limits, events, the cosmetics catalog) are shared when
         // marked public, whatever the request carried; cosmetics for an account stays private.
         for path in [
