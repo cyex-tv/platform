@@ -3706,6 +3706,46 @@ async fn polar_events_of_other_products_are_acknowledged_and_ignored() {
     w.db.close().await;
 }
 
+#[tokio::test]
+async fn polar_payment_tagged_with_an_unsaved_order_is_audited_only_when_it_matches() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("595").await;
+    let badge = w.badge("Early").await;
+    let item = w
+        .item(&owner, bundle_input("Starter", &[&badge], &[]))
+        .await;
+    let (_, order) = w.checkout(&buyer, &item, None).await;
+    // Saving the checkout on the order failed after Polar made it.
+    w.sql(&format!(
+        "UPDATE shop_orders SET provider_transaction_id = NULL WHERE id = '{}'",
+        ids::from_text(&order).unwrap()
+    ))
+    .await;
+    // Another product's cheaper checkout carrying our order's ID: not ours, nothing audited.
+    let mut cheaper = polar_order("checkout_deck", &order, "polar_order_d", 100);
+    cheaper["product_id"] = json!("00000000-0000-4000-8000-000000000000");
+    assert_eq!(
+        w.polar_hook("msg_t1", "order.paid", cheaper).await,
+        StatusCode::OK
+    );
+    assert!(w.audits("shop.order_paid_unfulfilled").await.is_empty());
+    // The order's own product, currency and price: audited for staff with what was paid.
+    let real = polar_order("checkout_lost", &order, "polar_order_l", 499);
+    assert_eq!(w.polar_hook("msg_t2", "order.paid", real).await, StatusCode::OK);
+    let rows = w.audits("shop.order_paid_unfulfilled").await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let paid = &rows[0]["provider_transaction_id"];
+    assert_eq!(paid["checkout_id"], "checkout_lost", "{paid}");
+    assert_eq!(paid["product_id"], PRODUCT);
+    assert_eq!(paid["total_amount"], 499);
+    // Nothing was given from the tag.
+    assert!(w.owned(buyer.id).await.is_empty());
+    w.db.close().await;
+}
+
 // The renewing subscription through Polar (ADR 0049).
 
 const MY_SUBSCRIPTION: &str = "{ mySubscription { available state paidUntil renewsAt canManage } }";

@@ -156,7 +156,7 @@ async fn fulfil(
     };
     let tagged = data["metadata"]["cyex_tv_order_id"].as_str();
     let Some(order) = order_of(conn, checkout, tagged).await? else {
-        return unsaved_checkout(conn, checkout, tagged).await;
+        return unsaved_checkout(conn, checkout, tagged, data).await;
     };
     let check = matches_order(&order, data);
     let paid = Paid {
@@ -174,11 +174,15 @@ async fn fulfil(
 }
 
 /// A paid checkout no order stores, tagged with one of our orders that has no checkout: saving
-/// it failed after Polar made it. Never fulfilled from the tag; audited for staff.
+/// it failed after Polar made it. Never fulfilled from the tag; audited for staff, with what
+/// was paid. The tag is unsigned metadata (another product's checkout in the same organisation
+/// could carry it), so the order has to be a Polar one and the payment has to match it (its
+/// product, currency and price) before staff are told to check it.
 async fn unsaved_checkout(
     conn: &mut PgConnection,
     checkout: &str,
     tagged: Option<&str>,
+    data: &Value,
 ) -> ApiResult<()> {
     let Some(tagged) = tagged.and_then(ids::from_text) else {
         return Ok(());
@@ -186,13 +190,23 @@ async fn unsaved_checkout(
     let Some(order) = db::get_order(conn, tagged).await.map_err(db_error)? else {
         return Ok(());
     };
-    if order.provider_transaction_id.is_some() {
+    if order.provider_transaction_id.is_some() || order.provider != "polar" {
+        return Ok(());
+    }
+    if let Err(why) = matches_order(&order, data) {
+        tracing::debug!(%checkout, why, "polar checkout tagged with one of our orders doesn't match it; ignored");
         return Ok(());
     }
     paid_unfulfilled(
         conn,
         &order,
-        &json!(checkout),
+        &json!({
+            "checkout_id": checkout,
+            "polar_order_id": data["id"],
+            "product_id": data["product_id"],
+            "currency": data["currency"],
+            "total_amount": data["total_amount"],
+        }),
         &order.status,
         db::failed::TRANSACTION_NOT_SAVED,
     )
