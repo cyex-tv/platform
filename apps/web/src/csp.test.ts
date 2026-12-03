@@ -54,6 +54,16 @@ describe('Content-Security-Policy', () => {
     expect(csp['object-src']).toEqual(['none']);
     expect(csp['form-action']).toEqual(['self']);
     expect(csp['base-uri']).toEqual(['self']);
-    expect(csp['frame-src']).toEqual(['self', 'https://buy.paddle.com', 'https://sandbox-buy.paddle.com']);
+    expect(csp['frame-src']).toEqual([
+      'self',
+      'https://buy.paddle.com',
+      'https://sandbox-buy.paddle.com',
+      'https://polar.sh',
+      'https://sandbox.polar.sh',
+      'https://buy.polar.sh',
+    ]);
+    // Polar's overlay is bundled and makes no requests of its own: no new script or connect host.
+    expect(csp['script-src'].some((s) => s.includes('polar'))).toBe(false);
+    expect(csp['connect-src'].some((s) => s.includes('polar'))).toBe(false);
   });
 });

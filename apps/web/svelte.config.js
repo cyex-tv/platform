@@ -53,6 +53,16 @@ const PADDLE_SCRIPT = ['https://cdn.paddle.com/paddle/v2/paddle.js'];
 const PADDLE_STYLE = ['https://cdn.paddle.com', 'https://sandbox-cdn.paddle.com'];
 const PADDLE_FRAME = ['https://buy.paddle.com', 'https://sandbox-buy.paddle.com'];
 
+// Polar's checkout overlay (ADR 0049), from the npm package @polar-sh/checkout, bundled with the site
+// and imported only when someone starts a purchase, so no script host is needed. Its embed code was
+// read to find what it touches: it puts the checkout page in an iframe (the link the API gives, on
+// polar.sh, or sandbox.polar.sh in the sandbox; buy.polar.sh is where Polar's own checkout links
+// start, and they lead to polar.sh), and listens for that frame's messages from polar.sh and
+// sandbox.polar.sh. It makes no request of its own, so connect-src is unchanged. It also adds one
+// <style> element (a loading spinner and the page's scroll lock), which style-src-elem refuses; the
+// shop's own stylesheet carries those two rules instead (app.css).
+const POLAR_FRAME = ['https://polar.sh', 'https://sandbox.polar.sh', 'https://buy.polar.sh'];
+
 /** @type {import('@sveltejs/kit').Config} */
 export default {
   preprocess: vitePreprocess(),
@@ -79,7 +89,7 @@ export default {
         // GitHub's release list: the front page reads which cyex deck installer is newest (src/lib/home/deck.svelte.ts).
         // The CDN: an emote's Download and GIF export fetch the file (lib/components/emote/download.ts).
         'connect-src': ['self', api, 'https://cdn.cyex.tv', ...cdn, 'https://api.github.com', ...mock],
-        'frame-src': ['self', ...PADDLE_FRAME],
+        'frame-src': ['self', ...PADDLE_FRAME, ...POLAR_FRAME],
         // The paint studio renders animated paints in a module worker; the dev server hands it
         // over as a blob: URL (without this, script-src blocked it and rendering fell back to the page).
         'worker-src': ['self', 'blob:'],

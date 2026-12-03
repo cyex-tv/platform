@@ -2,8 +2,8 @@
   // Admin: every order, newest first (shop.orders), in a dense table: when, buyer, item, amount,
   // state, gift. Narrowed by state, item or account; the filters, the page and the picked order
   // (?status= ?item= ?account= ?page= ?order=) live in the address. The picked order opens in the
-  // inspector: who paid, who got it, the amounts, Paddle's transaction, the dates and the refund
-  // reason staff gave. A paid order can be refunded with a reason: Paddle is asked for a full
+  // inspector: who paid, who got it, the amounts, the provider's transaction, the dates and the refund
+  // reason staff gave. A paid order can be refunded with a reason: the provider is asked for a full
   // refund and the cosmetics are taken back at once. Buyers never see that reason. The account
   // filter is a people filter (UserFilter): focused empty, the buyers with the most orders in this
   // state and item; typing, the people search.
@@ -25,7 +25,7 @@
   import { ADMIN_ORDERS, ORDER_TOP_BUYERS, REFUND_ORDER, SHOP_ITEMS } from '$lib/queries';
   import Gate from '$lib/shop/Gate.svelte';
   import { loadShopCounts } from '$lib/shop/counts.svelte';
-  import { orderStatusText, price, staffMessage, type OrderStatus } from '$lib/shop/shop';
+  import { orderStatusText, price, providerName, staffMessage, type OrderStatus } from '$lib/shop/shop';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -196,7 +196,7 @@
             <h2 class="adm-name"><bdi>{clean(o.itemName)}</bdi></h2>
             <p class="adm-flags"><span class:ok={o.status === 'PAID'} class:warn={o.status === 'FAILED'}>{orderStatusText(o.status as OrderStatus)}</span><span class="adm-num">{amount(o)}</span></p>
             {#if o.refundRejectedAt}
-              <p class="flag" role="note"><Icon name="flag" size={14} />Paddle rejected this refund on {dateTime(o.refundRejectedAt)}. The cosmetics remain revoked; check the transaction in Paddle.</p>
+              <p class="flag" role="note"><Icon name="flag" size={14} />{providerName(o.provider)} rejected this refund on {dateTime(o.refundRejectedAt)}. The cosmetics remain revoked; check the transaction in {providerName(o.provider)}.</p>
             {/if}
           </section>
           <section class="adm-sec">
@@ -213,7 +213,7 @@
             <dl class="adm-kv">
               <dt>Price at checkout</dt><dd>{price(o.amountCents, o.currency)}</dd>
               {#if o.paidTotalCents != null}<dt>Paid (tax included)</dt><dd>{price(o.paidTotalCents, o.paidCurrency ?? o.currency)}</dd>{/if}
-              {#if o.providerTransactionId}<dt>Paddle transaction</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
+              {#if o.providerTransactionId}<dt>{o.provider === 'polar' ? 'Polar checkout' : 'Paddle transaction'}</dt><dd class="mono">{o.providerTransactionId}</dd>{/if}
               <dt>Order ID</dt><dd class="mono">{o.id}</dd>
             </dl>
           </section>
@@ -237,7 +237,7 @@
               <div class="adm-acts">
                 <button class="ui-btn danger small" type="button" onclick={() => { target = o; refund.open(); }}>Refund</button>
               </div>
-              <p class="ui-hint">Refunds the full amount in Paddle and revokes the cosmetics.</p>
+              <p class="ui-hint">Refunds the full amount with the provider that took the payment and revokes the cosmetics.</p>
             </section>
           {/if}
         </div>

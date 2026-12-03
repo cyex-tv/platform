@@ -1,5 +1,5 @@
 // One purchase at a time, from the click on Buy to "it's yours". The flow lives here, not in the
-// item dialog, because Paddle's checkout opens above the page and the dialog (a modal in the top
+// item dialog, because the payment window (Polar's or Paddle's) opens above the page and the dialog (a modal in the top
 // layer) would hide it: the dialog closes when the payment opens, and the shop page shows this
 // state in its place (CheckoutStatus).
 //
@@ -18,6 +18,7 @@ import type { OrderFieldsFragment, Platform } from '$lib/gql/graphql';
 import { keyKeeper } from '$lib/idempotency';
 import { notify } from '$lib/tool/notices.svelte';
 import { openPaddle, type PaddleEvent } from './paddle';
+import { openPolar, type PolarEvent } from './polar';
 import { safeCheckoutUrl, settled, shopMessage, type OrderStatus } from './shop';
 
 export type Phase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow' | 'stalled' | 'cancelled' | 'paid' | 'failed';
@@ -104,8 +105,8 @@ function poll(id: string, mine: number) {
 }
 
 /**
- * Starts a purchase: the order, then Paddle's checkout (or its hosted page), then the wait for
- * payment. Resolves once the payment window is open (not when it is paid): null, or the sentence
+ * Starts a purchase: the order, then the provider's checkout (Polar's overlay or Paddle.js, or the
+ * hosted page), then the wait for payment. Resolves once the payment window is open (not when it is paid): null, or the sentence
  * for why the order couldn't start (the item dialog shows it where the person is looking).
  */
 export async function buy(purchase: Purchase): Promise<string | null> {
@@ -148,7 +149,31 @@ export async function buy(purchase: Purchase): Promise<string | null> {
 
     const hosted = safeCheckoutUrl(co.checkoutUrl);
     const unsafe = !!co.checkoutUrl && !hosted;
-    if (co.clientToken) {
+    if (co.provider === 'polar' && hosted) {
+      // Polar's window is the checkout page in a frame over ours. Its `success` only starts the wait:
+      // the order turns PAID when the webhook says so, which the poll sees.
+      const onpolar = (e: PolarEvent) => {
+        if (mine !== gen) return;
+        if (e.name === 'success') {
+          flow.phase = 'confirming';
+          since = Date.now();
+          poll(co.order.id, mine);
+        } else if (e.name === 'close' && flow.phase === 'paying') {
+          flow.phase = 'cancelled';
+        }
+      };
+      const open = () => {
+        flow.phase = 'paying';
+        openPolar(hosted, onpolar).catch(() => {
+          if (mine !== gen) return;
+          // The overlay didn't load (blocked, offline, too slow): the hosted page, in this tab.
+          window.location.assign(hosted);
+        });
+      };
+      reopen = open;
+      open();
+      poll(co.order.id, mine);
+    } else if (co.clientToken) {
       const open = () => {
         flow.phase = 'paying';
         openPaddle({ transactionId: co.transactionId, clientToken: co.clientToken!, environment: co.environment }, onevent).catch(() => {

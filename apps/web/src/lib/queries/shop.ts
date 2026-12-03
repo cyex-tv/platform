@@ -11,6 +11,7 @@ export const SHOP_ITEM_FIELDS = graphql(`
     priceCents
     currency
     paddlePriceId
+    polarProductId
     badges {
       ...BadgeFields
     }
@@ -84,6 +85,7 @@ export const START_CHECKOUT = graphql(`
       checkoutUrl
       clientToken
       environment
+      provider
     }
   }
 `);
@@ -158,6 +160,7 @@ export const ADMIN_ORDERS = graphql(`
       total
       items {
         ...OrderFields
+        provider
         providerTransactionId
         refundRejectedAt
       }
@@ -169,6 +172,7 @@ export const REFUND_ORDER = graphql(`
   mutation RefundOrder($id: String!, $reason: String!) {
     refundOrder(id: $id, reason: $reason) {
       ...OrderFields
+      provider
       providerTransactionId
       refundRejectedAt
     }

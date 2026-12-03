@@ -54,6 +54,7 @@
   let priceText = $state('');
   let currency = $state('EUR');
   let priceId = $state('');
+  let productId = $state('');
   let badgeIds = $state<string[]>([]);
   let paintIds = $state<string[]>([]);
   let from = $state('');
@@ -71,7 +72,8 @@
     name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
     price: tried && (cents === null || cents > 100000) ? 'Enter a price from 0 to 1.000,00, like 4,99.' : null,
     currency: tried && !/^[A-Za-z]{3}$/.test(currency.trim()) ? 'Enter a three-letter currency code like EUR.' : null,
-    priceId: tried && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID (e.g. pri_01abc). Required for checkout.' : null,
+    priceId: tried && (priceId.trim() ? !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) : !productId.trim()) ? 'Enter the Paddle price ID (e.g. pri_01abc), or a Polar product ID. One is required for checkout.' : null,
+    productId: tried && productId.trim() && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(productId.trim()) ? 'Enter the Polar product ID, a lowercase UUID like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90.' : null,
     cosmetics: tried && (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10) ? 'Select 1 to 10 badges or paints.' : null,
     window: tried && from && to && Date.parse(to) <= Date.parse(from) ? 'Sale end time must be after the start time.' : null,
     stock: tried && stockN !== null && (!Number.isInteger(stockN) || stockN < 1) ? 'Enter 1 or more, or leave empty for unlimited stock.' : null,
@@ -87,6 +89,7 @@
     priceText = item ? centsText(item.priceCents) : '';
     currency = item?.currency ?? 'EUR';
     priceId = item?.paddlePriceId ?? '';
+    productId = item?.polarProductId ?? '';
     badgeIds = item?.badges.map((b) => b.id) ?? [];
     paintIds = item?.paints.map((p) => p.id) ?? [];
     from = toLocalInput(item?.activeFrom);
@@ -114,6 +117,7 @@
       priceCents: cents,
       currency: currency.trim().toUpperCase(),
       paddlePriceId: priceId.trim(),
+      polarProductId: productId.trim(),
       badgeIds,
       paintIds,
       activeFrom: fromLocalInput(from),
@@ -203,7 +207,7 @@
       {@const rows = shown(d.items)}
       {#if !d.items.length}
         <State title="No shop items yet.">
-          Create your first item by selecting cosmetics, setting a price, and adding its Paddle price ID.
+          Create your first item by selecting cosmetics, setting a price, and adding its Polar product ID or Paddle price ID.
           {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => edit(null, d.catalog)}>New item</button>{/snippet}
         </State>
       {:else if !rows.length}
@@ -262,7 +266,8 @@
             <dt>Sold</dt><dd>{sold(i)}</dd>
             <dt>Listed</dt><dd class="txt">{i.visible ? 'Yes' : 'No'}</dd>
             <dt>Sort order</dt><dd>{i.sortOrder}</dd>
-            <dt>Paddle price</dt><dd class="mono">{i.paddlePriceId}</dd>
+            <dt>Polar product</dt><dd class="mono">{i.polarProductId ?? 'None'}</dd>
+            <dt>Paddle price</dt><dd class="mono">{i.paddlePriceId ?? 'None'}</dd>
             <dt>ID</dt><dd class="mono">{i.id}</dd>
           </dl>
         </section>
@@ -310,6 +315,10 @@
     <label class="adm-lv">
       <span class="l">Currency</span>
       <span class="v"><input class="ui-input" bind:value={currency} maxlength="3" autocapitalize="characters" aria-invalid={errors.currency ? 'true' : undefined} />{#if errors.currency}<span class="ui-error">{errors.currency}</span>{/if}</span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">Polar product ID<small>Main provider</small></span>
+      <span class="v"><input class="ui-input mono" bind:value={productId} placeholder="3f2b8e1c-5a47-4d0e-…" autocomplete="off" spellcheck="false" aria-invalid={errors.productId ? 'true' : undefined} />{#if errors.productId}<span class="ui-error">{errors.productId}</span>{/if}</span>
     </label>
     <label class="adm-lv">
       <span class="l">Paddle price ID</span>

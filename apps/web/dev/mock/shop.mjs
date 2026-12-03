@@ -1,5 +1,5 @@
 // Mock API: shop. See ../mock-api.mjs.
-import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK } from './config.mjs';
+import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK, PAYMENT_PROVIDER } from './config.mjs';
 import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS, addSubscription, isSubscriber } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { err } from './sets.mjs';
@@ -20,16 +20,16 @@ const S_FUTURE = '2027-06-01T00:00:00.000Z';
 const mkItem = (n, rest) => ({ id: shopId('01JD8XSHP', n), description: 'Sample item (mock data)', currency: 'EUR', activeFrom: null,
   activeTo: null, stockLimit: null, visible: true, sortOrder: n, deleted: false, createdAt: C_TIME, updatedAt: C_TIME, ...rest });
 export const SHOP_ITEMS = [
-  mkItem(1, { name: 'Sample: Sunset pack', priceCents: 499, paddlePriceId: 'pri_01mocksample1', badgeIds: [BADGES[0].id, BADGES[3].id], paintIds: [PAINTS[0].id] }),
-  mkItem(2, { name: 'Sample: Aurora', priceCents: 299, paddlePriceId: 'pri_01mocksample2', badgeIds: [BADGES[2].id], paintIds: [PAINTS[1].id] }),
-  mkItem(3, { name: 'Sample: Ember collector', priceCents: 799, paddlePriceId: 'pri_01mocksample3', stockLimit: 50, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id] }),
-  mkItem(4, { name: 'Sample: Coming soon', priceCents: 999, paddlePriceId: 'pri_01mocksample4', visible: false, activeFrom: S_FUTURE, badgeIds: [BADGES[0].id], paintIds: [PAINTS[2].id] }),
+  mkItem(1, { name: 'Sample: Sunset pack', priceCents: 499, paddlePriceId: 'pri_01mocksample1', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b01', badgeIds: [BADGES[0].id, BADGES[3].id], paintIds: [PAINTS[0].id] }),
+  mkItem(2, { name: 'Sample: Aurora', priceCents: 299, paddlePriceId: 'pri_01mocksample2', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b02', badgeIds: [BADGES[2].id], paintIds: [PAINTS[1].id] }),
+  mkItem(3, { name: 'Sample: Ember collector', priceCents: 799, paddlePriceId: 'pri_01mocksample3', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b03', stockLimit: 50, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id] }),
+  mkItem(4, { name: 'Sample: Coming soon', priceCents: 999, paddlePriceId: 'pri_01mocksample4', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b04', visible: false, activeFrom: S_FUTURE, badgeIds: [BADGES[0].id], paintIds: [PAINTS[2].id] }),
 ];
 let orderSeq = 0;
 const mkOrder = (buyerId, recipientId, item, status, at, rest = {}) => ({
   id: shopId('01JD8XORD', ++orderSeq), buyerId, recipientId, gift: buyerId !== recipientId, itemId: item.id, itemName: item.name, status,
   amountCents: item.priceCents, currency: item.currency, paidTotalCents: status === 'FAILED' ? null : item.priceCents,
-  paidCurrency: status === 'FAILED' ? null : item.currency, provider: 'paddle', providerTransactionId: `txn_mock_${orderSeq}`,
+  paidCurrency: status === 'FAILED' ? null : item.currency, provider: PAYMENT_PROVIDER, providerTransactionId: `${PAYMENT_PROVIDER === 'polar' ? 'checkout' : 'txn'}_mock_${orderSeq}`,
   refundReason: null, createdAt: at, paidAt: status === 'FAILED' ? null : at, refundedAt: null, failedAt: null, refundRejectedAt: null, ...rest });
 export const ORDERS = [
   mkOrder(ME_ID, ME_ID, SHOP_ITEMS[0], 'PAID', '2026-11-14T10:00:00.000Z'),
@@ -134,13 +134,17 @@ function checkShopItem(input) {
   const paintIds = input.paintIds ?? [];
   if (badgeIds.length + paintIds.length < 1 || badgeIds.length + paintIds.length > 10 || !badgeIds.every((id) => BADGES.some((b) => b.id === id))
     || !paintIds.every((id) => PAINTS.some((p) => p.id === id))) return ['Pick 1 to 10 existing badges and paints.', 'bad_cosmetics'];
-  if (typeof input.paddlePriceId !== 'string' || !/^pri_[a-z0-9]{1,64}$/.test(input.paddlePriceId)) return ['Use a Paddle price ID like pri_01abc.', 'bad_price_id'];
+  const paddle = input.paddlePriceId ?? '';
+  const polar = input.polarProductId ?? '';
+  if (paddle && !/^pri_[a-z0-9]{1,64}$/.test(paddle)) return ['Use a Paddle price ID like pri_01abc.', 'bad_price_id'];
+  if (polar && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(polar)) return ['Use a Polar product ID: a lowercase UUID.', 'bad_polar_product_id'];
+  if (!paddle && !polar) return ['Add a Polar product ID or a Paddle price ID.', 'bad_price_id'];
   if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100000) return ['The price is 0 to 100000 cents.', 'bad_price'];
   return null;
 }
 const shopItemFrom = (id, input, before) => ({
   ...(before ?? { sortOrder: 0, deleted: false, createdAt: new Date().toISOString() }), id, name: input.name.trim(), description: input.description ?? '',
-  priceCents: input.priceCents, currency: input.currency ?? 'EUR', paddlePriceId: input.paddlePriceId, badgeIds: input.badgeIds ?? [], paintIds: input.paintIds ?? [],
+  priceCents: input.priceCents, currency: input.currency ?? 'EUR', paddlePriceId: input.paddlePriceId || null, polarProductId: input.polarProductId || null, badgeIds: input.badgeIds ?? [], paintIds: input.paintIds ?? [],
   activeFrom: input.activeFrom ?? null, activeTo: input.activeTo ?? null, stockLimit: input.stockLimit ?? null, visible: input.visible ?? true,
   sortOrder: input.sortOrder ?? 0, updatedAt: new Date().toISOString(),
 });
@@ -371,12 +375,12 @@ function startCheckout(v) {
       // is given; it turns PAID PADDLE_DELAY ms later, when `order` is asked for (the webhook).
       const pending = mkOrder(ME_ID, recipient.id, item, 'PENDING', now, { paidTotalCents: null, paidCurrency: null, paidAt: null });
       ORDERS.push(pending);
-      return { data: { startCheckout: { order: orderOut(pending), transactionId: pending.providerTransactionId, checkoutUrl: null, clientToken: 'test_mockmockmockmock', environment: 'sandbox' } } };
+      return { data: { startCheckout: { order: orderOut(pending), transactionId: pending.providerTransactionId, checkoutUrl: null, clientToken: PAYMENT_PROVIDER === 'paddle' ? 'test_mockmockmockmock' : null, environment: PAYMENT_PROVIDER === 'paddle' ? 'sandbox' : 'production', provider: PAYMENT_PROVIDER } } };
     }
     const order = mkOrder(ME_ID, recipient.id, item, 'PAID', now);
     ORDERS.push(order);
     grantAll(recipient.id, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
-    return { data: { startCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, clientToken: null, environment: 'sandbox' } } };
+    return { data: { startCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, clientToken: null, environment: PAYMENT_PROVIDER === 'paddle' ? 'sandbox' : 'production', provider: PAYMENT_PROVIDER } } };
   }
 }
 
