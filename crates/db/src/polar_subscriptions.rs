@@ -42,6 +42,49 @@ pub const LIVE: [&str; 5] = ["active", "trialing", "past_due", "unpaid", "incomp
 /// nothing, is revoked at Polar, and staff refund it. Never live, whatever Polar says next.
 pub const DUPLICATE: &str = "duplicate";
 
+/// The worker job that ends a Polar subscription (payload `polar_subscription_id`,
+/// `account_id`, `reason`, and `action`: `revoke`, the default, or `cancel` to stop renewing at
+/// the period's end). Retried until Polar answers; every outcome is audited.
+pub const REVOKE_JOB: &str = "polar.subscription_revoke";
+/// Tries a revoke job gets (with the jobs' backoff, that is about a day).
+pub const REVOKE_ATTEMPTS: i32 = 12;
+
+/// Queues [`REVOKE_JOB`] for one subscription.
+pub async fn queue_revoke(
+    conn: &mut PgConnection,
+    account: Uuid,
+    polar_subscription_id: &str,
+    reason: &str,
+    action: &str,
+    polar_order_id: Option<&str>,
+) -> DbResult<i64> {
+    crate::jobs::enqueue(
+        conn,
+        REVOKE_JOB,
+        &serde_json::json!({
+            "polar_subscription_id": polar_subscription_id,
+            "account_id": crate::ids::to_text(account),
+            "reason": reason,
+            "action": action,
+            "polar_order_id": polar_order_id,
+        }),
+        REVOKE_ATTEMPTS,
+    )
+    .await
+}
+
+/// The account's subscriptions that may still renew at Polar (to revoke when it is erased).
+pub async fn live_ids_of_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT polar_subscription_id FROM polar_subscriptions
+          WHERE account_id = $1 AND polar_subscription_id IS NOT NULL AND status = ANY($2)",
+    )
+    .bind(account)
+    .bind(LIVE.as_slice())
+    .fetch_all(conn)
+    .await?)
+}
+
 /// A checkout is handed out again only while it stays payable at least this long.
 pub const REUSE_MARGIN_MINUTES: i64 = 10;
 

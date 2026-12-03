@@ -59,6 +59,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("CYEX_TV_PADDLE_API_KEY not set; old checkouts aren't cancelled at Paddle");
         None
     };
+    // The same CYEX_TV_POLAR_* as the api: subscriptions are revoked with the access token
+    // (`polar.subscription_revoke`).
+    let polar_cfg = cyex_tv_polar::PolarConfig::from_source(|name| std::env::var(name).ok())?;
+    let polar = if polar_cfg.access_token.is_some() {
+        Some(std::sync::Arc::new(cyex_tv_polar::Polar::new(polar_cfg)?))
+    } else {
+        tracing::warn!("CYEX_TV_POLAR_ACCESS_TOKEN not set; Polar subscriptions aren't revoked");
+        None
+    };
     // Polar has no cancel call, so only Paddle checkouts are cancelled; the setting is read the
     // same way as the api's and logged.
     let provider =
@@ -70,6 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         store,
         purge,
         paddle,
+        polar,
     };
     let (stop_lanes, lanes_stop) = tokio::sync::watch::channel(false);
     let lanes: Vec<_> = (0..cyex_tv_worker::webhooks::LANES)

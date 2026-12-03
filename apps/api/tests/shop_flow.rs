@@ -4314,6 +4314,57 @@ async fn polar_subscription_refund_before_the_payment_is_not_lost() {
 }
 
 #[tokio::test]
+async fn polar_subscription_of_an_erased_account_is_revoked_and_its_renewals_audited() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("638").await;
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(Some(&checkout), "sub_1", "order_s1", "subscription_create", end);
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+
+    // The erase queues the revoke at Polar for the worker (retried until Polar answers).
+    {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::privacy::erase_account(&mut conn, buyer.id)
+            .await
+            .unwrap();
+        let queued: Vec<Value> = sqlx::query_scalar(
+            "SELECT payload FROM jobs WHERE kind = 'polar.subscription_revoke'",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(queued.len(), 1, "{queued:?}");
+        assert_eq!(queued[0]["polar_subscription_id"], "sub_1");
+        assert_eq!(queued[0]["action"], "revoke");
+        assert_eq!(queued[0]["reason"], "account_erased");
+        assert_eq!(queued[0]["account_id"], buyer.tid().as_str());
+    }
+
+    // A renewal Polar charged anyway names a subscription we no longer know: audited, not
+    // dropped, because the product is ours.
+    let renewal = sub_order(None, "sub_1", "order_s2", "subscription_cycle", end + Duration::days(30));
+    assert_eq!(w.polar_hook("m2", "order.paid", renewal).await, StatusCode::OK);
+    let rows = w.audits("shop.subscription_order_unknown").await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["polar_order_id"], "order_s2");
+    assert_eq!(rows[0]["total_amount"], 300);
+    // Tagged as ours by metadata only: audited too.
+    let mut tagged = sub_order(None, "sub_9", "order_s9", "subscription_cycle", end);
+    tagged["product_id"] = json!("renamed-product");
+    tagged["metadata"] = json!({ "cyex_tv_kind": "subscription" });
+    assert_eq!(w.polar_hook("m3", "order.paid", tagged).await, StatusCode::OK);
+    assert_eq!(w.audit_count("shop.subscription_order_unknown").await, 2);
+    // Another product's subscription: ignored, not audited.
+    let mut theirs = sub_order(None, "sub_x", "order_x", "subscription_cycle", end);
+    theirs["product_id"] = json!("deck-product");
+    assert_eq!(w.polar_hook("m4", "order.paid", theirs).await, StatusCode::OK);
+    assert_eq!(w.audit_count("shop.subscription_order_unknown").await, 2);
+}
+
+#[tokio::test]
 async fn polar_subscription_portal_is_polars_and_only_after_a_payment() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;

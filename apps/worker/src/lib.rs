@@ -27,6 +27,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 
 pub mod cosmetics;
+pub mod polar;
 pub mod purge;
 pub mod transcode;
 pub mod uploads;
@@ -108,6 +109,9 @@ pub struct Ctx {
     /// cyex.tv's Paddle account, for cancelling stale checkouts; `None` (or no API key) skips
     /// that.
     pub paddle: Option<Arc<cyex_tv_paddle::Paddle>>,
+    /// cyex.tv's Polar account, for revoking subscriptions (`polar.subscription_revoke`);
+    /// `None` (or no access token) leaves those jobs waiting.
+    pub polar: Option<Arc<cyex_tv_polar::Polar>>,
 }
 
 pub type JobFuture = Pin<Box<dyn Future<Output = Result<(), JobError>> + Send>>;
@@ -245,6 +249,7 @@ pub fn main_handlers() -> Handlers {
         .on(transcode::KIND, transcode::run)
         .on(purge::KIND, purge::run)
         .on(cosmetics::KIND, cosmetics::run)
+        .on(polar::KIND, polar::run)
 }
 
 /// Webhook deliveries only (ADR 0034), for `webhooks::LANES` lanes of `run_lane`.

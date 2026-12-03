@@ -145,6 +145,7 @@ async fn files_are_deleted_and_purged() {
             cdn_url: "https://cdn.example.test".to_owned(),
         }),
         paddle: None,
+        polar: None,
     };
     let handlers = Handlers::default().on(purge::KIND, purge::run);
 
@@ -213,6 +214,7 @@ async fn without_a_token_files_are_still_deleted() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     let handlers = Handlers::default().on(purge::KIND, purge::run);
     assert_eq!(

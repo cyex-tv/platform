@@ -161,8 +161,7 @@ pub async fn order_paid(
         return Ok(());
     };
     let Some(row) = row_of(conn, sub_id, data["checkout_id"].as_str()).await? else {
-        tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
-        return Ok(());
+        return unknown_subscription_paid(conn, data, sub_id, order_id, product).await;
     };
     if db::was_refunded(conn, order_id).await.map_err(db_error)? {
         return paid_after_refund(conn, &row, sub_id, order_id, after).await;
@@ -282,6 +281,47 @@ async fn revoke_row(
         reason,
     });
     Ok(true)
+}
+
+/// A paid order of a subscription no row names. Another product's (the organisation sells
+/// other things) is ignored. One whose product is ours or whose metadata says it is a cyex.tv
+/// subscription (its account was erased, or its checkout never saved) is audited for staff
+/// (`shop.subscription_order_unknown`): money was taken and nothing granted.
+async fn unknown_subscription_paid(
+    conn: &mut PgConnection,
+    data: &Value,
+    sub_id: &str,
+    order_id: &str,
+    product: Option<&str>,
+) -> ApiResult<()> {
+    let ordered = data["product_id"]
+        .as_str()
+        .or_else(|| data["product"]["id"].as_str());
+    let tagged = data["metadata"]["cyex_tv_kind"].as_str() == Some("subscription")
+        || data["subscription"]["metadata"]["cyex_tv_kind"].as_str() == Some("subscription");
+    if !tagged && (product.is_none() || ordered != product) {
+        tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
+        return Ok(());
+    }
+    tracing::warn!(order = %order_id, subscription = %sub_id, "polar order of a subscription we don't know; nothing granted");
+    record_audit(
+        conn,
+        None,
+        Audit::new("shop.subscription_order_unknown", "polar_subscription", sub_id).change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "reason": data["billing_reason"],
+                "product_id": ordered,
+                "total_amount": data["total_amount"],
+                "currency": data["currency"],
+                // Unsigned: a hint for staff, never what finds an account.
+                "tagged_account": data["metadata"]["cyex_tv_account_id"],
+            })),
+        ),
+    )
+    .await
 }
 
 /// A paid order of an account's second subscription: nothing granted; audited with what was
@@ -456,8 +496,8 @@ const REVOKE_WAIT: Duration = Duration::from_secs(5);
 
 /// Revokes at Polar what the committed webhook asked for, then records each outcome
 /// (`shop.subscription_revoke`) in a short transaction of its own. No database connection is
-/// held while Polar answers. Errors here are logged, not
-/// returned: the event is handled and Polar shouldn't send it again.
+/// held while Polar answers. Errors here are logged, not returned: the event is handled and
+/// Polar shouldn't send it again.
 pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
     for revoke in list {
         let outcome = match state.polar.as_deref() {
@@ -491,6 +531,20 @@ pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
 
 async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiResult<()> {
     let mut tx = state.db.begin().await.map_err(sqlx_error)?;
+    // Not done: the worker tries again until Polar answers.
+    let retry = matches!(outcome, "failed" | "timed_out");
+    if retry {
+        db::queue_revoke(
+            &mut tx,
+            revoke.account,
+            &revoke.subscription,
+            revoke.reason,
+            "revoke",
+            Some(&revoke.polar_order_id),
+        )
+        .await
+        .map_err(db_error)?;
+    }
     record_audit(
         &mut tx,
         None,
@@ -506,6 +560,7 @@ async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiR
                 "polar_order_id": revoke.polar_order_id,
                 "reason": revoke.reason,
                 "outcome": outcome,
+                "retry": retry,
             })),
         ),
     )

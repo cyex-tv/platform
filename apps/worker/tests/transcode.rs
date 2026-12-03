@@ -132,6 +132,7 @@ async fn a_still_upload_gets_eight_files() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     let (file, hex) = uploaded(&db, &store, &png(100, 100), "image/png").await;
 
@@ -184,6 +185,7 @@ async fn an_animated_upload_gets_animated_webp_and_static_frames() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     let (file, _) = uploaded(&db, &store, &gif(64, 64, 4), "image/gif").await;
     assert_eq!(
@@ -213,6 +215,7 @@ async fn bad_originals_fail_for_good() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     // The original went missing.
     let (missing, _) = uploaded(&db, &store, &png(20, 20), "image/png").await;
@@ -244,6 +247,7 @@ async fn bad_originals_fail_for_good() {
         store: None,
         purge: None,
         paddle: None,
+        polar: None,
     };
     uploaded(&db, &store, &png(21, 21), "image/png").await;
     assert_eq!(
@@ -301,6 +305,7 @@ async fn a_transcode_that_runs_out_of_attempts_marks_the_file_failed_and_tells_t
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     // An original that never decodes: the job fails for good on its first attempt.
     let (file_id, _) = uploaded(&db, &store, b"\x89PNG\r\n\x1a\nnot really", "image/png").await;
@@ -403,6 +408,7 @@ async fn the_job_is_checked_under_the_fixed_emote_rules_whatever_it_carries() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     let run = || async {
         run_one(&ctx, &handlers(), limits())

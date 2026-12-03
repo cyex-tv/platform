@@ -52,6 +52,7 @@ async fn jobs_run_retry_and_fail() {
         store: None,
         purge: None,
         paddle: None,
+        polar: None,
     };
     let calls = Arc::new(AtomicU32::new(0));
     let seen = calls.clone();
@@ -239,6 +240,7 @@ async fn parallel_workers_never_share_a_job() {
         store: None,
         purge: None,
         paddle: None,
+        polar: None,
     };
     let mut workers = Vec::new();
     for _ in 0..6 {
@@ -288,6 +290,7 @@ async fn new_jobs_notify_and_the_loop_runs_them() {
         store: None,
         purge: None,
         paddle: None,
+        polar: None,
     };
     let worker = tokio::spawn(cyex_tv_worker::run(
         ctx,
@@ -390,6 +393,7 @@ async fn outcomes_and_the_queue_are_measured() {
         store: None,
         purge: None,
         paddle: None,
+        polar: None,
     };
     let registry = cyex_tv_shared::metrics::Registry::new();
     let handlers = Handlers::default()

@@ -146,6 +146,19 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         )
         .await?;
     }
+    // A subscription that may still renew at Polar is revoked there before its row goes, by the
+    // worker (retried until Polar answers, audited): an erased account is never charged again.
+    for subscription in crate::polar_subscriptions::live_ids_of_account(conn, account_id).await? {
+        crate::polar_subscriptions::queue_revoke(
+            conn,
+            account_id,
+            &subscription,
+            "account_erased",
+            "revoke",
+            None,
+        )
+        .await?;
+    }
     for sql in [
         "DELETE FROM staff_notes WHERE account_id = $1",
         "UPDATE emotes SET uploaded_by = NULL WHERE uploaded_by = $1",

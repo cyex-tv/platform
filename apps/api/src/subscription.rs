@@ -226,8 +226,9 @@ pub async fn portal(state: &AppState, caller: &Caller) -> ApiResult<String> {
         .ok_or_else(|| provider_error(&"no usable portal link"))
 }
 
-/// Stops a live subscription renewing when its account is scheduled for deletion (best effort:
-/// the paid time runs out, and the 30 days to undo it still apply).
+/// Stops a live subscription renewing when its account is scheduled for deletion: the paid time
+/// runs out, and the 30 days to undo it still apply. When Polar can't be told, the worker tries
+/// again; the erase at the end of the 30 days revokes it at Polar in any case.
 pub async fn stop_renewing_for_deletion(state: &AppState, account: Uuid) {
     let Some(polar) = state.polar.clone().filter(|p| p.checkout_ready()) else {
         return;
@@ -242,7 +243,14 @@ pub async fn stop_renewing_for_deletion(state: &AppState, account: Uuid) {
         return;
     };
     if let Err(err) = polar.set_cancel_at_period_end(id, true).await {
-        tracing::warn!(error = %err, "stopping a subscription for a deleted account failed");
+        // The worker tries again until Polar answers (and audits it); the erase after the 30
+        // days revokes the subscription in any case.
+        tracing::warn!(error = %err, "stopping a subscription for a deleted account failed; queued");
+        if let Err(err) =
+            db::queue_revoke(&mut conn, account, id, "account_deletion", "cancel", None).await
+        {
+            tracing::error!(error = %err, "queueing the subscription stop failed");
+        }
     } else {
         let _ = db::set_cancel_flag(&mut conn, row.id, true).await;
     }
