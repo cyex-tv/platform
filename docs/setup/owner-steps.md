@@ -100,18 +100,29 @@ CYEX_TV_S3_SECRET_ACCESS_KEY=<from the token>
 CYEX_TV_S3_REGION=auto
 ```
 
-## 6. The purge token for takedowns
-Manage Account → Account API Tokens → Create Token, with one permission policy: **Specified
-Domains → `cyex.tv`**, **Cache & Performance → Cache → Purge**. Optionally limited to the
-server's IPs. Copy the token value at once. The token dialog's "Example usage" box prints the
-token in clear text, so never screenshot or share that dialog.
+## 6. The purge token (takedowns and changed sets)
+One token does both jobs: the worker purges a taken-down file's CDN URLs, and the api purges the
+public reads of a set whenever it changes (the set, its emotes, the channels and the global set
+that show it), so the CDN never serves a stale set.
 
-The Zone ID is on the cyex.tv zone's Overview page (right column, "API"). Both go in
-`/etc/cyextv/worker.env`:
+Make it in the Cloudflare dashboard: **My Profile → API Tokens → Create Token → Create Custom
+Token**, with one permission: **Zone → Cache Purge → Purge**, and under Zone Resources
+**Include → Specific zone → `cyex.tv`**. Optionally limit it to the server's IPs. Copy the token
+value at once. The token dialog's "Example usage" box prints the token in clear text, so never
+screenshot or share that dialog. (An account-level token, Manage Account → Account API Tokens,
+with the same permission limited to `cyex.tv`, works too.)
+
+The Zone ID is on the cyex.tv zone's Overview page (right column, "API"). Both values go in
+`/etc/cyextv/worker.env` **and** `/etc/cyextv/api.env`:
 ```
 CYEX_TV_CLOUDFLARE_ZONE_ID=<zone id>
 CYEX_TV_CLOUDFLARE_PURGE_TOKEN=<token value>
 ```
+Restart the api and the worker. Without either value nothing is purged, nothing fails, and the
+cached copies expire on their own (at most a minute or two for set reads); the api logs one
+debug line at start-up. The api reads `CYEX_TV_PUBLIC_URL` (default `https://api.cyex.tv`) to
+build the URLs it purges. Reads with a query string (`?since=` deltas, pages) can't be purged by
+URL; they stay short-lived on their own.
 
 ## 7. Media limits (optional)
 The upload limits (file size, side, frames, pixels, duration per badge and paint) and the

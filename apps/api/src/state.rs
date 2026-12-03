@@ -105,6 +105,25 @@ impl AppState {
         self
     }
 
+    /// Purges a changed set's public reads from Cloudflare (`cdn_purge`), out of band. Needs a
+    /// Tokio runtime; `hub` must be fed.
+    pub fn with_cdn_purge(
+        self,
+        config: crate::cdn_purge::CdnPurgeConfig,
+    ) -> Result<Self, reqwest::Error> {
+        let state = self.clone();
+        let resolve: crate::cdn_purge::Resolver = Arc::new(move |ids| {
+            let state = state.clone();
+            Box::pin(async move {
+                crate::public_ids::publics(&state, &ids)
+                    .await
+                    .unwrap_or_default()
+            })
+        });
+        crate::cdn_purge::CdnPurger::start(config, &self.hub, resolve)?;
+        Ok(self)
+    }
+
     /// Keeps a search's total for `totals` and a header search for `quick` (zero: off, each on
     /// its own). Both may then be that old: the page of a search is always read fresh.
     pub fn with_search_caches(
