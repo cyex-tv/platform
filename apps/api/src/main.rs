@@ -46,6 +46,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(_) => cyex_tv_api::read_cache::DEFAULT_TTL.as_millis() as u64,
     };
     state = state.with_read_cache(std::time::Duration::from_millis(read_cache_ms));
+    // A search's total and the header search may be a little old (`short_cache`); 0 turns one off.
+    let millis = |name: &str, default: std::time::Duration| match std::env::var(name) {
+        Ok(raw) => raw
+            .trim()
+            .parse::<u64>()
+            .map(std::time::Duration::from_millis)
+            .map_err(|_| format!("{name} must be a whole number of milliseconds")),
+        Err(_) => Ok(default),
+    };
+    state = state.with_search_caches(
+        millis(
+            "CYEX_TV_SEARCH_TOTAL_CACHE_MS",
+            cyex_tv_api::short_cache::DEFAULT_TOTAL_TTL,
+        )?,
+        millis(
+            "CYEX_TV_QUICK_SEARCH_CACHE_MS",
+            cyex_tv_api::short_cache::DEFAULT_QUICK_TTL,
+        )?,
+    );
     if let Ok(cdn) = std::env::var("CYEX_TV_CDN_URL") {
         state = state.with_cdn_url(&cdn);
     }

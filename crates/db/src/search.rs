@@ -356,13 +356,29 @@ pub async fn explain_page(conn: &mut PgConnection, q: &Query<'_>) -> DbResult<St
 }
 
 pub async fn search(conn: &mut PgConnection, q: &Query<'_>) -> DbResult<Hits> {
+    Ok(search_with_total(conn, q, None).await?.0)
+}
+
+/// [`search`], for a caller that may already hold the total of every match (`known_total`, from
+/// an earlier call with the same text and filters): the count is then not run again. Also
+/// returns the total when this call counted it, for the caller to keep; `None` when it came
+/// with the page, from the page's length, or from `known_total`. A trending search counts in
+/// its page read, so `known_total` changes nothing there.
+pub async fn search_with_total(
+    conn: &mut PgConnection,
+    q: &Query<'_>,
+    known_total: Option<i64>,
+) -> DbResult<(Hits, Option<i64>)> {
     let Some(tags) = clean_tags(q.tags) else {
-        return Ok(Hits {
-            ids: Vec::new(),
-            total: 0,
-            capped: false,
-            next: None,
-        });
+        return Ok((
+            Hits {
+                ids: Vec::new(),
+                total: 0,
+                capped: false,
+                next: None,
+            },
+            None,
+        ));
     };
     let text: String = q.text.trim().chars().take(100).collect();
     let pattern = like_escape(&text.to_lowercase());
@@ -376,15 +392,25 @@ pub async fn search(conn: &mut PgConnection, q: &Query<'_>) -> DbResult<Hits> {
         let query = bind_search!(sqlx::query(&sql), &text, &pattern, &tags, q);
         let rows = keyset::bind(query, after).fetch_all(&mut *conn).await?;
         let page = keyset::split(keyset::decode::<(Uuid,)>(&rows, &keys)?, q.limit);
-        let total: i64 = bind_search!(sqlx::query_scalar(&count_sql(q)), &text, &pattern, &tags, q)
-            .fetch_one(&mut *conn)
-            .await?;
-        return Ok(Hits {
-            ids: page.rows.into_iter().map(|(id,)| id).collect(),
-            total,
-            capped: false,
-            next: page.next,
-        });
+        let (total, counted) = match known_total.filter(|_| !trending) {
+            Some(total) => (total, None),
+            None => {
+                let total: i64 =
+                    bind_search!(sqlx::query_scalar(&count_sql(q)), &text, &pattern, &tags, q)
+                        .fetch_one(&mut *conn)
+                        .await?;
+                (total, Some(total))
+            }
+        };
+        return Ok((
+            Hits {
+                ids: page.rows.into_iter().map(|(id,)| id).collect(),
+                total,
+                capped: false,
+                next: page.next,
+            },
+            counted,
+        ));
     }
     let rows = bind_search!(sqlx::query(&sql), &text, &pattern, &tags, q)
         .fetch_all(&mut *conn)
@@ -393,22 +419,30 @@ pub async fn search(conn: &mut PgConnection, q: &Query<'_>) -> DbResult<Hits> {
     let ids: Vec<Uuid> = rows.iter().map(|((id, _), _)| *id).collect();
     // A page past the last one has no rows and, as before, a total of 0. A short page is the
     // last one, so its total needs no count.
+    let mut counted = None;
     let total = if trending || ids.is_empty() {
         rows.first().map_or(0, |((_, t), _)| *t)
     } else if (ids.len() as i64) < q.limit {
         q.offset + ids.len() as i64
+    } else if let Some(total) = known_total {
+        total
     } else {
-        bind_search!(sqlx::query_scalar(&count_sql(q)), &text, &pattern, &tags, q)
+        let total: i64 = bind_search!(sqlx::query_scalar(&count_sql(q)), &text, &pattern, &tags, q)
             .fetch_one(&mut *conn)
-            .await?
+            .await?;
+        counted = Some(total);
+        total
     };
     let more = q.offset + (ids.len() as i64) < total;
-    Ok(Hits {
-        ids,
-        total,
-        capped: false,
-        next: keyset::finish(rows, more).next,
-    })
+    Ok((
+        Hits {
+            ids,
+            total,
+            capped: false,
+            next: keyset::finish(rows, more).next,
+        },
+        counted,
+    ))
 }
 
 /// The header search: up to `limit` emote IDs for `text` (trimmed, at most 100 characters; empty

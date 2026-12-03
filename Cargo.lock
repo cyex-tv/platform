@@ -621,6 +621,7 @@ dependencies = [
  "cyex-tv-paddle",
  "cyex-tv-shared",
  "cyex-tv-storage",
+ "flate2",
  "futures-util",
  "getrandom 0.3.4",
  "hmac",
