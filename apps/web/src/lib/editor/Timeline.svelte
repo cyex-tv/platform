@@ -357,7 +357,7 @@
   .spdnote { flex: 1 1 260px; display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: var(--text-hint); color: var(--dim); line-height: 1.4; }
   .spdnote.warn { color: var(--text); font-weight: 600; }
   .unit { font-size: var(--t-fine); color: var(--dim); white-space: nowrap; }
-  .strip { position: relative; height: 72px; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: thin; outline: none; touch-action: pan-x; }
+  .strip { position: relative; height: 72px; overflow: auto hidden; overscroll-behavior: contain; outline: none; touch-action: pan-x; }
   .strip:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
   .track { position: relative; height: 100%; }
   .item { position: absolute; top: 6px; width: 60px; height: 60px; display: grid; grid-template-rows: 42px auto; justify-items: center; gap: 2px; padding: 0 2px;
