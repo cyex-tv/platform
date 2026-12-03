@@ -101,13 +101,13 @@
   .find .ui-input { width: 100%; padding-left: 32px; }
   .grid-wrap { min-height: 220px; max-height: min(52vh, 420px); overflow: auto; border: 1px solid var(--border); border-bottom: 0; border-right: 0; }
   .grid-wrap .adm-sheet { border: 0; }
-  .tile { height: 112px; justify-items: center; text-align: center; }
-  .tile .sub { justify-content: center; min-height: 18px; }
+  .tile { height: 128px; justify-items: center; text-align: center; }
+  .tile .sub { justify-content: center; min-height: 18px; white-space: normal; text-align: center; line-height: 1.3; overflow: visible; }
   .tile.taken { cursor: not-allowed; }
   .tile.taken .pic, .tile.taken .nm { opacity: .45; }
   .tile[aria-disabled='true']:not(.on) .pic { opacity: .45; }
   .none { margin: 0; padding: 20px 16px; font-size: var(--t-small); color: var(--muted); border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
-  .sk .adm-cell { height: 112px; }
+  .sk .adm-cell { height: 128px; }
   .sk span { display: block; height: 14px; margin: 8px auto 0; background: var(--elevated-2); border-radius: var(--radius-sm); }
   .sk .s1 { width: 36px; height: 36px; margin-top: 10px; }
   .sk .s2 { width: 60%; }
