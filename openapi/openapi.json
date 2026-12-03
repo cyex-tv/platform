@@ -2978,7 +2978,6 @@
           "bad_price_id",
           "bad_polar_product_id",
           "subscription_unavailable",
-          "already_subscribed",
           "no_subscription",
           "bad_currency",
           "bad_stock",
@@ -3922,12 +3921,6 @@
             "when": "The subscription product or Polar isn't set up (503)."
           },
           {
-            "code": "already_subscribed",
-            "group": "Shop",
-            "meaning": "You already have a subscription.",
-            "when": "Starting a subscription checkout while one renews or is past due (409)."
-          },
-          {
             "code": "no_subscription",
             "group": "Shop",
             "meaning": "There is no subscription to change.",
@@ -4045,7 +4038,7 @@
             "code": "already_subscribed",
             "group": "Codes",
             "meaning": "You already have a subscription.",
-            "when": "Redeeming a checkout code that gives subscription days while a subscription runs (409)."
+            "when": "Redeeming a checkout code that gives subscription days while a subscription runs, or starting a subscription checkout while one renews or is past due (409)."
           },
           {
             "code": "code_taken",
