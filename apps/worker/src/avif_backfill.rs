@@ -23,7 +23,7 @@ use cyex_tv_shared::model::CosmeticKind;
 use cyex_tv_storage::{Store, cosmetic_key, emote_key, sigv4};
 use serde_json::{Value, json};
 use sqlx::Connection;
-use uuid::Uuid;
+use sqlx::types::Uuid;
 
 use crate::{Ctx, JobError};
 
