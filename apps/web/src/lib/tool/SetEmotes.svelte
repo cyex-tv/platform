@@ -2,7 +2,10 @@
   import Dialog from '$lib/components/Dialog.svelte';
   // The emotes of a set, a page at a time (a set can hold a thousand): the first 120, Load more
   // for the next, and Filter asks the API, so it looks through the whole set and not just what
-  // is drawn. Rename and remove are on every tile.
+  // is drawn. Rename and remove are on every tile for the pointer; from the keyboard the grid is one tab
+  // stop (arrows move by its real columns, Home and End jump, Enter opens the emote), the
+  // context-menu key, Shift+F10 or the ⋯ on the focused tile open Rename and Remove, and Delete
+  // asks to remove.
   import { onDestroy, tick, untrack } from 'svelte';
   import Capacity from '$lib/components/Capacity.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -16,6 +19,9 @@
   import type { CardEmote } from '$lib/components/EmoteTile.svelte';
   import { clean, iso } from '$lib/format';
   import State from '$lib/components/State.svelte';
+  import Confirm from './Confirm.svelte';
+  import { clampIndex, columnsFrom, isNavKey, nextIndex } from './grid-nav';
+  import SetEmoteMenu from './SetEmoteMenu.svelte';
   import { session } from './session.svelte';
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
@@ -172,7 +178,88 @@
     }
   }
 
-  async function remove(m: Member) {
+  // ---- Keyboard: one tab stop for the whole grid (roving), arrows by the real columns.
+  let active = $state(0);
+  let menu = $state<{ id: string; x: number; y: number } | null>(null);
+  /** The emote whose remove is being asked, and where the ask is anchored. */
+  let asking = $state<{ id: string; x: number; y: number } | null>(null);
+  let anchor = $state<HTMLButtonElement>();
+  const tileEls = () => [...(gridEl?.querySelectorAll<HTMLElement>('ul.grid > li > .tile') ?? [])];
+  const indexOf = (el: Element | null) => tileEls().indexOf(el?.closest<HTMLElement>('.tile') as HTMLElement);
+
+  // The one tab stop: the active tile; the rest (and the buttons under them) are reached with the arrows and the menu.
+  $effect(() => {
+    void tiles;
+    const at = active;
+    void tick().then(() => {
+      const els = tileEls();
+      const keep = clampIndex(at, els.length);
+      els.forEach((el, i) => el.setAttribute('tabindex', i === keep ? '0' : '-1'));
+    });
+  });
+
+  function focusTile(i: number) {
+    const els = tileEls();
+    const n = clampIndex(i, els.length);
+    active = n;
+    els.forEach((el, k) => el.setAttribute('tabindex', k === n ? '0' : '-1'));
+    els[n]?.focus();
+    els[n]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function onfocusin(e: FocusEvent) {
+    const i = indexOf(e.target as Element);
+    if (i >= 0) active = i;
+  }
+
+  function memberAt(i: number) {
+    const id = tiles[i]?.id;
+    return id ? byId.get(id) : undefined;
+  }
+
+  function openMenu(i: number) {
+    const el = tileEls()[i];
+    const m = memberAt(i);
+    if (!el || !m) return;
+    const r = el.getBoundingClientRect();
+    menu = { id: m.emote.id, x: r.right - 8 - 160, y: r.top + 38 };
+  }
+  function closeMenu(refocus: boolean) {
+    menu = null;
+    if (refocus) tileEls()[active]?.focus();
+  }
+
+  function askRemove(i: number) {
+    const el = tileEls()[i];
+    const m = memberAt(i);
+    if (!el || !m || removing.has(m.emote.id)) return;
+    const r = el.getBoundingClientRect();
+    asking = { id: m.emote.id, x: r.left + r.width / 2, y: r.bottom - 6 };
+    void tick().then(() => anchor?.click());
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    const i = indexOf(e.target as Element);
+    if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (isNavKey(e.key) && !e.shiftKey) {
+      const els = tileEls();
+      const to = nextIndex(e.key, i, els.length, columnsFrom(els.map((el) => el.getBoundingClientRect().top)));
+      e.preventDefault();
+      if (to >= 0) focusTile(to);
+    } else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      e.preventDefault();
+      openMenu(i);
+    } else if (e.key === 'Delete') {
+      e.preventDefault();
+      askRemove(i);
+    }
+  }
+  // The context-menu key also raises a contextmenu event with no pointer: the page's own menu replaces the browser's.
+  function oncontextmenu(e: MouseEvent) {
+    if (e.clientX === 0 && e.clientY === 0 && indexOf(e.target as Element) >= 0) e.preventDefault();
+  }
+
+  async function remove(m: Member, viaKeyboard = false) {
     const id = m.emote.id;
     if (removing.has(id)) return;
     removing = new Set([...removing, id]);
@@ -186,6 +273,11 @@
       removedSince += 1;
       await onchange({ kind: 'remove', id, name: m.name });
       await tick();
+      if (viaKeyboard) {
+        if (tiles.length) focusTile(Math.min(at, tiles.length - 1));
+        else heading?.focus();
+        return;
+      }
       const rows = gridEl?.querySelectorAll<HTMLElement>('.below .danger');
       const next = rows?.length ? rows[Math.min(at, rows.length - 1)] : null;
       (next ?? heading)?.focus();
@@ -223,7 +315,8 @@
   {:else if items.length === 0}
     <State bare title="No matches">No emotes match “{asked}”.</State>
   {:else}
-    <div class="grid" bind:this={gridEl}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="grid" bind:this={gridEl} {onkeydown} {onfocusin} {oncontextmenu}>
       <EmoteGrid
         items={tiles}
         label="Emotes in this set"
@@ -242,10 +335,14 @@
         {#snippet below(e)}
           {@const m = byId.get(e.id)}
           {#if m}
-            <button class="ui-icon" type="button" aria-label="Rename {iso(m.name)}" title="Rename" onclick={() => edit(m)}>
+            <button class="more" type="button" tabindex="-1" aria-label="More for {iso(m.name)}" aria-haspopup="menu"
+              onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); menu = { id: m.emote.id, x: r.right - 160, y: r.bottom + 4 }; active = Math.max(0, tiles.findIndex((t) => t.id === m.emote.id)); }}>
+              <Icon name="more" size={16} />
+            </button>
+            <button class="ui-icon" type="button" tabindex="-1" aria-label="Rename {iso(m.name)}" title="Rename" onclick={() => edit(m)}>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" /></svg>
             </button>
-            <button class="ui-icon danger" type="button" aria-label="Remove {iso(m.name)}" title="Remove"
+            <button class="ui-icon danger" type="button" tabindex="-1" aria-label="Remove {iso(m.name)}" title="Remove"
               aria-disabled={removing.has(m.emote.id) ? 'true' : undefined} onclick={() => remove(m)}>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
             </button>
@@ -256,6 +353,28 @@
     </div>
   {/if}
 </section>
+
+{#if menu}
+  {@const mm = byId.get(menu.id)}
+  {#if mm}
+    <SetEmoteMenu name={clean(mm.name)} x={menu.x} y={menu.y}
+      onrename={() => { closeMenu(false); edit(mm); }}
+      onremove={() => { const i = tiles.findIndex((t) => t.id === mm.emote.id); closeMenu(true); askRemove(i); }}
+      onclose={closeMenu} />
+  {/if}
+{/if}
+
+<!-- The ask for Delete and the menu's Remove: the usual bubble, anchored under the tile. -->
+{#if asking}
+  {@const at = asking}
+  {@const am = byId.get(at.id)}
+  <Confirm label="Remove" confirm="Click again to remove" onconfirm={() => am && remove(am, true)}>
+    {#snippet trigger(props)}
+      <button bind:this={anchor} class="anchor" type="button" tabindex="-1" aria-label="Remove {am ? iso(am.name) : 'emote'}" {...props}
+        style:left="{at.x}px" style:top="{at.y}px" onfocus={() => tileEls()[active]?.focus()}></button>
+    {/snippet}
+  </Confirm>
+{/if}
 
 <Dialog bind:this={dialog} titleId="alias-title" onsubmit={save}>
   {#snippet heading()}Rename {#if aliasFor}<bdi>{aliasFor}</bdi>{:else}the emote{/if} in this set{/snippet}
@@ -286,6 +405,13 @@
   .filter { width: 100%; height: var(--ctl-h); min-height: var(--ctl-h); padding-left: 34px; }
   @media (max-width: 639.98px) { .find { flex-basis: 100%; margin-left: 0; } }
   .grid :global(.below) { min-height: 36px; }
+  .grid :global(li) { position: relative; }
+  /* ⋯ on the tile that has keyboard focus: the menu's button, in the tile's top-right corner (the pointer has the buttons under it). */
+  .more { position: absolute; top: 6px; right: 6px; z-index: 1; display: none; place-items: center; width: 28px; height: 28px;
+    padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
+  .grid :global(li:has(:focus-visible) .more) { display: inline-grid; }
+  .more:focus-visible { outline-offset: 0; }
+  .anchor { position: fixed; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
   .foot { margin-top: 16px; }
   @media (hover: hover) { .danger:hover { color: var(--red); } }
   .danger[aria-disabled='true'] { opacity: .5; cursor: progress; }
