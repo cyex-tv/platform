@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hasSubscription, headerLinks, sortChannels, type ChannelRole } from './nav';
 
-const labels = (me: { permissions: string[] } | null, admin: boolean) => headerLinks(me, admin).map((l) => l.label);
+const labels = (me: { permissions: string[]; subscribed?: boolean } | null, admin: boolean) => headerLinks(me, admin).map((l) => l.label);
 
 describe('headerLinks', () => {
   it('signed out: Emotes only, as before', () => {
@@ -14,10 +14,14 @@ describe('headerLinks', () => {
   it('staff also get Admin, last', () => {
     expect(labels({ permissions: ['emotes.review'] }, true)).toEqual(['Emotes', 'Shop', 'Admin']);
   });
-  it('no subscriptions exist yet: Subscription never shows', () => {
+  it('Subscription shows next to Shop only when the account is subscribed', () => {
     expect(hasSubscription({ permissions: [] })).toBe(false);
+    expect(hasSubscription({ permissions: [], subscribed: false })).toBe(false);
     expect(hasSubscription(null)).toBe(false);
     expect(labels({ permissions: [] }, true)).not.toContain('Subscription');
+    expect(labels({ permissions: [], subscribed: true }, false)).toEqual(['Emotes', 'Shop', 'Subscription']);
+    expect(labels({ permissions: ['emotes.review'], subscribed: true }, true)).toEqual(['Emotes', 'Shop', 'Subscription', 'Admin']);
+    expect(labels(null, false)).toEqual(['Emotes']);
   });
   it('links point at the right places and mark their sections', () => {
     const [emotes, store, admin] = headerLinks({ permissions: [] }, true);

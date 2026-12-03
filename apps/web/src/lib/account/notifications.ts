@@ -4,7 +4,7 @@
 // print as text (never as HTML). Names from other people go through `iso` so they can't reorder
 // the words around them. Pure, so it is tested.
 import type { IconName } from '$lib/components/Icon.svelte';
-import { iso } from '$lib/format';
+import { date, iso } from '$lib/format';
 
 export type Line = {
   icon: IconName;
@@ -65,6 +65,11 @@ export function pictureOf(kind: string, payload: string | null | undefined): Not
   if (kind.startsWith('editor.')) {
     const who = id(d, d.role === 'owner' ? 'editor_id' : 'owner_id');
     return who ? { kind: 'person', id: who } : undefined;
+  }
+  if (kind === 'subscription.gift_received') {
+    const from = d.from && typeof d.from === 'object' ? (d.from as Record<string, unknown>) : null;
+    const giver = from ? id(from, 'id') : null;
+    return giver ? { kind: 'person', id: giver } : undefined;
   }
   if (kind.startsWith('emote.') && kind !== 'emote.import_finished') {
     const emote = id(d, 'emote_id');
@@ -226,6 +231,22 @@ function describeText(kind: string, payload: string | null | undefined): Line {
     case 'cosmetic.revoked': {
       const n = noun(str(d, 'kind', 20));
       return { icon: 'brush', text: withReason(`${name ? `The ${iso(name)} ${n}` : `A ${n}`} was removed from your account.`, reason), href: '/me/cosmetics' };
+    }
+    case 'subscription.gift_received': {
+      // `from` is null for an anonymous gift: the sentence never names anyone then.
+      const from = d.from && typeof d.from === 'object' ? (d.from as Record<string, unknown>) : null;
+      const giver = from ? str(from, 'display_name', 100) : null;
+      const length = String(d.kind).toLowerCase() === 'year' ? '1 year' : '1 month';
+      const ends = typeof d.ends_at === 'string' && date(d.ends_at) ? ` Your subscription runs until ${date(d.ends_at)}.` : '';
+      return {
+        icon: 'gift',
+        text: `${giver ? `${iso(giver)} gifted you` : 'Someone gifted you'} ${length} of subscription.${ends}`,
+        href: '/me/subscription',
+      };
+    }
+    case 'subscription.gift_revoked': {
+      const length = String(d.kind).toLowerCase() === 'year' ? '1 year' : '1 month';
+      return { icon: 'gift', text: `A gifted subscription (${length}) was taken back after a refund.`, href: '/me/subscription' };
     }
     case 'event_set.earned': {
       const title = str(d, 'title', 64);

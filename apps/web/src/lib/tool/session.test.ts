@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The header's subscribed flag is a second, tolerant query; these tests are about the account query,
+// so it is answered apart and not counted.
 const gql = vi.fn();
-vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
+const flag = vi.fn();
+vi.mock('$lib/api', () => ({
+  gql: (doc: { toString(): string }, ...a: unknown[]) => (String(doc).includes('MySubscribed') ? flag(...a) : gql(doc, ...a)),
+  onSignedOut: () => () => {},
+}));
 
 const { forgetMe, isAdmin, loadMe, session } = await import('./session.svelte');
 
@@ -11,6 +17,8 @@ describe('loadMe', () => {
   beforeEach(() => {
     forgetMe();
     gql.mockReset();
+    flag.mockReset();
+    flag.mockResolvedValue({ me: { id: 'a', subscribed: false } });
   });
 
   it('shares one request between callers', async () => {
@@ -67,5 +75,29 @@ describe('isAdmin', () => {
     expect(isAdmin(null)).toBe(false);
     expect(isAdmin({ permissions: ['emotes.upload'] })).toBe(false);
     expect(isAdmin({ permissions: ['audit.view'] })).toBe(true);
+  });
+});
+
+describe('the subscribed flag', () => {
+  beforeEach(() => {
+    forgetMe();
+    gql.mockReset();
+    flag.mockReset();
+  });
+
+  it('arrives after the account and joins it', async () => {
+    gql.mockResolvedValue(me('a'));
+    flag.mockResolvedValue({ me: { id: 'a', subscribed: true } });
+    await loadMe();
+    await vi.waitFor(() => expect(session.me?.subscribed).toBe(true));
+  });
+
+  it('is false, quietly, when the query fails', async () => {
+    gql.mockResolvedValue(me('a'));
+    flag.mockRejectedValue(new Error('down'));
+    await loadMe();
+    await Promise.resolve();
+    expect(session.me?.id).toBe('a');
+    expect(session.me?.subscribed ?? false).toBe(false);
   });
 });

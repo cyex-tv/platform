@@ -3,10 +3,11 @@
 // request. Pages that change the account call loadMe({ fresh: true }).
 import { gql, onSignedOut } from '$lib/api';
 import { SIGNED_OUT_TEXT, dismiss, notify, toasts } from './notices.svelte';
-import { ME } from '$lib/queries';
+import { ME, MY_SUBSCRIBED } from '$lib/queries';
 import type { MeQuery } from '$lib/gql/graphql';
 
-export type Me = MeQuery['me'];
+/** The account. `subscribed` (a period is running) comes from its own small read until codegen has it on `me`. */
+export type Me = MeQuery['me'] & { subscribed?: boolean };
 
 /**
  * `known`: an answer (signed in or not) has arrived, so the header can show the right slot.
@@ -29,10 +30,14 @@ export function loadMe({ fresh = false }: { fresh?: boolean } = {}): Promise<Me>
   if (pending && !fresh) return pending;
   const mine: Promise<Me> = gql(ME, {}).then(({ me }) => {
     if (pending === mine) {
-      session.me = me;
+      // A fresh read keeps the known flag until its own read answers, so the header link doesn't blink.
+      session.me = me && session.me?.id === me.id ? { ...me, subscribed: session.me.subscribed } : me;
       session.failed = false;
       session.ended = false;
-      if (me) clearSignedOut();
+      if (me) {
+        clearSignedOut();
+        void loadSubscribed(me.id);
+      }
     }
     session.known = true;
     return me;
@@ -46,6 +51,16 @@ export function loadMe({ fresh = false }: { fresh?: boolean } = {}): Promise<Me>
     if (!session.failed) session.me = null;
   });
   return mine;
+}
+
+/**
+ * The header's Subscription link needs `me.subscribed` (a period is running). It is a second, small
+ * read after the account is known, until codegen has the field on `me`: if it fails the link is not
+ * shown, and nothing else about the session waits on it.
+ */
+async function loadSubscribed(id: string): Promise<void> {
+  const subscribed = await gql(MY_SUBSCRIBED, {}).then((r) => r.me?.subscribed === true, () => false);
+  if (session.me?.id === id && session.me.subscribed !== subscribed) session.me = { ...session.me, subscribed };
 }
 
 // The session can end while a page is open (signed out in another tab, expired, ended from the

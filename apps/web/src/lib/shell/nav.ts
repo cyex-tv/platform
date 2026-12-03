@@ -14,14 +14,11 @@ export const SUBSCRIPTION: ShellLink = {
 };
 
 /** The fields of the signed-in account the nav reads. */
-export type NavViewer = { permissions: readonly string[] } | null | undefined;
+export type NavViewer = { permissions: readonly string[]; subscribed?: boolean } | null | undefined;
 
-/**
- * Whether the account has an active subscription. There are no subscriptions yet, so nobody
- * does; this is the one place to change once they exist.
- */
-export function hasSubscription(_me: NavViewer): boolean {
-  return false;
+/** Whether a subscription period (paid or gifted) is running now: the API's `me.subscribed`. */
+export function hasSubscription(me: NavViewer): boolean {
+  return me?.subscribed === true;
 }
 
 /**
