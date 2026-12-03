@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use cyex_tv_auth::Caller;
-use cyex_tv_db::search::{ACCOUNT_QUERY_MIN, EmoteSearch, PgSearch, Query};
+use cyex_tv_db::search::{ACCOUNT_QUERY_MIN, Query};
 use cyex_tv_db::{ids, reads};
 use cyex_tv_shared::error::ApiResult;
 use cyex_tv_shared::model::{
@@ -186,6 +186,12 @@ pub async fn quick(
     if include_deleted {
         require_view_deleted(state, caller).await?;
     }
+    // The same for everyone, so it may be shared for a moment (`short_cache`). Never the staff
+    // view with deleted emotes: that one is read each time.
+    let key = (!include_deleted && state.quick_searches.is_on()).then(|| quick_key(text));
+    if let Some(kept) = key.as_ref().and_then(|k| state.quick_searches.get(k)) {
+        return Ok(kept);
+    }
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let ids = cyex_tv_db::search::quick_with(&mut conn, text, QUICK_EMOTES, include_deleted)
         .await
@@ -205,7 +211,28 @@ pub async fn quick(
             .map_err(db_error)?;
         account_hits(&mut conn, &hits.ids).await?
     };
-    Ok(QuickSearch { emotes, users })
+    let found = QuickSearch { emotes, users };
+    if let Some(key) = key {
+        state.quick_searches.put(key, found.clone());
+    }
+    Ok(found)
+}
+
+/// What a header search is kept under: the text as the search reads it (trimmed, at most 100
+/// characters; its case matters to the ranking).
+fn quick_key(text: &str) -> String {
+    text.trim().chars().take(100).collect()
+}
+
+/// What a search's total is kept under: the text and every filter that decides which emotes
+/// match. Not the order or the page: they show the same matches. `owner` is the owner filter
+/// as parsed.
+fn total_key(p: &Params<'_>, owner: Option<Uuid>) -> String {
+    let text: String = p.text.trim().chars().take(100).collect();
+    format!(
+        "{:?}|{:?}|{:?}|{:?}|{}|{}|{text}",
+        p.animated, owner, p.flags, p.tags, p.exact, p.include_deleted
+    )
 }
 
 /// The list identity a `searchEmotes` cursor is bound to: its order and every filter.
@@ -253,11 +280,18 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
         },
         None => None,
     };
-    let engine = PgSearch {
-        pool: state.db.clone(),
-    };
-    let hits = engine
-        .search(&Query {
+    // The count of every match is the costly part of a deep search and changes slowly: it may
+    // be a little old (`short_cache`), the page itself never is. A trending search counts in
+    // its page read, so there is nothing to keep for it.
+    let total_key = (state.search_totals.is_on() && !matches!(p.sort, EmoteSort::Trending))
+        .then(|| total_key(p, owner));
+    let known_total = total_key
+        .as_ref()
+        .and_then(|key| state.search_totals.get(key));
+    let mut conn = state.db.acquire().await.map_err(|e| db_error(e.into()))?;
+    let (hits, counted) = cyex_tv_db::search::search_with_total(
+        &mut conn,
+        &Query {
             text: p.text,
             animated: p.animated,
             owner,
@@ -272,9 +306,14 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
             offset: if after.is_some() { 0 } else { paged.offset },
             after: after.as_deref(),
             include_deleted: p.include_deleted,
-        })
-        .await
-        .map_err(db_error)?;
+        },
+        known_total,
+    )
+    .await
+    .map_err(db_error)?;
+    if let (Some(key), Some(total)) = (total_key, counted) {
+        state.search_totals.put(key, total);
+    }
     if past_end {
         return Ok(SearchResults {
             total: u64::try_from(hits.total).unwrap_or(0),
@@ -282,7 +321,6 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
         });
     }
 
-    let mut conn = state.db.acquire().await.map_err(|e| db_error(e.into()))?;
     let rows = emote_rows(&mut conn, &hits.ids, p.include_deleted).await?;
     // Back into rank order.
     let mut by_id: HashMap<_, _> = rows.into_iter().map(|r| (r.id, r)).collect();
@@ -318,4 +356,151 @@ pub async fn trending(
         channels: u32::try_from(net).unwrap_or(u32::MAX),
         window,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_total_is_kept_per_text_and_filters_not_per_order_or_page() {
+        let base = Params {
+            text: " pog ",
+            ..Params::default()
+        };
+        let key = total_key(&base, None);
+        // The same matches: another order, another page, the retired `nsfw`, outer spaces.
+        for same in [
+            Params {
+                sort: EmoteSort::New,
+                ..base.clone()
+            },
+            Params {
+                page: Some(3),
+                per_page: Some(10),
+                after: Some("cursor"),
+                ..base.clone()
+            },
+            Params {
+                text: "pog",
+                nsfw: true,
+                ..base.clone()
+            },
+        ] {
+            assert_eq!(total_key(&same, None), key);
+        }
+        // Other matches: each filter, the text and its case, and the staff view.
+        let tags = ["poggers".to_owned()];
+        let owner = Some(cyex_tv_db::ids::new_id());
+        let others = [
+            total_key(
+                &Params {
+                    text: "Pog",
+                    ..base.clone()
+                },
+                None,
+            ),
+            total_key(
+                &Params {
+                    animated: Some(true),
+                    ..base.clone()
+                },
+                None,
+            ),
+            total_key(
+                &Params {
+                    flags: &[EmoteFlag::ZeroWidth],
+                    ..base.clone()
+                },
+                None,
+            ),
+            total_key(
+                &Params {
+                    tags: &tags,
+                    ..base.clone()
+                },
+                None,
+            ),
+            total_key(
+                &Params {
+                    exact: true,
+                    ..base.clone()
+                },
+                None,
+            ),
+            total_key(
+                &Params {
+                    include_deleted: true,
+                    ..base.clone()
+                },
+                None,
+            ),
+            total_key(&base, owner),
+        ];
+        for (i, other) in others.iter().enumerate() {
+            assert_ne!(other, &key, "{i}");
+            assert!(others[i + 1..].iter().all(|o| o != other), "{i}");
+        }
+        assert_eq!(quick_key("  pog "), "pog");
+        assert_ne!(quick_key("Pog"), quick_key("pog"));
+        assert_eq!(quick_key(&"x".repeat(150)).len(), 100);
+    }
+
+    /// An instance with no database to reach: whatever answers here was kept.
+    fn offline_state() -> AppState {
+        let cfg = cyex_tv_shared::config::Config::from_source(
+            |name| match name {
+                "CYEX_TV_DATABASE_URL" => {
+                    Some("postgres://nobody:nothing@127.0.0.1:1/none".to_owned())
+                }
+                "CYEX_TV_DB_ACQUIRE_TIMEOUT_MS" => Some("300".to_owned()),
+                _ => None,
+            },
+            std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+        )
+        .unwrap();
+        let auth =
+            cyex_tv_auth::Auth::new(cyex_tv_auth::AuthConfig::from_source(|_| None).unwrap())
+                .unwrap();
+        AppState::new(cyex_tv_db::connect_lazy(&cfg).unwrap(), Arc::new(auth))
+    }
+
+    #[tokio::test]
+    async fn a_kept_header_search_is_answered_without_the_database() {
+        let kept = QuickSearch {
+            emotes: Vec::new(),
+            users: Vec::new(),
+        };
+        let long = Duration::from_secs(60);
+        let state = offline_state().with_search_caches(Duration::ZERO, long);
+        state.quick_searches.put(quick_key("pog"), kept.clone());
+        assert_eq!(
+            quick(&state, None, "203.0.113.1", " pog ", false)
+                .await
+                .unwrap(),
+            kept
+        );
+        // Another text, and the staff view with deleted emotes, are never answered from it.
+        assert!(
+            quick(&state, None, "203.0.113.1", "kek", false)
+                .await
+                .is_err()
+        );
+        assert!(
+            quick(&state, None, "203.0.113.1", "pog", true)
+                .await
+                .is_err()
+        );
+        // Off (the default): the same question goes to the database.
+        let off = offline_state();
+        off.quick_searches.put(quick_key("pog"), kept);
+        assert!(
+            quick(&off, None, "203.0.113.1", "pog", false)
+                .await
+                .is_err()
+        );
+    }
 }
