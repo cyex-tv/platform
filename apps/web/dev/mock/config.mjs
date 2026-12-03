@@ -6,8 +6,13 @@ import { fileURLToPath } from 'node:url';
 
 export const PORT = Number(process.env.PORT ?? 8787);
 export const ORIGIN = process.env.SITE_ORIGIN ?? 'http://localhost:5173';
-// Image URLs name the host the mock listens on (MOCK_HOST, default localhost).
-export const BASE = `http://${process.env.MOCK_HOST ?? 'localhost'}:${PORT}`;
+// Image URLs name the host the mock listens on (MOCK_HOST, default localhost). A listen-on-all
+// address (`::`, `0.0.0.0`) is not a host to link to, so those say localhost; an IPv6 one is bracketed.
+export function hostForUrls(host) {
+  if (!host || host === '::' || host === '0.0.0.0') return 'localhost';
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+export const BASE = `http://${hostForUrls(process.env.MOCK_HOST)}:${PORT}`;
 export const OPEN_ENV = process.env.MOCK_OPEN === '1';
 export const ADMIN_ENV = process.env.MOCK_ADMIN === '1' || OPEN_ENV;
 export const FACES = process.env.MOCK_FACES === '1';
