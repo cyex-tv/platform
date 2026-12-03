@@ -17,6 +17,8 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { forgetCatalog, loadCatalog, type Paint } from '$lib/cosmetics/store.svelte';
   import { clean, count, iso } from '$lib/format';
+  import { loadGiven, type Given } from '$lib/admin/subscribers/given';
+  import { givenLine, stepHref } from '$lib/admin/subscriber-rewards';
   import { COSMETIC_IMAGE, DELETE_PAINT, ENTITLEMENTS, REMAKE_COSMETIC_IMAGE, SET_COSMETIC_REQUIRES_SUBSCRIPTION } from '$lib/queries';
   import { lacksPaintSizes } from '$lib/cosmetics/paintFile';
   import { waitReady } from '$lib/cosmetics/upload';
@@ -31,6 +33,13 @@
 
   const manage = $derived(can('cosmetics.manage'));
   const grant = $derived(can('cosmetics.grant'));
+
+  // Given to subscribers by a reward step (ADR 0050): one read-only line, for staff who see the Subscribers page.
+  const seesRewards = can('cosmetics.subscriber_rewards') || can('cosmetics.subscriber_run');
+  let given = $state(new Map<string, Given>());
+  $effect(() => {
+    if (seesRewards) void loadGiven().then((m) => (given = m));
+  });
   const sample = $derived(session.me?.identities[0]?.displayName ?? 'cyex.tv');
 
   const L = loader(async () => {
@@ -215,6 +224,7 @@
             <dt>Repeat</dt><dd class="txt">{p.repeat ? 'Yes' : 'No'}</dd>
             <dt>Shadows</dt><dd class="txt">{shadowsLabel(p)}</dd>
             <dt>Shown by</dt><dd class="txt">{p.requiresSubscription ? 'Subscribers only' : 'Every owner'}</dd>
+            {#if given.get(`PAINT:${p.id}`)}{@const g = given.get(`PAINT:${p.id}`)!}<dt>Reward</dt><dd class="txt"><a href={stepHref(g.id)}>{givenLine(g.minMonths)}</a></dd>{/if}
             {#if grant}<dt>Owners</dt><dd>{owners[p.id] === undefined ? '…' : count(owners[p.id])}</dd>{/if}
             <dt>ID</dt><dd class="mono">{p.id}</dd>
           </dl>
