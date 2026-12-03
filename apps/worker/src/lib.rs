@@ -29,6 +29,7 @@ use sqlx::postgres::PgListener;
 pub mod cosmetics;
 pub mod polar;
 pub mod purge;
+pub mod subscriber_rewards;
 pub mod transcode;
 pub mod uploads;
 pub mod webhooks;
@@ -250,6 +251,7 @@ pub fn main_handlers() -> Handlers {
         .on(purge::KIND, purge::run)
         .on(cosmetics::KIND, cosmetics::run)
         .on(polar::KIND, polar::run)
+        .on(subscriber_rewards::KIND, subscriber_rewards::run)
 }
 
 /// Webhook deliveries only (ADR 0034), for `webhooks::LANES` lanes of `run_lane`.
@@ -789,8 +791,8 @@ pub async fn refresh_channel_counts(db: &PgPool) -> Result<u64, cyex_tv_db::DbEr
     channel_counts::refresh_queued(&mut conn).await
 }
 
-/// Runs jobs until `shutdown` resolves, cleans up every `clean_every` and recounts the queued
-/// channel counts every [`CHANNEL_COUNTS_EVERY`].
+/// Runs jobs until `shutdown` resolves, cleans up every `clean_every`, recounts the queued
+/// channel counts every [`CHANNEL_COUNTS_EVERY`] and queues the subscriber reward runs.
 pub async fn run(
     ctx: Ctx,
     handlers: Handlers,
@@ -803,6 +805,9 @@ pub async fn run(
     let mut cleaner = tokio::time::interval(clean_every);
     let mut counter = tokio::time::interval(CHANNEL_COUNTS_EVERY);
     counter.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Subscriber rewards (ADR 0050): the first tick is at once, so a missed slot is caught up.
+    let mut rewards = tokio::time::interval(subscriber_rewards::TICK_EVERY);
+    rewards.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(shutdown);
     loop {
         // Drain what's due.
@@ -846,6 +851,13 @@ pub async fn run(
                     Ok(0) => {}
                     Ok(n) => tracing::info!(changed = n, "channel counts refreshed"),
                     Err(err) => tracing::error!(error = %err, "refreshing channel counts failed"),
+                }
+            }
+            _ = rewards.tick() => {
+                match subscriber_rewards::tick(&ctx.db).await {
+                    Ok(false) => {}
+                    Ok(true) => tracing::info!("subscriber reward run queued"),
+                    Err(err) => tracing::error!(error = %err, "queueing the subscriber reward run failed"),
                 }
             }
             note = listener.recv() => {
@@ -967,7 +979,12 @@ mod tests {
         // Transcodes and deletions must never wait behind webhook deliveries.
         assert!(!main_handlers().kinds().contains(&webhooks::KIND.to_owned()));
         let main = main_handlers().kinds();
-        for kind in [transcode::KIND, purge::KIND, cosmetics::KIND] {
+        for kind in [
+            transcode::KIND,
+            purge::KIND,
+            cosmetics::KIND,
+            subscriber_rewards::KIND,
+        ] {
             assert!(main.contains(&kind.to_owned()), "{kind}");
         }
         assert_eq!(webhook_handlers().kinds(), [webhooks::KIND]);
