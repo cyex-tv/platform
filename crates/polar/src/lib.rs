@@ -11,6 +11,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use cyex_tv_shared::config::ConfigError;
+use hmac::digest::CtOutput;
+use hmac::digest::generic_array::GenericArray;
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -429,9 +431,22 @@ fn mac(key: &[u8], id: &str, timestamp: &str, body: &[u8]) -> Hmac<Sha256> {
     mac
 }
 
+/// At most this many `v1,` entries are read from `webhook-signature` (Polar sends one, two
+/// while a secret is rotated); more refuse the request before any MAC is computed.
+pub const MAX_SIGNATURES: usize = 5;
+/// A longer `webhook-signature` header is refused unread (five entries take about 250 bytes).
+pub const MAX_SIGNATURE_HEADER: usize = 512;
+/// HMAC-SHA256 output: an entry that doesn't decode to this many bytes can't match.
+const MAC_LEN: usize = 32;
+
 /// Checks `webhook-signature` (`v1,<base64>` entries separated by spaces) against the raw body:
 /// HMAC-SHA256 of `"<id>.<timestamp>.<body>"`, compared in constant time. One matching entry
 /// is enough (several appear while a secret is rotated).
+///
+/// The work before the request is authenticated is bounded: the header is capped at
+/// [`MAX_SIGNATURE_HEADER`] bytes and [`MAX_SIGNATURES`] entries, entries that aren't 32 bytes
+/// are skipped, and the body's MAC is computed once per key (two keys at most), whatever the
+/// number of entries.
 pub fn verify_signature(
     secret: &str,
     headers: WebhookHeaders<'_>,
@@ -443,6 +458,9 @@ pub fn verify_signature(
     else {
         return Err(SignatureError::Malformed);
     };
+    if signature.len() > MAX_SIGNATURE_HEADER {
+        return Err(SignatureError::Malformed);
+    }
     let at: i64 = timestamp.parse().map_err(|_| SignatureError::Malformed)?;
     // `checked_*`: a timestamp near i64's ends would overflow the subtraction.
     if now_unix
@@ -452,23 +470,27 @@ pub fn verify_signature(
     {
         return Err(SignatureError::Stale);
     }
-    let candidates: Vec<Vec<u8>> = signature
+    let entries: Vec<&str> = signature
         .split(' ')
         .filter_map(|part| part.strip_prefix("v1,"))
+        .collect();
+    if entries.len() > MAX_SIGNATURES {
+        return Err(SignatureError::Malformed);
+    }
+    let candidates: Vec<CtOutput<Hmac<Sha256>>> = entries
+        .into_iter()
         .filter_map(|b64| BASE64.decode(b64).ok())
+        .filter(|bytes| bytes.len() == MAC_LEN)
+        .map(|bytes| CtOutput::new(GenericArray::clone_from_slice(&bytes)))
         .collect();
     if candidates.is_empty() {
         return Err(SignatureError::Malformed);
     }
     for key in keys(secret) {
-        for expected in &candidates {
-            // `verify_slice` compares in constant time.
-            if mac(&key, id, timestamp, body)
-                .verify_slice(expected)
-                .is_ok()
-            {
-                return Ok(());
-            }
+        let expected = mac(&key, id, timestamp, body).finalize();
+        // `CtOutput`'s equality is constant time.
+        if candidates.iter().any(|candidate| *candidate == expected) {
+            return Ok(());
         }
     }
     Err(SignatureError::Mismatch)
@@ -600,6 +622,35 @@ mod tests {
             verify_signature(&secret, missing, body, now),
             Err(SignatureError::Malformed)
         );
+    }
+
+    #[test]
+    fn signature_work_is_bounded_before_authentication() {
+        let body = br#"{"type":"order.paid"}"#;
+        let now = 1_800_000_000;
+        let secret = secret();
+        let sig = sign(&secret, "msg_1", now, body);
+        let ts = now.to_string();
+        let check = |sig: &str| verify_signature(&secret, headers("msg_1", &ts, sig), body, now);
+        // A wrong-length entry beside the right one is skipped.
+        assert_eq!(check(&format!("v1,AAAA {sig}")), Ok(()));
+        // Up to the cap, the valid entry may come last.
+        let other = BASE64.encode([7u8; 32]);
+        let four = vec![format!("v1,{other}"); MAX_SIGNATURES - 1].join(" ");
+        assert_eq!(check(&format!("{four} {sig}")), Ok(()));
+        // One entry more is refused, even with the valid one first.
+        let five = vec![format!("v1,{other}"); MAX_SIGNATURES].join(" ");
+        assert_eq!(
+            check(&format!("{sig} {five}")),
+            Err(SignatureError::Malformed)
+        );
+        // Thousands of tiny entries: refused by length before anything is decoded.
+        let flood = vec!["v1,AAAA"; 4000].join(" ");
+        assert_eq!(check(&flood), Err(SignatureError::Malformed));
+        let long = format!("{sig} {}", " ".repeat(MAX_SIGNATURE_HEADER));
+        assert_eq!(check(&long), Err(SignatureError::Malformed));
+        // Only short entries: nothing that could match, so malformed.
+        assert_eq!(check("v1,AAAA v1,AAAA"), Err(SignatureError::Malformed));
     }
 
     #[test]
