@@ -123,6 +123,14 @@ pub fn db_error(err: DbError) -> ApiError {
             "This global set is active or scheduled. Pick another one first.",
         ),
         DbError::SlugTaken => conflict("slug_taken", "Another event uses that address."),
+        DbError::MonthsTaken => conflict(
+            "months_taken",
+            "There is a subscriber reward for that many months already. Add the cosmetics to it instead.",
+        ),
+        DbError::CosmeticInReward => conflict(
+            "cosmetic_in_reward",
+            "One of those cosmetics is in another subscriber reward. Take it out there first.",
+        ),
         err @ (DbError::IdentityTaken | DbError::PlatformAlreadyLinked | DbError::LastIdentity) => {
             AuthError::from(err).into()
         }

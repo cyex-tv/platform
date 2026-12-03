@@ -245,6 +245,8 @@ pub async fn order_paid(
         tracing::info!(order = %order_id, "polar subscription order granted before; ignored");
         return Ok(());
     };
+    // The launched subscriber rewards the account qualifies for, at once (ADR 0050).
+    let rewards = crate::subscriber_rewards::give_now(conn, row.account_id).await?;
     record_audit(
         conn,
         None,
@@ -260,6 +262,7 @@ pub async fn order_paid(
                 "reason": data["billing_reason"],
                 "starts_at": time(period.starts_at),
                 "ends_at": time(period.ends_at),
+                "subscriber_rewards": rewards,
             })),
         ),
     )

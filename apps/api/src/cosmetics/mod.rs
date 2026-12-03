@@ -66,7 +66,7 @@ pub const SHADOW_RADIUS_MAX: f64 = 16.0;
 // Errors
 
 /// Cosmetics writes per account (ADR 0015).
-fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+pub(crate) fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
     limited_as(
         state,
         AccountLimit::Cosmetics,
@@ -447,7 +447,7 @@ async fn one_paint(conn: &mut PgConnection, cdn: &str, id: Uuid) -> ApiResult<Pa
         .ok_or_else(not_found)
 }
 
-fn summary(map: &HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountSummary {
+pub(crate) fn summary(map: &HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountSummary {
     match map.get(&id) {
         Some(s) => AccountSummary {
             id: ids::to_text(s.account_id),
@@ -748,6 +748,20 @@ async fn owned_of(
         .await
         .map_err(db_error)?;
     let summaries = reads::summaries(conn, &[account]).await.map_err(db_error)?;
+    // Locked ones (ADR 0047, 0050): listed greyed out, not pickable.
+    let texts = |v: Vec<Uuid>| v.into_iter().map(ids::to_text).collect::<Vec<_>>();
+    let locked_badges = db::locked_ids(conn, CosmeticKind::Badge, account)
+        .await
+        .map_err(db_error)?;
+    let locked_paints = db::locked_ids(conn, CosmeticKind::Paint, account)
+        .await
+        .map_err(db_error)?;
+    let reward_badges = db::reward_ids(conn, CosmeticKind::Badge, account)
+        .await
+        .map_err(db_error)?;
+    let reward_paints = db::reward_ids(conn, CosmeticKind::Paint, account)
+        .await
+        .map_err(db_error)?;
     Ok(OwnedCosmetics {
         account: summary(&summaries, account),
         badges,
@@ -756,6 +770,10 @@ async fn owned_of(
         paint_id: paint.map(ids::to_text),
         subscribed,
         subscription_ends_at: ends.map(time),
+        locked_badge_ids: texts(locked_badges),
+        locked_paint_ids: texts(locked_paints),
+        reward_badge_ids: texts(reward_badges),
+        reward_paint_ids: texts(reward_paints),
     })
 }
 
@@ -816,34 +834,20 @@ pub async fn select(
             ));
         }
     }
-    // Picking a subscriber-only cosmetic needs a subscription (ADR 0047), even when it is the
-    // stored pick already (it shows as none while they aren't one). A field left out keeps its
-    // pick: that is never refused.
+    // Picking a locked cosmetic needs a subscription: a subscriber-only one (ADR 0047), or one
+    // held through a subscriber reward (ADR 0050), even when it is the stored pick already (it
+    // shows as none while locked). A field left out keeps its pick: that is never refused.
     let set = |pick: &Pick, id: Option<Uuid>| matches!(pick, Pick::Set(_)).then_some(id).flatten();
     let newly = [
         (CosmeticKind::Badge, set(badge, after.0)),
         (CosmeticKind::Paint, set(paint, after.1)),
     ];
-    let mut subscribed = None;
     for (kind, id) in newly {
         let Some(id) = id else { continue };
-        if !db::requires_subscription(&mut tx, kind, id)
+        if db::locked(&mut tx, kind, account, id)
             .await
             .map_err(db_error)?
         {
-            continue;
-        }
-        let ok = match subscribed {
-            Some(v) => v,
-            None => {
-                let v = subscriptions::is_subscriber(&mut tx, account)
-                    .await
-                    .map_err(db_error)?;
-                subscribed = Some(v);
-                v
-            }
-        };
-        if !ok {
             return Err(subscription_required());
         }
     }
