@@ -725,6 +725,7 @@ dependencies = [
 name = "cyex-tv-media"
 version = "0.1.0"
 dependencies = [
+ "gif",
  "image",
  "png",
  "rav1e",

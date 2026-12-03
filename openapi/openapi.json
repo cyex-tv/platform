@@ -3017,6 +3017,7 @@
           "role_name_taken",
           "built_in_role",
           "implicit_role",
+          "avif_backfill_running",
           "bad_position",
           "bad_limit",
           "unknown_limit",
@@ -4158,6 +4159,12 @@
             "group": "Admin",
             "meaning": "This built-in role can't be assigned manually.",
             "when": "Assigning or removing a built-in role (such as User or the owner role)."
+          },
+          {
+            "code": "avif_backfill_running",
+            "group": "Admin",
+            "meaning": "The AVIF backfill is already queued or running.",
+            "when": "Starting the AVIF backfill while an earlier one is still working through its batches (409)."
           },
           {
             "code": "bad_position",

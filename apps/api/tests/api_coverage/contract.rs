@@ -1456,6 +1456,7 @@ async fn every_site_operation_runs_against_the_real_api() {
     )
     .await;
     c.op(os, "DeleteRole", json!({ "id": role })).await;
+    c.op(os, "StartAvifBackfill", json!({})).await;
     c.op(
         os,
         "Audit",

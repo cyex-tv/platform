@@ -1,4 +1,4 @@
-// An emote's pictures on cdn.cyex.tv: `{host}/{scale}x[_static].webp` (ADR 0003, ADR 0012).
+// An emote's pictures on cdn.cyex.tv: `{host}/{scale}x[_static].webp` (ADR 0003, ADR 0012); stills may also come as `{scale}x[_static].avif` (see `stillAvif`).
 
 export type Picture = {
   host: string;
@@ -61,7 +61,20 @@ export function densityFor(dpr: number, scales: readonly number[] = [1, 2, 4]): 
  * <img> that has a srcset (or a <picture><source media>) registered as a viewport listener when
  * Svelte has moved it through a DocumentFragment, and with it the whole removed page.
  */
-export function pictureFor(e: Picture, dpr: number, still = false, shown?: number): { src: string; srcset: string | undefined } {
+export function pictureFor(
+  e: Picture,
+  dpr: number,
+  still = false,
+  shown?: number,
+  avif = false
+): { src: string; srcset: string | undefined; fallback: string | undefined } {
+  const pic = webpFor(e, dpr, still, shown);
+  // A srcset means the server render or hydration: those stay WebP (the browser is already loading it).
+  const url = pic.srcset === undefined ? stillAvif(e, pic.src, avif) : pic.src;
+  return { src: url, srcset: pic.srcset, fallback: url === pic.src ? undefined : pic.src };
+}
+
+function webpFor(e: Picture, dpr: number, still: boolean, shown?: number): { src: string; srcset: string | undefined } {
   if (shown === undefined) {
     if (dpr === 0) return { src: src(e, 1, still), srcset: srcset(e, still) };
     return { src: src(e, densityFor(dpr) as 1 | 2 | 4, still), srcset: undefined };
@@ -73,6 +86,32 @@ export function pictureFor(e: Picture, dpr: number, still = false, shown?: numbe
     .filter((f) => f !== undefined);
   const best = files.find((f) => f.width >= shown * dpr) ?? files[files.length - 1];
   return { src: best ? `${e.host}/${best.name}` : src(e, 1, still), srcset: undefined };
+}
+
+/**
+ * The still AVIF twin of a WebP URL picked for this emote, or the URL itself. The twin is used only
+ * when the browser takes AVIF (`supported`), the picture is a still (a still emote, or `_static`, the
+ * first frame of an animated one: an animated file is never swapped), and the emote's `files` list
+ * it (the worker keeps an AVIF only where it is smaller than the WebP). The size stays the one the
+ * WebP pick chose. Callers ask once per element, when its URL is first worked out.
+ */
+export function stillAvif(e: Picture, webpUrl: string, supported: boolean): string {
+  if (!supported) return webpUrl;
+  const prefix = `${e.host}/`;
+  if (!webpUrl.startsWith(prefix) || !webpUrl.endsWith('.webp')) return webpUrl;
+  const name = webpUrl.slice(prefix.length);
+  if (e.animated && !name.includes('_static.')) return webpUrl;
+  const twin = name.replace(/\.webp$/, '.avif');
+  return e.files.some((f) => f.name === twin) ? `${prefix}${twin}` : webpUrl;
+}
+
+/**
+ * `onerror` for an <img> whose `src` may be an AVIF: falls back once to the WebP it came from. With
+ * `src` already the WebP (or no fallback) it does nothing, so a broken file cannot loop.
+ */
+export function avifFailed(ev: Event, fallback: string | undefined) {
+  const img = ev.currentTarget as HTMLImageElement | null;
+  if (img && fallback && img.getAttribute('src') !== fallback) img.src = fallback;
 }
 
 /** `srcset` with width descriptors, for an emote shown at a set CSS size (pair it with `sizes`). */

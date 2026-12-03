@@ -35,7 +35,7 @@ beforeEach(() => {
 describe('the Upload standing tab', () => {
   it('is on every profile, signed out too', () => {
     expect(sectionsFor(NOBODY, true)).toContain('standing');
-    expect(profileTabs('a1', NOBODY, 'uploads', '/users/a1', true).map((t) => t.label)).toContain('Upload standing');
+    expect(profileTabs('a1', NOBODY, 'uploads', '/users/a1', true).map((t) => t.label)).toContain('Standing');
   });
 
   it('shows someone else’s standing with plain words and points above 100', async () => {

@@ -99,6 +99,34 @@ pub async fn images(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Image
     .await?)
 }
 
+/// Locks a picture for a change to its files. `None` when it is gone.
+pub async fn lock_image(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Image>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {IMAGE} FROM cosmetic_images WHERE id = $1 FOR UPDATE"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The IDs of up to `limit` pictures that have files, newest first, older than `before` (IDs
+/// are ULIDs). For the one-off jobs that walk every picture.
+pub async fn image_ids_with_variants_before(
+    conn: &mut PgConnection,
+    before: Option<Uuid>,
+    limit: i64,
+) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM cosmetic_images
+         WHERE ($1::uuid IS NULL OR id < $1) AND variants <> '[]'::jsonb
+         ORDER BY id DESC LIMIT $2",
+    )
+    .bind(before)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Records the files the worker made.
 pub async fn set_image_variants(
     conn: &mut PgConnection,

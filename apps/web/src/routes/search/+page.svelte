@@ -453,7 +453,7 @@
     :global(html[data-signed]) .ws, .ws.signed { grid-template-columns: 248px minmax(0, 1fr); }
     :global(html[data-signed]) .rail-col, .signed .rail-col { display: block; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h));
       overflow-y: auto; overscroll-behavior: contain; margin-left: calc(-1 * var(--page-pad)); padding: var(--rail-gap) 12px 24px var(--page-pad);
-      border-right: 1px solid var(--border); scrollbar-width: thin; }
+      border-right: 1px solid var(--border); }
     .tgt { display: none; }
   }
   @media (min-width: 1100px) {
@@ -461,7 +461,7 @@
     :global(html[data-signed][data-tray='shut']) .ws, .ws.signed.shut { grid-template-columns: 248px minmax(0, 1fr) 44px; }
     :global(html[data-signed]) .tray-col, .signed .tray-col { display: block; position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h));
       overflow-y: auto; overscroll-behavior: contain; margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
-      scrollbar-width: thin; }
+      }
   }
   /* Signed out after all (the hint was stale): back to one column. */
   .ws:not(.signed) .rail-col:empty, .ws:not(.signed) .tray-col:empty { display: none; }

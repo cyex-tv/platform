@@ -129,6 +129,7 @@ const STAFF: &[&str] = &[
     "deleteRole",
     "assignRole",
     "unassignRole",
+    "startAvifBackfill",
     "reviewEmotes",
     "reviewApprovals",
     "emoteMergePreview",
