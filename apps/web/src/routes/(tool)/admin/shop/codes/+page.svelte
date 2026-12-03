@@ -550,7 +550,7 @@
           </label>
         <div class="adm-lv">
           <span class="l" id="cb-days">Subscription<small>Days, added after a running one</small></span>
-          <span class="v">
+          <span class="v picks">
             <input class="ui-input adm-num" inputmode="numeric" bind:value={days} placeholder="None" aria-labelledby="cb-days" aria-invalid={errors.days ? 'true' : undefined} />
             <Segmented label="Subscription days" size="s" options={DAYS} value={days.trim()} onchange={(v) => (days = v)} />
             {#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}
@@ -645,7 +645,7 @@
           </label>
         <div class="adm-lv">
           <span class="l" id="cb-exp">Expires<small>Empty: never</small></span>
-          <span class="v">
+          <span class="v picks">
             <input class="ui-input" type="datetime-local" bind:value={expires} oninput={() => (expiryPick = '')} aria-labelledby="cb-exp" aria-invalid={errors.expires ? 'true' : undefined} />
             <Segmented label="Expire after" size="s" options={EXPIRY} value={expires ? expiryPick : 'never'} onchange={pickExpiry} />
             {#if errors.expires}<span class="ui-error" role="alert">{errors.expires}</span>{/if}
@@ -701,8 +701,11 @@
   :global(.batch-dialog[open]) { display: flex; flex-direction: column; }
   :global(.batch-dialog > form) { flex: 1 0 auto; grid-template-rows: minmax(0, 1fr) auto; }
   :global(.batch-dialog .body) { align-content: start; }
-  /* Quick picks sit in the field's row at the field's height. */
+  /* Quick picks take their own full line under the field, in equal segments that wrap to a second
+     row when the line is too short for them: nothing scrolls sideways or is cut off. */
   .adm-lv .v { --seg-h: var(--ctl-h); }
+  .picks :global(.seg) { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); overflow: visible; }
+  .picks :global(.seg button) { min-width: 0; padding-inline: 4px; }
   .fmt code { flex: 1 1 200px; min-width: 0; font-family: var(--font-mono); font-size: var(--t-fine); color: var(--muted); overflow-wrap: anywhere; }
   .mono { font-family: var(--font-mono); }
   .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }
