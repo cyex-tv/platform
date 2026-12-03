@@ -50,7 +50,7 @@
   /* Menu density (the menu tokens in tokens.css): one 28px line per action, its words then its raw name. */
   .ap { display: grid; gap: var(--menu-pad); }
   .find { height: var(--menu-row); min-height: var(--menu-row); padding-inline: var(--menu-row-pad); font-size: var(--menu-text); }
-  .opts { display: grid; max-height: 252px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  .opts { display: grid; max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
   .opt { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; column-gap: 8px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad);
     border-radius: var(--radius-btn); cursor: pointer; font-size: var(--menu-text); }
   .txt { white-space: nowrap; }

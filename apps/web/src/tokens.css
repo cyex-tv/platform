@@ -16,6 +16,8 @@
   --elevated-2: #1f222a;     /* code blocks, nested floating rows */
   --border: rgb(255 255 255 / .08);
   --border-strong: rgb(255 255 255 / .16);
+  --scroll-thumb: rgb(255 255 255 / .18);       /* scroll bars: quiet at rest, clearer under the pointer */
+  --scroll-thumb-hover: rgb(255 255 255 / .34);
   --field-border: #6b717d;   /* a form control's edge: ≥ 3:1 on bg, surface and elevated (WCAG 1.4.11) */
   --text: #eceef3;
   --muted: #9ba1ad;
@@ -209,6 +211,8 @@
   --elevated-2: #f1f3f6;
   --border: rgb(13 15 20 / .1);
   --border-strong: rgb(13 15 20 / .2);
+  --scroll-thumb: rgb(13 15 20 / .22);
+  --scroll-thumb-hover: rgb(13 15 20 / .42);
   --field-border: #80868f;
   --text: #0d0f14;
   --muted: #555b66;
@@ -279,6 +283,22 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--bg); scroll-padding-top: calc(var(--top-h) + 16px); -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 @media (prefers-reduced-motion: no-preference) { html:not([data-motion='reduce']) { scroll-behavior: smooth; } }
+
+/* Scroll bars, one look everywhere: a slim thumb in the page's own greys on a clear track, no
+   arrow buttons. Chromium and Safari take the ::-webkit rules (and would drop them wherever
+   scrollbar-color or scrollbar-width is set, so those are for Firefox only). */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { min-height: 32px; min-width: 32px; border: 2px solid transparent; border-radius: 5px;
+  background: var(--scroll-thumb) padding-box; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background: var(--scroll-thumb-hover) padding-box; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root { --scroll-thumb: var(--muted); --scroll-thumb-hover: var(--text); }
+}
 body {
   margin: 0;
   font: 400 var(--t-body)/1.6 var(--font);
