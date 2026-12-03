@@ -91,7 +91,7 @@
 
 <ReasonDialog
   bind:this={refund}
-  title={target ? `Refund the payment of ${dateTime(target.paidAt)}` : 'Refund payment'}
+  title={target ? `Refund ${price(target.amountCents, target.currency)} from ${dateTime(target.paidAt)}` : 'Refund payment'}
   hint="Staff only. Hidden from the subscriber. 1 to 500 characters."
   action="Refund"
   danger
