@@ -1,0 +1,156 @@
+// The subscription page's states, decided in one place from what the API says (pure, so it is
+// tested): which of the twelve situations of the plan this is, and the facts each one shows.
+import { count, dateTime } from '$lib/format';
+import { price } from '$lib/shop/shop';
+import type { GiftKind, GiftOffer, HubBilling, HubProgress, PlanOffer, ReceivedGift, SubscriptionPlan } from '$lib/queries/subscription';
+
+export type HubKey =
+  | 'unavailable' // Polar isn't set up and nothing runs
+  | 'none' // never subscribed
+  | 'lapsed' // had time, none running now
+  | 'monthly'
+  | 'yearly'
+  | 'canceling' // paid, cancelled, still running
+  | 'past_due'
+  | 'gifted' // only gifted time runs
+  | 'gifted_paid'; // paid and gifted time
+
+export type Hub = {
+  key: HubKey;
+  /** A paid (renewing) subscription exists, in any state. */
+  paid: boolean;
+  /** Some period (paid or gifted) is running right now. */
+  running: boolean;
+  plan: SubscriptionPlan | null;
+  /** When the whole running time ends (paid and queued gifts); null when nothing runs. */
+  until: string | null;
+  /** Subscribing is possible: Polar is set up and no paid subscription exists. */
+  canSubscribe: boolean;
+  canGift: boolean;
+  /** The gift running now and the ones waiting for it. */
+  runningGift: ReceivedGift | null;
+  queued: ReceivedGift[];
+  /** The gifts that ended or were refunded, newest first. */
+  past: ReceivedGift[];
+};
+
+const liveGift = (g: ReceivedGift) => g.state === 'RUNNING' || g.state === 'QUEUED';
+const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : Date.parse(a) >= Date.parse(b) ? a : b);
+
+export function hubOf(b: HubBilling, p: HubProgress | null, gifts: ReceivedGift[]): Hub {
+  const paid = b.state === 'ACTIVE' || b.state === 'CANCELING' || b.state === 'PAST_DUE';
+  const runningGift = gifts.find((g) => g.state === 'RUNNING') ?? null;
+  const queued = gifts.filter((g) => g.state === 'QUEUED').sort((x, y) => Date.parse(x.startsAt) - Date.parse(y.startsAt));
+  const past = gifts.filter((g) => !liveGift(g)).sort((x, y) => Date.parse(y.endsAt) - Date.parse(x.endsAt));
+  const gifted = !!runningGift || queued.length > 0;
+  let until: string | null = paid ? b.paidUntil : null;
+  for (const g of gifts) if (liveGift(g)) until = later(until, g.endsAt);
+  const running = paid || !!runningGift || !!p?.subscribed;
+  const history = (p?.totalDays ?? 0) > 0 || b.state === 'ENDED' || past.length > 0;
+
+  let key: HubKey;
+  if (paid && gifted) key = 'gifted_paid';
+  else if (b.state === 'PAST_DUE') key = 'past_due';
+  else if (b.state === 'CANCELING') key = 'canceling';
+  else if (b.state === 'ACTIVE') key = b.plan === 'YEARLY' ? 'yearly' : 'monthly';
+  else if (gifted) key = 'gifted';
+  else if (!b.available && !history) key = 'unavailable';
+  else if (history) key = 'lapsed';
+  else key = 'none';
+
+  return {
+    key,
+    paid,
+    running,
+    plan: b.plan,
+    until,
+    canSubscribe: b.available && !paid && b.offers.length > 0,
+    canGift: b.giftOffers.length > 0,
+    runningGift,
+    queued,
+    past,
+  };
+}
+
+/** The plan's offer, or null when that plan isn't set up. */
+export const offerOf = (b: Pick<HubBilling, 'offers'>, plan: SubscriptionPlan): PlanOffer | null => b.offers.find((o) => o.plan === plan) ?? null;
+export const giftOffer = (b: Pick<HubBilling, 'giftOffers'>, kind: GiftKind): GiftOffer | null => b.giftOffers.find((o) => o.kind === kind) ?? null;
+
+/** `3,99 €`, or "price at checkout" when Polar's price could not be read. */
+export const offerPrice = (o: { priceCents: number; currency: string } | null): string => (o && o.priceCents > 0 ? price(o.priceCents, o.currency) : 'Price at checkout');
+
+/** "12 months for the price of 10", from the two prices; null when the yearly one isn't cheaper. */
+export function yearlyDeal(offers: PlanOffer[]): string | null {
+  const m = offers.find((o) => o.plan === 'MONTHLY');
+  const y = offers.find((o) => o.plan === 'YEARLY');
+  if (!m || !y || m.priceCents <= 0 || y.priceCents <= 0 || y.priceCents >= m.priceCents * 12) return null;
+  const paidMonths = Math.round(y.priceCents / m.priceCents);
+  return paidMonths >= 1 && paidMonths < 12 ? `12 months for the price of ${paidMonths}` : null;
+}
+
+export const planName = (plan: SubscriptionPlan | null) => (plan === 'YEARLY' ? 'Yearly' : 'Monthly');
+export const giftLength = (kind: GiftKind) => (kind === 'YEAR' ? '1 year' : '1 month');
+export const giftDays = (kind: GiftKind) => (kind === 'YEAR' ? 365 : 30);
+
+/** "Gifted by Ana", or "Anonymous gift". */
+export const giftedBy = (g: Pick<ReceivedGift, 'from' | 'anonymous'>): string => (g.from && !g.anonymous ? `Gifted by ${g.from.displayName}` : 'Anonymous gift');
+
+/** "1 month, 2026/12/24 18:30 to 2027/01/23 18:30". */
+export function giftSpan(g: ReceivedGift): string {
+  return `${dateTime(g.startsAt)} to ${dateTime(g.endsAt)}`;
+}
+
+/** "Subscribed for 1.234 days" with the singular. */
+export const daysText = (n: number) => `${count(n)} ${n === 1 ? 'day' : 'days'}`;
+
+/** One rung of the month ladder. */
+export type Rung = { months: number; label: string; reached: boolean; next: boolean };
+
+/** The ladder from the steps the API lists (0 = every subscriber): reached ones, the next one. */
+export function ladder(p: Pick<HubProgress, 'months' | 'steps' | 'nextStep'>): Rung[] {
+  return [...new Set(p.steps)]
+    .sort((a, b) => a - b)
+    .map((months) => ({
+      months,
+      label: months <= 0 ? 'Every subscriber' : months === 1 ? '1 month' : `${count(months)} months`,
+      reached: months <= p.months,
+      next: months === p.nextStep,
+    }));
+}
+
+/** 0..1 progress from the last reached step to the next one (1 when there is no next). */
+export function stepProgress(p: Pick<HubProgress, 'months' | 'steps' | 'nextStep'>, totalDays = 0): number {
+  if (p.nextStep == null) return 1;
+  const before = Math.max(0, ...p.steps.filter((s) => s <= p.months));
+  const span = p.nextStep - before;
+  if (span <= 0) return 1;
+  // Whole months from the API plus the part month from the days counted so far.
+  const part = Math.min(0.99, ((totalDays % 30) / 30) || 0);
+  return Math.max(0, Math.min(1, (p.months - before + part) / span));
+}
+
+/** What the API's error codes of the gift and plan calls say to a person. */
+const MESSAGES: Record<string, string> = {
+  gift_unavailable: 'Gifting isn’t available right now. Try again later.',
+  plan_unavailable: 'That plan isn’t available right now. Pick the other one, or try again later.',
+  self_gift: 'You can’t gift yourself. Pick someone else.',
+  recipient_not_found: 'That person can’t be found. They must have signed in to cyex.tv at least once.',
+  gift_limit_reached: 'They already have a lot of subscription time queued. Try again when some of it has run.',
+  too_many_open_gifts: 'You have several gifts waiting for payment. Finish or wait for those, then try again.',
+  already_subscribed: 'You already have a subscription.',
+  subscription_unavailable: 'Subscribing isn’t available right now. Try again later.',
+  rate_limited: 'Too many attempts. Wait a moment and try again.',
+  signed_out: 'Sign in to continue.',
+};
+export function giftMessage(code: string | null | undefined, fallback: string): string {
+  return (code && MESSAGES[code]) || fallback;
+}
+
+/** Why a gift that ended without being paid did not work out. */
+export function giftEndText(status: string): string | null {
+  if (status === 'EXPIRED') return 'The payment window closed before the payment went through. Nothing was charged. Start again to gift.';
+  if (status === 'MISMATCH') return 'The payment didn’t match this gift, so it wasn’t delivered. Contact support with the receipt.';
+  if (status === 'UNDELIVERABLE') return 'The payment went through, but the gift couldn’t be delivered. Contact support: staff can refund it.';
+  if (status === 'REFUNDED') return 'This gift was refunded.';
+  return null;
+}
