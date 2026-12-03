@@ -36,9 +36,9 @@
 </div>
 
 <style>
-  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; row-gap: 8px; min-height: 52px;
+  .row { display: grid; grid-template-columns: minmax(min(12rem, 100%), 1fr) auto; align-items: center; column-gap: 16px; row-gap: 8px; min-height: 52px;
     padding: 10px 0; border-bottom: 1px solid var(--border); }
-  .row.has-lead { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  .row.has-lead { grid-template-columns: 24px minmax(min(12rem, 100%), 1fr) auto; }
   .lead { display: inline-flex; align-items: center; justify-content: center; }
   .ico { color: var(--dim); }
   .txt { display: grid; gap: 2px; min-width: 0; }
