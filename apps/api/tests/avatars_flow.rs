@@ -278,7 +278,8 @@ async fn upload_ready_current_and_the_history_cap() {
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     assert_eq!(body["pictures"][0]["state"], "processing");
     let first = body["pictures"][0]["id"].as_str().unwrap().to_owned();
-    assert_eq!(body["current_id"], first.as_str());
+    // It becomes the picture once its files are made; the old one shows meanwhile.
+    assert_eq!(body["current_id"], Value::Null);
     assert_eq!(w.jobs(avatars::TRANSCODE_JOB).await, 1);
     // Processing: the connection's picture still shows.
     let shown = w.profile_avatar(&ann).await;
@@ -286,6 +287,8 @@ async fn upload_ready_current_and_the_history_cap() {
     assert_eq!(shown["avatarCustom"], Value::Null);
 
     w.finish(&ann).await;
+    let r = w.gql(Some(&ann), MINE, json!({})).await;
+    assert_eq!(r["data"]["myAvatars"]["currentId"], first.as_str(), "{r}");
     let shown = w.profile_avatar(&ann).await;
     let url = shown["avatar"].as_str().unwrap();
     assert!(
@@ -304,6 +307,7 @@ async fn upload_ready_current_and_the_history_cap() {
             w.upload(&ann, &png(64, 64, seed)).await.0,
             StatusCode::ACCEPTED
         );
+        w.finish(&ann).await;
     }
     let (_, body) = w.upload(&ann, &png(64, 64, 6)).await;
     let ids: Vec<&str> = body["pictures"]

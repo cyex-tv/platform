@@ -89,7 +89,7 @@ pub async fn insert(
     .fetch_optional(&mut *conn)
     .await?;
     if let Some(avatar) = again {
-        set_current_unchecked(conn, account, Some(avatar.id)).await?;
+        use_when_ready(conn, account, avatar.id).await?;
         return Ok(Inserted {
             avatar,
             created: false,
@@ -97,9 +97,9 @@ pub async fn insert(
         });
     }
     let history = list(conn, account).await?;
-    let marks: Vec<(Uuid, bool)> = history
+    let marks: Vec<(Uuid, bool, bool)> = history
         .iter()
-        .map(|a| (a.id, Some(a.id) == current))
+        .map(|a| (a.id, Some(a.id) == current, a.state == "failed"))
         .collect();
     let mut dropped = None;
     if let Some(drop_id) = to_drop(&marks) {
@@ -125,7 +125,7 @@ pub async fn insert(
     .bind(new.animated)
     .fetch_one(&mut *conn)
     .await?;
-    set_current_unchecked(conn, account, Some(avatar.id)).await?;
+    use_when_ready(conn, account, avatar.id).await?;
     Ok(Inserted {
         avatar,
         created: true,
@@ -133,16 +133,33 @@ pub async fn insert(
     })
 }
 
-async fn set_current_unchecked(
-    conn: &mut PgConnection,
-    account: Uuid,
-    id: Option<Uuid>,
-) -> DbResult<()> {
-    sqlx::query("UPDATE accounts SET current_avatar_id = $2 WHERE id = $1")
+/// Marks a new upload to become the account's picture once its files are made (at once when
+/// they already are), so the old picture keeps showing meanwhile.
+async fn use_when_ready(conn: &mut PgConnection, account: Uuid, id: Uuid) -> DbResult<()> {
+    sqlx::query("UPDATE account_avatars SET use_when_ready = (id = $2) WHERE account_id = $1")
         .bind(account)
         .bind(id)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+    promote(conn, "a.id = $1", id).await
+}
+
+/// Makes ready uploads that wait for it their account's picture. `which` picks the rows by
+/// `$1` (one id, or a hash).
+async fn promote<T>(conn: &mut PgConnection, which: &str, key: T) -> DbResult<()>
+where
+    T: for<'q> sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send,
+{
+    sqlx::query(&format!(
+        "WITH r AS (
+             UPDATE account_avatars a SET use_when_ready = false
+              WHERE {which} AND a.state = 'ready' AND a.use_when_ready
+              RETURNING a.account_id, a.id)
+         UPDATE accounts SET current_avatar_id = r.id FROM r WHERE accounts.id = r.account_id"
+    ))
+    .bind(key)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -188,7 +205,7 @@ pub async fn set_current(
     account: Uuid,
     id: Option<Uuid>,
 ) -> DbResult<bool> {
-    Ok(sqlx::query(
+    let done = sqlx::query(
         "UPDATE accounts SET current_avatar_id = $2
           WHERE id = $1
             AND ($2::uuid IS NULL OR EXISTS (
@@ -196,10 +213,18 @@ pub async fn set_current(
     )
     .bind(account)
     .bind(id)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?
     .rows_affected()
-        == 1)
+        == 1;
+    if done {
+        // Your pick wins over an upload still waiting for its files.
+        sqlx::query("UPDATE account_avatars SET use_when_ready = false WHERE account_id = $1 AND use_when_ready")
+            .bind(account)
+            .execute(conn)
+            .await?;
+    }
+    Ok(done)
 }
 
 pub async fn set_animated(conn: &mut PgConnection, account: Uuid, on: bool) -> DbResult<()> {
@@ -276,9 +301,9 @@ pub async fn set_ready(conn: &mut PgConnection, id: Uuid, variants: &Value) -> D
     )
     .bind(id)
     .bind(variants)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
-    Ok(())
+    promote(conn, "a.id = $1", id).await
 }
 
 /// Marks every picture with these bytes ready with these files (the files are shared).
@@ -292,15 +317,15 @@ pub async fn set_ready_content(
     )
     .bind(sha256)
     .bind(variants)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
-    Ok(())
+    promote(conn, "a.sha256 = $1", sha256).await
 }
 
-/// Marks a picture whose files couldn't be made. An account showing it goes back to its newest
-/// ready picture (none: its connection's).
+/// Marks a picture whose files couldn't be made: it never becomes the account's picture, and an
+/// account showing it goes back to its newest ready picture (none: its connection's).
 pub async fn set_failed(conn: &mut PgConnection, id: Uuid, error: &str) -> DbResult<()> {
-    sqlx::query("UPDATE account_avatars SET state = 'failed', error = $2 WHERE id = $1 AND state <> 'ready'")
+    sqlx::query("UPDATE account_avatars SET state = 'failed', error = $2, use_when_ready = false WHERE id = $1 AND state <> 'ready'")
         .bind(id)
         .bind(error)
         .execute(&mut *conn)

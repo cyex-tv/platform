@@ -81,17 +81,21 @@ pub fn custom_shows(has_current: bool, ready: bool, subscriber: bool) -> bool {
     has_current && ready && subscriber
 }
 
-/// Which picture a new upload pushes out: with [`HISTORY_CAP`] already kept, the oldest that
-/// isn't the one shown. `history` is newest first, each with whether it is the current one.
-pub fn to_drop<T: Copy>(history: &[(T, bool)]) -> Option<T> {
+/// Which picture a new upload pushes out: with [`HISTORY_CAP`] already kept, the oldest one
+/// whose files couldn't be made, else the oldest that isn't the one shown. `history` is newest
+/// first, each with whether it is the current one and whether it failed.
+pub fn to_drop<T: Copy>(history: &[(T, bool, bool)]) -> Option<T> {
     if history.len() < HISTORY_CAP {
         return None;
     }
-    history
-        .iter()
-        .rev()
-        .find(|(_, current)| !current)
-        .map(|(id, _)| *id)
+    let oldest = |failed_only: bool| {
+        history
+            .iter()
+            .rev()
+            .find(|&&(_, current, failed)| !current && (failed || !failed_only))
+            .map(|&(id, _, _)| id)
+    };
+    oldest(true).or_else(|| oldest(false))
 }
 
 #[cfg(test)]
@@ -153,11 +157,35 @@ mod tests {
     }
 
     #[test]
-    fn the_sixth_upload_drops_the_oldest_that_is_not_shown() {
-        assert_eq!(to_drop(&[(1, true), (2, false)]), None);
-        let five = [(5, false), (4, false), (3, false), (2, false), (1, false)];
+    fn the_sixth_upload_drops_a_failed_one_else_the_oldest_that_is_not_shown() {
+        assert_eq!(to_drop(&[(1, true, false), (2, false, false)]), None);
+        let five = [
+            (5, false, false),
+            (4, false, false),
+            (3, false, false),
+            (2, false, false),
+            (1, false, false),
+        ];
         assert_eq!(to_drop(&five), Some(1));
-        let oldest_shown = [(5, false), (4, false), (3, false), (2, false), (1, true)];
+        let oldest_shown = [
+            (5, false, false),
+            (4, false, false),
+            (3, false, false),
+            (2, false, false),
+            (1, true, false),
+        ];
         assert_eq!(to_drop(&oldest_shown), Some(2));
+        let one_failed = [
+            (5, false, false),
+            (4, false, true),
+            (3, false, false),
+            (2, false, false),
+            (1, false, false),
+        ];
+        assert_eq!(
+            to_drop(&one_failed),
+            Some(4),
+            "a failed upload goes before a good picture"
+        );
     }
 }

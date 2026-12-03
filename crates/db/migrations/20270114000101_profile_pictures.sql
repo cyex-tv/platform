@@ -19,6 +19,9 @@ CREATE TABLE account_avatars (
     error       text,
     -- The files made, in the shape emote files are recorded in.
     variants    jsonb NOT NULL DEFAULT '[]',
+    -- Just uploaded: it becomes the account's picture once its files are made, so the account
+    -- keeps showing its old one meanwhile. Cleared when the account picks another.
+    use_when_ready boolean NOT NULL DEFAULT false,
     created_at  timestamptz NOT NULL DEFAULT now(),
     UNIQUE (account_id, sha256)
 );
