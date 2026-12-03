@@ -38,6 +38,7 @@ import { topPeopleAnswer } from './mock/top-people.mjs';
 import { META, noteOff, siteAnswer } from './mock/site.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
 import { signedIn } from './mock/signed-in/index.mjs';
+import { avatarArt, setAvatarScenario, uploadAvatar, userAvatars } from './mock/avatars.mjs';
 import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
@@ -365,6 +366,33 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': u.mime, 'cache-control': 'no-store' });
     return res.end(u.bytes);
   }
+  // Custom profile pictures (ADR 0051): the API's file names, the mock's own SVG art.
+  const cav = url.pathname.match(/^\/avatars\/([0-9a-f]{64})\/(\dx)(_static)?\.webp$/);
+  if (cav) {
+    const svg = avatarArt(cav[1], cav[2], Boolean(cav[3]));
+    if (!svg) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=31536000, immutable' });
+    return res.end(svg);
+  }
+  if (url.pathname === '/mock/avatars') {
+    setAvatarScenario(url.searchParams.get('s') || 'five');
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    return res.end('ok');
+  }
+  if (req.method === 'POST' && url.pathname === '/v1/me/avatar') {
+    const body = await read(req);
+    if (!session) return json(res, 401, { error: 'signed_out', message: 'Sign in to upload.' });
+    const out = await uploadAvatar(multipart(body, req.headers['content-type'])?.file);
+    return json(res, out.status, out.status === 202 ? restOf(out.body) : out.body);
+  }
+  if (req.method === 'GET' && url.pathname === '/v1/avatars/users') {
+    const ids = (url.searchParams.get('ids') ?? '').split(',').filter(Boolean);
+    if (ids.length > 100) return json(res, 400, { error: 'too_many', message: 'Look up at most 100 users at once.', details: { limit: 100, current: ids.length } });
+    res.setHeader('cache-control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=600');
+    res.setHeader('access-control-allow-origin', '*');
+    res.removeHeader('access-control-allow-credentials');
+    return json(res, 200, restOf(userAvatars((url.searchParams.get('platform') ?? '').toUpperCase(), ids)));
+  }
   const av = url.pathname.match(/^\/avatars\/(\d+)\.svg$/);
   if (av) {
     res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' });
@@ -565,7 +593,7 @@ createServer(async (req, res) => {
 
 // The REST API's JSON: snake_case keys and lower-case enum values (the GraphQL shapes are camelCase
 // with upper-case enums).
-const REST_ENUM_KEYS = new Set(['kind', 'shape', 'format', 'state', 'visibility', 'processing', 'publicListing', 'personalUse']);
+const REST_ENUM_KEYS = new Set(['kind', 'shape', 'format', 'state', 'visibility', 'processing', 'publicListing', 'personalUse', 'fallbackPlatform']);
 /** What both upload routes add to their object: `state` and `limits_used` (crates/shared/src/upload.rs). */
 const UPLOAD_LIMITS = { emote: { max_bytes: 8 * 1024 * 1024, max_side: 1000, max_frames: 1000 }, badge: { max_bytes: 8 * 1024 * 1024, max_side: 2048, max_frames: 120 }, paint: { max_bytes: 8 * 1024 * 1024, max_side: 4096, max_frames: 120 } };
 function uploadReply(x, kind, state) {

@@ -11,12 +11,21 @@ import { signedInDevelopers } from './developers.mjs';
 import { signedInImports } from './imports.mjs';
 import { signedInGlobalSets } from '../global-sets.mjs';
 import { signedInAdminEvents } from '../admin-events.mjs';
+import { showMine, signedInAvatars } from '../avatars.mjs';
+import { ME_SUMMARY } from '../config.mjs';
 
 export function signedIn(body, v, ADMIN) {
   const op = (body.query.match(/(?:query|mutation)\s+(\w+)/) ?? [])[1];
-  for (const area of [signedInGlobalSets, signedInAccount, signedInEmotes, signedInSets, signedInChannels, signedInEditors, signedInReview, signedInAdmin, signedInRoles, signedInDevelopers, signedInImports, signedInAdminEvents]) {
+  for (const area of [signedInAvatars, signedInGlobalSets, signedInAccount, signedInEmotes, signedInSets, signedInChannels, signedInEditors, signedInReview, signedInAdmin, signedInRoles, signedInDevelopers, signedInImports, signedInAdminEvents]) {
     const out = area(op, body, v, ADMIN);
-    if (out !== null && out !== undefined) return out;
+    if (out !== null && out !== undefined) {
+      // The picture you show (ADR 0051): your custom one while you subscribe, else your connection's.
+      if (op === 'Me' && out.data?.me) {
+        showMine();
+        out.data.me.avatar = ME_SUMMARY.avatar;
+      }
+      return out;
+    }
   }
   return null;
 }
