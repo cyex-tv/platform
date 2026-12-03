@@ -4198,6 +4198,41 @@ async fn polar_subscription_cancel_keeps_the_paid_time_and_can_be_resumed() {
 }
 
 #[tokio::test]
+async fn polar_subscription_events_out_of_order_keep_the_newest_state() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("625").await;
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(Some(&checkout), "sub_1", "order_s1", "subscription_create", end);
+    assert_eq!(w.polar_hook("o1", "order.paid", paid).await, StatusCode::OK);
+    let revoked = json!({ "id": "sub_1", "status": "canceled",
+        "modified_at": "2027-01-05T10:00:00Z" });
+    assert_eq!(
+        w.polar_hook("o2", "subscription.revoked", revoked).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.billing(&buyer).await["state"], "ENDED");
+    // An `updated` from before the revoke, delivered late: ignored.
+    let late = json!({ "id": "sub_1", "status": "active", "cancel_at_period_end": false,
+        "modified_at": "2027-01-05T09:00:00Z" });
+    assert_eq!(
+        w.polar_hook("o3", "subscription.updated", late).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.billing(&buyer).await["state"], "ENDED");
+    // A newer one is taken.
+    let newer = json!({ "id": "sub_1", "status": "active", "cancel_at_period_end": true,
+        "modified_at": "2027-01-05T11:00:00Z" });
+    assert_eq!(
+        w.polar_hook("o4", "subscription.updated", newer).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.billing(&buyer).await["state"], "CANCELING");
+}
+
+#[tokio::test]
 async fn polar_subscription_refund_ends_it_at_once() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;

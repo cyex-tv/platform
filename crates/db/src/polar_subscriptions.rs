@@ -28,11 +28,13 @@ pub struct PolarSubscriptionRow {
     /// again instead of a second checkout.
     pub checkout_url: Option<String>,
     pub checkout_expires_at: Option<DateTime<Utc>>,
+    /// Polar's `modified_at` of the newest state stored; older events are ignored.
+    pub polar_modified_at: Option<DateTime<Utc>>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
-    checkout_url, checkout_expires_at";
+    checkout_url, checkout_expires_at, polar_modified_at";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -222,6 +224,8 @@ pub struct Seen {
     pub status: String,
     pub current_period_end: Option<DateTime<Utc>>,
     pub cancel_at_period_end: bool,
+    /// Polar's `modified_at` of the subscription, when the payload has it.
+    pub modified_at: Option<DateTime<Utc>>,
 }
 
 /// Writes what Polar says into the row (the first paid order names the subscription too).
@@ -233,6 +237,7 @@ pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<
                 status = $4,
                 current_period_end = coalesce($5, current_period_end),
                 cancel_at_period_end = $6,
+                polar_modified_at = greatest(polar_modified_at, $7),
                 updated_at = now()
           WHERE id = $1",
     )
@@ -242,6 +247,7 @@ pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<
     .bind(&seen.status)
     .bind(seen.current_period_end)
     .bind(seen.cancel_at_period_end)
+    .bind(seen.modified_at)
     .execute(conn)
     .await?;
     Ok(())

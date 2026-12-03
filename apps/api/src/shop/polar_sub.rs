@@ -75,7 +75,16 @@ fn seen(row: &PolarSubscriptionRow, id: &str, sub: &Value, fallback: &Value) -> 
         cancel_at_period_end: sub["cancel_at_period_end"]
             .as_bool()
             .unwrap_or(row.cancel_at_period_end),
+        modified_at: at(&sub["modified_at"]),
     }
+}
+
+/// Whether a subscription payload is older than the state the row already holds (Polar may
+/// deliver events out of order). One without `modified_at` is never taken as older.
+pub fn is_stale(row: &PolarSubscriptionRow, sub: &Value) -> bool {
+    at(&sub["modified_at"])
+        .zip(row.polar_modified_at)
+        .is_some_and(|(event, stored)| event < stored)
 }
 
 /// The row a subscription order belongs to, locked: by Polar's subscription ID once we know it,
@@ -446,7 +455,8 @@ async fn refunded_before_payment(
 }
 
 /// `subscription.updated`, `.canceled`, `.uncanceled` and `.revoked`: the row follows Polar. A
-/// cancel never touches paid time (periods stay); an unknown subscription is ignored.
+/// cancel never touches paid time (periods stay); an unknown subscription is ignored, and so is
+/// an event older (Polar's `modified_at`) than the state already stored.
 pub async fn subscription_event(
     conn: &mut PgConnection,
     event_type: &str,
@@ -462,6 +472,10 @@ pub async fn subscription_event(
         tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
         return Ok(());
     };
+    if is_stale(&row, data) {
+        tracing::info!(subscription = %sub_id, event_type, "polar subscription event older than the stored state; ignored");
+        return Ok(());
+    }
     let mut seen = seen(&row, sub_id, data, data);
     match event_type {
         "subscription.canceled" if data["cancel_at_period_end"].as_bool().is_none() => {
@@ -655,6 +669,7 @@ mod tests {
             currency: currency.map(str::to_owned),
             checkout_url: None,
             checkout_expires_at: None,
+            polar_modified_at: None,
         }
     }
 
@@ -691,5 +706,22 @@ mod tests {
             matches_subscription(&row(None), Some(PRODUCT), &paid(PRODUCT, "usd", 300)),
             Ok(())
         );
+    }
+
+    #[test]
+    fn older_subscription_events_are_stale() {
+        let mut stored = row(None);
+        let at = |t: &str| json!({ "modified_at": t });
+        // Nothing stored yet, or nothing in the event: never stale.
+        assert!(!is_stale(&stored, &at("2027-01-02T00:00:00Z")));
+        stored.polar_modified_at = Some(
+            DateTime::parse_from_rfc3339("2027-01-02T00:00:00Z")
+                .unwrap()
+                .with_timezone(&Utc),
+        );
+        assert!(!is_stale(&stored, &json!({})));
+        assert!(is_stale(&stored, &at("2027-01-01T23:59:59Z")));
+        assert!(!is_stale(&stored, &at("2027-01-02T00:00:00Z")));
+        assert!(!is_stale(&stored, &at("2027-01-03T00:00:00Z")));
     }
 }
