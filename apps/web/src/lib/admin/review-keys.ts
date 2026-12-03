@@ -35,8 +35,8 @@ export const REVIEW_DETAIL_KEYS: ShortcutGroup = {
   ],
 };
 
-/** Typing goes to the field, a menu or a choice group: the queue's keys stay out of it. */
-export const TYPING = 'input, textarea, select, [contenteditable], [role="radiogroup"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"]';
+/** Typing goes to the field, a menu, a choice group or a popover panel: the queue's keys stay out of it. */
+export const TYPING = 'input, textarea, select, [contenteditable], [role="dialog"], [popover], [role="radiogroup"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"]';
 
 /** The queue's moving keys: N and J next, K previous. Never with a modifier, never while typing. */
 export function moveOfKey(key: string, mods: { ctrl?: boolean; meta?: boolean; alt?: boolean; shift?: boolean } = {}): 1 | -1 | null {
