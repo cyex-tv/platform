@@ -104,7 +104,14 @@ async fn row_of(
 /// renewal (`subscription_cycle`) add one period ending when Polar's billing period does,
 /// after a period still running. A replay adds nothing. Proration and one-off orders
 /// (`subscription_update`, `purchase`) add nothing.
-pub async fn order_paid(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
+///
+/// An order Polar refunded in full before its payment was handled here grants nothing (audited
+/// as `shop.subscription_paid_after_refund`); its subscription is revoked if it wasn't yet.
+pub async fn order_paid(
+    conn: &mut PgConnection,
+    data: &Value,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
     let Some(sub_id) = subscription_id(data) else {
         tracing::debug!("polar subscription order without a subscription; ignored");
         return Ok(());
@@ -123,6 +130,9 @@ pub async fn order_paid(conn: &mut PgConnection, data: &Value) -> ApiResult<()> 
         tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
         return Ok(());
     };
+    if db::was_refunded(conn, order_id).await.map_err(db_error)? {
+        return paid_after_refund(conn, &row, sub_id, order_id, after).await;
+    }
     let seen = seen(&row, sub_id, &data["subscription"], data);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
     let Some(period) = subscriptions::grant_polar_order(
@@ -153,6 +163,119 @@ pub async fn order_paid(conn: &mut PgConnection, data: &Value) -> ApiResult<()> 
                 "reason": data["billing_reason"],
                 "starts_at": time(period.starts_at),
                 "ends_at": time(period.ends_at),
+            })),
+        ),
+    )
+    .await
+}
+
+/// Ends a row of ours at Polar's side too: marked revoked here, and queued for Polar once the
+/// webhook has committed. Nothing when it was revoked here already.
+async fn revoke_row(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    order_id: &str,
+    reason: &'static str,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<bool> {
+    if row.status == "revoked" {
+        return Ok(false);
+    }
+    let mut seen = seen(row, sub_id, &Value::Null, &Value::Null);
+    "revoked".clone_into(&mut seen.status);
+    seen.cancel_at_period_end = false;
+    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    after.push(Revoke {
+        account: row.account_id,
+        subscription: sub_id.to_owned(),
+        polar_order_id: order_id.to_owned(),
+        reason,
+    });
+    Ok(true)
+}
+
+/// `order.paid` for an order Polar had refunded in full before: nothing is granted.
+async fn paid_after_refund(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    order_id: &str,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    let revoking = revoke_row(conn, row, sub_id, order_id, "polar_refund", after).await?;
+    tracing::warn!(order = %order_id, "polar subscription order paid after its refund; nothing granted");
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_paid_after_refund",
+            "account",
+            &ids::to_text(row.account_id),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "revoke": if revoking { "pending" } else { "not_needed" },
+            })),
+        ),
+    )
+    .await
+}
+
+/// A full refund of a subscription order whose payment wasn't handled here yet (events arrive in
+/// any order, and a failed `order.paid` is retried later): the order is remembered so its
+/// payment grants nothing, and a subscription of ours is revoked. Another product's is ignored.
+async fn refunded_before_payment(
+    conn: &mut PgConnection,
+    data: &Value,
+    order_id: &str,
+    product: Option<&str>,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    let sub_id = subscription_id(data);
+    let checkout = data["checkout_id"].as_str();
+    let row = match (sub_id, checkout) {
+        (Some(sub_id), _) => row_of(conn, sub_id, checkout).await?,
+        (None, Some(checkout)) => db::lock_by_checkout(conn, checkout)
+            .await
+            .map_err(db_error)?,
+        (None, None) => None,
+    };
+    let ordered = data["product_id"]
+        .as_str()
+        .or_else(|| data["product"]["id"].as_str());
+    if row.is_none() && (product.is_none() || ordered != product) {
+        tracing::debug!(order = %order_id, "polar refund names no subscription of ours; ignored");
+        return Ok(());
+    }
+    if !db::remember_refund(conn, order_id, sub_id)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(());
+    }
+    let mut revoke = "not_needed";
+    if let (Some(row), Some(sub_id)) = (row.as_ref(), sub_id)
+        && revoke_row(conn, row, sub_id, order_id, "polar_refund", after).await?
+    {
+        revoke = "pending";
+    }
+    let (kind, target) = match &row {
+        Some(row) => ("account", ids::to_text(row.account_id)),
+        None => ("polar_order", order_id.to_owned()),
+    };
+    record_audit(
+        conn,
+        None,
+        Audit::new("shop.subscription_refunded_unpaid", kind, &target).change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "revoke": revoke,
             })),
         ),
     )
@@ -268,9 +391,14 @@ async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiR
 /// [`revoke_after_commit`]). Time the other orders paid for stays. A partial refund changes
 /// nothing. When Polar can't be told, the period is still ended: a refunded buyer doesn't keep
 /// the time.
+///
+/// A full refund that arrives before the order's payment was handled here is remembered, so the
+/// payment grants nothing when it comes (`product`: the configured subscription product, which
+/// also marks an order as ours before any row names it).
 pub async fn order_refunded(
     conn: &mut PgConnection,
     data: &Value,
+    product: Option<&str>,
     after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     if data["status"].as_str() != Some("refunded") {
@@ -283,28 +411,29 @@ pub async fn order_refunded(
         .await
         .map_err(db_error)?
     else {
-        tracing::debug!(order = %order_id, "polar refund names no subscription period of ours; ignored");
-        return Ok(());
+        return refunded_before_payment(conn, data, order_id, product, after).await;
     };
     let subscription = subscription.or_else(|| subscription_id(data).map(str::to_owned));
     let mut revoke = json!("not_needed");
     if let Some(sub_id) = subscription.as_deref() {
-        if let Some(row) = db::lock_by_subscription(conn, sub_id)
+        let pending = match db::lock_by_subscription(conn, sub_id)
             .await
             .map_err(db_error)?
         {
-            let mut seen = seen(&row, sub_id, &Value::Null, &Value::Null);
-            "revoked".clone_into(&mut seen.status);
-            seen.cancel_at_period_end = false;
-            db::record(conn, row.id, &seen).await.map_err(db_error)?;
+            Some(row) => revoke_row(conn, &row, sub_id, order_id, "polar_refund", after).await?,
+            None => {
+                after.push(Revoke {
+                    account,
+                    subscription: sub_id.to_owned(),
+                    polar_order_id: order_id.to_owned(),
+                    reason: "polar_refund",
+                });
+                true
+            }
+        };
+        if pending {
+            revoke = json!("pending");
         }
-        after.push(Revoke {
-            account,
-            subscription: sub_id.to_owned(),
-            polar_order_id: order_id.to_owned(),
-            reason: "polar_refund",
-        });
-        revoke = json!("pending");
     }
     record_audit(
         conn,

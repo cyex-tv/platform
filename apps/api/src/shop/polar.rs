@@ -55,9 +55,9 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
         return Ok(());
     }
     match event.event_type.as_str() {
-        "order.paid" => fulfil(&mut tx, &event.data).await?,
+        "order.paid" => fulfil(&mut tx, &event.data, &mut after).await?,
         "checkout.expired" => expired(&mut tx, &event.data).await?,
-        "order.refunded" => order_refunded(&mut tx, &event.data, &mut after).await?,
+        "order.refunded" => order_refunded(&mut tx, state, &event.data, &mut after).await?,
         "subscription.updated"
         | "subscription.canceled"
         | "subscription.uncanceled"
@@ -135,10 +135,14 @@ pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str>
 }
 
 /// `order.paid`: like Paddle's `transaction.completed`.
-async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
+async fn fulfil(
+    conn: &mut PgConnection,
+    data: &Value,
+    after: &mut Vec<polar_sub::Revoke>,
+) -> ApiResult<()> {
     // A subscription's order adds time to the subscriber plan, not cosmetics.
     if polar_sub::is_subscription_order(data) {
-        return polar_sub::order_paid(conn, data).await;
+        return polar_sub::order_paid(conn, data, after).await;
     }
     let Some(checkout) = data["checkout_id"].as_str() else {
         return Ok(());
@@ -226,11 +230,16 @@ async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
 /// `order.refunded`: a full refund takes the cosmetics back; a partial one is audited only.
 async fn order_refunded(
     conn: &mut PgConnection,
+    state: &AppState,
     data: &Value,
     after: &mut Vec<polar_sub::Revoke>,
 ) -> ApiResult<()> {
     if polar_sub::is_subscription_order(data) {
-        return polar_sub::order_refunded(conn, data, after).await;
+        let product = state
+            .polar
+            .as_ref()
+            .and_then(|p| p.cfg.subscription_product_id.as_deref());
+        return polar_sub::order_refunded(conn, data, product, after).await;
     }
     let status = data["status"].as_str().unwrap_or("");
     if !matches!(status, "refunded" | "partially_refunded") {

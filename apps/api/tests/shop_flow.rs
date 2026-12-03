@@ -4137,6 +4137,66 @@ async fn polar_subscription_refund_ends_it_at_once() {
 }
 
 #[tokio::test]
+async fn polar_subscription_refund_before_the_payment_is_not_lost() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("635").await;
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    // The payment failed here (or comes late); the buyer was refunded in Polar meanwhile.
+    let refunded = json!({ "id": "order_s1", "status": "refunded", "billing_reason": "subscription_create",
+        "checkout_id": checkout, "product_id": SUB_PRODUCT, "subscription_id": "sub_1" });
+    assert_eq!(
+        w.polar_hook("r1", "order.refunded", refunded.clone()).await,
+        StatusCode::OK
+    );
+    let rows = w.audits("shop.subscription_refunded_unpaid").await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["polar_order_id"], "order_s1");
+    assert_eq!(rows[0]["revoke"], "pending");
+    // Its subscription is ours (the stored checkout): revoked at Polar after the commit.
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_1").await.len(),
+        1
+    );
+    // The same refund again changes nothing more.
+    assert_eq!(
+        w.polar_hook("r1b", "order.refunded", refunded).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.audit_count("shop.subscription_refunded_unpaid").await, 1);
+
+    // Now the payment's retry arrives: nothing is granted, and it is audited.
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+    assert!(w.periods(buyer.id).await.is_empty());
+    assert!(!w.subscribed(buyer.id).await);
+    assert_eq!(w.audit_count("shop.subscription_paid_after_refund").await, 1);
+    assert_eq!(w.billing(&buyer).await["state"], "ENDED");
+    // Revoked once only.
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_1").await.len(),
+        1
+    );
+
+    // A refund of another product's subscription order is not remembered.
+    let theirs = json!({ "id": "order_x", "status": "refunded", "billing_reason": "subscription_cycle",
+        "product_id": "another", "subscription_id": "sub_x" });
+    assert_eq!(
+        w.polar_hook("r2", "order.refunded", theirs).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.audit_count("shop.subscription_refunded_unpaid").await, 1);
+}
+
+#[tokio::test]
 async fn polar_subscription_portal_is_polars_and_only_after_a_payment() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;

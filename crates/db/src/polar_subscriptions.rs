@@ -148,3 +148,32 @@ pub async fn set_cancel_flag(conn: &mut PgConnection, id: Uuid, cancel: bool) ->
     .await?;
     Ok(())
 }
+
+/// Remembers a subscription order Polar refunded in full before its payment was handled here.
+/// `false` when it was remembered already.
+pub async fn remember_refund(
+    conn: &mut PgConnection,
+    polar_order_id: &str,
+    polar_subscription_id: Option<&str>,
+) -> DbResult<bool> {
+    Ok(sqlx::query(
+        "INSERT INTO polar_refunded_orders (polar_order_id, polar_subscription_id)
+         VALUES ($1, $2) ON CONFLICT (polar_order_id) DO NOTHING",
+    )
+    .bind(polar_order_id)
+    .bind(polar_subscription_id)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        == 1)
+}
+
+/// Whether Polar refunded this subscription order before its payment was handled here.
+pub async fn was_refunded(conn: &mut PgConnection, polar_order_id: &str) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM polar_refunded_orders WHERE polar_order_id = $1)",
+    )
+    .bind(polar_order_id)
+    .fetch_one(conn)
+    .await?)
+}
