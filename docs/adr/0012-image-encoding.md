@@ -63,3 +63,11 @@ Settings tried and dropped: quality 80 (the still files' setting) is much smalle
 - One rav1e thread per stream (the worker runs jobs side by side). The tests build `rav1e` optimised (`[profile.dev.package.rav1e]`), as unoptimised it is too slow for them.
 
 **Consequences.** Animated pictures take longer to make (seconds, bounded as above). Storage grows by at most one file per animated size, only where it saves bytes. Clients that prefer AVIF (`mime`) pick the animated one where it is listed; the website and the extension keep using WebP for now.
+
+## Amendment (owner, 2026/12/03): the website serves AVIF for stills only
+Owner: "AVIF: stills only".
+
+- **Worker.** A still AVIF (a still picture's `1x.avif` …, an animated one's `1x_static.avif` …, badge and paint sizes alike) is now stored and listed only when it is **smaller** than the still WebP of the same size; otherwise that size has WebP only. Before, every still size got one, whatever its size. Same `ravif` settings (quality 80, speed 8), so the encode cost is unchanged. Measured on the site's own pictures: a rendered 3D logo keeps AVIF at every size (1x 1.07 KB against 1.59 KB WebP, 4x 3.8 KB against 9.4 KB); a flat icon and smooth gradients keep none (WebP is smaller there). Animated AVIF is unchanged.
+- **Website.** `EmotePicture` wraps the `<img>` in a `<picture>` with an AVIF `<source>` (no `media`) only for a still picture whose picked WebP files all have an AVIF twin in `files`; animated emotes playing always get the bare WebP `<img>`. The `<picture>` is `display: contents`, so nothing moves.
+- **API and extension.** No change: `files` already listed the AVIF entries; now some sizes simply have none. Clients look for `.webp` by name and are unaffected.
+- **Existing pictures** keep the AVIF files they have until they are made again (a still AVIF larger than its WebP is still listed for them); the website offers it where listed.
