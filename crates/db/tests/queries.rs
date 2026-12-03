@@ -2251,6 +2251,16 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "subscription payments are kept for the accounts, like orders",
         ),
         (
+            "subscription_gifts",
+            "buyer_id",
+            "gifts are payments, kept for the accounts like orders (ADR 0053)",
+        ),
+        (
+            "subscription_gifts",
+            "recipient_id",
+            "gifts are payments, kept for the accounts like orders (ADR 0053)",
+        ),
+        (
             "shop_order_entitlements",
             "account_id",
             "what an order delivered, kept with the order",

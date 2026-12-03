@@ -101,6 +101,11 @@ pub struct Me {
     #[serde(default)]
     #[schema(required = false)]
     pub import_prompt_seen: bool,
+    /// Subscribed time is running now (paid or gifted; a subscriber role doesn't count): the
+    /// website shows its Subscription entry (ADR 0053).
+    #[serde(default)]
+    #[schema(required = false)]
+    pub subscribed: bool,
 }
 
 /// A deleted account that can still be restored (ADR 0019), for the page signing in to it opens.

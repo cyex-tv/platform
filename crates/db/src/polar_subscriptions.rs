@@ -30,11 +30,16 @@ pub struct PolarSubscriptionRow {
     pub checkout_expires_at: Option<DateTime<Utc>>,
     /// Polar's `modified_at` of the newest state stored; older events are ignored.
     pub polar_modified_at: Option<DateTime<Utc>>,
+    /// `monthly` or `yearly` (ADR 0053): the checkout's plan, then the latest paid order's.
+    pub plan: String,
+    /// The Polar product of the checkout, then of the latest paid order; `None` on rows made
+    /// before it was stored.
+    pub product_id: Option<String>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
-    checkout_url, checkout_expires_at, polar_modified_at";
+    checkout_url, checkout_expires_at, polar_modified_at, plan, product_id";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -97,10 +102,13 @@ pub struct NewCheckout<'a> {
     pub currency: Option<&'a str>,
     pub url: Option<&'a str>,
     pub expires_at: Option<DateTime<Utc>>,
+    /// The plan and the Polar product it was made for (ADR 0053).
+    pub plan: crate::subscriptions::Plan,
+    pub product_id: &'a str,
 }
 
-/// Records a checkout the site just made for an account, with the currency Polar gave it and
-/// its link while it can be paid.
+/// Records a checkout the site just made for an account, with the currency Polar gave it, its
+/// link while it can be paid, and the plan and product it was made for.
 pub async fn insert_pending(
     conn: &mut PgConnection,
     account: Uuid,
@@ -108,8 +116,9 @@ pub async fn insert_pending(
 ) -> DbResult<PolarSubscriptionRow> {
     Ok(sqlx::query_as(&format!(
         "INSERT INTO polar_subscriptions
-                (id, account_id, checkout_id, currency, checkout_url, checkout_expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+                (id, account_id, checkout_id, currency, checkout_url, checkout_expires_at,
+                 plan, product_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING {ROW}"
     ))
     .bind(new_id())
@@ -118,8 +127,28 @@ pub async fn insert_pending(
     .bind(checkout.currency)
     .bind(checkout.url)
     .bind(checkout.expires_at)
+    .bind(checkout.plan.as_str())
+    .bind(checkout.product_id)
     .fetch_one(conn)
     .await?)
+}
+
+/// The plan and product of the latest paid order (Polar's portal can switch between them).
+pub async fn set_plan(
+    conn: &mut PgConnection,
+    id: Uuid,
+    plan: crate::subscriptions::Plan,
+    product_id: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscriptions SET plan = $2, product_id = $3, updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(plan.as_str())
+    .bind(product_id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// The account's subscription that is live at Polar, newest first, if any.
@@ -152,6 +181,30 @@ pub async fn open_checkout_of_account(
     ))
     .bind(account)
     .bind(i32::try_from(REUSE_MARGIN_MINUTES).unwrap_or(10))
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// [`open_checkout_of_account`] for one plan: a checkout is handed out again only for the plan
+/// it was made for (ADR 0053).
+pub async fn open_checkout_of_plan(
+    conn: &mut PgConnection,
+    account: Uuid,
+    plan: crate::subscriptions::Plan,
+    product_id: &str,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE account_id = $1 AND status = 'pending' AND polar_subscription_id IS NULL
+            AND checkout_url IS NOT NULL
+            AND checkout_expires_at > now() + make_interval(mins => $2)
+            AND plan = $3 AND product_id = $4
+          ORDER BY created_at DESC LIMIT 1"
+    ))
+    .bind(account)
+    .bind(i32::try_from(REUSE_MARGIN_MINUTES).unwrap_or(10))
+    .bind(plan.as_str())
+    .bind(product_id)
     .fetch_optional(conn)
     .await?)
 }

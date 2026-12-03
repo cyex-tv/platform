@@ -940,6 +940,42 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "plan_unavailable",
+        "That plan isn't available.",
+        "Starting a subscription checkout for a plan whose Polar product isn't set up (503).",
+    ),
+    e(
+        "Shop",
+        "gift_unavailable",
+        "Gifting isn't available.",
+        "Starting a gift checkout while Polar or that gift's product isn't set up (503).",
+    ),
+    e(
+        "Shop",
+        "self_gift",
+        "You can't gift yourself.",
+        "Starting a gift checkout for your own account (400).",
+    ),
+    e(
+        "Shop",
+        "gift_limit_reached",
+        "They have as much subscription time queued as a gift can add.",
+        "A gift would take the recipient's queued subscription time past ten years from now (409).",
+    ),
+    e(
+        "Shop",
+        "too_many_open_gifts",
+        "You have too many gift checkouts open.",
+        "Starting a fourth gift checkout while three of yours can still be paid (409).",
+    ),
+    e(
+        "Shop",
+        "no_gift",
+        "There is no paid gift to refund.",
+        "Refunding a gift that doesn't exist or was never paid (404).",
+    ),
+    e(
+        "Shop",
         "no_subscription",
         "There is no subscription to change.",
         "Cancelling, resuming or opening the portal without a live subscription (404).",

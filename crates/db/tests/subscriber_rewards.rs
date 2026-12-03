@@ -424,10 +424,18 @@ async fn a_new_period_from_a_code_or_polar_gives_at_once() {
 
     // A Polar payment (what `polar_sub` does).
     let mut tx = sqlx::Connection::begin(&mut *c).await.unwrap();
-    subscriptions::grant_polar_order(&mut tx, paid, "ord_test_1", "sub_test_1", None)
-        .await
-        .unwrap()
-        .unwrap();
+    subscriptions::grant_polar_order(
+        &mut tx,
+        paid,
+        "ord_test_1",
+        "sub_test_1",
+        None,
+        None,
+        subscriptions::Plan::Monthly,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     rewards::give_account(&mut tx, paid).await.unwrap();
     tx.commit().await.unwrap();
     assert!(owns(&mut c, CosmeticKind::Badge, paid, b0).await);
@@ -436,10 +444,18 @@ async fn a_new_period_from_a_code_or_polar_gives_at_once() {
     // Someone coming back with 4 months from before gets the 3-month step at once too.
     period(&mut c, back, 200, -80, false).await;
     let mut tx = sqlx::Connection::begin(&mut *c).await.unwrap();
-    subscriptions::grant_polar_order(&mut tx, back, "ord_test_2", "sub_test_2", None)
-        .await
-        .unwrap()
-        .unwrap();
+    subscriptions::grant_polar_order(
+        &mut tx,
+        back,
+        "ord_test_2",
+        "sub_test_2",
+        None,
+        None,
+        subscriptions::Plan::Monthly,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     rewards::give_account(&mut tx, back).await.unwrap();
     tx.commit().await.unwrap();
     assert!(owns(&mut c, CosmeticKind::Badge, back, b3).await);

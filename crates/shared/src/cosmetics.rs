@@ -605,7 +605,7 @@ pub struct SubscriberRewardPreview {
 
 /// The signed-in account's subscribed time and the launched steps (ADR 0050). Drafts and
 /// scheduled steps never show.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct SubscriberProgress {
     /// A running subscription now.
@@ -616,4 +616,11 @@ pub struct SubscriberProgress {
     pub steps: Vec<u32>,
     /// The next launched step above `months`; null when none is left.
     pub next_step: Option<u32>,
+    /// Whole days of subscribed time so far, gifted time included (ADR 0053).
+    #[serde(default)]
+    pub total_days: u32,
+    /// This month's cosmetics while subscribed: the every-subscriber reward's and the highest
+    /// step reached's (launched ones only). Empty when not subscribed.
+    #[serde(default)]
+    pub current_cosmetics: Vec<SubscriberRewardItem>,
 }
