@@ -26,6 +26,7 @@ use cyex_tv_storage::Store;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 
+pub mod avatars;
 pub mod cosmetics;
 pub mod polar;
 pub mod purge;
@@ -250,6 +251,8 @@ pub fn main_handlers() -> Handlers {
         .on(purge::KIND, purge::run)
         .on(cosmetics::KIND, cosmetics::run)
         .on(polar::KIND, polar::run)
+        .on(avatars::TRANSCODE, avatars::transcode)
+        .on(avatars::DELETE, avatars::delete)
 }
 
 /// Webhook deliveries only (ADR 0034), for `webhooks::LANES` lanes of `run_lane`.
@@ -967,7 +970,13 @@ mod tests {
         // Transcodes and deletions must never wait behind webhook deliveries.
         assert!(!main_handlers().kinds().contains(&webhooks::KIND.to_owned()));
         let main = main_handlers().kinds();
-        for kind in [transcode::KIND, purge::KIND, cosmetics::KIND] {
+        for kind in [
+            transcode::KIND,
+            purge::KIND,
+            cosmetics::KIND,
+            avatars::TRANSCODE,
+            avatars::DELETE,
+        ] {
             assert!(main.contains(&kind.to_owned()), "{kind}");
         }
         assert_eq!(webhook_handlers().kinds(), [webhooks::KIND]);
