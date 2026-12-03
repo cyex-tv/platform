@@ -11,6 +11,10 @@
 //!   `Access-Control-Allow-Origin: *` whoever asks, the site and requests without an `Origin`
 //!   included, and no `Vary: origin`: one answer for every origin, so a shared cache (the CDN) can
 //!   keep a single copy. Preflights are answered as before.
+//! - **Any answer marked `Cache-Control: public`** gets that shared form too, even when the request
+//!   carried a cookie and the site's `Origin`, so a cache that ignores `Vary: origin` can never
+//!   keep the site-only headers (or the wildcard ones) for the wrong caller. Answers that depend on
+//!   the caller are `private` and keep the per-origin headers.
 
 use axum::extract::{Request, State};
 use axum::http::header::{
@@ -122,6 +126,18 @@ fn decorate(headers: &mut HeaderMap, who: &Who, site_origin: &str, preflight: bo
     headers.append(VARY, HeaderValue::from_static("origin"));
 }
 
+/// What an answer gets, given who asked: an answer marked `public` is kept by shared caches
+/// (the CDN), which may ignore `Vary: origin`, so it carries the wildcard headers whoever asked
+/// and with or without a cookie, never credentials. Answers that depend on the caller stay
+/// private and keep the per-origin headers.
+fn for_answer(asked: Who, answer: &HeaderMap) -> Who {
+    if crate::limits::is_shared(answer) {
+        Who::Shared
+    } else {
+        asked
+    }
+}
+
 pub async fn middleware(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let site_origin = state.auth.config().site_origin();
     let method = request.method().clone();
@@ -137,6 +153,7 @@ pub async fn middleware(State(state): State<AppState>, request: Request, next: N
         return response;
     }
     let mut response = next.run(request).await;
+    let who = for_answer(who, response.headers());
     decorate(response.headers_mut(), &who, &site_origin, false);
     response
 }
@@ -208,6 +225,49 @@ mod tests {
                 .contains("etag")
         );
         assert!(answers.iter().all(|a| a == first));
+    }
+
+    #[test]
+    fn a_public_answer_is_shared_whoever_asked_and_a_private_one_is_not() {
+        let public = request(&[("cache-control", "public, max-age=30")]);
+        let private = request(&[("cache-control", "private, max-age=30")]);
+        for asked in [Who::Site, Who::Public, Who::None, Who::Shared] {
+            let who = for_answer(asked, &public);
+            assert_eq!(who, Who::Shared);
+            let h = answered(&who, false);
+            assert_eq!(h[ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+            assert!(!h.contains_key(ACCESS_CONTROL_ALLOW_CREDENTIALS));
+            assert!(!h.contains_key(VARY));
+        }
+        assert_eq!(for_answer(Who::Site, &private), Who::Site);
+        assert_eq!(for_answer(Who::None, &HeaderMap::new()), Who::None);
+        // A cookie and the site's Origin on a public read: the middleware picks Site, the
+        // answer being public turns it into the shared one.
+        let asked = request(&[("origin", SITE), ("cookie", "session=x")]);
+        let who = who(SITE, &asked, &Method::GET, "/v1/channels/twitch/1", false);
+        assert_eq!(who, Who::Site);
+        assert_eq!(for_answer(who, &public), Who::Shared);
+        // Reads outside `is_public_read` (limits, events, the cosmetics catalog) are shared when
+        // marked public, whatever the request carried; cosmetics for an account stays private.
+        for path in [
+            "/v1/limits",
+            "/v1/events/launch",
+            "/v1/cosmetics",
+            "/v1/cosmetics/users",
+        ] {
+            for asked in [
+                request(&[]),
+                request(&[("origin", SITE)]),
+                request(&[("origin", SITE), ("cookie", "session=x")]),
+                request(&[("origin", "https://www.twitch.tv")]),
+            ] {
+                let who = who(SITE, &asked, &Method::GET, path, false);
+                assert_eq!(for_answer(who, &public), Who::Shared, "{path}");
+            }
+            let signed_in = request(&[("origin", SITE), ("cookie", "session=x")]);
+            let who = who(SITE, &signed_in, &Method::GET, path, false);
+            assert_eq!(for_answer(who, &private), Who::Site, "{path}");
+        }
     }
 
     #[test]
