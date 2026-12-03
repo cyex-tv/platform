@@ -83,7 +83,7 @@ async function startMock(): Promise<{ base: string; proc: ChildProcess }> {
   const port = await freePort(9341, 9349);
   const proc = spawn(process.execPath, ['dev/mock-api.mjs'], {
     cwd: WEB,
-    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002', MOCK_SUBSCRIPTION: 'active' },
+    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002', MOCK_SUBSCRIPTION: 'active', MOCK_RUN_MS: '1' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise<void>((ok, fail) => {
@@ -317,6 +317,12 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   RedeemCodes: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
   CodeRedemptions: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
   SetRedeemCodeDisabled: (c) => ({ id: c.redeemCodeId, disabled: false }),
+  // Subscriber rewards (ADR 0050): a step over the badge the earlier operations made.
+  SubscriberRewardPreview: (c) => ({ minMonths: 3, items: [{ kind: 'BADGE', id: c.badgeId }] }),
+  CreateSubscriberReward: (c) => ({ input: { minMonths: 7, items: [{ kind: 'BADGE', id: c.newBadgeId }], launch: 'DRAFT' } }),
+  UpdateSubscriberReward: (c) => ({ id: c.newRewardId, input: { minMonths: 7, note: 'Conformance', items: [{ kind: 'BADGE', id: c.newBadgeId }] } }),
+  PushSubscriberReward: (c) => ({ id: c.newRewardId }),
+  DeleteSubscriberReward: (c) => ({ id: c.newRewardId }),
   SetCosmeticRequiresSubscription: (c) => ({ kind: 'PAINT', id: c.paintId, required: false }),
   CreateAnnouncement: () => ({ input: { kind: 'CAMPAIGN', text: 'Conformance announcement', linkUrl: '/shop' } }),
   UpdateAnnouncement: (c) => ({ id: c.announcementId, input: { kind: 'INFO', text: 'Conformance announcement 2' } }),
@@ -562,6 +568,7 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
   CreateCodeBatch: (d, c) => (c.code = d.createCodeBatch.codes[0]),
   CreateRole: (d, c) => (c.newRoleId = d.createRole.id),
   CreateBadge: (d, c) => (c.newBadgeId = d.createBadge.id),
+  CreateSubscriberReward: (d, c) => (c.newRewardId = d.createSubscriberReward.id),
   StudioCreatePaint: (d, c) => (c.newPaintId = d.createPaint.id),
   CreateShopItem: (d, c) => (c.newItemId = d.createShopItem.id),
   CreateAnnouncement: (d, c) => (c.announcementId = d.createAnnouncement.id),
@@ -572,7 +579,7 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
 // Order matters for state: the ones that make things first, the destructive ones last.
 const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches', 'GlobalSets'];
 const LAST = ['EndAnnouncement', 'DeleteEmote', 'DeleteSet', 'SignOutEverywhere', 'RevokeOtherSessions', 'Unlink', 'DeleteAccount', 'RestoreAccount'];
-const AFTER_CREATE = ['RedeemCode', 'EmoteMergePreview', 'MergeEmote', 'TransferEmote', 'EmoteTransferRequests', 'DeclineEmoteTransfer', 'AcceptEmoteTransfer', 'CancelEmoteTransfer'];
+const AFTER_CREATE = ['RunSubscriberRewards', 'RedeemCode', 'EmoteMergePreview', 'MergeEmote', 'TransferEmote', 'EmoteTransferRequests', 'DeclineEmoteTransfer', 'AcceptEmoteTransfer', 'CancelEmoteTransfer'];
 
 describe('mock-api conformance with the real schema', () => {
   it('every website operation is valid against schema/schema.graphql', () => {

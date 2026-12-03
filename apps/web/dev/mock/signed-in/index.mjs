@@ -11,10 +11,11 @@ import { signedInDevelopers } from './developers.mjs';
 import { signedInImports } from './imports.mjs';
 import { signedInGlobalSets } from '../global-sets.mjs';
 import { signedInAdminEvents } from '../admin-events.mjs';
+import { signedInSubscriberRewards } from '../subscriber-rewards.mjs';
 
 export function signedIn(body, v, ADMIN) {
   const op = (body.query.match(/(?:query|mutation)\s+(\w+)/) ?? [])[1];
-  for (const area of [signedInGlobalSets, signedInAccount, signedInEmotes, signedInSets, signedInChannels, signedInEditors, signedInReview, signedInAdmin, signedInRoles, signedInDevelopers, signedInImports, signedInAdminEvents]) {
+  for (const area of [signedInGlobalSets, signedInAccount, signedInEmotes, signedInSets, signedInChannels, signedInEditors, signedInReview, signedInAdmin, signedInRoles, signedInDevelopers, signedInImports, signedInAdminEvents, signedInSubscriberRewards]) {
     const out = area(op, body, v, ADMIN);
     if (out !== null && out !== undefined) return out;
   }
