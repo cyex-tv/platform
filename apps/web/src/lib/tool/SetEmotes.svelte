@@ -203,8 +203,8 @@
     const n = clampIndex(i, els.length);
     active = n;
     els.forEach((el, k) => el.setAttribute('tabindex', k === n ? '0' : '-1'));
-    els[n]?.focus();
-    els[n]?.scrollIntoView({ block: 'nearest' });
+    els[n]?.focus({ preventScroll: true });
+    els[n]?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
 
   function onfocusin(e: FocusEvent) {

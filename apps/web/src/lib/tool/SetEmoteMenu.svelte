@@ -41,6 +41,8 @@
     items()[0]?.focus({ preventScroll: true });
   }
 
+  // The page moved under it: the menu goes, and focus returns to the tile when it was in the menu.
+  const away = () => onclose(!!el?.contains(document.activeElement));
   const items = () => [...(el?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 
   function onkeydown(e: KeyboardEvent) {
@@ -64,7 +66,7 @@
   }
 </script>
 
-<svelte:window onscroll={() => onclose(false)} onresize={() => onclose(false)} onblur={() => onclose(false)} />
+<svelte:window onscroll={away} onresize={away} onblur={away} />
 <svelte:document
   onpointerdown={(e) => {
     if (el && !el.contains(e.target as Node)) onclose(false);
