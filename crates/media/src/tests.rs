@@ -319,7 +319,7 @@ mod encoding {
     use image::codecs::webp::WebPDecoder;
 
     use super::*;
-    use crate::encode::{Kind, Variant, size_for, transcode};
+    use crate::encode::{Encoded, Kind, Variant, size_for, transcode};
 
     /// An animated WebP, made with the same encoder the worker uses.
     pub(crate) fn animated_webp(w: u32, h: u32, frames: u32) -> Vec<u8> {
@@ -425,7 +425,7 @@ mod encoding {
     }
 
     #[test]
-    fn a_still_image_gets_webp_and_avif_at_four_sizes() {
+    fn a_still_image_gets_webp_at_four_sizes_and_avif_only_where_smaller() {
         let out = transcode(&png(128, 128), &Limits::default()).unwrap();
         assert!(!out.animated);
         let names: Vec<&str> = out
@@ -434,13 +434,9 @@ mod encoding {
             .chain(&out.avif)
             .map(|v| v.name.as_str())
             .collect();
-        assert_eq!(
-            names,
-            [
-                "1x.webp", "2x.webp", "3x.webp", "4x.webp", "1x.avif", "2x.avif", "3x.avif",
-                "4x.avif"
-            ]
-        );
+        // A smooth gradient: the WebP is smaller at every size, so no AVIF is kept.
+        assert_eq!(names, ["1x.webp", "2x.webp", "3x.webp", "4x.webp"]);
+        still_avif_only_where_smaller(&out, "png");
         for (v, side) in out.webp.iter().zip([32, 64, 96, 128]) {
             assert_eq!(
                 (v.width, v.height, v.kind, v.is_static),
@@ -456,6 +452,50 @@ mod encoding {
         for v in &out.avif {
             assert!(is_avif(&v.bytes), "{}", v.name);
             assert!(!v.is_static);
+        }
+    }
+
+    /// Every still AVIF in `out` (a still picture's files, an animation's first frames) is
+    /// smaller than the still WebP of the same size, which is always there.
+    fn still_avif_only_where_smaller(out: &Encoded, label: &str) {
+        for v in out.avif.iter().filter(|v| v.is_static || !out.animated) {
+            assert!(is_avif(&v.bytes), "{label} {}", v.name);
+            let twin = v.name.replace(".avif", ".webp");
+            let webp = out.webp.iter().find(|w| w.name == twin);
+            let webp = webp.unwrap_or_else(|| panic!("{label} {} has no WebP", v.name));
+            assert!(v.bytes.len() < webp.bytes.len(), "{label} {}", v.name);
+        }
+    }
+
+    #[test]
+    fn a_detailed_still_gets_avif_at_every_size_smaller_than_the_webp() {
+        // A rendered 3D picture, the kind of detail AVIF wins on (the site's own logo).
+        let detailed = include_bytes!("../../../apps/web/static/home/logo-3d-light.webp");
+        let out = transcode(detailed, &Limits::emote_original()).unwrap();
+        assert!(!out.animated);
+        let names: Vec<&str> = out.avif.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(names, ["1x.avif", "2x.avif", "3x.avif", "4x.avif"]);
+        still_avif_only_where_smaller(&out, "logo");
+        for (avif, webp) in out.avif.iter().zip(&out.webp) {
+            assert_eq!((avif.width, avif.height), (webp.width, webp.height));
+            assert!(!avif.is_static);
+        }
+    }
+
+    #[test]
+    fn a_still_avif_is_kept_only_when_smaller_than_its_webp() {
+        use crate::encode::avif_still_pays;
+        assert!(avif_still_pays(900, Some(1000)));
+        assert!(!avif_still_pays(1000, Some(1000)));
+        assert!(!avif_still_pays(1200, Some(1000)));
+        assert!(avif_still_pays(1200, None));
+        for (label, input) in [
+            ("png", png(128, 128)),
+            ("gif", gif(64, 48, 6)),
+            ("apng", apng(64, 48, 6)),
+        ] {
+            let out = transcode(&input, &Limits::default()).unwrap();
+            still_avif_only_where_smaller(&out, label);
         }
     }
 
@@ -493,22 +533,8 @@ mod encoding {
             let (animated, _, dims) = webp_frames(&out.webp[4].bytes);
             assert!(!animated, "{label}");
             assert_eq!(dims, (43, 32), "{label}");
-            let stills: Vec<&str> = out
-                .avif
-                .iter()
-                .filter(|v| v.is_static)
-                .map(|v| v.name.as_str())
-                .collect();
-            assert_eq!(
-                stills,
-                [
-                    "1x_static.avif",
-                    "2x_static.avif",
-                    "3x_static.avif",
-                    "4x_static.avif"
-                ],
-                "{label}"
-            );
+            // Still first frames in AVIF only where smaller than the still WebP.
+            still_avif_only_where_smaller(&out, label);
             assert!(out.avif.iter().all(|v| is_avif(&v.bytes)), "{label}");
             // Animated AVIF (ADR 0012, amended) sits beside the animated WebP of its size, and
             // only where it is no larger and at least as close to the source.
@@ -598,19 +624,7 @@ mod encoding {
                 ("original.webp", 5, 96, 96)
             ]
         );
-        let avif: Vec<_> = still.avif.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(
-            avif,
-            [
-                "1x.avif",
-                "2x.avif",
-                "4x.avif",
-                "128.avif",
-                "256.avif",
-                "512.avif",
-                "original.avif"
-            ]
-        );
+        still_avif_only_where_smaller(&still, "badge");
         assert!(still.avif.iter().all(|v| is_avif(&v.bytes)));
         let (_, _, dims) = webp_frames(&still.webp[5].bytes);
         assert_eq!(dims, (512, 512));
@@ -638,9 +652,9 @@ mod encoding {
                 "original_static.webp"
             ]
         );
-        // Still AVIF at every size; animated AVIF only where it beats the animated WebP
-        // (ADR 0012, amended), never for the original (kept lossless).
-        assert_eq!(moving.avif.iter().filter(|v| v.is_static).count(), 7);
+        // Still AVIF only where smaller than the still WebP; animated AVIF only where it beats
+        // the animated WebP (ADR 0012, amended), never for the original (kept lossless).
+        still_avif_only_where_smaller(&moving, "animated badge");
         for v in moving.avif.iter().filter(|v| !v.is_static) {
             assert_ne!(v.name, "original.avif");
             let webp = moving

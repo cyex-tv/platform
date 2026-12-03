@@ -1,5 +1,6 @@
 //! Emote files from an original (ADR 0012): WebP at 1x to 4x (animated when the original is),
-//! AVIF at 1x to 4x for still images, and static first frames (WebP and AVIF) for animated ones.
+//! AVIF at 1x to 4x for still images (each only where it is smaller than the WebP at that size),
+//! and static first frames (WebP, and AVIF on the same rule) for animated ones.
 //! An animated one also gets animated AVIF at each size where it beats the animated WebP (no
 //! larger, at least as close to the source; ADR 0012, amended), within a work and time cap.
 //!
@@ -460,6 +461,14 @@ fn webp_still(frame: &RgbaImage, lossless: bool) -> Result<Vec<u8>, MediaError> 
     Ok(encoder.finalize(100).map_err(encode_err)?.to_vec())
 }
 
+/// Whether a still AVIF of `avif_len` bytes is worth keeping next to the still WebP of the same
+/// size (`webp_len`): only when it is smaller. A browser that takes AVIF picks it over the WebP,
+/// so an AVIF that is not smaller would only cost bytes. With no WebP to compare (none was made at
+/// that size) the AVIF is kept.
+pub fn avif_still_pays(avif_len: usize, webp_len: Option<usize>) -> bool {
+    webp_len.is_none_or(|webp| avif_len < webp)
+}
+
 fn avif_still(frame: &RgbaImage) -> Result<Vec<u8>, MediaError> {
     let (w, h) = frame.dimensions();
     let pixels: Vec<ravif::RGBA8> = frame
@@ -778,6 +787,16 @@ fn run(
                 bytes: webp_still(&small, step.from_original)?,
             });
         }
+        let bytes = avif_still(&small)?;
+        // The still WebP at this size (the picture itself, or an animation's first frame).
+        let webp_name = name(&step.stem, Kind::Webp, animated);
+        let webp_len = webp
+            .iter()
+            .find(|v| v.name == webp_name)
+            .map(|v| v.bytes.len());
+        if !avif_still_pays(bytes.len(), webp_len) {
+            continue;
+        }
         avif.push(Variant {
             name: name(&step.stem, Kind::Avif, animated),
             kind: Kind::Avif,
@@ -785,7 +804,7 @@ fn run(
             width: step.size.0,
             height: step.size.1,
             is_static: animated,
-            bytes: avif_still(&small)?,
+            bytes,
         });
     }
 

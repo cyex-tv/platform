@@ -51,7 +51,7 @@
   </Row>
 </Section>
 
-<Dialog bind:this={dialog} title="Delete your account?" titleId="delete-title" describedby="delete-desc" onsubmit={submit}>
+<Dialog bind:this={dialog} title="Delete your account?" titleId="delete-title" describedby="delete-desc" {busy} guard={typed !== ''} onsubmit={submit}>
   <p id="delete-desc" class="ui-hint">Your account will be hidden immediately and permanently deleted after 30 days. Sign in before then to restore it. To confirm, type one of your logins{#if logins.length}: <bdi class="ui-mono">{logins.join(', ')}</bdi>{/if}.</p>
   <label class="ui-field">
     <span class="ui-label">Login</span>

@@ -143,7 +143,7 @@
   .find input { width: 100%; height: var(--menu-row); padding: 0 var(--menu-row-pad) 0 28px; border: 1px solid var(--field-border); border-radius: var(--radius-btn);
     background: var(--surface); color: var(--text); font: inherit; font-size: var(--menu-text); }
   .find input::-webkit-search-cancel-button { display: none; }
-  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .row { display: flex; align-items: center; gap: 8px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border-radius: var(--radius-btn); cursor: pointer;
     font-size: var(--menu-text); }
   .row input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--primary); }

@@ -53,7 +53,7 @@
   --purple: #b083ff;
   --danger-solid: #e81123;
 
-  --focus-ring: var(--accent-text);
+  --focus-ring: var(--text); /* the design system's ring: the text colour, 2px, offset 2px (inset inside lists, menus and clipped boxes) */
   --shadow: 0 1px 0 rgb(255 255 255 / .04) inset, 0 40px 90px -40px rgb(0 0 0 / .9);
   --shadow-pop: 0 1px 0 rgb(255 255 255 / .04) inset, 0 18px 44px -14px rgb(0 0 0 / .75);
   --shadow-dialog: 0 1px 0 rgb(255 255 255 / .04) inset, 0 28px 70px -20px rgb(0 0 0 / .85);
@@ -110,8 +110,8 @@
   --gutter: var(--page-pad);
   --page: calc(100% - 2 * var(--page-pad)); /* the content column */
   --nav-h: 56px;               /* AppHeader, the same on every route */
-  --announce-h: 0px;           /* the announcement bar under the header; AnnouncementBar measures it */
-  --top-h: calc(var(--nav-h) + var(--announce-h)); /* what stays stuck at the top: header and bar */
+  --announce-h: 0px;           /* the announcement bar under the header (it scrolls away with the page); AnnouncementBar measures it */
+  --top-h: var(--nav-h);       /* what stays stuck at the top: the header only; sticky parts and offsets add this */
   --rail-w: 240px;             /* the left rail (SideRail) */
   --aside-w: 300px;            /* every right-hand panel (Inspector, Workspace, admin Split, docs panel, the emotes tray): one width, 320px with the window edge */
   --aside-gap: 24px;           /* between the content column and a right-hand panel; the header search ends here too */
@@ -200,6 +200,7 @@
 
 [data-theme="light"] {
   color-scheme: light;
+  --focus-ring: var(--text);
   --bg: #ffffff;
   --surface: #f6f7f9;
   --surface-hover: #eef0f3;
@@ -290,7 +291,9 @@ p, li, figcaption { text-wrap: pretty; }
 a { color: inherit; text-decoration: none; }
 ::selection { background: var(--accent-glow); }
 
-:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Inside lists, menus, tab strips and dialogs the ring would be clipped by the box: it sits inset. */
+:is([role='menu'], [role='menubar'], [role='listbox'], [role='tablist'], [role='tree'], [role='grid'], [role='toolbar'], dialog, [role='dialog']) :focus-visible { outline-offset: -2px; }
 [tabindex="-1"]:focus { outline: none; }
 
 .page { width: var(--page); margin-inline: auto; }
