@@ -59,6 +59,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('users.restrict_tickets', 'Restrict reports', 'Temporarily or permanently prevent a user from filing reports and tickets.'),
       p('users.block', 'Block accounts', 'Block a user from signing in and end all active sessions.'),
       p('users.restrict', 'All restrictions', 'Includes all moderation restrictions: restrict uploads, restrict reports, and block accounts.'),
+      p('avatars.remove', 'Remove profile pictures', "Remove a user's custom profile picture. Its file is deleted and the user gets a short note."),
+      p('avatars.restrict', 'Restrict picture uploads', 'Temporarily or permanently prevent a user from uploading custom profile pictures.'),
     ],
   },
   {
@@ -192,4 +194,6 @@ export const USER_PAGE_PERMISSIONS = [
   'entitlements.view',
   'billing.view',
   'uploads.grant_instant',
+  'avatars.remove',
+  'avatars.restrict',
 ];

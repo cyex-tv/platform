@@ -104,6 +104,8 @@ export const ADMIN_PERMISSIONS = [
   'reports.manage',
   'users.restrict_uploads',
   'users.restrict_tickets',
+  'avatars.remove',
+  'avatars.restrict',
   'users.block',
   'users.sessions',
   'users.notes',
