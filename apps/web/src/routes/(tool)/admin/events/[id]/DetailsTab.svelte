@@ -13,6 +13,7 @@
   import { ALL_ROLES, DELETE_EVENT, UPDATE_EVENT } from '$lib/queries';
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
+  import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
 
@@ -37,6 +38,12 @@
   let tried = $state(false);
   let busy = $state(false);
   let problem = $state<string | null>(null);
+  let gone = $state(false);
+
+  // Unsaved edits: the form against what it started from (Save remounts it from the saved event).
+  const sign = () => JSON.stringify([title, slug, description, from, until, bannerId, roleId, badgeIds, paintIds]);
+  const started = sign();
+  const dirty = $derived(canManage && !gone && sign() !== started);
 
   $effect(() => {
     void loadCatalog().then((c) => (catalog = c)).catch(() => {});
@@ -91,6 +98,7 @@
     busy = true;
     try {
       await gql(DELETE_EVENT, { id: event.id });
+      gone = true;
       notify(`${iso(event.title)} deleted.`);
       await goto('/admin/events');
     } catch (e) {
@@ -101,6 +109,8 @@
     }
   }
 </script>
+
+<LeaveGuard {dirty} what="your changes to this event" />
 
 <form onsubmit={save} novalidate aria-label="Event details">
   <section class="adm-flat" aria-labelledby="ev-d">
