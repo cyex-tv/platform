@@ -90,8 +90,6 @@ export function signedInImports(op, body, v) {
       const { owner, ...out } = jobOut(job);
       return { data: { importJob: out } };
     }
-    case 'ImportPromptSeen':
-      return { data: { me: { id: ME_ID, importPromptSeen: state.promptSeen } } };
     case 'DismissImportPrompt':
       state.promptSeen = true;
       return { data: { dismissImportPrompt: true } };
