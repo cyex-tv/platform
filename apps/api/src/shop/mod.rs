@@ -1329,7 +1329,7 @@ async fn reverse(
     if let (Some(r), Some(before)) = (recipient, before) {
         let after = cdb::selection(conn, r).await.map_err(db_error)?;
         if after != before {
-            crate::cosmetics::publish_selection(conn, r, after).await?;
+            crate::cosmetics::publish_selection(conn, r).await?;
         }
     }
     let row = db::mark_refunded(conn, order.id, reason, adjustment_id)

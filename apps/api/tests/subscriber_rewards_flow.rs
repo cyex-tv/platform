@@ -18,7 +18,7 @@ use common::TestDb;
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
-use cyex_tv_db::cosmetics::{self, NewImage};
+use cyex_tv_db::cosmetics::{self, NewImage, PaintFields};
 use cyex_tv_db::ids;
 use cyex_tv_db::roles::{self, NewRole};
 use cyex_tv_db::sessions::{self, SessionKind};
@@ -183,6 +183,29 @@ impl World {
             .await
             .unwrap();
         ids::to_text(badge.id)
+    }
+
+    async fn paint(&self, name: &str) -> String {
+        let mut conn = self.db.conn().await;
+        let stops = json!([{ "at": 0.0, "color": "#FF0000" }, { "at": 1.0, "color": "#0000FF" }]);
+        let paint = cosmetics::create_paint(
+            &mut conn,
+            &PaintFields {
+                name,
+                kind: "linear_gradient",
+                angle: 90,
+                repeat: false,
+                shape: "circle",
+                color: None,
+                stops: &stops,
+                shadows: &json!([]),
+                image_id: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+        ids::to_text(paint.id)
     }
 
     /// Finishes the queued run as the worker would.
@@ -374,5 +397,74 @@ async fn a_code_gives_at_once_and_public_reads_hide_a_locked_pick() {
         .get("/v1/cosmetics/users?platform=twitch&ids=902,904")
         .await;
     assert_eq!(shown["users"][0]["badge_id"], badge.as_str(), "{shown}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_lapsed_pick_never_reaches_the_event_or_the_public_audit() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let fan = w.user("950").await;
+    let badge = w.badge("Kept").await;
+    let paint = w.paint("Bought").await;
+    {
+        let mut conn = w.db.conn().await;
+        let b = ids::from_text(&badge).unwrap();
+        let p = ids::from_text(&paint).unwrap();
+        cosmetics::grant(
+            &mut conn,
+            CosmeticKind::Badge,
+            fan.id,
+            b,
+            "subscriber",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        cosmetics::grant(
+            &mut conn,
+            CosmeticKind::Paint,
+            fan.id,
+            p,
+            "grant",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        // The badge was picked while subscribed; there is no running period now.
+        cosmetics::select(&mut conn, fan.id, Some(b), None)
+            .await
+            .unwrap();
+    }
+    // Changing only the paint: the locked badge must not go out with it.
+    let r = w
+        .gql(
+            &fan,
+            "mutation($p: String) { selectCosmetics(paintId: $p) { badgeId paintId } }",
+            json!({ "p": paint }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let mut conn = w.db.conn().await;
+    let payload: Value = sqlx::query_scalar(
+        "SELECT payload FROM events_outbox WHERE type = 'user.cosmetics_updated' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert!(payload["badge_id"].is_null(), "{payload}");
+    assert_eq!(payload["paint_id"], paint.as_str(), "{payload}");
+    let after: Value = sqlx::query_scalar(
+        "SELECT after_json FROM audit_log WHERE action = 'cosmetics.selected' ORDER BY created_at DESC LIMIT 1",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert!(after["badge_id"].is_null(), "{after}");
+    assert_eq!(after["paint_id"], paint.as_str(), "{after}");
+    drop(conn);
     w.db.close().await;
 }
