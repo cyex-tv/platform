@@ -32,7 +32,7 @@
   {#if broken}
     <span class="letter">{name.slice(0, 1)}</span>
   {:else}
-    <img class:gone={still} {src} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload={loaded} onerror={() => (broken = true)} />
+    <img class:gone={still} {src} width={size} height={size} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload={loaded} onerror={() => (broken = true)} />
     {#if still}<canvas bind:this={canvas}></canvas>{/if}
   {/if}
 </span>

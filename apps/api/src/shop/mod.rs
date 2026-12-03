@@ -1,5 +1,6 @@
-//! The cosmetics shop (ADR 0016): items staff sell, checkouts through cyex.tv's own Paddle
-//! account, fulfilment from Paddle's signed webhook only, refunds, and orders.
+//! The cosmetics shop (ADR 0016, 0049): items staff sell, checkouts through cyex.tv's own Polar
+//! or Paddle account (`CYEX_TV_PAYMENT_PROVIDER`), fulfilment from the provider's signed webhook
+//! only, refunds (to the provider the order was paid through), and orders.
 //!
 //! - `shop.manage`: create, change and delete items.
 //! - `shop.orders`: see every order, refund.
@@ -21,6 +22,7 @@ use cyex_tv_auth::Caller;
 use cyex_tv_db::cosmetics as cdb;
 use cyex_tv_db::shop::{self as db, ItemFields, ItemRow, OrderFilter, OrderRow};
 use cyex_tv_db::{DbError, accounts, ids, reads};
+use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountSummary, Badge, Checkout, CosmeticKind, Order, OrderPage, OrderStatus, Paint, Recipient,
@@ -35,8 +37,14 @@ use crate::catalog::{db_error, holds, not_found, parse_id, require_any};
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::paddle::{self, PaddleError, SignatureError};
+use crate::polar::PolarError;
 use crate::state::AppState;
 use crate::views::time;
+
+mod polar;
+mod polar_sub;
+
+pub use polar::webhook as polar_webhook;
 
 pub const NAME_MAX: usize = 64;
 pub const DESCRIPTION_MAX: usize = 500;
@@ -74,8 +82,8 @@ pub(crate) fn checkout_unavailable() -> ApiError {
     )
 }
 
-pub(crate) fn provider_error(err: &PaddleError) -> ApiError {
-    tracing::error!(error = %err, "paddle call failed");
+pub(crate) fn provider_error(err: &impl std::fmt::Display) -> ApiError {
+    tracing::error!(error = %err, "payment provider call failed");
     ApiError::new(
         StatusCode::BAD_GATEWAY,
         "payment_provider_error",
@@ -117,6 +125,25 @@ pub fn currency(raw: Option<&str>) -> ApiResult<String> {
         ));
     }
     Ok(c.to_ascii_uppercase())
+}
+
+/// A Polar product ID: a lowercase UUID.
+pub fn polar_product_id(raw: Option<&str>) -> ApiResult<Option<String>> {
+    let Some(p) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let ok = p.len() == 36
+        && p.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        });
+    if !ok {
+        return Err(bad(
+            "bad_polar_product_id",
+            "Polar product IDs are lowercase UUIDs, like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90.",
+        ));
+    }
+    Ok(Some(p.to_owned()))
 }
 
 pub fn price_id(raw: Option<&str>) -> ApiResult<Option<String>> {
@@ -193,6 +220,7 @@ pub struct CheckedItem {
     pub price_cents: i32,
     pub currency: String,
     pub paddle_price_id: Option<String>,
+    pub polar_product_id: Option<String>,
     pub active_from: Option<DateTime<Utc>>,
     pub active_to: Option<DateTime<Utc>>,
     pub stock_limit: Option<i32>,
@@ -236,6 +264,7 @@ pub fn item_input(input: &ShopItemInput) -> ApiResult<CheckedItem> {
         price_cents: i32::try_from(input.price_cents).unwrap_or(i32::MAX),
         currency: currency(input.currency.as_deref())?,
         paddle_price_id: price_id(input.paddle_price_id.as_deref())?,
+        polar_product_id: polar_product_id(input.polar_product_id.as_deref())?,
         active_from,
         active_to,
         stock_limit,
@@ -382,6 +411,7 @@ async fn item_views(
                 price_cents: u32::try_from(row.price_cents).unwrap_or(0),
                 currency: row.currency.clone(),
                 paddle_price_id: row.paddle_price_id.clone().filter(|_| manager),
+                polar_product_id: row.polar_product_id.clone().filter(|_| manager),
                 available: row.on_sale(now) && !bundle.is_empty() && stock_left != Some(0),
                 owned: viewer.is_some()
                     && !bundle.is_empty()
@@ -628,6 +658,7 @@ async fn item_write(
         price_cents: checked.price_cents,
         currency: &checked.currency,
         paddle_price_id: checked.paddle_price_id.as_deref(),
+        polar_product_id: checked.polar_product_id.as_deref(),
         active_from: checked.active_from,
         active_to: checked.active_to,
         stock_limit: checked.stock_limit,
@@ -747,18 +778,27 @@ fn item_unavailable() -> ApiError {
 }
 
 /// Whether the item, as read under its lock, can be bought at `now`: on sale, with cosmetics,
-/// and with a Paddle price. Gives that price.
+/// and with a price at `provider` (a Paddle price, or a Polar product). Gives that ID.
 pub fn sellable(
     item: &ItemRow,
     bundle: &[(CosmeticKind, Uuid)],
     now: DateTime<Utc>,
+    provider: PaymentProvider,
 ) -> ApiResult<String> {
     if !item.on_sale(now) || bundle.is_empty() {
         return Err(item_unavailable());
     }
-    item.paddle_price_id
-        .clone()
+    sale_id(item, provider)
+        .map(str::to_owned)
         .ok_or_else(checkout_unavailable)
+}
+
+/// The item's Paddle price or Polar product, whichever `provider` sells it as.
+fn sale_id(item: &ItemRow, provider: PaymentProvider) -> Option<&str> {
+    match provider {
+        PaymentProvider::Paddle => item.paddle_price_id.as_deref(),
+        PaymentProvider::Polar => item.polar_product_id.as_deref(),
+    }
 }
 
 /// How long a checkout that hasn't got its Paddle transaction yet is left to finish.
@@ -789,6 +829,7 @@ pub fn reuse_of(
     item: &ItemRow,
     bundle: &[(CosmeticKind, Uuid)],
     now: DateTime<Utc>,
+    provider: PaymentProvider,
 ) -> Reuse {
     let age = now - open.created_at;
     if open.provider_transaction_id.is_none() {
@@ -798,7 +839,12 @@ pub fn reuse_of(
             Reuse::Replace
         };
     }
-    let same_price = open.paddle_price_id == item.paddle_price_id
+    // An order made through the other provider is replaced, so the buyer gets the chosen one.
+    let same_price = open.provider == provider.as_str()
+        && match provider {
+            PaymentProvider::Paddle => open.paddle_price_id == item.paddle_price_id,
+            PaymentProvider::Polar => open.polar_product_id == item.polar_product_id,
+        }
         && open.amount_cents == item.price_cents
         && open.currency == item.currency;
     let same_cosmetics = open.bundle().is_some_and(|b| same_bundle(&b, bundle));
@@ -814,7 +860,13 @@ async fn checkout_of(
     conn: &mut PgConnection,
     order: &OrderRow,
 ) -> ApiResult<Checkout> {
-    let paddle = state.paddle.as_ref().ok_or_else(checkout_unavailable)?;
+    let (client_token, environment) = if order.provider == "polar" {
+        let polar = state.polar.as_ref().ok_or_else(checkout_unavailable)?;
+        (None, polar.cfg.env.as_str())
+    } else {
+        let paddle = state.paddle.as_ref().ok_or_else(checkout_unavailable)?;
+        (paddle.cfg.client_token.clone(), paddle.cfg.env.as_str())
+    };
     Ok(Checkout {
         order: one_order(
             conn,
@@ -827,8 +879,9 @@ async fn checkout_of(
             .clone()
             .ok_or_else(ApiError::internal)?,
         checkout_url: order.checkout_url.clone(),
-        client_token: paddle.cfg.client_token.clone(),
-        environment: paddle.cfg.env.as_str().to_owned(),
+        client_token,
+        environment: environment.to_owned(),
+        provider: order.provider.clone(),
     })
 }
 
@@ -885,12 +938,14 @@ pub async fn start_checkout(
     if !item.on_sale(Utc::now()) {
         return Err(item_unavailable());
     }
-    let paddle = state
-        .paddle
-        .clone()
-        .filter(|p| p.checkout_ready())
-        .ok_or_else(checkout_unavailable)?;
-    if item.paddle_price_id.is_none() {
+    let provider = state.payment_provider;
+    let paddle = state.paddle.clone().filter(|p| p.checkout_ready());
+    let polar = state.polar.clone().filter(|p| p.checkout_ready());
+    let ready = match provider {
+        PaymentProvider::Paddle => paddle.is_some(),
+        PaymentProvider::Polar => polar.is_some(),
+    };
+    if !ready || sale_id(&item, provider).is_none() {
         return Err(checkout_unavailable());
     }
     let recipient_id = match recipient {
@@ -910,7 +965,7 @@ pub async fn start_checkout(
         .map_err(db_error)?
         .remove(&locked.id)
         .unwrap_or_default();
-    let price_id = sellable(&locked, &bundle, Utc::now())?;
+    let price_id = sellable(&locked, &bundle, Utc::now(), provider)?;
     let owned = db::owned_of(&mut tx, recipient_id, &bundle)
         .await
         .map_err(db_error)?;
@@ -929,7 +984,7 @@ pub async fn start_checkout(
         .await
         .map_err(db_error)?
     {
-        match reuse_of(&open, &locked, &bundle, Utc::now()) {
+        match reuse_of(&open, &locked, &bundle, Utc::now(), provider) {
             Reuse::Again => {
                 let out = checkout_of(state, &mut tx, &open).await?;
                 tx.commit().await.map_err(sqlx_error)?;
@@ -964,35 +1019,82 @@ pub async fn start_checkout(
             return Err(conflict("sold_out", "This item is sold out."));
         }
     }
-    let order = db::create_order(&mut tx, caller.account_id, recipient_id, &locked, &bundle)
-        .await
-        .map_err(db_error)?;
+    let order = db::create_order_with(
+        &mut tx,
+        caller.account_id,
+        recipient_id,
+        &locked,
+        &bundle,
+        provider.as_str(),
+    )
+    .await
+    .map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;
 
     // The replaced checkout can't be paid any more (best effort; the worker's sweep tries any
     // left over).
     if let Some(old) = replaced {
-        cancel_transaction(&paddle, &mut conn, &old).await?;
+        cancel_transaction(state, &mut conn, &old).await?;
     }
 
-    // Paddle, without holding the lock.
+    // The provider, without holding the lock.
     let order_text = ids::to_text(order.id);
-    let transaction = match paddle.create_transaction(&price_id, &order_text).await {
+    let made = match (&paddle, &polar) {
+        (Some(paddle), _) if provider == PaymentProvider::Paddle => paddle
+            .create_transaction(&price_id, &order_text)
+            .await
+            .map(|t| Transaction {
+                id: t.id,
+                url: t.checkout_url,
+                currency: t.currency_code,
+            })
+            .map_err(|e| e.to_string()),
+        (_, Some(polar)) if provider == PaymentProvider::Polar => {
+            let origin = state.auth.config().site_origin();
+            let success = format!("{origin}/shop?checkout={{CHECKOUT_ID}}");
+            let account = ids::to_text(caller.account_id);
+            match polar
+                .create_checkout(&price_id, &order_text, &account, &origin, &success)
+                .await
+            {
+                // The overlay and the hosted page both need the link.
+                Ok(c) if c.url.is_none() => Err("no usable checkout link".to_owned()),
+                // A product priced in another currency, or below the item's price: its payment
+                // could never match the order, so it isn't handed out.
+                Ok(c)
+                    if c.currency
+                        .as_deref()
+                        .is_some_and(|cur| !cur.eq_ignore_ascii_case(&order.currency))
+                        || c.total_amount
+                            .is_some_and(|t| t < i64::from(order.amount_cents)) =>
+                {
+                    Err(format!(
+                        "polar checkout is {} {}, the order {} {}",
+                        c.total_amount.unwrap_or_default(),
+                        c.currency.as_deref().unwrap_or("?"),
+                        order.amount_cents,
+                        order.currency
+                    ))
+                }
+                Ok(c) => Ok(Transaction {
+                    id: c.id,
+                    url: c.url,
+                    currency: c.currency,
+                }),
+                Err(e) => Err(e.to_string()),
+            }
+        }
+        _ => Err("provider not set up".to_owned()),
+    };
+    let transaction = match made {
         Ok(t) => t,
         Err(err) => {
-            checkout_failed(
-                &mut conn,
-                &order,
-                db::failed::PROVIDER_ERROR,
-                None,
-                &err.to_string(),
-            )
-            .await?;
+            checkout_failed(&mut conn, &order, db::failed::PROVIDER_ERROR, None, &err).await?;
             return Err(provider_error(&err));
         }
     };
-    let currency = transaction.currency_code.as_deref();
-    let url = transaction.checkout_url.as_deref();
+    let currency = transaction.currency.as_deref();
+    let url = transaction.url.as_deref();
     let saved = match db::set_transaction(&mut conn, order.id, &transaction.id, currency, url).await
     {
         Ok(row) => Ok(row),
@@ -1028,15 +1130,31 @@ pub async fn start_checkout(
     checkout_of(state, &mut conn, &order).await
 }
 
+/// A checkout the provider made, in the terms both share.
+struct Transaction {
+    id: String,
+    url: Option<String>,
+    currency: Option<String>,
+}
+
 /// Cancels the Paddle transaction of a replaced or expired order, so its old checkout can't be
 /// paid. When Paddle says no (it was paid meanwhile, or Paddle is down), the order is flagged and
-/// audited (`shop.transaction_cancel_failed`), and a late payment is still taken.
+/// audited (`shop.transaction_cancel_failed`), and a late payment is still taken. Polar has no
+/// cancel call: its order is closed locally only, its checkout expires by itself after a day, and
+/// a payment before that is still taken (the order isn't marked cancelled).
 pub async fn cancel_transaction(
-    paddle: &paddle::Paddle,
+    state: &AppState,
     conn: &mut PgConnection,
     order: &OrderRow,
 ) -> ApiResult<()> {
     let Some(txn) = order.provider_transaction_id.as_deref() else {
+        return Ok(());
+    };
+    if order.provider != "paddle" {
+        return Ok(());
+    }
+    // Without Paddle set up the worker's sweep tries again when it is.
+    let Some(paddle) = state.paddle.as_ref().filter(|p| p.checkout_ready()) else {
         return Ok(());
     };
     match paddle.cancel_transaction(txn).await {
@@ -1273,6 +1391,22 @@ pub fn already_refunded(code: &str) -> bool {
         )
 }
 
+/// Polar answers an order that was refunded already with an error type naming it.
+fn polar_refund_error(err: &PolarError) -> ApiError {
+    tracing::error!(error = %err, "polar refund failed");
+    match err {
+        PolarError::Api { code, .. } if code.to_ascii_lowercase().contains("already") => conflict(
+            "already_refunded",
+            "Polar reports this payment has already been refunded. Nothing was changed; Polar's webhook will update the order.",
+        ),
+        _ => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "refund_failed",
+            "Polar rejected the refund. Nothing was changed.",
+        ),
+    }
+}
+
 fn refund_error(err: &PaddleError) -> ApiError {
     tracing::error!(error = %err, "paddle refund failed");
     match err {
@@ -1332,13 +1466,37 @@ pub async fn refund_order(
             ));
         }
     }
-    // Never take the cosmetics back without refunding the payment.
+    // Never take the cosmetics back without refunding the payment, through the provider the
+    // order was paid through (not the one new checkouts use).
+    let is_polar = order.provider == "polar";
     let paddle = state.paddle.clone().filter(|p| p.checkout_ready());
-    if paddle.is_none() && order.provider_transaction_id.is_some() {
+    let polar = state.polar.clone().filter(|p| p.checkout_ready());
+    let ready = if is_polar {
+        polar.is_some()
+    } else {
+        paddle.is_some()
+    };
+    if !ready && order.provider_transaction_id.is_some() {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "refund_unavailable",
-            "Paddle refunds aren't available right now. Nothing was changed.",
+            if is_polar {
+                "Polar refunds aren't available right now. Nothing was changed."
+            } else {
+                "Paddle refunds aren't available right now. Nothing was changed."
+            },
+        ));
+    }
+    // What a Polar refund names: its order, and the amount paid.
+    let polar_target = match (order.provider_order_id.clone(), order.paid_total_cents) {
+        (Some(polar_order), Some(cents)) => Some((polar_order, cents)),
+        _ => None,
+    };
+    if is_polar && order.provider_transaction_id.is_some() && polar_target.is_none() {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "refund_unavailable",
+            "This Polar payment can't be refunded from here yet. Nothing was changed.",
         ));
     }
     db::mark_refund_requested(&mut tx, id, &why)
@@ -1355,33 +1513,54 @@ pub async fn refund_order(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    let adjustment = match (paddle, order.provider_transaction_id.as_deref()) {
-        (Some(paddle), Some(txn)) => match paddle.refund(txn, &why).await {
-            Ok(adjustment) => Some(adjustment),
-            Err(err) => {
-                let mut tx = conn.begin().await.map_err(sqlx_error)?;
-                if let Some(now) = db::lock_order(&mut tx, id).await.map_err(db_error)?
-                    && now.status == "refund_requested"
-                {
-                    db::cancel_refund_request(&mut tx, id)
-                        .await
-                        .map_err(db_error)?;
-                }
-                record_audit(
-                    &mut tx,
-                    Some(caller.account_id),
-                    Audit::new("shop.refund_failed", "shop_order", &ids::to_text(id))
-                        .change(None, Some(json!({ "error": err.to_string() }))),
-                )
-                .await?;
-                tx.commit().await.map_err(sqlx_error)?;
-                return Err(refund_error(&err));
+    let refunded: Result<Option<String>, (String, ApiError)> =
+        match (is_polar, order.provider_transaction_id.as_deref()) {
+            (true, Some(_)) => match (&polar, &polar_target) {
+                (Some(polar), Some((polar_order, cents))) => polar
+                    .refund(polar_order, *cents, "customer_request", &why)
+                    .await
+                    .map(Some)
+                    .map_err(|e| (e.to_string(), polar_refund_error(&e))),
+                _ => Ok(None),
+            },
+            (false, Some(txn)) => match &paddle {
+                Some(paddle) => paddle
+                    .refund(txn, &why)
+                    .await
+                    .map(Some)
+                    .map_err(|e| (e.to_string(), refund_error(&e))),
+                None => Ok(None),
+            },
+            _ => Ok(None),
+        };
+    let adjustment = match refunded {
+        Ok(adjustment) => adjustment,
+        Err((error, shown)) => {
+            let mut tx = conn.begin().await.map_err(sqlx_error)?;
+            if let Some(now) = db::lock_order(&mut tx, id).await.map_err(db_error)?
+                && now.status == "refund_requested"
+            {
+                db::cancel_refund_request(&mut tx, id)
+                    .await
+                    .map_err(db_error)?;
             }
-        },
-        _ => None,
+            record_audit(
+                &mut tx,
+                Some(caller.account_id),
+                Audit::new("shop.refund_failed", "shop_order", &ids::to_text(id))
+                    .change(None, Some(json!({ "error": error }))),
+            )
+            .await?;
+            tx.commit().await.map_err(sqlx_error)?;
+            return Err(shown);
+        }
     };
     let via = if adjustment.is_some() {
-        "staff_paddle"
+        if is_polar {
+            "staff_polar"
+        } else {
+            "staff_paddle"
+        }
     } else {
         "staff_local"
     };
@@ -1563,6 +1742,40 @@ async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     let Some(order) = order_of(conn, data).await? else {
         return unsaved_transaction(conn, data).await;
     };
+    let check = matches_order(&order, data);
+    let paid = Paid {
+        reference: data["id"].clone(),
+        total: data["details"]["totals"]["grand_total"]
+            .as_str()
+            .and_then(|s| s.parse::<i64>().ok()),
+        currency: data["currency_code"].as_str().map(str::to_owned),
+        provider_order_id: None,
+        detail: json!({ "items": data["items"], "currency_code": data["currency_code"] }),
+    };
+    settle(conn, order, check, paid).await
+}
+
+/// What a provider says was paid, in the terms both share.
+struct Paid {
+    /// The provider's transaction (or checkout) ID, for the audit rows.
+    reference: Value,
+    /// Tax included, in the lowest unit.
+    total: Option<i64>,
+    currency: Option<String>,
+    /// Polar's order ID, kept for refunds.
+    provider_order_id: Option<String>,
+    /// What the audit row of a mismatch shows besides the reason.
+    detail: Value,
+}
+
+/// A payment for `order` (found, and checked against it as `check`): gives the cosmetics once,
+/// whichever provider took it.
+async fn settle(
+    conn: &mut PgConnection,
+    order: OrderRow,
+    check: Result<(), &'static str>,
+    paid: Paid,
+) -> ApiResult<()> {
     if !order.takes_payment() {
         // Paid before (a replay under a new event) needs nothing. A payment for an order that
         // was never paid and can't take it (cancelled at Paddle, or failed before its checkout
@@ -1577,13 +1790,21 @@ async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
                     .map(|r| format!("_{r}"))
                     .unwrap_or_default()
             );
-            return paid_unfulfilled(conn, &order, &data["id"], &order.status, &why).await;
+            return paid_unfulfilled(conn, &order, &paid.reference, &order.status, &why).await;
         }
         return Ok(());
     }
-    if let Err(why) = matches_order(&order, data) {
-        tracing::warn!(order = %ids::to_text(order.id), why, "paddle transaction doesn't match its order; not fulfilled");
-        return record_audit(conn, None, Audit::new("shop.order_mismatch", "shop_order", &ids::to_text(order.id)).change(Some(order_json(&order)), Some(json!({ "why": why, "transaction": data["id"], "items": data["items"], "currency_code": data["currency_code"] }))))
+    if let Err(why) = check {
+        tracing::warn!(order = %ids::to_text(order.id), why, "payment doesn't match its order; not fulfilled");
+        let mut after = paid.detail.clone();
+        after["why"] = json!(why);
+        after["transaction"] = paid.reference.clone();
+        return record_audit(
+            conn,
+            None,
+            Audit::new("shop.order_mismatch", "shop_order", &ids::to_text(order.id))
+                .change(Some(order_json(&order)), Some(after)),
+        )
         .await;
     }
     // What was sold at checkout; orders from before the snapshot get the item's cosmetics now.
@@ -1598,13 +1819,11 @@ async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     // Staff may have deleted a cosmetic since; what is left is granted.
     let bundle = existing(conn, &sold_bundle).await?;
     if bundle.is_empty() {
-        let total = data["details"]["totals"]["grand_total"]
-            .as_str()
-            .and_then(|s| s.parse::<i64>().ok());
-        let row = db::mark_paid(conn, order.id, total, data["currency_code"].as_str())
+        let row = db::mark_paid(conn, order.id, paid.total, paid.currency.as_deref())
             .await
             .map_err(db_error)?;
-        return paid_unfulfilled(conn, &row, &data["id"], "paid", "item_empty").await;
+        keep_provider_order(conn, &row, &paid).await?;
+        return paid_unfulfilled(conn, &row, &paid.reference, "paid", "item_empty").await;
     }
     // Never to a deleted account.
     let recipient = match order.recipient_id {
@@ -1639,13 +1858,12 @@ async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
             }
         }
     }
-    let total = data["details"]["totals"]["grand_total"]
-        .as_str()
-        .and_then(|s| s.parse::<i64>().ok());
-    let currency = data["currency_code"].as_str();
+    let total = paid.total;
+    let currency = paid.currency.as_deref();
     let row = db::mark_paid(conn, order.id, total, currency)
         .await
         .map_err(db_error)?;
+    keep_provider_order(conn, &row, &paid).await?;
     record_audit(
         conn,
         None,
@@ -1670,7 +1888,7 @@ async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
             } else {
                 "recipient_deleted"
             };
-            paid_unfulfilled(conn, &row, &data["id"], "paid", why).await?;
+            paid_unfulfilled(conn, &row, &paid.reference, "paid", why).await?;
         }
         Some(_) if granted.is_empty() => {
             // Everything was owned already, say through two checkouts paid at the same time.
@@ -1685,7 +1903,7 @@ async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
                 .change(
                     None,
                     Some(json!({
-                        "provider_transaction_id": data["id"],
+                        "provider_transaction_id": paid.reference,
                         "reason": "owned_already",
                     })),
                 ),
@@ -1730,6 +1948,19 @@ async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
             )
             .await?;
         }
+    }
+    Ok(())
+}
+
+async fn keep_provider_order(
+    conn: &mut PgConnection,
+    row: &OrderRow,
+    paid: &Paid,
+) -> ApiResult<()> {
+    if let Some(id) = &paid.provider_order_id {
+        db::set_provider_order(conn, row.id, id)
+            .await
+            .map_err(db_error)?;
     }
     Ok(())
 }
@@ -1830,10 +2061,51 @@ async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     else {
         return Ok(());
     };
-    if status == "rejected" {
+    let full = action == "chargeback" || data["type"].as_str() == Some("full");
+    apply_adjustment(
+        conn,
+        &order,
+        &Adjustment {
+            id: data["id"].as_str(),
+            action,
+            rejected: status == "rejected",
+            full,
+            totals: &data["totals"],
+            via: "paddle_webhook",
+            label: format!("Paddle {action}"),
+        },
+    )
+    .await
+}
+
+/// A refund or chargeback a provider reports for an order, in the terms both share.
+struct Adjustment<'a> {
+    /// The provider's adjustment or refund ID.
+    id: Option<&'a str>,
+    /// `refund` or `chargeback`, for the audit rows.
+    action: &'a str,
+    /// The provider refused it.
+    rejected: bool,
+    /// It covers the whole payment.
+    full: bool,
+    totals: &'a Value,
+    /// Where it came from (`reverse`'s `via`).
+    via: &'a str,
+    /// The reason kept on the order when staff didn't ask for it.
+    label: String,
+}
+
+/// What an [`Adjustment`] does to `order` (locked): a rejection flags it, a full refund takes the
+/// cosmetics back, a partial one is audited only.
+async fn apply_adjustment(
+    conn: &mut PgConnection,
+    order: &OrderRow,
+    a: &Adjustment<'_>,
+) -> ApiResult<()> {
+    if a.rejected {
         let flagged = matches!(order.status.as_str(), "refunded" | "refund_requested");
         if flagged {
-            db::mark_refund_rejected(conn, order.id, data["id"].as_str())
+            db::mark_refund_rejected(conn, order.id, a.id)
                 .await
                 .map_err(db_error)?;
         }
@@ -1846,10 +2118,10 @@ async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
                 &ids::to_text(order.id),
             )
             .change(
-                Some(order_json(&order)),
+                Some(order_json(order)),
                 Some(json!({
-                    "provider_adjustment_id": data["id"],
-                    "action": action,
+                    "provider_adjustment_id": a.id,
+                    "action": a.action,
                     "flagged": flagged,
                 })),
             ),
@@ -1859,7 +2131,7 @@ async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     match order.status.as_str() {
         "paid" | "refund_requested" => {}
         // Pending, or replaced/expired with a transaction that wasn't cancelled: its payment
-        // may still land, so Paddle sends this again later.
+        // may still land, so the provider sends this again later.
         _ if order.takes_payment() => {
             return Err(ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -1869,8 +2141,7 @@ async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
         }
         _ => return Ok(()),
     }
-    let full = action == "chargeback" || data["type"].as_str() == Some("full");
-    if !full {
+    if !a.full {
         return record_audit(
             conn,
             None,
@@ -1880,8 +2151,8 @@ async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
                 &ids::to_text(order.id),
             )
             .change(
-                Some(order_json(&order)),
-                Some(json!({ "provider_adjustment_id": data["id"], "totals": data["totals"] })),
+                Some(order_json(order)),
+                Some(json!({ "provider_adjustment_id": a.id, "totals": a.totals })),
             ),
         )
         .await;
@@ -1889,17 +2160,9 @@ async fn adjust(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     // A staff refund under way keeps its reason.
     let reason = match (order.status.as_str(), order.refund_reason.clone()) {
         ("refund_requested", Some(r)) => r,
-        _ => format!("Paddle {action}"),
+        _ => a.label.clone(),
     };
-    reverse(
-        conn,
-        &order,
-        None,
-        Some(&reason),
-        data["id"].as_str(),
-        "paddle_webhook",
-    )
-    .await?;
+    reverse(conn, order, None, Some(&reason), a.id, a.via).await?;
     Ok(())
 }
 
@@ -1914,6 +2177,7 @@ mod tests {
             price_cents: 499,
             currency: None,
             paddle_price_id: Some("pri_01h1vjg3sqjj1y9tvazkdqe5vt".into()),
+            polar_product_id: None,
             badge_ids: vec![ids::to_text(ids::new_id())],
             paint_ids: vec![ids::to_text(ids::new_id())],
             active_from: None,
@@ -1991,6 +2255,8 @@ mod tests {
             provider: "paddle".into(),
             provider_transaction_id: Some("txn_1".into()),
             paddle_price_id: Some("pri_good".into()),
+            polar_product_id: Some(PRODUCT.into()),
+            provider_order_id: None,
             provider_currency: Some("EUR".into()),
             paid_total_cents: None,
             paid_currency: None,
@@ -2013,6 +2279,7 @@ mod tests {
         }
     }
 
+    const PRODUCT: &str = "3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90";
     const BADGE: Uuid = Uuid::from_u128(1);
     const PAINT: Uuid = Uuid::from_u128(2);
     const SOLD: [(CosmeticKind, Uuid); 2] =
@@ -2027,6 +2294,7 @@ mod tests {
             price_cents: 499,
             currency: "EUR".into(),
             paddle_price_id: Some("pri_good".into()),
+            polar_product_id: Some(PRODUCT.into()),
             active_from: None,
             active_to: None,
             stock_limit: None,
@@ -2043,40 +2311,56 @@ mod tests {
     fn the_locked_item_decides_the_sale() {
         let now = Utc::now();
         let bundle = [(CosmeticKind::Badge, ids::new_id())];
-        assert_eq!(sellable(&item_row(), &bundle, now).unwrap(), "pri_good");
+        assert_eq!(
+            sellable(&item_row(), &bundle, now, PaymentProvider::Paddle).unwrap(),
+            "pri_good"
+        );
         // Hidden, deleted, out of its window, emptied or without a price after the first read.
         let mut hidden = item_row();
         hidden.visible = false;
         assert_eq!(
-            sellable(&hidden, &bundle, now).unwrap_err().code,
+            sellable(&hidden, &bundle, now, PaymentProvider::Paddle)
+                .unwrap_err()
+                .code,
             "item_unavailable"
         );
         let mut gone = item_row();
         gone.deleted_at = Some(now);
         assert_eq!(
-            sellable(&gone, &bundle, now).unwrap_err().code,
+            sellable(&gone, &bundle, now, PaymentProvider::Paddle)
+                .unwrap_err()
+                .code,
             "item_unavailable"
         );
         let mut over = item_row();
         over.active_to = Some(now);
         assert_eq!(
-            sellable(&over, &bundle, now).unwrap_err().code,
+            sellable(&over, &bundle, now, PaymentProvider::Paddle)
+                .unwrap_err()
+                .code,
             "item_unavailable"
         );
         assert_eq!(
-            sellable(&item_row(), &[], now).unwrap_err().code,
+            sellable(&item_row(), &[], now, PaymentProvider::Paddle)
+                .unwrap_err()
+                .code,
             "item_unavailable"
         );
         let mut unpriced = item_row();
         unpriced.paddle_price_id = None;
         assert_eq!(
-            sellable(&unpriced, &bundle, now).unwrap_err().code,
+            sellable(&unpriced, &bundle, now, PaymentProvider::Paddle)
+                .unwrap_err()
+                .code,
             "checkout_unavailable"
         );
         // The locked row's price is the one used.
         let mut repriced = item_row();
         repriced.paddle_price_id = Some("pri_new".into());
-        assert_eq!(sellable(&repriced, &bundle, now).unwrap(), "pri_new");
+        assert_eq!(
+            sellable(&repriced, &bundle, now, PaymentProvider::Paddle).unwrap(),
+            "pri_new"
+        );
     }
 
     #[test]
@@ -2084,21 +2368,108 @@ mod tests {
         let now = Utc::now();
         let item = item_row();
         let open = order_row();
-        assert_eq!(reuse_of(&open, &item, &SOLD, now), Reuse::Again);
+        assert_eq!(
+            reuse_of(&open, &item, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Again
+        );
         let mut starting = order_row();
         starting.provider_transaction_id = None;
-        assert_eq!(reuse_of(&starting, &item, &SOLD, now), Reuse::Busy);
+        assert_eq!(
+            reuse_of(&starting, &item, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Busy
+        );
         starting.created_at = now - chrono::Duration::minutes(5);
-        assert_eq!(reuse_of(&starting, &item, &SOLD, now), Reuse::Replace);
+        assert_eq!(
+            reuse_of(&starting, &item, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
         let mut old = order_row();
         old.created_at = now - chrono::Duration::minutes(db::HOLD_MINUTES + 1);
-        assert_eq!(reuse_of(&old, &item, &SOLD, now), Reuse::Replace);
+        assert_eq!(
+            reuse_of(&old, &item, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
         let mut repriced = item_row();
         repriced.price_cents = 599;
-        assert_eq!(reuse_of(&open, &repriced, &SOLD, now), Reuse::Replace);
+        assert_eq!(
+            reuse_of(&open, &repriced, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
         let mut other_price = item_row();
         other_price.paddle_price_id = Some("pri_other".into());
-        assert_eq!(reuse_of(&open, &other_price, &SOLD, now), Reuse::Replace);
+        assert_eq!(
+            reuse_of(&open, &other_price, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
+    }
+
+    #[test]
+    fn polar_sells_by_product_and_never_reuses_the_other_providers_order() {
+        let now = Utc::now();
+        let bundle = [(CosmeticKind::Badge, ids::new_id())];
+        let item = item_row();
+        assert_eq!(
+            sellable(&item, &bundle, now, PaymentProvider::Polar).unwrap(),
+            PRODUCT
+        );
+        let mut paddle_only = item_row();
+        paddle_only.polar_product_id = None;
+        assert_eq!(
+            sellable(&paddle_only, &bundle, now, PaymentProvider::Polar)
+                .unwrap_err()
+                .code,
+            "checkout_unavailable"
+        );
+        // A checkout made through Paddle is replaced once Polar is the chosen provider, and the
+        // other way round.
+        let open = order_row();
+        assert_eq!(
+            reuse_of(&open, &item, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Again
+        );
+        assert_eq!(
+            reuse_of(&open, &item, &SOLD, now, PaymentProvider::Polar),
+            Reuse::Replace
+        );
+        let mut polar = order_row();
+        polar.provider = "polar".into();
+        assert_eq!(
+            reuse_of(&polar, &item, &SOLD, now, PaymentProvider::Polar),
+            Reuse::Again
+        );
+        assert_eq!(
+            reuse_of(&polar, &item, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
+        let mut other = item_row();
+        other.polar_product_id = Some("00000000-0000-4000-8000-000000000000".into());
+        assert_eq!(
+            reuse_of(&polar, &other, &SOLD, now, PaymentProvider::Polar),
+            Reuse::Replace
+        );
+    }
+
+    #[test]
+    fn polar_product_ids_are_lowercase_uuids() {
+        assert_eq!(polar_product_id(None).unwrap(), None);
+        assert_eq!(polar_product_id(Some("  ")).unwrap(), None);
+        assert_eq!(
+            polar_product_id(Some(&format!(" {PRODUCT} ")))
+                .unwrap()
+                .as_deref(),
+            Some(PRODUCT)
+        );
+        for bad in [
+            "pri_01h1vjg3sqjj1y9tvazkdqe5vt",
+            "3F2B8E1C-5A47-4D0E-9C1B-7A6D2E4F8B90",
+            "3f2b8e1c5a474d0e9c1b7a6d2e4f8b90",
+            "3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b9g",
+        ] {
+            assert_eq!(
+                polar_product_id(Some(bad)).unwrap_err().code,
+                "bad_polar_product_id"
+            );
+        }
     }
 
     #[test]
@@ -2108,19 +2479,28 @@ mod tests {
         let open = order_row();
         // Fewer, more or other cosmetics than were sold: a new order.
         let fewer = [(CosmeticKind::Badge, BADGE)];
-        assert_eq!(reuse_of(&open, &item, &fewer, now), Reuse::Replace);
+        assert_eq!(
+            reuse_of(&open, &item, &fewer, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
         let more = [
             (CosmeticKind::Badge, BADGE),
             (CosmeticKind::Paint, PAINT),
             (CosmeticKind::Paint, Uuid::from_u128(3)),
         ];
-        assert_eq!(reuse_of(&open, &item, &more, now), Reuse::Replace);
+        assert_eq!(
+            reuse_of(&open, &item, &more, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
         // An order from before the snapshot is replaced too.
         let mut legacy = order_row();
         legacy.badge_ids = None;
         legacy.paint_ids = None;
         assert_eq!(legacy.bundle(), None);
-        assert_eq!(reuse_of(&legacy, &item, &SOLD, now), Reuse::Replace);
+        assert_eq!(
+            reuse_of(&legacy, &item, &SOLD, now, PaymentProvider::Paddle),
+            Reuse::Replace
+        );
         assert_eq!(
             open.bundle(),
             Some(vec![

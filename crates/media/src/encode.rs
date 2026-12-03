@@ -1,5 +1,6 @@
 //! Emote files from an original (ADR 0012): WebP at 1x to 4x (animated when the original is),
-//! AVIF at 1x to 4x for still images, and static first frames (WebP and AVIF) for animated ones.
+//! AVIF at 1x to 4x for still images (each only where it is smaller than the WebP at that size),
+//! and static first frames (WebP, and AVIF on the same rule) for animated ones.
 //! An animated one also gets animated AVIF at each size where it beats the animated WebP (no
 //! larger, at least as close to the source; ADR 0012, amended), within a work and time cap.
 //!
@@ -368,6 +369,18 @@ impl<'a> Source<'a> {
         }
     }
 
+    /// Drops the premultiplied copy (16 bytes a pixel), for a source nothing will resize any more.
+    /// A later `resize` would make it again.
+    pub(crate) fn release(&mut self) {
+        self.pre.take();
+    }
+
+    /// Whether the premultiplied copy is alive (tests).
+    #[cfg(test)]
+    pub(crate) fn holds_copy(&self) -> bool {
+        self.pre.get().is_some()
+    }
+
     pub(crate) fn resize(&self, (w, h): (u32, u32)) -> RgbaImage {
         if self.frame.dimensions() == (w, h) {
             return self.frame.clone();
@@ -446,6 +459,14 @@ fn webp_still(frame: &RgbaImage, lossless: bool) -> Result<Vec<u8>, MediaError> 
     let mut encoder = webp_encoder(frame.dimensions(), lossless)?;
     encoder.add_frame(frame.as_raw(), 0).map_err(encode_err)?;
     Ok(encoder.finalize(100).map_err(encode_err)?.to_vec())
+}
+
+/// Whether a still AVIF of `avif_len` bytes is worth keeping next to the still WebP of the same
+/// size (`webp_len`): only when it is smaller. A browser that takes AVIF picks it over the WebP,
+/// so an AVIF that is not smaller would only cost bytes. With no WebP to compare (none was made at
+/// that size) the AVIF is kept.
+pub fn avif_still_pays(avif_len: usize, webp_len: Option<usize>) -> bool {
+    webp_len.is_none_or(|webp| avif_len < webp)
 }
 
 fn avif_still(frame: &RgbaImage) -> Result<Vec<u8>, MediaError> {
@@ -592,8 +613,17 @@ fn run(
         // With a master, the frame as uploaded is kept beside it for the `original` size.
         // Each of the two frames is premultiplied once and filtered to every size from that.
         let uploaded = frame;
-        let uploaded_src = Source::new(&uploaded);
+        let mut uploaded_src = Source::new(&uploaded);
         let mastered = master.map(|size| uploaded_src.resize(size));
+        // The master was filtered from the upload's f32 copy. If no step resizes the original
+        // (the `original` step at the upload's own size copies it), drop that copy now, before
+        // the master's own is made, so the peak is one copy and not both.
+        if !scales
+            .iter()
+            .any(|s| s.step.from_original && s.step.size != uploaded.dimensions())
+        {
+            uploaded_src.release();
+        }
         let main_src = Source::new(mastered.as_ref().unwrap_or(&uploaded));
         let shown = crate::shown_ms(delay);
         if avis_on && index > 0 {
@@ -757,6 +787,16 @@ fn run(
                 bytes: webp_still(&small, step.from_original)?,
             });
         }
+        let bytes = avif_still(&small)?;
+        // The still WebP at this size (the picture itself, or an animation's first frame).
+        let webp_name = name(&step.stem, Kind::Webp, animated);
+        let webp_len = webp
+            .iter()
+            .find(|v| v.name == webp_name)
+            .map(|v| v.bytes.len());
+        if !avif_still_pays(bytes.len(), webp_len) {
+            continue;
+        }
         avif.push(Variant {
             name: name(&step.stem, Kind::Avif, animated),
             kind: Kind::Avif,
@@ -764,7 +804,7 @@ fn run(
             width: step.size.0,
             height: step.size.1,
             is_static: animated,
-            bytes: avif_still(&small)?,
+            bytes,
         });
     }
 

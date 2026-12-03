@@ -124,12 +124,32 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "StartCheckout",
         "checkout_unavailable",
-        "no Paddle account in tests; shop_flow covers checkout against a stub",
+        "no payment provider keys in tests; shop_flow covers checkout against stubs",
     ),
     (
         "RefundOrder",
         "refund_unavailable",
-        "no Paddle account in tests; shop_flow covers refunds against a stub",
+        "no payment provider keys in tests; shop_flow covers refunds against stubs",
+    ),
+    (
+        "StartSubscriptionCheckout",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
+    (
+        "CancelSubscription",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
+    (
+        "ResumeSubscription",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
+    (
+        "SubscriptionPortal",
+        "subscription_unavailable",
+        "no payment provider keys in tests; shop_flow covers the subscription against stubs",
     ),
 ];
 
@@ -398,6 +418,7 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "query": "user70", "page": 1, "perPage": 10 }),
     )
     .await;
+    c.op(As::Nobody, "NoteEmotes", json!({ "ids": [e1] })).await;
     let data = c.op(As::Nobody, "Emote", json!({ "id": e1 })).await;
     c.check(data["emote"]["name"] == "covPog", format!("Emote: {data}"));
     c.op(
@@ -822,6 +843,17 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "items": true, "orders": true, "codes": true }),
     )
     .await;
+    c.op(fs, "MySubscription", json!({})).await;
+    c.op(
+        os,
+        "AccountSubscriptionBilling",
+        json!({ "accountId": tid }),
+    )
+    .await;
+    c.op(fs, "StartSubscriptionCheckout", json!({})).await;
+    c.op(fs, "CancelSubscription", json!({})).await;
+    c.op(fs, "ResumeSubscription", json!({})).await;
+    c.op(fs, "SubscriptionPortal", json!({})).await;
     c.op(fs, "StartCheckout", json!({ "itemId": item })).await;
     c.op(
         fs,

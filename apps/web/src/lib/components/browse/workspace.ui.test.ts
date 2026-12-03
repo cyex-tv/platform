@@ -97,6 +97,12 @@ describe('set rail', () => {
     expect(main.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('gives a set name and a group label their full text as a title, for when they are cut off', async () => {
+    await rail(2, ['Hype']);
+    expect(rowNamed('Hype').querySelector('.nm')?.getAttribute('title')).toBe('Hype');
+    expect(screen.getAllByRole('button', { expanded: true })[0].querySelector('.gl')?.getAttribute('title')).toBe('Your sets');
+  });
+
   it('picks the target with a click, and remembers it on this device', async () => {
     const user = userEvent.setup();
     await rail(3);

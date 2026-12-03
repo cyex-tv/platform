@@ -6,12 +6,21 @@ import { fileURLToPath } from 'node:url';
 
 export const PORT = Number(process.env.PORT ?? 8787);
 export const ORIGIN = process.env.SITE_ORIGIN ?? 'http://localhost:5173';
-export const BASE = `http://localhost:${PORT}`;
+// Image URLs name the host the mock listens on (MOCK_HOST, default localhost). A listen-on-all
+// address (`::`, `0.0.0.0`) is not a host to link to, so those say localhost; an IPv6 one is bracketed.
+export function hostForUrls(host) {
+  if (!host || host === '::' || host === '0.0.0.0') return 'localhost';
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+export const BASE = `http://${hostForUrls(process.env.MOCK_HOST)}:${PORT}`;
 export const OPEN_ENV = process.env.MOCK_OPEN === '1';
 export const ADMIN_ENV = process.env.MOCK_ADMIN === '1' || OPEN_ENV;
 export const FACES = process.env.MOCK_FACES === '1';
 // MOCK_PADDLE=1: checkout leaves orders PENDING with a client token (for Paddle.js, or a stand-in for it in tests).
 export const PADDLE_MOCK = process.env.MOCK_PADDLE === '1';
+// MOCK_PROVIDER=polar|paddle (default polar): which provider checkouts claim to go through. The mock never
+// opens a real payment page: with MOCK_PADDLE=1 the order waits for payment and turns PAID after the delay.
+export const PAYMENT_PROVIDER = process.env.MOCK_PROVIDER === 'paddle' ? 'paddle' : 'polar';
 export const PADDLE_DELAY = Number(process.env.MOCK_PADDLE_DELAY ?? 5000);
 
 export const ME_ID = '01JD8X0000000000000000MEME';

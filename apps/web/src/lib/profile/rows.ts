@@ -84,6 +84,13 @@ export function sectionFrom(search: URLSearchParams, allowed: readonly SectionKe
   return want && allowed.includes(want) ? want : (allowed[0] ?? 'active');
 }
 
+/**
+ * The default tab (no `?s=`) depends on who looks (Overview for the owner and staff), and only the
+ * browser knows who that is. Until the session answers, a bare address holds its tab area back
+ * instead of drawing Active emotes and flipping; an address that names a tab never waits.
+ */
+export const holdsDefaultTab = (asked: string | null, sessionKnown: boolean): boolean => !asked && !sessionKnown;
+
 /** Which rail row a /me page belongs to. */
 export function railKeyForPath(path: string): RailKey {
   if (path.startsWith('/me/sets')) return 'sets';

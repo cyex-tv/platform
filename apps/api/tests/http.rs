@@ -440,7 +440,7 @@ async fn other_origins_get_the_public_reads_only() {
 }
 
 /// A public read that names no account is answered the same for every origin (and for none),
-/// so the CDN keeps one copy; one that names an account keeps the per-origin answer.
+/// so the CDN keeps one copy, and so is one marked `public` that names an account.
 #[tokio::test]
 async fn public_reads_without_an_account_do_not_vary_by_origin() {
     fn varies_by_origin(h: &axum::http::HeaderMap) -> bool {
@@ -476,20 +476,27 @@ async fn public_reads_without_an_account_do_not_vary_by_origin() {
         assert!(h.contains_key("access-control-expose-headers"));
         assert!(!varies_by_origin(&h), "{headers:?}");
     }
-    // With a cookie or a token the answer is per origin, as before.
+    // With a cookie or a token the answer is still marked `public`, so it is the same shared one
+    // (a CDN that ignores `Vary: origin` must not keep per-origin headers for it): the wildcard,
+    // no credentials, no `Vary: origin`, whatever the origin.
     for credential in [
         ("cookie", "cyex_tv_session=x"),
         ("authorization", "Bearer x"),
     ] {
-        let h = read(&[("origin", "https://cyex.tv"), credential]).await;
-        assert_eq!(h["access-control-allow-origin"], "https://cyex.tv");
-        assert_eq!(h["access-control-allow-credentials"], "true");
-        assert!(varies_by_origin(&h));
-        let h = read(&[("origin", "https://www.twitch.tv"), credential]).await;
-        assert_eq!(h["access-control-allow-origin"], "*");
-        assert!(varies_by_origin(&h));
-        let h = read(&[credential]).await;
-        assert!(!h.contains_key("access-control-allow-origin"));
+        for origin in [Some("https://cyex.tv"), Some("https://www.twitch.tv"), None] {
+            let mut asked = vec![credential];
+            if let Some(origin) = origin {
+                asked.push(("origin", origin));
+            }
+            let h = read(&asked).await;
+            assert!(h["cache-control"].to_str().unwrap().contains("public"));
+            assert_eq!(h["access-control-allow-origin"], "*", "{asked:?}");
+            assert!(
+                !h.contains_key("access-control-allow-credentials"),
+                "{asked:?}"
+            );
+            assert!(!varies_by_origin(&h), "{asked:?}");
+        }
     }
 }
 

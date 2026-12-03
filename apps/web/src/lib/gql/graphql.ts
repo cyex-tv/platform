@@ -142,6 +142,19 @@ export type AuditPersonRole =
   /** The accounts the changes were about (target kind `account`). */
   | 'TARGET';
 
+/** Where the renewing subscription stands. */
+export type BillingState =
+  /** Renews at the end of the paid time. */
+  | 'ACTIVE'
+  /** Cancelled: the paid time runs out and it doesn't renew. May be resumed until then. */
+  | 'CANCELING'
+  /** Over, or refunded. */
+  | 'ENDED'
+  /** Never subscribed through the shop. */
+  | 'NONE'
+  /** The last renewal failed; Polar is retrying. */
+  | 'PAST_DUE';
+
 /** The roles cyex.tv comes with (ADR 0010). */
 export type BuiltInRole =
   /** "Admin": can't be deleted. */
@@ -843,9 +856,11 @@ export type ShopItemInput = {
   description?: string | null | undefined;
   /** 1 to 64 characters. */
   name: string;
-  /** The Paddle price (`pri_…`). Without one, checkout says it isn't available. */
+  /** The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available. */
   paddlePriceId?: string | null | undefined;
   paintIds?: Array<string>;
+  /** The Polar product (a UUID). Without one, Polar checkout says it isn't available. */
+  polarProductId?: string | null | undefined;
   /** 0 to 100000 (1000.00). */
   priceCents: number;
   /** Default 0. */
@@ -1064,6 +1079,13 @@ export type MyNotificationsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
 export type MyNotificationsQuery = { myNotifications: Array<{ id: string, kind: string, payload: string, createdAt: string, read: boolean }> };
+
+export type NoteEmotesQueryVariables = Exact<{
+  ids: Array<string | number> | string | number;
+}>;
+
+
+export type NoteEmotesQuery = { emotes: Array<{ id: string, host: string, animated: boolean, processing: EmoteProcessing, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }> };
 
 export type MarkReadMutationVariables = Exact<{
   ids?: Array<string> | string | null | undefined;
@@ -2387,21 +2409,21 @@ export type CloneSetMutationVariables = Exact<{
 
 export type CloneSetMutation = { cloneSet: { copied: number, skipped: number, set: { id: string, name: string } } };
 
-export type ShopItemFieldsFragment = { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
+export type ShopItemFieldsFragment = { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
 
 export type ShopItemsQueryVariables = Exact<{
   all?: boolean | null | undefined;
 }>;
 
 
-export type ShopItemsQuery = { shopItems: Array<{ id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> }> };
+export type ShopItemsQuery = { shopItems: Array<{ id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> }> };
 
 export type ShopItemQueryVariables = Exact<{
   id: string;
 }>;
 
 
-export type ShopItemQuery = { shopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
+export type ShopItemQuery = { shopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
 
 export type OrderFieldsFragment = { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null };
 
@@ -2412,7 +2434,7 @@ export type StartCheckoutMutationVariables = Exact<{
 }>;
 
 
-export type StartCheckoutMutation = { startCheckout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null } } };
+export type StartCheckoutMutation = { startCheckout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, provider: string, order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null } } };
 
 export type OrderQueryVariables = Exact<{
   id: string;
@@ -2442,7 +2464,7 @@ export type CreateShopItemMutationVariables = Exact<{
 }>;
 
 
-export type CreateShopItemMutation = { createShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type CreateShopItemMutation = { createShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type UpdateShopItemMutationVariables = Exact<{
   id: string;
@@ -2450,7 +2472,7 @@ export type UpdateShopItemMutationVariables = Exact<{
 }>;
 
 
-export type UpdateShopItemMutation = { updateShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type UpdateShopItemMutation = { updateShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type DeleteShopItemMutationVariables = Exact<{
   id: string;
@@ -2468,7 +2490,7 @@ export type AdminOrdersQueryVariables = Exact<{
 }>;
 
 
-export type AdminOrdersQuery = { orders: { total: number, items: Array<{ providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null }> } };
+export type AdminOrdersQuery = { orders: { total: number, items: Array<{ provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null }> } };
 
 export type RefundOrderMutationVariables = Exact<{
   id: string;
@@ -2476,7 +2498,7 @@ export type RefundOrderMutationVariables = Exact<{
 }>;
 
 
-export type RefundOrderMutation = { refundOrder: { providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null } };
+export type RefundOrderMutation = { refundOrder: { provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null } };
 
 export type CodeBatchFieldsFragment = { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null };
 
@@ -2550,6 +2572,40 @@ export type ShopCountsQueryVariables = Exact<{
 
 
 export type ShopCountsQuery = { shopItems?: Array<{ id: string }>, orders?: { total: number }, codeBatches?: { total: number } };
+
+export type SubscriptionFieldsFragment = { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean };
+
+export type MySubscriptionQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MySubscriptionQuery = { mySubscription: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+
+export type StartSubscriptionCheckoutMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StartSubscriptionCheckoutMutation = { startSubscriptionCheckout: { transactionId: string, checkoutUrl: string, provider: string } };
+
+export type CancelSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CancelSubscriptionMutation = { cancelSubscription: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+
+export type ResumeSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ResumeSubscriptionMutation = { resumeSubscription: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+
+export type SubscriptionPortalMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type SubscriptionPortalMutation = { subscriptionPortal: string };
+
+export type AccountSubscriptionBillingQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountSubscriptionBillingQuery = { accountSubscriptionBilling: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
 
 export type AnnouncementFieldsFragment = { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
 
@@ -3195,6 +3251,7 @@ export const ShopItemFieldsFragmentDoc = new TypedDocumentString(`
   priceCents
   currency
   paddlePriceId
+  polarProductId
   badges {
     ...BadgeFields
   }
@@ -3321,6 +3378,15 @@ export const CodeBatchFieldsFragmentDoc = new TypedDocumentString(`
   status
 }
     `, {"fragmentName":"CodeBatchFields"}) as unknown as TypedDocumentString<CodeBatchFieldsFragment, unknown>;
+export const SubscriptionFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}
+    `, {"fragmentName":"SubscriptionFields"}) as unknown as TypedDocumentString<SubscriptionFieldsFragment, unknown>;
 export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
     fragment AnnouncementFields on Announcement {
   id
@@ -3564,6 +3630,22 @@ export const MyNotificationsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<MyNotificationsQuery, MyNotificationsQueryVariables>;
+export const NoteEmotesDocument = new TypedDocumentString(`
+    query NoteEmotes($ids: [ID!]!) {
+  emotes(ids: $ids) {
+    id
+    host
+    animated
+    processing
+    files {
+      name
+      width
+      height
+      isStatic
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<NoteEmotesQuery, NoteEmotesQueryVariables>;
 export const MarkReadDocument = new TypedDocumentString(`
     mutation MarkRead($ids: [String!]) {
   markNotificationsRead(ids: $ids)
@@ -7701,6 +7783,7 @@ fragment ShopItemFields on ShopItem {
   priceCents
   currency
   paddlePriceId
+  polarProductId
   badges {
     ...BadgeFields
   }
@@ -7777,6 +7860,7 @@ fragment ShopItemFields on ShopItem {
   priceCents
   currency
   paddlePriceId
+  polarProductId
   badges {
     ...BadgeFields
   }
@@ -7807,6 +7891,7 @@ export const StartCheckoutDocument = new TypedDocumentString(`
     checkoutUrl
     clientToken
     environment
+    provider
   }
 }
     fragment OrderFields on Order {
@@ -8030,6 +8115,7 @@ fragment ShopItemFields on ShopItem {
   priceCents
   currency
   paddlePriceId
+  polarProductId
   badges {
     ...BadgeFields
   }
@@ -8106,6 +8192,7 @@ fragment ShopItemFields on ShopItem {
   priceCents
   currency
   paddlePriceId
+  polarProductId
   badges {
     ...BadgeFields
   }
@@ -8139,6 +8226,7 @@ export const AdminOrdersDocument = new TypedDocumentString(`
     total
     items {
       ...OrderFields
+      provider
       providerTransactionId
       refundRejectedAt
     }
@@ -8174,6 +8262,7 @@ export const RefundOrderDocument = new TypedDocumentString(`
     mutation RefundOrder($id: String!, $reason: String!) {
   refundOrder(id: $id, reason: $reason) {
     ...OrderFields
+    provider
     providerTransactionId
     refundRejectedAt
   }
@@ -8465,6 +8554,72 @@ export const ShopCountsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<ShopCountsQuery, ShopCountsQueryVariables>;
+export const MySubscriptionDocument = new TypedDocumentString(`
+    query MySubscription {
+  mySubscription {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<MySubscriptionQuery, MySubscriptionQueryVariables>;
+export const StartSubscriptionCheckoutDocument = new TypedDocumentString(`
+    mutation StartSubscriptionCheckout {
+  startSubscriptionCheckout {
+    transactionId
+    checkoutUrl
+    provider
+  }
+}
+    `) as unknown as TypedDocumentString<StartSubscriptionCheckoutMutation, StartSubscriptionCheckoutMutationVariables>;
+export const CancelSubscriptionDocument = new TypedDocumentString(`
+    mutation CancelSubscription {
+  cancelSubscription {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<CancelSubscriptionMutation, CancelSubscriptionMutationVariables>;
+export const ResumeSubscriptionDocument = new TypedDocumentString(`
+    mutation ResumeSubscription {
+  resumeSubscription {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<ResumeSubscriptionMutation, ResumeSubscriptionMutationVariables>;
+export const SubscriptionPortalDocument = new TypedDocumentString(`
+    mutation SubscriptionPortal {
+  subscriptionPortal
+}
+    `) as unknown as TypedDocumentString<SubscriptionPortalMutation, SubscriptionPortalMutationVariables>;
+export const AccountSubscriptionBillingDocument = new TypedDocumentString(`
+    query AccountSubscriptionBilling($accountId: String!) {
+  accountSubscriptionBilling(accountId: $accountId) {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<AccountSubscriptionBillingQuery, AccountSubscriptionBillingQueryVariables>;
 export const ActiveAnnouncementDocument = new TypedDocumentString(`
     query ActiveAnnouncement {
   activeAnnouncement {

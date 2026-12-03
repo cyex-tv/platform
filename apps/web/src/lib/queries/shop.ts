@@ -11,6 +11,7 @@ export const SHOP_ITEM_FIELDS = graphql(`
     priceCents
     currency
     paddlePriceId
+    polarProductId
     badges {
       ...BadgeFields
     }
@@ -84,6 +85,7 @@ export const START_CHECKOUT = graphql(`
       checkoutUrl
       clientToken
       environment
+      provider
     }
   }
 `);
@@ -158,6 +160,7 @@ export const ADMIN_ORDERS = graphql(`
       total
       items {
         ...OrderFields
+        provider
         providerTransactionId
         refundRejectedAt
       }
@@ -169,6 +172,7 @@ export const REFUND_ORDER = graphql(`
   mutation RefundOrder($id: String!, $reason: String!) {
     refundOrder(id: $id, reason: $reason) {
       ...OrderFields
+      provider
       providerTransactionId
       refundRejectedAt
     }
@@ -317,6 +321,64 @@ export const SHOP_COUNTS = graphql(`
     }
     codeBatches(page: 1, perPage: 1) @include(if: $codes) {
       total
+    }
+  }
+`);
+
+export const SUBSCRIPTION_FIELDS = graphql(`
+  fragment SubscriptionFields on SubscriptionBilling {
+    available
+    state
+    paidUntil
+    renewsAt
+    canManage
+  }
+`);
+
+export const MY_SUBSCRIPTION = graphql(`
+  query MySubscription {
+    mySubscription {
+      ...SubscriptionFields
+    }
+  }
+`);
+
+export const START_SUBSCRIPTION = graphql(`
+  mutation StartSubscriptionCheckout {
+    startSubscriptionCheckout {
+      transactionId
+      checkoutUrl
+      provider
+    }
+  }
+`);
+
+export const CANCEL_SUBSCRIPTION = graphql(`
+  mutation CancelSubscription {
+    cancelSubscription {
+      ...SubscriptionFields
+    }
+  }
+`);
+
+export const RESUME_SUBSCRIPTION = graphql(`
+  mutation ResumeSubscription {
+    resumeSubscription {
+      ...SubscriptionFields
+    }
+  }
+`);
+
+export const SUBSCRIPTION_PORTAL = graphql(`
+  mutation SubscriptionPortal {
+    subscriptionPortal
+  }
+`);
+
+export const ACCOUNT_SUBSCRIPTION_BILLING = graphql(`
+  query AccountSubscriptionBilling($accountId: String!) {
+    accountSubscriptionBilling(accountId: $accountId) {
+      ...SubscriptionFields
     }
   }
 `);

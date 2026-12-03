@@ -7,7 +7,9 @@ use cyex_tv_hub::Hub;
 
 use crate::limits::Limits;
 use crate::paddle::Paddle;
+use crate::polar::Polar;
 use crate::read_cache::ReadCache;
+use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::ApiError;
 use cyex_tv_shared::metrics::Registry;
 use cyex_tv_storage::Store;
@@ -33,6 +35,10 @@ pub struct AppState {
     /// cyex.tv's Paddle account for the shop (ADR 0016). `None`, or a key unset: checkout answers
     /// `checkout_unavailable`, the webhook 503.
     pub paddle: Option<Arc<Paddle>>,
+    /// cyex.tv's Polar account for the shop (ADR 0049); same rules as `paddle`.
+    pub polar: Option<Arc<Polar>>,
+    /// Where new checkouts go. Webhooks of both stay live, and refunds go where the order was paid.
+    pub payment_provider: PaymentProvider,
     /// The public chat-client reads, shared for a few seconds (`read_cache`). Off unless
     /// `with_read_cache` turns it on; the api binary does, and keeps it current from `hub`.
     pub reads: Arc<ReadCache>,
@@ -52,6 +58,12 @@ pub struct AppState {
     pub search_totals: Arc<crate::short_cache::ShortCache<i64>>,
     /// Header searches, kept briefly (`search::quick`). Off like `search_totals`.
     pub quick_searches: Arc<crate::short_cache::ShortCache<cyex_tv_shared::model::QuickSearch>>,
+    /// Where an emote stands in the trending top (`search::trending`): rank and net adds, or
+    /// none. Public data. Off unless `with_hot_caches` turns it on.
+    pub trending_ranks: Arc<crate::short_cache::ShortCache<Option<(i64, i64)>>>,
+    /// Who shows most in a public activity feed (`top_people::activity_top_actors`), kept after
+    /// the feed's own visibility checks. Public data. Off like `trending_ranks`.
+    pub top_actors: Arc<crate::short_cache::ShortCache<Vec<cyex_tv_shared::model::PersonCount>>>,
 }
 
 impl AppState {
@@ -65,6 +77,8 @@ impl AppState {
             limits: Arc::new(Limits::default()),
             metrics: Registry::new(),
             paddle: None,
+            polar: None,
+            payment_provider: PaymentProvider::default(),
             reads: Arc::new(ReadCache::disabled()),
             announcement: Arc::default(),
             key_usage: Arc::default(),
@@ -73,6 +87,8 @@ impl AppState {
             ids: Arc::default(),
             search_totals: Arc::default(),
             quick_searches: Arc::default(),
+            trending_ranks: Arc::default(),
+            top_actors: Arc::default(),
         }
     }
 
@@ -97,6 +113,25 @@ impl AppState {
         self
     }
 
+    /// Purges a changed set's public reads from Cloudflare (`cdn_purge`), out of band. Needs a
+    /// Tokio runtime; `hub` must be fed.
+    pub fn with_cdn_purge(
+        self,
+        config: crate::cdn_purge::CdnPurgeConfig,
+    ) -> Result<Self, reqwest::Error> {
+        let state = self.clone();
+        let resolve: crate::cdn_purge::Resolver = Arc::new(move |ids| {
+            let state = state.clone();
+            Box::pin(async move {
+                crate::public_ids::publics(&state, &ids)
+                    .await
+                    .unwrap_or_default()
+            })
+        });
+        crate::cdn_purge::CdnPurger::start(config, &self.hub, resolve)?;
+        Ok(self)
+    }
+
     /// Keeps a search's total for `totals` and a header search for `quick` (zero: off, each on
     /// its own). Both may then be that old: the page of a search is always read fresh.
     pub fn with_search_caches(
@@ -106,6 +141,18 @@ impl AppState {
     ) -> Self {
         self.search_totals = Arc::new(crate::short_cache::ShortCache::new(totals));
         self.quick_searches = Arc::new(crate::short_cache::ShortCache::new(quick));
+        self
+    }
+
+    /// Keeps a trending rank for `trending` and a top-actors list for `actors` (zero: off, each
+    /// on its own). Only answers that are the same for everyone are kept.
+    pub fn with_hot_caches(
+        mut self,
+        trending: std::time::Duration,
+        actors: std::time::Duration,
+    ) -> Self {
+        self.trending_ranks = Arc::new(crate::short_cache::ShortCache::new(trending));
+        self.top_actors = Arc::new(crate::short_cache::ShortCache::new(actors));
         self
     }
 
@@ -138,6 +185,16 @@ impl AppState {
 
     pub fn with_paddle(mut self, paddle: Paddle) -> Self {
         self.paddle = Some(Arc::new(paddle));
+        self
+    }
+
+    pub fn with_polar(mut self, polar: Polar) -> Self {
+        self.polar = Some(Arc::new(polar));
+        self
+    }
+
+    pub fn with_payment_provider(mut self, provider: PaymentProvider) -> Self {
+        self.payment_provider = provider;
         self
     }
 

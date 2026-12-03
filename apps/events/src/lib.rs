@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -26,14 +27,16 @@ use axum::http::header::RETRY_AFTER;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use cyex_tv_db::{event_sessions, ids, outbox};
+use chrono::{DateTime, Utc};
+use cyex_tv_db::event_sessions::{self, Claim};
+use cyex_tv_db::{ids, outbox};
 use cyex_tv_hub::topics::{self, MAX_TOPICS, TopicError};
 use cyex_tv_hub::{Delivery, Hub, Message, Subscription, wire};
 use cyex_tv_shared::ratelimit::{Limiter, OpenCap, Peer, Rate, SOCKETS_PER_IP, client_ip};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 pub const HEARTBEAT: Duration = Duration::from_secs(20);
@@ -61,7 +64,57 @@ pub struct EventsState {
     pub sockets: Arc<OpenCap>,
     /// Take the client IP from `CF-Connecting-IP` (`CYEX_TV_TRUST_CLOUDFLARE=true`).
     pub trust_cloudflare: bool,
+    /// The socket tasks still running, so shutdown can wait for their last saves.
+    pub open: Arc<OpenSockets>,
 }
+
+/// Counts the socket tasks that are running. axum's graceful shutdown does not wait for upgraded
+/// connections (they run on their own task), so `main` waits here before it returns.
+#[derive(Default)]
+pub struct OpenSockets {
+    count: AtomicUsize,
+    idle: Notify,
+}
+
+/// Held by a socket task while it runs.
+pub struct OpenSocket(Arc<OpenSockets>);
+
+impl OpenSockets {
+    pub fn enter(self: &Arc<Self>) -> OpenSocket {
+        self.count.fetch_add(1, Ordering::SeqCst);
+        OpenSocket(self.clone())
+    }
+
+    pub fn running(&self) -> usize {
+        self.count.load(Ordering::SeqCst)
+    }
+
+    /// Waits until no socket task is running, for at most `limit`. Returns how many still run.
+    pub async fn wait_idle(&self, limit: Duration) -> usize {
+        let wait = async {
+            loop {
+                let notified = self.idle.notified();
+                if self.running() == 0 {
+                    return;
+                }
+                notified.await;
+            }
+        };
+        let _ = tokio::time::timeout(limit, wait).await;
+        self.running()
+    }
+}
+
+impl Drop for OpenSocket {
+    fn drop(&mut self) {
+        if self.0.count.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.0.idle.notify_waiters();
+        }
+    }
+}
+
+/// How long shutdown waits for the sockets' last saves.
+pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(5);
 
 /// New connections allowed per IP.
 pub const CONNECTS: Rate = Rate::per_minute(60);
@@ -75,6 +128,7 @@ impl EventsState {
             connects: Arc::new(Limiter::new(CONNECTS)),
             sockets: Arc::new(OpenCap::new(SOCKETS_PER_IP)),
             trust_cloudflare: false,
+            open: Arc::new(OpenSockets::default()),
         }
     }
 
@@ -126,12 +180,14 @@ async fn upgrade(
             .into_response();
     };
     // The read buffer defaults to 128 KiB a connection; frames are at most 16 KiB.
+    let running = state.open.enter();
     ws.read_buffer_size(READ_BUFFER)
         .max_message_size(MAX_FRAME)
         .max_frame_size(MAX_FRAME)
         .on_upgrade(move |socket| async move {
             Connection::new(state, socket).run().await;
             drop(slot);
+            drop(running);
         })
 }
 
@@ -334,6 +390,12 @@ struct Connection {
     bucket: Bucket,
     /// Topic changes not yet written to the database.
     unsaved: SaveBehind,
+    /// The stamp of this connection's last write of its session row; `None` before the first.
+    stamp: Option<DateTime<Utc>>,
+    /// A `resume` on another connection took the session: this one writes it no more.
+    lost: bool,
+    /// Set by `resume` until the takeover is written.
+    takeover: bool,
 }
 
 impl Connection {
@@ -351,6 +413,9 @@ impl Connection {
             last_touch: Instant::now(),
             bucket: Bucket::new(),
             unsaved: SaveBehind::default(),
+            stamp: None,
+            lost: false,
+            takeover: false,
         }
     }
 
@@ -453,8 +518,14 @@ impl Connection {
                     self.send(frame("heartbeat", json!({}))).await?;
                     if self.last_touch.elapsed() > TOUCH_EVERY {
                         self.last_touch = Instant::now();
-                        if let Ok(mut conn) = self.state.db.acquire().await {
-                            let _ = event_sessions::touch(&mut conn, self.session).await;
+                        if let Some(stamp) = self.stamp.filter(|_| !self.lost)
+                            && let Ok(mut conn) = self.state.db.acquire().await
+                        {
+                            match event_sessions::touch(&mut conn, self.session, stamp).await {
+                                Ok(Some(at)) => self.stamp = Some(at),
+                                Ok(None) => self.lost = true,
+                                Err(_) => {}
+                            }
                         }
                     }
                 }
@@ -514,11 +585,25 @@ impl Connection {
 
     async fn save(&mut self) {
         self.unsaved.saved();
+        if self.lost {
+            return;
+        }
         let topics = self.sub.topics();
-        if let Ok(mut conn) = self.state.db.acquire().await
-            && let Err(err) = event_sessions::save(&mut conn, self.session, &topics).await
-        {
-            tracing::warn!(error = %err, "saving an event session failed");
+        let claim = match (self.takeover, self.stamp) {
+            (true, _) => Claim::Takeover,
+            (false, Some(at)) => Claim::Stamp(at),
+            (false, None) => Claim::New,
+        };
+        if let Ok(mut conn) = self.state.db.acquire().await {
+            match event_sessions::save(&mut conn, self.session, &topics, claim).await {
+                Ok(Some(at)) => {
+                    self.stamp = Some(at);
+                    self.takeover = false;
+                }
+                // A resume on another connection owns the session now: leave its row alone.
+                Ok(None) => self.lost = true,
+                Err(err) => tracing::warn!(error = %err, "saving an event session failed"),
+            }
         }
         self.last_touch = Instant::now();
     }
@@ -590,7 +675,7 @@ impl Connection {
             return self.send(resync()).await;
         };
         let topics = match event_sessions::topics(&mut conn, old, REPLAY_WINDOW).await {
-            Ok(Some(topics)) => topics,
+            Ok(Some((topics, _))) => topics,
             _ => {
                 drop(conn);
                 return self.send(resume_refused("unknown_session")).await;
@@ -606,6 +691,10 @@ impl Connection {
         // Take over the old session; live events start queueing now, before the replay reads.
         self.resumed = true;
         self.session = old;
+        self.takeover = true;
+        self.stamp = None;
+        // Its own earlier row (this connection's new session) is not written any more.
+        self.lost = false;
         self.sub.subscribe(topics.iter().map(String::as_str));
         let oldest = outbox::oldest_id(&mut conn).await.ok().flatten();
         // A gap older than the outbox is a resync anyway: don't read the replay for it.
@@ -720,6 +809,23 @@ mod tests {
             text(&dispatch("42", "set.emote_added", wire(&ev, "set:OLD")))
         );
         assert!(d.rendered.get().is_none());
+    }
+
+    #[tokio::test]
+    async fn shutdown_waits_for_running_sockets_but_only_so_long() {
+        let open = Arc::new(OpenSockets::default());
+        assert_eq!(open.wait_idle(Duration::from_millis(50)).await, 0);
+        let held = open.enter();
+        // Still running at the limit: the wait ends and says so.
+        assert_eq!(open.wait_idle(Duration::from_millis(50)).await, 1);
+        // Finishing while waited for ends the wait early.
+        let waiter = tokio::spawn({
+            let open = open.clone();
+            async move { open.wait_idle(Duration::from_secs(30)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(held);
+        assert_eq!(waiter.await.unwrap(), 0);
     }
 
     #[test]

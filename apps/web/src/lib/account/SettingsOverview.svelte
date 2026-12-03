@@ -54,7 +54,7 @@
 <svelte:head><title>Settings - cyex.tv</title></svelte:head>
 
 <div class="narrow">
-  <PageHead title="Overview" line="Your settings at a glance." />
+  <PageHead title="Settings" line="Your settings at a glance." />
   <ul class="cards">
     {#each cards as c (c.key)}
       <li>

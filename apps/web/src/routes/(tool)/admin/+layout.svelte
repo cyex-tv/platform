@@ -57,6 +57,7 @@
     </div>
   </AdminShell>
 {:else}
+  <PageTitle title="No access - Admin - cyex.tv" />
   <State level={1} role="status" title="You don’t have access.">
     Your account doesn’t have moderation or admin permissions.
     {#snippet actions()}<a class="ui-btn secondary" href="/me">Back to your emotes</a>{/snippet}

@@ -118,7 +118,7 @@
   .goto input { width: auto; height: 32px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg);
     color: var(--text); font: inherit; font-size: 16px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
   .goto input::placeholder { color: var(--muted); }
-  .goto input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; border-color: var(--accent-border); }
+  .goto input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-color: var(--accent-border); }
   @media (hover: none) and (pointer: coarse) { .pg, .step, .goto input { height: 40px; } .pg { min-width: 40px; } }
   /* Narrow: the pages get the whole first row; the range and the page field share the second. */
   @media (max-width: 719.98px) {

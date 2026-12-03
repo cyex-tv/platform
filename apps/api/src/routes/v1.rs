@@ -48,7 +48,7 @@ fn upload_body_limit() -> usize {
     cyex_tv_media::config::MediaConfig::current().max_upload_bytes() + 64 * 1024
 }
 
-/// Paddle's notifications are a few KB; anything over 64 KB is refused before it is read.
+/// Paddle's and Polar's notifications are a few KB; anything over 64 KB is refused before it is read.
 const WEBHOOK_BODY_LIMIT: usize = 64 * 1024;
 
 pub fn router() -> OpenApiRouter<AppState> {
@@ -58,6 +58,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .layer(DefaultBodyLimit::max(upload_body_limit()));
     let webhook = OpenApiRouter::new()
         .routes(routes!(paddle_webhook))
+        .routes(routes!(polar_webhook))
         .layer(DefaultBodyLimit::max(WEBHOOK_BODY_LIMIT));
     OpenApiRouter::new()
         .merge(upload)
@@ -735,31 +736,48 @@ fn cached<T: Serialize>(headers: &HeaderMap, value: &T, cache: ReadCache) -> Api
     respond(headers, &body, cache, Encoding::Identity)
 }
 
-/// `cached` for an answer already built. The `ETag` is the same however the body is sent, and
-/// `If-None-Match` is compared weakly, so a copy kept in either form is revalidated by it.
+/// The tag of the gzipped form of a body whose plain tag is `etag`: `"<hash>"` becomes `"<hash>-gz"`.
+fn gzip_etag(etag: &str) -> String {
+    match etag.strip_suffix('"') {
+        Some(open) => format!("{open}-gz\""),
+        None => format!("{etag}-gz"),
+    }
+}
+
+/// `cached` for an answer already built. The gzipped form has its own `ETag` (`gzip_etag`); the
+/// answer carries the tag of the form it sends, and `If-None-Match` accepts either, weak or strong.
 fn respond(
     headers: &HeaderMap,
     body: &Body,
     cache: ReadCache,
     encoding: Encoding,
 ) -> ApiResult<Response> {
-    let etag = body.etag.as_str();
+    let plain_tag = body.etag.as_str();
     let control = if cache.is_public_for(headers) {
         cache.public_header()
     } else {
         cache.private_header()
     };
+    // The gzipped body is another representation, so it has its own strong tag (RFC 9110 8.8.3).
+    let gzipped = (encoding == Encoding::Negotiated && accepts_gzip(headers))
+        .then(|| body.gzip())
+        .flatten();
+    let gzip_tag = gzip_etag(plain_tag);
+    let etag = if gzipped.is_some() {
+        gzip_tag.as_str()
+    } else {
+        plain_tag
+    };
+    // Either form's tag (weak or strong) revalidates; the answer carries the one for its encoding.
     let fresh = headers
         .get(IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| {
-            v.split(',')
-                .map(str::trim)
-                .any(|t| t == "*" || t == etag || t.strip_prefix("W/") == Some(etag))
+            v.split(',').map(str::trim).any(|t| {
+                let t = t.strip_prefix("W/").unwrap_or(t);
+                t == "*" || t == plain_tag || t == gzip_tag
+            })
         });
-    let gzipped = (!fresh && encoding == Encoding::Negotiated && accepts_gzip(headers))
-        .then(|| body.gzip())
-        .flatten();
     let mut response = if fresh {
         StatusCode::NOT_MODIFIED.into_response()
     } else if let Some(gzipped) = gzipped {
@@ -1380,6 +1398,45 @@ async fn paddle_webhook(
     Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
 }
 
+/// Polar's webhook for cyex.tv's own Polar account (ADR 0049). Not for clients.
+///
+/// The raw body is checked against the Standard Webhooks headers (`webhook-signature` is
+/// HMAC-SHA256 of `"<webhook-id>.<webhook-timestamp>.<body>"`; the timestamp within 5 minutes).
+/// Each event is handled once, by its `webhook-id`. `order.paid` fulfils an order,
+/// `checkout.expired` fails a pending one, and `order.refunded` and succeeded `refund.*` events
+/// take the cosmetics back. Other events are acknowledged and ignored.
+#[utoipa::path(
+    post,
+    path = "/v1/shop/polar/webhook",
+    tag = "shop",
+    request_body(content = String, content_type = "application/json", description = "A Polar event."),
+    params(
+        ("webhook-id" = String, Header, description = "The event's ID."),
+        ("webhook-timestamp" = String, Header, description = "Unix seconds."),
+        ("webhook-signature" = String, Header, description = "`v1,<base64>`, several separated by spaces.")
+    ),
+    responses(
+        (status = 200, description = "Processed, already seen, or ignored."),
+        (status = 400, description = "`bad_payload`.", body = ErrorBody),
+        (status = 401, description = "`bad_signature` or `stale_signature`.", body = ErrorBody),
+        (status = 503, description = "`unavailable`: the webhook secret isn't set.", body = ErrorBody)
+    )
+)]
+async fn polar_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: bytes::Bytes,
+) -> ApiResult<Response> {
+    let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let signed = crate::polar::WebhookHeaders {
+        id: get("webhook-id"),
+        timestamp: get("webhook-timestamp"),
+        signature: get("webhook-signature"),
+    };
+    shop::polar_webhook(&state, signed, &body).await?;
+    Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::header::{AUTHORIZATION, COOKIE};
@@ -1510,13 +1567,15 @@ mod tests {
         assert_eq!(plain.headers()[VARY], "Accept-Encoding");
         assert_eq!(bytes_of(plain).await, json);
 
-        // With gzip accepted: the same answer, gzipped, under the same `ETag`.
+        // With gzip accepted: the same answer, gzipped, under its own `ETag`.
         let accepts = asking(&[(ACCEPT_ENCODING, "gzip, br")]);
         let packed = respond(&accepts, &body, ReadCache::SET, negotiated).unwrap();
         assert_eq!(packed.status(), StatusCode::OK);
         assert_eq!(packed.headers()[CONTENT_ENCODING], "gzip");
         assert_eq!(packed.headers()[CONTENT_TYPE], "application/json");
-        assert_eq!(packed.headers()[ETAG], etag.as_str());
+        let gz = gzip_etag(&etag);
+        assert_ne!(gz, etag);
+        assert_eq!(packed.headers()[ETAG], gz.as_str());
         assert_eq!(packed.headers()[VARY], "Accept-Encoding");
         assert_eq!(
             packed.headers()[CACHE_CONTROL],
@@ -1531,11 +1590,14 @@ mod tests {
         );
         assert_eq!(gunzip(&sent), json);
 
-        // `304` either way, for the tag as given or as a weak one, and with no body or encoding.
+        // `304` for either tag, as given or weak, answered with the tag of the encoding sent.
         for tag in [
             etag.clone(),
+            gz.clone(),
             format!("W/{etag}"),
+            format!("W/{gz}"),
             format!("\"other\", {etag}"),
+            format!("\"other\", {gz}"),
         ] {
             for accept in [None, Some("gzip")] {
                 let mut headers = asking(&[(IF_NONE_MATCH, tag.as_str())]);
@@ -1544,7 +1606,8 @@ mod tests {
                 }
                 let fresh = respond(&headers, &body, ReadCache::SET, negotiated).unwrap();
                 assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED, "{tag} {accept:?}");
-                assert_eq!(fresh.headers()[ETAG], etag.as_str());
+                let sent = if accept.is_some() { &gz } else { &etag };
+                assert_eq!(fresh.headers()[ETAG], sent.as_str());
                 assert_eq!(fresh.headers()[VARY], "Accept-Encoding");
                 assert!(!fresh.headers().contains_key(CONTENT_ENCODING));
                 assert!(bytes_of(fresh).await.is_empty());

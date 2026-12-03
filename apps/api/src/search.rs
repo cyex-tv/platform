@@ -336,6 +336,11 @@ pub async fn search(state: &AppState, p: &Params<'_>) -> ApiResult<SearchResults
     })
 }
 
+/// The key a kept trending rank is stored under: the emote and the window asked for.
+fn trending_key(id: Uuid, window: TrendingWindow) -> String {
+    format!("{id}|{}", window.days())
+}
+
 /// `emoteTrending`: where the emote stands among the top 100 of the `TRENDING` sort in `window`.
 /// Null when the ID isn't one, the emote isn't approved and listed, or it is not in the top 100.
 pub async fn trending(
@@ -347,10 +352,25 @@ pub async fn trending(
     let Some(id) = ids::from_text(id.trim()) else {
         return Ok(None);
     };
-    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let found = cyex_tv_db::search::trending_rank(&mut conn, id, window.days(), TRENDING_TOP)
-        .await
-        .map_err(db_error)?;
+    // The same for everyone (the emote's public standing), so it may be a little old.
+    let key = state
+        .trending_ranks
+        .is_on()
+        .then(|| trending_key(id, window));
+    let found = match key.as_ref().and_then(|k| state.trending_ranks.get(k)) {
+        Some(kept) => kept,
+        None => {
+            let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+            let found =
+                cyex_tv_db::search::trending_rank(&mut conn, id, window.days(), TRENDING_TOP)
+                    .await
+                    .map_err(db_error)?;
+            if let Some(key) = key {
+                state.trending_ranks.put(key, found);
+            }
+            found
+        }
+    };
     Ok(found.map(|(rank, net)| EmoteTrending {
         rank: u32::try_from(rank).unwrap_or(u32::MAX),
         channels: u32::try_from(net).unwrap_or(u32::MAX),
@@ -502,5 +522,31 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn a_kept_trending_rank_is_answered_without_the_database() {
+        let id = ids::to_text(Uuid::from_u128(7));
+        let long = Duration::from_secs(60);
+        let state = offline_state().with_hot_caches(long, Duration::ZERO);
+        state.trending_ranks.put(
+            trending_key(Uuid::from_u128(7), TrendingWindow::default()),
+            Some((3, 42)),
+        );
+        let found = trending(&state, &id, None).await.unwrap().unwrap();
+        assert_eq!((found.rank, found.channels), (3, 42));
+        // Another window is another question, and goes to the database.
+        assert!(
+            trending(&state, &id, Some(TrendingWindow::Day))
+                .await
+                .is_err()
+        );
+        // Off (the default): the same question goes to the database.
+        let off = offline_state();
+        off.trending_ranks.put(
+            trending_key(Uuid::from_u128(7), TrendingWindow::default()),
+            Some((3, 42)),
+        );
+        assert!(trending(&off, &id, None).await.is_err());
     }
 }

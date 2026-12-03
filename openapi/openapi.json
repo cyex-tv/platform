@@ -1712,6 +1712,91 @@
           }
         }
       }
+    },
+    "/v1/shop/polar/webhook": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Polar's webhook for cyex.tv's own Polar account (ADR 0049). Not for clients.",
+        "description": "The raw body is checked against the Standard Webhooks headers (`webhook-signature` is\nHMAC-SHA256 of `\"<webhook-id>.<webhook-timestamp>.<body>\"`; the timestamp within 5 minutes).\nEach event is handled once, by its `webhook-id`. `order.paid` fulfils an order,\n`checkout.expired` fails a pending one, and `order.refunded` and succeeded `refund.*` events\ntake the cosmetics back. Other events are acknowledged and ignored.",
+        "operationId": "polar_webhook",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "description": "The event's ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "description": "Unix seconds.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "description": "`v1,<base64>`, several separated by spaces.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "A Polar event.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Processed, already seen, or ignored."
+          },
+          "400": {
+            "description": "`bad_payload`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`bad_signature` or `stale_signature`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: the webhook secret isn't set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2891,6 +2976,9 @@
           "already_owned",
           "bad_price",
           "bad_price_id",
+          "bad_polar_product_id",
+          "subscription_unavailable",
+          "no_subscription",
           "bad_currency",
           "bad_stock",
           "order_not_ready",
@@ -3821,6 +3909,24 @@
             "when": "Paddle price IDs must be lowercase, like pri_01h..."
           },
           {
+            "code": "bad_polar_product_id",
+            "group": "Shop",
+            "meaning": "Invalid Polar product ID.",
+            "when": "Polar product IDs are lowercase UUIDs, like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90."
+          },
+          {
+            "code": "subscription_unavailable",
+            "group": "Shop",
+            "meaning": "Subscribing isn't available.",
+            "when": "The subscription product or Polar isn't set up (503)."
+          },
+          {
+            "code": "no_subscription",
+            "group": "Shop",
+            "meaning": "There is no subscription to change.",
+            "when": "Cancelling, resuming or opening the portal without a live subscription (404)."
+          },
+          {
             "code": "bad_currency",
             "group": "Shop",
             "meaning": "Invalid currency.",
@@ -3932,7 +4038,7 @@
             "code": "already_subscribed",
             "group": "Codes",
             "meaning": "You already have a subscription.",
-            "when": "Redeeming a checkout code that gives subscription days while a subscription runs (409)."
+            "when": "Redeeming a checkout code that gives subscription days while a subscription runs, or starting a subscription checkout while one renews or is past due (409)."
           },
           {
             "code": "code_taken",

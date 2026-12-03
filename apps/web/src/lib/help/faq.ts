@@ -105,7 +105,7 @@ export const HELP: HelpGroup[] = [
     ['who-sees-cosmetics', 'Who can see which cosmetics I own?',
       'Only you. Other people see the badge and paint you currently have equipped, never your full collection.'],
     ['shop-payments-refunds', 'How do payments and refunds work?',
-      'Checkout, invoices, and taxes are handled by Paddle as Merchant of Record; card details never reach cyex.tv. Cosmetics arrive as soon as Paddle confirms payment. Refunds follow Paddle’s Buyer Terms and applicable consumer law; if an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.'],
+      'Checkout, invoices, and taxes are handled by Polar as Merchant of Record (earlier orders went through Paddle); card details never reach cyex.tv. Cosmetics arrive as soon as the payment is confirmed. Refunds follow the provider’s buyer terms and applicable consumer law; if an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.'],
   ]),
   group('account-and-privacy', 'Account and privacy', [
     ['what-we-keep', 'What data does cyex.tv store about me?',

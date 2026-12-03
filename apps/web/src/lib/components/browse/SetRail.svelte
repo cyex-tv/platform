@@ -170,7 +170,7 @@
         <section class="group" aria-label={g.label}>
           <button class="grp" type="button" aria-expanded={on} data-stop disabled={asking} onclick={() => toggle(g.key)}>
             <span class="chev" class:on aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
-            <span class="gl"><bdi>{g.label}</bdi>{#if g.key !== 'mine'}<span class="role">{' · editor'}</span>{/if}</span>
+            <span class="gl" title={g.label}><bdi>{g.label}</bdi>{#if g.key !== 'mine'}<span class="role">{' · editor'}</span>{/if}</span>
             <span class="gn">{count(g.sets.length)}</span>
           </button>
           {#if on}
@@ -208,7 +208,7 @@
                     ondrop={(ev) => drop(ev, s)}
                   >
                     <span class="ico" aria-hidden="true"><Icon name={chosen ? 'check' : 'folder'} size={14} /></span>
-                    <span class="nm"><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live" title="A channel shows this set">Live</span>{/if}</span>
+                    <span class="nm" title={clean(s.name)}><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live" title="A channel shows this set">Live</span>{/if}</span>
                     <span class="ct" class:full><span aria-hidden="true">{count(s.held.size)}/{count(s.capacity)}</span><span class="sr-only">, {count(s.held.size)} of {count(s.capacity)} used</span></span>
                     <span class="meter" class:full aria-hidden="true"><i style:width="{pct(s)}%"></i></span>
                   </button>
@@ -236,7 +236,7 @@
   .find input { width: 100%; height: var(--ctl-s, 32px); padding: 0 10px 0 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn);
     background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-small); }
   .find input::-webkit-search-cancel-button { display: none; }
-  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
   .groups { display: grid; gap: 6px; }
   .group { display: grid; gap: 1px; min-width: 0; }

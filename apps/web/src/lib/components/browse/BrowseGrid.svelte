@@ -476,13 +476,14 @@
   .add:active { transform: scale(var(--press)); }
   .add.on { border-color: var(--accent-border); color: var(--accent-text); }
   .add[aria-busy='true'] { opacity: .6; pointer-events: none; }
-  .add:focus-visible { outline-offset: 1px; }
+  .add:focus-visible { outline-offset: 2px; }
   .more.low { top: 42px; }
   @media (hover: hover) {
     .add:hover { border-color: var(--accent-border); color: var(--accent-text); }
     .add.on:hover { border-color: var(--red); color: var(--red); }
   }
-  @media (pointer: coarse) { .add::after { content: ''; position: absolute; inset: -7px; } }
+  /* Touch: the two stacked buttons each reach 40px+ (the lower one moves 8px down to make room). */
+  @media (pointer: coarse) { .add::after { content: ''; position: absolute; inset: -6px -9px; } .more.low { top: 50px; } .more.low::after { inset: -7px -8px; } }
   :global(.drag-ghost) { position: fixed; top: -100px; left: 0; padding: 6px 10px; border-radius: var(--radius-btn); background: var(--primary);
     color: var(--primary-ink); font: 600 13px/1.2 var(--font, inherit); }
 

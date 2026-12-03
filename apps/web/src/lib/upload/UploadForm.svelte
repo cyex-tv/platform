@@ -396,7 +396,7 @@
   .fields { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 20px 20px 12px;
     overflow: hidden auto; overscroll-behavior: contain; border-right: 1px solid var(--border); }
   .end { grid-column: 1; grid-row: 2; border-right: 1px solid var(--border); }
-  .side { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-width: 0; min-height: 0; padding: 20px; overflow: hidden auto; }
+  .side { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-width: 0; min-height: 0; padding: 20px; overflow: hidden auto; }
   .as .ui-input { max-width: none; }
   .as-pick { position: relative; }
   .as-pick.mine .ui-input { padding-left: 30px; }
@@ -425,7 +425,7 @@
   .actions .ui-btn { min-height: 40px; }
 
   /* The drop zone: a dashed hairline area, no card; it fills the column. */
-  .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 320px; padding: 24px;
+  .drop { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 320px; padding: 24px;
     border: 1px dashed var(--border-strong); border-radius: var(--radius-card); color: var(--muted); text-align: center;
     transition: border-color var(--fast), background-color var(--fast), color var(--fast); }
   .drop :global(svg) { color: var(--dim); }
@@ -436,7 +436,7 @@
   .drop p { margin: 0; }
   .pv { display: grid; place-items: center; max-width: 100%; min-height: 160px; }
   .pv :global(.sizes) { justify-content: center; }
-  .meta { max-width: 100%; font-size: var(--t-fine); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { min-width: 0; max-width: 100%; font-size: var(--t-fine); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .same { max-width: 52ch; font-size: var(--t-fine); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .same a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .bar { display: block; width: min(240px, 100%); height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }

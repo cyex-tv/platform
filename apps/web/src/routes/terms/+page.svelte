@@ -1,7 +1,7 @@
 <script lang="ts">
   // /terms: Terms of service for cyex.tv, using the shared cyex docs layout (like /guidelines and
   // /help). Written in plain, concrete language matched to how cyex.tv actually works (Twitch/Kick
-  // OAuth, two-stage emote review, Paddle Merchant of Record, AGPL-3.0 code, takedowns).
+  // OAuth, two-stage emote review, Polar Merchant of Record, AGPL-3.0 code, takedowns).
   import '$lib/docs/docs.css';
   import { onMount } from 'svelte';
   import { initDocs } from '$lib/docs/behaviour';
@@ -56,9 +56,9 @@ Developers building bots, overlays, or chat clients may use our documented [APIs
       'Shop, cosmetics, and refunds',
       `Emotes, sets, and channel tools are free. The [shop](/shop) offers optional digital cosmetics (chat badges, name paints, and bundles) for yourself or as a gift to another cyex.tv user, alongside [redeem codes](/redeem). Cosmetics only change how your name appears in chat; they have no cash value, can’t be traded or resold for real-world money, and remain tied to the account that holds them.
 
-Payments, checkout, sales tax (VAT), and invoices are handled by Paddle as our Merchant of Record. No card or payment details ever reach cyex.tv. Cosmetics are delivered automatically once Paddle confirms payment.
+Payments, checkout, sales tax (VAT), and invoices are handled by Polar as our Merchant of Record (orders paid before the switch went through Paddle, also a Merchant of Record). No card or payment details ever reach cyex.tv. Cosmetics are delivered automatically once the payment is confirmed.
 
-Refund requests are handled in accordance with Paddle’s Buyer Terms and any mandatory consumer protection laws in your jurisdiction (or if a technical issue prevents delivery). If an order is fully refunded or charged back, the cosmetics it gave are taken back, unless the account also got them another way (another order, a code, or a staff grant).`,
+Refund requests are handled in accordance with the buyer terms of the provider that took the payment (Polar, or Paddle for earlier orders) and any mandatory consumer protection laws in your jurisdiction (or if a technical issue prevents delivery). If an order is fully refunded or charged back, the cosmetics it gave are taken back, unless the account also got them another way (another order, a code, or a staff grant).`,
     ),
     sec(
       'moderation',
@@ -101,7 +101,7 @@ Questions about these terms, legal notices, or takedown requests can be sent to 
 
 <svelte:head>
   <title>Terms of service - cyex.tv</title>
-  <meta name="description" content="Terms of service for cyex.tv: accounts, uploaded emotes, acceptable use, shop cosmetics and Paddle payments, moderation, and takedowns." />
+  <meta name="description" content="Terms of service for cyex.tv: accounts, uploaded emotes, acceptable use, shop cosmetics and Polar payments, moderation, and takedowns." />
   <meta property="og:title" content="Terms of service" />
 </svelte:head>
 
@@ -157,7 +157,7 @@ Questions about these terms, legal notices, or takedown requests can be sent to 
           <div class="dp-fact"><dt>Operated from</dt><dd>Switzerland</dd></div>
           <div class="dp-fact"><dt>Governing law</dt><dd>Swiss law</dd></div>
           <div class="dp-fact"><dt>Minimum age</dt><dd>13+ (or local consent age)</dd></div>
-          <div class="dp-fact"><dt>Payments</dt><dd>Paddle (Merchant of Record)</dd></div>
+          <div class="dp-fact"><dt>Payments</dt><dd>Polar (Merchant of Record)</dd></div>
           <div class="dp-fact"><dt>Source license</dt><dd>AGPL-3.0</dd></div>
           <div class="dp-fact"><dt>Contact</dt><dd><a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a></dd></div>
         </dl>

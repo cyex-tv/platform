@@ -22,6 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     }
+    let public_url = auth_cfg.public_url.to_string();
     let auth = Arc::new(Auth::new(auth_cfg)?);
 
     let db = cyex_tv_db::connect(&cfg).await?;
@@ -65,6 +66,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cyex_tv_api::short_cache::DEFAULT_QUICK_TTL,
         )?,
     );
+    // A changed set's public reads are purged from Cloudflare, out of band (`cdn_purge`).
+    match cyex_tv_api::cdn_purge::CdnPurgeConfig::from_env(
+        |name| std::env::var(name).ok(),
+        &public_url,
+    ) {
+        Some(purge) => state = state.with_cdn_purge(purge)?,
+        None => tracing::debug!(
+            "no Cloudflare zone ID and purge token; changed sets are not purged from the CDN"
+        ),
+    }
+    state = state.with_hot_caches(
+        millis(
+            "CYEX_TV_TRENDING_CACHE_MS",
+            cyex_tv_api::short_cache::DEFAULT_TRENDING_TTL,
+        )?,
+        millis(
+            "CYEX_TV_TOP_ACTORS_CACHE_MS",
+            cyex_tv_api::short_cache::DEFAULT_TOP_ACTORS_TTL,
+        )?,
+    );
     if let Ok(cdn) = std::env::var("CYEX_TV_CDN_URL") {
         state = state.with_cdn_url(&cdn);
     }
@@ -83,6 +104,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!(env = paddle.env.as_str(), "paddle");
     state = state.with_paddle(cyex_tv_api::paddle::Paddle::new(paddle)?);
+    let polar = cyex_tv_api::polar::PolarConfig::from_source(|name| std::env::var(name).ok())?;
+    if polar.access_token.is_none() {
+        tracing::warn!("CYEX_TV_POLAR_ACCESS_TOKEN not set; Polar checkout is unavailable");
+    }
+    if polar.webhook_secret.is_none() {
+        tracing::warn!("CYEX_TV_POLAR_WEBHOOK_SECRET not set; the Polar webhook answers 503");
+    }
+    tracing::info!(env = polar.env.as_str(), "polar");
+    state = state.with_polar(cyex_tv_api::polar::Polar::new(polar)?);
+    let provider =
+        cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
+    tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
+    state = state.with_payment_provider(provider);
     // Emote imports reach 7TV, BTTV and FFZ (ADR 0043).
     state = state.with_imports(cyex_tv_api::import::Imports::http()?);
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): requests still

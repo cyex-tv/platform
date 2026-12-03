@@ -121,6 +121,24 @@ async fn variants(db: &TestDb, id: uuid::Uuid) -> Vec<Value> {
     file.variants.as_array().unwrap().clone()
 }
 
+/// Every still AVIF in `variants` is smaller than the still WebP of the same name.
+fn assert_avif_only_where_smaller(variants: &[serde_json::Value]) {
+    for e in variants.iter().filter(|e| e["format"] == "avif") {
+        let name = e["name"].as_str().unwrap();
+        let animated_file =
+            e["is_static"] == false && variants.iter().any(|w| w["is_static"] == true);
+        if animated_file {
+            continue;
+        }
+        let twin = name.replace(".avif", ".webp");
+        let webp = variants
+            .iter()
+            .find(|w| w["name"] == twin.as_str())
+            .unwrap();
+        assert!(e["size"].as_u64() < webp["size"].as_u64(), "{name}");
+    }
+}
+
 #[tokio::test]
 async fn a_still_upload_gets_eight_files() {
     let Some(db) = TestDb::new().await else {
@@ -132,6 +150,7 @@ async fn a_still_upload_gets_eight_files() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     let (file, hex) = uploaded(&db, &store, &png(100, 100), "image/png").await;
 
@@ -140,12 +159,10 @@ async fn a_still_upload_gets_eight_files() {
 
     let v = variants(&db, file).await;
     let names: Vec<&str> = v.iter().map(|e| e["name"].as_str().unwrap()).collect();
-    assert_eq!(
-        names,
-        [
-            "1x.webp", "2x.webp", "3x.webp", "4x.webp", "1x.avif", "2x.avif", "3x.avif", "4x.avif"
-        ]
-    );
+    assert_eq!(names[..4], ["1x.webp", "2x.webp", "3x.webp", "4x.webp"]);
+    // An AVIF at a size only where it is smaller than the WebP there (this smooth gradient
+    // compresses better as WebP).
+    assert_avif_only_where_smaller(&v);
     assert_eq!(v[0]["format"], "webp");
     assert_eq!(
         (v[0]["width"].as_u64(), v[0]["height"].as_u64()),
@@ -153,7 +170,8 @@ async fn a_still_upload_gets_eight_files() {
     );
     // 100 px tall: 3x and 4x keep the original size.
     assert_eq!(v[3]["height"], 100);
-    assert_eq!(v[4]["format"], "avif");
+    assert!(v[4..].iter().all(|e| e["format"] == "avif"));
+    assert!(v.len() >= 4);
     for entry in &v {
         let key = format!("emotes/{hex}/{}", entry["name"].as_str().unwrap());
         let object = store
@@ -184,6 +202,7 @@ async fn an_animated_upload_gets_animated_webp_and_static_frames() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     let (file, _) = uploaded(&db, &store, &gif(64, 64, 4), "image/gif").await;
     assert_eq!(
@@ -195,10 +214,16 @@ async fn an_animated_upload_gets_animated_webp_and_static_frames() {
         Outcome::Done
     );
     let v = variants(&db, file).await;
-    assert_eq!(v.len(), 12);
-    let statics = v.iter().filter(|e| e["is_static"] == true).count();
-    assert_eq!(statics, 8);
-    assert!(v.iter().any(|e| e["name"] == "4x_static.avif"));
+    let statics: Vec<&str> = v
+        .iter()
+        .filter(|e| e["is_static"] == true)
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    // A still WebP of every size; a still AVIF beside it only where smaller.
+    for s in 1..=4 {
+        assert!(statics.contains(&format!("{s}x_static.webp").as_str()));
+    }
+    assert_avif_only_where_smaller(&v);
     db.close().await;
 }
 
@@ -213,6 +238,7 @@ async fn bad_originals_fail_for_good() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     // The original went missing.
     let (missing, _) = uploaded(&db, &store, &png(20, 20), "image/png").await;
@@ -244,6 +270,7 @@ async fn bad_originals_fail_for_good() {
         store: None,
         purge: None,
         paddle: None,
+        polar: None,
     };
     uploaded(&db, &store, &png(21, 21), "image/png").await;
     assert_eq!(
@@ -301,6 +328,7 @@ async fn a_transcode_that_runs_out_of_attempts_marks_the_file_failed_and_tells_t
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     // An original that never decodes: the job fails for good on its first attempt.
     let (file_id, _) = uploaded(&db, &store, b"\x89PNG\r\n\x1a\nnot really", "image/png").await;
@@ -403,6 +431,7 @@ async fn the_job_is_checked_under_the_fixed_emote_rules_whatever_it_carries() {
         store: Some(store.clone()),
         purge: None,
         paddle: None,
+        polar: None,
     };
     let run = || async {
         run_one(&ctx, &handlers(), limits())

@@ -115,6 +115,38 @@ where
     }
 }
 
+/// Which payment provider new shop checkouts go to (`CYEX_TV_PAYMENT_PROVIDER`). Both providers'
+/// webhooks stay live, and a refund goes to the provider the order was paid through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaymentProvider {
+    #[default]
+    Polar,
+    Paddle,
+}
+
+impl PaymentProvider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Polar => "polar",
+            Self::Paddle => "paddle",
+        }
+    }
+
+    pub fn from_source(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        match get("CYEX_TV_PAYMENT_PROVIDER")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            None | Some("") | Some("polar") => Ok(Self::Polar),
+            Some("paddle") => Ok(Self::Paddle),
+            Some(other) => Err(ConfigError::Invalid {
+                name: "CYEX_TV_PAYMENT_PROVIDER",
+                reason: format!("{other:?} is not polar or paddle"),
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -196,5 +228,13 @@ mod tests {
     fn debug_hides_the_database_url() {
         let cfg = load(&[("CYEX_TV_DATABASE_URL", "postgres://user:secret@host/db")]).unwrap();
         assert!(!format!("{cfg:?}").contains("secret"));
+    }
+
+    #[test]
+    fn payment_provider_defaults_to_polar() {
+        let load = |v: Option<&str>| PaymentProvider::from_source(|_| v.map(str::to_owned));
+        assert_eq!(load(None), Ok(PaymentProvider::Polar));
+        assert_eq!(load(Some(" Paddle ")), Ok(PaymentProvider::Paddle));
+        assert!(load(Some("stripe")).is_err());
     }
 }

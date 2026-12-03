@@ -2,9 +2,9 @@
   // The site announcement, one line under the header on every page, set by staff on
   // /admin/announcements. Flat on the page's surface with a hairline: the kind's icon and word
   // (News, Maintenance, Event), an optional small emote or badge, the line, and its link (the
-  // only accent). × closes it on this device; a new announcement shows again. It stays stuck under
-  // the header while the page scrolls (until it is closed); its height is `--announce-h`, which
-  // everything else that sticks under the header adds through `--top-h`. It never moves anything: the root layout's server
+  // only accent). × closes it on this device; a new announcement shows again. It sits under the
+  // header and scrolls away with the page (only the header is stuck, `--top-h`); its height is
+  // `--announce-h`, for what is sized to the first screen. It never moves anything: the root layout's server
   // load reads it (and this device's closed list), so it is in the first paint or not at all. A
   // prerendered page can't know it: there the browser asks, and the place is held from the first
   // paint when this device saw a live one last time (app.html's `data-announce` hint).
@@ -91,9 +91,9 @@
 </div>
 
 <style>
-  /* Stuck under the header (which sits above it); empty, it takes no room. */
-  .slot { position: sticky; top: calc(var(--nav-h) + env(safe-area-inset-top, 0px)); z-index: calc(var(--z-nav) - 1); }
-  /* Before the bar is measured (first paint), the stuck parts below assume its usual height. */
+  /* In the flow under the header, so it scrolls away; empty, it takes no room. */
+  .slot { position: relative; }
+  /* Before the bar is measured (first paint), what is sized to the first screen assumes its usual height. */
   :global(:root:has(.slot > .announce)), :global(html[data-announce]) { --announce-h: 45px; }
   .announce { background: var(--surface); border-bottom: 1px solid var(--border); }
   /* The bar's place while a prerendered page asks, when this device saw one live last time. */
@@ -108,6 +108,7 @@
   .text { flex: 1; min-width: 0; margin: 0; font-size: var(--t-nav); font-weight: 500; color: var(--text); line-height: 1.4; overflow-wrap: anywhere; }
   .go { position: relative; display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; color: var(--accent-text); font-weight: 600; white-space: nowrap; }
   .go::after { content: ''; position: absolute; inset: -4px 0; } /* 28px to hit, no layout change */
+  @media (pointer: coarse) { .go::after { inset: -12px -6px; } } /* 44px to hit */
   .go :global(svg) { transition: translate var(--fast) var(--ease); }
   .go:active { opacity: .6; }
   .close { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-right: -6px; padding: 0;

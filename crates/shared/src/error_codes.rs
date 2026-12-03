@@ -928,6 +928,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "bad_polar_product_id",
+        "Invalid Polar product ID.",
+        "Polar product IDs are lowercase UUIDs, like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90.",
+    ),
+    e(
+        "Shop",
+        "subscription_unavailable",
+        "Subscribing isn't available.",
+        "The subscription product or Polar isn't set up (503).",
+    ),
+    e(
+        "Shop",
+        "no_subscription",
+        "There is no subscription to change.",
+        "Cancelling, resuming or opening the portal without a live subscription (404).",
+    ),
+    e(
+        "Shop",
         "bad_currency",
         "Invalid currency.",
         "Currency must be a 3-letter code, such as EUR.",
@@ -1038,7 +1056,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "already_subscribed",
         "You already have a subscription.",
-        "Redeeming a checkout code that gives subscription days while a subscription runs (409).",
+        "Redeeming a checkout code that gives subscription days while a subscription runs, or starting a subscription checkout while one renews or is past due (409).",
     ),
     e(
         "Codes",

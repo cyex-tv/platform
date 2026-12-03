@@ -30,6 +30,8 @@ pub struct ItemRow {
     pub price_cents: i32,
     pub currency: String,
     pub paddle_price_id: Option<String>,
+    /// The Polar product, a UUID.
+    pub polar_product_id: Option<String>,
     pub active_from: Option<DateTime<Utc>>,
     pub active_to: Option<DateTime<Utc>>,
     pub stock_limit: Option<i32>,
@@ -59,6 +61,7 @@ pub struct ItemFields<'a> {
     pub price_cents: i32,
     pub currency: &'a str,
     pub paddle_price_id: Option<&'a str>,
+    pub polar_product_id: Option<&'a str>,
     pub active_from: Option<DateTime<Utc>>,
     pub active_to: Option<DateTime<Utc>>,
     pub stock_limit: Option<i32>,
@@ -66,8 +69,8 @@ pub struct ItemFields<'a> {
     pub sort_order: i32,
 }
 
-const ITEM: &str = "id, name, description, price_cents, currency, paddle_price_id, active_from, \
-                    active_to, stock_limit, visible, sort_order, created_by, created_at, \
+const ITEM: &str = "id, name, description, price_cents, currency, paddle_price_id, polar_product_id, \
+                    active_from, active_to, stock_limit, visible, sort_order, created_by, created_at, \
                     updated_at, deleted_at";
 
 /// The cosmetics in an item or a code batch, in the order given.
@@ -141,8 +144,9 @@ pub async fn create_item(
 ) -> DbResult<ItemRow> {
     let row: ItemRow = sqlx::query_as(&format!(
         "INSERT INTO shop_items (id, name, description, price_cents, currency, paddle_price_id,
-                                 active_from, active_to, stock_limit, visible, sort_order, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                                 polar_product_id, active_from, active_to, stock_limit, visible,
+                                 sort_order, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $13, $7, $8, $9, $10, $11, $12)
          RETURNING {ITEM}"
     ))
     .bind(new_id())
@@ -157,6 +161,7 @@ pub async fn create_item(
     .bind(fields.visible)
     .bind(fields.sort_order)
     .bind(created_by)
+    .bind(fields.polar_product_id)
     .fetch_one(&mut *conn)
     .await?;
     set_bundle(conn, "shop_item_cosmetics", "item_id", row.id, bundle).await?;
@@ -173,7 +178,7 @@ pub async fn replace_item(
     let row: ItemRow = sqlx::query_as(&format!(
         "UPDATE shop_items SET name = $2, description = $3, price_cents = $4, currency = $5,
                 paddle_price_id = $6, active_from = $7, active_to = $8, stock_limit = $9,
-                visible = $10, sort_order = $11, updated_at = now()
+                visible = $10, sort_order = $11, polar_product_id = $12, updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL
          RETURNING {ITEM}"
     ))
@@ -188,6 +193,7 @@ pub async fn replace_item(
     .bind(fields.stock_limit)
     .bind(fields.visible)
     .bind(fields.sort_order)
+    .bind(fields.polar_product_id)
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(DbError::NotFound)?;
@@ -507,7 +513,11 @@ pub struct OrderRow {
     pub provider_transaction_id: Option<String>,
     /// The item's Paddle price when the checkout started.
     pub paddle_price_id: Option<String>,
-    /// The currency Paddle gave the transaction.
+    /// The item's Polar product when the checkout started.
+    pub polar_product_id: Option<String>,
+    /// Polar's order ID, once its payment arrived.
+    pub provider_order_id: Option<String>,
+    /// The currency the provider gave the transaction.
     pub provider_currency: Option<String>,
     pub paid_total_cents: Option<i64>,
     pub paid_currency: Option<String>,
@@ -606,7 +616,7 @@ pub mod failed {
 
 const ORDER: &str = "id, account_id, recipient_id, item_id, item_name, status, amount_cents, \
                      currency, provider, provider_transaction_id, paddle_price_id, \
-                     provider_currency, paid_total_cents, \
+                     polar_product_id, provider_order_id, provider_currency, paid_total_cents, \
                      paid_currency, provider_adjustment_id, refund_reason, created_at, \
                      updated_at, paid_at, refunded_at, failed_at, checkout_url, failed_reason, \
                      refund_requested_at, refund_rejected_at, badge_ids, paint_ids, is_gift, \
@@ -622,11 +632,24 @@ pub async fn create_order(
     item: &ItemRow,
     bundle: &Bundle,
 ) -> DbResult<OrderRow> {
+    create_order_with(conn, buyer, recipient, item, bundle, "paddle").await
+}
+
+/// [`create_order`] for the payment provider (`paddle` or `polar`) the checkout goes to.
+pub async fn create_order_with(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    recipient: Uuid,
+    item: &ItemRow,
+    bundle: &Bundle,
+    provider: &str,
+) -> DbResult<OrderRow> {
     let (badges, paints) = split_bundle(bundle);
     sqlx::query_as(&format!(
         "INSERT INTO shop_orders (id, account_id, recipient_id, item_id, item_name, amount_cents, currency,
-                                  paddle_price_id, badge_ids, paint_ids, is_gift)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2 <> $3)
+                                  paddle_price_id, badge_ids, paint_ids, is_gift,
+                                  provider, polar_product_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2 <> $3, $11, $12)
          RETURNING {ORDER}"
     ))
     .bind(new_id())
@@ -639,6 +662,8 @@ pub async fn create_order(
     .bind(&item.paddle_price_id)
     .bind(&badges)
     .bind(&paints)
+    .bind(provider)
+    .bind(&item.polar_product_id)
     .fetch_one(conn)
     .await
     .map_err(|err| match err.as_database_error() {
@@ -706,7 +731,7 @@ pub async fn lock_order(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Or
     .await?)
 }
 
-/// Locks the order of a Paddle transaction.
+/// Locks the order of a provider's transaction (Paddle's transaction, Polar's checkout).
 pub async fn lock_order_by_transaction(
     conn: &mut PgConnection,
     transaction_id: &str,
@@ -717,6 +742,36 @@ pub async fn lock_order_by_transaction(
     .bind(transaction_id)
     .fetch_optional(conn)
     .await?)
+}
+
+/// Locks the Polar order a payment or refund names.
+pub async fn lock_order_by_provider_order(
+    conn: &mut PgConnection,
+    provider_order_id: &str,
+) -> DbResult<Option<OrderRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ORDER} FROM shop_orders WHERE provider_order_id = $1 FOR UPDATE"
+    ))
+    .bind(provider_order_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Keeps Polar's order ID on the order its payment fulfilled.
+pub async fn set_provider_order(
+    conn: &mut PgConnection,
+    id: Uuid,
+    provider_order_id: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_orders SET provider_order_id = $2, updated_at = now()
+          WHERE id = $1 AND provider_order_id IS NULL",
+    )
+    .bind(id)
+    .bind(provider_order_id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 pub async fn mark_paid(
@@ -889,7 +944,7 @@ pub async fn to_cancel(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<Orde
     Ok(sqlx::query_as(&format!(
         "SELECT {ORDER} FROM shop_orders
           WHERE status = 'failed' AND failed_reason IN ('replaced', 'expired')
-            AND provider_transaction_id IS NOT NULL
+            AND provider = 'paddle' AND provider_transaction_id IS NOT NULL
             AND provider_canceled_at IS NULL AND cancel_failed_at IS NULL
           ORDER BY id LIMIT $1"
     ))
@@ -1036,6 +1091,7 @@ mod tests {
             price_cents: 100,
             currency: "EUR".into(),
             paddle_price_id: None,
+            polar_product_id: None,
             active_from: None,
             active_to: None,
             stock_limit: None,

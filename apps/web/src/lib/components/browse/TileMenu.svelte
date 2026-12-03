@@ -365,8 +365,8 @@
   .find input { width: 100%; height: 28px; padding: 0 8px 0 28px; border: 1px solid var(--border-strong); border-radius: var(--radius);
     background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-small); }
   .find input::-webkit-search-cancel-button { display: none; }
-  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
-  .sets { max-height: min(360px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
+  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .sets { max-height: min(360px, 60dvh); overflow-y: auto; overscroll-behavior: contain; }
   .grp { padding: 6px 8px 3px; font-size: var(--t-fine); font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grp span { font-weight: 400; color: var(--dim); }
   .set .lbl { display: flex; align-items: center; gap: 6px; }

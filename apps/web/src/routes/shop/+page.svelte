@@ -7,7 +7,7 @@
   // toolbar (kinds, order). Public, signed out too.
   // The address holds the state: ?item=<id> is the open item (to share, and to come back to after
   // signing in), ?kind= the filter. Under 1100px there is no panel: the item opens in a dialog and
-  // the "how it works" panel follows the grid. Paying happens in Paddle's window; CheckoutStatus
+  // the "how it works" panel follows the grid. Paying happens in the payment provider's window; CheckoutStatus
   // shows the wait and the result above the grid.
   import { tick } from 'svelte';
   import { goto, invalidateAll } from '$app/navigation';
@@ -165,7 +165,7 @@
     <FactList
       items={[
         { label: 'Visible', value: 'In Twitch and Kick chat for everyone with the extension' },
-        { label: 'Payments', value: 'Paddle' },
+        { label: 'Payments', value: 'Polar' },
         { label: 'Delivery', value: 'Right after payment is confirmed' },
         { label: 'Gifts', value: 'Available for any Twitch or Kick account that has signed in to cyex.tv' },
       ]}
