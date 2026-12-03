@@ -247,7 +247,7 @@
       <ProfileHeader {account} {relation} profile={data.profile} seed={data.look} {actions} facts={false} flat />
     {/snippet}
     {#snippet tabs()}
-      <LinkTabs label="{name}’s profile" items={tabList} />
+      <div class="strip" class:deciding={holdsDefaultTab(asked, session.known)}><LinkTabs label="{name}’s profile" items={tabList} /></div>
     {/snippet}
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -320,7 +320,7 @@
      knows which: for someone who was signed in last time (app.html's hint) the tab area waits, as a quiet block of
      the tab's usual size, until the session answers. Signed-out visitors can't be either, so they never wait. */
   :global(html[data-signed]) .body.deciding { position: relative; min-height: 70svh; }
-  :global(html[data-signed]) .body.deciding > :global(*) { visibility: hidden; }
+  :global(html[data-signed]) .body.deciding > :global(*), :global(html[data-signed]) .strip.deciding { visibility: hidden; }
   :global(html[data-signed]) .body.deciding::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 240px; background: var(--surface-hover);
     border-radius: var(--radius-card); animation: deciding-pulse 1.4s ease-in-out infinite alternate; }
   @keyframes deciding-pulse { from { opacity: .45; } to { opacity: .9; } }
