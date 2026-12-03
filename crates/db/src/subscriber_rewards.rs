@@ -556,6 +556,9 @@ pub struct Given {
     pub new: bool,
 }
 
+/// One ledger row a run wrote: account, badge, paint, months, newly held.
+type GivenRow = (Uuid, Option<Uuid>, Option<Uuid>, i32, bool);
+
 /// Gives one launched reward to everyone who qualifies (or only `account`), at most `limit`
 /// (account, cosmetic) pairs. Records first, then the entitlements; each new entitlement
 /// notifies its account once. Safe to run twice and side by side (`ON CONFLICT DO NOTHING`).
@@ -573,7 +576,7 @@ pub async fn give(
     } else {
         format!("Subscriber reward: {} months", reward.min_months)
     };
-    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i32, bool)> = sqlx::query_as(&format!(
+    let rows: Vec<GivenRow> = sqlx::query_as(&format!(
         "WITH e AS ({ELIGIBLE}),
          want AS (
              SELECT e.account_id, e.months, i.badge_id, i.paint_id

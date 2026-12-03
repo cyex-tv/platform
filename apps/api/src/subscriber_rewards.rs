@@ -296,8 +296,6 @@ pub async fn preview(
     min_months: u32,
     raw_items: &[SubscriberRewardItemRef],
 ) -> ApiResult<SubscriberRewardPreview> {
-    let min = months(min_months)?;
-    let wanted = items(raw_items)?;
     let mut conn = errors::conn(state).await?;
     require_any(
         &mut conn,
@@ -305,6 +303,8 @@ pub async fn preview(
         &[permissions::COSMETICS_SUBSCRIBER_REWARDS],
     )
     .await?;
+    let min = months(min_months)?;
+    let wanted = items(raw_items)?;
     let (accounts, cosmetics) = db::preview(&mut conn, min, &wanted)
         .await
         .map_err(db_error)?;
@@ -354,6 +354,13 @@ pub async fn create(
     caller: &Caller,
     input: &SubscriberRewardInput,
 ) -> ApiResult<SubscriberReward> {
+    let mut conn = errors::conn(state).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::COSMETICS_SUBSCRIBER_REWARDS],
+    )
+    .await?;
     let min = months(input.min_months)?;
     let note = note(input.note.as_deref())?;
     let wanted = items(&input.items)?;
@@ -363,13 +370,6 @@ pub async fn create(
         None,
         Utc::now(),
     )?;
-    let mut conn = errors::conn(state).await?;
-    require_any(
-        &mut conn,
-        caller,
-        &[permissions::COSMETICS_SUBSCRIBER_REWARDS],
-    )
-    .await?;
     crate::cosmetics::rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let row = db::create(
@@ -410,10 +410,6 @@ pub async fn update(
     id: &str,
     input: &SubscriberRewardInput,
 ) -> ApiResult<SubscriberReward> {
-    let id = parse_id(id)?;
-    let min = months(input.min_months)?;
-    let note = note(input.note.as_deref())?;
-    let wanted = items(&input.items)?;
     let mut conn = errors::conn(state).await?;
     require_any(
         &mut conn,
@@ -421,6 +417,10 @@ pub async fn update(
         &[permissions::COSMETICS_SUBSCRIBER_REWARDS],
     )
     .await?;
+    let id = parse_id(id)?;
+    let min = months(input.min_months)?;
+    let note = note(input.note.as_deref())?;
+    let wanted = items(&input.items)?;
     crate::cosmetics::rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = db::get(&mut tx, id)
