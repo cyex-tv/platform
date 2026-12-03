@@ -425,7 +425,8 @@ pub async fn search_with_total(
     } else if (ids.len() as i64) < q.limit {
         q.offset + ids.len() as i64
     } else if let Some(total) = known_total {
-        total
+        // A full page is more than a kept total may know of: never let it end the paging early.
+        known_total_for_full_page(total, q.offset, ids.len())
     } else {
         let total: i64 = bind_search!(sqlx::query_scalar(&count_sql(q)), &text, &pattern, &tags, q)
             .fetch_one(&mut *conn)
@@ -443,6 +444,12 @@ pub async fn search_with_total(
         },
         counted,
     ))
+}
+
+/// The total to report for a full page when it comes from a kept (possibly stale) count: at least
+/// one more than the page reaches, so `more` stays true and a new page can be asked for.
+fn known_total_for_full_page(known: i64, offset: i64, page_len: usize) -> i64 {
+    known.max(offset + page_len as i64 + 1)
 }
 
 /// The header search: up to `limit` emote IDs for `text` (trimmed, at most 100 characters; empty
@@ -769,6 +776,14 @@ pub async fn trending_rank(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_full_page_with_a_stale_total_still_has_more() {
+        // Kept total 40, page 2 of 20 is full: the real count has grown, so there is a page 3.
+        assert!(40 < known_total_for_full_page(40, 20, 20));
+        // A total ahead of the page is kept as it is.
+        assert_eq!(known_total_for_full_page(100, 20, 20), 100);
+    }
+
     use super::*;
 
     fn tags(list: &[&str]) -> Vec<String> {
