@@ -179,21 +179,8 @@ async fn fallback_platform(conn: &mut PgConnection, account: Uuid) -> ApiResult<
         .map(|i| i.platform))
 }
 
-/// Uploads in the last hour (audited ones).
-async fn recent_uploads(conn: &mut PgConnection, account: Uuid) -> ApiResult<i64> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM audit_log
-          WHERE actor_account_id = $1 AND action = 'avatar.uploaded'
-            AND created_at > now() - interval '1 hour'",
-    )
-    .bind(account)
-    .fetch_one(conn)
-    .await
-    .map_err(sqlx_error)
-}
-
-/// What an upload must pass before its bytes are looked at: a subscriber, not stopped by
-/// staff, under the hourly cap.
+/// Who may upload at all: a subscriber, not stopped by staff. Read-only: the upload route asks
+/// it before taking in the body, and the upload asks again under the account lock.
 pub async fn may_upload(conn: &mut PgConnection, account: Uuid) -> ApiResult<()> {
     if !subscriptions::is_subscriber(conn, account)
         .await
@@ -207,19 +194,35 @@ pub async fn may_upload(conn: &mut PgConnection, account: Uuid) -> ApiResult<()>
     {
         return Err(restricted(r.until));
     }
-    if recent_uploads(conn, account).await? >= i64::from(UPLOADS_PER_HOUR) {
+    Ok(())
+}
+
+/// Counts an upload attempt under the account lock, before its bytes are looked at: two
+/// uploads at once can't both pass the cap, and a refused file uses the allowance too.
+pub async fn claim_attempt(conn: &mut PgConnection, account: Uuid) -> ApiResult<()> {
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    db::lock_account(&mut tx, account).await.map_err(db_error)?;
+    may_upload(&mut tx, account).await?;
+    if db::recent_attempts(&mut tx, account)
+        .await
+        .map_err(db_error)?
+        >= i64::from(UPLOADS_PER_HOUR)
+    {
         return Err(errors::rate_limited(
             "You can upload up to 10 profile pictures an hour. Try again later.",
         ));
     }
-    Ok(())
+    db::record_attempt(&mut tx, account)
+        .await
+        .map_err(db_error)?;
+    tx.commit().await.map_err(sqlx_error)
 }
 
 /// Checks and stores an uploaded picture and makes it current. Its files are made by the worker.
 pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult<MyAvatars> {
     let account = caller.account_id;
     let mut conn = errors::conn(state).await?;
-    may_upload(&mut conn, account).await?;
+    claim_attempt(&mut conn, account).await?;
     drop(conn);
     let Some(store) = state.store.clone() else {
         return Err(ApiError::unavailable("Uploads aren't available right now."));
@@ -247,6 +250,9 @@ pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     db::lock_content(&mut tx, &sha256).await.map_err(db_error)?;
+    // A restriction placed or a subscription ended while the file was checked counts.
+    db::lock_account(&mut tx, account).await.map_err(db_error)?;
+    may_upload(&mut tx, account).await?;
     let unavailable = |err: cyex_tv_storage::StorageError| {
         tracing::error!(error = %err, "storing a profile picture failed");
         ApiError::unavailable("Uploads aren't available right now.")
@@ -430,14 +436,44 @@ async fn may_act(
     Ok(())
 }
 
+/// Whether the caller may take a picture away from this other holder of the same bytes: not the
+/// owner's, and only from an account ranked below the caller (as `may_act` for the target).
+async fn may_take_from(
+    state: &AppState,
+    tx: &mut PgConnection,
+    caller: &Caller,
+    holder: Uuid,
+) -> ApiResult<bool> {
+    if holder == caller.account_id {
+        return Ok(true);
+    }
+    if state
+        .auth
+        .is_owner(tx, holder)
+        .await
+        .map_err(ApiError::from)?
+    {
+        return Ok(false);
+    }
+    let highest = cyex_tv_db::roles::highest_position(tx, holder)
+        .await
+        .map_err(db_error)?;
+    Ok(actor(tx, caller).await?.may_act_on(highest).is_ok())
+}
+
 /// Removes the account's current picture, as content: every account's picture of the same bytes
-/// goes, each owner is told, and the files are deleted and purged at once. Inside `tx`.
+/// goes, each owner is told, and the files are deleted and purged at once. A holder the caller
+/// may not act on (the owner, staff ranked as high or higher) keeps its picture, and then the
+/// files stay. Inside `tx`; the target was checked by `may_act`.
 async fn remove_in(
+    state: &AppState,
     tx: &mut PgConnection,
     caller: &Caller,
     account: Uuid,
     why: &str,
 ) -> ApiResult<bool> {
+    // An upload still waiting for its files doesn't become the picture afterwards.
+    db::cancel_pending(tx, account).await.map_err(db_error)?;
     let choice = db::choice(tx, account).await.map_err(db_error)?;
     let Some(current) = choice.current_avatar_id else {
         return Ok(false);
@@ -448,7 +484,19 @@ async fn remove_in(
     db::lock_content(tx, &avatar.sha256)
         .await
         .map_err(db_error)?;
-    let gone = db::delete_content(tx, &avatar.sha256)
+    let mut allowed = vec![account];
+    let mut kept = false;
+    for holder in db::holders(tx, &avatar.sha256).await.map_err(db_error)? {
+        if holder == account {
+            continue;
+        }
+        if may_take_from(state, tx, caller, holder).await? {
+            allowed.push(holder);
+        } else {
+            kept = true;
+        }
+    }
+    let gone = db::delete_content(tx, &avatar.sha256, &allowed)
         .await
         .map_err(db_error)?;
     let mut owners: Vec<Uuid> = gone.iter().map(|a| a.account_id).collect();
@@ -464,7 +512,9 @@ async fn remove_in(
         .await
         .map_err(db_error)?;
     }
-    queue_delete(tx, &avatar.sha256, true).await?;
+    if !kept {
+        queue_delete(tx, &avatar.sha256, true).await?;
+    }
     record_audit(
         tx,
         caller.account_id,
@@ -474,6 +524,7 @@ async fn remove_in(
                 Some(json!({
                     "reason": why,
                     "accounts": owners.iter().map(|o| ids::to_text(*o)).collect::<Vec<_>>(),
+                    "files_kept": kept,
                 })),
             )
             .subject(Some(account)),
@@ -495,7 +546,7 @@ pub async fn remove(
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     may_act(state, &mut tx, caller, account, permissions::AVATARS_REMOVE).await?;
-    let removed = remove_in(&mut tx, caller, account, &why).await?;
+    let removed = remove_in(state, &mut tx, caller, account, &why).await?;
     tx.commit().await.map_err(sqlx_error)?;
     Ok(removed)
 }
@@ -546,7 +597,7 @@ pub async fn restrict(
     )
     .await?;
     if remove_current {
-        remove_in(&mut tx, caller, account, &why).await?;
+        remove_in(state, &mut tx, caller, account, &why).await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
     admin_in(&mut conn, account).await

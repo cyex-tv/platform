@@ -54,11 +54,27 @@ CREATE TABLE avatar_restrictions (
 
 CREATE INDEX avatar_restrictions_account ON avatar_restrictions (account_id, created_at DESC);
 
--- The two new permissions go to every role that holds the general user-moderation permission
--- (`users.restrict`), saying what that role says, so moderators keep working.
+-- Upload attempts, for the hourly cap (10): written before the file is looked at, so a refused
+-- file uses the allowance too. Rows older than an hour mean nothing; erase deletes them.
+CREATE TABLE avatar_upload_attempts (
+    account_id uuid NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    at         timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX avatar_upload_attempts_account ON avatar_upload_attempts (account_id, at DESC);
+
+-- The two new permissions go to every role that had the ability before, saying what that role
+-- said (as 20270102000701): removing to roles with the general user-moderation permission
+-- (`users.restrict`), restricting also to roles that may restrict uploads
+-- (`users.restrict_uploads`). A role that allowed one of them allows the new one; a role that
+-- only denied them denies it. So moderators keep working and nobody gains anything else.
 INSERT INTO role_permissions (role_id, permission, effect)
-SELECT rp.role_id, t.new, rp.effect
+SELECT DISTINCT ON (rp.role_id, t.new) rp.role_id, t.new, rp.effect
   FROM role_permissions rp
-  CROSS JOIN (VALUES ('avatars.remove'), ('avatars.restrict')) AS t (new)
- WHERE rp.permission = 'users.restrict'
+  JOIN (VALUES
+        ('avatars.remove', 'users.restrict'),
+        ('avatars.restrict', 'users.restrict'),
+        ('avatars.restrict', 'users.restrict_uploads')
+       ) AS t (new, old) ON rp.permission = t.old
+ ORDER BY rp.role_id, t.new, (rp.effect = 'allow') DESC
 ON CONFLICT DO NOTHING;

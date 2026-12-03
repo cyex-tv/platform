@@ -205,6 +205,7 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         // Profile pictures (ADR 0051): the pictures go in `erase_account` (their files are
         // queued there); its restrictions go, and others' forget who placed or lifted them.
         "DELETE FROM avatar_restrictions WHERE account_id = $1",
+        "DELETE FROM avatar_upload_attempts WHERE account_id = $1",
         "UPDATE avatar_restrictions SET created_by = NULL WHERE created_by = $1",
         "UPDATE avatar_restrictions SET lifted_by = NULL WHERE lifted_by = $1",
         "DELETE FROM identities WHERE account_id = $1",

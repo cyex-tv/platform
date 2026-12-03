@@ -219,10 +219,7 @@ pub async fn set_current(
         == 1;
     if done {
         // Your pick wins over an upload still waiting for its files.
-        sqlx::query("UPDATE account_avatars SET use_when_ready = false WHERE account_id = $1 AND use_when_ready")
-            .bind(account)
-            .execute(conn)
-            .await?;
+        cancel_pending(conn, account).await?;
     }
     Ok(done)
 }
@@ -248,12 +245,27 @@ pub async fn delete(conn: &mut PgConnection, account: Uuid, id: Uuid) -> DbResul
     .await?)
 }
 
-/// Deletes every account's picture with these bytes (a staff removal of the content). The rows.
-pub async fn delete_content(conn: &mut PgConnection, sha256: &[u8]) -> DbResult<Vec<Avatar>> {
+/// The accounts with a picture of these bytes.
+pub async fn holders(conn: &mut PgConnection, sha256: &[u8]) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT account_id FROM account_avatars WHERE sha256 = $1 ORDER BY account_id",
+    )
+    .bind(sha256)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Deletes these accounts' pictures with these bytes (a staff removal of the content). The rows.
+pub async fn delete_content(
+    conn: &mut PgConnection,
+    sha256: &[u8],
+    accounts: &[Uuid],
+) -> DbResult<Vec<Avatar>> {
     Ok(sqlx::query_as(&format!(
-        "DELETE FROM account_avatars WHERE sha256 = $1 RETURNING {AVATAR}"
+        "DELETE FROM account_avatars WHERE sha256 = $1 AND account_id = ANY($2) RETURNING {AVATAR}"
     ))
     .bind(sha256)
+    .bind(accounts)
     .fetch_all(conn)
     .await?)
 }
@@ -402,7 +414,9 @@ pub async fn running_restriction(
     .await?)
 }
 
-/// Places a restriction; one running is lifted by the same person first.
+/// Places a restriction; one running is lifted by the same person first. The account row is
+/// locked, so an upload checking the restriction under the same lock sees it, and an upload
+/// still waiting for its files no longer becomes the picture.
 pub async fn restrict(
     conn: &mut PgConnection,
     account: Uuid,
@@ -410,6 +424,8 @@ pub async fn restrict(
     reason: &str,
     by: Uuid,
 ) -> DbResult<Restriction> {
+    lock_account(conn, account).await?;
+    cancel_pending(conn, account).await?;
     lift(conn, account, by).await?;
     Ok(sqlx::query_as(&format!(
         "INSERT INTO avatar_restrictions (id, account_id, until, reason, created_by)
@@ -436,6 +452,62 @@ pub async fn lift(conn: &mut PgConnection, account: Uuid, by: Uuid) -> DbResult<
     .await?
     .rows_affected()
         > 0)
+}
+
+/// Locks the account row for the rest of the transaction (uploads, restrictions).
+pub async fn lock_account(conn: &mut PgConnection, account: Uuid) -> DbResult<()> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// An upload still waiting for its files no longer becomes the account's picture.
+pub async fn cancel_pending(conn: &mut PgConnection, account: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE account_avatars SET use_when_ready = false WHERE account_id = $1 AND use_when_ready",
+    )
+    .bind(account)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Upload attempts in the last hour (each counted before its file is looked at).
+pub async fn recent_attempts(conn: &mut PgConnection, account: Uuid) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM avatar_upload_attempts
+          WHERE account_id = $1 AND at > now() - interval '1 hour'",
+    )
+    .bind(account)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Counts an upload attempt (and forgets this account's attempts older than an hour).
+pub async fn record_attempt(conn: &mut PgConnection, account: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "DELETE FROM avatar_upload_attempts WHERE account_id = $1 AND at <= now() - interval '1 hour'",
+    )
+    .bind(account)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("INSERT INTO avatar_upload_attempts (account_id) VALUES ($1)")
+        .bind(account)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Every restriction of an account, newest first (data export).
+pub async fn restrictions(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Restriction>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {RESTRICTION} FROM avatar_restrictions WHERE account_id = $1 ORDER BY created_at DESC"
+    ))
+    .bind(account)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Every restriction of an account (erase).

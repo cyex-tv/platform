@@ -554,3 +554,184 @@ async fn erase_removes_the_pictures_and_queues_their_files() {
     assert_eq!(w.jobs(avatars::DELETE_JOB).await, 1);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn a_removal_spares_holders_the_caller_may_not_act_on() {
+    let w = world!();
+    let ann = w.subscriber("8601").await;
+    let same = png(80, 80, 11);
+    w.upload(&ann, &same).await;
+    w.finish(&ann).await;
+    // Staff of the same rank as the moderator (position 10) has the same bytes.
+    let peer = w.staff("8602", &["users.view"]).await;
+    w.subscribe(&peer).await;
+    let (_, body) = w.upload(&peer, &same).await;
+    assert_eq!(body["pictures"][0]["state"], "ready", "{body}");
+    let mod_ = w.staff("8603", &["avatars.remove"]).await;
+    let r = w
+        .gql(Some(&mod_), REMOVE, json!({ "a": ann.tid(), "r": "nsfw" }))
+        .await;
+    assert_eq!(r["data"]["removeAccountAvatar"], true, "{r}");
+    // Ann's goes; the peer keeps theirs, and so the files stay.
+    assert_eq!(w.profile_avatar(&ann).await["avatarCustom"], Value::Null);
+    assert!(w.profile_avatar(&peer).await["avatarCustom"].is_object());
+    assert_eq!(w.jobs(avatars::DELETE_JOB).await, 0);
+    let mut conn = w.db.conn().await;
+    let kept: Value = sqlx::query_scalar(
+        "SELECT after_json->'files_kept' FROM audit_log WHERE action = 'avatar.removed'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(kept, true);
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE kind = 'account.avatar_removed' AND account_id = $1",
+    )
+    .bind(peer.id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(told, 0);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_removal_or_stop_cancels_an_upload_waiting_for_its_files() {
+    let w = world!();
+    let ann = w.subscriber("8701").await;
+    w.upload(&ann, &png(70, 70, 1)).await;
+    w.finish(&ann).await;
+    // A second upload waits for its files; staff remove the current one meanwhile.
+    w.upload(&ann, &png(70, 70, 2)).await;
+    let mod_ = w
+        .staff("8702", &["avatars.remove", "avatars.restrict"])
+        .await;
+    let r = w
+        .gql(Some(&mod_), REMOVE, json!({ "a": ann.tid(), "r": "nsfw" }))
+        .await;
+    assert_eq!(r["data"]["removeAccountAvatar"], true, "{r}");
+    w.finish(&ann).await;
+    let r = w.gql(Some(&ann), MINE, json!({})).await;
+    assert_eq!(r["data"]["myAvatars"]["currentId"], Value::Null, "{r}");
+
+    // A stop does the same.
+    let bob = w.subscriber("8703").await;
+    w.upload(&bob, &png(70, 70, 3)).await;
+    let r = w
+        .gql(
+            Some(&mod_),
+            RESTRICT,
+            json!({ "a": bob.tid(), "r": "spam" }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.finish(&bob).await;
+    let r = w.gql(Some(&bob), MINE, json!({})).await;
+    assert_eq!(r["data"]["myAvatars"]["currentId"], Value::Null, "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn refused_files_use_the_hourly_allowance() {
+    let w = world!();
+    let ann = w.subscriber("8801").await;
+    for _ in 0..10 {
+        let (status, _) = w.upload(&ann, b"not a picture").await;
+        assert_ne!(status, StatusCode::ACCEPTED);
+    }
+    let (status, body) = w.upload(&ann, &png(64, 64, 5)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_stopped_account_is_refused_before_the_body_is_read() {
+    let w = world!();
+    let ann = w.subscriber("8901").await;
+    let mod_ = w.staff("8902", &["avatars.restrict"]).await;
+    w.gql(
+        Some(&mod_),
+        RESTRICT,
+        json!({ "a": ann.tid(), "r": "spam" }),
+    )
+    .await;
+    // Over the size cap: refused for the stop, not for the size.
+    let (status, body) = w.upload(&ann, &vec![0u8; 9 * 1024 * 1024]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"], "avatar_restricted");
+    // No attempt was counted for it.
+    let mut conn = w.db.conn().await;
+    assert_eq!(
+        avatars::recent_attempts(&mut conn, ann.id).await.unwrap(),
+        0
+    );
+    drop(conn);
+    // Not a subscriber: the same.
+    let bob = w.user("8903").await;
+    let (status, body) = w.upload(&bob, &vec![0u8; 9 * 1024 * 1024]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"], "subscription_required");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn the_data_export_lists_pictures_and_stops() {
+    let w = world!();
+    let ann = w.subscriber("9001").await;
+    w.upload(&ann, &png(64, 64, 6)).await;
+    w.finish(&ann).await;
+    let mod_ = w.staff("9002", &["avatars.restrict"]).await;
+    w.gql(
+        Some(&mod_),
+        RESTRICT,
+        json!({ "a": ann.tid(), "r": "spam" }),
+    )
+    .await;
+    let r = w
+        .gql(Some(&ann), "mutation { exportMyData }", json!({}))
+        .await;
+    let doc: Value = serde_json::from_str(
+        r["data"]["exportMyData"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}")),
+    )
+    .unwrap();
+    let pics = &doc["profile_pictures"];
+    assert_eq!(pics["show_animated"], true, "{doc}");
+    assert_eq!(pics["pictures"].as_array().unwrap().len(), 1);
+    assert_eq!(pics["pictures"][0]["current"], true);
+    assert_eq!(pics["pictures"][0]["state"], "ready");
+    assert_eq!(pics["pictures"][0]["sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(doc["avatar_restrictions"][0]["reason"], "spam");
+    // Who placed it isn't in the export.
+    assert!(!doc.to_string().contains(&mod_.tid()));
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_blocked_account_shows_its_connection_picture() {
+    let w = world!();
+    let ann = w.subscriber("9101").await;
+    w.upload(&ann, &png(64, 64, 9)).await;
+    w.finish(&ann).await;
+    let mut conn = w.db.conn().await;
+    let before = cyex_tv_db::reads::summaries(&mut conn, &[ann.id])
+        .await
+        .unwrap();
+    assert!(before[&ann.id].custom_sha256.is_some());
+    sqlx::query("UPDATE accounts SET blocked_at = now() WHERE id = $1")
+        .bind(ann.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let after = cyex_tv_db::reads::summaries(&mut conn, &[ann.id])
+        .await
+        .unwrap();
+    assert_eq!(after[&ann.id].custom_sha256, None);
+    assert_eq!(
+        after[&ann.id].avatar.as_deref(),
+        Some("https://twitch.example.test/9101.png")
+    );
+    drop(conn);
+    w.db.close().await;
+}

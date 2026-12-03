@@ -622,6 +622,11 @@ async fn upload_avatar(
 ) -> ApiResult<(StatusCode, Json<MyAvatars>)> {
     let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
     no_app_scope(&caller)?;
+    // Refuse a non-subscriber or a stopped account before taking in up to 8 MB.
+    {
+        let mut conn = crate::errors::conn(&state).await?;
+        avatars::may_upload(&mut conn, caller.account_id).await?;
+    }
     let limits = cyex_tv_media::AvatarRules::limits();
     let bad_form = |message: &str| ApiError::new(StatusCode::BAD_REQUEST, "bad_form", message);
     let mut file: Option<Vec<u8>> = None;
