@@ -36,7 +36,7 @@ type Documents = {
     "\n  query PendingDeletion {\n    pendingDeletion {\n      requestedAt\n      eraseAfter\n      displayName\n      avatar\n    }\n  }\n": typeof types.PendingDeletionDocument,
     "\n  mutation RestoreAccount {\n    restoreAccount\n  }\n": typeof types.RestoreAccountDocument,
     "\n  query MyRoles {\n    me {\n      id\n      roles {\n        id\n        name\n        public\n        invisible\n        color\n      }\n    }\n  }\n": typeof types.MyRolesDocument,
-    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.MeDocument,
+    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      avatar\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.MeDocument,
     "\n  query AccountActivity($accountId: String!, $before: String, $limit: Int, $filter: ActivityFilter) {\n    accountActivityPage(accountId: $accountId, before: $before, limit: $limit, filter: $filter) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        editor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": typeof types.AccountActivityDocument,
     "\n  query EmoteActivity($emoteId: String!, $before: String, $limit: Int, $actorId: String) {\n    emoteActivityPage(emoteId: $emoteId, before: $before, limit: $limit, actorId: $actorId) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": typeof types.EmoteActivityDocument,
     "\n  fragment AdminEventFields on EmoteEvent {\n    id\n    slug\n    title\n    description\n    state\n    claimFrom\n    claimUntil\n    claimRoleId\n    claimRoleName\n    claimOpen\n    holderCount\n    createdAt\n    updatedAt\n    set {\n      id\n      name\n      capacity\n      slotsUsed\n      emotes {\n        name\n        emote {\n          id\n          name\n        }\n      }\n    }\n    banner {\n      ...CosmeticImageFields\n    }\n    badges {\n      id\n      name\n    }\n    paints {\n      id\n      name\n    }\n  }\n": typeof types.AdminEventFieldsFragmentDoc,
@@ -60,6 +60,18 @@ type Documents = {
     "\n  mutation AssignRole($accountId: String!, $roleId: String!) {\n    assignRole(accountId: $accountId, roleId: $roleId)\n  }\n": typeof types.AssignRoleDocument,
     "\n  mutation UnassignRole($accountId: String!, $roleId: String!) {\n    unassignRole(accountId: $accountId, roleId: $roleId)\n  }\n": typeof types.UnassignRoleDocument,
     "\n  query Audit(\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $before: String\n    $limit: Int\n  ) {\n    auditLog(\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      before: $before\n      limit: $limit\n    ) {\n      id\n      actorId\n      action\n      targetKind\n      targetId\n      before\n      after\n      createdAt\n    }\n  }\n": typeof types.AuditDocument,
+    "\n  fragment AvatarFiles on CustomAvatar {\n    animated\n    animatedPreferred\n    staticUrl\n    animatedUrl\n    sizes {\n      size\n      staticUrl\n      animatedUrl\n    }\n  }\n": typeof types.AvatarFilesFragmentDoc,
+    "\n  fragment AvatarPictureFields on AvatarPicture {\n    id\n    state\n    error\n    animated\n    width\n    height\n    createdAt\n    files {\n      ...AvatarFiles\n    }\n  }\n": typeof types.AvatarPictureFieldsFragmentDoc,
+    "\n  fragment MyAvatarsFields on MyAvatars {\n    subscribed\n    currentId\n    animated\n    fallbackPlatform\n    fallbackAvatar\n    blocked {\n      until\n    }\n    limits {\n      maxBytes\n      maxSide\n      maxFrames\n      maxDurationMs\n      history\n      uploadsPerHour\n    }\n    pictures {\n      ...AvatarPictureFields\n    }\n  }\n": typeof types.MyAvatarsFieldsFragmentDoc,
+    "\n  query MyAvatars {\n    myAvatars {\n      ...MyAvatarsFields\n    }\n  }\n": typeof types.MyAvatarsDocument,
+    "\n  mutation SetAvatar($id: String) {\n    setAvatar(id: $id) {\n      ...MyAvatarsFields\n    }\n  }\n": typeof types.SetAvatarDocument,
+    "\n  mutation SetAvatarAnimated($animated: Boolean!) {\n    setAvatarAnimated(animated: $animated) {\n      ...MyAvatarsFields\n    }\n  }\n": typeof types.SetAvatarAnimatedDocument,
+    "\n  mutation DeleteAvatar($id: String!) {\n    deleteAvatar(id: $id) {\n      ...MyAvatarsFields\n    }\n  }\n": typeof types.DeleteAvatarDocument,
+    "\n  fragment AdminAvatarFields on AdminAvatar {\n    shown\n    pictures\n    current {\n      ...AvatarPictureFields\n    }\n    restriction {\n      id\n      until\n      reason\n      createdAt\n      createdBy {\n        id\n        displayName\n      }\n    }\n  }\n": typeof types.AdminAvatarFieldsFragmentDoc,
+    "\n  query AccountAvatar($accountId: String!) {\n    accountAvatar(accountId: $accountId) {\n      ...AdminAvatarFields\n    }\n  }\n": typeof types.AccountAvatarDocument,
+    "\n  mutation RemoveAccountAvatar($accountId: String!, $reason: String!) {\n    removeAccountAvatar(accountId: $accountId, reason: $reason)\n  }\n": typeof types.RemoveAccountAvatarDocument,
+    "\n  mutation RestrictAvatarUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {\n    restrictAvatarUploads(accountId: $accountId, reason: $reason, until: $until, removeCurrent: $removeCurrent) {\n      ...AdminAvatarFields\n    }\n  }\n": typeof types.RestrictAvatarUploadsDocument,
+    "\n  mutation LiftAvatarRestriction($accountId: String!) {\n    liftAvatarRestriction(accountId: $accountId) {\n      ...AdminAvatarFields\n    }\n  }\n": typeof types.LiftAvatarRestrictionDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.ChannelDocument,
     "\n  query ChannelActivatableSets($platform: Platform!, $id: String!) {\n    channelActivatableSets(platform: $platform, id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      sets {\n        id\n        name\n        visibility\n        capacity\n        slotsUsed\n      }\n    }\n  }\n": typeof types.ChannelActivatableSetsDocument,
     "\n  fragment CosmeticImageFields on CosmeticImage {\n    id\n    kind\n    host\n    animated\n    ready\n    width\n    height\n    files {\n      name\n      width\n      height\n      isStatic\n    }\n  }\n": typeof types.CosmeticImageFieldsFragmentDoc,
@@ -290,7 +302,7 @@ const documents: Documents = {
     "\n  query PendingDeletion {\n    pendingDeletion {\n      requestedAt\n      eraseAfter\n      displayName\n      avatar\n    }\n  }\n": types.PendingDeletionDocument,
     "\n  mutation RestoreAccount {\n    restoreAccount\n  }\n": types.RestoreAccountDocument,
     "\n  query MyRoles {\n    me {\n      id\n      roles {\n        id\n        name\n        public\n        invisible\n        color\n      }\n    }\n  }\n": types.MyRolesDocument,
-    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": types.MeDocument,
+    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      avatar\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": types.MeDocument,
     "\n  query AccountActivity($accountId: String!, $before: String, $limit: Int, $filter: ActivityFilter) {\n    accountActivityPage(accountId: $accountId, before: $before, limit: $limit, filter: $filter) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        editor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": types.AccountActivityDocument,
     "\n  query EmoteActivity($emoteId: String!, $before: String, $limit: Int, $actorId: String) {\n    emoteActivityPage(emoteId: $emoteId, before: $before, limit: $limit, actorId: $actorId) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": types.EmoteActivityDocument,
     "\n  fragment AdminEventFields on EmoteEvent {\n    id\n    slug\n    title\n    description\n    state\n    claimFrom\n    claimUntil\n    claimRoleId\n    claimRoleName\n    claimOpen\n    holderCount\n    createdAt\n    updatedAt\n    set {\n      id\n      name\n      capacity\n      slotsUsed\n      emotes {\n        name\n        emote {\n          id\n          name\n        }\n      }\n    }\n    banner {\n      ...CosmeticImageFields\n    }\n    badges {\n      id\n      name\n    }\n    paints {\n      id\n      name\n    }\n  }\n": types.AdminEventFieldsFragmentDoc,
@@ -314,6 +326,18 @@ const documents: Documents = {
     "\n  mutation AssignRole($accountId: String!, $roleId: String!) {\n    assignRole(accountId: $accountId, roleId: $roleId)\n  }\n": types.AssignRoleDocument,
     "\n  mutation UnassignRole($accountId: String!, $roleId: String!) {\n    unassignRole(accountId: $accountId, roleId: $roleId)\n  }\n": types.UnassignRoleDocument,
     "\n  query Audit(\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $before: String\n    $limit: Int\n  ) {\n    auditLog(\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      before: $before\n      limit: $limit\n    ) {\n      id\n      actorId\n      action\n      targetKind\n      targetId\n      before\n      after\n      createdAt\n    }\n  }\n": types.AuditDocument,
+    "\n  fragment AvatarFiles on CustomAvatar {\n    animated\n    animatedPreferred\n    staticUrl\n    animatedUrl\n    sizes {\n      size\n      staticUrl\n      animatedUrl\n    }\n  }\n": types.AvatarFilesFragmentDoc,
+    "\n  fragment AvatarPictureFields on AvatarPicture {\n    id\n    state\n    error\n    animated\n    width\n    height\n    createdAt\n    files {\n      ...AvatarFiles\n    }\n  }\n": types.AvatarPictureFieldsFragmentDoc,
+    "\n  fragment MyAvatarsFields on MyAvatars {\n    subscribed\n    currentId\n    animated\n    fallbackPlatform\n    fallbackAvatar\n    blocked {\n      until\n    }\n    limits {\n      maxBytes\n      maxSide\n      maxFrames\n      maxDurationMs\n      history\n      uploadsPerHour\n    }\n    pictures {\n      ...AvatarPictureFields\n    }\n  }\n": types.MyAvatarsFieldsFragmentDoc,
+    "\n  query MyAvatars {\n    myAvatars {\n      ...MyAvatarsFields\n    }\n  }\n": types.MyAvatarsDocument,
+    "\n  mutation SetAvatar($id: String) {\n    setAvatar(id: $id) {\n      ...MyAvatarsFields\n    }\n  }\n": types.SetAvatarDocument,
+    "\n  mutation SetAvatarAnimated($animated: Boolean!) {\n    setAvatarAnimated(animated: $animated) {\n      ...MyAvatarsFields\n    }\n  }\n": types.SetAvatarAnimatedDocument,
+    "\n  mutation DeleteAvatar($id: String!) {\n    deleteAvatar(id: $id) {\n      ...MyAvatarsFields\n    }\n  }\n": types.DeleteAvatarDocument,
+    "\n  fragment AdminAvatarFields on AdminAvatar {\n    shown\n    pictures\n    current {\n      ...AvatarPictureFields\n    }\n    restriction {\n      id\n      until\n      reason\n      createdAt\n      createdBy {\n        id\n        displayName\n      }\n    }\n  }\n": types.AdminAvatarFieldsFragmentDoc,
+    "\n  query AccountAvatar($accountId: String!) {\n    accountAvatar(accountId: $accountId) {\n      ...AdminAvatarFields\n    }\n  }\n": types.AccountAvatarDocument,
+    "\n  mutation RemoveAccountAvatar($accountId: String!, $reason: String!) {\n    removeAccountAvatar(accountId: $accountId, reason: $reason)\n  }\n": types.RemoveAccountAvatarDocument,
+    "\n  mutation RestrictAvatarUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {\n    restrictAvatarUploads(accountId: $accountId, reason: $reason, until: $until, removeCurrent: $removeCurrent) {\n      ...AdminAvatarFields\n    }\n  }\n": types.RestrictAvatarUploadsDocument,
+    "\n  mutation LiftAvatarRestriction($accountId: String!) {\n    liftAvatarRestriction(accountId: $accountId) {\n      ...AdminAvatarFields\n    }\n  }\n": types.LiftAvatarRestrictionDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.ChannelDocument,
     "\n  query ChannelActivatableSets($platform: Platform!, $id: String!) {\n    channelActivatableSets(platform: $platform, id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      sets {\n        id\n        name\n        visibility\n        capacity\n        slotsUsed\n      }\n    }\n  }\n": types.ChannelActivatableSetsDocument,
     "\n  fragment CosmeticImageFields on CosmeticImage {\n    id\n    kind\n    host\n    animated\n    ready\n    width\n    height\n    files {\n      name\n      width\n      height\n      isStatic\n    }\n  }\n": types.CosmeticImageFieldsFragmentDoc,
@@ -610,7 +634,7 @@ export function graphql(source: "\n  query MyRoles {\n    me {\n      id\n      
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n"): typeof import('./graphql').MeDocument;
+export function graphql(source: "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      avatar\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n"): typeof import('./graphql').MeDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -703,6 +727,54 @@ export function graphql(source: "\n  mutation UnassignRole($accountId: String!, 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query Audit(\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $before: String\n    $limit: Int\n  ) {\n    auditLog(\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      before: $before\n      limit: $limit\n    ) {\n      id\n      actorId\n      action\n      targetKind\n      targetId\n      before\n      after\n      createdAt\n    }\n  }\n"): typeof import('./graphql').AuditDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment AvatarFiles on CustomAvatar {\n    animated\n    animatedPreferred\n    staticUrl\n    animatedUrl\n    sizes {\n      size\n      staticUrl\n      animatedUrl\n    }\n  }\n"): typeof import('./graphql').AvatarFilesFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment AvatarPictureFields on AvatarPicture {\n    id\n    state\n    error\n    animated\n    width\n    height\n    createdAt\n    files {\n      ...AvatarFiles\n    }\n  }\n"): typeof import('./graphql').AvatarPictureFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment MyAvatarsFields on MyAvatars {\n    subscribed\n    currentId\n    animated\n    fallbackPlatform\n    fallbackAvatar\n    blocked {\n      until\n    }\n    limits {\n      maxBytes\n      maxSide\n      maxFrames\n      maxDurationMs\n      history\n      uploadsPerHour\n    }\n    pictures {\n      ...AvatarPictureFields\n    }\n  }\n"): typeof import('./graphql').MyAvatarsFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyAvatars {\n    myAvatars {\n      ...MyAvatarsFields\n    }\n  }\n"): typeof import('./graphql').MyAvatarsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetAvatar($id: String) {\n    setAvatar(id: $id) {\n      ...MyAvatarsFields\n    }\n  }\n"): typeof import('./graphql').SetAvatarDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetAvatarAnimated($animated: Boolean!) {\n    setAvatarAnimated(animated: $animated) {\n      ...MyAvatarsFields\n    }\n  }\n"): typeof import('./graphql').SetAvatarAnimatedDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteAvatar($id: String!) {\n    deleteAvatar(id: $id) {\n      ...MyAvatarsFields\n    }\n  }\n"): typeof import('./graphql').DeleteAvatarDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment AdminAvatarFields on AdminAvatar {\n    shown\n    pictures\n    current {\n      ...AvatarPictureFields\n    }\n    restriction {\n      id\n      until\n      reason\n      createdAt\n      createdBy {\n        id\n        displayName\n      }\n    }\n  }\n"): typeof import('./graphql').AdminAvatarFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountAvatar($accountId: String!) {\n    accountAvatar(accountId: $accountId) {\n      ...AdminAvatarFields\n    }\n  }\n"): typeof import('./graphql').AccountAvatarDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RemoveAccountAvatar($accountId: String!, $reason: String!) {\n    removeAccountAvatar(accountId: $accountId, reason: $reason)\n  }\n"): typeof import('./graphql').RemoveAccountAvatarDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RestrictAvatarUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {\n    restrictAvatarUploads(accountId: $accountId, reason: $reason, until: $until, removeCurrent: $removeCurrent) {\n      ...AdminAvatarFields\n    }\n  }\n"): typeof import('./graphql').RestrictAvatarUploadsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation LiftAvatarRestriction($accountId: String!) {\n    liftAvatarRestriction(accountId: $accountId) {\n      ...AdminAvatarFields\n    }\n  }\n"): typeof import('./graphql').LiftAvatarRestrictionDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
