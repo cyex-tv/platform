@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterOf, relative, toItem } from './activity';
-import { ownerTabs, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
+import { holdsDefaultTab, ownerTabs, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
 
 const now = Date.UTC(2026, 10, 17, 12, 0, 0);
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
@@ -92,6 +92,11 @@ describe('profile rows', () => {
       const section = sectionFrom(none, sectionsFor(r, true));
       expect(profileTabs('a1', r, section, '/users/a1', true).filter((t) => t.current)).toHaveLength(1);
     }
+  });
+  it('holds a bare address until the session is known, never one that names a tab', () => {
+    expect(holdsDefaultTab(null, false)).toBe(true);
+    expect(holdsDefaultTab(null, true)).toBe(false);
+    expect(holdsDefaultTab('sets', false)).toBe(false);
   });
   it('falls back to the first tab for sections the viewer lacks', () => {
     expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(NOBODY, true))).toBe('active');

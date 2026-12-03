@@ -33,7 +33,7 @@
     let gone = false;
     import('lenis').then(({ default: Lenis }) => {
       if (gone) return;
-      // In-page links (the hero's Get the extension, the cue) land under the stuck header and bar.
+      // In-page links (the hero's Get the extension, the cue) land under the stuck header.
       const top = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-h')) || 56;
       lenis = new Lenis({ autoRaf: true, lerp: 0.12, anchors: { offset: -(top() + 20) } });
     });
@@ -129,7 +129,7 @@
   .landing { max-width: 1480px; margin-inline: auto; }
   /* Hero: copy beside the logo, straight on the page (the logo above the copy on phones). */
   .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 580px); align-content: center; align-items: center; gap: 24px 64px;
-    min-height: calc(100svh - var(--top-h) - var(--rail-gap)); padding-block: 48px 96px; }
+    min-height: calc(100svh - var(--top-h) - var(--announce-h) - var(--rail-gap)); padding-block: 48px 96px; }
   /* The way down: centred at the hero's foot, a slow nudge while it waits (none under reduced motion). */
   .cue { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; display: grid; place-items: center; width: 44px; height: 44px;
     border-radius: 50%; color: var(--dim); transition: color var(--fast); animation: cue 2.4s var(--ease) infinite; }

@@ -12,7 +12,12 @@ export type Line = {
   text: string;
   /** A page it makes sense to open, or null. */
   href: string | null;
+  /** What the row shows instead of the icon: the emote's picture or a person's avatar. Absent: the icon. */
+  pic?: NotePic;
 };
+
+/** Who or what a notification is about, by ID: its picture is looked up (`note-pictures.ts`). */
+export type NotePic = { kind: 'emote'; id: string } | { kind: 'person'; id: string };
 
 /** The payload as an object, or an empty one when it isn't JSON or isn't an object. */
 export function parsePayload(payload: string | null | undefined): Record<string, unknown> {
@@ -54,8 +59,29 @@ function approvalStates(listing: ReturnType<typeof approval>, personal: ReturnTy
 }
 const withReason = (sentence: string, reason: string | null) => (reason ? `${sentence} Reason: ${iso(reason)}` : sentence);
 
-/** What a notification says, which icon it gets and where it leads. Unknown kinds get a neutral line. */
+/** The picture a notification can show: an emote for the emote kinds, the other person for editor ones. */
+export function pictureOf(kind: string, payload: string | null | undefined): NotePic | undefined {
+  const d = parsePayload(payload);
+  if (kind.startsWith('editor.')) {
+    const who = id(d, d.role === 'owner' ? 'editor_id' : 'owner_id');
+    return who ? { kind: 'person', id: who } : undefined;
+  }
+  if (kind.startsWith('emote.') && kind !== 'emote.import_finished') {
+    const emote = id(d, 'emote_id');
+    return emote ? { kind: 'emote', id: emote } : undefined;
+  }
+  return undefined;
+}
+
+/** What a notification says, which icon it gets, where it leads and what it shows. */
 export function describe(kind: string, payload: string | null | undefined): Line {
+  const line = describeText(kind, payload);
+  const pic = pictureOf(kind, payload);
+  return pic ? { ...line, pic } : line;
+}
+
+/** What a notification says, which icon it gets and where it leads. Unknown kinds get a neutral line. */
+function describeText(kind: string, payload: string | null | undefined): Line {
   const d = parsePayload(payload);
   const name = str(d, 'name', 100);
   const emote = id(d, 'emote_id');

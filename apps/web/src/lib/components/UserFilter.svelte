@@ -415,7 +415,7 @@
   .field { display: flex; align-items: center; gap: 6px; width: var(--uf-w); max-width: 100%; height: var(--ctl-h, 32px); padding: 0 8px 0 10px;
     border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); color: var(--muted); cursor: text;
     transition: border-color var(--dur-color), color var(--dur-color); }
-  .field.on, .field:focus-within { border-color: var(--border-strong); color: var(--text); outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+  .field.on, .field:focus-within { border-color: var(--border-strong); color: var(--text); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .field :global(svg) { flex: none; }
   input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small); }
   input:focus, input:focus-visible { outline: none; }
