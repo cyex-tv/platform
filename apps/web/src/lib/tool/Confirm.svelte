@@ -13,7 +13,7 @@
   import { tick, type Snippet } from 'svelte';
   import { createAttachmentKey } from 'svelte/attachments';
   import { pop } from '$lib/motion';
-  import { bubbleText } from './confirm';
+  import { boxOn, bubbleText, placeBubble, type Box, type BubbleSide } from './confirm';
 
   let {
     label,
@@ -30,10 +30,12 @@
   let button = $state<HTMLElement>();
   let bubble = $state<HTMLDivElement>();
   let yes = $state<HTMLButtonElement>();
-  let above = $state(false);
+  let side = $state<BubbleSide>('below');
   let top = $state(0);
   let left = $state(0);
   let tail = $state(20);
+  // Which physical edge the tail sits on when the bubble is beside the trigger ('' otherwise).
+  let wing = $state<'' | 'left' | 'right'>('');
 
   const EDGE = 8;
   const GAP = 8;
@@ -68,14 +70,29 @@
     }
     const w = bubble.offsetWidth;
     const h = bubble.offsetHeight;
-    if (flip) {
-      const below = innerHeight - t.bottom - GAP - EDGE;
-      above = h > below && t.top - GAP - EDGE > below;
+    const rtl = getComputedStyle(bubble).direction === 'rtl';
+    if (!flip) {
+      // Scrolling or resizing keeps the side chosen on open; only the coordinates follow.
+      ({ left, top, tail } = boxOn(side, t, w, h, innerWidth, innerHeight, GAP, EDGE, rtl));
+      return;
     }
-    const x = Math.min(Math.max(t.left + t.width / 2 - w / 2, EDGE), Math.max(EDGE, innerWidth - EDGE - w));
-    left = Math.round(x);
-    tail = Math.round(Math.min(Math.max(t.left + t.width / 2 - x, 10), Math.max(10, w - 10)));
-    top = Math.round(Math.max(EDGE, Math.min(above ? t.top - GAP - h : t.bottom + GAP, innerHeight - EDGE - h)));
+    const p = placeBubble(t, w, h, innerWidth, innerHeight, GAP, EDGE, rtl, neighbours(t));
+    side = p.side;
+    ({ left, top, tail } = p);
+    wing = side === 'start' || side === 'end' ? ((side === 'start') !== rtl ? 'left' : 'right') : '';
+  }
+
+  /** Boxes of the other visible controls near the trigger, which the bubble should not sit on. */
+  function neighbours(t: DOMRect): Box[] {
+    const near = 260;
+    const out: Box[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [role="button"], [role="menuitem"]')) {
+      if (el === button || button?.contains(el) || el.contains(button ?? null) || bubble?.contains(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.right < t.left - near || r.left > t.right + near || r.bottom < t.top - near || r.top > t.bottom + near) continue;
+      out.push(r);
+    }
+    return out;
   }
 
   $effect(() => {
@@ -139,7 +156,7 @@
     <button class="ui-btn danger" class:small type="button" disabled={busy} {...triggerProps}>{label}</button>
   {/if}
   {#if open}
-    <div class="bubble" class:above class:bare={!text.note} {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"
+    <div class="bubble" class:above={side === 'above'} class:wing-left={wing === 'left'} class:wing-right={wing === 'right'} class:bare={!text.note} {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"
       bind:this={bubble} style:top="{top}px" style:left="{left}px" style:--tail="{tail}px" in:pop out:pop={{ duration: 100 }}>
       {#if text.note}<p class="note">{text.note}</p>{/if}
       <button class="ui-btn danger armed small yes" type="button" bind:this={yes} onclick={go}>{text.action}</button>
@@ -156,6 +173,8 @@
     max-width: calc(100vw - 16px); overflow: visible; border: 1px solid var(--border-strong); border-radius: var(--radius);
     background: var(--elevated); box-shadow: var(--shadow-pop); color: var(--text); transform-origin: var(--tail) 0; }
   .bubble.above { transform-origin: var(--tail) 100%; }
+  .bubble.wing-left { transform-origin: 100% var(--tail); }
+  .bubble.wing-right { transform-origin: 0 var(--tail); }
   .bubble:focus { outline: none; }
   /* With no note the button is the whole bubble: no outer box, just the opaque red-tinted action
      and its tail in the same colours. */
@@ -170,5 +189,10 @@
   .tail { position: absolute; left: var(--tail); top: -5px; width: 8px; height: 8px; translate: -50% 0; rotate: 45deg;
     background: var(--elevated); border-left: 1px solid var(--border-strong); border-top: 1px solid var(--border-strong); }
   .above .tail { top: auto; bottom: -5px; border: 0; border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
+  /* Beside the trigger: the tail sits on the edge facing it, at the trigger's height. */
+  .wing-left .tail, .wing-right .tail { top: var(--tail); translate: 0 -50%; border: 0; }
+  .wing-left .tail { left: auto; right: -5px; border-top: 1px solid var(--border-strong); border-right: 1px solid var(--border-strong); }
+  .wing-right .tail { left: -5px; border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
+  .bare.wing-left .tail, .bare.wing-right .tail { border-color: var(--red); }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .bubble { border-color: var(--muted); } .bubble .yes.yes { border-color: var(--red); } }
 </style>

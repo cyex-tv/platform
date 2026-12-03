@@ -17,9 +17,11 @@
     groups: RailGroup[];
     /** The signed-in account, for the "Your profile" foot. */
     me?: string | null;
+    /** The account isn't known yet (the server's first paint too): the rail shows placeholder rows. */
+    loading?: boolean;
     children: Snippet;
   };
-  let { groups, me = null, children }: Props = $props();
+  let { groups, me = null, loading = false, children }: Props = $props();
 
   // Groups the reader folded, by label; a group holding the current row stays open.
   let closed = $state<Record<string, boolean>>({});
@@ -33,6 +35,8 @@
   const shown = (c: number | string | undefined) => (typeof c === 'number' ? fmt(c) : c);
 
   let sheet = $state(false);
+  // Placeholder rows (label widths in %) for the rail before the permissions say which rows it has.
+  const SKELETON_ROWS = [58, 44, 66, 52, 40, 62, 48, 56];
 </script>
 
 {#snippet rows(onpick?: () => void)}
@@ -70,7 +74,13 @@
 <div class="wrap adm-shell">
   <aside class="rail" aria-label="Admin sections" use:fitSticky>
     <div class="head"><span class="label">Admin</span><span class="ui-chip">Staff</span></div>
-    {@render rows()}
+    {#if loading}
+      <div class="nav" aria-hidden="true" data-testid="rail-skeleton">
+        {#each SKELETON_ROWS as w, i (i)}<span class="row sk"><span class="ui-skeleton ic"></span><span class="ui-skeleton tx" style:width="{w}%"></span></span>{/each}
+      </div>
+    {:else}
+      {@render rows()}
+    {/if}
     {#if me}
       <a class="foot" href="/users/{me}"><Icon name="circle-user" /><span class="lbl">Your profile</span><Icon name="chevron-right" size={14} /></a>
     {/if}
@@ -119,6 +129,9 @@
     transition: background-color var(--fast), color var(--fast); }
   .row :global(svg) { flex: none; color: var(--dim); transition: color var(--fast); }
   .nested .row { padding-left: 34px; }
+  .sk { pointer-events: none; }
+  .sk .ic { flex: none; width: 16px; height: 16px; border-radius: var(--radius-sm); }
+  .sk .tx { flex: none; height: 10px; border-radius: var(--radius-sm); }
   .toggle { cursor: pointer; font-size: var(--t-fine); font-weight: 600; }
   .toggle:disabled { cursor: default; }
   .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
