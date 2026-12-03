@@ -100,6 +100,37 @@ async fn row_of(
         .filter(|r| r.polar_subscription_id.is_none()))
 }
 
+/// Whether a paid subscription order is what we sell: the configured subscription product, in
+/// the currency Polar gave the checkout (when stored), and more than nothing (a 100 % discount
+/// or a free plan of the same organisation buys no time).
+pub fn matches_subscription(
+    row: &PolarSubscriptionRow,
+    product: Option<&str>,
+    data: &Value,
+) -> Result<(), &'static str> {
+    let expected = product.ok_or("no subscription product set up")?;
+    let ordered = data["product_id"]
+        .as_str()
+        .or_else(|| data["product"]["id"].as_str());
+    if ordered != Some(expected) {
+        return Err("another product");
+    }
+    if let Some(currency) = row.currency.as_deref()
+        && data["currency"]
+            .as_str()
+            .map(str::to_ascii_uppercase)
+            .as_deref()
+            != Some(currency)
+    {
+        return Err("another currency");
+    }
+    match data["total_amount"].as_i64() {
+        Some(total) if total > 0 => Ok(()),
+        Some(_) => Err("nothing paid"),
+        None => Err("no amount"),
+    }
+}
+
 /// `order.paid` of a subscription order: the first payment (`subscription_create`) and every
 /// renewal (`subscription_cycle`) add one period ending when Polar's billing period does,
 /// after a period still running. A replay adds nothing. Proration and one-off orders
@@ -107,9 +138,12 @@ async fn row_of(
 ///
 /// An order Polar refunded in full before its payment was handled here grants nothing (audited
 /// as `shop.subscription_paid_after_refund`); its subscription is revoked if it wasn't yet.
+/// An order that isn't for `product` (the configured subscription product), in the checkout's
+/// currency and for more than nothing grants nothing either (`shop.subscription_mismatch`).
 pub async fn order_paid(
     conn: &mut PgConnection,
     data: &Value,
+    product: Option<&str>,
     after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     let Some(sub_id) = subscription_id(data) else {
@@ -132,6 +166,30 @@ pub async fn order_paid(
     };
     if db::was_refunded(conn, order_id).await.map_err(db_error)? {
         return paid_after_refund(conn, &row, sub_id, order_id, after).await;
+    }
+    if let Err(why) = matches_subscription(&row, product, data) {
+        tracing::warn!(order = %order_id, why, "polar subscription order doesn't match; nothing granted");
+        return record_audit(
+            conn,
+            None,
+            Audit::new(
+                "shop.subscription_mismatch",
+                "account",
+                &ids::to_text(row.account_id),
+            )
+            .change(
+                None,
+                Some(json!({
+                    "polar_order_id": order_id,
+                    "polar_subscription_id": sub_id,
+                    "reason": why,
+                    "product_id": data["product_id"],
+                    "currency": data["currency"],
+                    "total_amount": data["total_amount"],
+                })),
+            ),
+        )
+        .await;
     }
     let seen = seen(&row, sub_id, &data["subscription"], data);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
@@ -449,4 +507,63 @@ pub async fn order_refunded(
         ),
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRODUCT: &str = "7c1d9a40-2b3e-4f56-8a07-1e9d3c5b6a21";
+
+    fn row(currency: Option<&str>) -> PolarSubscriptionRow {
+        let now = Utc::now();
+        PolarSubscriptionRow {
+            id: Uuid::nil(),
+            account_id: Uuid::nil(),
+            checkout_id: "checkout_1".into(),
+            polar_subscription_id: Some("sub_1".into()),
+            polar_customer_id: None,
+            status: "active".into(),
+            current_period_end: None,
+            cancel_at_period_end: false,
+            created_at: now,
+            updated_at: now,
+            currency: currency.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_subscription_order_has_to_be_ours_in_its_currency_and_paid() {
+        let paid = |product: &str, currency: &str, total: i64| json!({ "product_id": product, "currency": currency, "total_amount": total });
+        let eur = row(Some("EUR"));
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "eur", 300)),
+            Ok(())
+        );
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid("cheaper", "eur", 100)),
+            Err("another product")
+        );
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "jpy", 300)),
+            Err("another currency")
+        );
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "eur", 0)),
+            Err("nothing paid")
+        );
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &json!({ "product_id": PRODUCT, "currency": "eur" })),
+            Err("no amount")
+        );
+        assert_eq!(
+            matches_subscription(&eur, None, &paid(PRODUCT, "eur", 300)),
+            Err("no subscription product set up")
+        );
+        // A row from before the currency was stored: not checked.
+        assert_eq!(
+            matches_subscription(&row(None), Some(PRODUCT), &paid(PRODUCT, "usd", 300)),
+            Ok(())
+        );
+    }
 }

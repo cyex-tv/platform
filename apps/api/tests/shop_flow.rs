@@ -3968,6 +3968,45 @@ async fn polar_subscription_orders_add_one_period_each() {
 }
 
 #[tokio::test]
+async fn polar_subscription_orders_must_be_the_product_in_its_currency_and_paid() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("615").await;
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    // Another product of the same organisation, through our checkout: nothing granted.
+    let mut cheaper = sub_order(Some(&checkout), "sub_1", "order_c0", "subscription_create", end);
+    cheaper["product_id"] = json!("another-product");
+    assert_eq!(w.polar_hook("c0", "order.paid", cheaper).await, StatusCode::OK);
+    assert!(w.periods(buyer.id).await.is_empty());
+    assert_eq!(w.billing(&buyer).await["state"], "NONE");
+    let rows = w.audits("shop.subscription_mismatch").await;
+    assert_eq!(rows[0]["reason"], "another product", "{rows:?}");
+
+    let paid = sub_order(Some(&checkout), "sub_1", "order_c1", "subscription_create", end);
+    assert_eq!(w.polar_hook("c1", "order.paid", paid).await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await.len(), 1);
+
+    // Renewals that cost nothing, or are in another currency than the checkout's, add no time.
+    let mut free = sub_order(None, "sub_1", "order_c2", "subscription_cycle", end + Duration::days(30));
+    free["total_amount"] = json!(0);
+    assert_eq!(w.polar_hook("c2", "order.paid", free).await, StatusCode::OK);
+    let mut yen = sub_order(None, "sub_1", "order_c3", "subscription_cycle", end + Duration::days(30));
+    yen["currency"] = json!("jpy");
+    assert_eq!(w.polar_hook("c3", "order.paid", yen).await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await.len(), 1);
+    let rows = w.audits("shop.subscription_mismatch").await;
+    let reasons: Vec<&str> = rows.iter().map(|r| r["reason"].as_str().unwrap()).collect();
+    assert_eq!(reasons, ["another product", "nothing paid", "another currency"]);
+
+    // The right renewal still adds its period.
+    let cycle = sub_order(None, "sub_1", "order_c4", "subscription_cycle", end + Duration::days(30));
+    assert_eq!(w.polar_hook("c4", "order.paid", cycle).await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await.len(), 2);
+}
+
+#[tokio::test]
 async fn polar_subscription_cancel_keeps_the_paid_time_and_can_be_resumed() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
         return;

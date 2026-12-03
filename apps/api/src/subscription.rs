@@ -123,7 +123,13 @@ pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionC
     // The account is found by this ID when the payment arrives. Saved after Polar made the
     // checkout; when saving fails the checkout is never used (a payment would be audited and
     // refunded by hand).
-    db::insert_pending(&mut conn, caller.account_id, &checkout.id)
+    // Upper case, three letters: what the column takes. Anything else isn't stored (and not
+    // checked later).
+    let currency = checkout
+        .currency
+        .as_deref()
+        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
+    db::insert_pending(&mut conn, caller.account_id, &checkout.id, currency)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, checkout = %checkout.id, "subscription checkout not saved");

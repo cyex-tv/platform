@@ -21,27 +21,33 @@ pub struct PolarSubscriptionRow {
     pub cancel_at_period_end: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// The currency Polar gave the checkout; its orders have to be in it. `None` on rows made
+    /// before it was stored (not checked then).
+    pub currency: Option<String>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
-    current_period_end, cancel_at_period_end, created_at, updated_at";
+    current_period_end, cancel_at_period_end, created_at, updated_at, currency";
 
 /// Statuses of Polar's that mean it may still renew or be paid for.
 pub const LIVE: [&str; 5] = ["active", "trialing", "past_due", "unpaid", "incomplete"];
 
-/// Records a checkout the site just made for an account.
+/// Records a checkout the site just made for an account, with the currency Polar gave it.
 pub async fn insert_pending(
     conn: &mut PgConnection,
     account: Uuid,
     checkout_id: &str,
+    currency: Option<&str>,
 ) -> DbResult<PolarSubscriptionRow> {
     Ok(sqlx::query_as(&format!(
-        "INSERT INTO polar_subscriptions (id, account_id, checkout_id) VALUES ($1, $2, $3)
+        "INSERT INTO polar_subscriptions (id, account_id, checkout_id, currency)
+         VALUES ($1, $2, $3, $4)
          RETURNING {ROW}"
     ))
     .bind(new_id())
     .bind(account)
     .bind(checkout_id)
+    .bind(currency)
     .fetch_one(conn)
     .await?)
 }
