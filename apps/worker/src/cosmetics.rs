@@ -243,11 +243,16 @@ mod tests {
             .unwrap();
         let mut keys = store.keys();
         keys.sort();
+        // Every size in WebP; AVIF beside it only where the encoder kept one (smaller).
         let mut want: Vec<String> = ["1x", "2x", "4x", "128", "256", "512", "original"]
             .iter()
-            .flat_map(|stem| {
-                ["avif", "webp"].map(|ext| format!("cosmetics/badges/abcd/{stem}.{ext}"))
-            })
+            .map(|stem| format!("cosmetics/badges/abcd/{stem}.webp"))
+            .chain(
+                encoded
+                    .avif
+                    .iter()
+                    .map(|v| format!("cosmetics/badges/abcd/{}", v.name)),
+            )
             .collect();
         want.sort();
         assert_eq!(keys, want);
@@ -328,10 +333,19 @@ mod tests {
         assert!(names.contains(&"1x.webp") && names.contains(&"4x_static.webp"));
         // Small enough to animate at every size.
         assert!(names.contains(&"512.webp") && names.contains(&"512_static.webp"));
-        // A still AVIF at every size; an animated one only where it beats the animated WebP
-        // (ADR 0012, amended), never for the lossless original.
-        let stills = encoded.avif.iter().filter(|v| v.is_static).count();
-        assert_eq!(stills, 7);
+        // A still AVIF only where it is smaller than the still WebP; an animated one only where
+        // it beats the animated WebP (ADR 0012, amended), never for the lossless original.
+        for v in encoded.avif.iter().filter(|v| v.is_static) {
+            let webp = encoded
+                .webp
+                .iter()
+                .find(|w| w.name == v.name.replace(".avif", ".webp"));
+            assert!(
+                webp.is_some_and(|w| v.bytes.len() < w.bytes.len()),
+                "{}",
+                v.name
+            );
+        }
         for v in encoded.avif.iter().filter(|v| !v.is_static) {
             assert_ne!(v.name, "original.avif");
             let webp = encoded

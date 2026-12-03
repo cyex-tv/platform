@@ -75,7 +75,7 @@
 <style>
   .rename { width: 100%; min-width: 0; margin: 0; padding: 0 6px; border: 1px solid var(--accent-border, var(--border-strong)); border-radius: var(--radius-btn);
     background: var(--bg); color: var(--text); font: inherit; font-weight: 600; }
-  .rename:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+  .rename:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .row { height: 28px; font-size: inherit; }
   .title { height: 44px; margin-left: -7px; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
   @media (hover: none) and (pointer: coarse) { .rename { font-size: 16px; } }

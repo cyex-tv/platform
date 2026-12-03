@@ -16,7 +16,7 @@
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
 
   const MAX = 12;
   const LEN = 200;
@@ -58,11 +58,11 @@
   // pointer crosses its neighbours. `said` is what a screen reader hears.
   let said = $state('');
   let menu = $state<number | null>(null);
-  function moveTo(i: number, to: number | null, focus: 'grip' | 'more' | null = null) {
+  function moveTo(i: number, to: number | null, focus: 'grip' | 'more' | null = null, announce = true) {
     if (to === null) return;
     const row = rows[i];
     rows = moved(rows, i, to);
-    said = movedNote(row.text.trim() || `Reason ${i + 1}`, to, rows.length);
+    if (announce) said = movedNote(row.text.trim() || `Reason ${i + 1}`, to, rows.length);
     if (focus) void tick().then(() => list?.querySelectorAll<HTMLElement>(`.${focus}`)[to]?.focus());
   }
   function fromMenu(i: number, how: 'up' | 'down' | 'top' | 'bottom') {
@@ -83,10 +83,15 @@
   // The drag, by hand: the pointer is followed on the window (a row that moves in the list would
   // drop a capture), and the row takes the place of the one the pointer is over.
   let dragging = $state<number | null>(null);
+  // Takes off the window listeners of a drag in progress: a new drag, or the page closing mid-drag.
+  let endDrag: (() => void) | null = null;
+  onDestroy(() => endDrag?.());
   function startDrag(ev: PointerEvent, key: number) {
     if (ev.button !== 0 || !list) return;
     ev.preventDefault();
+    endDrag?.();
     dragging = key;
+    const startAt = rows.findIndex((r) => r.key === key);
     const move = (e: PointerEvent) => {
       const from = rows.findIndex((r) => r.key === key);
       const boxes = [...list!.children].map((li) => {
@@ -94,14 +99,22 @@
         return { top: b.top, height: b.height };
       });
       const to = indexAt(e.clientY, boxes);
-      if (from >= 0 && to >= 0 && to !== from) moveTo(from, to);
+      if (from >= 0 && to >= 0 && to !== from) moveTo(from, to, null, false);
     };
-    const end = () => {
-      dragging = null;
+    const stop = () => {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', end);
       removeEventListener('pointercancel', end);
     };
+    const end = () => {
+      dragging = null;
+      endDrag = null;
+      stop();
+      // Said once, on the drop: not at every row the pointer crossed.
+      const now = rows.findIndex((r) => r.key === key);
+      if (now >= 0 && now !== startAt) said = movedNote(rows[now].text.trim() || `Reason ${now + 1}`, now, rows.length);
+    };
+    endDrag = stop;
     addEventListener('pointermove', move);
     addEventListener('pointerup', end);
     addEventListener('pointercancel', end);

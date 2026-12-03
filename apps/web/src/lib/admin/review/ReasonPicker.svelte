@@ -67,6 +67,8 @@
       void submit();
       return;
     }
+    // "Discard your changes?" has taken the footer's place: a digit must not send a verdict now.
+    if (dialog.element().querySelector('footer.ask')) return;
     const inField = (ev.target as HTMLElement | null)?.closest('textarea, input');
     if (inField || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const preset = ev.shiftKey ? null : reasonOfKey(ev.key, presets);

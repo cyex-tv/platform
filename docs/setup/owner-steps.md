@@ -584,3 +584,187 @@ a free slot, then gets `503 busy` with `Retry-After: 5` and nothing is stored; t
 apps just send it again. Set a lower number on a small host (for example `2`) if uploads make
 reads slow, a higher one if `busy` shows up in the logs while the CPU is idle. Needs an API
 restart.
+
+# Owner steps 2026/12/03: let Cloudflare cache the API's public reads, and Smart Tiered Cache
+
+Optional, and safe to skip: nothing breaks without them, the API just answers every read itself.
+Both are zone settings of `cyex.tv` and touch nothing of cyex.app. The API already marks what may
+be shared: its public reads carry `Cache-Control: public, max-age=…, stale-while-revalidate=…,
+stale-if-error=…` and a strong `ETag` (ADR 0008, ADR 0035). Cloudflare does not cache JSON by
+itself, so the rule below only switches caching on for those paths and lets the origin's headers
+decide everything else. It invents no TTL.
+
+## What the rule covers, and what it leaves out
+
+Cached (all `GET`, `api.cyex.tv` only, from `apps/api/src/routes/v1.rs`):
+
+| Path | Origin `Cache-Control` (max-age) |
+|---|---|
+| `/v1/meta` | `public, max-age=60` |
+| `/v1/channels/{platform}/{id}` | 10 s (+30 s stale) |
+| `/v1/sets/{id}` and `?since=` | 30 s (+60 s stale) |
+| `/v1/sets/{id}/emotes` | 30 s |
+| `/v1/sets/global` | 300 s (+600 s stale) |
+| `/v1/emotes/{id}` (and its `301` for a merged emote) | 30 s; the `301` 300 s |
+| `GET /v1/gql?query=…` or `?extensions=…` (persisted queries, queries only) | 30 s (+60 s stale), only when signed out |
+
+Never cached, by the rule's expression:
+- Every method except `GET`: the `POST` lookups (`/v1/sets/lookup`, `/v1/channels/lookup`,
+  `/v1/personal-sets/lookup`), GraphQL `POST`, uploads, sign-in and the Paddle webhook. The
+  two `GET`-shaped lookup paths are also named in the expression, so a stray `GET` there never
+  matches.
+- Any request that carries an `Authorization` header (a developer API key, an app token, a
+  console token) or a `Cookie` header (the session). Those requests skip the cache lookup
+  entirely.
+- `/v1/gql/ws` (the live socket), `/health*`, `/metrics`, `/v1/auth/*`, `/v1/cosmetics/images*`,
+  `/v1/shop/*`. Anything not in the table is outside the rule.
+
+Left out on purpose, with the reason (found while reading the code; see the report on this
+change): `GET /v1/limits`, `GET /v1/events/{slug}`, `GET /v1/cosmetics` and
+`GET /v1/cosmetics/users`. The API's CORS layer (`apps/api/src/cors.rs`, `is_public_read`) does
+not list them as public reads, so for them the answer depends on the request's `Origin`
+(`Access-Control-Allow-Origin: https://cyex.tv` plus `Vary: origin` for the website, nothing for
+another origin or for curl). Cloudflare ignores `Vary: origin`, so one stored copy would be
+handed to everybody: the website could get a copy without the CORS header, or a chat client one
+that names the site. Fix in the API first (add those paths to `is_public_read`, so they answer
+the same for every origin as the other reads do), then add them to the rule's expression.
+
+## Create the rule
+
+Where: Cloudflare dashboard → the `cyex.tv` zone → **Caching** → **Cache Rules** (older
+dashboards: Rules → Overview → Create rule → Cache Rule) → **Create rule**.
+1. **Rule name:** `api.cyex.tv: cache public reads`.
+2. **When incoming requests match:** choose **Custom filter expression**, then **Edit
+   expression**, and replace the text with this (one expression, nothing here needs a Business
+   plan: it uses `starts_with`, `eq` and `any`, no regular expression):
+   ```
+   (http.host eq "api.cyex.tv" and http.request.method eq "GET" and (http.request.uri.path eq "/v1/meta" or http.request.uri.path eq "/v1/gql" or starts_with(http.request.uri.path, "/v1/channels/") or starts_with(http.request.uri.path, "/v1/sets/") or starts_with(http.request.uri.path, "/v1/emotes/")) and http.request.uri.path ne "/v1/channels/lookup" and http.request.uri.path ne "/v1/sets/lookup" and not any(lower(http.request.headers.names[*])[*] in {"authorization" "cookie"}))
+   ```
+   The dashboard checks the expression when you leave the box; an error there names the part.
+   In the builder view the same rule reads: Hostname equals `api.cyex.tv` AND Request Method
+   equals `GET` AND (URI Path equals … OR URI Path starts with …) AND the two `does not equal`
+   rows AND no `authorization` or `cookie` request header name. If the box refuses the header
+   part, use the fallback in "If the expression is refused" below rather than dropping it.
+3. **Then → Cache eligibility:** **Eligible for cache**.
+4. **Edge TTL:** **Use cache-control header if present, bypass cache if not**. This is the
+   important one. The other two choices are wrong here: "use default Cloudflare caching behavior
+   if not" would keep a header-less answer (an error, `429`, GraphiQL's page) for up to 120
+   minutes, and "Ignore cache-control header and use this TTL" would replace the API's own
+   TTLs. Leave **Status code TTL** empty (it overrides the origin, so a `404` or `5xx` would be
+   kept longer than the API says).
+5. **Browser TTL:** **Respect origin**.
+6. Leave everything else at its default: **Cache key** untouched (the full URL, query string
+   included, so each `?since=` and each persisted-query hash is its own entry), **Respect strong
+   ETags** on, **Serve stale content while revalidating** on (it is what makes the API's
+   `stale-while-revalidate` work), **Origin error page pass-through** off.
+7. **Place at:** First (it is the only cache rule for this host; the older rules for
+   `cdn.cyex.tv` and `upload.cyex.tv` match other hosts).
+8. **Deploy.**
+
+Plans: Free, Pro and Business all offer this exact rule. On those plans "Origin Cache Control" is
+always on (it is what makes Cloudflare obey `private`, `no-store`, `max-age` and
+`stale-while-revalidate`), and the minimum Edge TTL numbers only apply to the "ignore
+cache-control" choice we do not use, so the API's 10 s and 30 s lifetimes are kept. Only
+Enterprise can add custom cache keys (for example per header), which this rule does not need.
+Cache Reserve is not needed and not wanted.
+
+### If the expression is refused
+Use two rules instead, and keep this order (later rules win when both match): first a rule
+`api.cyex.tv: cache public reads` with the expression above minus the last line `and not
+any(…)`, settings as above; second, below it, `api.cyex.tv: never cache signed-in requests`
+with the expression `(http.host eq "api.cyex.tv" and (http.cookie ne "" or any(lower(http.request.headers.names[*])[*] in {"authorization"})))`
+and **Cache eligibility: Bypass cache**. With two rules a wrong order silently caches signed-in
+requests, so the first form (one rule that fails closed) is the one to use.
+
+## What the origin's `Vary` means here
+
+Cloudflare ignores `Vary` for caching decisions, except `Vary: Accept-Encoding`, which it handles
+itself (it keeps one copy and serves the gzip or the plain form to each client). The API sends:
+- `Vary: Accept-Encoding` on every public read: fine, nothing to do. (`/v1/meta` sends none.)
+- `Vary: Authorization` on `GET /v1/gql`, and `Vary: Accept-Encoding, Cookie, Authorization` on
+  `/v1/cosmetics`: Cloudflare would not separate those answers, so one stored copy would be
+  served to everyone. That is why the rule's last condition drops every request that has an
+  `Authorization` or a `Cookie` header before any cache lookup (`cf-cache-status: DYNAMIC`):
+  a request that names an account can neither fill the cache nor be answered from it, so the
+  ignored `Vary` can never mix two audiences. This covers developer API keys too: a key is only
+  ever sent as `Authorization: Bearer cyex_live_…` (`apps/api/src/developers.rs`), there is no
+  second key header.
+- `Vary: origin` (`cors.rs`): the API sends it only to a request that has a cookie or an
+  `Authorization` (those are the `Site` and `Public` cases, and are bypassed), or to the four
+  paths left out above. Every public read in the table, asked without those headers, gets the
+  same `Access-Control-Allow-Origin: *` whatever its `Origin`, with no `Vary: origin`; that is
+  what makes one stored copy correct for every site.
+- Other answers the API itself marks `private` (signed-in `cosmetics`) or `no-store` (GraphQL
+  errors, refused methods) are not stored by Cloudflare even if the request got through.
+- The public reads are run signed out whoever asks (`GET /v1/gql` never reads the session
+  cookie, ADR 0035; the REST reads pass no caller), so even a leaked copy would hold only public
+  data. The bypass is a second layer, not the only one.
+
+## Things to know
+- `404` answers for a missing set, channel or emote carry a short `public` lifetime (at most
+  30 s), so a typo'd ID is answered by the edge for a moment. Other errors (`400`, `429`, `5xx`)
+  carry no `Cache-Control`, so with "bypass cache if not" they are never stored.
+- `stale-if-error` is honoured by Cloudflare for `5xx` only, and `stale-while-revalidate` shows as
+  `cf-cache-status: UPDATING`.
+- A copy lives at the edge for the origin's `max-age` (10 s for a channel, 300 s for the global
+  set) and may be served stale for the `stale-while-revalidate` time after that, per
+  Cloudflare data centre. After a takedown or an urgent edit that is the delay a client can see
+  from the edge, on top of its own cache; live events push sooner. To clear it now: Caching →
+  Configuration → **Purge Cache** → **Custom Purge** → **Hostname** → `api.cyex.tv` → Purge.
+- Cached answers do not reach the API, so they do not count against a client's per-IP read limit
+  either; a client that polls through the edge gets the same answers with fewer `429`s. A hit
+  has no `RateLimit-*` headers (the API removes them from shared answers).
+
+## How to check it works
+Use `-D -` with `-o /dev/null`: a plain `curl -I` sends `HEAD`, which Cloudflare does not store.
+```
+U=https://api.cyex.tv
+# 1. Same URL twice: MISS (or EXPIRED), then HIT. Look at `age` rising on the second.
+curl -s -o /dev/null -D - $U/v1/sets/global | grep -iE "^(HTTP|cache-control|vary|cf-cache-status|age|etag)"
+curl -s -o /dev/null -D - $U/v1/sets/global | grep -iE "^(HTTP|cf-cache-status|age)"
+# 2. Persisted-query shaped GET (any query works for the check).
+curl -s -o /dev/null -D - "$U/v1/gql?query=%7B__typename%7D" | grep -iE "^(HTTP|cache-control|cf-cache-status)"
+curl -s -o /dev/null -D - "$U/v1/gql?query=%7B__typename%7D" | grep -iE "^(HTTP|cf-cache-status|age)"
+# 3. Requests that name an account are never stored or served from the cache:
+curl -s -o /dev/null -D - -H "Cookie: x=1"             $U/v1/sets/global | grep -iE "^(HTTP|cf-cache-status)"
+curl -s -o /dev/null -D - -H "Authorization: Bearer x" $U/v1/sets/global | grep -iE "^(HTTP|cf-cache-status)"
+# 4. A write-shaped or excluded request is not cached:
+curl -s -o /dev/null -D - -X POST -H "content-type: application/json" -d '{"ids":[]}' $U/v1/sets/lookup | grep -iE "^(HTTP|cf-cache-status)"
+```
+Expected: 1 prints `public, max-age=300, stale-while-revalidate=600, stale-if-error=86400`,
+`vary: Accept-Encoding`, then `cf-cache-status: MISS` and, the second time, `HIT` with an `age`.
+2 does the same with `public, max-age=30, …`. In 3 both print `cf-cache-status: DYNAMIC` (no cache
+lookup at all; the origin's answer is the same data, just uncached). 4 shows `DYNAMIC`. If 1 keeps
+printing `MISS`, check the rule is deployed and that the response has no `set-cookie`; if it
+prints `BYPASS`, the origin's answer carried `private` or `no-store` (see its `cache-control`).
+`/v1/limits` and `/v1/cosmetics` are expected to stay `DYNAMIC` for now (left out above).
+
+## How to undo
+Caching → Cache Rules → the rule `api.cyex.tv: cache public reads` → toggle it **off** (or the
+three-dot menu → **Delete**) → then Caching → Configuration → Purge Cache → Custom Purge →
+Hostname `api.cyex.tv`, so no copy outlives the rule. The API goes back to answering every read
+itself at once; nothing else changes. Re-run check 1: it prints `DYNAMIC` again.
+
+## Smart Tiered Cache
+
+Cloudflare's lower data centres ask one upper-tier data centre (chosen by its latency to your
+origin) before asking the origin, so a popular answer is fetched from the API once per upper tier,
+not once per data centre. It helps the rule above and `cdn.cyex.tv`. Free, Pro, Business and
+Enterprise all have the Smart topology; the other topologies (generic global, regional, custom)
+are Enterprise only and not needed. Cloudflare now describes it as part of Smart Shield; the
+setting keeps its place on the Tiered Cache page.
+1. Dashboard → the `cyex.tv` zone → **Caching** → **Tiered Cache**.
+2. Switch Tiered Cache to **enabled**. If the page asks for a topology, under **Upper Tier
+   Cache** choose **Smart** (not Generic Global, which is Enterprise only).
+3. Nothing else needs saving. It is zone-wide, so it also applies to `cdn.cyex.tv` (good: those
+   files are immutable) and to cached pages of `cyex.tv`.
+4. Optional: the origin is behind a Cloudflare Tunnel, which Cloudflare's page does not cover, and
+   Smart picks its upper tier from measured latency to the origin. If the server is at AWS,
+   GCP, Azure or Oracle Cloud, set **Caching** → **Tiered Cache** → **Origin Configuration** →
+   **Set Region Hint** to its region (all plans). Otherwise leave it.
+
+Check: nothing in a response header names the tier. Over a day, the share of `MISS` for
+`api.cyex.tv` on the zone's **Analytics & Logs** → **Cache** page should fall and the `Origin requests` count
+for the same traffic should drop; a first request after a change of origin or DNS records may
+be a `MISS` again while Cloudflare re-picks the tier. Undo: **Caching** → **Tiered Cache** →
+**Disable Tiered Cache**.

@@ -217,7 +217,7 @@
   .dot { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: default; }
   .dot::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px var(--bg); }
   .dot.on::after { inset: 7px; }
-  .dot:focus-visible { outline: 2px solid var(--focus-ring, var(--primary)); outline-offset: -4px; }
+  .dot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .tip { position: absolute; z-index: 1; display: grid; gap: 2px; max-width: 240px; padding: 8px 10px; transform: translate(12px, -50%); pointer-events: none;
     border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop); font-size: var(--t-fine); color: var(--text); }
   .tip.flip { transform: translate(calc(-100% - 12px), -50%); }

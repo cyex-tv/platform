@@ -522,8 +522,8 @@
   .results.dim { opacity: .55; transition-delay: .15s; }
   /* Until the grid is measured (server render, then hydration) it is cut to the page's 15 rows, so a phone's two columns of a
      120-tile page don't push the footer 60 rows down and then jump back. A row is the tile's height (EmoteTile: 163.7px) and the grid's gap. */
-  .results.clip { --row-gap: 16px; overflow: clip; max-height: calc(15 * 163.7px + 14 * var(--row-gap)); }
-  @media (max-width: 639.98px) { .results.clip { --row-gap: 8px; } }
+  :global(html.js) .results.clip { --row-gap: 16px; overflow: clip; max-height: calc(15 * 163.7px + 14 * var(--row-gap)); }
+  @media (max-width: 639.98px) { :global(html.js) .results.clip { --row-gap: 8px; } }
   .more { padding: 32px 0 8px; }
   .state { margin-top: 16px; }
 

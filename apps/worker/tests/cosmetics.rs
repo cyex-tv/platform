@@ -116,7 +116,12 @@ async fn a_badge_picture_is_transcoded_under_cosmetics() {
             ("original.webp", 96)
         ]
     );
-    assert_eq!(files.len(), 14);
+    // A still AVIF is kept only where it is smaller than the WebP, so at most one per WebP.
+    assert!(
+        files.len() >= webp.len() && files.len() <= 2 * webp.len(),
+        "{} files",
+        files.len()
+    );
     for f in &files {
         let object = store
             .get(&format!("cosmetics/badges/{hex}/{}", f.name))
@@ -133,7 +138,7 @@ async fn a_badge_picture_is_transcoded_under_cosmetics() {
         .iter()
         .filter(|f| ["1x", "2x", "4x"].iter().any(|p| f.name.starts_with(p)))
         .collect();
-    assert_eq!(old.len(), 6);
+    assert!((3..=6).contains(&old.len()), "{} files", old.len());
     cosmetics::set_image_variants(&mut conn, image.id, &serde_json::to_value(&old).unwrap())
         .await
         .unwrap();

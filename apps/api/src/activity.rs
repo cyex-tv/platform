@@ -528,6 +528,7 @@ pub async fn account_activity_where(
         return Ok(ActivityPage::default());
     }
     let mut floor = None;
+    let mut first = None;
     if !sees_all(&mut conn, caller, owner).await? {
         wanted.since = None;
         wanted.until = None;
@@ -540,15 +541,26 @@ pub async fn account_activity_where(
                 return Ok(ActivityPage::default());
             }
             floor = window.floor;
+            // Only a page from the top of the feed starts with the round the window read.
+            if before_id.is_none() {
+                first = window.first;
+            }
         }
     }
     let mut page = Page::new(limit, before_id);
     page.floor = floor;
     while page.wants_more() {
-        let rows = audit::activity_rows_where(&mut conn, owner, page.cursor, BATCH, &wanted)
-            .await
-            .map_err(db_error)?;
-        let look = lookup(&mut conn, &rows, &[owner], None, &state.cdn_url).await?;
+        let (rows, look) = match first.take() {
+            Some(round) if page.cursor.is_none() => round,
+            _ => {
+                let rows =
+                    audit::activity_rows_where(&mut conn, owner, page.cursor, BATCH, &wanted)
+                        .await
+                        .map_err(db_error)?;
+                let look = lookup(&mut conn, &rows, &[owner], None, &state.cdn_url).await?;
+                (rows, look)
+            }
+        };
         let lines = rows.iter().map(|row| (row.id, entry(row, owner, &look)));
         page.round(rows.len(), lines);
     }
@@ -577,6 +589,9 @@ struct Window {
     floor: Option<Uuid>,
     /// Every row read down to the floor: the cursors a page may start from.
     rows: HashSet<Uuid>,
+    /// The newest round as read (rows and what they name), for a page that starts at the top
+    /// of the feed: it needs the same round and need not read it again.
+    first: Option<(Vec<audit::Entry>, Lookup)>,
 }
 
 /// Finds the newest [`PUBLIC_LINES`] lines of `owner`'s feed under `wanted`.
@@ -589,6 +604,7 @@ async fn public_window(
     let mut rows_seen = HashSet::new();
     let mut lines = 0;
     let mut cursor = None;
+    let mut first = None;
     for _ in 0..WINDOW_ROUNDS {
         let rows = audit::activity_rows_where(conn, owner, cursor, BATCH, wanted)
             .await
@@ -602,16 +618,27 @@ async fn public_window(
                     return Ok(Window {
                         floor: Some(row.id),
                         rows: rows_seen,
+                        first: if cursor.is_none() {
+                            Some((rows, look))
+                        } else {
+                            first
+                        },
                     });
                 }
             }
         }
-        match rows.last() {
-            Some(last) if rows.len() >= BATCH as usize => cursor = Some(last.id),
+        let last = rows.last().map(|r| r.id);
+        let full = rows.len() >= BATCH as usize;
+        if cursor.is_none() {
+            first = Some((rows, look));
+        }
+        match last {
+            Some(last) if full => cursor = Some(last),
             _ => {
                 return Ok(Window {
                     floor: None,
                     rows: rows_seen,
+                    first,
                 });
             }
         }
@@ -620,6 +647,7 @@ async fn public_window(
     Ok(Window {
         floor: cursor,
         rows: rows_seen,
+        first,
     })
 }
 

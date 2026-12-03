@@ -75,6 +75,10 @@ pub async fn activity_top_actors(
 ) -> ApiResult<Vec<PersonCount>> {
     let limit = limit_of(limit);
     let mut conn = conn(state).await?;
+    // What a feed counts is the same for everyone, so the list may be a little old. Whether the
+    // feed is public at all (a deleted or blocked account, a private emote) is checked live
+    // below, before anything kept is used.
+    let key;
     let counts = match (pick(account_id), pick(emote_id)) {
         (Some(account), None) => {
             let wanted = sql_filter(filter)?;
@@ -87,6 +91,11 @@ pub async fn activity_top_actors(
             if row.deleted_at.is_some() || row.blocked_at.is_some() {
                 return Ok(Vec::new());
             }
+            let k = format!("account|{owner}|{limit}|{wanted:?}");
+            if let Some(kept) = state.top_actors.get(&k) {
+                return Ok(kept);
+            }
+            key = state.top_actors.is_on().then_some(k);
             audit::activity_top_actors(&mut conn, owner, &wanted, limit)
                 .await
                 .map_err(db_error)?
@@ -98,6 +107,11 @@ pub async fn activity_top_actors(
             if !public_emote(&mut conn, emote).await? {
                 return Ok(Vec::new());
             }
+            let k = format!("emote|{emote}|{limit}");
+            if let Some(kept) = state.top_actors.get(&k) {
+                return Ok(kept);
+            }
+            key = state.top_actors.is_on().then_some(k);
             audit::emote_top_actors(&mut conn, &ids::to_text(emote), limit)
                 .await
                 .map_err(db_error)?
@@ -109,7 +123,11 @@ pub async fn activity_top_actors(
             ));
         }
     };
-    people(&mut conn, counts).await
+    let found = people(&mut conn, counts).await?;
+    if let Some(key) = key {
+        state.top_actors.put(key, found.clone());
+    }
+    Ok(found)
 }
 
 /// The audit log's busiest actors (or account targets) for the filters `auditLog` takes.

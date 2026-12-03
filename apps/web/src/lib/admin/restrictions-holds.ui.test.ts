@@ -47,4 +47,23 @@ describe('Restrictions as settings rows', () => {
     expect((screen.getByRole('switch', { name: 'Uploads' }) as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText('You can’t restrict your own account.')).toBeTruthy();
   });
+  it('closing the dialog untouched does not ask, and asks once a reason is typed', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
+    render(Restrictions, { accountId: 'A', status: off });
+    await screen.findByText('Never restricted.');
+    await fireEvent.click(screen.getByRole('switch', { name: 'Uploads' }));
+    const dialog = document.querySelector('dialog.restrict') as HTMLDialogElement;
+    const esc = () => {
+      const e = new Event('cancel', { cancelable: true });
+      dialog.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(esc()).toBe(false);
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    await fireEvent.click(screen.getByRole('switch', { name: 'Uploads' }));
+    await fireEvent.input(dialog.querySelector('textarea, input[type="text"]') as HTMLElement, { target: { value: 'spam' } });
+    expect(esc()).toBe(true);
+    await screen.findByText('Discard your changes?');
+  });
 });
