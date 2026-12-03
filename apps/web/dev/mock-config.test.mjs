@@ -20,4 +20,11 @@ describe('mock config', () => {
     const { BASE } = await import('./mock/config.mjs');
     expect(BASE).toBe('http://localhost:8787');
   });
+  it('a listen-on-all address says localhost, and an IPv6 host is bracketed', async () => {
+    const { hostForUrls } = await import('./mock/config.mjs');
+    expect(hostForUrls('::')).toBe('localhost');
+    expect(hostForUrls('0.0.0.0')).toBe('localhost');
+    expect(hostForUrls('::1')).toBe('[::1]');
+    expect(new URL('/x', `http://${hostForUrls('::')}:8787`).host).toBe('localhost:8787');
+  });
 });
