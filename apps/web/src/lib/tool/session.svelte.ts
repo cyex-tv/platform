@@ -97,6 +97,8 @@ export const ADMIN_PERMISSIONS = [
   'global_set.edit',
   'cosmetics.manage',
   'cosmetics.grant',
+  'cosmetics.subscriber_rewards',
+  'cosmetics.subscriber_run',
   'shop.manage',
   'shop.orders',
   'codes.manage',

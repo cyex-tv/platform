@@ -23,6 +23,7 @@ export type Section = {
 export type SectionGroup = { label: string; icon: IconName; items: Section[] };
 
 const TICKETS = ['emotes.review', 'emotes.takedown', 'reports.manage'];
+const SUBSCRIBER = ['cosmetics.subscriber_rewards', 'cosmetics.subscriber_run'];
 const COSMETICS = ['cosmetics.manage', 'cosmetics.grant'];
 
 export const SECTIONS: SectionGroup[] = [
@@ -40,6 +41,7 @@ export const SECTIONS: SectionGroup[] = [
     items: [
       { href: '/admin/cosmetics/paints', label: 'Paints', icon: 'brush', text: 'Create, edit, grant, and revoke name paints.', any: COSMETICS },
       { href: '/admin/cosmetics/badges', label: 'Badges', icon: 'badge', text: 'Create, edit, grant, and revoke chat badges.', any: COSMETICS },
+      { href: '/admin/cosmetics/subscribers', label: 'Subscribers', icon: 'sparkles', text: 'Bundle badges and paints into rewards for subscribed months and give them out.', any: SUBSCRIBER },
       { href: '/admin/cosmetics/owners', label: 'Owners', icon: 'users', text: 'View badge and paint ownership history.', any: ['cosmetics.grant'] },
     ],
   },
