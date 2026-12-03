@@ -75,7 +75,7 @@
       loadShopCounts();
     } catch (e) {
       // The dialog says why. When the order changed under us (refunded already, a refund running), show its real state.
-      if (e instanceof ApiError && (e.code === 'already_refunded' || e.code === 'refund_in_progress')) void L.reload();
+      if (e instanceof ApiError && ['already_refunded', 'refund_in_progress', 'refund_failed'].includes(e.code)) void L.reload();
       throw e;
     }
   }

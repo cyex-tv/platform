@@ -83,4 +83,24 @@ describe('subscription payments', () => {
     await screen.findByText(/already under way/);
     await waitFor(() => expect(within(screen.getByTestId('subscription-payments')).getByText('Refund requested')).toBeTruthy());
   });
+
+  it('read Refund requested after Polar didn’t answer', async () => {
+    perms.add('subscriptions.refund');
+    perms.add('billing.view');
+    let loads = 0;
+    const unknown = 'Polar didn’t answer. The refund may still go through; try again in 10 minutes if the payment isn’t marked refunded.';
+    gql.mockImplementation(async (doc: unknown) => {
+      if (String(doc).includes('refundSubscriptionPayment')) throw new ApiError(unknown, 'refund_failed');
+      loads += 1;
+      return { accountSubscriptionPayments: [payment(2, loads > 1 ? 'REFUND_REQUESTED' : 'PAID')] };
+    });
+    render(SubscriptionPayments, { accountId: 'A' });
+    const table = await screen.findByTestId('subscription-payments');
+    await fireEvent.click(within(table).getByRole('button', { name: 'Refund' }));
+    await fireEvent.input(await screen.findByRole('textbox'), { target: { value: 'timed out' } });
+    const submit = screen.getAllByRole('button', { name: 'Refund' }).find((b) => !table.contains(b))!;
+    await fireEvent.click(submit);
+    await screen.findByText(/may still go through/);
+    await waitFor(() => expect(within(screen.getByTestId('subscription-payments')).getByText('Refund requested')).toBeTruthy());
+  });
 });

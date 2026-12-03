@@ -48,8 +48,9 @@
       rows = rows?.map((p) => (p.polarOrderId === now.polarOrderId ? now : p)) ?? null;
       notify('Refund requested. The subscription ends when Polar confirms it.');
     } catch (e) {
-      // The dialog says why. When the payment changed under us, show its real state.
-      if (e instanceof ApiError && (e.code === 'already_refunded' || e.code === 'refund_in_progress')) void load();
+      // The dialog says why. When the payment changed under us, or Polar didn't answer (it stays
+      // "Refund requested"), show its real state.
+      if (e instanceof ApiError && ['already_refunded', 'refund_in_progress', 'refund_failed'].includes(e.code)) void load();
       throw e;
     }
   }

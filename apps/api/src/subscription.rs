@@ -28,8 +28,8 @@ use crate::errors::{self, Audit, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::polar::Polar;
 use crate::shop::{
-    REFUND_RETRY_MINUTES, limited, polar_refund_error, provider_error, refund_reason,
-    staff_rate_limited,
+    REFUND_RETRY_MINUTES, limited, polar_refund_error, polar_refused, provider_error,
+    refund_reason, staff_rate_limited,
 };
 use crate::state::AppState;
 use crate::views::time;
@@ -310,7 +310,9 @@ fn audit_target(row: &PaymentRow) -> (&'static str, String) {
 /// requested, and that is committed before Polar is called (no database connection is held
 /// while Polar answers). A second call meanwhile answers `refund_in_progress`; one after Polar
 /// took the refund too, until the webhook marks it refunded (`already_refunded` from then on).
-/// When Polar says no, the mark is taken back and nothing else changed. A request left without
+/// When Polar refuses (a 4xx other than 408 and 429), the mark is taken back and nothing else
+/// changed; when it doesn't answer (a timeout, 408, 429, a 5xx) the refund may have gone
+/// through, so the mark stays (`refund_failed` saying so). A request left without
 /// Polar's answer (the api stopped) may be tried again after [`REFUND_RETRY_MINUTES`]; Polar
 /// refuses a second refund of a refunded order.
 pub async fn refund_payment(
@@ -400,9 +402,15 @@ pub async fn refund_payment(
         Ok(refund_id) => refund_id,
         Err(err) => {
             let shown = polar_refund_error(&err);
-            db::clear_refund_request(&mut tx, id)
-                .await
-                .map_err(db_error)?;
+            // Only Polar's refusal makes the payment refundable again. A timeout, a dropped
+            // connection or a 5xx may hide a refund that went through: the mark stays, so it
+            // isn't sent again before REFUND_RETRY_MINUTES, and the webhook settles it.
+            let refused = polar_refused(&err);
+            if refused {
+                db::clear_refund_request(&mut tx, id)
+                    .await
+                    .map_err(db_error)?;
+            }
             record_audit(
                 &mut tx,
                 Some(caller.account_id),
@@ -411,6 +419,7 @@ pub async fn refund_payment(
                     Some(json!({
                         "polar_order_id": payment.polar_order_id,
                         "error": err.to_string(),
+                        "outcome": if refused { "refused" } else { "unknown" },
                     })),
                 ),
             )

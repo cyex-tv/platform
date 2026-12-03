@@ -2769,6 +2769,8 @@ struct FakePolar {
     tokens: Mutex<Vec<String>>,
     /// Refunds answer this error type (default: they work).
     refund_error: Mutex<Option<String>>,
+    /// The status a failing refund answers with (default 403, a refusal).
+    refund_status: Mutex<Option<u16>>,
     /// Checkouts come with a link on a host we don't hand out.
     bad_url: AtomicBool,
     /// Revoking a subscription fails.
@@ -2813,8 +2815,9 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
         if path == "/v1/refunds/" {
             let failing = fake.refund_error.lock().unwrap().clone();
             if let Some(kind) = failing {
+                let status = fake.refund_status.lock().unwrap().unwrap_or(403);
                 return (
-                    StatusCode::FORBIDDEN,
+                    StatusCode::from_u16(status).unwrap(),
                     axum::Json(json!({ "error": kind, "detail": "no" })),
                 );
             }
@@ -4880,4 +4883,92 @@ async fn subscription_refunds_need_polar_and_payments_outlive_an_erase() {
     .await
     .unwrap();
     assert_eq!(kept, vec![Some(buyer.id)]);
+}
+
+#[tokio::test]
+async fn a_refund_polar_doesnt_answer_stays_requested() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.subscriber("741", "u1").await;
+    let staff = w
+        .staff("742", &["shop.orders", "subscriptions.refund"])
+        .await;
+    // A 500: Polar may have refunded it. The mark stays, so a second click sends nothing.
+    *w.polar.refund_error.lock().unwrap() = Some("Internal".into());
+    *w.polar.refund_status.lock().unwrap() = Some(500);
+    let r = w.sub_refund(&staff, "order_u1").await;
+    assert_eq!(code(&r), "refund_failed", "{r}");
+    assert!(
+        r["errors"][0]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("may still go through"),
+        "{r}"
+    );
+    let r = w.sub_payments(&staff, &buyer).await;
+    assert_eq!(
+        r["data"]["accountSubscriptionPayments"][0]["status"], "REFUND_REQUESTED",
+        "{r}"
+    );
+    let failed = w.audits("shop.subscription_refund_failed").await;
+    assert_eq!(failed[0]["outcome"], "unknown", "{failed:?}");
+    *w.polar.refund_error.lock().unwrap() = None;
+    let r = w.sub_refund(&staff, "order_u1").await;
+    assert_eq!(code(&r), "refund_in_progress", "{r}");
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+    assert!(w.subscribed(buyer.id).await);
+
+    // A 422: Polar refused. The mark goes, and the refund can be asked for again at once.
+    let buyer = w.subscriber("743", "u2").await;
+    *w.polar.refund_error.lock().unwrap() = Some("RequestValidationError".into());
+    *w.polar.refund_status.lock().unwrap() = Some(422);
+    let r = w.sub_refund(&staff, "order_u2").await;
+    assert_eq!(code(&r), "refund_failed", "{r}");
+    let r = w.sub_payments(&staff, &buyer).await;
+    assert_eq!(
+        r["data"]["accountSubscriptionPayments"][0]["status"], "PAID",
+        "{r}"
+    );
+    assert_eq!(
+        w.audits("shop.subscription_refund_failed").await[1]["outcome"],
+        "refused"
+    );
+    *w.polar.refund_error.lock().unwrap() = None;
+    let r = w.sub_refund(&staff, "order_u2").await;
+    assert_eq!(
+        r["data"]["refundSubscriptionPayment"]["status"], "REFUND_REQUESTED",
+        "{r}"
+    );
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 3);
+}
+
+#[tokio::test]
+async fn an_order_refund_polar_doesnt_answer_stays_requested() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("751").await;
+    let refunder = w.staff("752", &["shop.orders", "shop.refund"]).await;
+    let badge = w.badge("Unknown").await;
+    let item = w
+        .item(&owner, bundle_input("Unknown", &[&badge], &[]))
+        .await;
+    let (txn, order) = w.checkout(&buyer, &item, None).await;
+    let paid = polar_order(&txn, &order, "polar_order_unk", 499);
+    assert_eq!(
+        w.polar_hook("msg_unk", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    *w.polar.refund_error.lock().unwrap() = Some("Internal".into());
+    *w.polar.refund_status.lock().unwrap() = Some(503);
+    let r = w.gql(Some(&refunder), REFUND, json!({ "id": order })).await;
+    assert_eq!(code(&r), "refund_failed", "{r}");
+    // Still requested: a second click sends nothing, and the cosmetics stay until it settles.
+    let r = w.gql(Some(&refunder), REFUND, json!({ "id": order })).await;
+    assert_eq!(code(&r), "refund_in_progress", "{r}");
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+    let failed = w.audits("shop.refund_failed").await;
+    assert_eq!(failed[0]["outcome"], "unknown", "{failed:?}");
 }

@@ -21,12 +21,13 @@ const SUBSCRIPTION: Record<string, string> = {
   already_refunded: 'This payment has already been refunded.',
   refund_in_progress: 'A refund of this payment is already under way. It shows as refunded once Polar confirms it.',
   refund_unavailable: 'Refunds are unavailable; Polar isn’t configured on this server. Nothing was changed.',
-  refund_failed: 'Polar declined the refund. Nothing was changed. Try again, or refund it in Polar’s dashboard.',
   not_found: 'That payment wasn’t found.',
 };
 
 /** The sentence for a failed subscription refund. */
 export function subscriptionRefundMessage(err: unknown): string {
   if (err instanceof ApiError && SUBSCRIPTION[err.code]) return SUBSCRIPTION[err.code];
+  // Says whether Polar refused (nothing changed) or didn't answer (it may still go through).
+  if (err instanceof ApiError && err.code === 'refund_failed') return err.message;
   return staffMessage(err);
 }
