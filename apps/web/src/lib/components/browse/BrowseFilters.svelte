@@ -176,6 +176,7 @@
     font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
     transition: background-color var(--fast), border-color var(--fast), color var(--fast); }
   .tag::after { content: ''; position: absolute; inset: -4px 0; }
+  @media (pointer: coarse) { .tag::after { inset: -6px 0; } }
   .tag[aria-pressed='true'] { color: var(--text); font-weight: 700; } /* bold, no fill or accent border */
   .tag:active { opacity: .6; transition: none; }
   .tag:focus-visible { outline-offset: 2px; }
