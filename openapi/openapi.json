@@ -2977,6 +2977,9 @@
           "bad_price",
           "bad_price_id",
           "bad_polar_product_id",
+          "subscription_unavailable",
+          "already_subscribed",
+          "no_subscription",
           "bad_currency",
           "bad_stock",
           "order_not_ready",
@@ -3911,6 +3914,24 @@
             "group": "Shop",
             "meaning": "Invalid Polar product ID.",
             "when": "Polar product IDs are lowercase UUIDs, like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90."
+          },
+          {
+            "code": "subscription_unavailable",
+            "group": "Shop",
+            "meaning": "Subscribing isn't available.",
+            "when": "The subscription product or Polar isn't set up (503)."
+          },
+          {
+            "code": "already_subscribed",
+            "group": "Shop",
+            "meaning": "You already have a subscription.",
+            "when": "Starting a subscription checkout while one renews or is past due (409)."
+          },
+          {
+            "code": "no_subscription",
+            "group": "Shop",
+            "meaning": "There is no subscription to change.",
+            "when": "Cancelling, resuming or opening the portal without a live subscription (404)."
           },
           {
             "code": "bad_currency",

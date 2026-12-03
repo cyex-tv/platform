@@ -42,6 +42,7 @@ use crate::state::AppState;
 use crate::views::time;
 
 mod polar;
+mod polar_sub;
 
 pub use polar::webhook as polar_webhook;
 

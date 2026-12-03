@@ -799,6 +799,32 @@ type BatchOutcome {
 }
 
 """
+Where the renewing subscription stands.
+"""
+enum BillingState {
+	"""
+	Never subscribed through the shop.
+	"""
+	NONE
+	"""
+	Renews at the end of the paid time.
+	"""
+	ACTIVE
+	"""
+	Cancelled: the paid time runs out and it doesn't renew. May be resumed until then.
+	"""
+	CANCELING
+	"""
+	The last renewal failed; Polar is retrying.
+	"""
+	PAST_DUE
+	"""
+	Over, or refunded.
+	"""
+	ENDED
+}
+
+"""
 The roles cyex.tv comes with (ADR 0010).
 """
 enum BuiltInRole {
@@ -3145,6 +3171,28 @@ type Mutation {
 	"""
 	refundOrder(id: String!, reason: String!): Order!
 	"""
+	Start the renewing monthly subscription: answers Polar's checkout to open (overlay or
+	page). The paid time is added when Polar confirms the first payment, and again at each
+	renewal. `subscription_unavailable` while it isn't set up, `already_subscribed` while one
+	renews (or is past due).
+	"""
+	startSubscriptionCheckout: SubscriptionCheckout!
+	"""
+	Stop the subscription renewing at the end of the paid time; what was paid for stays.
+	`no_subscription` when none renews.
+	"""
+	cancelSubscription: SubscriptionBilling!
+	"""
+	Take a cancelled subscription back before its paid time ends. `no_subscription` when
+	none is live.
+	"""
+	resumeSubscription: SubscriptionBilling!
+	"""
+	A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
+	`no_subscription` before the first payment.
+	"""
+	subscriptionPortal: String!
+	"""
 	Redeem a code (case, spaces and dashes don't matter). Wrong codes lock you out for a
 	while after a few tries (`locked_out`). Each cosmetic it gives sends a `cosmetic.granted`
 	notification (`source` `code`). A code may also give days of subscription
@@ -4562,6 +4610,12 @@ type Query {
 	"""
 	orders(status: OrderStatus, accountId: String, itemId: String, page: Int, perPage: Int): OrderPage!
 	"""
+	Your renewing subscription (ADR 0049): whether subscribing is set up, where it stands,
+	how long the paid time runs and when it renews. Poll it after `startSubscriptionCheckout`
+	until `state` is `ACTIVE`.
+	"""
+	mySubscription: SubscriptionBilling!
+	"""
 	Redeem code batches, newest first. Needs `codes.manage`. The codes themselves are shown
 	only once, by `createCodeBatch`. `perPage` is 1 to 100, default 50.
 	"""
@@ -4770,6 +4824,11 @@ type Query {
 	`shop.orders`.
 	"""
 	accountSubscriptions(accountId: String!): [AccountSubscription!]!
+	"""
+	Where an account's renewing subscription (bought through Polar) stands: read-only, for
+	staff. Needs `billing.view`, `subscriptions.manage` or `shop.orders`.
+	"""
+	accountSubscriptionBilling(accountId: String!): SubscriptionBilling!
 	"""
 	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
 	`cosmetics.grant` or `entitlements.view`.
@@ -5644,6 +5703,44 @@ type Subscription {
 	`user:<platform>:<id>` (ADR 0005), and `cosmetics` (ADR 0015). The same events as the event WebSocket.
 	"""
 	events(topics: [String!]!): Event!
+}
+
+"""
+The renewing subscription of an account (ADR 0049). The days it pays for are periods of the
+subscriber plan like a redeem code's; this says whether it renews.
+"""
+type SubscriptionBilling {
+	"""
+	Whether subscribing is set up (the payment provider is Polar, with its token and product).
+	"""
+	available: Boolean!
+	state: BillingState!
+	"""
+	When the paid time ends (any period, whatever gave it); null when none runs.
+	"""
+	paidUntil: String
+	"""
+	Polar's next renewal, while it renews.
+	"""
+	renewsAt: String
+	"""
+	Whether a Polar customer exists to open the portal for.
+	"""
+	canManage: Boolean!
+}
+
+"""
+What `startSubscriptionCheckout` gives: open `checkoutUrl` in Polar's overlay (or as a page).
+The subscription starts when Polar's webhook says the first payment went through; poll
+`mySubscription` until `state` is `ACTIVE`.
+"""
+type SubscriptionCheckout {
+	"""
+	Polar's checkout ID.
+	"""
+	transactionId: String!
+	checkoutUrl: String!
+	provider: String!
 }
 
 """

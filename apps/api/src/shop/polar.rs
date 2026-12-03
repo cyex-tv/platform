@@ -10,6 +10,7 @@ use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 
+use super::polar_sub;
 use super::{Adjustment, Paid, apply_adjustment, order_json, paid_unfulfilled, settle};
 use crate::catalog::db_error;
 use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
@@ -54,7 +55,13 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
     match event.event_type.as_str() {
         "order.paid" => fulfil(&mut tx, &event.data).await?,
         "checkout.expired" => expired(&mut tx, &event.data).await?,
-        "order.refunded" => order_refunded(&mut tx, &event.data).await?,
+        "order.refunded" => order_refunded(&mut tx, state, &event.data).await?,
+        "subscription.updated"
+        | "subscription.canceled"
+        | "subscription.uncanceled"
+        | "subscription.revoked" => {
+            polar_sub::subscription_event(&mut tx, &event.event_type, &event.data).await?
+        }
         "refund.created" | "refund.updated" => refund(&mut tx, &event.data).await?,
         other => tracing::debug!(event_type = other, "polar event not used"),
     }
@@ -125,6 +132,10 @@ pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str>
 
 /// `order.paid`: like Paddle's `transaction.completed`.
 async fn fulfil(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
+    // A subscription's order adds time to the subscriber plan, not cosmetics.
+    if polar_sub::is_subscription_order(data) {
+        return polar_sub::order_paid(conn, data).await;
+    }
     let Some(checkout) = data["checkout_id"].as_str() else {
         return Ok(());
     };
@@ -209,7 +220,10 @@ async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
 }
 
 /// `order.refunded`: a full refund takes the cosmetics back; a partial one is audited only.
-async fn order_refunded(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
+async fn order_refunded(conn: &mut PgConnection, state: &AppState, data: &Value) -> ApiResult<()> {
+    if polar_sub::is_subscription_order(data) {
+        return polar_sub::order_refunded(conn, state.polar.as_deref(), data).await;
+    }
     let status = data["status"].as_str().unwrap_or("");
     if !matches!(status, "refunded" | "partially_refunded") {
         return Ok(());

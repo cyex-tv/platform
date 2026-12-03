@@ -221,6 +221,7 @@ impl World {
                     env: PolarEnv::Production,
                     access_token: Some(POLAR_TOKEN.into()),
                     webhook_secret: Some(polar_secret()),
+                    subscription_product_id: Some(SUB_PRODUCT.into()),
                     api_url: polar_url,
                 })
                 .unwrap(),
@@ -2753,6 +2754,8 @@ async fn a_redeem_retried_with_its_key_redeems_once() {
 
 const POLAR_TOKEN: &str = "polar-test-access-token";
 const PRODUCT: &str = "3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90";
+/// The monthly subscription's product.
+const SUB_PRODUCT: &str = "7c1d9a40-2b3e-4f56-8a07-1e9d3c5b6a21";
 
 /// Built from parts, so no scanner takes it for a real secret.
 fn polar_secret() -> String {
@@ -2767,6 +2770,10 @@ struct FakePolar {
     refund_error: Mutex<Option<String>>,
     /// Checkouts come with a link on a host we don't hand out.
     bad_url: AtomicBool,
+    /// Revoking a subscription fails.
+    revoke_fails: AtomicBool,
+    /// The portal link is on a host we don't hand out.
+    bad_portal: AtomicBool,
     next: AtomicUsize,
 }
 
@@ -2841,6 +2848,47 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
                     answer(&f, &h, "/v1/refunds/", b).await
                 },
             ),
+        )
+        .fallback(
+            |State(f): State<Arc<FakePolar>>, request: axum::extract::Request| async move {
+                // Subscriptions and customer sessions: recorded as "<METHOD> <path>".
+                let method = request.method().to_string();
+                let path = request.uri().path().to_owned();
+                let headers = request.headers().clone();
+                let bytes = request.into_body().collect().await.unwrap().to_bytes();
+                let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+                f.calls
+                    .lock()
+                    .unwrap()
+                    .push((format!("{method} {path}"), body));
+                let token = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default();
+                let version = headers
+                    .get("polar-version")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default();
+                f.tokens.lock().unwrap().push(format!("{token} {version}"));
+                if method == "DELETE" && f.revoke_fails.load(Ordering::SeqCst) {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(json!({ "error": "Internal", "detail": "no" })),
+                    );
+                }
+                if path == "/v1/customer-sessions/" {
+                    let url = if f.bad_portal.load(Ordering::SeqCst) {
+                        "https://portal.example.test/x"
+                    } else {
+                        "https://polar.sh/cyex/portal?customer_session_token=test"
+                    };
+                    return (
+                        StatusCode::CREATED,
+                        axum::Json(json!({ "customer_portal_url": url })),
+                    );
+                }
+                (StatusCode::OK, axum::Json(json!({ "id": "sub_ok" })))
+            },
         )
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -3632,4 +3680,474 @@ async fn polar_events_of_other_products_are_acknowledged_and_ignored() {
     );
     assert_eq!(w.status(&order).await, "paid");
     w.db.close().await;
+}
+
+// The renewing subscription through Polar (ADR 0049).
+
+const MY_SUBSCRIPTION: &str = "{ mySubscription { available state paidUntil renewsAt canManage } }";
+const START_SUBSCRIPTION: &str =
+    "mutation { startSubscriptionCheckout { transactionId checkoutUrl provider } }";
+const CANCEL_SUBSCRIPTION: &str =
+    "mutation { cancelSubscription { available state paidUntil renewsAt canManage } }";
+const RESUME_SUBSCRIPTION: &str =
+    "mutation { resumeSubscription { available state paidUntil renewsAt canManage } }";
+const SUBSCRIPTION_PORTAL: &str = "mutation { subscriptionPortal }";
+
+/// A subscription order as Polar's `order.paid` carries it.
+fn sub_order(
+    checkout: Option<&str>,
+    subscription: &str,
+    order: &str,
+    reason: &str,
+    period_end: chrono::DateTime<Utc>,
+) -> Value {
+    json!({
+        "id": order,
+        "status": "paid",
+        "billing_reason": reason,
+        "checkout_id": checkout,
+        "product_id": SUB_PRODUCT,
+        "currency": "eur",
+        "total_amount": 300,
+        "customer_id": "cus_1",
+        "subscription_id": subscription,
+        "subscription": {
+            "id": subscription,
+            "status": "active",
+            "customer_id": "cus_1",
+            "current_period_end": period_end.to_rfc3339(),
+            "cancel_at_period_end": false,
+        },
+        "metadata": {},
+    })
+}
+
+impl World {
+    /// Starts a subscription checkout for `user`; returns Polar's checkout ID.
+    async fn subscribe(&self, user: &User) -> String {
+        let r = self.gql(Some(user), START_SUBSCRIPTION, json!({})).await;
+        r["data"]["startSubscriptionCheckout"]["transactionId"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"))
+            .to_owned()
+    }
+
+    /// The account's periods, oldest first: start, end, ended early.
+    async fn periods(
+        &self,
+        account: Uuid,
+    ) -> Vec<(chrono::DateTime<Utc>, chrono::DateTime<Utc>, bool)> {
+        let mut conn = self.db.conn().await;
+        sqlx::query_as(
+            "SELECT starts_at, ends_at, revoked_at IS NOT NULL FROM account_subscriptions
+              WHERE account_id = $1 ORDER BY starts_at, id",
+        )
+        .bind(account)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap()
+    }
+
+    async fn subscribed(&self, account: Uuid) -> bool {
+        let mut conn = self.db.conn().await;
+        sqlx::query_scalar("SELECT account_has_subscription($1)")
+            .bind(account)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap()
+    }
+
+    async fn billing(&self, user: &User) -> Value {
+        self.gql(Some(user), MY_SUBSCRIPTION, json!({})).await["data"]["mySubscription"].clone()
+    }
+}
+
+#[tokio::test]
+async fn polar_subscription_needs_setup_and_refuses_a_second() {
+    // Paddle is the provider: subscribing isn't offered, and nothing else is affected.
+    let Some(w) = World::with(true, true, PaymentProvider::Paddle).await else {
+        return;
+    };
+    let buyer = w.user("601").await;
+    let r = w.gql(Some(&buyer), START_SUBSCRIPTION, json!({})).await;
+    assert_eq!(code(&r), "subscription_unavailable", "{r}");
+    assert_eq!(w.billing(&buyer).await["available"], false);
+    assert_eq!(w.billing(&buyer).await["state"], "NONE");
+
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("602").await;
+    assert_eq!(w.billing(&buyer).await["available"], true);
+    let r = w.gql(Some(&buyer), START_SUBSCRIPTION, json!({})).await;
+    let co = &r["data"]["startSubscriptionCheckout"];
+    assert_eq!(co["provider"], "polar", "{r}");
+    assert!(
+        co["checkoutUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://buy.polar.sh/")
+    );
+    let checkout = co["transactionId"].as_str().unwrap().to_owned();
+    // Polar got the subscription's product, tagged with the account; nothing is granted yet.
+    let calls = w.polar_calls("/v1/checkouts/").await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["products"], json!([SUB_PRODUCT]));
+    assert_eq!(
+        calls[0]["metadata"]["cyex_tv_account_id"],
+        buyer.tid().as_str()
+    );
+    assert_eq!(calls[0]["metadata"]["cyex_tv_kind"], "subscription");
+    assert_eq!(calls[0]["external_customer_id"], buyer.tid().as_str());
+    assert!(w.periods(buyer.id).await.is_empty());
+    assert_eq!(w.billing(&buyer).await["state"], "NONE");
+
+    // A checkout nobody started for us (the same organisation sells other things) grants nothing,
+    // metadata or not.
+    let theirs = sub_order(
+        Some("checkout_unknown"),
+        "sub_theirs",
+        "order_theirs",
+        "subscription_create",
+        Utc::now() + Duration::days(30),
+    );
+    let mut theirs = theirs;
+    theirs["metadata"] = json!({ "cyex_tv_account_id": buyer.tid() });
+    assert_eq!(
+        w.polar_hook("m_theirs", "order.paid", theirs).await,
+        StatusCode::OK
+    );
+    assert!(w.periods(buyer.id).await.is_empty());
+
+    // The first payment, named by the stored checkout.
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(
+        w.polar_hook("m_s1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert!(w.subscribed(buyer.id).await);
+    let b = w.billing(&buyer).await;
+    assert_eq!(b["state"], "ACTIVE", "{b}");
+    assert_eq!(b["canManage"], true);
+    // A second one is refused while this one renews.
+    let r = w.gql(Some(&buyer), START_SUBSCRIPTION, json!({})).await;
+    assert_eq!(code(&r), "already_subscribed", "{r}");
+    assert_eq!(w.polar_calls("/v1/checkouts/").await.len(), 1);
+}
+
+#[tokio::test]
+async fn polar_subscription_orders_add_one_period_each() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("611").await;
+    let checkout = w.subscribe(&buyer).await;
+    let first_end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        first_end,
+    );
+    assert_eq!(
+        w.polar_hook("m1", "order.paid", paid.clone()).await,
+        StatusCode::OK
+    );
+    let periods = w.periods(buyer.id).await;
+    assert_eq!(periods.len(), 1);
+    assert!(
+        (periods[0].1 - first_end).num_seconds().abs() < 2,
+        "{periods:?}"
+    );
+    assert!(!periods[0].2);
+
+    // The same Polar order again (another delivery id, or a retry): nothing more.
+    assert_eq!(
+        w.polar_hook("m1b", "order.paid", paid.clone()).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await.len(), 1);
+
+    // A renewal carries no checkout; the stored subscription names the account. Its period
+    // starts where the running one ends.
+    let second_end = first_end + Duration::days(30);
+    let cycle = sub_order(None, "sub_1", "order_s2", "subscription_cycle", second_end);
+    assert_eq!(
+        w.polar_hook("m2", "order.paid", cycle).await,
+        StatusCode::OK
+    );
+    let periods = w.periods(buyer.id).await;
+    assert_eq!(periods.len(), 2);
+    assert_eq!(periods[1].0, periods[0].1);
+    assert!(
+        (periods[1].1 - second_end).num_seconds().abs() < 2,
+        "{periods:?}"
+    );
+    let b = w.billing(&buyer).await;
+    assert!(
+        b["paidUntil"]
+            .as_str()
+            .unwrap()
+            .starts_with(&second_end.format("%Y-%m-%d").to_string()),
+        "{b}"
+    );
+
+    // Proration and one-off orders of the subscription add no time.
+    let update = sub_order(
+        None,
+        "sub_1",
+        "order_s3",
+        "subscription_update",
+        second_end + Duration::days(30),
+    );
+    assert_eq!(
+        w.polar_hook("m3", "order.paid", update).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.periods(buyer.id).await.len(), 2);
+
+    // A subscription we never stored is another product's: acknowledged, ignored.
+    let foreign = sub_order(
+        None,
+        "sub_other",
+        "order_x",
+        "subscription_cycle",
+        second_end,
+    );
+    assert_eq!(
+        w.polar_hook("m4", "order.paid", foreign).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.periods(buyer.id).await.len(), 2);
+
+    // Polar's events for a stranger's subscription are ignored too.
+    for kind in [
+        "subscription.updated",
+        "subscription.canceled",
+        "subscription.revoked",
+    ] {
+        let data = json!({ "id": "sub_other", "status": "canceled", "cancel_at_period_end": true });
+        assert_eq!(
+            w.polar_hook(&format!("e_{kind}"), kind, data).await,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(w.billing(&buyer).await["state"], "ACTIVE");
+}
+
+#[tokio::test]
+async fn polar_subscription_cancel_keeps_the_paid_time_and_can_be_resumed() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("621").await;
+    // Nothing to cancel before a payment.
+    let r = w.gql(Some(&buyer), CANCEL_SUBSCRIPTION, json!({})).await;
+    assert_eq!(code(&r), "no_subscription", "{r}");
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+    let before = w.periods(buyer.id).await;
+
+    let r = w.gql(Some(&buyer), CANCEL_SUBSCRIPTION, json!({})).await;
+    assert_eq!(r["data"]["cancelSubscription"]["state"], "CANCELING", "{r}");
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_1").await,
+        vec![json!({ "cancel_at_period_end": true })]
+    );
+    // The paid time stays; the subscriber stays a subscriber.
+    assert_eq!(w.periods(buyer.id).await, before);
+    assert!(w.subscribed(buyer.id).await);
+    assert!(w.billing(&buyer).await["renewsAt"].is_null());
+
+    // Polar's own events agree, and a revoke (nothing left to pay for) leaves the time too.
+    let data = json!({ "id": "sub_1", "status": "active", "cancel_at_period_end": true,
+        "current_period_end": end.to_rfc3339(), "customer_id": "cus_1" });
+    assert_eq!(
+        w.polar_hook("e1", "subscription.canceled", data).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.billing(&buyer).await["state"], "CANCELING");
+
+    let r = w.gql(Some(&buyer), RESUME_SUBSCRIPTION, json!({})).await;
+    assert_eq!(r["data"]["resumeSubscription"]["state"], "ACTIVE", "{r}");
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_1").await.last(),
+        Some(&json!({ "cancel_at_period_end": false }))
+    );
+    let data = json!({ "id": "sub_1", "status": "active", "cancel_at_period_end": false,
+        "current_period_end": end.to_rfc3339() });
+    assert_eq!(
+        w.polar_hook("e2", "subscription.uncanceled", data).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.billing(&buyer).await["state"], "ACTIVE");
+
+    // Revoked at Polar: it is over, and what was paid for still runs.
+    let data = json!({ "id": "sub_1", "status": "canceled" });
+    assert_eq!(
+        w.polar_hook("e3", "subscription.revoked", data).await,
+        StatusCode::OK
+    );
+    let b = w.billing(&buyer).await;
+    assert_eq!(b["state"], "ENDED", "{b}");
+    assert_eq!(w.periods(buyer.id).await, before);
+    assert!(w.subscribed(buyer.id).await);
+    // Subscribing again is allowed once it is over.
+    let again = w.gql(Some(&buyer), START_SUBSCRIPTION, json!({})).await;
+    assert!(
+        again["data"]["startSubscriptionCheckout"]["transactionId"].is_string(),
+        "{again}"
+    );
+}
+
+#[tokio::test]
+async fn polar_subscription_refund_ends_it_at_once() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("631").await;
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+    assert!(w.subscribed(buyer.id).await);
+
+    // A partial refund changes nothing.
+    let partial =
+        json!({ "id": "order_s1", "status": "partially_refunded", "subscription_id": "sub_1" });
+    assert_eq!(
+        w.polar_hook("r0", "order.refunded", partial).await,
+        StatusCode::OK
+    );
+    assert!(w.subscribed(buyer.id).await);
+    assert!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_1")
+            .await
+            .is_empty()
+    );
+
+    // A refund of an order that isn't a period of ours: ignored.
+    let other =
+        json!({ "id": "order_other", "status": "refunded", "subscription_id": "sub_other" });
+    assert_eq!(
+        w.polar_hook("r1", "order.refunded", other).await,
+        StatusCode::OK
+    );
+    assert!(w.subscribed(buyer.id).await);
+
+    // The full refund: the period ends now and Polar is told to stop renewing.
+    let full = json!({ "id": "order_s1", "status": "refunded", "subscription_id": "sub_1" });
+    assert_eq!(
+        w.polar_hook("r2", "order.refunded", full.clone()).await,
+        StatusCode::OK
+    );
+    assert!(!w.subscribed(buyer.id).await);
+    assert!(w.periods(buyer.id).await[0].2);
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_1").await.len(),
+        1
+    );
+    assert_eq!(w.billing(&buyer).await["state"], "ENDED");
+    // Again: nothing more is done.
+    assert_eq!(
+        w.polar_hook("r3", "order.refunded", full).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_1").await.len(),
+        1
+    );
+
+    // Polar refusing the revoke doesn't keep the refunded buyer subscribed.
+    let buyer = w.user("632").await;
+    let checkout = w.subscribe(&buyer).await;
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_2",
+        "order_s2",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("m2", "order.paid", paid).await, StatusCode::OK);
+    w.polar.revoke_fails.store(true, Ordering::SeqCst);
+    let full = json!({ "id": "order_s2", "status": "refunded", "subscription_id": "sub_2" });
+    assert_eq!(
+        w.polar_hook("r4", "order.refunded", full).await,
+        StatusCode::OK
+    );
+    assert!(!w.subscribed(buyer.id).await);
+}
+
+#[tokio::test]
+async fn polar_subscription_portal_is_polars_and_only_after_a_payment() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("641").await;
+    let r = w.gql(Some(&buyer), SUBSCRIPTION_PORTAL, json!({})).await;
+    assert_eq!(code(&r), "no_subscription", "{r}");
+    let checkout = w.subscribe(&buyer).await;
+    // Still only a started checkout: no customer yet.
+    let r = w.gql(Some(&buyer), SUBSCRIPTION_PORTAL, json!({})).await;
+    assert_eq!(code(&r), "no_subscription", "{r}");
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_1",
+        "order_s1",
+        "subscription_create",
+        Utc::now() + Duration::days(30),
+    );
+    assert_eq!(w.polar_hook("m1", "order.paid", paid).await, StatusCode::OK);
+    let r = w.gql(Some(&buyer), SUBSCRIPTION_PORTAL, json!({})).await;
+    assert!(
+        r["data"]["subscriptionPortal"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://polar.sh/"),
+        "{r}"
+    );
+    let calls = w.polar_calls("/v1/customer-sessions/").await;
+    assert_eq!(calls[0]["external_customer_id"], buyer.tid().as_str());
+    assert!(
+        calls[0]["return_url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/me/settings/billing")
+    );
+    // A link on another host is never handed out.
+    w.polar.bad_portal.store(true, Ordering::SeqCst);
+    let r = w.gql(Some(&buyer), SUBSCRIPTION_PORTAL, json!({})).await;
+    assert_eq!(code(&r), "payment_provider_error", "{r}");
+    // Every call carried the token and the pinned version.
+    assert!(
+        w.polar
+            .tokens
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|t| t == &format!("Bearer {POLAR_TOKEN} 2027-01"))
+    );
 }
