@@ -124,12 +124,12 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "StartCheckout",
         "checkout_unavailable",
-        "no Paddle account in tests; shop_flow covers checkout against a stub",
+        "no payment provider keys in tests; shop_flow covers checkout against stubs",
     ),
     (
         "RefundOrder",
         "refund_unavailable",
-        "no Paddle account in tests; shop_flow covers refunds against a stub",
+        "no payment provider keys in tests; shop_flow covers refunds against stubs",
     ),
 ];
 

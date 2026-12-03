@@ -250,6 +250,36 @@ warns for anything still unset.
   are gone.
 
 
+# Owner steps 2026/12/03: Polar for the cyex.tv shop
+
+ADR 0049. Polar becomes the main payment provider; Paddle stays switchable. There is no Polar
+sandbox account in use, so the first purchase is real: make a cheap item and refund it yourself.
+
+1. Polar dashboard (https://polar.sh): create an organisation for cyex.tv and finish its payout and
+   tax setup.
+2. **Settings → Embedding**: add `cyex.tv` (the overlay only opens on listed sites). For Apple Pay
+   and Google Pay, also add the domain under **Settings → Domains**.
+3. **Products**: one product per shop item, a one-time price in the item's currency. Copy each
+   product's ID (a UUID) into the item's "Polar product ID" on the cyex.tv admin page.
+4. **Settings → Developers → New access token** with only `checkouts:write` and `refunds:write`.
+5. **Settings → Webhooks → Add endpoint**: URL `https://api.cyex.tv/v1/shop/polar/webhook`, format
+   Raw, and subscribe to exactly: `order.paid`, `order.refunded`, `refund.created`,
+   `refund.updated`, `checkout.expired`. Copy the secret.
+6. Cloudflare: make sure no WAF or bot rule challenges `POST api.cyex.tv/v1/shop/polar/webhook`.
+7. Server `.env` (then `docker compose up -d api worker`):
+```
+CYEX_TV_PAYMENT_PROVIDER=polar
+CYEX_TV_POLAR_ACCESS_TOKEN=<the access token>
+CYEX_TV_POLAR_WEBHOOK_SECRET=<the endpoint's secret>
+```
+   `CYEX_TV_POLAR_ENV` stays unset (production). The logs say `polar` and which provider new
+   checkouts go to. Keep the Paddle variables while Paddle orders may still need a refund.
+8. Check: buy the cheap item, see the order turn paid, refund it from the admin orders page, and
+   see Polar's webhook deliveries answer `200`. To go back to Paddle, set
+   `CYEX_TV_PAYMENT_PROVIDER=paddle` and restart; orders keep refunding through the provider that
+   took them.
+
+
 # Hardening checks 2026/11
 
 Three checks and rules for the Cloudflare dashboard, from the security assessment
