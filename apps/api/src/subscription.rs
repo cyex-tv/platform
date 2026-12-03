@@ -2,22 +2,35 @@
 //! resuming, and Polar's customer portal. The time it pays for is periods of the subscriber
 //! plan (`cyex_tv_db::subscriptions`), added by Polar's signed webhook only (`shop::polar_sub`);
 //! nothing here grants anything.
+//!
+//! Staff refund one payment (`refundSubscriptionPayment`, `subscriptions.refund`): this only asks
+//! Polar for the refund and audits who asked; the subscription ends when Polar's
+//! `order.refunded` arrives (`shop::polar_sub::order_refunded`), the one place that ends it.
 
 use axum::http::StatusCode;
+use chrono::Utc;
 use cyex_tv_auth::Caller;
-use cyex_tv_db::polar_subscriptions::{self as db, PolarSubscriptionRow};
-use cyex_tv_db::{ids, subscriptions};
+use cyex_tv_db::polar_subscriptions::{self as db, PaymentRow, PolarSubscriptionRow};
+use cyex_tv_db::{ids, shop as shop_db, subscriptions};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{BillingState, SubscriptionBilling, SubscriptionCheckout};
-use sqlx::PgConnection;
+use cyex_tv_shared::model::{
+    BillingState, SubscriptionBilling, SubscriptionCheckout, SubscriptionPayment,
+    SubscriptionPaymentStatus,
+};
+use cyex_tv_shared::permissions;
+use serde_json::json;
+use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::catalog::db_error;
-use crate::errors::{self, conflict};
+use crate::catalog::{db_error, not_found, require_any};
+use crate::errors::{self, Audit, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::polar::Polar;
-use crate::shop::{limited, provider_error};
+use crate::shop::{
+    REFUND_RETRY_MINUTES, limited, polar_refund_error, provider_error, refund_reason,
+    staff_rate_limited,
+};
 use crate::state::AppState;
 use crate::views::time;
 
@@ -254,4 +267,175 @@ pub async fn stop_renewing_for_deletion(state: &AppState, account: Uuid) {
     } else {
         let _ = db::set_cancel_flag(&mut conn, row.id, true).await;
     }
+}
+
+// Staff refunds of a payment
+
+/// A payment as staff see it.
+pub fn payment_view(row: &PaymentRow) -> SubscriptionPayment {
+    let status = if row.refunded_at.is_some() {
+        SubscriptionPaymentStatus::Refunded
+    } else if row.refund_requested_at.is_some() {
+        SubscriptionPaymentStatus::RefundRequested
+    } else {
+        SubscriptionPaymentStatus::Paid
+    };
+    SubscriptionPayment {
+        polar_order_id: row.polar_order_id.clone(),
+        polar_subscription_id: row.polar_subscription_id.clone(),
+        amount_cents: row.amount_cents,
+        currency: row.currency.clone(),
+        billing_reason: row.billing_reason.clone(),
+        granted: row.granted,
+        status,
+        paid_at: time(row.paid_at),
+        refund_requested_at: row.refund_requested_at.map(time),
+        refunded_at: row.refunded_at.map(time),
+    }
+}
+
+/// Where a refund's audit rows go: the account, or the Polar order when the account is gone.
+fn audit_target(row: &PaymentRow) -> (&'static str, String) {
+    match row.account_id {
+        Some(account) => ("account", ids::to_text(account)),
+        None => ("polar_order", row.polar_order_id.clone()),
+    }
+}
+
+/// `refundSubscriptionPayment` (needs `subscriptions.refund`): asks Polar to refund one payment
+/// of the subscription in full, with the staff reason as its comment. Nothing else changes here:
+/// Polar's `order.refunded` ends the subscription at once and marks the payment refunded.
+///
+/// One refund per payment: the payment's row is locked while it is checked and marked as
+/// requested, and that is committed before Polar is called (no database connection is held
+/// while Polar answers). A second call meanwhile answers `refund_in_progress`; one after Polar
+/// took the refund too, until the webhook marks it refunded (`already_refunded` from then on).
+/// When Polar says no, the mark is taken back and nothing else changed. A request left without
+/// Polar's answer (the api stopped) may be tried again after [`REFUND_RETRY_MINUTES`]; Polar
+/// refuses a second refund of a refunded order.
+pub async fn refund_payment(
+    state: &AppState,
+    caller: &Caller,
+    polar_order_id: &str,
+    reason: &str,
+) -> ApiResult<SubscriptionPayment> {
+    let id = polar_order_id.trim();
+    let why = refund_reason(reason)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::SUBSCRIPTIONS_REFUND]).await?;
+    staff_rate_limited(state, caller)?;
+    if id.is_empty() || id.len() > 100 {
+        return Err(not_found());
+    }
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let Some(payment) = db::lock_payment(&mut tx, id).await.map_err(db_error)? else {
+        drop(tx);
+        // A one-time order's Polar order: refunded with `refundOrder`, not here.
+        if shop_db::lock_order_by_provider_order(&mut conn, id)
+            .await
+            .map_err(db_error)?
+            .is_some()
+        {
+            return Err(conflict(
+                "not_refundable",
+                "That isn't a subscription payment. Refund the order from the orders page.",
+            ));
+        }
+        return Err(not_found());
+    };
+    if payment.refunded_at.is_some() {
+        return Err(conflict(
+            "already_refunded",
+            "This payment has already been refunded.",
+        ));
+    }
+    let stuck = payment.polar_refund_id.is_none()
+        && payment
+            .refund_requested_at
+            .is_some_and(|t| Utc::now() - t >= chrono::Duration::minutes(REFUND_RETRY_MINUTES));
+    if payment.refund_requested_at.is_some() && !stuck {
+        return Err(conflict(
+            "refund_in_progress",
+            "A refund of this payment is under way already.",
+        ));
+    }
+    let Some(polar) = state.polar.clone().filter(|p| p.checkout_ready()) else {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "refund_unavailable",
+            "Polar refunds aren't available right now. Nothing was changed.",
+        ));
+    };
+    db::mark_refund_requested(&mut tx, id)
+        .await
+        .map_err(db_error)?;
+    let (kind, target) = audit_target(&payment);
+    record_audit(
+        &mut tx,
+        Some(caller.account_id),
+        Audit::new("shop.subscription_refund_requested", kind, &target).change(
+            None,
+            Some(json!({
+                "polar_order_id": payment.polar_order_id,
+                "polar_subscription_id": payment.polar_subscription_id,
+                "amount_cents": payment.amount_cents,
+                "currency": payment.currency,
+                "reason": why,
+                "retry": stuck,
+            })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    // No connection is held while Polar answers.
+    drop(conn);
+
+    let asked = polar
+        .refund(id, payment.amount_cents, "customer_request", &why)
+        .await;
+
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let refund_id = match asked {
+        Ok(refund_id) => refund_id,
+        Err(err) => {
+            let shown = polar_refund_error(&err);
+            db::clear_refund_request(&mut tx, id)
+                .await
+                .map_err(db_error)?;
+            record_audit(
+                &mut tx,
+                Some(caller.account_id),
+                Audit::new("shop.subscription_refund_failed", kind, &target).change(
+                    None,
+                    Some(json!({
+                        "polar_order_id": payment.polar_order_id,
+                        "error": err.to_string(),
+                    })),
+                ),
+            )
+            .await?;
+            tx.commit().await.map_err(sqlx_error)?;
+            return Err(shown);
+        }
+    };
+    let row = db::set_refund_id(&mut tx, id, &refund_id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    record_audit(
+        &mut tx,
+        Some(caller.account_id),
+        Audit::new("shop.subscription_refund", kind, &target).change(
+            None,
+            Some(json!({
+                "polar_order_id": payment.polar_order_id,
+                "polar_refund_id": refund_id,
+                "outcome": "requested",
+            })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(payment_view(&row))
 }

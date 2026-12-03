@@ -880,7 +880,7 @@ async fn refunds_take_back_what_the_order_gave() {
     };
     let owner = w.user(OWNER).await;
     let buyer = w.user("51").await;
-    let refunder = w.staff("52", &["shop.orders"]).await;
+    let refunder = w.staff("52", &["shop.orders", "shop.refund"]).await;
     let badge = w.badge("Early").await;
     let paint = w.paint("Sunset").await;
     let item = w
@@ -1438,7 +1438,7 @@ async fn refunding_one_order_keeps_what_other_orders_and_codes_cover() {
     };
     let owner = w.user(OWNER).await;
     let buyer = w.user("101").await;
-    let refunder = w.staff("102", &["shop.orders"]).await;
+    let refunder = w.staff("102", &["shop.orders", "shop.refund"]).await;
     let (a, b, c, d) = (
         w.badge("A").await,
         w.badge("B").await,
@@ -1924,7 +1924,7 @@ async fn refunds_ask_paddle_outside_the_lock_and_rejections_are_flagged() {
     };
     let owner = w.user(OWNER).await;
     let buyer = w.user("151").await;
-    let refunder = w.staff("152", &["shop.orders"]).await;
+    let refunder = w.staff("152", &["shop.orders", "shop.refund"]).await;
     let badge = w.badge("Early").await;
     let paint = w.paint("Sunset").await;
     let item = w
@@ -2100,7 +2100,7 @@ async fn a_completion_and_a_staff_refund_at_once_stay_consistent() {
         return;
     };
     let owner = w.user(OWNER).await;
-    let refunder = w.staff("181", &["shop.orders"]).await;
+    let refunder = w.staff("181", &["shop.orders", "shop.refund"]).await;
     let badge = w.badge("Early").await;
     let item = w
         .item(&owner, bundle_input("Starter", &[&badge], &[]))
@@ -2369,7 +2369,7 @@ async fn stuck_refunds_can_be_tried_again_after_ten_minutes() {
         return;
     };
     let owner = w.user(OWNER).await;
-    let staff = w.staff("341", &["shop.orders"]).await;
+    let staff = w.staff("341", &["shop.orders", "shop.refund"]).await;
     let buyer = w.user("342").await;
     let badge = w.badge("Early").await;
     let item = w
@@ -2436,7 +2436,7 @@ async fn staff_refunds_never_revoke_without_paddle() {
     let Some(w) = World::new(false).await else {
         return;
     };
-    let staff = w.staff("351", &["shop.orders"]).await;
+    let staff = w.staff("351", &["shop.orders", "shop.refund"]).await;
     let owner = w.user(OWNER).await;
     let buyer = w.user("352").await;
     let badge = w.badge("Early").await;
@@ -3425,7 +3425,7 @@ async fn polar_refunds_go_to_polar_and_its_refund_events_change_nothing_more() {
     };
     let owner = w.user(OWNER).await;
     let buyer = w.user("551").await;
-    let refunder = w.staff("552", &["shop.orders"]).await;
+    let refunder = w.staff("552", &["shop.orders", "shop.refund"]).await;
     let badge = w.badge("Early").await;
     let paint = w.paint("Sunset").await;
     let item = w
@@ -3570,7 +3570,7 @@ async fn orders_are_refunded_through_the_provider_that_took_the_payment() {
     };
     let owner = w.user(OWNER).await;
     let buyer = w.user("571").await;
-    let refunder = w.staff("572", &["shop.orders"]).await;
+    let refunder = w.staff("572", &["shop.orders", "shop.refund"]).await;
     let badge = w.badge("Early").await;
     let item = w
         .item(&owner, bundle_input("Starter", &[&badge], &[]))
@@ -3604,7 +3604,7 @@ async fn orders_are_refunded_through_the_provider_that_took_the_payment() {
     };
     let owner = w.user(OWNER).await;
     let buyer = w.user("573").await;
-    let refunder = w.staff("574", &["shop.orders"]).await;
+    let refunder = w.staff("574", &["shop.orders", "shop.refund"]).await;
     let badge = w.badge("Early").await;
     let item = w
         .item(&owner, bundle_input("Starter", &[&badge], &[]))
@@ -4618,4 +4618,266 @@ async fn polar_subscription_portal_is_polars_and_only_after_a_payment() {
             .iter()
             .all(|t| t == &format!("Bearer {POLAR_TOKEN} 2027-01"))
     );
+}
+
+// Staff refunds of a subscription payment (ADR 0049, amendment 2027/01/12).
+
+const SUB_PAYMENTS: &str = "query($a: String!) { accountSubscriptionPayments(accountId: $a) {
+    polarOrderId polarSubscriptionId amountCents currency billingReason granted status paidAt
+    refundRequestedAt refundedAt } }";
+const SUB_REFUND: &str = "mutation($id: String!, $reason: String!) {
+    refundSubscriptionPayment(polarOrderId: $id, reason: $reason) {
+    polarOrderId status refundRequestedAt refundedAt } }";
+
+impl World {
+    /// A subscriber with one paid order (`order_<tag>` of `sub_<tag>`, 300 cents).
+    async fn subscriber(&self, twitch_id: &str, tag: &str) -> User {
+        let buyer = self.user(twitch_id).await;
+        let checkout = self.subscribe(&buyer).await;
+        let paid = sub_order(
+            Some(&checkout),
+            &format!("sub_{tag}"),
+            &format!("order_{tag}"),
+            "subscription_create",
+            Utc::now() + Duration::days(30),
+        );
+        assert_eq!(
+            self.polar_hook(&format!("paid_{tag}"), "order.paid", paid)
+                .await,
+            StatusCode::OK
+        );
+        assert!(self.subscribed(buyer.id).await);
+        buyer
+    }
+
+    async fn sub_refund(&self, by: &User, order: &str) -> Value {
+        self.gql(
+            Some(by),
+            SUB_REFUND,
+            json!({ "id": order, "reason": "asked by the subscriber" }),
+        )
+        .await
+    }
+
+    async fn sub_payments(&self, by: &User, account: &User) -> Value {
+        self.gql(Some(by), SUB_PAYMENTS, json!({ "a": account.tid() }))
+            .await
+    }
+}
+
+#[tokio::test]
+async fn staff_refund_a_subscription_payment_and_the_webhook_ends_it() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.subscriber("701", "r1").await;
+    let staff = w
+        .staff("702", &["shop.orders", "subscriptions.refund"])
+        .await;
+    let reader = w.staff("703", &["shop.orders"]).await;
+    let refunder_only = w.staff("704", &["subscriptions.refund"]).await;
+    let plain = w.user("705").await;
+
+    // The payment is listed for staff, as Polar took it.
+    let r = w.sub_payments(&reader, &buyer).await;
+    let p = &r["data"]["accountSubscriptionPayments"][0];
+    assert_eq!(p["polarOrderId"], "order_r1", "{r}");
+    assert_eq!(p["polarSubscriptionId"], "sub_r1");
+    assert_eq!(p["amountCents"], 300);
+    assert_eq!(p["currency"], "EUR");
+    assert_eq!(p["billingReason"], "subscription_create");
+    assert_eq!(p["granted"], true);
+    assert_eq!(p["status"], "PAID");
+    // A refund permission alone doesn't read them; nobody without one refunds.
+    assert_eq!(
+        code(&w.sub_payments(&refunder_only, &buyer).await),
+        "forbidden"
+    );
+    assert_eq!(code(&w.sub_payments(&plain, &buyer).await), "forbidden");
+    for who in [&reader, &plain] {
+        let r = w.sub_refund(who, "order_r1").await;
+        assert_eq!(code(&r), "forbidden", "{r}");
+    }
+    // `shop.orders` alone no longer refunds one-time orders either.
+    let r = w
+        .gql(
+            Some(&reader),
+            REFUND,
+            json!({ "id": ids::to_text(ids::new_id()) }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    assert!(w.polar_calls("/v1/refunds/").await.is_empty());
+
+    // Unknown orders, and a reason is required.
+    assert_eq!(code(&w.sub_refund(&staff, "order_nope").await), "not_found");
+    let r = w
+        .gql(
+            Some(&staff),
+            SUB_REFUND,
+            json!({ "id": "order_r1", "reason": " " }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_reason", "{r}");
+
+    // The refund: Polar is asked for the whole payment; nothing else changes until its webhook.
+    let r = w.sub_refund(&staff, "order_r1").await;
+    let out = &r["data"]["refundSubscriptionPayment"];
+    assert_eq!(out["status"], "REFUND_REQUESTED", "{r}");
+    assert!(out["refundedAt"].is_null());
+    let calls = w.polar_calls("/v1/refunds/").await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["order_id"], "order_r1");
+    assert_eq!(calls[0]["amount"], 300);
+    assert_eq!(calls[0]["reason"], "customer_request");
+    assert_eq!(calls[0]["comment"], "asked by the subscriber");
+    assert!(w.subscribed(buyer.id).await);
+    // Audited with the staff member as actor.
+    {
+        let mut conn = w.db.conn().await;
+        let actors: Vec<Option<Uuid>> = sqlx::query_scalar(
+            "SELECT actor_account_id FROM audit_log
+              WHERE action IN ('shop.subscription_refund_requested', 'shop.subscription_refund')
+              ORDER BY id",
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(actors, vec![Some(staff.id), Some(staff.id)]);
+    }
+    let requested = w.audits("shop.subscription_refund_requested").await;
+    assert_eq!(requested[0]["reason"], "asked by the subscriber");
+    assert_eq!(requested[0]["amount_cents"], 300);
+    // A second click while Polar's webhook is on its way: no second refund.
+    let r = w.sub_refund(&staff, "order_r1").await;
+    assert_eq!(code(&r), "refund_in_progress", "{r}");
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+
+    // Polar's webhook: the subscription ends at once and is revoked at Polar.
+    let full = json!({ "id": "order_r1", "status": "refunded", "subscription_id": "sub_r1" });
+    assert_eq!(
+        w.polar_hook("refunded_r1", "order.refunded", full).await,
+        StatusCode::OK
+    );
+    assert!(!w.subscribed(buyer.id).await);
+    assert_eq!(w.billing(&buyer).await["state"], "ENDED");
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_r1").await.len(),
+        1
+    );
+    let r = w.sub_payments(&reader, &buyer).await;
+    let p = &r["data"]["accountSubscriptionPayments"][0];
+    assert_eq!(p["status"], "REFUNDED", "{r}");
+    assert!(p["refundedAt"].is_string());
+    // Refunded: a clear answer, and Polar isn't asked again.
+    let r = w.sub_refund(&staff, "order_r1").await;
+    assert_eq!(code(&r), "already_refunded", "{r}");
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_subscription_refund_polar_refuses_changes_nothing() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.subscriber("711", "f1").await;
+    let staff = w
+        .staff("712", &["shop.orders", "subscriptions.refund"])
+        .await;
+    *w.polar.refund_error.lock().unwrap() = Some("Internal".into());
+    let r = w.sub_refund(&staff, "order_f1").await;
+    assert_eq!(code(&r), "refund_failed", "{r}");
+    // Nothing changed: still paid, still subscribed, the failure audited.
+    let r = w.sub_payments(&staff, &buyer).await;
+    let p = &r["data"]["accountSubscriptionPayments"][0];
+    assert_eq!(p["status"], "PAID", "{r}");
+    assert!(p["refundRequestedAt"].is_null());
+    assert!(w.subscribed(buyer.id).await);
+    assert_eq!(w.audit_count("shop.subscription_refund_failed").await, 1);
+    assert_eq!(w.audit_count("shop.subscription_refund").await, 0);
+    // Polar saying it was refunded already: the clear code, nothing changed here either.
+    *w.polar.refund_error.lock().unwrap() = Some("AlreadyRefunded".into());
+    let r = w.sub_refund(&staff, "order_f1").await;
+    assert_eq!(code(&r), "already_refunded", "{r}");
+    assert!(w.subscribed(buyer.id).await);
+    // Polar works again: the refund can be asked for.
+    *w.polar.refund_error.lock().unwrap() = None;
+    let r = w.sub_refund(&staff, "order_f1").await;
+    assert_eq!(
+        r["data"]["refundSubscriptionPayment"]["status"], "REFUND_REQUESTED",
+        "{r}"
+    );
+}
+
+#[tokio::test]
+async fn two_refunds_of_one_subscription_payment_at_once_make_one() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    w.subscriber("721", "c1").await;
+    let staff = w.staff("722", &["subscriptions.refund"]).await;
+    let (a, b) = tokio::join!(
+        w.sub_refund(&staff, "order_c1"),
+        w.sub_refund(&staff, "order_c1")
+    );
+    let ok = [&a, &b]
+        .iter()
+        .filter(|r| r["data"]["refundSubscriptionPayment"]["status"] == "REFUND_REQUESTED")
+        .count();
+    let busy = [&a, &b]
+        .iter()
+        .filter(|r| code(r) == "refund_in_progress")
+        .count();
+    assert_eq!((ok, busy), (1, 1), "{a} {b}");
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+}
+
+#[tokio::test]
+async fn subscription_refunds_need_polar_and_payments_outlive_an_erase() {
+    // No Polar: a stored payment can't be refunded, and nothing is marked.
+    let Some(w) = World::with(false, false, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("731").await;
+    let staff = w
+        .staff("732", &["shop.orders", "subscriptions.refund"])
+        .await;
+    {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::polar_subscriptions::record_payment(
+            &mut conn,
+            cyex_tv_db::polar_subscriptions::NewPayment {
+                polar_order_id: "order_u1",
+                polar_subscription_id: "sub_u1",
+                account: buyer.id,
+                amount_cents: 300,
+                currency: "EUR",
+                billing_reason: Some("subscription_cycle"),
+                granted: true,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let r = w.sub_refund(&staff, "order_u1").await;
+    assert_eq!(code(&r), "refund_unavailable", "{r}");
+    let r = w.sub_payments(&staff, &buyer).await;
+    assert_eq!(
+        r["data"]["accountSubscriptionPayments"][0]["status"], "PAID",
+        "{r}"
+    );
+    assert_eq!(w.audit_count("shop.subscription_refund_requested").await, 0);
+
+    // Erasing the account keeps its payments (like its orders), still naming it.
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::privacy::erase_account(&mut conn, buyer.id)
+        .await
+        .unwrap();
+    let kept: Vec<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT account_id FROM polar_subscription_payments WHERE polar_order_id = 'order_u1'",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(kept, vec![Some(buyer.id)]);
 }
