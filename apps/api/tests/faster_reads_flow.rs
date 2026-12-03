@@ -475,8 +475,10 @@ async fn bulk_reads_cost_the_same_queries_for_2_ids_as_for_20() {
             let (all, b) = statements(w.gql(who, query, json!({ "ids": list }))).await;
             assert!(a["errors"].is_null() && b["errors"].is_null(), "{a} {b}");
             assert!(few > 0, "statements are counted");
-            assert_eq!(
-                few, all,
+            // Never more for the longer list; it can be fewer, since ID pairs the first call
+            // looked up are remembered.
+            assert!(
+                all <= few,
                 "{query}: {few} statements for 2 IDs, {all} for 20"
             );
         }
