@@ -2187,6 +2187,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "account_id",
             "what an order delivered, kept with the order",
         ),
+        (
+            "polar_subscriptions",
+            "account_id",
+            "Polar's IDs are kept with the payments, so its later events still find their row",
+        ),
         ("code_batches", "created_by", "who made a code batch"),
         (
             "announcements",
