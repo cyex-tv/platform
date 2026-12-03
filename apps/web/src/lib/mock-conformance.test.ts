@@ -83,7 +83,7 @@ async function startMock(): Promise<{ base: string; proc: ChildProcess }> {
   const port = await freePort(9341, 9349);
   const proc = spawn(process.execPath, ['dev/mock-api.mjs'], {
     cwd: WEB,
-    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002' },
+    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002', MOCK_SUBSCRIPTION: 'active' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise<void>((ok, fail) => {
@@ -304,7 +304,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   StartCheckout: (c) => ({ itemId: c.lastItemId }),
   Order: (c) => ({ id: c.orderId }),
   RedeemCode: (c) => ({ code: c.code ?? 'MOCK-0000-0000' }),
-  CreateShopItem: (c) => ({ input: { name: 'Conformance item', priceCents: 500, badgeIds: [c.badgeId], paddlePriceId: 'pri_01conformance' } }),
+  CreateShopItem: (c) => ({ input: { name: 'Conformance item', priceCents: 500, badgeIds: [c.badgeId], paddlePriceId: 'pri_01conformance', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90' } }),
   UpdateShopItem: (c) => ({ id: c.newItemId, input: { name: 'Conformance item 2', priceCents: 600, badgeIds: [c.badgeId], paddlePriceId: 'pri_01conformance' } }),
   DeleteShopItem: (c) => ({ id: c.newItemId }),
   AdminOrders: () => ({ page: 1, perPage: 5 }),
@@ -371,6 +371,7 @@ const EXPECTED_ERRORS: Record<string, string> = {
   CancelEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   AcceptEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   DeclineEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
+  StartSubscriptionCheckout: 'the mock account already has a subscription (MOCK_SUBSCRIPTION=active): already_subscribed, as the API',
 };
 
 // ---- Checks ---------------------------------------------------------------------------------------

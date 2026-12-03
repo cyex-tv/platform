@@ -1,0 +1,24 @@
+[package]
+name = "cyex-tv-polar"
+description = "cyex.tv's own Polar client: settings, the shop's API calls, webhook signatures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+cyex-tv-shared.workspace = true
+base64.workspace = true
+hmac.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

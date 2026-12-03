@@ -1,0 +1,106 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const gql = vi.fn();
+const polarOpen = vi.fn();
+let polarEvent: ((e: { name: 'success' | 'close' }) => void) | null = null;
+vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError: class extends Error {} }));
+vi.mock('$lib/queries', () => ({
+  MY_SUBSCRIPTION: 'MY',
+  START_SUBSCRIPTION: 'START',
+  CANCEL_SUBSCRIPTION: 'CANCEL',
+  RESUME_SUBSCRIPTION: 'RESUME',
+  SUBSCRIPTION_PORTAL: 'PORTAL',
+}));
+vi.mock('$lib/tool/notices.svelte', () => ({ notify: vi.fn(), fail: vi.fn() }));
+vi.mock('./polar', () => ({
+  openPolar: (url: string, onevent: (e: { name: 'success' | 'close' }) => void) => {
+    polarEvent = onevent;
+    return polarOpen(url);
+  },
+}));
+
+import { cancel, loadBilling, resetSubscription, resume, safePortal, subscribe, subscription } from './subscription.svelte';
+
+const billing = (state: string, over: object = {}) => ({ available: true, state, paidUntil: null, renewsAt: null, canManage: false, ...over });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  gql.mockReset();
+  polarOpen.mockReset().mockResolvedValue(undefined);
+  polarEvent = null;
+  resetSubscription();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('safePortal', () => {
+  it('allows https on polar.sh and its subdomains only', () => {
+    expect(safePortal('https://polar.sh/cyex/portal?x=1')).toBeTruthy();
+    expect(safePortal('https://cyex.polar.sh/portal')).toBeTruthy();
+    for (const bad of ['http://polar.sh/x', 'https://evil.example/polar.sh', 'https://polar.sh.evil.example/', 'https://polar.sh:8443/', 'https://u:p@polar.sh/', 'javascript:alert(1)', '', null, undefined]) {
+      expect(safePortal(bad as string)).toBeNull();
+    }
+  });
+});
+
+describe('subscribing', () => {
+  const started = { startSubscriptionCheckout: { transactionId: 'c1', checkoutUrl: 'https://buy.polar.sh/polar_c_x', provider: 'polar' } };
+
+  it('opens Polar’s checkout, then waits for the webhook before saying it is active', async () => {
+    gql.mockResolvedValueOnce(started).mockResolvedValue({ mySubscription: billing('NONE') });
+    await subscribe();
+    expect(polarOpen).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x');
+    expect(subscription.phase).toBe('paying');
+    // "success" in the window only starts the wait.
+    polarEvent!({ name: 'success' });
+    expect(subscription.phase).toBe('confirming');
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(subscription.phase).toBe('confirming');
+    gql.mockResolvedValue({ mySubscription: billing('ACTIVE', { renewsAt: '2027-01-01T00:00:00Z' }) });
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(subscription.phase).toBe('idle');
+    expect(subscription.billing?.state).toBe('ACTIVE');
+  });
+
+  it('closing the window without paying goes back to idle', async () => {
+    gql.mockResolvedValueOnce(started).mockResolvedValue({ mySubscription: billing('NONE') });
+    await subscribe();
+    polarEvent!({ name: 'close' });
+    expect(subscription.phase).toBe('idle');
+  });
+
+  it('never opens a link outside Polar’s hosts', async () => {
+    gql.mockResolvedValueOnce({ startSubscriptionCheckout: { ...started.startSubscriptionCheckout, checkoutUrl: 'https://evil.example/pay' } });
+    await subscribe();
+    expect(polarOpen).not.toHaveBeenCalled();
+    expect(subscription.phase).toBe('idle');
+    expect(subscription.error).toMatch(/securely/);
+  });
+
+  it('says why it could not start', async () => {
+    gql.mockRejectedValueOnce(new Error('down'));
+    await subscribe();
+    expect(subscription.phase).toBe('idle');
+    expect(subscription.error).toBeTruthy();
+  });
+});
+
+describe('cancel and resume', () => {
+  it('take the answer as the new state', async () => {
+    gql.mockResolvedValueOnce({ cancelSubscription: billing('CANCELING', { paidUntil: '2027-01-01T00:00:00Z' }) });
+    await cancel();
+    expect(subscription.billing?.state).toBe('CANCELING');
+    gql.mockResolvedValueOnce({ resumeSubscription: billing('ACTIVE') });
+    await resume();
+    expect(subscription.billing?.state).toBe('ACTIVE');
+  });
+
+  it('keeps the old state and says so when it fails', async () => {
+    gql.mockResolvedValueOnce({ mySubscription: billing('ACTIVE') });
+    await loadBilling();
+    gql.mockRejectedValueOnce(new Error('down'));
+    await cancel();
+    expect(subscription.billing?.state).toBe('ACTIVE');
+    expect(subscription.error).toBeTruthy();
+    expect(subscription.busy).toBe(false);
+  });
+});

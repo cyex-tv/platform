@@ -1,0 +1,747 @@
+//! cyex.tv's own Polar account (ADR 0049): its settings, the API calls the shop makes (create a
+//! checkout for an order, refund one), and the webhook signature check. Polar is the merchant of
+//! record, like Paddle; the api shares this crate with nothing else.
+//!
+//! No card data ever reaches cyex.tv; the buyer pays in Polar's checkout (an overlay on our page,
+//! or Polar's hosted page).
+
+use std::fmt;
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use cyex_tv_shared::config::ConfigError;
+use hmac::digest::CtOutput;
+use hmac::digest::generic_array::GenericArray;
+use hmac::{Hmac, Mac};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::Sha256;
+
+/// How far a webhook's timestamp may be from now, either way.
+pub const WEBHOOK_TOLERANCE_SECS: i64 = 300;
+/// The API version every request pins (the `Polar-Version` header). The webhook endpoint in
+/// Polar's dashboard is set to the same one, so payloads and calls agree.
+pub const API_VERSION: &str = "2027-01";
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolarEnv {
+    Sandbox,
+    Production,
+}
+
+impl PolarEnv {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sandbox => "sandbox",
+            Self::Production => "production",
+        }
+    }
+
+    pub fn api_url(self) -> &'static str {
+        match self {
+            Self::Sandbox => "https://sandbox-api.polar.sh",
+            Self::Production => "https://api.polar.sh",
+        }
+    }
+}
+
+/// `CYEX_TV_POLAR_*`. Every value is optional: without the access token checkout answers
+/// `checkout_unavailable`, without the webhook secret the webhook answers 503.
+#[derive(Clone)]
+pub struct PolarConfig {
+    pub env: PolarEnv,
+    pub access_token: Option<String>,
+    pub webhook_secret: Option<String>,
+    /// The Polar product of the renewing subscription (ADR 0049); unset, subscribing is
+    /// unavailable and nothing else changes.
+    pub subscription_product_id: Option<String>,
+    /// The API's origin; `env`'s unless a test points it at a fake server.
+    pub api_url: String,
+}
+
+impl fmt::Debug for PolarConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let set = |v: &Option<String>| if v.is_some() { "<set>" } else { "<unset>" };
+        f.debug_struct("PolarConfig")
+            .field("env", &self.env)
+            .field("access_token", &set(&self.access_token))
+            .field("webhook_secret", &set(&self.webhook_secret))
+            .field("subscription_product_id", &self.subscription_product_id)
+            .field("api_url", &self.api_url)
+            .finish()
+    }
+}
+
+impl PolarConfig {
+    pub fn from_source(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let value = |name: &str| {
+            get(name)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        let env = match value("CYEX_TV_POLAR_ENV").as_deref() {
+            None | Some("production") => PolarEnv::Production,
+            Some("sandbox") => PolarEnv::Sandbox,
+            Some(other) => {
+                return Err(ConfigError::Invalid {
+                    name: "CYEX_TV_POLAR_ENV",
+                    reason: format!("{other:?} is not production or sandbox"),
+                });
+            }
+        };
+        Ok(Self {
+            env,
+            access_token: value("CYEX_TV_POLAR_ACCESS_TOKEN"),
+            webhook_secret: value("CYEX_TV_POLAR_WEBHOOK_SECRET"),
+            subscription_product_id: value("CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID"),
+            api_url: env.api_url().to_owned(),
+        })
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PolarError {
+    #[error("polar isn't configured")]
+    NotConfigured,
+    #[error("polar request failed: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("polar answered {status}: {code}")]
+    Api { status: u16, code: String },
+    #[error("polar's answer couldn't be read")]
+    Shape,
+}
+
+/// A checkout made for an order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checkout {
+    pub id: String,
+    /// Polar's checkout page; `None` when it isn't on an allowed host (never handed out).
+    pub url: Option<String>,
+    /// Polar's currency for it (upper case), checked again when the order is paid.
+    pub currency: Option<String>,
+    pub total_amount: Option<i64>,
+    pub expires_at: Option<String>,
+}
+
+pub struct Polar {
+    pub cfg: PolarConfig,
+    http: reqwest::Client,
+}
+
+impl Polar {
+    pub fn new(cfg: PolarConfig) -> Result<Self, reqwest::Error> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http = reqwest::Client::builder()
+            .timeout(TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent("cyex.tv (+https://cyex.tv)")
+            .build()?;
+        Ok(Self { cfg, http })
+    }
+
+    pub fn checkout_ready(&self) -> bool {
+        self.cfg.access_token.is_some()
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Result<Value, PolarError> {
+        self.send(reqwest::Method::POST, path, Some(body)).await
+    }
+
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, PolarError> {
+        let token = self
+            .cfg
+            .access_token
+            .as_deref()
+            .ok_or(PolarError::NotConfigured)?;
+        let mut request = self
+            .http
+            .request(method, format!("{}{path}", self.cfg.api_url))
+            .bearer_auth(token)
+            .header("Polar-Version", API_VERSION);
+        if let Some(body) = &body {
+            request = request.json(body);
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        // An empty body (a delete may answer one) is `null`.
+        let bytes = response.bytes().await?;
+        let value: Value = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).map_err(|_| PolarError::Shape)?
+        };
+        if !status.is_success() {
+            // Polar's errors are `{"error": "<type>", "detail": ...}`.
+            let code = value["error"].as_str().unwrap_or("unknown").to_owned();
+            return Err(PolarError::Api {
+                status: status.as_u16(),
+                code,
+            });
+        }
+        Ok(value)
+    }
+
+    /// `POST /v1/checkouts/` for one Polar product, tagged with our order ID and the buyer's
+    /// account ID. The overlay opens on `embed_origin`; Polar sends the buyer to `success_url`.
+    pub async fn create_checkout(
+        &self,
+        product_id: &str,
+        order_id: &str,
+        account_id: &str,
+        embed_origin: &str,
+        success_url: &str,
+    ) -> Result<Checkout, PolarError> {
+        let value = self
+            .post(
+                "/v1/checkouts/",
+                json!({
+                    "products": [product_id],
+                    "metadata": { "cyex_tv_order_id": order_id },
+                    "external_customer_id": account_id,
+                    "embed_origin": embed_origin,
+                    "success_url": success_url,
+                    "allow_discount_codes": false,
+                }),
+            )
+            .await?;
+        checkout_of(&value)
+    }
+
+    /// `POST /v1/checkouts/` for the renewing subscription's product, tagged with the buyer's
+    /// account ID (metadata is never what finds the account; the checkout ID stored by the
+    /// caller is).
+    pub async fn create_subscription_checkout(
+        &self,
+        product_id: &str,
+        account_id: &str,
+        embed_origin: &str,
+        success_url: &str,
+    ) -> Result<Checkout, PolarError> {
+        let value = self
+            .post(
+                "/v1/checkouts/",
+                json!({
+                    "products": [product_id],
+                    "metadata": { "cyex_tv_account_id": account_id, "cyex_tv_kind": "subscription" },
+                    "external_customer_id": account_id,
+                    "embed_origin": embed_origin,
+                    "success_url": success_url,
+                    "allow_discount_codes": false,
+                }),
+            )
+            .await?;
+        checkout_of(&value)
+    }
+
+    /// `PATCH /v1/subscriptions/{id}`: stop (or, with `false`, resume) renewing at the end of
+    /// the paid period. Nothing already paid for is cut short.
+    pub async fn set_cancel_at_period_end(
+        &self,
+        subscription_id: &str,
+        cancel: bool,
+    ) -> Result<(), PolarError> {
+        let path = subscription_path(subscription_id)?;
+        self.send(
+            reqwest::Method::PATCH,
+            &path,
+            Some(json!({ "cancel_at_period_end": cancel })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `DELETE /v1/subscriptions/{id}`: end it at once (after a refund), so it doesn't renew.
+    pub async fn revoke_subscription(&self, subscription_id: &str) -> Result<(), PolarError> {
+        let path = subscription_path(subscription_id)?;
+        self.send(reqwest::Method::DELETE, &path, None)
+            .await
+            .map(|_| ())
+    }
+
+    /// `POST /v1/customer-sessions/`: a link to Polar's customer portal for the buyer (payment
+    /// method, invoices), found by our account ID. `None` when Polar's link isn't on an allowed
+    /// host.
+    pub async fn customer_portal(
+        &self,
+        account_id: &str,
+        return_url: &str,
+    ) -> Result<Option<String>, PolarError> {
+        let value = self
+            .post(
+                "/v1/customer-sessions/",
+                json!({ "external_customer_id": account_id, "return_url": return_url }),
+            )
+            .await?;
+        let raw = value["customer_portal_url"]
+            .as_str()
+            .ok_or(PolarError::Shape)?;
+        let url = portal_url(raw);
+        if url.is_none() {
+            tracing::warn!("polar gave a portal link outside the allowed hosts; not handed out");
+        }
+        Ok(url)
+    }
+
+    /// `POST /v1/refunds/`: a refund of `amount_cents` of a paid order. Polar answers
+    /// `pending` or `succeeded`; the result also comes as `refund.*` webhooks. Returns the
+    /// refund ID.
+    pub async fn refund(
+        &self,
+        polar_order_id: &str,
+        amount_cents: i64,
+        reason: &str,
+        comment: &str,
+    ) -> Result<String, PolarError> {
+        let value = self
+            .post(
+                "/v1/refunds/",
+                json!({
+                    "order_id": polar_order_id,
+                    "reason": reason,
+                    "amount": amount_cents,
+                    "comment": comment,
+                    "revoke_benefits": false,
+                }),
+            )
+            .await?;
+        if matches!(value["status"].as_str(), Some("failed" | "canceled")) {
+            return Err(PolarError::Api {
+                status: 200,
+                code: "refund_failed".to_owned(),
+            });
+        }
+        value["id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or(PolarError::Shape)
+    }
+}
+
+fn checkout_of(value: &Value) -> Result<Checkout, PolarError> {
+    let id = value["id"].as_str().ok_or(PolarError::Shape)?.to_owned();
+    let url = value["url"].as_str().and_then(|raw| {
+        let ok = checkout_url(raw);
+        if ok.is_none() {
+            tracing::warn!(checkout = %id, "polar gave a checkout link outside the allowed hosts; not handed out");
+        }
+        ok
+    });
+    Ok(Checkout {
+        id,
+        url,
+        currency: value["currency"].as_str().map(str::to_uppercase),
+        total_amount: value["total_amount"].as_i64(),
+        expires_at: value["expires_at"].as_str().map(str::to_owned),
+    })
+}
+
+/// A subscription's path, only for an ID that is safe in one (what Polar's IDs are made of).
+fn subscription_path(id: &str) -> Result<String, PolarError> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        Ok(format!("/v1/subscriptions/{id}"))
+    } else {
+        Err(PolarError::Shape)
+    }
+}
+
+/// A customer-portal link from Polar, when it is `https` on `polar.sh` or one of its
+/// subdomains (default port, no credentials). Its host isn't documented, so this is wider than
+/// [`checkout_url`] but still only Polar's.
+pub fn portal_url(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    let ok = url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && (host == "polar.sh" || host.ends_with(".polar.sh"));
+    ok.then(|| url.to_string())
+}
+
+/// Hosts a checkout link may point at: Polar's hosted checkout, live and sandbox.
+pub const CHECKOUT_HOSTS: [&str; 3] = ["polar.sh", "buy.polar.sh", "sandbox.polar.sh"];
+
+/// A checkout link from Polar, when it is `https` on one of [`CHECKOUT_HOSTS`] (default port, no
+/// credentials). Anything else is never handed to the website.
+pub fn checkout_url(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    let ok = url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str().is_some_and(|h| CHECKOUT_HOSTS.contains(&h));
+    ok.then(|| url.to_string())
+}
+
+// Webhooks (Standard Webhooks)
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignatureError {
+    /// A header is missing or unreadable.
+    Malformed,
+    /// The timestamp is too far from now.
+    Stale,
+    /// No signature matches.
+    Mismatch,
+}
+
+/// The headers a webhook carries.
+#[derive(Clone, Copy, Debug)]
+pub struct WebhookHeaders<'a> {
+    pub id: Option<&'a str>,
+    pub timestamp: Option<&'a str>,
+    pub signature: Option<&'a str>,
+}
+
+/// The keys a `whsec_…` secret may mean. Standard Webhooks base64-decodes the part after the
+/// prefix; Polar's own SDKs have used the raw secret string as the key since 2026. Both are
+/// tried, so a change on their side doesn't stop fulfilment.
+fn keys(secret: &str) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    if let Some(decoded) = secret
+        .strip_prefix("whsec_")
+        .and_then(|rest| BASE64.decode(rest).ok())
+        .filter(|k| !k.is_empty())
+    {
+        out.push(decoded);
+    }
+    out.push(secret.as_bytes().to_vec());
+    out
+}
+
+fn mac(key: &[u8], id: &str, timestamp: &str, body: &[u8]) -> Hmac<Sha256> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("any key length");
+    mac.update(id.as_bytes());
+    mac.update(b".");
+    mac.update(timestamp.as_bytes());
+    mac.update(b".");
+    mac.update(body);
+    mac
+}
+
+/// At most this many `v1,` entries are read from `webhook-signature` (Polar sends one, two
+/// while a secret is rotated); more refuse the request before any MAC is computed.
+pub const MAX_SIGNATURES: usize = 5;
+/// A longer `webhook-signature` header is refused unread (five entries take about 250 bytes).
+pub const MAX_SIGNATURE_HEADER: usize = 512;
+/// HMAC-SHA256 output: an entry that doesn't decode to this many bytes can't match.
+const MAC_LEN: usize = 32;
+
+/// Checks `webhook-signature` (`v1,<base64>` entries separated by spaces) against the raw body:
+/// HMAC-SHA256 of `"<id>.<timestamp>.<body>"`, compared in constant time. One matching entry
+/// is enough (several appear while a secret is rotated).
+///
+/// The work before the request is authenticated is bounded: the header is capped at
+/// [`MAX_SIGNATURE_HEADER`] bytes and [`MAX_SIGNATURES`] entries, entries that aren't 32 bytes
+/// are skipped, and the body's MAC is computed once per key (two keys at most), whatever the
+/// number of entries.
+pub fn verify_signature(
+    secret: &str,
+    headers: WebhookHeaders<'_>,
+    body: &[u8],
+    now_unix: i64,
+) -> Result<(), SignatureError> {
+    let (Some(id), Some(timestamp), Some(signature)) =
+        (headers.id, headers.timestamp, headers.signature)
+    else {
+        return Err(SignatureError::Malformed);
+    };
+    if signature.len() > MAX_SIGNATURE_HEADER {
+        return Err(SignatureError::Malformed);
+    }
+    let at: i64 = timestamp.parse().map_err(|_| SignatureError::Malformed)?;
+    // `checked_*`: a timestamp near i64's ends would overflow the subtraction.
+    if now_unix
+        .checked_sub(at)
+        .and_then(i64::checked_abs)
+        .is_none_or(|d| d > WEBHOOK_TOLERANCE_SECS)
+    {
+        return Err(SignatureError::Stale);
+    }
+    let entries: Vec<&str> = signature
+        .split(' ')
+        .filter_map(|part| part.strip_prefix("v1,"))
+        .collect();
+    if entries.len() > MAX_SIGNATURES {
+        return Err(SignatureError::Malformed);
+    }
+    let candidates: Vec<CtOutput<Hmac<Sha256>>> = entries
+        .into_iter()
+        .filter_map(|b64| BASE64.decode(b64).ok())
+        .filter(|bytes| bytes.len() == MAC_LEN)
+        .map(|bytes| CtOutput::new(GenericArray::clone_from_slice(&bytes)))
+        .collect();
+    if candidates.is_empty() {
+        return Err(SignatureError::Malformed);
+    }
+    for key in keys(secret) {
+        let expected = mac(&key, id, timestamp, body).finalize();
+        // `CtOutput`'s equality is constant time.
+        if candidates.contains(&expected) {
+            return Ok(());
+        }
+    }
+    Err(SignatureError::Mismatch)
+}
+
+/// The `webhook-signature` value for `body` (tests and the fake server use it), with the
+/// Standard Webhooks key: the base64-decoded part of the secret after `whsec_`, or the raw secret
+/// when that doesn't decode.
+pub fn sign(secret: &str, id: &str, timestamp: i64, body: &[u8]) -> String {
+    let key = keys(secret).remove(0);
+    let digest = mac(&key, id, &timestamp.to_string(), body)
+        .finalize()
+        .into_bytes();
+    format!("v1,{}", BASE64.encode(digest))
+}
+
+/// The parts of a webhook the shop reads (Polar's event envelope).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Event {
+    #[serde(rename = "type")]
+    pub event_type: String,
+    #[serde(default)]
+    pub data: Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn load(pairs: &[(&str, &str)]) -> Result<PolarConfig, ConfigError> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        PolarConfig::from_source(|n| map.get(n).cloned())
+    }
+
+    /// Test secrets are built from parts so no scanner takes them for a real one.
+    fn secret() -> String {
+        format!("{}{}", "whsec", "_dGVzdC1rZXk=")
+    }
+
+    #[test]
+    fn config_defaults_to_production_with_nothing_set() {
+        let cfg = load(&[]).unwrap();
+        assert_eq!(cfg.env, PolarEnv::Production);
+        assert_eq!(cfg.api_url, "https://api.polar.sh");
+        assert!(cfg.access_token.is_none() && cfg.webhook_secret.is_none());
+        let cfg = load(&[("CYEX_TV_POLAR_ACCESS_TOKEN", "  ")]).unwrap();
+        assert!(cfg.access_token.is_none());
+        let cfg = load(&[("CYEX_TV_POLAR_ENV", "sandbox")]).unwrap();
+        assert_eq!(cfg.api_url, "https://sandbox-api.polar.sh");
+        assert!(load(&[("CYEX_TV_POLAR_ENV", "live")]).is_err());
+    }
+
+    #[test]
+    fn debug_hides_secrets() {
+        let cfg = load(&[
+            ("CYEX_TV_POLAR_ACCESS_TOKEN", "token-value-1"),
+            ("CYEX_TV_POLAR_WEBHOOK_SECRET", "secret-value-1"),
+        ])
+        .unwrap();
+        let shown = format!("{cfg:?}");
+        assert!(!shown.contains("token-value-1") && !shown.contains("secret-value-1"));
+    }
+
+    fn headers<'a>(id: &'a str, ts: &'a str, sig: &'a str) -> WebhookHeaders<'a> {
+        WebhookHeaders {
+            id: Some(id),
+            timestamp: Some(ts),
+            signature: Some(sig),
+        }
+    }
+
+    #[test]
+    fn signatures() {
+        let body = br#"{"type":"order.paid"}"#;
+        let now = 1_800_000_000;
+        let secret = secret();
+        let sig = sign(&secret, "msg_1", now, body);
+        let ts = now.to_string();
+        let check = |secret: &str, id, ts: &str, sig: &str, body: &[u8], at| {
+            verify_signature(secret, headers(id, ts, sig), body, at)
+        };
+        assert_eq!(check(&secret, "msg_1", &ts, &sig, body, now), Ok(()));
+        assert_eq!(check(&secret, "msg_1", &ts, &sig, body, now + 299), Ok(()));
+        assert_eq!(
+            check(&secret, "msg_1", &ts, &sig, body, now + 301),
+            Err(SignatureError::Stale)
+        );
+        assert_eq!(
+            check(&secret, "msg_1", &ts, &sig, body, now - 301),
+            Err(SignatureError::Stale)
+        );
+        assert_eq!(
+            check("another", "msg_1", &ts, &sig, body, now),
+            Err(SignatureError::Mismatch)
+        );
+        assert_eq!(
+            check(&secret, "msg_2", &ts, &sig, body, now),
+            Err(SignatureError::Mismatch)
+        );
+        assert_eq!(
+            check(&secret, "msg_1", &ts, &sig, b"{}", now),
+            Err(SignatureError::Mismatch)
+        );
+        // Rotation: one of several entries matching is enough.
+        let rotated = format!("v1,AAAA {sig}");
+        assert_eq!(check(&secret, "msg_1", &ts, &rotated, body, now), Ok(()));
+        for bad in ["", "nonsense", "v2,AAAA", "v1,!!!"] {
+            assert_eq!(
+                check(&secret, "msg_1", &ts, bad, body, now),
+                Err(SignatureError::Malformed),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            check(&secret, "msg_1", "x", &sig, body, now),
+            Err(SignatureError::Malformed)
+        );
+        let missing = WebhookHeaders {
+            id: None,
+            timestamp: Some(&ts),
+            signature: Some(&sig),
+        };
+        assert_eq!(
+            verify_signature(&secret, missing, body, now),
+            Err(SignatureError::Malformed)
+        );
+    }
+
+    #[test]
+    fn signature_work_is_bounded_before_authentication() {
+        let body = br#"{"type":"order.paid"}"#;
+        let now = 1_800_000_000;
+        let secret = secret();
+        let sig = sign(&secret, "msg_1", now, body);
+        let ts = now.to_string();
+        let check = |sig: &str| verify_signature(&secret, headers("msg_1", &ts, sig), body, now);
+        // A wrong-length entry beside the right one is skipped.
+        assert_eq!(check(&format!("v1,AAAA {sig}")), Ok(()));
+        // Up to the cap, the valid entry may come last.
+        let other = BASE64.encode([7u8; 32]);
+        let four = vec![format!("v1,{other}"); MAX_SIGNATURES - 1].join(" ");
+        assert_eq!(check(&format!("{four} {sig}")), Ok(()));
+        // One entry more is refused, even with the valid one first.
+        let five = vec![format!("v1,{other}"); MAX_SIGNATURES].join(" ");
+        assert_eq!(
+            check(&format!("{sig} {five}")),
+            Err(SignatureError::Malformed)
+        );
+        // Thousands of tiny entries: refused by length before anything is decoded.
+        let flood = vec!["v1,AAAA"; 4000].join(" ");
+        assert_eq!(check(&flood), Err(SignatureError::Malformed));
+        let long = format!("{sig} {}", " ".repeat(MAX_SIGNATURE_HEADER));
+        assert_eq!(check(&long), Err(SignatureError::Malformed));
+        // Only short entries: nothing that could match, so malformed.
+        assert_eq!(check("v1,AAAA v1,AAAA"), Err(SignatureError::Malformed));
+    }
+
+    #[test]
+    fn both_key_derivations_verify() {
+        let body = b"{}";
+        let now = 1_800_000_000;
+        let secret = secret();
+        let ts = now.to_string();
+        // Signed with the base64-decoded key (Standard Webhooks).
+        let decoded = sign(&secret, "m", now, body);
+        // Signed with the raw secret string as the key.
+        let raw = format!(
+            "v1,{}",
+            BASE64.encode(
+                mac(secret.as_bytes(), "m", &ts, body)
+                    .finalize()
+                    .into_bytes()
+            )
+        );
+        assert_ne!(decoded, raw);
+        for sig in [&decoded, &raw] {
+            assert_eq!(
+                verify_signature(&secret, headers("m", &ts, sig), body, now),
+                Ok(())
+            );
+        }
+    }
+
+    #[test]
+    fn extreme_timestamps_are_stale_not_a_panic() {
+        for ts in [i64::MIN, i64::MIN + 1, i64::MAX] {
+            let text = ts.to_string();
+            assert_eq!(
+                verify_signature("s", headers("m", &text, "v1,AAAA"), b"{}", 1_800_000_000),
+                Err(SignatureError::Stale),
+                "{ts}"
+            );
+        }
+    }
+
+    #[test]
+    fn checkout_links_only_go_to_allowed_hosts() {
+        for ok in [
+            "https://buy.polar.sh/polar_c_abc",
+            "https://polar.sh/checkout/abc",
+            "https://sandbox.polar.sh/checkout/abc",
+        ] {
+            assert!(checkout_url(ok).is_some(), "{ok}");
+        }
+        for bad in [
+            "http://buy.polar.sh/x",
+            "javascript:alert(1)",
+            "https://evil.example/x",
+            "https://buy.polar.sh.evil.example/",
+            "https://evil.polar.sh/",
+            "https://buy.polar.sh:8443/",
+            "https://user:pw@buy.polar.sh/",
+            "data:text/html,x",
+            "",
+            "not a url",
+        ] {
+            assert_eq!(checkout_url(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn portal_links_only_go_to_polar() {
+        for ok in [
+            "https://polar.sh/cyex/portal?x=1",
+            "https://cyex.polar.sh/portal",
+        ] {
+            assert!(portal_url(ok).is_some(), "{ok}");
+        }
+        for bad in [
+            "http://polar.sh/x",
+            "https://evil.example/polar.sh",
+            "https://polar.sh.evil.example/",
+            "https://notpolar.sh/",
+            "https://polar.sh:8443/",
+            "https://u:p@polar.sh/",
+            "",
+        ] {
+            assert_eq!(portal_url(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn subscription_ids_are_safe_in_a_path() {
+        assert!(subscription_path("3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90").is_ok());
+        for bad in ["", "../x", "a/b", "a?b", "a b"] {
+            assert!(subscription_path(bad).is_err(), "{bad}");
+        }
+    }
+}

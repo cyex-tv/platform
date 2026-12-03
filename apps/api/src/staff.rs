@@ -217,6 +217,29 @@ pub async fn account_subscriptions(
         .collect())
 }
 
+/// Where an account's renewing subscription stands (ADR 0049), for staff: read-only. Same
+/// permissions as `account_subscriptions`.
+pub async fn account_billing(
+    state: &AppState,
+    caller: &Caller,
+    account_id: &str,
+) -> ApiResult<cyex_tv_shared::model::SubscriptionBilling> {
+    let account_id = parse_id(account_id)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    require_any(
+        &mut conn,
+        caller,
+        &[
+            permissions::BILLING_VIEW,
+            permissions::SUBSCRIPTIONS_MANAGE,
+            permissions::SHOP_ORDERS,
+        ],
+    )
+    .await?;
+    live_account(&mut conn, account_id).await?;
+    crate::subscription::billing_of(state, &mut conn, account_id).await
+}
+
 // The entitlement graph
 
 const GRAPH_PERMISSIONS: [&str; 2] = [permissions::ENTITLEMENTS_VIEW, permissions::COSMETICS_GRANT];

@@ -20,6 +20,7 @@ chrono.workspace = true
 cyex-tv-db.workspace = true
 cyex-tv-media.workspace = true
 cyex-tv-paddle.workspace = true
+cyex-tv-polar.workspace = true
 cyex-tv-shared.workspace = true
 cyex-tv-storage.workspace = true
 reqwest.workspace = true

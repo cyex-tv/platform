@@ -1,0 +1,736 @@
+//! Polar's events for the renewing subscription (ADR 0049). A paid subscription order adds one
+//! period of the subscriber plan (once per Polar order); `subscription.*` events keep the
+//! account's row in step with Polar; a refunded order ends its period at once and revokes the
+//! subscription at Polar so it doesn't renew. Anything not tied to a checkout or subscription
+//! we stored is another product's (the same Polar organisation may sell other things) and is
+//! ignored.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use cyex_tv_db::polar_subscriptions::{self as db, PolarSubscriptionRow, Seen};
+use cyex_tv_db::{ids, subscriptions};
+use cyex_tv_shared::error::ApiResult;
+use serde_json::{Value, json};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::catalog::db_error;
+use crate::errors::{Audit, record_audit, sqlx_error};
+use crate::polar::PolarError;
+use crate::state::AppState;
+use crate::views::time;
+
+/// Polar's subscription ID in an order payload.
+pub fn subscription_id(data: &Value) -> Option<&str> {
+    data["subscription_id"]
+        .as_str()
+        .or_else(|| data["subscription"]["id"].as_str())
+        .filter(|s| !s.is_empty())
+}
+
+/// Whether an order payload is a subscription's.
+pub fn is_subscription_order(data: &Value) -> bool {
+    subscription_id(data).is_some()
+        || data["billing_reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("subscription"))
+}
+
+fn at(value: &Value) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value.as_str()?)
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+/// Polar statuses are lower-case words; anything else isn't written to the row.
+fn status_word(raw: &str) -> Option<&str> {
+    (!raw.is_empty() && raw.len() <= 32 && raw.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+        .then_some(raw)
+}
+
+/// What a subscription object (an order's `subscription`, or a `subscription.*` event's data)
+/// says, over what the row held. `fallback` is the payload around it (an order has the customer).
+fn seen(row: &PolarSubscriptionRow, id: &str, sub: &Value, fallback: &Value) -> Seen {
+    let status = sub["status"]
+        .as_str()
+        .and_then(status_word)
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            if row.status == "pending" {
+                "active".to_owned()
+            } else {
+                row.status.clone()
+            }
+        });
+    Seen {
+        polar_subscription_id: id.to_owned(),
+        polar_customer_id: sub["customer_id"]
+            .as_str()
+            .or_else(|| fallback["customer_id"].as_str())
+            .or_else(|| fallback["customer"]["id"].as_str())
+            .map(str::to_owned),
+        status,
+        current_period_end: at(&sub["current_period_end"]),
+        cancel_at_period_end: sub["cancel_at_period_end"]
+            .as_bool()
+            .unwrap_or(row.cancel_at_period_end),
+        modified_at: at(&sub["modified_at"]),
+    }
+}
+
+/// Whether a subscription payload is older than the state the row already holds (Polar may
+/// deliver events out of order). One without `modified_at` is never taken as older.
+pub fn is_stale(row: &PolarSubscriptionRow, sub: &Value) -> bool {
+    at(&sub["modified_at"])
+        .zip(row.polar_modified_at)
+        .is_some_and(|(event, stored)| event < stored)
+}
+
+/// The row a subscription order belongs to, locked: by Polar's subscription ID once we know it,
+/// else by the checkout ID stored when the buyer started it. Never by metadata.
+async fn row_of(
+    conn: &mut PgConnection,
+    subscription: &str,
+    checkout: Option<&str>,
+) -> ApiResult<Option<PolarSubscriptionRow>> {
+    if let Some(row) = db::lock_by_subscription(conn, subscription)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(Some(row));
+    }
+    let Some(checkout) = checkout else {
+        return Ok(None);
+    };
+    Ok(db::lock_by_checkout(conn, checkout)
+        .await
+        .map_err(db_error)?
+        .filter(|r| r.polar_subscription_id.is_none()))
+}
+
+/// Whether a paid subscription order is what we sell: the configured subscription product, in
+/// the currency Polar gave the checkout (when stored), and more than nothing (a 100 % discount
+/// or a free plan of the same organisation buys no time).
+pub fn matches_subscription(
+    row: &PolarSubscriptionRow,
+    product: Option<&str>,
+    data: &Value,
+) -> Result<(), &'static str> {
+    let expected = product.ok_or("no subscription product set up")?;
+    let ordered = data["product_id"]
+        .as_str()
+        .or_else(|| data["product"]["id"].as_str());
+    if ordered != Some(expected) {
+        return Err("another product");
+    }
+    if let Some(currency) = row.currency.as_deref()
+        && data["currency"]
+            .as_str()
+            .map(str::to_ascii_uppercase)
+            .as_deref()
+            != Some(currency)
+    {
+        return Err("another currency");
+    }
+    match data["total_amount"].as_i64() {
+        Some(total) if total > 0 => Ok(()),
+        Some(_) => Err("nothing paid"),
+        None => Err("no amount"),
+    }
+}
+
+/// `order.paid` of a subscription order: the first payment (`subscription_create`) and every
+/// renewal (`subscription_cycle`) add one period ending when Polar's billing period does,
+/// after a period still running. A replay adds nothing. Proration and one-off orders
+/// (`subscription_update`, `purchase`) add nothing.
+///
+/// An order Polar refunded in full before its payment was handled here grants nothing (audited
+/// as `shop.subscription_paid_after_refund`); its subscription is revoked if it wasn't yet.
+/// An order that isn't for `product` (the configured subscription product), in the checkout's
+/// currency and for more than nothing grants nothing either (`shop.subscription_mismatch`).
+pub async fn order_paid(
+    conn: &mut PgConnection,
+    data: &Value,
+    product: Option<&str>,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    let Some(sub_id) = subscription_id(data) else {
+        tracing::debug!("polar subscription order without a subscription; ignored");
+        return Ok(());
+    };
+    if matches!(
+        data["billing_reason"].as_str(),
+        Some("subscription_update" | "purchase")
+    ) {
+        tracing::debug!(subscription = %sub_id, "polar order grants no subscription time; ignored");
+        return Ok(());
+    }
+    let Some(order_id) = data["id"].as_str() else {
+        return Ok(());
+    };
+    let Some(row) = row_of(conn, sub_id, data["checkout_id"].as_str()).await? else {
+        return unknown_subscription_paid(conn, data, sub_id, order_id, product).await;
+    };
+    if db::was_refunded(conn, order_id).await.map_err(db_error)? {
+        return paid_after_refund(conn, &row, sub_id, order_id, after).await;
+    }
+    if let Err(why) = matches_subscription(&row, product, data) {
+        tracing::warn!(order = %order_id, why, "polar subscription order doesn't match; nothing granted");
+        return record_audit(
+            conn,
+            None,
+            Audit::new(
+                "shop.subscription_mismatch",
+                "account",
+                &ids::to_text(row.account_id),
+            )
+            .change(
+                None,
+                Some(json!({
+                    "polar_order_id": order_id,
+                    "polar_subscription_id": sub_id,
+                    "reason": why,
+                    "product_id": data["product_id"],
+                    "currency": data["currency"],
+                    "total_amount": data["total_amount"],
+                })),
+            ),
+        )
+        .await;
+    }
+    if row.status == db::DUPLICATE {
+        // A renewal of a second subscription whose revoke hasn't gone through yet.
+        return duplicate_paid(conn, &row, sub_id, order_id, data, None).await;
+    }
+    if row.polar_subscription_id.is_none()
+        && let Some(live) = db::other_live(conn, row.account_id, row.id)
+            .await
+            .map_err(db_error)?
+    {
+        // The first payment of a second subscription (an older checkout paid, or two at once):
+        // one account renews once. This one grants nothing and is revoked at Polar.
+        let mut seen = seen(&row, sub_id, &data["subscription"], data);
+        db::DUPLICATE.clone_into(&mut seen.status);
+        seen.cancel_at_period_end = false;
+        db::record(conn, row.id, &seen).await.map_err(db_error)?;
+        after.push(Revoke {
+            account: row.account_id,
+            subscription: sub_id.to_owned(),
+            polar_order_id: order_id.to_owned(),
+            reason: "duplicate_subscription",
+        });
+        return duplicate_paid(
+            conn,
+            &row,
+            sub_id,
+            order_id,
+            data,
+            live.polar_subscription_id.as_deref(),
+        )
+        .await;
+    }
+    let seen = seen(&row, sub_id, &data["subscription"], data);
+    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    let Some(period) = subscriptions::grant_polar_order(
+        conn,
+        row.account_id,
+        order_id,
+        sub_id,
+        seen.current_period_end,
+    )
+    .await
+    .map_err(db_error)?
+    else {
+        tracing::info!(order = %order_id, "polar subscription order granted before; ignored");
+        return Ok(());
+    };
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_paid",
+            "account",
+            &ids::to_text(row.account_id),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "reason": data["billing_reason"],
+                "starts_at": time(period.starts_at),
+                "ends_at": time(period.ends_at),
+            })),
+        ),
+    )
+    .await
+}
+
+/// Ends a row of ours at Polar's side too: marked revoked here, and queued for Polar once the
+/// webhook has committed. Nothing when it was revoked here already.
+async fn revoke_row(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    order_id: &str,
+    reason: &'static str,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<bool> {
+    if row.status == "revoked" {
+        return Ok(false);
+    }
+    let mut seen = seen(row, sub_id, &Value::Null, &Value::Null);
+    "revoked".clone_into(&mut seen.status);
+    seen.cancel_at_period_end = false;
+    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    after.push(Revoke {
+        account: row.account_id,
+        subscription: sub_id.to_owned(),
+        polar_order_id: order_id.to_owned(),
+        reason,
+    });
+    Ok(true)
+}
+
+/// A paid order of a subscription no row names. Another product's (the organisation sells
+/// other things) is ignored. One whose product is ours or whose metadata says it is a cyex.tv
+/// subscription (its account was erased, or its checkout never saved) is audited for staff
+/// (`shop.subscription_order_unknown`): money was taken and nothing granted.
+async fn unknown_subscription_paid(
+    conn: &mut PgConnection,
+    data: &Value,
+    sub_id: &str,
+    order_id: &str,
+    product: Option<&str>,
+) -> ApiResult<()> {
+    let ordered = data["product_id"]
+        .as_str()
+        .or_else(|| data["product"]["id"].as_str());
+    let tagged = data["metadata"]["cyex_tv_kind"].as_str() == Some("subscription")
+        || data["subscription"]["metadata"]["cyex_tv_kind"].as_str() == Some("subscription");
+    if !tagged && (product.is_none() || ordered != product) {
+        tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
+        return Ok(());
+    }
+    tracing::warn!(order = %order_id, subscription = %sub_id, "polar order of a subscription we don't know; nothing granted");
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_order_unknown",
+            "polar_subscription",
+            sub_id,
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "reason": data["billing_reason"],
+                "product_id": ordered,
+                "total_amount": data["total_amount"],
+                "currency": data["currency"],
+                // Unsigned: a hint for staff, never what finds an account.
+                "tagged_account": data["metadata"]["cyex_tv_account_id"],
+            })),
+        ),
+    )
+    .await
+}
+
+/// A paid order of an account's second subscription: nothing granted; audited with what was
+/// paid, for staff to refund (`shop.subscription_duplicate`).
+async fn duplicate_paid(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    order_id: &str,
+    data: &Value,
+    live: Option<&str>,
+) -> ApiResult<()> {
+    tracing::warn!(order = %order_id, subscription = %sub_id, "second polar subscription of an account paid; nothing granted");
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_duplicate",
+            "account",
+            &ids::to_text(row.account_id),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "live_subscription_id": live,
+                "total_amount": data["total_amount"],
+                "currency": data["currency"],
+                "refund": "by_staff",
+            })),
+        ),
+    )
+    .await
+}
+
+/// `order.paid` for an order Polar had refunded in full before: nothing is granted.
+async fn paid_after_refund(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    order_id: &str,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    let revoking = revoke_row(conn, row, sub_id, order_id, "polar_refund", after).await?;
+    tracing::warn!(order = %order_id, "polar subscription order paid after its refund; nothing granted");
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_paid_after_refund",
+            "account",
+            &ids::to_text(row.account_id),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "revoke": if revoking { "pending" } else { "not_needed" },
+            })),
+        ),
+    )
+    .await
+}
+
+/// A full refund of a subscription order whose payment wasn't handled here yet (events arrive in
+/// any order, and a failed `order.paid` is retried later): the order is remembered so its
+/// payment grants nothing, and a subscription of ours is revoked. Another product's is ignored.
+async fn refunded_before_payment(
+    conn: &mut PgConnection,
+    data: &Value,
+    order_id: &str,
+    product: Option<&str>,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    let sub_id = subscription_id(data);
+    let checkout = data["checkout_id"].as_str();
+    let row = match (sub_id, checkout) {
+        (Some(sub_id), _) => row_of(conn, sub_id, checkout).await?,
+        (None, Some(checkout)) => db::lock_by_checkout(conn, checkout)
+            .await
+            .map_err(db_error)?,
+        (None, None) => None,
+    };
+    let ordered = data["product_id"]
+        .as_str()
+        .or_else(|| data["product"]["id"].as_str());
+    if row.is_none() && (product.is_none() || ordered != product) {
+        tracing::debug!(order = %order_id, "polar refund names no subscription of ours; ignored");
+        return Ok(());
+    }
+    if !db::remember_refund(conn, order_id, sub_id)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(());
+    }
+    let mut revoke = "not_needed";
+    if let (Some(row), Some(sub_id)) = (row.as_ref(), sub_id)
+        && revoke_row(conn, row, sub_id, order_id, "polar_refund", after).await?
+    {
+        revoke = "pending";
+    }
+    let (kind, target) = match &row {
+        Some(row) => ("account", ids::to_text(row.account_id)),
+        None => ("polar_order", order_id.to_owned()),
+    };
+    record_audit(
+        conn,
+        None,
+        Audit::new("shop.subscription_refunded_unpaid", kind, &target).change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "revoke": revoke,
+            })),
+        ),
+    )
+    .await
+}
+
+/// `subscription.updated`, `.canceled`, `.uncanceled` and `.revoked`: the row follows Polar. A
+/// cancel never touches paid time (periods stay); an unknown subscription is ignored, and so is
+/// an event older (Polar's `modified_at`) than the state already stored.
+pub async fn subscription_event(
+    conn: &mut PgConnection,
+    event_type: &str,
+    data: &Value,
+) -> ApiResult<()> {
+    let Some(sub_id) = data["id"].as_str() else {
+        return Ok(());
+    };
+    let Some(row) = db::lock_by_subscription(conn, sub_id)
+        .await
+        .map_err(db_error)?
+    else {
+        tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
+        return Ok(());
+    };
+    if is_stale(&row, data) {
+        tracing::info!(subscription = %sub_id, event_type, "polar subscription event older than the stored state; ignored");
+        return Ok(());
+    }
+    let mut seen = seen(&row, sub_id, data, data);
+    match event_type {
+        "subscription.canceled" if data["cancel_at_period_end"].as_bool().is_none() => {
+            seen.cancel_at_period_end = true;
+        }
+        "subscription.uncanceled" if data["cancel_at_period_end"].as_bool().is_none() => {
+            seen.cancel_at_period_end = false;
+        }
+        "subscription.revoked" => "revoked".clone_into(&mut seen.status),
+        _ => {}
+    }
+    // A second subscription stays marked as one: never live again here.
+    if row.status == db::DUPLICATE {
+        db::DUPLICATE.clone_into(&mut seen.status);
+    }
+    db::record(conn, row.id, &seen).await.map_err(db_error)
+}
+
+/// A subscription to revoke at Polar once the webhook's transaction is committed: no call to
+/// Polar is made while it holds its rows.
+#[derive(Clone, Debug)]
+pub struct Revoke {
+    pub account: Uuid,
+    pub subscription: String,
+    pub polar_order_id: String,
+    /// Why (`polar_refund`, ...), for the audit row.
+    pub reason: &'static str,
+}
+
+/// How long the webhook waits for Polar to revoke a subscription before it answers anyway.
+const REVOKE_WAIT: Duration = Duration::from_secs(5);
+
+/// Revokes at Polar what the committed webhook asked for, then records each outcome
+/// (`shop.subscription_revoke`) in a short transaction of its own. No database connection is
+/// held while Polar answers. Errors here are logged, not returned: the event is handled and
+/// Polar shouldn't send it again.
+pub async fn revoke_after_commit(state: &AppState, list: Vec<Revoke>) {
+    for revoke in list {
+        let outcome = match state.polar.as_deref() {
+            None => "polar_not_set_up",
+            Some(polar) => {
+                match tokio::time::timeout(
+                    REVOKE_WAIT,
+                    polar.revoke_subscription(&revoke.subscription),
+                )
+                .await
+                {
+                    Ok(Ok(())) => "revoked",
+                    // Already ended there.
+                    Ok(Err(PolarError::Api { status: 404, .. })) => "already_gone",
+                    Ok(Err(err)) => {
+                        tracing::error!(error = %err, subscription = %revoke.subscription, "revoking a polar subscription failed");
+                        "failed"
+                    }
+                    Err(_) => {
+                        tracing::error!(subscription = %revoke.subscription, "revoking a polar subscription timed out");
+                        "timed_out"
+                    }
+                }
+            }
+        };
+        if let Err(err) = record_revoke(state, &revoke, outcome).await {
+            tracing::error!(error = ?err, subscription = %revoke.subscription, outcome, "recording a polar revoke failed");
+        }
+    }
+}
+
+async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiResult<()> {
+    let mut tx = state.db.begin().await.map_err(sqlx_error)?;
+    // Not done: the worker tries again until Polar answers.
+    let retry = matches!(outcome, "failed" | "timed_out");
+    if retry {
+        db::queue_revoke(
+            &mut tx,
+            revoke.account,
+            &revoke.subscription,
+            revoke.reason,
+            "revoke",
+            Some(&revoke.polar_order_id),
+        )
+        .await
+        .map_err(db_error)?;
+    }
+    record_audit(
+        &mut tx,
+        None,
+        Audit::new(
+            "shop.subscription_revoke",
+            "account",
+            &ids::to_text(revoke.account),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_subscription_id": revoke.subscription,
+                "polar_order_id": revoke.polar_order_id,
+                "reason": revoke.reason,
+                "outcome": outcome,
+                "retry": retry,
+            })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)
+}
+
+/// `order.refunded` of a subscription order, refunded in full: its period ends now and the
+/// subscription is to be revoked at Polar so it doesn't renew (after the commit; see
+/// [`revoke_after_commit`]). Time the other orders paid for stays. A partial refund changes
+/// nothing. When Polar can't be told, the period is still ended: a refunded buyer doesn't keep
+/// the time.
+///
+/// A full refund that arrives before the order's payment was handled here is remembered, so the
+/// payment grants nothing when it comes (`product`: the configured subscription product, which
+/// also marks an order as ours before any row names it).
+pub async fn order_refunded(
+    conn: &mut PgConnection,
+    data: &Value,
+    product: Option<&str>,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    if data["status"].as_str() != Some("refunded") {
+        return Ok(());
+    }
+    let Some(order_id) = data["id"].as_str() else {
+        return Ok(());
+    };
+    let Some((account, subscription)) = subscriptions::end_polar_order(conn, order_id)
+        .await
+        .map_err(db_error)?
+    else {
+        return refunded_before_payment(conn, data, order_id, product, after).await;
+    };
+    let subscription = subscription.or_else(|| subscription_id(data).map(str::to_owned));
+    let mut revoke = json!("not_needed");
+    if let Some(sub_id) = subscription.as_deref() {
+        let pending = match db::lock_by_subscription(conn, sub_id)
+            .await
+            .map_err(db_error)?
+        {
+            Some(row) => revoke_row(conn, &row, sub_id, order_id, "polar_refund", after).await?,
+            None => {
+                after.push(Revoke {
+                    account,
+                    subscription: sub_id.to_owned(),
+                    polar_order_id: order_id.to_owned(),
+                    reason: "polar_refund",
+                });
+                true
+            }
+        };
+        if pending {
+            revoke = json!("pending");
+        }
+    }
+    record_audit(
+        conn,
+        None,
+        Audit::new("shop.subscription_ended", "account", &ids::to_text(account)).change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": subscription,
+                "via": "polar_refund",
+                "revoke": revoke,
+            })),
+        ),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRODUCT: &str = "7c1d9a40-2b3e-4f56-8a07-1e9d3c5b6a21";
+
+    fn row(currency: Option<&str>) -> PolarSubscriptionRow {
+        let now = Utc::now();
+        PolarSubscriptionRow {
+            id: Uuid::nil(),
+            account_id: Uuid::nil(),
+            checkout_id: "checkout_1".into(),
+            polar_subscription_id: Some("sub_1".into()),
+            polar_customer_id: None,
+            status: "active".into(),
+            current_period_end: None,
+            cancel_at_period_end: false,
+            created_at: now,
+            updated_at: now,
+            currency: currency.map(str::to_owned),
+            checkout_url: None,
+            checkout_expires_at: None,
+            polar_modified_at: None,
+        }
+    }
+
+    #[test]
+    fn a_subscription_order_has_to_be_ours_in_its_currency_and_paid() {
+        let paid = |product: &str, currency: &str, total: i64| json!({ "product_id": product, "currency": currency, "total_amount": total });
+        let eur = row(Some("EUR"));
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "eur", 300)),
+            Ok(())
+        );
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid("cheaper", "eur", 100)),
+            Err("another product")
+        );
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "jpy", 300)),
+            Err("another currency")
+        );
+        assert_eq!(
+            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "eur", 0)),
+            Err("nothing paid")
+        );
+        assert_eq!(
+            matches_subscription(
+                &eur,
+                Some(PRODUCT),
+                &json!({ "product_id": PRODUCT, "currency": "eur" })
+            ),
+            Err("no amount")
+        );
+        assert_eq!(
+            matches_subscription(&eur, None, &paid(PRODUCT, "eur", 300)),
+            Err("no subscription product set up")
+        );
+        // A row from before the currency was stored: not checked.
+        assert_eq!(
+            matches_subscription(&row(None), Some(PRODUCT), &paid(PRODUCT, "usd", 300)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn older_subscription_events_are_stale() {
+        let mut stored = row(None);
+        let at = |t: &str| json!({ "modified_at": t });
+        // Nothing stored yet, or nothing in the event: never stale.
+        assert!(!is_stale(&stored, &at("2027-01-02T00:00:00Z")));
+        stored.polar_modified_at = Some(
+            DateTime::parse_from_rfc3339("2027-01-02T00:00:00Z")
+                .unwrap()
+                .with_timezone(&Utc),
+        );
+        assert!(!is_stale(&stored, &json!({})));
+        assert!(is_stale(&stored, &at("2027-01-01T23:59:59Z")));
+        assert!(!is_stale(&stored, &at("2027-01-02T00:00:00Z")));
+        assert!(!is_stale(&stored, &at("2027-01-03T00:00:00Z")));
+    }
+}

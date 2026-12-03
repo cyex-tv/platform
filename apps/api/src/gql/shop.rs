@@ -4,11 +4,11 @@ use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     Checkout, CodeBatch, CodeBatchInput, CodeBatchPage, CodeRedemptionPage, CreatedCodeBatch,
     Order, OrderPage, OrderStatus, Recipient, RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult,
-    ShopItem, ShopItemInput,
+    ShopItem, ShopItemInput, SubscriptionBilling, SubscriptionCheckout,
 };
 
 use super::{api_error, caller, caller_opt, state};
-use crate::{codes, idempotency, shop};
+use crate::{codes, idempotency, shop, subscription};
 
 #[derive(Default)]
 pub struct ShopQuery;
@@ -79,6 +79,16 @@ impl ShopQuery {
         )
         .await
         .map_err(api_error)
+    }
+
+    /// Your renewing subscription (ADR 0049): whether subscribing is set up, where it stands,
+    /// how long the paid time runs and when it renews. Poll it after `startSubscriptionCheckout`
+    /// until `state` is `ACTIVE`.
+    async fn my_subscription(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+        let caller = caller(ctx)?;
+        subscription::billing(state(ctx), caller)
+            .await
+            .map_err(api_error)
     }
 
     /// Redeem code batches, newest first. Needs `codes.manage`. The codes themselves are shown
@@ -173,9 +183,10 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Start buying an item for yourself, or as a gift with `recipient`. Answers the Paddle
-    /// transaction to open in Paddle's checkout; the order turns `PAID` once Paddle confirms.
-    /// `checkout_unavailable` while Paddle isn't set up or the item has no Paddle price. Asking
+    /// Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
+    /// the payment provider in use (`provider`, Polar or Paddle) to open; the order turns `PAID`
+    /// once the provider confirms. `checkout_unavailable` while that provider isn't set up or the
+    /// item has no price (Paddle) or product (Polar) for it. Asking
     /// again for the same item and recipient within the hour hands out the same transaction
     /// (one pending order each); `checkout_busy` while another request is starting it.
     ///
@@ -207,15 +218,54 @@ impl ShopMutation {
         .map_err(api_error)
     }
 
-    /// Refund a paid order: asks Paddle for a full refund when it is set up, and takes the
+    /// Refund a paid order: asks the provider it was paid through (Polar or Paddle) for a full
+    /// refund when it is set up, and takes the
     /// cosmetics back at once (only those no other paid order, code or staff grant covers).
-    /// `already_refunded` when Paddle says it was refunded already; `refund_in_progress` while
+    /// `already_refunded` when the provider says it was refunded already; `refund_in_progress` while
     /// another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-    /// when the order has a Paddle transaction and Paddle isn't set up. Needs `shop.orders`.
+    /// when the order has a provider transaction and the provider isn't set up. Needs `shop.orders`.
     /// Audited.
     async fn refund_order(&self, ctx: &Context<'_>, id: String, reason: String) -> Result<Order> {
         let caller = caller(ctx)?;
         shop::refund_order(state(ctx), caller, &id, &reason)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Start the renewing monthly subscription: answers Polar's checkout to open (overlay or
+    /// page). The paid time is added when Polar confirms the first payment, and again at each
+    /// renewal. `subscription_unavailable` while it isn't set up, `already_subscribed` while one
+    /// renews (or is past due).
+    async fn start_subscription_checkout(&self, ctx: &Context<'_>) -> Result<SubscriptionCheckout> {
+        let caller = caller(ctx)?;
+        subscription::start(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Stop the subscription renewing at the end of the paid time; what was paid for stays.
+    /// `no_subscription` when none renews.
+    async fn cancel_subscription(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+        let caller = caller(ctx)?;
+        subscription::set_cancel(state(ctx), caller, true)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Take a cancelled subscription back before its paid time ends. `no_subscription` when
+    /// none is live.
+    async fn resume_subscription(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+        let caller = caller(ctx)?;
+        subscription::set_cancel(state(ctx), caller, false)
+            .await
+            .map_err(api_error)
+    }
+
+    /// A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
+    /// `no_subscription` before the first payment.
+    async fn subscription_portal(&self, ctx: &Context<'_>) -> Result<String> {
+        let caller = caller(ctx)?;
+        subscription::portal(state(ctx), caller)
             .await
             .map_err(api_error)
     }

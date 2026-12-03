@@ -24,6 +24,19 @@ impl EntitlementQuery {
             .map_err(api_error)
     }
 
+    /// Where an account's renewing subscription (bought through Polar) stands: read-only, for
+    /// staff. Needs `billing.view`, `subscriptions.manage` or `shop.orders`.
+    async fn account_subscription_billing(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<cyex_tv_shared::model::SubscriptionBilling> {
+        let caller = caller(ctx)?;
+        staff::account_billing(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
     /// `cosmetics.grant` or `entitlements.view`.
     async fn account_all_cosmetics(

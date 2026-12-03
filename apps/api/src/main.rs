@@ -104,6 +104,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!(env = paddle.env.as_str(), "paddle");
     state = state.with_paddle(cyex_tv_api::paddle::Paddle::new(paddle)?);
+    let polar = cyex_tv_api::polar::PolarConfig::from_source(|name| std::env::var(name).ok())?;
+    if polar.access_token.is_none() {
+        tracing::warn!("CYEX_TV_POLAR_ACCESS_TOKEN not set; Polar checkout is unavailable");
+    }
+    if polar.webhook_secret.is_none() {
+        tracing::warn!("CYEX_TV_POLAR_WEBHOOK_SECRET not set; the Polar webhook answers 503");
+    }
+    tracing::info!(env = polar.env.as_str(), "polar");
+    state = state.with_polar(cyex_tv_api::polar::Polar::new(polar)?);
+    let provider =
+        cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
+    tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
+    state = state.with_payment_provider(provider);
     // Emote imports reach 7TV, BTTV and FFZ (ADR 0043).
     state = state.with_imports(cyex_tv_api::import::Imports::http()?);
     // Editors can't ask for a transfer any more (ADR 0014, amendment 2026/11/22): requests still

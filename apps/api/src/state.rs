@@ -7,7 +7,9 @@ use cyex_tv_hub::Hub;
 
 use crate::limits::Limits;
 use crate::paddle::Paddle;
+use crate::polar::Polar;
 use crate::read_cache::ReadCache;
+use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::ApiError;
 use cyex_tv_shared::metrics::Registry;
 use cyex_tv_storage::Store;
@@ -33,6 +35,10 @@ pub struct AppState {
     /// cyex.tv's Paddle account for the shop (ADR 0016). `None`, or a key unset: checkout answers
     /// `checkout_unavailable`, the webhook 503.
     pub paddle: Option<Arc<Paddle>>,
+    /// cyex.tv's Polar account for the shop (ADR 0049); same rules as `paddle`.
+    pub polar: Option<Arc<Polar>>,
+    /// Where new checkouts go. Webhooks of both stay live, and refunds go where the order was paid.
+    pub payment_provider: PaymentProvider,
     /// The public chat-client reads, shared for a few seconds (`read_cache`). Off unless
     /// `with_read_cache` turns it on; the api binary does, and keeps it current from `hub`.
     pub reads: Arc<ReadCache>,
@@ -71,6 +77,8 @@ impl AppState {
             limits: Arc::new(Limits::default()),
             metrics: Registry::new(),
             paddle: None,
+            polar: None,
+            payment_provider: PaymentProvider::default(),
             reads: Arc::new(ReadCache::disabled()),
             announcement: Arc::default(),
             key_usage: Arc::default(),
@@ -177,6 +185,16 @@ impl AppState {
 
     pub fn with_paddle(mut self, paddle: Paddle) -> Self {
         self.paddle = Some(Arc::new(paddle));
+        self
+    }
+
+    pub fn with_polar(mut self, polar: Polar) -> Self {
+        self.polar = Some(Arc::new(polar));
+        self
+    }
+
+    pub fn with_payment_provider(mut self, provider: PaymentProvider) -> Self {
+        self.payment_provider = provider;
         self
     }
 

@@ -4,8 +4,8 @@
   // panel says so until the API returns some.
   import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
-  import type { AccountSubscriptionsQuery, AdminOrdersQuery } from '$lib/gql/graphql';
-  import { ACCOUNT_SUBSCRIPTIONS, ADMIN_ORDERS } from '$lib/queries';
+  import type { AccountSubscriptionBillingQuery, AccountSubscriptionsQuery, AdminOrdersQuery } from '$lib/gql/graphql';
+  import { ACCOUNT_SUBSCRIPTION_BILLING, ACCOUNT_SUBSCRIPTIONS, ADMIN_ORDERS } from '$lib/queries';
   import Icon from '$lib/components/Icon.svelte';
   import { count, date, dateTime, iso } from '$lib/format';
   import Box from './ui/Box.svelte';
@@ -18,6 +18,7 @@
 
   let orders = $state<Orders | null>(null);
   let subs = $state<Sub[] | null>(null);
+  let renewal = $state<AccountSubscriptionBillingQuery['accountSubscriptionBilling'] | null>(null);
   let problem = $state(false);
   let seq = 0;
 
@@ -25,13 +26,15 @@
     const mine = ++seq;
     problem = false;
     try {
-      const [o, s] = await Promise.all([
+      const [o, s, r] = await Promise.all([
         gql(ADMIN_ORDERS, { accountId, page: 1, perPage: PER }),
         gql(ACCOUNT_SUBSCRIPTIONS, { accountId }),
+        gql(ACCOUNT_SUBSCRIPTION_BILLING, { accountId }),
       ]);
       if (mine !== seq) return;
       orders = o.orders;
       subs = s.accountSubscriptions;
+      renewal = r.accountSubscriptionBilling;
     } catch {
       if (mine === seq) problem = true;
     }
@@ -40,10 +43,13 @@
     void accountId;
     orders = null;
     subs = null;
+    renewal = null;
     load();
   });
 
   const STATE: Record<string, string> = { PAST: 'Ended', CURRENT: 'Active', FUTURE: 'Scheduled' };
+  // The renewing subscription (Polar), read-only: whether and when it renews.
+  const RENEWAL: Record<string, string> = { ACTIVE: 'Renews', CANCELING: 'Cancelled, ends', PAST_DUE: 'Payment failed', ENDED: 'Ended' };
   const spent = $derived(
     (orders?.items ?? []).filter((o) => o.status === 'PAID' && o.buyer?.id === accountId).reduce((n, o) => n + (o.paidTotalCents ?? o.amountCents), 0),
   );
@@ -58,8 +64,13 @@
     <PanelState problem={problem} what="billing" onretry={load} />
   {:else}
     <h3 class="box-sub">Subscriptions</h3>
+    {#if renewal && renewal.state !== 'NONE'}
+      <p class="renewal" data-testid="renewal">
+        Polar subscription: {RENEWAL[renewal.state] ?? renewal.state}{#if renewal.state === 'ACTIVE' && renewal.renewsAt}{' '}<span class="mono">{date(renewal.renewsAt)}</span>{:else if renewal.state === 'CANCELING' && renewal.paidUntil}{' '}<span class="mono">{date(renewal.paidUntil)}</span>{/if}
+      </p>
+    {/if}
     {#if subs.length === 0}
-      <p class="box-none">No subscriptions. cyex.tv doesn’t offer any yet.</p>
+      <p class="box-none">No subscription periods.</p>
     {:else}
       <table class="adm-table stack">
         <thead><tr><th>Plan</th><th>From</th><th>To</th><th>Source</th><th>Status</th></tr></thead>
@@ -106,4 +117,5 @@
   .sum { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--dim); }
   td strong { font-size: var(--t-small); }
   .adm-table { border-top: 0; }
+  .renewal { margin: 0 0 8px; font-size: var(--t-small); color: var(--muted); }
 </style>

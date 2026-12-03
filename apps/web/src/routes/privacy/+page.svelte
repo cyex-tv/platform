@@ -1,7 +1,7 @@
 <script lang="ts">
   // /privacy: Privacy policy for cyex.tv, using the shared cyex docs layout (like /guidelines and
   // /terms). Reflects cyex.tv's actual data model (ADR 0003, 0009, 0016, 0019): no passwords or
-  // emails stored, local-only extension chat processing, Paddle Merchant of Record, 30-day deletion
+  // emails stored, local-only extension chat processing, Polar Merchant of Record, 30-day deletion
   // undo window, and ban-evasion identity holds.
   import '$lib/docs/docs.css';
   import { onMount } from 'svelte';
@@ -27,7 +27,7 @@ Content and activity: We store emotes you upload (including private original fil
 
 Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/account). Your IP address is used in memory for rate limits and lockouts and isn’t stored in our database. Our CDN’s access logs record it for a short time (rotated automatically), and Cloudflare handles it as our network provider. We don’t sell it or use it for profiling.
 
-Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store order records (item, buyer, recipient, price, status, and Paddle transaction/adjustment IDs). Card numbers and payment details go directly to Paddle and never reach cyex.tv.`,
+Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store order records (item, buyer, recipient, price, status, and Polar or Paddle transaction and refund IDs). Card numbers and payment details go directly to the payment provider and never reach cyex.tv.`,
     ),
     sec(
       'extension',
@@ -39,7 +39,7 @@ Your chat messages, highlight and ignore rules, hidden emotes, local nicknames, 
     sec(
       'cookies',
       'Cookies and local storage',
-      `cyex.tv sets three first-party cookies on \`cyex.tv\`: an \`HttpOnly\`, \`Secure\`, \`SameSite=Lax\` session cookie that lasts 30 days from sign-in, a short-lived OAuth state cookie during sign-in, and \`cyexAnnounceClosed\`, which remembers the announcements you closed for a year. We also use browser local storage for interface preferences like your light or dark theme. Paddle’s checkout may set its own cookies while you pay.
+      `cyex.tv sets three first-party cookies on \`cyex.tv\`: an \`HttpOnly\`, \`Secure\`, \`SameSite=Lax\` session cookie that lasts 30 days from sign-in, a short-lived OAuth state cookie during sign-in, and \`cyexAnnounceClosed\`, which remembers the announcements you closed for a year. We also use browser local storage for interface preferences like your light or dark theme. The payment provider’s checkout (Polar or Paddle) may set its own cookies while you pay.
 
 We don’t use advertising cookies, cross-site tracking pixels, or third-party behavioral analytics.`,
     ),
@@ -52,9 +52,9 @@ Cloudflare: Provides DNS, TLS, tunnel routing, DDoS protection, and edge caching
 
 Twitch and Kick: Confirm who you are when you sign in or link an account. Profile pictures load from their servers.
 
-Paddle: Acts as Merchant of Record for shop purchases, handling checkout, tax/VAT compliance, receipts, and refunds under Paddle’s own privacy policy.
+Polar and Paddle: Act as Merchant of Record for shop purchases (Polar now, Paddle for earlier orders and redeem-code checkouts), handling checkout, tax/VAT compliance, receipts, and refunds under their own privacy policies.
 
-International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick, and Paddle operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
+International transfers: Finland is within the EU/EEA, which Switzerland recognizes as providing an adequate level of data protection. Because Cloudflare’s global edge network, Twitch, Kick, Polar, and Paddle operate internationally, some requests or payment details may be processed outside Switzerland and the EU/EEA (such as in the US or UK) under recognized transfer safeguards like adequacy decisions or Standard Contractual Clauses.
 
 Public by design: Your profile, public emote sets, active channel sets, public uploads, and currently equipped badge and name paint are publicly readable through the website and [API](/developers) so chat clients and extensions can display them. Others see only the badge and paint you show, not everything you own; account editors with the profile permission and authorized staff can see the full list.`,
     ),
@@ -89,7 +89,7 @@ If you need help with a privacy request, have questions about this policy, or wa
 
 <svelte:head>
   <title>Privacy policy - cyex.tv</title>
-  <meta name="description" content="How cyex.tv handles your data: Twitch and Kick OAuth, local-only browser extension processing, no ad trackers, Paddle payments, and 30-day account deletion." />
+  <meta name="description" content="How cyex.tv handles your data: Twitch and Kick OAuth, local-only browser extension processing, no ad trackers, Polar payments, and 30-day account deletion." />
   <meta property="og:title" content="Privacy policy" />
 </svelte:head>
 
@@ -149,7 +149,7 @@ If you need help with a privacy request, have questions about this policy, or wa
           <div class="dp-fact"><dt>Ad trackers</dt><dd>None</dd></div>
           <div class="dp-fact"><dt>Chat messages</dt><dd>Never logged</dd></div>
           <div class="dp-fact"><dt>Deletion window</dt><dd>30 days</dd></div>
-          <div class="dp-fact"><dt>Payments</dt><dd>Paddle</dd></div>
+          <div class="dp-fact"><dt>Payments</dt><dd>Polar</dd></div>
         </dl>
       </section>
       <section class="dp-sec" aria-labelledby="pp-more">

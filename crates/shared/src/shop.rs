@@ -1,5 +1,5 @@
 //! The cosmetics shop and redeem codes (ADR 0016), in the API's shapes. Re-exported from `model`.
-//! Payments go through cyex.tv's own Paddle account; no card data ever reaches cyex.tv.
+//! Payments go through cyex.tv's own Polar or Paddle account; no card data ever reaches cyex.tv.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,8 @@ pub struct ShopItem {
     pub currency: String,
     /// The Paddle price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
     pub paddle_price_id: Option<String>,
+    /// The Polar product (a UUID). Only for holders of `shop.manage`; null for everyone else.
+    pub polar_product_id: Option<String>,
     pub badges: Vec<Badge>,
     pub paints: Vec<Paint>,
     /// On sale from (RFC 3339); none: already.
@@ -56,8 +58,10 @@ pub struct ShopItemInput {
     pub price_cents: u32,
     /// ISO 4217, default `EUR`.
     pub currency: Option<String>,
-    /// The Paddle price (`pri_…`). Without one, checkout says it isn't available.
+    /// The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available.
     pub paddle_price_id: Option<String>,
+    /// The Polar product (a UUID). Without one, Polar checkout says it isn't available.
+    pub polar_product_id: Option<String>,
     /// 1 to 10 cosmetics in all.
     #[serde(default)]
     #[cfg_attr(feature = "graphql", graphql(default))]
@@ -152,9 +156,11 @@ pub struct OrderPage {
     pub total: u64,
 }
 
-/// What `startCheckout` gives: open Paddle's checkout for this transaction (Paddle.js
-/// `Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to `checkoutUrl`). The
-/// order turns `PAID` when Paddle's webhook says so; poll `order(id)`.
+/// What `startCheckout` gives. With `provider` `paddle`: open Paddle's checkout for this
+/// transaction (Paddle.js `Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to
+/// `checkoutUrl`). With `polar`: open `checkoutUrl` in Polar's overlay (or as a page);
+/// `transactionId` is Polar's checkout ID. The order turns `PAID` when the provider's webhook
+/// says so; poll `order(id)`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Checkout {
@@ -166,6 +172,53 @@ pub struct Checkout {
     pub client_token: Option<String>,
     /// `sandbox` or `production`: pass to `Paddle.Environment.set`.
     pub environment: String,
+    /// `paddle` or `polar`: who takes this payment.
+    pub provider: String,
+}
+
+/// What `startSubscriptionCheckout` gives: open `checkoutUrl` in Polar's overlay (or as a page).
+/// The subscription starts when Polar's webhook says the first payment went through; poll
+/// `mySubscription` until `state` is `ACTIVE`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriptionCheckout {
+    /// Polar's checkout ID.
+    pub transaction_id: String,
+    pub checkout_url: String,
+    pub provider: String,
+}
+
+/// Where the renewing subscription stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum BillingState {
+    /// Never subscribed through the shop.
+    None,
+    /// Renews at the end of the paid time.
+    Active,
+    /// Cancelled: the paid time runs out and it doesn't renew. May be resumed until then.
+    Canceling,
+    /// The last renewal failed; Polar is retrying.
+    PastDue,
+    /// Over, or refunded.
+    Ended,
+}
+
+/// The renewing subscription of an account (ADR 0049). The days it pays for are periods of the
+/// subscriber plan like a redeem code's; this says whether it renews.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriptionBilling {
+    /// Whether subscribing is set up (the payment provider is Polar, with its token and product).
+    pub available: bool,
+    pub state: BillingState,
+    /// When the paid time ends (any period, whatever gave it); null when none runs.
+    pub paid_until: Option<String>,
+    /// Polar's next renewal, while it renews.
+    pub renews_at: Option<String>,
+    /// Whether a Polar customer exists to open the portal for.
+    pub can_manage: bool,
 }
 
 /// Who gets a gift: their Twitch or Kick login.
