@@ -92,6 +92,7 @@ pub struct Mutation(
     account::AccountSessionMutation,
     developers::DeveloperMutation,
     roles::RoleMutation,
+    admin::AdminMutation,
 );
 
 pub type ApiSchema = Schema<Query, Mutation, Subscription>;

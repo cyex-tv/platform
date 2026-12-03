@@ -1325,6 +1325,11 @@ export type UnassignRoleMutationVariables = Exact<{
 
 export type UnassignRoleMutation = { unassignRole: boolean };
 
+export type StartAvifBackfillMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StartAvifBackfillMutation = { startAvifBackfill: string };
+
 export type AuditQueryVariables = Exact<{
   targetKind?: string | null | undefined;
   targetId?: string | null | undefined;
@@ -4270,6 +4275,11 @@ export const UnassignRoleDocument = new TypedDocumentString(`
   unassignRole(accountId: $accountId, roleId: $roleId)
 }
     `) as unknown as TypedDocumentString<UnassignRoleMutation, UnassignRoleMutationVariables>;
+export const StartAvifBackfillDocument = new TypedDocumentString(`
+    mutation StartAvifBackfill {
+  startAvifBackfill
+}
+    `) as unknown as TypedDocumentString<StartAvifBackfillMutation, StartAvifBackfillMutationVariables>;
 export const AuditDocument = new TypedDocumentString(`
     query Audit($targetKind: String, $targetId: String, $actorId: String, $action: String, $actions: [String!], $since: String, $until: String, $before: String, $limit: Int) {
   auditLog(

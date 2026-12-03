@@ -59,6 +59,7 @@ type Documents = {
     "\n  query AccountRestrictions($accountId: String!) {\n    accountRestrictions(accountId: $accountId) {\n      id\n      kind\n      reason\n      endsAt\n      createdBy\n      createdAt\n      liftedAt\n      liftedBy\n      active\n    }\n  }\n": typeof types.AccountRestrictionsDocument,
     "\n  mutation AssignRole($accountId: String!, $roleId: String!) {\n    assignRole(accountId: $accountId, roleId: $roleId)\n  }\n": typeof types.AssignRoleDocument,
     "\n  mutation UnassignRole($accountId: String!, $roleId: String!) {\n    unassignRole(accountId: $accountId, roleId: $roleId)\n  }\n": typeof types.UnassignRoleDocument,
+    "\n  mutation StartAvifBackfill {\n    startAvifBackfill\n  }\n": typeof types.StartAvifBackfillDocument,
     "\n  query Audit(\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $before: String\n    $limit: Int\n  ) {\n    auditLog(\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      before: $before\n      limit: $limit\n    ) {\n      id\n      actorId\n      action\n      targetKind\n      targetId\n      before\n      after\n      createdAt\n    }\n  }\n": typeof types.AuditDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.ChannelDocument,
     "\n  query ChannelActivatableSets($platform: Platform!, $id: String!) {\n    channelActivatableSets(platform: $platform, id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      sets {\n        id\n        name\n        visibility\n        capacity\n        slotsUsed\n      }\n    }\n  }\n": typeof types.ChannelActivatableSetsDocument,
@@ -313,6 +314,7 @@ const documents: Documents = {
     "\n  query AccountRestrictions($accountId: String!) {\n    accountRestrictions(accountId: $accountId) {\n      id\n      kind\n      reason\n      endsAt\n      createdBy\n      createdAt\n      liftedAt\n      liftedBy\n      active\n    }\n  }\n": types.AccountRestrictionsDocument,
     "\n  mutation AssignRole($accountId: String!, $roleId: String!) {\n    assignRole(accountId: $accountId, roleId: $roleId)\n  }\n": types.AssignRoleDocument,
     "\n  mutation UnassignRole($accountId: String!, $roleId: String!) {\n    unassignRole(accountId: $accountId, roleId: $roleId)\n  }\n": types.UnassignRoleDocument,
+    "\n  mutation StartAvifBackfill {\n    startAvifBackfill\n  }\n": types.StartAvifBackfillDocument,
     "\n  query Audit(\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $before: String\n    $limit: Int\n  ) {\n    auditLog(\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      before: $before\n      limit: $limit\n    ) {\n      id\n      actorId\n      action\n      targetKind\n      targetId\n      before\n      after\n      createdAt\n    }\n  }\n": types.AuditDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.ChannelDocument,
     "\n  query ChannelActivatableSets($platform: Platform!, $id: String!) {\n    channelActivatableSets(platform: $platform, id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      sets {\n        id\n        name\n        visibility\n        capacity\n        slotsUsed\n      }\n    }\n  }\n": types.ChannelActivatableSetsDocument,
@@ -699,6 +701,10 @@ export function graphql(source: "\n  mutation AssignRole($accountId: String!, $r
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation UnassignRole($accountId: String!, $roleId: String!) {\n    unassignRole(accountId: $accountId, roleId: $roleId)\n  }\n"): typeof import('./graphql').UnassignRoleDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation StartAvifBackfill {\n    startAvifBackfill\n  }\n"): typeof import('./graphql').StartAvifBackfillDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

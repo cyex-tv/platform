@@ -3615,6 +3615,14 @@ type Mutation {
 	Needs `roles.manage` or `roles.assign`. Audited.
 	"""
 	unassignRole(accountId: String!, roleId: String!): Boolean!
+	"""
+	Start the one-off AVIF backfill: the worker removes every still AVIF that is not smaller
+	than the WebP of the same size (emote files, badges and paints), in batches of 200,
+	newest first. Animated AVIF and WebP files are never touched; running it again changes
+	nothing. Returns the first batch's job ID. `avif_backfill_running` (409) while an earlier
+	run is queued or running. Needs `roles.manage`. Audited, and the worker audits each batch.
+	"""
+	startAvifBackfill: String!
 }
 
 """

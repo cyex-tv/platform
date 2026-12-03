@@ -9,8 +9,15 @@ import { publicAccount } from '../directory.mjs';
 import { err } from '../sets.mjs';
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
+// The AVIF clean-up the worker runs in batches: one at a time, as the API allows.
+let avifBackfillStarted = false;
 export function signedInAdmin(op, body, v, ADMIN) {
   switch (op) {
+    case 'StartAvifBackfill':
+      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
+      if (avifBackfillStarted) return err('The AVIF backfill is already queued or running.', 'avif_backfill_running');
+      avifBackfillStarted = true;
+      return { data: { startAvifBackfill: '1' } };
     case 'AdminAccount': {
       const a = publicAccount(v.accountId);
       if (!ADMIN) return err('Requires users.view or users.restrict.', 'forbidden');
