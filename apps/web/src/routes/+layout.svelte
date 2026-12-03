@@ -15,6 +15,7 @@
   import { syncMotion } from '$lib/shell/motion.svelte';
   import { watchDpr } from '$lib/dpr.svelte';
   import { installDialogRules } from '$lib/shell/dialogs';
+  import { installKeepFocus } from '$lib/shell/keep-focus';
   import { keepCosmeticsFresh } from '$lib/cosmetics/store.svelte';
   import SignInDialog from '$lib/shell/SignInDialog.svelte';
   import { openSignIn, signInBack } from '$lib/shell/signin.svelte';
@@ -37,6 +38,8 @@
   $effect(watchDpr);
   // Every pop-up: holds its size, closes on a click outside, locks the page behind.
   $effect(installDialogRules);
+  // A submit button that goes disabled while it sends keeps the keyboard's place.
+  $effect(installKeepFocus);
   // Badges and paints staff change while the page is open show in their new version.
   $effect(keepCosmeticsFresh);
   // Whether this device has seen the newest changelog entry (the account menu's dot).

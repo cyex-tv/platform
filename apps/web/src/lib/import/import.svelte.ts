@@ -85,6 +85,8 @@ async function go(parts: RunPart[]) {
 
 /** Starts the platforms one after another. `resume` is a job already running (from `runningJobId`). */
 export function startRun(list: { provider: ImportProvider; name: string; ids: string[] }[], resume?: { provider: ImportProvider; name: string; job: Job }) {
+  // A second start while a run is in flight (a double click) does nothing: it would restart the parts.
+  if (importFlow.running) return Promise.resolve();
   const parts: RunPart[] = [];
   if (resume) parts.push({ provider: resume.provider, name: resume.name, ids: [], state: 'running', job: resume.job, error: null });
   for (const p of list) parts.push({ ...p, state: 'queued', job: null, error: null });

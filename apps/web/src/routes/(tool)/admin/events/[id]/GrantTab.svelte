@@ -81,7 +81,7 @@
         <span class="v"><input class="ui-input" bind:value={oneReason} maxlength="500" /></span>
       </label>
       {#if oneProblem}<p class="problem" role="alert">{oneProblem}</p>{/if}
-      <div class="adm-acts row"><button class="ui-btn primary small" type="submit" disabled={!accountId.trim() || oneBusy}>Grant set</button></div>
+      <div class="adm-acts row"><button class="ui-btn primary" type="submit" disabled={!accountId.trim() || oneBusy}>Grant set</button></div>
     </section>
   </form>
 
@@ -107,7 +107,7 @@
       </label>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       <div class="adm-acts row">
-        <button class="ui-btn primary small" type="submit" disabled={!parsed.logins.length || !!parsed.extra || busy}>{busy ? 'Granting…' : `Grant to ${count(parsed.logins.length)}`}</button>
+        <button class="ui-btn primary" type="submit" disabled={!parsed.logins.length || !!parsed.extra || busy}>{busy ? 'Granting…' : `Grant to ${count(parsed.logins.length)}`}</button>
       </div>
     </section>
   </form>

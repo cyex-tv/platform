@@ -62,6 +62,6 @@
   .fine a { min-height: 32px; color: var(--dim); }
   @media (hover: hover) { nav a:hover, .fine a:hover { color: var(--text); } }
   /* Touch: 44px to hit; short words get their width from a hit area that reaches into the gap. */
-  @media (hover: none) and (pointer: coarse) { .brand, nav a, .fine a { min-height: 44px; } nav a { position: relative; } nav a::after { content: ''; position: absolute; inset: 0 -8px; } }
+  @media (pointer: coarse) { .brand, nav a, .fine a { min-height: 44px; } nav a { position: relative; } nav a::after { content: ''; position: absolute; inset: 0 -8px; } }
   @media (max-width: 719.98px) { .places { gap: 0 18px; } .row, .base { gap: 0; } .base { flex-direction: column-reverse; align-items: flex-start; } }
 </style>

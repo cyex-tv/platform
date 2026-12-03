@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeNavigate } from '$app/navigation';
 
 // The claim window is typed and shown in the reader's time zone; fix it so the UTC instants are known.
 process.env.TZ = 'Europe/Berlin';
@@ -148,6 +149,22 @@ describe('taking back what an event gave', () => {
 });
 
 describe('the Details tab: banner and claim window', () => {
+  it('asks before leaving with unsaved edits, and lets a clean form go', async () => {
+    state.url = new URL('http://localhost/admin/events/E1');
+    const user = userEvent.setup();
+    render(Page);
+    const title = await screen.findByRole('textbox', { name: /Title/ });
+    const guard = () => (vi.mocked(beforeNavigate).mock.calls.at(-1)![0] as (n: unknown) => void);
+    const go = () => {
+      const cancel = vi.fn();
+      guard()({ cancel, willUnload: false, to: { url: new URL('http://localhost/admin/events') } });
+      return cancel;
+    };
+    expect(go()).not.toHaveBeenCalled();
+    await user.type(title, ' 2');
+    expect(go()).toHaveBeenCalled();
+  });
+
   it('picks an existing picture as the banner and sends its ID', async () => {
     state.url = new URL('http://localhost/admin/events/E1');
     const user = userEvent.setup();

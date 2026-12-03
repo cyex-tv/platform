@@ -108,6 +108,7 @@
   .text { flex: 1; min-width: 0; margin: 0; font-size: var(--t-nav); font-weight: 500; color: var(--text); line-height: 1.4; overflow-wrap: anywhere; }
   .go { position: relative; display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; color: var(--accent-text); font-weight: 600; white-space: nowrap; }
   .go::after { content: ''; position: absolute; inset: -4px 0; } /* 28px to hit, no layout change */
+  @media (pointer: coarse) { .go::after { inset: -12px -6px; } } /* 44px to hit */
   .go :global(svg) { transition: translate var(--fast) var(--ease); }
   .go:active { opacity: .6; }
   .close { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-right: -6px; padding: 0;

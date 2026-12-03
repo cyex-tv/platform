@@ -154,7 +154,7 @@
             {#each uploads.data.items as e (e.id)}
               {@const pic = { host: e.host, animated: e.animated, files: e.files }}
               <li>
-                <span class="thumb">{#if ready(pic)}<img src={src(pic, 1)} alt="" loading="lazy" decoding="async" />{/if}</span>
+                <span class="thumb">{#if ready(pic)}<img src={src(pic, 1)} alt="" width="32" height="32" loading="lazy" decoding="async" />{/if}</span>
                 <a class="nm" href="{mine ? '/me/emotes/' : '/emotes/'}{encodeURIComponent(e.id)}"><bdi>{clean(e.name)}</bdi></a>
                 <span class="sub ui-mono">{dateTime(e.createdAt)}</span>
                 <span class="ui-chip {e.state.toLowerCase()}">{STATE_LABEL[e.state]}</span>

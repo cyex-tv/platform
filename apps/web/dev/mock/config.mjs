@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 export const PORT = Number(process.env.PORT ?? 8787);
 export const ORIGIN = process.env.SITE_ORIGIN ?? 'http://localhost:5173';
-export const BASE = `http://localhost:${PORT}`;
+// Image URLs name the host the mock listens on (MOCK_HOST, default localhost).
+export const BASE = `http://${process.env.MOCK_HOST ?? 'localhost'}:${PORT}`;
 export const OPEN_ENV = process.env.MOCK_OPEN === '1';
 export const ADMIN_ENV = process.env.MOCK_ADMIN === '1' || OPEN_ENV;
 export const FACES = process.env.MOCK_FACES === '1';
