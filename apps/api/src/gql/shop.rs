@@ -173,9 +173,10 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Start buying an item for yourself, or as a gift with `recipient`. Answers the Paddle
-    /// transaction to open in Paddle's checkout; the order turns `PAID` once Paddle confirms.
-    /// `checkout_unavailable` while Paddle isn't set up or the item has no Paddle price. Asking
+    /// Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
+    /// the payment provider in use (`provider`, Polar or Paddle) to open; the order turns `PAID`
+    /// once the provider confirms. `checkout_unavailable` while that provider isn't set up or the
+    /// item has no price (Paddle) or product (Polar) for it. Asking
     /// again for the same item and recipient within the hour hands out the same transaction
     /// (one pending order each); `checkout_busy` while another request is starting it.
     ///
@@ -207,11 +208,12 @@ impl ShopMutation {
         .map_err(api_error)
     }
 
-    /// Refund a paid order: asks Paddle for a full refund when it is set up, and takes the
+    /// Refund a paid order: asks the provider it was paid through (Polar or Paddle) for a full
+    /// refund when it is set up, and takes the
     /// cosmetics back at once (only those no other paid order, code or staff grant covers).
-    /// `already_refunded` when Paddle says it was refunded already; `refund_in_progress` while
+    /// `already_refunded` when the provider says it was refunded already; `refund_in_progress` while
     /// another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-    /// when the order has a Paddle transaction and Paddle isn't set up. Needs `shop.orders`.
+    /// when the order has a provider transaction and the provider isn't set up. Needs `shop.orders`.
     /// Audited.
     async fn refund_order(&self, ctx: &Context<'_>, id: String, reason: String) -> Result<Order> {
         let caller = caller(ctx)?;

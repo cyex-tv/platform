@@ -59,6 +59,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("CYEX_TV_PADDLE_API_KEY not set; old checkouts aren't cancelled at Paddle");
         None
     };
+    // Polar has no cancel call, so only Paddle checkouts are cancelled; the setting is read the
+    // same way as the api's and logged.
+    let provider =
+        cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
+    tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
     tracing::info!(kinds = ?handlers.kinds(), "worker started");
     let ctx = Ctx {
         db,

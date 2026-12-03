@@ -928,6 +928,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "bad_polar_product_id",
+        "Invalid Polar product ID.",
+        "Polar product IDs are lowercase UUIDs, like 3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90.",
+    ),
+    e(
+        "Shop",
         "bad_currency",
         "Invalid currency.",
         "Currency must be a 3-letter code, such as EUR.",

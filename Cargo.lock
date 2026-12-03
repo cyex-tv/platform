@@ -619,6 +619,7 @@ dependencies = [
  "cyex-tv-hub",
  "cyex-tv-media",
  "cyex-tv-paddle",
+ "cyex-tv-polar",
  "cyex-tv-shared",
  "cyex-tv-storage",
  "futures-util",

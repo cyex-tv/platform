@@ -31,6 +31,7 @@ pub mod moderation;
 pub mod paddle;
 pub mod paging;
 pub mod personal;
+pub mod polar;
 pub mod public_ids;
 pub mod public_limits;
 pub mod read_cache;

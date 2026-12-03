@@ -883,9 +883,11 @@ type ChatterEmoteSets {
 }
 
 """
-What `startCheckout` gives: open Paddle's checkout for this transaction (Paddle.js
-`Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to `checkoutUrl`). The
-order turns `PAID` when Paddle's webhook says so; poll `order(id)`.
+What `startCheckout` gives. With `provider` `paddle`: open Paddle's checkout for this
+transaction (Paddle.js `Paddle.Checkout.open({ transactionId })` with `clientToken`, or go to
+`checkoutUrl`). With `polar`: open `checkoutUrl` in Polar's overlay (or as a page);
+`transactionId` is Polar's checkout ID. The order turns `PAID` when the provider's webhook
+says so; poll `order(id)`.
 """
 type Checkout {
 	order: Order!
@@ -902,6 +904,10 @@ type Checkout {
 	`sandbox` or `production`: pass to `Paddle.Environment.set`.
 	"""
 	environment: String!
+	"""
+	`paddle` or `polar`: who takes this payment.
+	"""
+	provider: String!
 }
 
 """
@@ -3113,9 +3119,10 @@ type Mutation {
 	"""
 	deleteShopItem(id: String!): Boolean!
 	"""
-	Start buying an item for yourself, or as a gift with `recipient`. Answers the Paddle
-	transaction to open in Paddle's checkout; the order turns `PAID` once Paddle confirms.
-	`checkout_unavailable` while Paddle isn't set up or the item has no Paddle price. Asking
+	Start buying an item for yourself, or as a gift with `recipient`. Answers the checkout of
+	the payment provider in use (`provider`, Polar or Paddle) to open; the order turns `PAID`
+	once the provider confirms. `checkout_unavailable` while that provider isn't set up or the
+	item has no price (Paddle) or product (Polar) for it. Asking
 	again for the same item and recipient within the hour hands out the same transaction
 	(one pending order each); `checkout_busy` while another request is starting it.
 	
@@ -3128,11 +3135,12 @@ type Mutation {
 	"""
 	startCheckout(itemId: String!, recipient: RecipientInput, idempotencyKey: String): Checkout!
 	"""
-	Refund a paid order: asks Paddle for a full refund when it is set up, and takes the
+	Refund a paid order: asks the provider it was paid through (Polar or Paddle) for a full
+	refund when it is set up, and takes the
 	cosmetics back at once (only those no other paid order, code or staff grant covers).
-	`already_refunded` when Paddle says it was refunded already; `refund_in_progress` while
+	`already_refunded` when the provider says it was refunded already; `refund_in_progress` while
 	another refund of it runs (it may be tried again after 10 minutes); `refund_unavailable`
-	when the order has a Paddle transaction and Paddle isn't set up. Needs `shop.orders`.
+	when the order has a provider transaction and the provider isn't set up. Needs `shop.orders`.
 	Audited.
 	"""
 	refundOrder(id: String!, reason: String!): Order!
@@ -5506,6 +5514,10 @@ type ShopItem {
 	The Paddle price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
 	"""
 	paddlePriceId: String
+	"""
+	The Polar product (a UUID). Only for holders of `shop.manage`; null for everyone else.
+	"""
+	polarProductId: String
 	badges: [Badge!]!
 	paints: [Paint!]!
 	"""
@@ -5569,9 +5581,13 @@ input ShopItemInput {
 	"""
 	currency: String
 	"""
-	The Paddle price (`pri_…`). Without one, checkout says it isn't available.
+	The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available.
 	"""
 	paddlePriceId: String
+	"""
+	The Polar product (a UUID). Without one, Polar checkout says it isn't available.
+	"""
+	polarProductId: String
 	"""
 	1 to 10 cosmetics in all.
 	"""
