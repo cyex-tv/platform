@@ -184,7 +184,7 @@
 </div>
 
 <style>
-  h1, h2, h3, p { margin: 0; }
+  h1, h2, p { margin: 0; }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 40px; margin-bottom: 8px; }
   h1 { font-size: var(--t-page); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
   .hi { font-size: var(--t-small); color: var(--muted); }
