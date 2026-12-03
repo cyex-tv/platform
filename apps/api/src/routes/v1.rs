@@ -818,6 +818,15 @@ enum SetOrChanges {
     Changes(cyex_tv_shared::model::SetChanges),
 }
 
+/// How many versions back a delta read is kept in the read cache.
+const SET_CHANGES_KEPT_BACK: i64 = 16;
+
+/// Whether a delta answer stays in the read cache: a true delta (not a resync carrying the whole
+/// set) from at most [`SET_CHANGES_KEPT_BACK`] versions ago.
+fn is_kept_delta(changes: &cyex_tv_shared::model::SetChanges) -> bool {
+    !changes.full && changes.version.saturating_sub(changes.since) <= SET_CHANGES_KEPT_BACK
+}
+
 /// A set with its emotes, and its `version` (ADR 0035).
 ///
 /// With `since` (a `version` you hold), only what changed after it: a `SetChanges` with the
@@ -846,13 +855,34 @@ async fn get_set(
 ) -> ApiResult<Response> {
     // By Snowflake, or by the set's old ULID (ADR 0027).
     let id = crate::public_ids::canonical(&state, &id).await?;
+    let row = cyex_tv_db::ids::from_text(id.trim());
     if let Some(since) = query.since {
-        return shared_read(&state, &headers, None, ReadCache::SET_CHANGES, || {
-            catalog::set_changes(&state, None, &id, since)
-        })
+        // Shared like the set: after a change every client asks for the same delta at once.
+        // Only the deltas clients poll are kept, a few versions back; a whole set sent as a
+        // resync, or a delta from long ago, is shared by those asking right now and not kept,
+        // so one set can't fill the cache with a copy of itself per `since`.
+        let key = row.map(|row| read_cache::set_changes_key(row, since));
+        let kept = std::sync::atomic::AtomicBool::new(true);
+        let read = shared_read(
+            &state,
+            &headers,
+            key.clone(),
+            ReadCache::SET_CHANGES,
+            || async {
+                let changes = catalog::set_changes(&state, None, &id, since).await?;
+                if changes.as_ref().is_some_and(|c| !is_kept_delta(c)) {
+                    kept.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+                Ok(changes)
+            },
+        )
         .await;
+        if let Some(key) = key.filter(|_| !kept.load(std::sync::atomic::Ordering::Relaxed)) {
+            state.reads.forget(&key);
+        }
+        return read;
     }
-    let key = cyex_tv_db::ids::from_text(id.trim()).map(read_cache::set_key);
+    let key = row.map(read_cache::set_key);
     shared_read(&state, &headers, key, ReadCache::SET, || {
         catalog::set(&state, None, &id)
     })
@@ -1334,6 +1364,31 @@ mod tests {
             control(&miss),
             Some("public, max-age=30, stale-while-revalidate=60")
         );
+    }
+
+    #[test]
+    fn only_recent_true_deltas_stay_in_the_read_cache() {
+        let delta = |version: i64, since: i64, full: bool| cyex_tv_shared::model::SetChanges {
+            id: String::new(),
+            version,
+            since,
+            full,
+            set: None,
+            name: String::new(),
+            added: Vec::new(),
+            renamed: Vec::new(),
+            updated: Vec::new(),
+            removed_ids: Vec::new(),
+        };
+        // Nothing new, one change, and a client a few versions behind.
+        assert!(is_kept_delta(&delta(41, 41, false)));
+        assert!(is_kept_delta(&delta(42, 41, false)));
+        assert!(is_kept_delta(&delta(57, 41, false)));
+        // Long ago, or a resync with the whole set: built for those asking now, not kept.
+        assert!(!is_kept_delta(&delta(58, 41, false)));
+        assert!(!is_kept_delta(&delta(42, 41, true)));
+        assert!(!is_kept_delta(&delta(41, 99_999, true)));
+        assert!(!is_kept_delta(&delta(i64::MAX, i64::MIN, false)));
     }
 
     #[test]

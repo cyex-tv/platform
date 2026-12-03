@@ -330,6 +330,123 @@ async fn cached_reads_follow_events() {
     w.db.close().await;
 }
 
+/// A delta read (`?since=`) is shared like the set and dropped by the same events: a second
+/// change inside the entry's lifetime is not answered from the entry the first one left.
+#[tokio::test]
+async fn cached_delta_reads_follow_events() {
+    let Some((w, feeder, fed)) = World::cached().await else {
+        return;
+    };
+    let alice = w.user("171").await;
+    let set = w.create_set(&alice, "Main", "CHANNEL").await;
+    let mut emotes = Vec::new();
+    for name in ["deltaOne", "deltaTwo", "deltaThree"] {
+        emotes.push(w.emote(&alice, name, EmoteState::Approved, false).await);
+    }
+    w.add(&alice, &set, &emotes[0], None).await;
+    let last = {
+        let mut conn = w.db.conn().await;
+        outbox::latest_id(&mut conn).await.unwrap()
+    };
+    common::wait_until("the feeder to hand over every event", || async {
+        fed.load(Ordering::SeqCst) >= last
+    })
+    .await;
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    common::wait_until("the set to show its emote", || async {
+        w.get(&format!("/v1/sets/{set}"), None).await.body["emotes"]
+            .as_array()
+            .map(Vec::len)
+            == Some(1)
+    })
+    .await;
+    let version = w.get(&format!("/v1/sets/{set}"), None).await.body["version"]
+        .as_i64()
+        .unwrap();
+    let added = |r: &Reply| r.body["added"].as_array().map(Vec::len);
+
+    // Nothing changed since `version`. The answer is kept: a change that makes no event isn't
+    // seen while the entry lasts.
+    let uri = format!("/v1/sets/{set}?since={version}");
+    let nothing = w.get(&uri, None).await;
+    assert_eq!(nothing.status, StatusCode::OK, "{}", nothing.body);
+    assert_eq!(nothing.body["version"], version);
+    assert_eq!(nothing.body["full"], false);
+    assert_eq!(added(&nothing), Some(0));
+    assert_eq!(
+        nothing.headers["cache-control"],
+        "public, max-age=30, stale-while-revalidate=60, stale-if-error=600"
+    );
+    let etag = nothing.headers["etag"].to_str().unwrap().to_owned();
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE emote_sets SET name = 'Renamed' WHERE id = $1")
+        .bind(w.db.row(&set).await)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let same = w.get(&uri, None).await;
+    assert_eq!(same.body["name"], "Main", "served from the entry");
+    assert_eq!(same.headers["etag"].to_str().unwrap(), etag);
+    assert_eq!(
+        w.get(&uri, Some(&etag)).await.status,
+        StatusCode::NOT_MODIFIED
+    );
+
+    // The first change drops the entry: the same question now has an answer.
+    w.add(&alice, &set, &emotes[1], None).await;
+    let mut first = None;
+    for _ in 0..100 {
+        let r = w.get(&uri, None).await;
+        if added(&r) == Some(1) {
+            first = Some(r);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let first = first.expect("the event never dropped the cached delta");
+    assert_eq!(first.body["name"], "Renamed");
+    let after_first = first.body["version"].as_i64().unwrap();
+    assert!(after_first > version);
+    // A client that took the first change asks from there, and that answer is kept too.
+    let caught_up = format!("/v1/sets/{set}?since={after_first}");
+    assert_eq!(added(&w.get(&caught_up, None).await), Some(0));
+
+    // The second change, seconds into entries that last a minute: neither is served stale.
+    w.add(&alice, &set, &emotes[2], None).await;
+    let mut second = false;
+    for _ in 0..100 {
+        if added(&w.get(&caught_up, None).await) == Some(1)
+            && added(&w.get(&uri, None).await) == Some(2)
+        {
+            second = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(second, "a cached delta outlived the set's second change");
+
+    // A `since` that can't be answered with a delta is a resync with the whole set, and not
+    // kept: it follows a change that makes no event at once.
+    let resync = format!("/v1/sets/{set}?since=99999");
+    let full = w.get(&resync, None).await;
+    assert_eq!(full.body["full"], true, "{}", full.body);
+    assert_eq!(full.body["set"]["name"], "Renamed");
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE emote_sets SET name = 'Again' WHERE id = $1")
+        .bind(w.db.row(&set).await)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(w.get(&resync, None).await.body["set"]["name"], "Again");
+
+    feeder.abort();
+    w.db.close().await;
+}
+
 /// A running feeder and the watermark it reached.
 type Fed = (tokio::task::JoinHandle<()>, Arc<AtomicI64>);
 

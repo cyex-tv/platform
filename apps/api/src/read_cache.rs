@@ -1,5 +1,6 @@
-//! A short-lived cache, per api instance, of the public reads chat clients make (`/v1/sets/{id}`,
-//! `/v1/sets/global`, `/v1/channels/{platform}/{id}`, `/v1/emotes/{id}`, `/v1/cosmetics`).
+//! A short-lived cache, per api instance, of the public reads chat clients make (`/v1/sets/{id}`
+//! and its `?since=` deltas, `/v1/sets/global`, `/v1/channels/{platform}/{id}`, `/v1/emotes/{id}`,
+//! `/v1/cosmetics`).
 //!
 //! When an editor changes a set, every chat showing it gets the event and refetches the set about
 //! a second later: thousands of identical reads of the largest answer at once. Here the first one
@@ -51,6 +52,22 @@ pub struct ReadCache {
 /// The key of a set read; the same text as the set's event topic.
 pub fn set_key(id: Uuid) -> String {
     outbox::set_topic(id)
+}
+
+/// The key of a set's delta read (`GET /v1/sets/{id}?since=`): the set's key, `#`, and what was
+/// asked. Whatever drops the set's entry drops every one of these with it ([`drop_entry`]).
+pub fn set_changes_key(id: Uuid, since: i64) -> String {
+    format!("{}#since={since}", set_key(id))
+}
+
+/// Drops `key`'s entry, and for a set's key the entries made from it (`<key>#...`, its deltas):
+/// they show the same set, so they are never kept past a change to it.
+fn drop_entry(slots: &mut HashMap<String, Arc<Slot>>, key: &str) {
+    slots.remove(key);
+    if key.starts_with("set:") && !key.contains('#') {
+        let derived = format!("{key}#");
+        slots.retain(|k, _| !k.starts_with(&derived));
+    }
 }
 
 pub const GLOBAL_SET_KEY: &str = "set:global";
@@ -149,9 +166,10 @@ impl ReadCache {
         slot
     }
 
-    /// Drops one entry. Reads already waiting on it still get it; new ones build afresh.
+    /// Drops one entry, and with a set's entry its deltas. Reads already waiting on it still get
+    /// it; new ones build afresh.
     pub fn forget(&self, key: &str) {
-        self.slots().remove(key);
+        drop_entry(&mut self.slots(), key);
     }
 
     pub fn clear(&self) {
@@ -182,17 +200,17 @@ impl ReadCache {
             | "cosmetic.deleted" => {
                 let mut slots = self.slots();
                 for topic in &event.topics {
-                    slots.remove(topic);
+                    drop_entry(&mut slots, topic);
                 }
                 if let Some(set) = event.set_id {
-                    slots.remove(&set_key(set));
+                    drop_entry(&mut slots, &set_key(set));
                     slots.remove(GLOBAL_SET_KEY);
                 }
             }
             outbox::CACHE_FORGET => {
                 let mut slots = self.slots();
                 for key in outbox::forget_keys(event) {
-                    slots.remove(&key);
+                    drop_entry(&mut slots, &key);
                 }
             }
             // `emote.updated`, `resync`, and anything new.
@@ -355,6 +373,77 @@ mod tests {
         }
         cache.on_event(&event("emote.updated", &["emote:x"], None));
         assert!(cache.is_empty());
+    }
+
+    /// A set's delta reads go whenever the set's own entry goes, so a second change inside
+    /// the entry's lifetime is never answered from the first one's entry.
+    #[tokio::test]
+    async fn a_sets_delta_reads_are_dropped_with_the_set() {
+        let cache = ReadCache::new(Duration::from_secs(60));
+        let set = cyex_tv_db::ids::new_id();
+        let other = cyex_tv_db::ids::new_id();
+        let delta = set_changes_key(set, 41);
+        assert_eq!(delta, format!("{}#since=41", set_key(set)));
+        let fill = || async {
+            for key in [
+                set_key(set),
+                set_changes_key(set, 40),
+                set_changes_key(set, 41),
+                set_key(other),
+                set_changes_key(other, 41),
+            ] {
+                cache
+                    .get_or_load(&key, || async { Ok(body("nothing yet")) })
+                    .await
+                    .unwrap();
+            }
+        };
+        let left = || {
+            let mut keys: Vec<String> = cache.slots().keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+        let mut others = vec![set_key(other), set_changes_key(other, 41)];
+        others.sort();
+
+        // The first change: clients at version 41 ask what changed and share the answer.
+        fill().await;
+        cache.on_event(&event("set.emote_added", &[&set_key(set)], Some(set)));
+        assert_eq!(left(), others, "only the other set's entries are left");
+        let first = cache
+            .get_or_load(&delta, || async { Ok(body("one change")) })
+            .await
+            .unwrap();
+        assert_eq!(first, body("one change"));
+        // The second change, well inside the entry's lifetime: the entry is gone again, and
+        // the read is built afresh.
+        cache.on_event(&event("set.emote_removed", &[&set_key(set)], Some(set)));
+        let second = cache
+            .get_or_load(&delta, || async { Ok(body("two changes")) })
+            .await
+            .unwrap();
+        assert_eq!(second, body("two changes"));
+
+        // An event that names the set only by its topic.
+        fill().await;
+        cache.on_event(&event("set.emote_renamed", &[&set_key(set)], None));
+        assert_eq!(left(), others);
+        // A change clients aren't told about (renamed, hidden, deleted): `cache.forget`.
+        fill().await;
+        let mut forget = event(outbox::CACHE_FORGET, &[outbox::INTERNAL_TOPIC], None);
+        forget.payload = serde_json::json!({ "keys": [set_key(set)] });
+        cache.on_event(&forget);
+        assert_eq!(left(), others);
+        // The instance that made the change drops them at once.
+        fill().await;
+        cache.forget(&set_key(set));
+        assert_eq!(left(), others);
+        // Dropping one delta leaves the set and its other deltas.
+        fill().await;
+        cache.forget(&delta);
+        assert_eq!(cache.len(), 4);
+        assert!(cache.peek(&set_key(set)).is_some());
+        assert!(cache.peek(&set_changes_key(set, 40)).is_some());
     }
 
     #[tokio::test]
