@@ -24,30 +24,55 @@ pub struct PolarSubscriptionRow {
     /// The currency Polar gave the checkout; its orders have to be in it. `None` on rows made
     /// before it was stored (not checked then).
     pub currency: Option<String>,
+    /// Polar's link for a checkout not paid yet, and until when it can be paid: handed out
+    /// again instead of a second checkout.
+    pub checkout_url: Option<String>,
+    pub checkout_expires_at: Option<DateTime<Utc>>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
-    current_period_end, cancel_at_period_end, created_at, updated_at, currency";
+    current_period_end, cancel_at_period_end, created_at, updated_at, currency,
+    checkout_url, checkout_expires_at";
 
-/// Statuses of Polar's that mean it may still renew or be paid for.
+/// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
+/// account has one of them (`polar_subscriptions_one_live`).
 pub const LIVE: [&str; 5] = ["active", "trialing", "past_due", "unpaid", "incomplete"];
 
-/// Records a checkout the site just made for an account, with the currency Polar gave it.
+/// Our status for a second subscription of an account that already had a live one: it grants
+/// nothing, is revoked at Polar, and staff refund it. Never live, whatever Polar says next.
+pub const DUPLICATE: &str = "duplicate";
+
+/// A checkout is handed out again only while it stays payable at least this long.
+pub const REUSE_MARGIN_MINUTES: i64 = 10;
+
+/// A checkout the site just made, as Polar described it.
+#[derive(Clone, Copy, Debug)]
+pub struct NewCheckout<'a> {
+    pub checkout_id: &'a str,
+    pub currency: Option<&'a str>,
+    pub url: Option<&'a str>,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// Records a checkout the site just made for an account, with the currency Polar gave it and
+/// its link while it can be paid.
 pub async fn insert_pending(
     conn: &mut PgConnection,
     account: Uuid,
-    checkout_id: &str,
-    currency: Option<&str>,
+    checkout: NewCheckout<'_>,
 ) -> DbResult<PolarSubscriptionRow> {
     Ok(sqlx::query_as(&format!(
-        "INSERT INTO polar_subscriptions (id, account_id, checkout_id, currency)
-         VALUES ($1, $2, $3, $4)
+        "INSERT INTO polar_subscriptions
+                (id, account_id, checkout_id, currency, checkout_url, checkout_expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING {ROW}"
     ))
     .bind(new_id())
     .bind(account)
-    .bind(checkout_id)
-    .bind(currency)
+    .bind(checkout.checkout_id)
+    .bind(checkout.currency)
+    .bind(checkout.url)
+    .bind(checkout.expires_at)
     .fetch_one(conn)
     .await?)
 }
@@ -63,6 +88,43 @@ pub async fn live_of_account(
           ORDER BY created_at DESC LIMIT 1"
     ))
     .bind(account)
+    .bind(LIVE.as_slice())
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The account's newest checkout not paid yet that can still be paid for a while, if any.
+pub async fn open_checkout_of_account(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE account_id = $1 AND status = 'pending' AND polar_subscription_id IS NULL
+            AND checkout_url IS NOT NULL
+            AND checkout_expires_at > now() + make_interval(mins => $2)
+          ORDER BY created_at DESC LIMIT 1"
+    ))
+    .bind(account)
+    .bind(i32::try_from(REUSE_MARGIN_MINUTES).unwrap_or(10))
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The account's live subscription other than row `except`, if any.
+pub async fn other_live(
+    conn: &mut PgConnection,
+    account: Uuid,
+    except: Uuid,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE account_id = $1 AND id <> $2 AND polar_subscription_id IS NOT NULL
+            AND status = ANY($3)
+          LIMIT 1"
+    ))
+    .bind(account)
+    .bind(except)
     .bind(LIVE.as_slice())
     .fetch_optional(conn)
     .await?)

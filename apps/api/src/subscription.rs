@@ -95,7 +95,8 @@ pub async fn billing(state: &AppState, caller: &Caller) -> ApiResult<Subscriptio
 }
 
 /// `startSubscriptionCheckout`: a Polar checkout for the subscription product. Nothing is
-/// granted until Polar says the first payment went through.
+/// granted until Polar says the first payment went through. While the account's last checkout
+/// can still be paid (Polar's `expires_at`, with a margin), that one is handed out again.
 pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionCheckout> {
     let (polar, product) = setup(state).ok_or_else(unavailable)?;
     limited(state, AccountLimit::Checkout, caller)?;
@@ -109,6 +110,19 @@ pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionC
             "already_subscribed",
             "You already have a subscription.",
         ));
+    }
+    // A checkout started before that can still be paid is handed out again, so one account
+    // doesn't hold two payable subscription checkouts (two subscriptions billing every month).
+    if let Some(open) = db::open_checkout_of_account(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?
+        && let Some(url) = open.checkout_url
+    {
+        return Ok(SubscriptionCheckout {
+            transaction_id: open.checkout_id,
+            checkout_url: url,
+            provider: "polar".to_owned(),
+        });
     }
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/settings/billing?checkout={{CHECKOUT_ID}}");
@@ -129,7 +143,18 @@ pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionC
         .currency
         .as_deref()
         .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
-    db::insert_pending(&mut conn, caller.account_id, &checkout.id, currency)
+    let expires_at = checkout
+        .expires_at
+        .as_deref()
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .map(|at| at.with_timezone(&chrono::Utc));
+    let new = db::NewCheckout {
+        checkout_id: &checkout.id,
+        currency,
+        url: Some(&url),
+        expires_at,
+    };
+    db::insert_pending(&mut conn, caller.account_id, new)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, checkout = %checkout.id, "subscription checkout not saved");

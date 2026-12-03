@@ -2830,7 +2830,8 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
             StatusCode::CREATED,
             axum::Json(json!({
                 "id": format!("checkout_test{n}"), "url": url, "status": "open",
-                "currency": "eur", "total_amount": 499, "expires_at": "2027-01-01T00:00:00Z"
+                "currency": "eur", "total_amount": 499,
+                "expires_at": (Utc::now() + Duration::days(1)).to_rfc3339()
             })),
         )
     }
@@ -4004,6 +4005,83 @@ async fn polar_subscription_orders_must_be_the_product_in_its_currency_and_paid(
     let cycle = sub_order(None, "sub_1", "order_c4", "subscription_cycle", end + Duration::days(30));
     assert_eq!(w.polar_hook("c4", "order.paid", cycle).await, StatusCode::OK);
     assert_eq!(w.periods(buyer.id).await.len(), 2);
+}
+
+#[tokio::test]
+async fn polar_subscription_is_one_per_account() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("617").await;
+    // A started checkout that can still be paid is handed out again, not a second one.
+    let first = w.subscribe(&buyer).await;
+    assert_eq!(w.subscribe(&buyer).await, first);
+    assert_eq!(w.polar_calls("/v1/checkouts/").await.len(), 1);
+    // Close to its end it isn't: a new checkout is made (the old one may still be paid).
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "UPDATE polar_subscriptions SET checkout_expires_at = now() + interval '1 minute'
+              WHERE checkout_id = $1",
+        )
+        .bind(&first)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let second = w.subscribe(&buyer).await;
+    assert_ne!(second, first);
+    assert_eq!(w.polar_calls("/v1/checkouts/").await.len(), 2);
+
+    // The second checkout is paid: it is the account's subscription.
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(Some(&second), "sub_b", "order_b1", "subscription_create", end);
+    assert_eq!(w.polar_hook("d1", "order.paid", paid).await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await.len(), 1);
+
+    // Then the old one is paid too: nothing more granted, revoked at Polar, audited for staff.
+    let late = sub_order(Some(&first), "sub_a", "order_a1", "subscription_create", end);
+    assert_eq!(w.polar_hook("d2", "order.paid", late).await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await.len(), 1);
+    assert_eq!(
+        w.polar_calls("DELETE /v1/subscriptions/sub_a").await.len(),
+        1
+    );
+    let rows = w.audits("shop.subscription_duplicate").await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["polar_subscription_id"], "sub_a");
+    assert_eq!(rows[0]["live_subscription_id"], "sub_b");
+    assert_eq!(rows[0]["refund"], "by_staff");
+    let revokes = w.audits("shop.subscription_revoke").await;
+    assert_eq!(revokes[0]["reason"], "duplicate_subscription", "{revokes:?}");
+
+    // Polar's events about it don't make it live again, and a renewal of it grants nothing.
+    let data = json!({ "id": "sub_a", "status": "active", "cancel_at_period_end": false });
+    assert_eq!(
+        w.polar_hook("d3", "subscription.updated", data).await,
+        StatusCode::OK
+    );
+    let renewal = sub_order(None, "sub_a", "order_a2", "subscription_cycle", end + Duration::days(30));
+    assert_eq!(w.polar_hook("d4", "order.paid", renewal).await, StatusCode::OK);
+    assert_eq!(w.periods(buyer.id).await.len(), 1);
+    assert_eq!(w.audit_count("shop.subscription_duplicate").await, 2);
+
+    // Cancelling reaches the subscription that counts.
+    let r = w.gql(Some(&buyer), CANCEL_SUBSCRIPTION, json!({})).await;
+    assert_eq!(r["data"]["cancelSubscription"]["state"], "CANCELING", "{r}");
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_b").await.len(),
+        1
+    );
+
+    // The database itself refuses a second live row for one account.
+    let mut conn = w.db.conn().await;
+    let twice = sqlx::query(
+        "UPDATE polar_subscriptions SET status = 'active' WHERE polar_subscription_id = 'sub_a'",
+    )
+    .execute(&mut *conn)
+    .await;
+    assert!(twice.is_err());
 }
 
 #[tokio::test]

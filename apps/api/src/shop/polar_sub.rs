@@ -191,6 +191,37 @@ pub async fn order_paid(
         )
         .await;
     }
+    if row.status == db::DUPLICATE {
+        // A renewal of a second subscription whose revoke hasn't gone through yet.
+        return duplicate_paid(conn, &row, sub_id, order_id, data, None).await;
+    }
+    if row.polar_subscription_id.is_none()
+        && let Some(live) = db::other_live(conn, row.account_id, row.id)
+            .await
+            .map_err(db_error)?
+    {
+        // The first payment of a second subscription (an older checkout paid, or two at once):
+        // one account renews once. This one grants nothing and is revoked at Polar.
+        let mut seen = seen(&row, sub_id, &data["subscription"], data);
+        db::DUPLICATE.clone_into(&mut seen.status);
+        seen.cancel_at_period_end = false;
+        db::record(conn, row.id, &seen).await.map_err(db_error)?;
+        after.push(Revoke {
+            account: row.account_id,
+            subscription: sub_id.to_owned(),
+            polar_order_id: order_id.to_owned(),
+            reason: "duplicate_subscription",
+        });
+        return duplicate_paid(
+            conn,
+            &row,
+            sub_id,
+            order_id,
+            data,
+            live.polar_subscription_id.as_deref(),
+        )
+        .await;
+    }
     let seen = seen(&row, sub_id, &data["subscription"], data);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
     let Some(period) = subscriptions::grant_polar_order(
@@ -251,6 +282,40 @@ async fn revoke_row(
         reason,
     });
     Ok(true)
+}
+
+/// A paid order of an account's second subscription: nothing granted; audited with what was
+/// paid, for staff to refund (`shop.subscription_duplicate`).
+async fn duplicate_paid(
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    order_id: &str,
+    data: &Value,
+    live: Option<&str>,
+) -> ApiResult<()> {
+    tracing::warn!(order = %order_id, subscription = %sub_id, "second polar subscription of an account paid; nothing granted");
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_duplicate",
+            "account",
+            &ids::to_text(row.account_id),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_order_id": order_id,
+                "polar_subscription_id": sub_id,
+                "live_subscription_id": live,
+                "total_amount": data["total_amount"],
+                "currency": data["currency"],
+                "refund": "by_staff",
+            })),
+        ),
+    )
+    .await
 }
 
 /// `order.paid` for an order Polar had refunded in full before: nothing is granted.
@@ -367,6 +432,10 @@ pub async fn subscription_event(
         }
         "subscription.revoked" => "revoked".clone_into(&mut seen.status),
         _ => {}
+    }
+    // A second subscription stays marked as one: never live again here.
+    if row.status == db::DUPLICATE {
+        db::DUPLICATE.clone_into(&mut seen.status);
     }
     db::record(conn, row.id, &seen).await.map_err(db_error)
 }
@@ -529,6 +598,8 @@ mod tests {
             created_at: now,
             updated_at: now,
             currency: currency.map(str::to_owned),
+            checkout_url: None,
+            checkout_expires_at: None,
         }
     }
 
