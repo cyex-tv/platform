@@ -4,10 +4,13 @@
 import { gql } from '$lib/api';
 import { MARK_READ, MY_NOTIFICATIONS, UNREAD_COUNT } from '$lib/queries';
 import { session } from '$lib/tool/session.svelte';
+import { loadPictures, type NotePictures } from './note-pictures';
 
 export type Note = { id: string; kind: string; payload: string; createdAt: string; read: boolean };
 
-export const inbox = $state<{ count: number; known: boolean; items: Note[] | null; loading: boolean; error: string | null; marking: boolean }>({
+export const inbox = $state<{ count: number; known: boolean; items: Note[] | null; loading: boolean; error: string | null; marking: boolean; pictures: NotePictures }>({
+  /** What the rows show instead of their icon (emote pictures, avatars), looked up after the list. */
+  pictures: { emotes: {}, people: {} },
   count: 0,
   /** The count came from the API at least once (until then 0 means "not asked yet"). */
   known: false,
@@ -56,6 +59,7 @@ export function loadInbox(): Promise<void> {
       if (mine.all || mine.ids.size) list = list.map((n) => (mine.all || mine.ids.has(n.id) ? { ...n, read: true } : n));
       inbox.items = list;
       loadedAt = Date.now();
+      void loadPictures(list, inbox.pictures).then((p) => (inbox.pictures = p));
       if (list.length < LIST_CAP) {
         // The whole inbox is here, so the list is the exact count.
         inbox.count = list.filter((n) => !n.read).length;

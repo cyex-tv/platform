@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use async_graphql::extensions::{
     Extension, ExtensionContext, ExtensionFactory, NextExecute, NextValidation,
 };
-use async_graphql::{Request, Response, ServerError, ValidationResult, Value};
+use async_graphql::{Request, Response, ServerError, ValidationResult, Value, Variables};
 use cyex_tv_api::gql::{self, MAX_ROOT_FIELDS};
 
 /// Records the validated cost and stops before anything resolves.
@@ -48,7 +48,13 @@ impl Extension for StopAfterValidation {
 async fn check(query: &str) -> (Vec<ServerError>, Option<(usize, usize)>) {
     let stop = StopAfterValidation::default();
     let schema = gql::builder().extension(stop.clone()).finish();
-    let response = schema.execute(Request::new(query)).await;
+    // A list field's weight is read from its `ids`, so a document that takes them as a variable
+    // is validated with one ID, as the website sends it.
+    let mut request = Request::new(query);
+    if query.contains("$ids: [ID!]!") {
+        request = request.variables(Variables::from_json(serde_json::json!({ "ids": ["1"] })));
+    }
+    let response = schema.execute(request).await;
     let cost = *stop.0.lock().unwrap();
     (response.errors, cost)
 }

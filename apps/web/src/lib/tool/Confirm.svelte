@@ -165,7 +165,7 @@
   .note { margin: 0; padding-left: 6px; font-size: var(--t-fine); color: var(--muted); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bubble .yes.yes { height: 28px; padding: 0 10px; border-color: transparent; white-space: nowrap; }
   .bubble .yes.yes::after { inset: -6px -3px; }
-  .yes:focus-visible { outline-offset: 1px; }
+  .yes:focus-visible { outline-offset: 2px; }
   /* The tail: a small square turned 45 degrees, its two outer edges drawn, on the side facing the button. */
   .tail { position: absolute; left: var(--tail); top: -5px; width: 8px; height: 8px; translate: -50% 0; rotate: 45deg;
     background: var(--elevated); border-left: 1px solid var(--border-strong); border-top: 1px solid var(--border-strong); }

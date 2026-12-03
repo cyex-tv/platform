@@ -104,7 +104,7 @@
   .toast.error { border-left-color: var(--red, var(--text)); }
   .toast p { margin: 0; overflow-wrap: anywhere; }
   .act { margin-left: 10px; padding: 0 2px; min-height: 24px; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-  .act:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; border-radius: var(--radius); }
+  .act:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius); }
   .count { margin-left: 6px; color: var(--dim, var(--muted)); font-family: var(--font-mono, inherit); font-variant-numeric: tabular-nums; }
   .close { position: absolute; top: 8px; right: 8px; width: 18px; height: 18px; display: grid; place-items: center; padding: 0;
     border: 0; border-radius: 50%; background: var(--border-strong); color: var(--text); cursor: pointer; }

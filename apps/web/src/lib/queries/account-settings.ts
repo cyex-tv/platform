@@ -38,6 +38,24 @@ export const MY_NOTIFICATIONS = graphql(`
   }
 `);
 
+// The pictures of the emotes the notifications are about, in one request (the list has no emote of its own).
+export const NOTE_EMOTES = graphql(`
+  query NoteEmotes($ids: [ID!]!) {
+    emotes(ids: $ids) {
+      id
+      host
+      animated
+      processing
+      files {
+        name
+        width
+        height
+        isStatic
+      }
+    }
+  }
+`);
+
 export const MARK_READ = graphql(`
   mutation MarkRead($ids: [String!]) {
     markNotificationsRead(ids: $ids)
