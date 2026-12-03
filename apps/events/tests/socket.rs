@@ -103,6 +103,25 @@ async fn next(ws: &mut Socket) -> Value {
     }
 }
 
+/// Waits until a closed connection's session is in the database (up to 5 s).
+async fn session_saved(db: &TestDb, session: &str) {
+    let id = cyex_tv_db::ids::from_text(session).expect("a session id");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut conn = db.conn().await;
+        let found =
+            cyex_tv_db::event_sessions::topics(&mut conn, id, chrono::Duration::seconds(60))
+                .await
+                .unwrap();
+        drop(conn);
+        if found.is_some_and(|(topics, _)| !topics.is_empty()) {
+            return;
+        }
+        assert!(Instant::now() < until, "the session was never saved");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
 /// Nothing more arrives for a moment.
 async fn quiet(ws: &mut Socket) {
     if let Ok(Some(Ok(Message::Text(text)))) =
@@ -189,6 +208,8 @@ async fn resume_replays_what_was_missed_once() {
     let first = publish(&db, EventType::SetEmoteAdded, CHANNEL, "one").await;
     assert_eq!(next(&mut ws).await["d"]["id"], first.to_string());
     ws.close(None).await.unwrap();
+    // The topics are written when the connection ends; a resume before that is refused.
+    session_saved(&db, &session).await;
 
     let two = publish(&db, EventType::SetEmoteRenamed, CHANNEL, "two").await;
     publish(&db, EventType::SetEmoteAdded, OTHER, "not mine").await;
