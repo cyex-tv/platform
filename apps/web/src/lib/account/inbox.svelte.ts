@@ -48,6 +48,7 @@ export function loadInbox(): Promise<void> {
       const list = (await gql(MY_NOTIFICATIONS, {})).myNotifications;
       inbox.items = list;
       loadedAt = Date.now();
+      void loadPictures(list, inbox.pictures).then((p) => (inbox.pictures = p));
       if (list.length < LIST_CAP) {
         // The whole inbox is here, so the list is the exact count.
         inbox.count = list.filter((n) => !n.read).length;
