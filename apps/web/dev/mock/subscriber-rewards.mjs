@@ -29,6 +29,12 @@ const runs = [
 ];
 let open = null;
 
+// Test switches for walking the page (restart the mock to change): MOCK_SUB=empty starts with no
+// steps, MOCK_SUB=fail makes the board fail, MOCK_SUB_PERMS=rewards|run|none keeps only that permission.
+const MODE = process.env.MOCK_SUB ?? '';
+export const SUB_PERMS = process.env.MOCK_SUB_PERMS ?? '';
+if (MODE === 'empty') rewards.length = 0;
+
 const find = (list, id) => list.find((c) => c.id === id);
 const badgeOf = (id) => find(BADGES, id);
 const paintOf = (id) => find(PAINTS, id);
@@ -103,10 +109,14 @@ const apply = (r, input) => {
 };
 
 export function signedInSubscriberRewards(op, body, v, ADMIN) {
-  const need = () => (ADMIN ? null : err('Requires cosmetics.subscriber_rewards.', 'forbidden'));
+  const rewardsOk = ADMIN && SUB_PERMS !== 'run' && SUB_PERMS !== 'none';
+  const runOk = ADMIN && SUB_PERMS !== 'rewards' && SUB_PERMS !== 'none';
+  const need = () => (rewardsOk ? null : err('Requires cosmetics.subscriber_rewards.', 'forbidden'));
+  const needRun = () => (runOk ? null : err('Requires cosmetics.subscriber_run.', 'forbidden'));
   switch (op) {
     case 'SubscriberRewards':
-      return need() ?? { data: { subscriberRewards: { rewards: [...rewards].sort((a, b) => a.minMonths - b.minMonths).map(rewardOut), subscribers: SUBSCRIBERS, waiting: totalWaiting(), nextRunAt: nextRunAt(), openRun: open ? runOut(open) : null, runs: runs.map(runOut) } } };
+      if (MODE === 'fail') return err('The database is not answering.', 'internal');
+      return (rewardsOk || runOk ? null : need()) ?? { data: { subscriberRewards: { rewards: [...rewards].sort((a, b) => a.minMonths - b.minMonths).map(rewardOut), subscribers: SUBSCRIBERS, waiting: totalWaiting(), nextRunAt: nextRunAt(), openRun: open ? runOut(open) : null, runs: runs.map(runOut) } } };
     case 'SubscriberRewardPreview': {
       const denied = need();
       if (denied) return denied;
@@ -145,7 +155,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       return { data: { deleteSubscriberReward: i >= 0 } };
     }
     case 'PushSubscriberReward': {
-      const denied = need();
+      const denied = needRun() ?? (find(rewards, v.id)?.launchedAt ? null : need());
       if (denied) return denied;
       const r = find(rewards, v.id);
       if (!r) return err('Not found.', 'not_found');
@@ -155,7 +165,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       return { data: { pushSubscriberReward: runOut(started.run) } };
     }
     case 'RunSubscriberRewards': {
-      const denied = need();
+      const denied = needRun();
       if (denied) return denied;
       const started = start('MANUAL', null);
       return started.errors ? started : { data: { runSubscriberRewards: runOut(started.run) } };
