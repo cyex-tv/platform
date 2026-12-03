@@ -4,6 +4,7 @@
   // time; a live step shows "Live since" and can't go back). The footer says before saving what
   // will happen, counted by SubscriberRewardPreview (asked a moment after the last change).
   import { gql } from '$lib/api';
+  import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -73,9 +74,12 @@
     initial = snapshot();
     preview = null;
     dialog.open();
+    // A new step starts at its months: the cursor goes there, so a number and Enter is nearly all it takes.
+    if (!reward) void tick().then(() => monthsInput?.focus());
   }
 
   // ---- What it will do ----
+  let monthsInput = $state<HTMLInputElement>();
   let preview = $state<{ accounts: number; cosmetics: number } | null>(null);
   let seq = 0;
   $effect(() => {
@@ -134,7 +138,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title={editing ? `Edit ${stepLabel(editing.minMonths)}` : 'Add step'} wide busy={saving} guard={dirty} onsubmit={save}>
+<Dialog bind:this={dialog} title={editing ? `Edit ${stepLabel(editing.minMonths)}` : 'New step'} wide busy={saving} guard={dirty} onsubmit={save}>
   <div class="form">
     <section aria-labelledby="sd-who">
       <h3 class="adm-label" id="sd-who">Who</h3>
@@ -144,12 +148,12 @@
         <div class="months">
           <label class="mf">
             <span class="sr-only">Months of subscription</span>
-            <input class="ui-input adm-num" inputmode="numeric" maxlength="4" placeholder="Months" bind:value={monthsText} aria-invalid={monthsError ? 'true' : undefined} aria-describedby={monthsError ? 'sd-months-err' : undefined} />
+            <input class="ui-input adm-num" inputmode="numeric" maxlength="4" placeholder="Months" bind:this={monthsInput} bind:value={monthsText} aria-invalid={monthsError ? 'true' : undefined} aria-describedby={monthsError ? 'sd-months-err' : undefined} />
           </label>
           <div class="picks" role="group" aria-label="Quick picks">
             {#each QUICK_MONTHS as m (m)}
               {@const taken = used.has(m)}
-              <button class="ui-btn small secondary pick" class:on={months === m} type="button" disabled={taken} aria-pressed={months === m} onclick={() => (monthsText = String(m))}>
+              <button class="ui-btn secondary pick" class:on={months === m} type="button" disabled={taken} aria-pressed={months === m} onclick={() => (monthsText = String(m))}>
                 {m}{#if taken}<small>exists</small>{/if}
               </button>
             {/each}
@@ -186,7 +190,7 @@
         <p class="live">Live since {berlinDate(editing.launchedAt)}. A live step stays live; what you change here is given at the next run.</p>
       {:else}
         <Segmented label="When it launches" size="s" value={launch} onchange={(v) => (launch = v)}
-          options={[{ value: 'DRAFT', label: 'Keep as draft' }, { value: 'NOW', label: 'Launch now' }, { value: 'AT', label: 'Launch at' }]} />
+          options={[{ value: 'DRAFT', label: 'Draft' }, { value: 'NOW', label: 'Launch now' }, { value: 'AT', label: 'Schedule' }]} />
         {#if launch === 'AT'}
           <div class="at">
             <label class="mf">
@@ -201,7 +205,7 @@
     </section>
 
     <label class="ui-field">
-      <span class="ui-label">Note <small class="ui-hint">Only staff see it. Up to {NOTE_MAX} characters.</small></span>
+      <span class="ui-label">Staff note</span>
       <input class="ui-input" bind:value={note} maxlength={NOTE_MAX + 20} aria-invalid={noteError ? 'true' : undefined} />
       {#if noteError}<span class="ui-error" role="alert">{noteError}</span>{/if}
     </label>
@@ -210,7 +214,7 @@
   {#snippet footer()}
     <p class="says" aria-live="polite">{sentence}</p>
     <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save step' : 'Add step'}</button>
+    <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Create step'}</button>
   {/snippet}
 </Dialog>
 

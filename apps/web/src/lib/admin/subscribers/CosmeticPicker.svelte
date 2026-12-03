@@ -4,6 +4,7 @@
   // another step already gives is dimmed with "In the 6 months reward" and can't be picked. Arrow
   // keys move over the grid, Escape closes this dialog first (then the step's), and focus goes back
   // to the button that opened it. The picks are written to `items` as they are made; Done closes.
+  import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -32,7 +33,19 @@
   export function open() {
     find = '';
     dialog.open();
+    // The cursor goes to the search: type a name, or arrow down into the grid.
+    void tick().then(() => searchBox?.focus());
   }
+  let searchBox = $state<HTMLInputElement>();
+  function intoGrid(e: KeyboardEvent) {
+    if (e.key !== 'ArrowDown') return;
+    const first = dialogEl()?.querySelector<HTMLElement>('.tile');
+    if (first) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+  const dialogEl = () => searchBox?.closest('dialog') ?? null;
 
   const badges = $derived<Badge[]>(catalog ? [...catalog.badges.values()] : []);
   const paints = $derived<Paint[]>(catalog ? [...catalog.paints.values()] : []);
@@ -56,7 +69,7 @@
     <label class="find">
       <Icon name="search" size={15} />
       <span class="sr-only">Search {tab === 'BADGE' ? 'badges' : 'paints'}</span>
-      <input class="ui-input" type="search" bind:value={find} placeholder="Search…" autocomplete="off" spellcheck="false" maxlength="64" />
+      <input class="ui-input" type="search" bind:this={searchBox} bind:value={find} onkeydown={intoGrid} placeholder="Search…" autocomplete="off" spellcheck="false" maxlength="64" />
     </label>
   </div>
   <div class="grid-wrap">

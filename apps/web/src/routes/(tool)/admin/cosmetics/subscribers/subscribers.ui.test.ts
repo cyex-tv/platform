@@ -32,6 +32,7 @@ const makeBoard = (over: Record<string, unknown> = {}) => ({
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn(), afterNavigate: vi.fn(), invalidateAll: vi.fn() }));
+const held = vi.hoisted(() => ({ drop: [] as string[] }));
 const state = vi.hoisted(() => ({ url: new URL('http://localhost/admin/cosmetics/subscribers') }));
 vi.mock('$app/state', () => ({ page: { get url() { return state.url; }, params: {}, route: { id: '/' } } }));
 vi.mock('$lib/cosmetics/store.svelte', () => ({
@@ -56,7 +57,7 @@ vi.mock('$lib/api', async (orig) => ({
 }));
 vi.mock('$lib/tool/session.svelte', () => ({
   session: { me: { id: 'ME', permissions: ['cosmetics.subscriber_rewards', 'cosmetics.subscriber_run', 'audit.view'] } },
-  can: () => true,
+  can: (p: string) => !held.drop.includes(p),
 }));
 
 import Page from './+page.svelte';
@@ -66,6 +67,7 @@ const sent = (op: string) => calls.filter((c) => c.op === op).at(-1)?.vars;
 beforeEach(() => {
   calls.length = 0;
   board = makeBoard();
+  held.drop = [];
   state.url = new URL('http://localhost/admin/cosmetics/subscribers');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
@@ -80,7 +82,7 @@ describe('the ladder', () => {
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Every subscriber', '1 month', '6 months', '12 months']);
     expect(screen.getAllByText('Live since 2026/12/03')).toHaveLength(2);
     expect(screen.getByText('Launches 2026/12/24 12:00')).toBeTruthy();
-    expect(screen.getByText('Draft')).toBeTruthy();
+    expect(within(screen.getByRole('article', { name: '12 months' })).getByText('Draft')).toBeTruthy();
     const first = screen.getByRole('article', { name: 'Every subscriber' });
     expect(within(first).getByText('1.234')).toBeTruthy();
     expect(within(first).getByText(/have it/)).toBeTruthy();
@@ -99,7 +101,7 @@ describe('the ladder', () => {
     expect(strip.textContent).toContain('57 waiting');
   });
 
-  it('shows the first-time lines and Add step when there are no rewards', async () => {
+  it('shows the first-time lines and New step when there are no steps', async () => {
     board = makeBoard({ rewards: [], waiting: 0 });
     render(Page);
     expect(await screen.findByText(/Create the badge or paint with its own tool/)).toBeTruthy();
@@ -130,9 +132,9 @@ describe('Run now', () => {
     board = makeBoard({ openRun: run({ id: 'U9', state: 'RUNNING', finishedAt: null }) });
     render(Page);
     const button = await screen.findByRole('button', { name: /Running…/ });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-    const push = screen.getAllByRole('button', { name: 'Push now' })[0] as HTMLButtonElement;
-    expect(push.disabled).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const push = screen.getAllByRole('button', { name: 'Push now' })[0];
+    expect(push.getAttribute('aria-disabled')).toBe('true');
   });
 });
 
@@ -146,7 +148,44 @@ describe('Push now', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     const sched = screen.getByRole('article', { name: '6 months' });
     await user.click(within(sched).getByRole('button', { name: 'Push now' }));
-    expect(await screen.findByText(/This also launches the step/)).toBeTruthy();
+    // A step that isn't live yet: the count comes from the preview (months and cosmetics).
+    expect(await screen.findByText(/Give 1 cosmetic to 1\.234 subscribers now\. This also launches the step/)).toBeTruthy();
+    expect(sent('SubscriberRewardPreview')).toEqual({ minMonths: 6, items: [{ kind: 'BADGE', id: 'B3' }] });
+    await user.click(within(await screen.findByRole('dialog', { name: 'Push 6 months' })).getByRole('button', { name: 'Push now' }));
+    await waitFor(() => expect(sent('PushSubscriberReward')).toEqual({ id: 'R6' }));
+  });
+});
+
+describe('Delete', () => {
+  it('asks in a bubble, then deletes without a reload', async () => {
+    const user = userEvent.setup();
+    render(Page);
+    const card = await screen.findByRole('article', { name: '1 month' });
+    await user.click(within(card).getByRole('button', { name: 'Delete' }));
+    expect(sent('DeleteSubscriberReward')).toBeUndefined();
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sent('DeleteSubscriberReward')).toEqual({ id: 'R1' }));
+  });
+});
+
+describe('permissions', () => {
+  it('hides what the missing permission would do', async () => {
+    held.drop = ['cosmetics.subscriber_run'];
+    const { unmount } = render(Page);
+    await screen.findByRole('article', { name: '1 month' });
+    expect(screen.queryByRole('button', { name: /Run now/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Push now' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Edit' }).length).toBeGreaterThan(0);
+    unmount();
+    held.drop = ['cosmetics.subscriber_rewards'];
+    render(Page);
+    await screen.findByRole('article', { name: '1 month' });
+    expect(screen.queryByRole('button', { name: /New step/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    // Live steps can be pushed; the draft and the scheduled one can't (that launches them).
+    expect(screen.getAllByRole('button', { name: 'Push now' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Run now/ })).toBeTruthy();
   });
 });
 
@@ -154,8 +193,8 @@ describe('the step dialog', () => {
   it('disables the quick picks that exist and fills the field from the others', async () => {
     const user = userEvent.setup();
     render(Page);
-    await user.click((await screen.findAllByRole('button', { name: /Add step/ }))[0]);
-    const dialog = await screen.findByRole('dialog', { name: 'Add step' });
+    await user.click((await screen.findAllByRole('button', { name: /New step/ }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'New step' });
     const picks = within(dialog).getByRole('group', { name: 'Quick picks' });
     expect((within(picks).getByRole('button', { name: /^1\s*exists/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(picks).getByRole('button', { name: /^6\s*exists/ }) as HTMLButtonElement).disabled).toBe(true);
@@ -170,8 +209,8 @@ describe('the step dialog', () => {
   it('shows a cosmetic that another step gives as not selectable in the picker', async () => {
     const user = userEvent.setup();
     render(Page);
-    await user.click((await screen.findAllByRole('button', { name: /Add step/ }))[0]);
-    const dialog = await screen.findByRole('dialog', { name: 'Add step' });
+    await user.click((await screen.findAllByRole('button', { name: /New step/ }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'New step' });
     await user.click(within(dialog).getByRole('button', { name: /Pick cosmetics/ }));
     const picker = await screen.findByRole('dialog', { name: 'Pick cosmetics' });
     const helper = await within(picker).findByRole('button', { name: /Helper/ });
@@ -188,8 +227,8 @@ describe('the step dialog', () => {
     const user = userEvent.setup();
     board = makeBoard({ rewards: [reward({ id: 'R0', minMonths: 0, state: 'LIVE', launchedAt: '2026-12-03T10:00:00Z', items: [item('BADGE', 'B1')] })] });
     render(Page);
-    await user.click((await screen.findAllByRole('button', { name: /Add step/ }))[0]);
-    const dialog = await screen.findByRole('dialog', { name: 'Add step' });
+    await user.click((await screen.findAllByRole('button', { name: /New step/ }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'New step' });
     await user.type(within(dialog).getByLabelText('Months of subscription'), '3');
     await user.click(within(dialog).getByRole('button', { name: /Pick cosmetics/ }));
     const picker = await screen.findByRole('dialog', { name: 'Pick cosmetics' });
@@ -197,7 +236,7 @@ describe('the step dialog', () => {
     expect(within(picker).getByText('1 selected')).toBeTruthy();
     await user.click(within(picker).getByRole('button', { name: 'Done' }));
     expect(within(dialog).getByText('Draft: gives nothing until launched')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create step' }));
     await waitFor(() => expect(sent('CreateSubscriberReward')).toBeTruthy());
     expect(sent('CreateSubscriberReward').input).toMatchObject({ minMonths: 3, launch: 'DRAFT', launchAt: null, items: [{ kind: 'BADGE', id: 'B2' }] });
   });

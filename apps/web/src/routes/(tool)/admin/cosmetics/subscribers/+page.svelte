@@ -19,7 +19,7 @@
   import { forgetCatalog, loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
   import type { SubscriberRewardFieldsFragment } from '$lib/gql/graphql';
-  import { DELETE_SUBSCRIBER_REWARD, PUSH_SUBSCRIBER_REWARD, RUN_SUBSCRIBER_REWARDS, SUBSCRIBER_REWARDS } from '$lib/queries';
+  import { DELETE_SUBSCRIBER_REWARD, PUSH_SUBSCRIBER_REWARD, RUN_SUBSCRIBER_REWARDS, SUBSCRIBER_REWARD_PREVIEW, SUBSCRIBER_REWARDS } from '$lib/queries';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
@@ -40,7 +40,7 @@
     return () => clearInterval(t);
   });
 
-  // While a run is open the board is asked again every 2 s; when it ends, say what it did.
+  // While a run is open the board is asked again every 2 s; the strip then shows the result, and a failure also gets a toast.
   let prevOpen: string | null = null;
   $effect(() => {
     const id = board?.openRun?.id ?? null;
@@ -54,7 +54,7 @@
     untrack(() => {
       if (data && prevOpen && !id) {
         const done = data.runs.find((r) => r.id === prevOpen);
-        if (done) notify(done.state === 'FAILED' ? `The run failed. ${done.error ?? ''}`.trim() : `The run finished: ${runResult(done)}.`, done.state === 'FAILED');
+        if (done?.state === 'FAILED') notify(`The run failed. ${done.error ?? ''}`.trim(), true);
       }
       if (data) prevOpen = id;
     });
@@ -76,45 +76,52 @@
     if (canEdit) untrack(() => void loadPicks());
   });
 
-  // ?step=<id> scrolls to that card and marks it for a moment.
+  // ?step=<id> scrolls to that card and marks it for a moment; so does a step just added or saved.
   let marked = $state<string | null>(null);
   let seen = '';
+  function reveal(id: string) {
+    const el = document.getElementById(`step-${id}`);
+    if (!el) return;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+    marked = id;
+    setTimeout(() => (marked === id ? (marked = null) : null), 2400);
+  }
   $effect(() => {
     const id = route.url.searchParams.get('step');
     if (!id || !board || seen === id) return;
     const found = board.rewards.some((r) => r.id === id);
     seen = id;
-    if (!found) return;
-    void tick().then(() => {
-      const el = document.getElementById(`step-${id}`);
-      if (!el) return;
-      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
-      marked = id;
-      setTimeout(() => (marked === id ? (marked = null) : null), 2400);
-    });
+    if (found) void tick().then(() => reveal(id));
   });
 
   // ---- Add and edit ----
   let stepDialog: StepDialog;
   const edit = (r: Reward | null, preset?: number) => stepDialog.start(r, preset);
-  function saved(r: Reward, added: boolean) {
-    notify(`${added ? 'Added' : 'Saved'} ${stepLabel(r.minMonths)}.`);
-    void L.reload();
+  // The page shows the result, so no toast: the card is brought into view and marked.
+  async function saved(r: Reward) {
+    await L.reload();
+    await tick();
+    reveal(r.id);
+    // The button that opened the dialog may be gone (the empty board's): the new card takes the focus.
+    const here = document.activeElement;
+    if (!here || here === document.body || !here.isConnected) document.querySelector<HTMLElement>(`#step-${r.id} button`)?.focus();
   }
 
-  // ---- Run now, Push now, Remove: asked first ----
-  type Ask = { title: string; body: string; sure: string; danger?: boolean; go: () => Promise<void> };
+  // ---- Run now and Push now: asked first, in a dialog. They notify many people at once and say
+  // how many in a sentence, which a Confirm bubble's one line can't hold. Remove uses the bubble. ----
+  type Ask = { title: string; body: string; sure: string; counting?: boolean; go: () => Promise<void> };
   let ask = $state<Ask | null>(null);
   let asking: Dialog;
   let busy = $state(false);
+  let token = 0;
   function confirm(a: Ask) {
     ask = a;
     asking.open();
   }
   async function answered(e: SubmitEvent) {
     e.preventDefault();
-    if (!ask || busy) return;
+    if (!ask || busy || ask.counting) return;
     busy = true;
     try {
       await ask.go();
@@ -127,42 +134,62 @@
       void L.reload();
     }
   }
-  const runNow = () =>
+  const runNow = () => {
+    if (running) return;
     confirm({
       title: 'Run now',
       body: board?.waiting
-        ? `Gives everything that is waiting to ${plural(board.waiting, 'subscriber', 'subscribers')} now, and launches scheduled steps that are due. Each of them gets a notification.`
-        : 'Nothing is waiting right now. This still launches scheduled steps that are due.',
+        ? `Give what is waiting to ${plural(board.waiting, 'subscriber', 'subscribers')} now and launch the scheduled steps that are due. They each get a notification.`
+        : 'Nothing is waiting. This still launches the scheduled steps that are due.',
       sure: 'Run now',
-      go: async () => {
-        await gql(RUN_SUBSCRIBER_REWARDS, {});
-        notify('The run started.');
-      },
+      go: async () => void (await gql(RUN_SUBSCRIBER_REWARDS, {})),
     });
-  const push = (r: Reward) =>
-    confirm({
-      title: `Push ${stepLabel(r.minMonths)}`,
-      body:
-        (r.state === 'LIVE'
-          ? `Give ${plural(r.items.length, 'cosmetic', 'cosmetics')} to ${plural(r.waiting, 'subscriber', 'subscribers')} now.`
-          : `Give ${plural(r.items.length, 'cosmetic', 'cosmetics')} to every subscriber who qualifies now. This also launches the step.`) + ' Each of them gets a notification.',
-      sure: 'Push now',
-      go: async () => {
-        await gql(PUSH_SUBSCRIBER_REWARD, { id: r.id });
-        notify('The push started.');
-      },
-    });
-  const remove = (r: Reward) =>
-    confirm({
-      title: `Remove ${stepLabel(r.minMonths)}`,
-      body: 'Subscribers keep what this step already gave them. Nothing more is given from it, and its cosmetics are free to put in another step.',
-      sure: 'Remove step',
-      danger: true,
-      go: async () => {
-        await gql(DELETE_SUBSCRIBER_REWARD, { id: r.id });
-        notify(`Removed ${stepLabel(r.minMonths)}.`);
-      },
-    });
+  };
+  async function push(r: Reward) {
+    const mine = ++token;
+    const go = async () => void (await gql(PUSH_SUBSCRIBER_REWARD, { id: r.id }));
+    const what = plural(r.items.length, 'cosmetic', 'cosmetics');
+    const base = { title: `Push ${stepLabel(r.minMonths)}`, sure: 'Push now', go };
+    if (r.state === 'LIVE') {
+      confirm({ ...base, body: `Give ${what} to ${plural(r.waiting, 'subscriber', 'subscribers')} now. They each get a notification.` });
+      return;
+    }
+    // Not launched yet: ask the API how many qualify, so the sentence has the number.
+    confirm({ ...base, body: 'Counting who qualifies…', counting: true });
+    let body = `Give ${what} to every subscriber who qualifies now. This also launches the step.`;
+    try {
+      const list = r.items.map((i) => ({ kind: i.kind, id: i.id }));
+      const p = (await gql(SUBSCRIBER_REWARD_PREVIEW, { minMonths: r.minMonths, items: list })).subscriberRewardPreview;
+      body = `Give ${plural(p.cosmetics, 'cosmetic', 'cosmetics')} to ${plural(p.accounts, 'subscriber', 'subscribers')} now. This also launches the step.`;
+    } catch {
+      /* the general sentence stays */
+    }
+    if (mine !== token || !ask) return;
+    ask = { ...ask, body: `${body} They each get a notification.`, counting: false };
+    // While counting the dialog had nothing to focus: Cancel, as in the other dialogs, is the way in.
+    await tick();
+    const here = document.activeElement;
+    if (here instanceof HTMLDialogElement) [...here.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')?.focus();
+  }
+  // Remove is a Confirm bubble on the card. The card going is the result; focus moves to its neighbour.
+  let removing = $state<string | null>(null);
+  async function remove(r: Reward) {
+    const at = rewards.findIndex((x) => x.id === r.id);
+    const next = rewards[at + 1] ?? rewards[at - 1];
+    removing = r.id;
+    try {
+      await gql(DELETE_SUBSCRIBER_REWARD, { id: r.id });
+      await L.reload();
+      await tick();
+      const to = next ? document.querySelector<HTMLElement>(`#step-${next.id} button, #step-${next.id} a`) : document.querySelector<HTMLElement>('.first button');
+      to?.focus();
+    } catch (err) {
+      notify(rewardMessage(err), true);
+      void L.reload();
+    } finally {
+      removing = null;
+    }
+  }
 
   const last = $derived(board ? lastRun(board.runs) : null);
   const who = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'SCHEDULE' ? 'Automatic' : r.requestedBy ? clean(r.requestedBy.displayName) : 'Staff');
@@ -175,7 +202,7 @@
 
 <Bar title="Subscribers" count={board ? `${count(board.subscribers)} running` : null}>
   {#snippet actions()}
-    {#if canEdit}<button class="ui-btn primary small" type="button" onclick={() => edit(null)}><Icon name="plus" size={15} />Add step</button>{/if}
+    {#if canEdit && board && rewards.length}<button class="ui-btn primary small" type="button" onclick={() => edit(null)}><Icon name="plus" size={15} />New step</button>{/if}
   {/snippet}
 </Bar>
 
@@ -189,7 +216,7 @@
     {#if board.waiting}<p class="fact"><b class="ui-num wait">{count(board.waiting)}</b> waiting</p>{/if}
     <span class="gap"></span>
     {#if canRun}
-      <button class="ui-btn primary small" type="button" disabled={running} onclick={runNow}>
+      <button class="ui-btn primary small" type="button" aria-disabled={running} class:idle={running} onclick={runNow}>
         {#if running}<span class="ui-spinner sm" aria-hidden="true"></span>Running…{:else}<Icon name="play" size={14} />Run now{/if}
       </button>
     {/if}
@@ -197,26 +224,21 @@
 
   {#if !rewards.length}
     <section class="first">
-      <h2>No rewards yet</h2>
+      <h2>No steps yet</h2>
       <ol>
         <li>Create the badge or paint with its own tool: <a href="/admin/cosmetics/badges">Badges</a> or <a href="/admin/cosmetics/paints">Paints</a>.</li>
         <li>Add a step here and pick it.</li>
         <li>Launch it: subscribers get it at the next run, or push it at once.</li>
       </ol>
-      {#if canEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null)}><Icon name="plus" size={15} />Add step</button>{/if}
+      {#if canEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null)}><Icon name="plus" size={15} />New step</button>{/if}
     </section>
   {:else}
     <ol class="ladder" aria-label="Steps">
       {#each rewards as r (r.id)}
         <li id="step-{r.id}" class="step" class:live={r.state === 'LIVE'}>
-          <StepCard reward={r} {canEdit} {canRun} {running} marked={marked === r.id} onedit={() => edit(r)} onpush={() => push(r)} onremove={() => remove(r)} />
+          <StepCard reward={r} {canEdit} {canRun} {running} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onremove={() => remove(r)} />
         </li>
       {/each}
-      {#if canEdit}
-        <li class="step end">
-          <button class="slot" type="button" onclick={() => edit(null)}><Icon name="plus" size={14} />Add step</button>
-        </li>
-      {/if}
     </ol>
   {/if}
 
@@ -257,10 +279,10 @@
 <StepDialog bind:this={stepDialog} {rewards} {catalog} catalogFailed={catalogFailed} onsaved={saved} />
 
 <Dialog bind:this={asking} title={ask?.title ?? ''} {busy} onsubmit={answered}>
-  <p class="body-text">{ask?.body}</p>
+  <p class="body-text" aria-live="polite">{ask?.body}</p>
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" onclick={() => asking.close()}>Cancel</button>
-    <button class="ui-btn {ask?.danger ? 'danger' : 'primary'}" type="submit" disabled={busy}>{busy ? 'Working…' : ask?.sure}</button>
+    <button class="ui-btn primary" type="submit" disabled={busy || ask?.counting}>{busy ? 'Working…' : ask?.sure}</button>
   {/snippet}
 </Dialog>
 
@@ -274,6 +296,7 @@
   .dim { color: var(--dim); }
   .gap { flex: 1 1 0; min-width: 0; }
   .ui-spinner.sm { width: 14px; height: 14px; }
+  .ui-btn.idle { opacity: .5; cursor: not-allowed; }
 
   /* The ladder: a hairline rail on the left with a dot per step, tokens only. */
   .ladder { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -284,11 +307,6 @@
   .step:only-child::before { display: none; }
   .step::after { content: ''; position: absolute; left: 1px; top: 17px; width: 9px; height: 9px; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg); }
   .step.live::after { background: var(--green); border-color: var(--green); }
-  .step.end::after { border-style: dashed; }
-  .slot { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 40px; border: 1px dashed var(--border-strong); border-radius: var(--radius-card, var(--radius)); background: none; color: var(--muted); font: inherit; font-size: var(--t-small); cursor: pointer; }
-  .slot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  @media (hover: hover) { .slot:hover { color: var(--text); border-color: var(--muted); background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .slot { min-height: 48px; } }
 
   .first { display: grid; gap: 10px; justify-items: start; padding: 20px 0; max-width: 56ch; }
   .first h2 { margin: 0; font-size: var(--t-h3, 1.1rem); font-weight: 600; }
