@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { bubbleText } from './confirm';
+import { bubbleText, chooseSide, placeBubble } from './confirm';
 import Confirm from './Confirm.svelte';
 
 describe('bubbleText', () => {
@@ -11,6 +11,38 @@ describe('bubbleText', () => {
     expect(bubbleText('Click again: 3 owners', 'Delete')).toEqual({ action: 'Delete', note: '3 owners' });
     expect(bubbleText('Click again', 'Delete')).toEqual({ action: 'Delete', note: '' });
     expect(bubbleText('Really?', 'Delete')).toEqual({ action: 'Really?', note: '' });
+  });
+});
+
+describe('chooseSide', () => {
+  const box = (left: number, top: number, w = 60, h = 28) => ({ left, top, right: left + w, bottom: top + h });
+  const pick = (t: ReturnType<typeof box>, vw = 1280, vh = 800, rtl = false) => chooseSide(t, 100, 34, vw, vh, 8, 8, rtl);
+
+  it('opens below when there is room', () => {
+    expect(pick(box(600, 200))).toBe('below');
+  });
+  it('prefers the start side, then the end side, before flipping above', () => {
+    expect(pick(box(600, 780))).toBe('start');
+    expect(pick(box(20, 780))).toBe('end');
+    expect(pick(box(1200, 780))).toBe('start');
+    expect(pick(box(1200, 780), 1280, 800, true)).toBe('end');
+    expect(pick(box(20, 780), 1280, 800, true)).toBe('start');
+  });
+  it('flips above only when neither side has room (phones)', () => {
+    expect(chooseSide(box(60, 780, 60), 220, 34, 320, 800, 8, 8)).toBe('above');
+  });
+  it('skips a side that would sit on a neighbouring control', () => {
+    const t = box(600, 780);
+    const edit = box(520, 780, 60);
+    expect(chooseSide(t, 100, 34, 1280, 800, 8, 8, false, [edit])).toBe('end');
+    // Nothing free: the plain order still holds, and the bubble never covers its own trigger.
+    const both = [edit, box(676, 780, 60), box(560, 740, 200, 30)];
+    const p = placeBubble(t, 100, 34, 1280, 800, 8, 8, false, both);
+    expect(p.side).toBe('start');
+    expect(p.left + 100 <= t.left || p.left >= t.right || p.top + 34 <= t.top || p.top >= t.bottom).toBe(true);
+  });
+  it('falls back to the side with the most room and never picks a side that does not fit', () => {
+    expect(chooseSide(box(10, 10, 300, 780), 120, 34, 320, 800, 8, 8)).not.toBe('start');
   });
 });
 
