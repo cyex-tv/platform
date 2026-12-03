@@ -14,7 +14,7 @@ export const socketFrames: [dir: string, op: string, d: string][] = [
   ['server → client', 'dispatch', '`id` (the event ID), `type`, `data`.'],
   ['both', 'heartbeat', 'Empty payload. Sent every 20 s by both sides; clients silent for 60 s are disconnected.'],
   ['client → server', 'resume', '`session_id`, `last_event_id`.'],
-  ['server → client', 'reconnect', 'The server is restarting: reconnect and resume.'],
+  ['server → client', 'reconnect', 'The server is restarting: reconnect and resume. `retry_in_ms` (optional): how long to wait before reconnecting; none means at once.'],
   ['server → client', 'error', '`code`, `message`; then the connection closes.'],
 ];
 
@@ -32,31 +32,37 @@ export function eventTypes(gql: GqlReference) {
   }));
 }
 
-export const socketClient = `const ws = new WebSocket('${socketUrl}');
-let sessionId = null;
+export const socketClient = `let sessionId = null;
 let lastEventId = null;
 
-const send = (op, d = {}) => ws.send(JSON.stringify({ op, d }));
+function connect() {
+  const ws = new WebSocket('${socketUrl}');
+  const send = (op, d = {}) => ws.send(JSON.stringify({ op, d }));
 
-ws.onmessage = ({ data }) => {
-  const { op, d } = JSON.parse(data);
-  if (op === 'hello') {
-    if (sessionId && lastEventId) {
-      // A reconnect: replay what was missed on the old topics.
-      send('resume', { session_id: sessionId, last_event_id: lastEventId });
-    } else {
-      send('subscribe', { topics: ['channel:twitch:${EX.twitchId}', 'set:${EX.setId}'] });
+  ws.onmessage = ({ data }) => {
+    const { op, d } = JSON.parse(data);
+    if (op === 'hello') {
+      if (sessionId && lastEventId) {
+        // A reconnect: replay what was missed on the old topics.
+        send('resume', { session_id: sessionId, last_event_id: lastEventId });
+      } else {
+        send('subscribe', { topics: ['channel:twitch:${EX.twitchId}', 'set:${EX.setId}'] });
+      }
+      sessionId = d.session_id;
+    } else if (op === 'dispatch') {
+      lastEventId = d.id;
+      console.log(d.type, d.data);
+    } else if (op === 'heartbeat') {
+      send('heartbeat');
+    } else if (op === 'reconnect') {
+      // The server is restarting: wait as long as it asks (at once if it says nothing), then connect again.
+      ws.onclose = () => setTimeout(connect, d.retry_in_ms ?? 0);
+      ws.close();
     }
-    sessionId = d.session_id;
-  } else if (op === 'dispatch') {
-    lastEventId = d.id;
-    console.log(d.type, d.data);
-  } else if (op === 'heartbeat') {
-    send('heartbeat');
-  } else if (op === 'reconnect') {
-    ws.close();
-  }
-};`;
+  };
+}
+
+connect();`;
 
 export const socketExample = `← { "op": "hello", "d": { "session_id": "s_8f2c41d0", "heartbeat_interval": 20000, "max_subscriptions": 500 } }
 → { "op": "subscribe", "d": { "topics": ["channel:twitch:${EX.twitchId}", "set:${EX.setId}"] } }

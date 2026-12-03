@@ -66,6 +66,21 @@
             lists.forEach(function (r) { var l = r.deref(); try { if (l) l.dispatchEvent(new Event('change')); } catch (e) {} });
           });
         }
+        // The front page's logo: the dark picture is the default theme's and its biggest image. It is lazy in the
+        // markup (a light-theme visitor never fetches it: it is display:none), so a visitor on the dark theme gets it
+        // asked for here, at once and at high priority, with the same sources and sizes as lib/home/LogoHero.svelte.
+        try {
+          if (location.pathname === '/' && document.documentElement.dataset.theme !== 'light') {
+            var logo = document.createElement('link');
+            logo.rel = 'preload';
+            logo.as = 'image';
+            logo.type = 'image/avif';
+            logo.setAttribute('imagesrcset', '/home/logo-3d-dark-420.avif 420w, /home/logo-3d-dark.avif 840w');
+            logo.setAttribute('imagesizes', '(max-width: 1099.98px) 340px, 660px');
+            logo.setAttribute('fetchpriority', 'high');
+            document.head.appendChild(logo);
+          }
+        } catch (e) {}
         document.documentElement.classList.add('js');
         var fonts = document.getElementById('fonts');
       })();

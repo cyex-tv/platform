@@ -59,4 +59,17 @@ describe('ReasonPicker', () => {
     await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledWith('Duplicate'));
     expect(screen.getByText(/Press 1-2 to send a ready reason/)).toBeTruthy();
   });
+
+  it('quick: a number key does nothing while the discard question is showing', async () => {
+    const onsubmit = vi.fn();
+    const r = render(ReasonPicker, { title: 'Reject pupHmm', action: 'Reject', presets: ['Blurry', 'Duplicate'], quick: true, onsubmit });
+    r.component.open();
+    await Promise.resolve();
+    await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'typed' } });
+    const dialog = document.querySelector('dialog')!;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await screen.findByText('Discard your changes?');
+    await fireEvent.keyDown(screen.getByRole('button', { name: 'Keep editing', hidden: true }), { key: '1' });
+    expect(onsubmit).not.toHaveBeenCalled();
+  });
 });

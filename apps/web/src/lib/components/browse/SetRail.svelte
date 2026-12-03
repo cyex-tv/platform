@@ -236,7 +236,7 @@
   .find input { width: 100%; height: var(--ctl-s, 32px); padding: 0 10px 0 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-btn);
     background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-small); }
   .find input::-webkit-search-cancel-button { display: none; }
-  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .find input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
   .groups { display: grid; gap: 6px; }
   .group { display: grid; gap: 1px; min-width: 0; }

@@ -623,7 +623,7 @@
   .search:focus-within { border-color: var(--accent-border); }
   .search-in { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small); outline: none; }
   .search-in::placeholder { color: var(--dim); }
-  .search:has(.search-in:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .search:has(.search-in:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .shown-n { margin-left: auto; font-size: var(--t-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   .scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 16px 16px; }
