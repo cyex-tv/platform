@@ -14,7 +14,7 @@
   import PageTitle from '$lib/components/PageTitle.svelte';
   import Problem from '$lib/components/Problem.svelte';
   import { problemTitle } from '$lib/components/problem';
-  import State from '$lib/components/State.svelte';
+  import ToolSkeleton from '$lib/tool/ToolSkeleton.svelte';
   import { isAdmin, loadMe, session } from '$lib/tool/session.svelte';
 
   let { children } = $props();
@@ -54,7 +54,7 @@
     <Problem cause="server" level={1} onretry={() => signIn(true)} />
   {:else if !session.me}
     <PageTitle title="Loading… - cyex.tv" />
-    <State kind="loading" title="Loading your account…" />
+    <ToolSkeleton />
   {:else}
     {@render children()}
   {/if}

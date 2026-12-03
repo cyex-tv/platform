@@ -14,6 +14,7 @@
   import { adminRail as adminRailFor } from '$lib/admin/shell/sections';
   import PageTitle from '$lib/components/PageTitle.svelte';
   import State from '$lib/components/State.svelte';
+  import ToolSkeleton from '$lib/tool/ToolSkeleton.svelte';
   import type { RailGroup } from '$lib/shell/rail';
   import { loadShopCounts, shopCounts } from '$lib/shop/counts.svelte';
   import { can, isAdmin, session } from '$lib/tool/session.svelte';
@@ -45,11 +46,11 @@
 
 {#if admin || !session.me}
   <!-- Before the account is known the frame is already there (the path decides), and its rows fill in. -->
-  <AdminShell groups={adminRail} me={session.me?.id}>
+  <AdminShell groups={adminRail} me={session.me?.id} loading={!session.me}>
     <div class="ui-page adm-page" class:pending={!session.me}>
       {#if !session.me}
         <PageTitle title="Loading… - cyex.tv" />
-        <State kind="loading" title="Loading your account…" />
+        <ToolSkeleton />
       {:else}
         {@render children()}
       {/if}
