@@ -238,6 +238,13 @@ type Documents = {
     "\n  mutation SetRedeemCodeDisabled($id: String!, $disabled: Boolean!) {\n    setRedeemCodeDisabled(id: $id, disabled: $disabled) {\n      id\n      hint\n      uses\n      pending\n      disabledAt\n      createdAt\n    }\n  }\n": typeof types.SetRedeemCodeDisabledDocument,
     "\n  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {\n    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        codeId\n        codeHint\n        account {\n          id\n          displayName\n          avatar\n        }\n        status\n        redeemedAt\n        completedAt\n        heldUntil\n      }\n    }\n  }\n": typeof types.CodeRedemptionsDocument,
     "\n  query ShopCounts($items: Boolean!, $orders: Boolean!, $codes: Boolean!) {\n    shopItems(all: true) @include(if: $items) {\n      id\n    }\n    orders(page: 1, perPage: 1) @include(if: $orders) {\n      total\n    }\n    codeBatches(page: 1, perPage: 1) @include(if: $codes) {\n      total\n    }\n  }\n": typeof types.ShopCountsDocument,
+    "\n  fragment SubscriptionFields on SubscriptionBilling {\n    available\n    state\n    paidUntil\n    renewsAt\n    canManage\n  }\n": typeof types.SubscriptionFieldsFragmentDoc,
+    "\n  query MySubscription {\n    mySubscription {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.MySubscriptionDocument,
+    "\n  mutation StartSubscriptionCheckout {\n    startSubscriptionCheckout {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n": typeof types.StartSubscriptionCheckoutDocument,
+    "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.CancelSubscriptionDocument,
+    "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.ResumeSubscriptionDocument,
+    "\n  mutation SubscriptionPortal {\n    subscriptionPortal\n  }\n": typeof types.SubscriptionPortalDocument,
+    "\n  query AccountSubscriptionBilling($accountId: String!) {\n    accountSubscriptionBilling(accountId: $accountId) {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.AccountSubscriptionBillingDocument,
     "\n  fragment AnnouncementFields on Announcement {\n    id\n    kind\n    text\n    linkUrl\n    linkLabel\n    badgeId\n    startsAt\n    endsAt\n    endedAt\n    createdAt\n    updatedAt\n    live\n    emote {\n      id\n      name\n      host\n      animated\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": typeof types.AnnouncementFieldsFragmentDoc,
     "\n  query ActiveAnnouncement {\n    activeAnnouncement {\n      ...AnnouncementFields\n    }\n  }\n": typeof types.ActiveAnnouncementDocument,
     "\n  query Announcements {\n    announcements {\n      ...AnnouncementFields\n    }\n  }\n": typeof types.AnnouncementsDocument,
@@ -485,6 +492,13 @@ const documents: Documents = {
     "\n  mutation SetRedeemCodeDisabled($id: String!, $disabled: Boolean!) {\n    setRedeemCodeDisabled(id: $id, disabled: $disabled) {\n      id\n      hint\n      uses\n      pending\n      disabledAt\n      createdAt\n    }\n  }\n": types.SetRedeemCodeDisabledDocument,
     "\n  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {\n    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        codeId\n        codeHint\n        account {\n          id\n          displayName\n          avatar\n        }\n        status\n        redeemedAt\n        completedAt\n        heldUntil\n      }\n    }\n  }\n": types.CodeRedemptionsDocument,
     "\n  query ShopCounts($items: Boolean!, $orders: Boolean!, $codes: Boolean!) {\n    shopItems(all: true) @include(if: $items) {\n      id\n    }\n    orders(page: 1, perPage: 1) @include(if: $orders) {\n      total\n    }\n    codeBatches(page: 1, perPage: 1) @include(if: $codes) {\n      total\n    }\n  }\n": types.ShopCountsDocument,
+    "\n  fragment SubscriptionFields on SubscriptionBilling {\n    available\n    state\n    paidUntil\n    renewsAt\n    canManage\n  }\n": types.SubscriptionFieldsFragmentDoc,
+    "\n  query MySubscription {\n    mySubscription {\n      ...SubscriptionFields\n    }\n  }\n": types.MySubscriptionDocument,
+    "\n  mutation StartSubscriptionCheckout {\n    startSubscriptionCheckout {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n": types.StartSubscriptionCheckoutDocument,
+    "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...SubscriptionFields\n    }\n  }\n": types.CancelSubscriptionDocument,
+    "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...SubscriptionFields\n    }\n  }\n": types.ResumeSubscriptionDocument,
+    "\n  mutation SubscriptionPortal {\n    subscriptionPortal\n  }\n": types.SubscriptionPortalDocument,
+    "\n  query AccountSubscriptionBilling($accountId: String!) {\n    accountSubscriptionBilling(accountId: $accountId) {\n      ...SubscriptionFields\n    }\n  }\n": types.AccountSubscriptionBillingDocument,
     "\n  fragment AnnouncementFields on Announcement {\n    id\n    kind\n    text\n    linkUrl\n    linkLabel\n    badgeId\n    startsAt\n    endsAt\n    endedAt\n    createdAt\n    updatedAt\n    live\n    emote {\n      id\n      name\n      host\n      animated\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": types.AnnouncementFieldsFragmentDoc,
     "\n  query ActiveAnnouncement {\n    activeAnnouncement {\n      ...AnnouncementFields\n    }\n  }\n": types.ActiveAnnouncementDocument,
     "\n  query Announcements {\n    announcements {\n      ...AnnouncementFields\n    }\n  }\n": types.AnnouncementsDocument,
@@ -1401,6 +1415,34 @@ export function graphql(source: "\n  query CodeRedemptions($batchId: String!, $p
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query ShopCounts($items: Boolean!, $orders: Boolean!, $codes: Boolean!) {\n    shopItems(all: true) @include(if: $items) {\n      id\n    }\n    orders(page: 1, perPage: 1) @include(if: $orders) {\n      total\n    }\n    codeBatches(page: 1, perPage: 1) @include(if: $codes) {\n      total\n    }\n  }\n"): typeof import('./graphql').ShopCountsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SubscriptionFields on SubscriptionBilling {\n    available\n    state\n    paidUntil\n    renewsAt\n    canManage\n  }\n"): typeof import('./graphql').SubscriptionFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MySubscription {\n    mySubscription {\n      ...SubscriptionFields\n    }\n  }\n"): typeof import('./graphql').MySubscriptionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation StartSubscriptionCheckout {\n    startSubscriptionCheckout {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n"): typeof import('./graphql').StartSubscriptionCheckoutDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...SubscriptionFields\n    }\n  }\n"): typeof import('./graphql').CancelSubscriptionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...SubscriptionFields\n    }\n  }\n"): typeof import('./graphql').ResumeSubscriptionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SubscriptionPortal {\n    subscriptionPortal\n  }\n"): typeof import('./graphql').SubscriptionPortalDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountSubscriptionBilling($accountId: String!) {\n    accountSubscriptionBilling(accountId: $accountId) {\n      ...SubscriptionFields\n    }\n  }\n"): typeof import('./graphql').AccountSubscriptionBillingDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

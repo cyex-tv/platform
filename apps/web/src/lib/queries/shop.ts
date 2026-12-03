@@ -324,3 +324,61 @@ export const SHOP_COUNTS = graphql(`
     }
   }
 `);
+
+export const SUBSCRIPTION_FIELDS = graphql(`
+  fragment SubscriptionFields on SubscriptionBilling {
+    available
+    state
+    paidUntil
+    renewsAt
+    canManage
+  }
+`);
+
+export const MY_SUBSCRIPTION = graphql(`
+  query MySubscription {
+    mySubscription {
+      ...SubscriptionFields
+    }
+  }
+`);
+
+export const START_SUBSCRIPTION = graphql(`
+  mutation StartSubscriptionCheckout {
+    startSubscriptionCheckout {
+      transactionId
+      checkoutUrl
+      provider
+    }
+  }
+`);
+
+export const CANCEL_SUBSCRIPTION = graphql(`
+  mutation CancelSubscription {
+    cancelSubscription {
+      ...SubscriptionFields
+    }
+  }
+`);
+
+export const RESUME_SUBSCRIPTION = graphql(`
+  mutation ResumeSubscription {
+    resumeSubscription {
+      ...SubscriptionFields
+    }
+  }
+`);
+
+export const SUBSCRIPTION_PORTAL = graphql(`
+  mutation SubscriptionPortal {
+    subscriptionPortal
+  }
+`);
+
+export const ACCOUNT_SUBSCRIPTION_BILLING = graphql(`
+  query AccountSubscriptionBilling($accountId: String!) {
+    accountSubscriptionBilling(accountId: $accountId) {
+      ...SubscriptionFields
+    }
+  }
+`);

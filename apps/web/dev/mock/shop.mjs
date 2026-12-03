@@ -148,6 +148,40 @@ const shopItemFrom = (id, input, before) => ({
   activeFrom: input.activeFrom ?? null, activeTo: input.activeTo ?? null, stockLimit: input.stockLimit ?? null, visible: input.visible ?? true,
   sortOrder: input.sortOrder ?? 0, updatedAt: new Date().toISOString(),
 });
+// The renewing subscription (ADR 0049). MOCK_SUBSCRIPTION=none|active|canceling|past_due|ended sets where
+// it starts (default none). Subscribing turns it ACTIVE PADDLE_DELAY ms after the checkout is asked
+// for, as the webhook would; cancel and resume flip the cancel flag; the paid time never shrinks.
+const MONTH = 30 * 86_400_000;
+const subState = (process.env.MOCK_SUBSCRIPTION ?? 'none').toUpperCase().replace('-', '_');
+const SUB = { state: ['ACTIVE', 'CANCELING', 'PAST_DUE', 'ENDED'].includes(subState) ? subState : 'NONE', since: 0, startedAt: 0 };
+const subOut = () => {
+  const on = SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.state === 'PAST_DUE';
+  const paid = on || SUB.state === 'ENDED' ? new Date(Date.now() + (SUB.state === 'ENDED' ? -86_400_000 : MONTH / 2)).toISOString() : null;
+  return { available: PAYMENT_PROVIDER === 'polar', state: SUB.state, paidUntil: SUB.state === 'ENDED' ? null : paid, renewsAt: SUB.state === 'ACTIVE' ? paid : null, canManage: SUB.state !== 'NONE' };
+};
+const subAnswer = (q, v, session, has, signedOut) => {
+  if (SUB.since && Date.now() - SUB.since > PADDLE_DELAY) {
+    SUB.since = 0;
+    SUB.state = 'ACTIVE';
+  }
+  if (has('mySubscription')) return signedOut() ?? { data: { mySubscription: subOut() } };
+  const denied = signedOut();
+  if (denied) return denied;
+  if (has('startSubscriptionCheckout')) {
+    if (PAYMENT_PROVIDER !== 'polar') return err('Subscribing isn’t available yet.', 'subscription_unavailable');
+    if (SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.state === 'PAST_DUE') return err('You already have a subscription.', 'already_subscribed');
+    SUB.since = Date.now();
+    return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: 'https://buy.polar.sh/polar_c_mock', provider: 'polar' } } };
+  }
+  if (has('cancelSubscription') || has('resumeSubscription')) {
+    if (SUB.state === 'NONE' || SUB.state === 'ENDED') return err('There is no subscription to change.', 'no_subscription');
+    SUB.state = has('cancelSubscription') ? 'CANCELING' : 'ACTIVE';
+    return { data: has('cancelSubscription') ? { cancelSubscription: subOut() } : { resumeSubscription: subOut() } };
+  }
+  if (has('subscriptionPortal')) return SUB.state === 'NONE' ? err('There is no subscription to change.', 'no_subscription') : { data: { subscriptionPortal: 'https://polar.sh/mock/portal' } };
+  return null;
+};
+
 const pageOf = (rows, v, map) => {
   const per = Math.min(100, Math.max(1, v.perPage ?? 50));
   const page = Math.max(1, v.page ?? 1);
@@ -160,6 +194,9 @@ export function shopAnswer(q, v, session, admin) {
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   const signedOut = () => (session ? null : err('Sign in to use this.', 'signed_out'));
+  if (/(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|subscriptionPortal)/.test(q)) {
+    return subAnswer(q, v, session, has, signedOut);
+  }
   if (!mutation) {
     const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'orders', 'codeBatches', 'codeBatch', 'redeemCodes', 'codeRedemptions'].filter(has);
     if (!fields.length) return null;

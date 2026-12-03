@@ -142,6 +142,19 @@ export type AuditPersonRole =
   /** The accounts the changes were about (target kind `account`). */
   | 'TARGET';
 
+/** Where the renewing subscription stands. */
+export type BillingState =
+  /** Renews at the end of the paid time. */
+  | 'ACTIVE'
+  /** Cancelled: the paid time runs out and it doesn't renew. May be resumed until then. */
+  | 'CANCELING'
+  /** Over, or refunded. */
+  | 'ENDED'
+  /** Never subscribed through the shop. */
+  | 'NONE'
+  /** The last renewal failed; Polar is retrying. */
+  | 'PAST_DUE';
+
 /** The roles cyex.tv comes with (ADR 0010). */
 export type BuiltInRole =
   /** "Admin": can't be deleted. */
@@ -2558,6 +2571,40 @@ export type ShopCountsQueryVariables = Exact<{
 
 export type ShopCountsQuery = { shopItems?: Array<{ id: string }>, orders?: { total: number }, codeBatches?: { total: number } };
 
+export type SubscriptionFieldsFragment = { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean };
+
+export type MySubscriptionQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MySubscriptionQuery = { mySubscription: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+
+export type StartSubscriptionCheckoutMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StartSubscriptionCheckoutMutation = { startSubscriptionCheckout: { transactionId: string, checkoutUrl: string, provider: string } };
+
+export type CancelSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CancelSubscriptionMutation = { cancelSubscription: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+
+export type ResumeSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ResumeSubscriptionMutation = { resumeSubscription: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+
+export type SubscriptionPortalMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type SubscriptionPortalMutation = { subscriptionPortal: string };
+
+export type AccountSubscriptionBillingQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountSubscriptionBillingQuery = { accountSubscriptionBilling: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+
 export type AnnouncementFieldsFragment = { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
 
 export type ActiveAnnouncementQueryVariables = Exact<{ [key: string]: never; }>;
@@ -3329,6 +3376,15 @@ export const CodeBatchFieldsFragmentDoc = new TypedDocumentString(`
   status
 }
     `, {"fragmentName":"CodeBatchFields"}) as unknown as TypedDocumentString<CodeBatchFieldsFragment, unknown>;
+export const SubscriptionFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}
+    `, {"fragmentName":"SubscriptionFields"}) as unknown as TypedDocumentString<SubscriptionFieldsFragment, unknown>;
 export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
     fragment AnnouncementFields on Announcement {
   id
@@ -8487,6 +8543,72 @@ export const ShopCountsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<ShopCountsQuery, ShopCountsQueryVariables>;
+export const MySubscriptionDocument = new TypedDocumentString(`
+    query MySubscription {
+  mySubscription {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<MySubscriptionQuery, MySubscriptionQueryVariables>;
+export const StartSubscriptionCheckoutDocument = new TypedDocumentString(`
+    mutation StartSubscriptionCheckout {
+  startSubscriptionCheckout {
+    transactionId
+    checkoutUrl
+    provider
+  }
+}
+    `) as unknown as TypedDocumentString<StartSubscriptionCheckoutMutation, StartSubscriptionCheckoutMutationVariables>;
+export const CancelSubscriptionDocument = new TypedDocumentString(`
+    mutation CancelSubscription {
+  cancelSubscription {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<CancelSubscriptionMutation, CancelSubscriptionMutationVariables>;
+export const ResumeSubscriptionDocument = new TypedDocumentString(`
+    mutation ResumeSubscription {
+  resumeSubscription {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<ResumeSubscriptionMutation, ResumeSubscriptionMutationVariables>;
+export const SubscriptionPortalDocument = new TypedDocumentString(`
+    mutation SubscriptionPortal {
+  subscriptionPortal
+}
+    `) as unknown as TypedDocumentString<SubscriptionPortalMutation, SubscriptionPortalMutationVariables>;
+export const AccountSubscriptionBillingDocument = new TypedDocumentString(`
+    query AccountSubscriptionBilling($accountId: String!) {
+  accountSubscriptionBilling(accountId: $accountId) {
+    ...SubscriptionFields
+  }
+}
+    fragment SubscriptionFields on SubscriptionBilling {
+  available
+  state
+  paidUntil
+  renewsAt
+  canManage
+}`) as unknown as TypedDocumentString<AccountSubscriptionBillingQuery, AccountSubscriptionBillingQueryVariables>;
 export const ActiveAnnouncementDocument = new TypedDocumentString(`
     query ActiveAnnouncement {
   activeAnnouncement {
