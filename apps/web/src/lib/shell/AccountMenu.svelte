@@ -23,7 +23,7 @@
   <Popover label="Your account" kind="menu" align="end" width="260px" hover bind:open>
     {#snippet trigger(props)}
       <button class="who" type="button" {...props}>
-        <span class="pic"><Avatar src={who?.avatar} {name} size={24} eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}</span>
+        <span class="pic"><Avatar src={me?.avatar ?? who?.avatar} {name} size={24} eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}</span>
         <span class="sr-only">Your account: <bdi>{name}</bdi>{#if whatsNew.unseen}, something new in What’s new{/if}</span>
       </button>
     {/snippet}
@@ -50,7 +50,7 @@
     box-shadow: 0 0 0 2px var(--bg); }
   @media (forced-colors: active) { .dot { background: Highlight; } }
   .hold { cursor: default; pointer-events: none; }
-  .ghost { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--neutral-chip, var(--surface-2)); }
+  .ghost { flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: var(--neutral-chip, var(--surface-2)); }
   .who :global(svg) { color: var(--muted); }
   @media (hover: hover) { .who:hover { background: var(--surface-hover); border-color: var(--border-strong); } }
   @media (pointer: coarse) { .who::after { content: ''; position: absolute; inset: -2px 0; } }
