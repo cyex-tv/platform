@@ -4129,7 +4129,7 @@ async fn polar_subscription_portal_is_polars_and_only_after_a_payment() {
             .starts_with("https://polar.sh/"),
         "{r}"
     );
-    let calls = w.polar_calls("/v1/customer-sessions/").await;
+    let calls = w.polar_calls("POST /v1/customer-sessions/").await;
     assert_eq!(calls[0]["external_customer_id"], buyer.tid().as_str());
     assert!(
         calls[0]["return_url"]
