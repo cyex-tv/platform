@@ -51,7 +51,7 @@
         <ul class="rows" aria-label="Emotes in {clean(set.name)}">
           {#each shown as e (e.id)}
             <li class="row">
-              <span class="pic"><img src="{e.host}/{still(e) ? '1x_static' : '1x'}.webp" alt="" loading="lazy" decoding="async" height="28" /></span>
+              <span class="pic"><img src="{e.host}/{still(e) ? '1x_static' : '1x'}.webp" alt="" loading="lazy" decoding="async" width="40" height="28" /></span>
               <a class="nm" href="/emotes/{encodeURIComponent(e.id)}"><bdi>{clean(e.name)}</bdi></a>
               <IconButton icon="minus" label="Remove {clean(e.name)} from {clean(set.name)}" size="s" tip="none" onclick={() => store.take(set, [e.id])} />
             </li>
@@ -89,7 +89,7 @@
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-small); font-weight: 600; color: var(--text); }
   .more { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; font-size: var(--t-fine); color: var(--muted); }
   .strip { display: grid; justify-items: center; gap: 10px; padding: 6px 0; }
-  .vt { writing-mode: vertical-rl; font-size: var(--t-fine); color: var(--muted); font-weight: 600; white-space: nowrap; max-height: 60vh; overflow: hidden; text-overflow: ellipsis; }
+  .vt { writing-mode: vertical-rl; font-size: var(--t-fine); color: var(--muted); font-weight: 600; white-space: nowrap; max-height: 60dvh; overflow: hidden; text-overflow: ellipsis; }
   @media (hover: hover) { .nm:hover { text-decoration: underline; text-underline-offset: 3px; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .meter i { transition: none; } }
 </style>

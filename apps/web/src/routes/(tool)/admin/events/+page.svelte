@@ -230,7 +230,7 @@
   .stack { table-layout: fixed; }
   .pk { font-weight: 600; }
   .pk a { color: inherit; text-decoration: none; }
-  .pk a:hover .nm { text-decoration: underline; }
+  @media (hover: hover) { .pk a:hover .nm { text-decoration: underline; } }
   .txt { display: grid; line-height: 1.25; }
   .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); font-weight: 400; color: var(--dim); }
   .mono { font-family: var(--font-mono); }

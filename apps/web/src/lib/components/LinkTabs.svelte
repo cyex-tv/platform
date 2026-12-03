@@ -2,8 +2,8 @@
   // Page tabs that are links (each its own address, so the URL holds the tab): words on a hairline,
   // the current one bold, never a bar or a fill (owner rule). The profile's section tabs; the
   // /me pages use the same row. Arrow keys move between them; the row scrolls sideways on a phone.
-  // A tab with an `icon` leads with it: icon and words on wide screens, the icon alone under 720px,
-  // where the label turns into a tooltip (the same text is the link's aria-label either way).
+  // A tab with an `icon` leads with it: icon and words, the row scrolling sideways on a phone; in a
+  // narrow row (not a phone) only the current tab keeps its words and the rest turn into a tooltip.
   //   <LinkTabs label="lumen_fox's profile" items={[{ href, label, icon, count, current }]} />
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import { arrowNav } from '$lib/shell/rail';
@@ -76,12 +76,12 @@
     .tabs a.icon:not([aria-current='page']) { justify-content: center; min-width: 40px; padding: 0 6px; }
     .tabs a.icon:not([aria-current='page']) .tl, .tabs a.icon:not([aria-current='page']) .n { display: none; }
   }
-  /* Icon tabs: icon first, then the words. Under 720px the words go and the icon is the tab (44px wide to hit). */
+  /* Icon tabs: icon first, then the words. On a phone the row keeps every label and scrolls sideways
+     (the current tab is brought into view), so no tab is an unlabelled icon. */
   @media (max-width: 719.98px) {
-    .tabs a.icon { justify-content: center; min-width: 40px; padding: 0 6px; }
-    .tabs a.icon .tl, .tabs a.icon .n { display: none; }
-    /* No bold word to mark the current tab: its icon takes the accent (selected state, never a bar). */
-    .tabs a.icon[aria-current='page'] { color: var(--accent-text); }
+    .tabs a.icon, .tabs a.icon:not([aria-current='page']) { justify-content: flex-start; min-width: 44px; padding: 0 10px; }
+    .tabs a.icon .tl, .tabs a.icon:not([aria-current='page']) .tl { display: inline-grid; }
+    .tabs a.icon .n, .tabs a.icon:not([aria-current='page']) .n { display: inline; }
   }
   .tip { position: fixed; z-index: var(--z-tip); transform: translateX(-50%); padding: 5px 8px; border-radius: var(--radius-btn);
     background: var(--text); color: var(--bg); font-size: var(--t-fine); font-weight: 500; line-height: 1.2; white-space: nowrap; pointer-events: none; }

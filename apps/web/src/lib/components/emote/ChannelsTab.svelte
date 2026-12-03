@@ -85,7 +85,7 @@
               <span class="platform">{platformName(c.platform)}</span>
             </span>
             {#if c.setName}
-              <span class="set">
+              <span class="set" title="in {clean(c.setName)}{c.alias && c.alias !== name ? ` as ${clean(c.alias)}` : ''}">
                 in <bdi>{clean(c.setName)}</bdi>{#if c.alias && c.alias !== name}<span class="alias">{' as '}<bdi>{clean(c.alias)}</bdi></span>{/if}
               </span>
             {/if}
