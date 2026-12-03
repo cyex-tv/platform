@@ -135,6 +135,57 @@ async fn concurrent_first_sign_ins_share_one_account() {
     db.close().await;
 }
 
+/// Bulk reads asked for nothing answer nothing without a round trip: here the connection is in
+/// a failed transaction, where any statement errors.
+#[tokio::test]
+async fn bulk_reads_of_no_ids_do_not_query() {
+    use cyex_tv_db::{cosmetics, reads};
+    use sqlx::Connection;
+
+    let db = db!();
+    let mut c = db.conn().await;
+    let mut tx = c.begin().await.unwrap();
+    sqlx::query("SELECT 1/0")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    // The connection really refuses work now.
+    let id = ids::new_id();
+    assert!(channels::get_many(&mut tx, &[id]).await.is_err());
+    assert!(reads::tags(&mut tx, &[id]).await.is_err());
+    // `None` means every badge or paint, so it still asks.
+    assert!(cosmetics::badges(&mut tx, None).await.is_err());
+    assert!(cosmetics::paints(&mut tx, None).await.is_err());
+
+    assert!(channels::get_many(&mut tx, &[]).await.unwrap().is_empty());
+    assert!(sets::get_many(&mut tx, &[]).await.unwrap().is_empty());
+    assert!(reads::emotes(&mut tx, &[]).await.unwrap().is_empty());
+    assert!(reads::tags(&mut tx, &[]).await.unwrap().is_empty());
+    assert!(reads::summaries(&mut tx, &[]).await.unwrap().is_empty());
+    assert!(
+        reads::channel_counts(&mut tx, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let none: &[Uuid] = &[];
+    assert!(
+        cosmetics::badges(&mut tx, Some(none))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        cosmetics::paints(&mut tx, Some(none))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    tx.rollback().await.unwrap();
+    drop(c);
+    db.close().await;
+}
+
 #[tokio::test]
 async fn linking_and_unlinking_identities() {
     let db = db!();

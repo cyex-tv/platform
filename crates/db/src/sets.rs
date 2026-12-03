@@ -251,6 +251,9 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Set>> {
 
 /// Sets by ID, in no particular order. Unknown IDs are left out.
 pub async fn get_many(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Set>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     Ok(
         sqlx::query_as(&format!("SELECT {SET} FROM emote_sets WHERE id = ANY($1)"))
             .bind(ids)

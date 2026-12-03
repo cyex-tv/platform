@@ -204,6 +204,10 @@ pub async fn get_badge(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Bad
 
 /// Every badge, oldest first (or only `ids` when given).
 pub async fn badges(conn: &mut PgConnection, ids: Option<&[Uuid]>) -> DbResult<Vec<Badge>> {
+    // No IDs asked for is nothing; `None` is every badge.
+    if ids.is_some_and(<[Uuid]>::is_empty) {
+        return Ok(Vec::new());
+    }
     Ok(sqlx::query_as(&format!(
         "SELECT {BADGE} FROM badges WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY id"
     ))
@@ -326,6 +330,10 @@ pub async fn get_paint(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Pai
 
 /// Every paint, oldest first (or only `ids` when given).
 pub async fn paints(conn: &mut PgConnection, ids: Option<&[Uuid]>) -> DbResult<Vec<Paint>> {
+    // No IDs asked for is nothing; `None` is every paint.
+    if ids.is_some_and(<[Uuid]>::is_empty) {
+        return Ok(Vec::new());
+    }
     Ok(sqlx::query_as(&format!(
         "SELECT {PAINT} FROM paints WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY id"
     ))

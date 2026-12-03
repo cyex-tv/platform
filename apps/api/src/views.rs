@@ -14,6 +14,7 @@ use cyex_tv_shared::model::{
     AccountSummary, Channel, Emote, EmoteApprovals, EmoteFile, EmoteFlags, EmoteProcessing,
     EmoteSet, EmoteState, EmoteVisibility, SetEmote, SetSummary, SetVisibility,
 };
+use serde::Deserialize;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -37,8 +38,15 @@ impl Viewer {
     }
 }
 
+/// Lowercase hex, written into one string (this runs for every emote of every set built).
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        out.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    out
 }
 
 fn summary(summaries: &HashMap<Uuid, Summary>, id: Option<Uuid>) -> Option<AccountSummary> {
@@ -51,7 +59,8 @@ fn files(variants: Option<&serde_json::Value>) -> Vec<EmoteFile> {
     match variants {
         Some(serde_json::Value::Array(items)) => items
             .iter()
-            .filter_map(|v| serde_json::from_value(v.clone()).ok())
+            // Read in place: `&Value` is a deserializer, so nothing is copied first.
+            .filter_map(|v| EmoteFile::deserialize(v).ok())
             .collect(),
         _ => Vec::new(),
     }
@@ -523,5 +532,9 @@ mod tests {
     #[test]
     fn hex_is_lowercase() {
         assert_eq!(hex(&[0x0a, 0xff]), "0aff");
+        assert_eq!(hex(&[]), "");
+        let every: Vec<u8> = (0..=255).collect();
+        let slow: String = every.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex(&every), slow);
     }
 }

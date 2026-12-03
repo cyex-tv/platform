@@ -51,6 +51,13 @@ pub struct AppState {
     /// Emote imports from 7TV, BTTV and FFZ (ADR 0043): how the providers are reached. Offline
     /// unless `with_imports` says otherwise (`main` sets the real one).
     pub imports: Arc<crate::import::Imports>,
+    /// The Snowflake and row ID pairs this instance has looked up (`public_ids::IdMap`).
+    pub ids: Arc<crate::public_ids::IdMap>,
+    /// How many emotes match a search, kept briefly (`search::search`). Off unless
+    /// `with_search_caches` turns it on; the api binary does.
+    pub search_totals: Arc<crate::short_cache::ShortCache<i64>>,
+    /// Header searches, kept briefly (`search::quick`). Off like `search_totals`.
+    pub quick_searches: Arc<crate::short_cache::ShortCache<cyex_tv_shared::model::QuickSearch>>,
 }
 
 impl AppState {
@@ -71,6 +78,9 @@ impl AppState {
             key_usage: Arc::default(),
             key_cache: Arc::default(),
             imports: Arc::new(crate::import::Imports::offline()),
+            ids: Arc::default(),
+            search_totals: Arc::default(),
+            quick_searches: Arc::default(),
         }
     }
 
@@ -92,6 +102,18 @@ impl AppState {
                 }
             }));
         self.reads = cache;
+        self
+    }
+
+    /// Keeps a search's total for `totals` and a header search for `quick` (zero: off, each on
+    /// its own). Both may then be that old: the page of a search is always read fresh.
+    pub fn with_search_caches(
+        mut self,
+        totals: std::time::Duration,
+        quick: std::time::Duration,
+    ) -> Self {
+        self.search_totals = Arc::new(crate::short_cache::ShortCache::new(totals));
+        self.quick_searches = Arc::new(crate::short_cache::ShortCache::new(quick));
         self
     }
 

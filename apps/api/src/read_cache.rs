@@ -1,5 +1,6 @@
-//! A short-lived cache, per api instance, of the public reads chat clients make (`/v1/sets/{id}`,
-//! `/v1/sets/global`, `/v1/channels/{platform}/{id}`, `/v1/emotes/{id}`, `/v1/cosmetics`).
+//! A short-lived cache, per api instance, of the public reads chat clients make (`/v1/sets/{id}`
+//! and its `?since=` deltas, `/v1/sets/global`, `/v1/channels/{platform}/{id}`, `/v1/emotes/{id}`,
+//! `/v1/cosmetics`).
 //!
 //! When an editor changes a set, every chat showing it gets the event and refetches the set about
 //! a second later: thousands of identical reads of the largest answer at once. Here the first one
@@ -12,12 +13,17 @@
 //! publish the internal `cache.forget` event naming the entries, which every instance's feeder
 //! hands here too; the instance that made the change drops them at once as well.
 //! Only reads made without a caller are cached, so every viewer would get the same answer.
+//!
+//! An entry's body is shared by every response (`Bytes`, never copied), and so is its gzipped
+//! form, made the first time a client asks for one.
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::io::Write;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use cyex_tv_db::outbox::{self, Event};
 use cyex_tv_shared::error::ApiResult;
 use tokio::sync::OnceCell;
@@ -28,12 +34,58 @@ pub const DEFAULT_TTL: Duration = Duration::from_secs(5);
 /// Entries kept at most; past this, expired ones go, then all of them.
 pub const MAX_ENTRIES: usize = 4096;
 
-/// A built answer: the JSON body and its strong `ETag`.
-#[derive(Debug, PartialEq, Eq)]
+/// Bodies smaller than this are sent as they are: gzip saves little on them.
+pub const GZIP_MIN_BYTES: usize = 1024;
+
+/// A built answer: the JSON body and its `ETag` (a hash of the JSON, the same whichever way the
+/// body is sent).
+#[derive(Debug)]
 pub struct Body {
-    pub json: Vec<u8>,
+    pub json: Bytes,
     pub etag: String,
+    /// The gzipped body, once someone asked for it; `None` inside when it isn't worth sending.
+    gzip: OnceLock<Option<Bytes>>,
 }
+
+impl Body {
+    pub fn new(json: Vec<u8>, etag: String) -> Self {
+        Self {
+            json: Bytes::from(json),
+            etag,
+            gzip: OnceLock::new(),
+        }
+    }
+
+    /// The body gzipped, for a client that accepts it: made on the first call and kept with
+    /// the entry, so a cached read is compressed once however many clients fetch it. `None` for
+    /// a body under [`GZIP_MIN_BYTES`], or one gzip doesn't make smaller.
+    pub fn gzip(&self) -> Option<Bytes> {
+        self.gzip
+            .get_or_init(|| {
+                if self.json.len() < GZIP_MIN_BYTES {
+                    return None;
+                }
+                let mut encoder = flate2::write::GzEncoder::new(
+                    Vec::with_capacity(self.json.len() / 4),
+                    flate2::Compression::default(),
+                );
+                encoder.write_all(&self.json).ok()?;
+                let packed = encoder.finish().ok()?;
+                (packed.len() < self.json.len()).then(|| Bytes::from(packed))
+            })
+            .clone()
+    }
+}
+
+/// The same answer: the same JSON and `ETag`. Whether the gzipped form was made yet is not part
+/// of it.
+impl PartialEq for Body {
+    fn eq(&self, other: &Self) -> bool {
+        self.json == other.json && self.etag == other.etag
+    }
+}
+
+impl Eq for Body {}
 
 /// `None`: nothing there (the read answers 404).
 pub type Cached = Option<Arc<Body>>;
@@ -51,6 +103,22 @@ pub struct ReadCache {
 /// The key of a set read; the same text as the set's event topic.
 pub fn set_key(id: Uuid) -> String {
     outbox::set_topic(id)
+}
+
+/// The key of a set's delta read (`GET /v1/sets/{id}?since=`): the set's key, `#`, and what was
+/// asked. Whatever drops the set's entry drops every one of these with it ([`drop_entry`]).
+pub fn set_changes_key(id: Uuid, since: i64) -> String {
+    format!("{}#since={since}", set_key(id))
+}
+
+/// Drops `key`'s entry, and for a set's key the entries made from it (`<key>#...`, its deltas):
+/// they show the same set, so they are never kept past a change to it.
+fn drop_entry(slots: &mut HashMap<String, Arc<Slot>>, key: &str) {
+    slots.remove(key);
+    if key.starts_with("set:") && !key.contains('#') {
+        let derived = format!("{key}#");
+        slots.retain(|k, _| !k.starts_with(&derived));
+    }
 }
 
 pub const GLOBAL_SET_KEY: &str = "set:global";
@@ -149,9 +217,10 @@ impl ReadCache {
         slot
     }
 
-    /// Drops one entry. Reads already waiting on it still get it; new ones build afresh.
+    /// Drops one entry, and with a set's entry its deltas. Reads already waiting on it still get
+    /// it; new ones build afresh.
     pub fn forget(&self, key: &str) {
-        self.slots().remove(key);
+        drop_entry(&mut self.slots(), key);
     }
 
     pub fn clear(&self) {
@@ -182,17 +251,17 @@ impl ReadCache {
             | "cosmetic.deleted" => {
                 let mut slots = self.slots();
                 for topic in &event.topics {
-                    slots.remove(topic);
+                    drop_entry(&mut slots, topic);
                 }
                 if let Some(set) = event.set_id {
-                    slots.remove(&set_key(set));
+                    drop_entry(&mut slots, &set_key(set));
                     slots.remove(GLOBAL_SET_KEY);
                 }
             }
             outbox::CACHE_FORGET => {
                 let mut slots = self.slots();
                 for key in outbox::forget_keys(event) {
-                    slots.remove(&key);
+                    drop_entry(&mut slots, &key);
                 }
             }
             // `emote.updated`, `resync`, and anything new.
@@ -214,10 +283,10 @@ mod tests {
     use super::*;
 
     fn body(text: &str) -> Cached {
-        Some(Arc::new(Body {
-            json: text.as_bytes().to_vec(),
-            etag: format!("\"{text}\""),
-        }))
+        Some(Arc::new(Body::new(
+            text.as_bytes().to_vec(),
+            format!("\"{text}\""),
+        )))
     }
 
     fn event(kind: &str, topics: &[&str], set_id: Option<Uuid>) -> Event {
@@ -355,6 +424,110 @@ mod tests {
         }
         cache.on_event(&event("emote.updated", &["emote:x"], None));
         assert!(cache.is_empty());
+    }
+
+    /// A set's delta reads go whenever the set's own entry goes, so a second change inside
+    /// the entry's lifetime is never answered from the first one's entry.
+    #[tokio::test]
+    async fn a_sets_delta_reads_are_dropped_with_the_set() {
+        let cache = ReadCache::new(Duration::from_secs(60));
+        let set = cyex_tv_db::ids::new_id();
+        let other = cyex_tv_db::ids::new_id();
+        let delta = set_changes_key(set, 41);
+        assert_eq!(delta, format!("{}#since=41", set_key(set)));
+        let fill = || async {
+            for key in [
+                set_key(set),
+                set_changes_key(set, 40),
+                set_changes_key(set, 41),
+                set_key(other),
+                set_changes_key(other, 41),
+            ] {
+                cache
+                    .get_or_load(&key, || async { Ok(body("nothing yet")) })
+                    .await
+                    .unwrap();
+            }
+        };
+        let left = || {
+            let mut keys: Vec<String> = cache.slots().keys().cloned().collect();
+            keys.sort();
+            keys
+        };
+        let mut others = vec![set_key(other), set_changes_key(other, 41)];
+        others.sort();
+
+        // The first change: clients at version 41 ask what changed and share the answer.
+        fill().await;
+        cache.on_event(&event("set.emote_added", &[&set_key(set)], Some(set)));
+        assert_eq!(left(), others, "only the other set's entries are left");
+        let first = cache
+            .get_or_load(&delta, || async { Ok(body("one change")) })
+            .await
+            .unwrap();
+        assert_eq!(first, body("one change"));
+        // The second change, well inside the entry's lifetime: the entry is gone again, and
+        // the read is built afresh.
+        cache.on_event(&event("set.emote_removed", &[&set_key(set)], Some(set)));
+        let second = cache
+            .get_or_load(&delta, || async { Ok(body("two changes")) })
+            .await
+            .unwrap();
+        assert_eq!(second, body("two changes"));
+
+        // An event that names the set only by its topic.
+        fill().await;
+        cache.on_event(&event("set.emote_renamed", &[&set_key(set)], None));
+        assert_eq!(left(), others);
+        // A change clients aren't told about (renamed, hidden, deleted): `cache.forget`.
+        fill().await;
+        let mut forget = event(outbox::CACHE_FORGET, &[outbox::INTERNAL_TOPIC], None);
+        forget.payload = serde_json::json!({ "keys": [set_key(set)] });
+        cache.on_event(&forget);
+        assert_eq!(left(), others);
+        // The instance that made the change drops them at once.
+        fill().await;
+        cache.forget(&set_key(set));
+        assert_eq!(left(), others);
+        // Dropping one delta leaves the set and its other deltas.
+        fill().await;
+        cache.forget(&delta);
+        assert_eq!(cache.len(), 4);
+        assert!(cache.peek(&set_key(set)).is_some());
+        assert!(cache.peek(&set_changes_key(set, 40)).is_some());
+    }
+
+    #[test]
+    fn a_body_is_gzipped_once_and_small_ones_never() {
+        use std::io::Read;
+
+        let json = format!("[{}]", vec![r#"{"name":"wave","id":"1"}"#; 200].join(","));
+        let big = Body::new(json.clone().into_bytes(), "\"big\"".to_owned());
+        let packed = big.gzip().expect("a big body is gzipped");
+        assert!(packed.len() < json.len() / 4, "{} bytes", packed.len());
+        let mut unpacked = String::new();
+        flate2::read::GzDecoder::new(&packed[..])
+            .read_to_string(&mut unpacked)
+            .unwrap();
+        assert_eq!(unpacked, json);
+        // Made once: later calls hand out the same buffer, and the plain body is shared too.
+        assert_eq!(big.gzip().unwrap().as_ptr(), packed.as_ptr());
+        assert_eq!(big.json.clone().as_ptr(), big.json.as_ptr());
+        // Whether it was made yet doesn't change what the answer is.
+        assert_eq!(big, Body::new(json.into_bytes(), "\"big\"".to_owned()));
+
+        let small = Body::new(vec![b'x'; GZIP_MIN_BYTES - 1], "\"small\"".to_owned());
+        assert_eq!(small.gzip(), None);
+        // Nothing gained: sent as it is. (Bytes that don't compress.)
+        let mut noise = Vec::with_capacity(4096);
+        let mut x: u32 = 0x9e37_79b9;
+        while noise.len() < 4096 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            noise.extend_from_slice(&x.to_le_bytes());
+        }
+        assert_eq!(Body::new(noise, "\"noise\"".to_owned()).gzip(), None);
     }
 
     #[tokio::test]

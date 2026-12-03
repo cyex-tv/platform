@@ -10,7 +10,8 @@ use axum::Json;
 use axum::extract::multipart::Field;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LINK, LOCATION, SET_COOKIE, VARY,
+    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LINK,
+    LOCATION, SET_COOKIE, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -654,7 +655,30 @@ impl ReadCache {
     fn private_header(self) -> String {
         format!("private, max-age={}", self.max_age)
     }
+
+    /// The `Cache-Control` of a public "not found": short, so an ID that names nothing (a typo,
+    /// a deleted set, a channel not on cyex.tv yet) is answered by the shared cache for a moment
+    /// instead of reaching the database each time, and never longer than the read itself.
+    fn not_found_header(self) -> String {
+        format!(
+            "public, max-age={}, stale-while-revalidate={}",
+            self.max_age.min(NOT_FOUND_MAX_AGE),
+            self.stale_while_revalidate.min(NOT_FOUND_STALE)
+        )
+    }
+
+    /// Whether the answer to this request is the same for everyone, so it is marked `public`.
+    /// Only the cosmetics catalog depends on who asks; its signed-in answers stay out of shared
+    /// caches.
+    fn is_public_for(self, headers: &HeaderMap) -> bool {
+        !(self.vary.contains("Cookie") && names_an_account(headers))
+    }
 }
+
+/// How long a public "not found" is fresh at most, and how long it may be served stale while a
+/// fresh answer is fetched (seconds).
+const NOT_FOUND_MAX_AGE: u32 = 30;
+const NOT_FOUND_STALE: u32 = 60;
 
 /// Whether the request names an account (a session cookie or an `Authorization` header), so a
 /// shared cache must not keep the answer for others.
@@ -671,24 +695,60 @@ fn hex(bytes: &[u8]) -> String {
 fn built<T: Serialize>(value: &T) -> ApiResult<Arc<Body>> {
     let json = serde_json::to_vec(value).map_err(|_| ApiError::internal())?;
     let etag = format!("\"{}\"", hex(&Sha256::digest(&json)[..16]));
-    Ok(Arc::new(Body { json, etag }))
+    Ok(Arc::new(Body::new(json, etag)))
+}
+
+/// How a read's body may be sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Encoding {
+    /// As it is. For answers built for this request alone: compressing each one would cost
+    /// more than it saves here (the CDN compresses on the way out).
+    Identity,
+    /// Gzipped when the client accepts it. For answers from the read cache, which keeps the
+    /// gzipped body with the entry, so it is made once.
+    Negotiated,
+}
+
+/// Whether `Accept-Encoding` takes gzip (`gzip` or `x-gzip`, not refused with `q=0`).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|part| {
+            let mut params = part.split(';');
+            let coding = params.next().unwrap_or_default().trim();
+            let refused = params.any(|p| {
+                let p = p.trim().to_ascii_lowercase();
+                p.strip_prefix("q=")
+                    .and_then(|q| q.trim().parse::<f32>().ok())
+                    .is_some_and(|q| q <= 0.0)
+            });
+            (coding.eq_ignore_ascii_case("gzip") || coding.eq_ignore_ascii_case("x-gzip"))
+                && !refused
+        })
 }
 
 /// Answers JSON with a strong `ETag` (a hash of the body), or `304` when `If-None-Match` has it.
 fn cached<T: Serialize>(headers: &HeaderMap, value: &T, cache: ReadCache) -> ApiResult<Response> {
     let body = built(value)?;
-    respond(headers, &body, cache)
+    respond(headers, &body, cache, Encoding::Identity)
 }
 
-/// `cached` for an answer already built.
-fn respond(headers: &HeaderMap, body: &Body, cache: ReadCache) -> ApiResult<Response> {
+/// `cached` for an answer already built. The `ETag` is the same however the body is sent, and
+/// `If-None-Match` is compared weakly, so a copy kept in either form is revalidated by it.
+fn respond(
+    headers: &HeaderMap,
+    body: &Body,
+    cache: ReadCache,
+    encoding: Encoding,
+) -> ApiResult<Response> {
     let etag = body.etag.as_str();
-    // Only the cosmetics catalog depends on who asks; its signed-in answers stay out of shared
-    // caches.
-    let control = if cache.vary.contains("Cookie") && names_an_account(headers) {
-        cache.private_header()
-    } else {
+    let control = if cache.is_public_for(headers) {
         cache.public_header()
+    } else {
+        cache.private_header()
     };
     let fresh = headers
         .get(IF_NONE_MATCH)
@@ -698,8 +758,20 @@ fn respond(headers: &HeaderMap, body: &Body, cache: ReadCache) -> ApiResult<Resp
                 .map(str::trim)
                 .any(|t| t == "*" || t == etag || t.strip_prefix("W/") == Some(etag))
         });
+    let gzipped = (!fresh && encoding == Encoding::Negotiated && accepts_gzip(headers))
+        .then(|| body.gzip())
+        .flatten();
     let mut response = if fresh {
         StatusCode::NOT_MODIFIED.into_response()
+    } else if let Some(gzipped) = gzipped {
+        (
+            [
+                (CONTENT_TYPE, "application/json"),
+                (CONTENT_ENCODING, "gzip"),
+            ],
+            gzipped,
+        )
+            .into_response()
     } else {
         ([(CONTENT_TYPE, "application/json")], body.json.clone()).into_response()
     };
@@ -714,6 +786,20 @@ fn respond(headers: &HeaderMap, body: &Body, cache: ReadCache) -> ApiResult<Resp
     );
     out.append(VARY, HeaderValue::from_static(cache.vary));
     Ok(response)
+}
+
+/// The `404 not_found` of a public read. Where the `200` would have been `public`, so is this
+/// one, briefly, with the same `Vary`; an answer that depends on who asks is left unmarked.
+fn not_found(headers: &HeaderMap, cache: ReadCache) -> Response {
+    let mut response = catalog::not_found().into_response();
+    if cache.is_public_for(headers)
+        && let Ok(control) = HeaderValue::from_str(&cache.not_found_header())
+    {
+        let out = response.headers_mut();
+        out.insert(CACHE_CONTROL, control);
+        out.append(VARY, HeaderValue::from_static(cache.vary));
+    }
+    response
 }
 
 /// A public read through the instance's read cache (`read_cache`): built once for everyone
@@ -741,8 +827,10 @@ where
         Some(key) => state.reads.get_or_load(&key, build).await?,
         None => build().await?,
     };
-    let body = answer.ok_or_else(catalog::not_found)?;
-    respond(headers, &body, cache)
+    match answer {
+        Some(body) => respond(headers, &body, cache, Encoding::Negotiated),
+        None => Ok(not_found(headers, cache)),
+    }
 }
 
 /// A channel and its active set ID. Poll this, then fetch the set.
@@ -782,6 +870,15 @@ enum SetOrChanges {
     Changes(cyex_tv_shared::model::SetChanges),
 }
 
+/// How many versions back a delta read is kept in the read cache.
+const SET_CHANGES_KEPT_BACK: i64 = 16;
+
+/// Whether a delta answer stays in the read cache: a true delta (not a resync carrying the whole
+/// set) from at most [`SET_CHANGES_KEPT_BACK`] versions ago.
+fn is_kept_delta(changes: &cyex_tv_shared::model::SetChanges) -> bool {
+    !changes.full && changes.version.saturating_sub(changes.since) <= SET_CHANGES_KEPT_BACK
+}
+
 /// A set with its emotes, and its `version` (ADR 0035).
 ///
 /// With `since` (a `version` you hold), only what changed after it: a `SetChanges` with the
@@ -810,13 +907,34 @@ async fn get_set(
 ) -> ApiResult<Response> {
     // By Snowflake, or by the set's old ULID (ADR 0027).
     let id = crate::public_ids::canonical(&state, &id).await?;
+    let row = cyex_tv_db::ids::from_text(id.trim());
     if let Some(since) = query.since {
-        return shared_read(&state, &headers, None, ReadCache::SET_CHANGES, || {
-            catalog::set_changes(&state, None, &id, since)
-        })
+        // Shared like the set: after a change every client asks for the same delta at once.
+        // Only the deltas clients poll are kept, a few versions back; a whole set sent as a
+        // resync, or a delta from long ago, is shared by those asking right now and not kept,
+        // so one set can't fill the cache with a copy of itself per `since`.
+        let key = row.map(|row| read_cache::set_changes_key(row, since));
+        let kept = std::sync::atomic::AtomicBool::new(true);
+        let read = shared_read(
+            &state,
+            &headers,
+            key.clone(),
+            ReadCache::SET_CHANGES,
+            || async {
+                let changes = catalog::set_changes(&state, None, &id, since).await?;
+                if changes.as_ref().is_some_and(|c| !is_kept_delta(c)) {
+                    kept.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+                Ok(changes)
+            },
+        )
         .await;
+        if let Some(key) = key.filter(|_| !kept.load(std::sync::atomic::Ordering::Relaxed)) {
+            state.reads.forget(&key);
+        }
+        return read;
     }
-    let key = cyex_tv_db::ids::from_text(id.trim()).map(read_cache::set_key);
+    let key = row.map(read_cache::set_key);
     shared_read(&state, &headers, key, ReadCache::SET, || {
         catalog::set(&state, None, &id)
     })
@@ -1064,24 +1182,20 @@ async fn get_emote(
     .await;
     // Only a miss asks whether the emote was merged (ADR 0040), so live reads cost nothing more.
     match read {
-        Err(e) if e.code == "not_found" => match moderation::merged_target(&state, &id).await? {
-            Some(target) => merged_redirect(&state, target).await,
-            None => Err(e),
-        },
+        Ok(miss) if miss.status() == StatusCode::NOT_FOUND => {
+            match moderation::merged_target(&state, &id).await? {
+                Some(target) => merged_redirect(&state, target).await,
+                None => Ok(miss),
+            }
+        }
         other => other,
     }
 }
 
 /// `301 Moved Permanently` to the emote a merged one went to (ADR 0040), by its Snowflake.
 async fn merged_redirect(state: &AppState, target: uuid::Uuid) -> ApiResult<Response> {
-    let mut conn = state
-        .db
-        .acquire()
-        .await
-        .map_err(crate::errors::sqlx_error)?;
-    let public = cyex_tv_db::public_ids::publics(&mut conn, &[target])
-        .await
-        .map_err(crate::errors::db_error)?
+    let public = crate::public_ids::publics(state, &[target])
+        .await?
         .get(&target)
         .map_or_else(|| cyex_tv_db::ids::to_text(target), ToString::to_string);
     let mut response = StatusCode::MOVED_PERMANENTLY.into_response();
@@ -1304,4 +1418,225 @@ async fn polar_webhook(
     };
     shop::polar_webhook(&state, signed, &body).await?;
     Ok(([(CONTENT_TYPE, "application/json")], r#"{"ok":true}"#).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::header::{AUTHORIZATION, COOKIE};
+
+    use super::*;
+
+    fn control(response: &Response) -> Option<&str> {
+        response
+            .headers()
+            .get(CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+    }
+
+    #[test]
+    fn a_public_not_found_is_cached_briefly_with_the_reads_vary() {
+        let anonymous = HeaderMap::new();
+        let miss = not_found(&anonymous, ReadCache::SET);
+        assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=30, stale-while-revalidate=60")
+        );
+        assert_eq!(miss.headers()[VARY], "Accept-Encoding");
+        // Never longer than the read itself: the channel pointer is the short one.
+        let miss = not_found(&anonymous, ReadCache::CHANNEL);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=10, stale-while-revalidate=30")
+        );
+        // A long-lived read's miss is still short.
+        let miss = not_found(&anonymous, ReadCache::GLOBAL_SET);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=30, stale-while-revalidate=60")
+        );
+    }
+
+    #[test]
+    fn only_recent_true_deltas_stay_in_the_read_cache() {
+        let delta = |version: i64, since: i64, full: bool| cyex_tv_shared::model::SetChanges {
+            id: String::new(),
+            version,
+            since,
+            full,
+            set: None,
+            name: String::new(),
+            added: Vec::new(),
+            renamed: Vec::new(),
+            updated: Vec::new(),
+            removed_ids: Vec::new(),
+        };
+        // Nothing new, one change, and a client a few versions behind.
+        assert!(is_kept_delta(&delta(41, 41, false)));
+        assert!(is_kept_delta(&delta(42, 41, false)));
+        assert!(is_kept_delta(&delta(57, 41, false)));
+        // Long ago, or a resync with the whole set: built for those asking now, not kept.
+        assert!(!is_kept_delta(&delta(58, 41, false)));
+        assert!(!is_kept_delta(&delta(42, 41, true)));
+        assert!(!is_kept_delta(&delta(41, 99_999, true)));
+        assert!(!is_kept_delta(&delta(i64::MAX, i64::MIN, false)));
+    }
+
+    fn asking(pairs: &[(axum::http::HeaderName, &str)]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for (name, value) in pairs {
+            headers.insert(name.clone(), HeaderValue::from_str(value).unwrap());
+        }
+        headers
+    }
+
+    async fn bytes_of(response: Response) -> Vec<u8> {
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec()
+    }
+
+    fn gunzip(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Read;
+        let mut out = Vec::new();
+        flate2::read::GzDecoder::new(bytes)
+            .read_to_end(&mut out)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn accept_encoding_is_read_for_gzip() {
+        for yes in [
+            "gzip",
+            "gzip, deflate, br",
+            "br;q=1.0, GZIP;q=0.5",
+            "x-gzip",
+            "deflate,gzip",
+        ] {
+            assert!(accepts_gzip(&asking(&[(ACCEPT_ENCODING, yes)])), "{yes}");
+        }
+        for no in [
+            "",
+            "identity",
+            "br, deflate",
+            "gzip;q=0",
+            "gzip; q=0.0",
+            "*",
+            "gzipped",
+        ] {
+            assert!(!accepts_gzip(&asking(&[(ACCEPT_ENCODING, no)])), "{no}");
+        }
+        assert!(!accepts_gzip(&HeaderMap::new()));
+    }
+
+    #[tokio::test]
+    async fn a_cached_read_is_sent_gzipped_or_plain_with_one_etag() {
+        let set: Vec<serde_json::Value> = (0..200)
+            .map(|n| serde_json::json!({ "id": n.to_string(), "name": format!("wave{n}") }))
+            .collect();
+        let body = built(&set).unwrap();
+        let json = serde_json::to_vec(&set).unwrap();
+        assert!(json.len() > read_cache::GZIP_MIN_BYTES);
+        let etag = body.etag.clone();
+        let negotiated = Encoding::Negotiated;
+
+        // Without `Accept-Encoding`: the JSON as it is.
+        let plain = respond(&HeaderMap::new(), &body, ReadCache::SET, negotiated).unwrap();
+        assert_eq!(plain.status(), StatusCode::OK);
+        assert!(!plain.headers().contains_key(CONTENT_ENCODING));
+        assert_eq!(plain.headers()[ETAG], etag.as_str());
+        assert_eq!(plain.headers()[VARY], "Accept-Encoding");
+        assert_eq!(bytes_of(plain).await, json);
+
+        // With gzip accepted: the same answer, gzipped, under the same `ETag`.
+        let accepts = asking(&[(ACCEPT_ENCODING, "gzip, br")]);
+        let packed = respond(&accepts, &body, ReadCache::SET, negotiated).unwrap();
+        assert_eq!(packed.status(), StatusCode::OK);
+        assert_eq!(packed.headers()[CONTENT_ENCODING], "gzip");
+        assert_eq!(packed.headers()[CONTENT_TYPE], "application/json");
+        assert_eq!(packed.headers()[ETAG], etag.as_str());
+        assert_eq!(packed.headers()[VARY], "Accept-Encoding");
+        assert_eq!(
+            packed.headers()[CACHE_CONTROL],
+            "public, max-age=30, stale-while-revalidate=60, stale-if-error=600"
+        );
+        let sent = bytes_of(packed).await;
+        assert!(
+            sent.len() < json.len() / 2,
+            "{} of {}",
+            sent.len(),
+            json.len()
+        );
+        assert_eq!(gunzip(&sent), json);
+
+        // `304` either way, for the tag as given or as a weak one, and with no body or encoding.
+        for tag in [
+            etag.clone(),
+            format!("W/{etag}"),
+            format!("\"other\", {etag}"),
+        ] {
+            for accept in [None, Some("gzip")] {
+                let mut headers = asking(&[(IF_NONE_MATCH, tag.as_str())]);
+                if let Some(accept) = accept {
+                    headers.insert(ACCEPT_ENCODING, HeaderValue::from_static(accept));
+                }
+                let fresh = respond(&headers, &body, ReadCache::SET, negotiated).unwrap();
+                assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED, "{tag} {accept:?}");
+                assert_eq!(fresh.headers()[ETAG], etag.as_str());
+                assert_eq!(fresh.headers()[VARY], "Accept-Encoding");
+                assert!(!fresh.headers().contains_key(CONTENT_ENCODING));
+                assert!(bytes_of(fresh).await.is_empty());
+            }
+        }
+        // Another tag: the body again, in the form asked for.
+        let mut stale = asking(&[(IF_NONE_MATCH, "\"other\"")]);
+        stale.insert(ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+        let again = respond(&stale, &body, ReadCache::SET, negotiated).unwrap();
+        assert_eq!(again.status(), StatusCode::OK);
+        assert_eq!(gunzip(&bytes_of(again).await), json);
+    }
+
+    #[tokio::test]
+    async fn small_and_uncached_answers_are_sent_as_they_are() {
+        let accepts = asking(&[(ACCEPT_ENCODING, "gzip")]);
+        // A small body isn't worth it.
+        let small = built(&serde_json::json!({ "active_set_id": "1" })).unwrap();
+        let sent = respond(&accepts, &small, ReadCache::CHANNEL, Encoding::Negotiated).unwrap();
+        assert!(!sent.headers().contains_key(CONTENT_ENCODING));
+        assert_eq!(bytes_of(sent).await, br#"{"active_set_id":"1"}"#);
+        // An answer built for one request is never compressed here.
+        let big = vec!["wave"; 1000];
+        let sent = cached(&accepts, &big, ReadCache::SET).unwrap();
+        assert!(!sent.headers().contains_key(CONTENT_ENCODING));
+        assert_eq!(sent.headers()[VARY], "Accept-Encoding");
+        assert_eq!(bytes_of(sent).await, serde_json::to_vec(&big).unwrap());
+    }
+
+    #[test]
+    fn a_not_found_that_depends_on_the_caller_is_not_marked() {
+        // Reads that are the same for everyone stay public whoever asks, as their 200 does.
+        let mut signed_in = HeaderMap::new();
+        signed_in.insert(COOKIE, HeaderValue::from_static("session=x"));
+        assert!(control(&not_found(&signed_in, ReadCache::SET)).is_some());
+        // The cosmetics catalog depends on who asks: nothing for a shared cache to keep.
+        for name in [COOKIE, AUTHORIZATION] {
+            let mut headers = HeaderMap::new();
+            headers.insert(name, HeaderValue::from_static("x"));
+            let miss = not_found(&headers, ReadCache::COSMETICS);
+            assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+            assert_eq!(control(&miss), None);
+            assert!(!miss.headers().contains_key(VARY));
+        }
+        let miss = not_found(&HeaderMap::new(), ReadCache::COSMETICS);
+        assert_eq!(
+            control(&miss),
+            Some("public, max-age=30, stale-while-revalidate=60")
+        );
+        assert_eq!(
+            miss.headers()[VARY],
+            "Accept-Encoding, Cookie, Authorization"
+        );
+    }
 }

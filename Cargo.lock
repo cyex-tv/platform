@@ -622,6 +622,7 @@ dependencies = [
  "cyex-tv-polar",
  "cyex-tv-shared",
  "cyex-tv-storage",
+ "flate2",
  "futures-util",
  "getrandom 0.3.4",
  "hmac",
