@@ -81,6 +81,9 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
         import_prompt_seen: cyex_tv_db::imports::prompt_seen(&mut conn, account.id)
             .await
             .map_err(internal)?,
+        subscribed: cyex_tv_db::subscriptions::has_period(&mut conn, account.id)
+            .await
+            .map_err(internal)?,
     })
 }
 

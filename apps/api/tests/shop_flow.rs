@@ -223,6 +223,9 @@ impl World {
                     access_token: Some(POLAR_TOKEN.into()),
                     webhook_secret: Some(polar_secret()),
                     subscription_product_id: Some(SUB_PRODUCT.into()),
+                    subscription_yearly_product_id: Some(SUB_YEARLY_PRODUCT.into()),
+                    gift_month_product_id: None,
+                    gift_year_product_id: None,
                     api_url: polar_url,
                 })
                 .unwrap(),
@@ -2757,6 +2760,8 @@ const POLAR_TOKEN: &str = "polar-test-access-token";
 const PRODUCT: &str = "3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b90";
 /// The monthly subscription's product.
 const SUB_PRODUCT: &str = "7c1d9a40-2b3e-4f56-8a07-1e9d3c5b6a21";
+/// The yearly subscription's product.
+const SUB_YEARLY_PRODUCT: &str = "5e8a2c71-9d04-4b3f-a6e1-2c7b9f0d4a83";
 
 /// Built from parts, so no scanner takes it for a real secret.
 fn polar_secret() -> String {
@@ -4971,4 +4976,101 @@ async fn an_order_refund_polar_doesnt_answer_stays_requested() {
     assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
     let failed = w.audits("shop.refund_failed").await;
     assert_eq!(failed[0]["outcome"], "unknown", "{failed:?}");
+}
+
+const START_YEARLY: &str =
+    "mutation { startSubscriptionCheckout(plan: YEARLY) { transactionId checkoutUrl provider } }";
+const MY_PLAN: &str = "{ mySubscription { available state plan offers { plan } } }";
+
+#[tokio::test]
+async fn polar_yearly_plan_buys_a_year_and_its_renewal_stays_a_year_behind_gifted_time() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("691").await;
+    let b = w.gql(Some(&buyer), MY_PLAN, json!({})).await;
+    let offers = &b["data"]["mySubscription"]["offers"];
+    assert_eq!(
+        offers,
+        &json!([{ "plan": "MONTHLY" }, { "plan": "YEARLY" }]),
+        "{b}"
+    );
+    assert!(b["data"]["mySubscription"]["plan"].is_null(), "{b}");
+
+    let r = w.gql(Some(&buyer), START_YEARLY, json!({})).await;
+    let checkout = r["data"]["startSubscriptionCheckout"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let calls = w.polar_calls("/v1/checkouts/").await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["products"], json!([SUB_YEARLY_PRODUCT]));
+    // Asking for the monthly plan now doesn't hand out the yearly checkout.
+    let monthly = w.subscribe(&buyer).await;
+    assert_ne!(monthly, checkout);
+    assert_eq!(
+        w.polar_calls("/v1/checkouts/").await[1]["products"],
+        json!([SUB_PRODUCT])
+    );
+
+    // The first payment, of the yearly product: a year.
+    let start = Utc::now();
+    let end = start + Duration::days(365);
+    let mut paid = sub_order(
+        Some(&checkout),
+        "sub_y",
+        "order_y1",
+        "subscription_create",
+        end,
+    );
+    paid["product_id"] = json!(SUB_YEARLY_PRODUCT);
+    paid["subscription"]["current_period_start"] = json!(start.to_rfc3339());
+    assert_eq!(w.polar_hook("y1", "order.paid", paid).await, StatusCode::OK);
+    let periods = w.periods(buyer.id).await;
+    assert_eq!(periods.len(), 1);
+    assert!((periods[0].1 - end).num_seconds().abs() < 2, "{periods:?}");
+    let b = w.gql(Some(&buyer), MY_PLAN, json!({})).await;
+    assert_eq!(b["data"]["mySubscription"]["plan"], "YEARLY", "{b}");
+
+    // Thirty gifted days after the paid year.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO account_subscriptions (id, account_id, plan, source, starts_at, ends_at)
+             VALUES ($1, $2, 'subscriber', 'gift', $3, $3 + interval '30 days')",
+        )
+        .bind(cyex_tv_db::ids::new_id())
+        .bind(buyer.id)
+        .bind(periods[0].1)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    // The renewal comes after the gifted days and is still a whole year, though Polar's own
+    // period ends 30 days earlier.
+    let renew_end = end + Duration::days(365);
+    let mut cycle = sub_order(None, "sub_y", "order_y2", "subscription_cycle", renew_end);
+    cycle["product_id"] = json!(SUB_YEARLY_PRODUCT);
+    cycle["subscription"]["current_period_start"] = json!(end.to_rfc3339());
+    assert_eq!(
+        w.polar_hook("y2", "order.paid", cycle).await,
+        StatusCode::OK
+    );
+    let periods = w.periods(buyer.id).await;
+    assert_eq!(periods.len(), 3, "{periods:?}");
+    assert_eq!(periods[2].0, periods[1].1);
+    assert_eq!((periods[2].1 - periods[2].0).num_days(), 365, "{periods:?}");
+
+    // A period end Polar sets far away is not believed: the plan's year counts.
+    let mut far = sub_order(
+        None,
+        "sub_y",
+        "order_y3",
+        "subscription_cycle",
+        end + Duration::days(4000),
+    );
+    far["product_id"] = json!(SUB_YEARLY_PRODUCT);
+    assert_eq!(w.polar_hook("y3", "order.paid", far).await, StatusCode::OK);
+    let periods = w.periods(buyer.id).await;
+    assert_eq!((periods[3].1 - periods[3].0).num_days(), 365, "{periods:?}");
 }

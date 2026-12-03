@@ -327,12 +327,95 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
         .map_err(db_error)?;
     let steps = db::launched_steps(&mut conn).await.map_err(db_error)?;
     let next_step = steps.iter().copied().find(|s| *s > months);
+    let seconds = subscriptions::subscribed_seconds(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    let current_cosmetics = if subscribed {
+        current_cosmetics(state, &mut conn, months).await?
+    } else {
+        Vec::new()
+    };
     Ok(SubscriberProgress {
         subscribed,
         months,
         steps,
         next_step,
+        total_days: u32::try_from(seconds / 86_400).unwrap_or(0),
+        current_cosmetics,
     })
+}
+
+/// The launched rewards "this month" is about: the every-subscriber one (0 months) and the
+/// highest step reached at `months`.
+pub fn current_steps(launched: &[RewardRow], months: u32) -> Vec<Uuid> {
+    let live = || launched.iter().filter(|r| r.launched_at.is_some());
+    let base = live().find(|r| r.min_months == 0).map(|r| r.id);
+    let top = live()
+        .filter(|r| r.min_months > 0 && u32::try_from(r.min_months).is_ok_and(|m| m <= months))
+        .max_by_key(|r| r.min_months)
+        .map(|r| r.id);
+    base.into_iter().chain(top).collect()
+}
+
+/// The cosmetics of [`current_steps`], as the rewards list them.
+async fn current_cosmetics(
+    state: &AppState,
+    conn: &mut PgConnection,
+    months: u32,
+) -> ApiResult<Vec<SubscriberRewardItem>> {
+    let rows = db::list(conn).await.map_err(db_error)?;
+    let wanted = current_steps(&rows, months);
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let items: Vec<_> = db::items(conn, None)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .filter(|i| wanted.contains(&i.reward_id))
+        .collect();
+    let of = |k: CosmeticKind| -> Vec<Uuid> {
+        items
+            .iter()
+            .filter(|i| i.kind == k)
+            .map(|i| i.cosmetic_id)
+            .collect()
+    };
+    let (badges, paints) = crate::cosmetics::build(
+        conn,
+        &state.cdn_url,
+        Some(&of(CosmeticKind::Badge)),
+        Some(&of(CosmeticKind::Paint)),
+    )
+    .await?;
+    Ok(items
+        .iter()
+        .filter_map(|i| {
+            let id = ids::to_text(i.cosmetic_id);
+            match i.kind {
+                CosmeticKind::Badge => {
+                    let b = badges.iter().find(|b| b.id == id)?;
+                    Some(SubscriberRewardItem {
+                        kind: i.kind,
+                        name: b.name.clone(),
+                        id,
+                        badge: Some(b.clone()),
+                        paint: None,
+                    })
+                }
+                CosmeticKind::Paint => {
+                    let p = paints.iter().find(|p| p.id == id)?;
+                    Some(SubscriberRewardItem {
+                        kind: i.kind,
+                        name: p.name.clone(),
+                        id,
+                        badge: None,
+                        paint: Some(p.clone()),
+                    })
+                }
+            }
+        })
+        .collect())
 }
 
 // Writes

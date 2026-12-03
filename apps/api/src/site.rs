@@ -420,6 +420,9 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("account.instant_approval", false),
     // You earned an event set (ADR 0044).
     ("event_set.earned", false),
+    // Someone gifted you subscription time, or a gift you got was refunded (ADR 0053).
+    ("subscription.gift_received", false),
+    ("subscription.gift_revoked", false),
     // A channel webhook was turned off after repeated failed deliveries (ADR 0034).
     ("webhook.disabled", true),
 ];
