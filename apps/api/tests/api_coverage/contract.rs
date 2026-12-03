@@ -1209,6 +1209,7 @@ async fn every_site_operation_runs_against_the_real_api() {
             json!({ "id": e_report2, "reason": "This one too." }),
             "/reportEmote/id",
         )
+        .await;
     let data = c
         .op(
             os,
@@ -1465,7 +1466,6 @@ async fn every_site_operation_runs_against_the_real_api() {
         data["importJob"]["state"] == json!("DONE") && data["importJob"]["imported"] == json!(1),
         format!("ImportJob: {data}"),
     );
-    c.op(os, "ImportPromptSeen", json!({})).await;
     c.op(os, "DismissImportPrompt", json!({})).await;
 
     // Personal lists: hide for me, as the tile menu, the emote page and Settings → Hidden send them.
