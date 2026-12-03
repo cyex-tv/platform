@@ -1672,3 +1672,18 @@ fn shared_premultiply_gives_identical_pixels() {
         }
     }
 }
+
+#[test]
+fn a_released_source_drops_its_float_copy_and_still_resizes() {
+    let frame = gradient(64, 64, 0);
+    let mut src = encode::Source::new(&frame);
+    assert!(!src.holds_copy());
+    let small = src.resize((16, 16));
+    assert!(src.holds_copy());
+    src.release();
+    assert!(!src.holds_copy());
+    // The same size copies the frame and needs no float copy; a smaller one makes it again.
+    assert_eq!(src.resize((64, 64)), frame);
+    assert!(!src.holds_copy());
+    assert_eq!(src.resize((16, 16)), small);
+}

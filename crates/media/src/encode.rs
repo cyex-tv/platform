@@ -369,6 +369,18 @@ impl<'a> Source<'a> {
         }
     }
 
+    /// Drops the premultiplied copy (16 bytes a pixel), for a source nothing will resize any more.
+    /// A later `resize` would make it again.
+    pub(crate) fn release(&mut self) {
+        self.pre.take();
+    }
+
+    /// Whether the premultiplied copy is alive (tests).
+    #[cfg(test)]
+    pub(crate) fn holds_copy(&self) -> bool {
+        self.pre.get().is_some()
+    }
+
     pub(crate) fn resize(&self, (w, h): (u32, u32)) -> RgbaImage {
         if self.frame.dimensions() == (w, h) {
             return self.frame.clone();
@@ -601,8 +613,17 @@ fn run(
         // With a master, the frame as uploaded is kept beside it for the `original` size.
         // Each of the two frames is premultiplied once and filtered to every size from that.
         let uploaded = frame;
-        let uploaded_src = Source::new(&uploaded);
+        let mut uploaded_src = Source::new(&uploaded);
         let mastered = master.map(|size| uploaded_src.resize(size));
+        // The master was filtered from the upload's f32 copy. If no step resizes the original
+        // (the `original` step at the upload's own size copies it), drop that copy now, before
+        // the master's own is made, so the peak is one copy and not both.
+        if !scales
+            .iter()
+            .any(|s| s.step.from_original && s.step.size != uploaded.dimensions())
+        {
+            uploaded_src.release();
+        }
         let main_src = Source::new(mastered.as_ref().unwrap_or(&uploaded));
         let shown = crate::shown_ms(delay);
         if avis_on && index > 0 {
