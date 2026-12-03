@@ -333,11 +333,21 @@ mod tests {
         headers: HeaderMap,
         axum::Json(body): axum::Json<Value>,
     ) -> (StatusCode, axum::Json<Value>) {
-        if fake
-            .failures
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok()
-        {
+        // One of the failures asked for is used up, if any are left.
+        let mut left = fake.failures.load(Ordering::SeqCst);
+        let fail = loop {
+            if left == 0 {
+                break false;
+            }
+            match fake
+                .failures
+                .compare_exchange(left, left - 1, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => break true,
+                Err(now) => left = now,
+            }
+        };
+        if fail {
             return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({})));
         }
         let auth = headers
