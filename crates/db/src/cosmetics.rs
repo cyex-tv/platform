@@ -473,6 +473,11 @@ pub async fn grant(
 }
 
 /// Takes the cosmetic away and returns what was removed. A selection of it is cleared.
+///
+/// One a subscriber reward gave too (a row in `subscriber_reward_grants`, ADR 0050) whose source
+/// a grant, an event, a code or a purchase took over goes back to source `subscriber` instead of
+/// being deleted: the reward is kept forever, and the ledger stops a run from giving it again.
+/// A row that is `subscriber` itself is deleted (staff taking the reward away).
 pub async fn revoke(
     conn: &mut PgConnection,
     kind: CosmeticKind,
@@ -480,18 +485,48 @@ pub async fn revoke(
     cosmetic: Uuid,
 ) -> DbResult<Option<EntitlementRow>> {
     let (table, column) = table(kind);
-    let removed = sqlx::query_as(&format!(
-        "DELETE FROM {table} WHERE account_id = $1 AND {column} = $2
-         RETURNING account_id, {column} AS cosmetic_id, source, reason, granted_by, granted_at"
+    let held: Option<EntitlementRow> = sqlx::query_as(&format!(
+        "SELECT account_id, {column} AS cosmetic_id, source, reason, granted_by, granted_at
+           FROM {table} WHERE account_id = $1 AND {column} = $2 FOR UPDATE"
     ))
     .bind(account)
     .bind(cosmetic)
     .fetch_optional(&mut *conn)
     .await?;
-    if removed.is_some() {
-        clear_selection_if_unowned(conn, kind, account, cosmetic).await?;
+    let Some(held) = held else {
+        return Ok(None);
+    };
+    let rewarded = held.source != "subscriber"
+        && sqlx::query_scalar::<_, bool>(&format!(
+            "SELECT EXISTS (SELECT 1 FROM subscriber_reward_grants
+                             WHERE account_id = $1 AND {column} = $2)"
+        ))
+        .bind(account)
+        .bind(cosmetic)
+        .fetch_one(&mut *conn)
+        .await?;
+    if rewarded {
+        sqlx::query(&format!(
+            "UPDATE {table} SET source = 'subscriber', reason = 'Subscriber reward',
+                    granted_by = NULL, order_id = NULL, code_id = NULL, event_id = NULL,
+                    granted_at = now()
+              WHERE account_id = $1 AND {column} = $2"
+        ))
+        .bind(account)
+        .bind(cosmetic)
+        .execute(&mut *conn)
+        .await?;
+        return Ok(Some(held));
     }
-    Ok(removed)
+    sqlx::query(&format!(
+        "DELETE FROM {table} WHERE account_id = $1 AND {column} = $2"
+    ))
+    .bind(account)
+    .bind(cosmetic)
+    .execute(&mut *conn)
+    .await?;
+    clear_selection_if_unowned(conn, kind, account, cosmetic).await?;
+    Ok(Some(held))
 }
 
 /// Clears the account's selection of a cosmetic it no longer owns (call after taking a row away).

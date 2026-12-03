@@ -338,10 +338,15 @@ pub async fn grant_from(
         Some(_) => return Ok(false),
         None => {}
     }
+    // A run can give the same cosmetic between the check above and this insert: the purchase
+    // or the code still takes it over (ADR 0050), so it isn't left locked as `subscriber`.
     let done = sqlx::query(&format!(
         "INSERT INTO {table} (account_id, {column}, source, reason, order_id, code_id)
          VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT DO NOTHING"
+         ON CONFLICT (account_id, {column}) DO UPDATE
+            SET source = EXCLUDED.source, reason = EXCLUDED.reason,
+                order_id = EXCLUDED.order_id, code_id = EXCLUDED.code_id, granted_at = now()
+          WHERE {table}.source = 'subscriber'"
     ))
     .bind(account)
     .bind(cosmetic)
