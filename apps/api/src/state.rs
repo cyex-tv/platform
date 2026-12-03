@@ -45,6 +45,8 @@ pub struct AppState {
     /// Emote imports from 7TV, BTTV and FFZ (ADR 0043): how the providers are reached. Offline
     /// unless `with_imports` says otherwise (`main` sets the real one).
     pub imports: Arc<crate::import::Imports>,
+    /// The Snowflake and row ID pairs this instance has looked up (`public_ids::IdMap`).
+    pub ids: Arc<crate::public_ids::IdMap>,
 }
 
 impl AppState {
@@ -63,6 +65,7 @@ impl AppState {
             key_usage: Arc::default(),
             key_cache: Arc::default(),
             imports: Arc::new(crate::import::Imports::offline()),
+            ids: Arc::default(),
         }
     }
 

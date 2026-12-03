@@ -1112,14 +1112,8 @@ async fn get_emote(
 
 /// `301 Moved Permanently` to the emote a merged one went to (ADR 0040), by its Snowflake.
 async fn merged_redirect(state: &AppState, target: uuid::Uuid) -> ApiResult<Response> {
-    let mut conn = state
-        .db
-        .acquire()
-        .await
-        .map_err(crate::errors::sqlx_error)?;
-    let public = cyex_tv_db::public_ids::publics(&mut conn, &[target])
-        .await
-        .map_err(crate::errors::db_error)?
+    let public = crate::public_ids::publics(state, &[target])
+        .await?
         .get(&target)
         .map_or_else(|| cyex_tv_db::ids::to_text(target), ToString::to_string);
     let mut response = StatusCode::MOVED_PERMANENTLY.into_response();
