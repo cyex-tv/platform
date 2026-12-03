@@ -22,6 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     }
+    let public_url = auth_cfg.public_url.to_string();
     let auth = Arc::new(Auth::new(auth_cfg)?);
 
     let db = cyex_tv_db::connect(&cfg).await?;
@@ -65,6 +66,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cyex_tv_api::short_cache::DEFAULT_QUICK_TTL,
         )?,
     );
+    // A changed set's public reads are purged from Cloudflare, out of band (`cdn_purge`).
+    match cyex_tv_api::cdn_purge::CdnPurgeConfig::from_env(
+        |name| std::env::var(name).ok(),
+        &public_url,
+    ) {
+        Some(purge) => state = state.with_cdn_purge(purge)?,
+        None => tracing::debug!(
+            "no Cloudflare zone ID and purge token; changed sets are not purged from the CDN"
+        ),
+    }
     if let Ok(cdn) = std::env::var("CYEX_TV_CDN_URL") {
         state = state.with_cdn_url(&cdn);
     }
