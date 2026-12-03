@@ -113,14 +113,19 @@ export function keyOf(a: Action, mode: Mode = 'main'): string | null {
   }
 }
 
-/** The action a key stands for (A, B, R, P, D, N; A and D in the personal queue), or null. */
-export function actionOfKey(key: string, mode: Mode, r: Reviewer): Action | null {
+/**
+ * The action a key stands for, or null: A approve, B approve both, R reject, P personal use only,
+ * D deny the listing, Shift+P deny personal use (A approves and D or R denies in the personal
+ * queue). N is not a verdict: it moves to the next upload (review-keys.ts).
+ */
+export function actionOfKey(key: string, mode: Mode, r: Reviewer, shift = false): Action | null {
   const k = key.toLowerCase();
   const v = verdictsFor(mode, r);
   const offered = allOf(v);
   let want: Action | null = null;
-  if (mode === 'personal') want = k === 'a' ? 'personal' : k === 'd' || k === 'r' ? 'deny-personal' : null;
-  else want = k === 'a' ? 'listing' : k === 'b' ? 'both' : k === 'r' ? 'reject' : k === 'p' ? 'personal' : k === 'd' ? 'deny-listing' : k === 'n' ? 'deny-personal' : null;
+  if (shift) want = mode === 'main' && k === 'p' ? 'deny-personal' : null;
+  else if (mode === 'personal') want = k === 'a' ? 'personal' : k === 'd' || k === 'r' ? 'deny-personal' : null;
+  else want = k === 'a' ? 'listing' : k === 'b' ? 'both' : k === 'r' ? 'reject' : k === 'p' ? 'personal' : k === 'd' ? 'deny-listing' : null;
   return want && offered.includes(want) ? want : null;
 }
 

@@ -7,6 +7,7 @@
   // active set's emotes. Every change is audited by the API.
   import { gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
+  import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count, dateTime, fromLocalInput, iso } from '$lib/format';
@@ -42,13 +43,13 @@
   }
 
   // Switch now.
-  let activeDialog: HTMLDialogElement;
+  let activeDialog: Dialog;
   let activeTarget = $state<Entry | null>(null);
   let activeProblem = $state<string | null>(null);
   function askActive(s: Entry) {
     activeTarget = s;
     activeProblem = null;
-    activeDialog.showModal();
+    activeDialog.open();
   }
   async function makeActive() {
     if (!activeTarget || busy) return;
@@ -66,7 +67,7 @@
   }
 
   // Switch at a set time, and optionally back.
-  let schedDialog: HTMLDialogElement;
+  let schedDialog: Dialog;
   let schedTarget = $state<Entry | null>(null);
   let starts = $state('');
   let ends = $state('');
@@ -82,7 +83,7 @@
     ends = '';
     tried = false;
     schedProblem = null;
-    schedDialog.showModal();
+    schedDialog.open();
   }
   async function schedule(e: SubmitEvent) {
     e.preventDefault();
@@ -127,7 +128,7 @@
   }
 
   // The make-one form.
-  let newDialog: HTMLDialogElement;
+  let newDialog: Dialog;
   let newName = $state('');
   let copy = $state(true);
   let newTried = $state(false);
@@ -138,7 +139,7 @@
     copy = true;
     newTried = false;
     newProblem = null;
-    newDialog.showModal();
+    newDialog.open();
   }
   async function create(e: SubmitEvent) {
     e.preventDefault();
@@ -216,30 +217,25 @@
     {/snippet}
   </LoadGate>
 
-  <dialog class="ui-dialog narrow" bind:this={activeDialog} aria-labelledby="active-title">
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        void makeActive();
-      }}
-    >
-      <div class="body">
-        <h2 id="active-title">Set active</h2>
-        <p>Every chat shows this global set from now on.</p>
+  <Dialog
+    bind:this={activeDialog}
+    title="Set active"
+    {busy}
+    onsubmit={(e) => {
+      e.preventDefault();
+      void makeActive();
+    }}
+  >
+        <p class="hint">Every chat shows this global set from now on.</p>
         {#if activeTarget}<p class="what"><bdi>{clean(activeTarget.name)}</bdi></p>{/if}
         {#if activeProblem}<p class="problem" role="alert">{activeProblem}</p>{/if}
-      </div>
-      <footer>
-        <button class="ui-btn secondary" type="button" onclick={() => activeDialog.close()}>Cancel</button>
-        <button class="ui-btn primary" type="submit" disabled={busy}>Set active</button>
-      </footer>
-    </form>
-  </dialog>
+    {#snippet footer()}
+      <button class="ui-btn secondary" type="button" onclick={() => activeDialog.close()}>Cancel</button>
+      <button class="ui-btn primary" type="submit" disabled={busy}>Set active</button>
+    {/snippet}
+  </Dialog>
 
-  <dialog class="ui-dialog narrow" bind:this={schedDialog} aria-labelledby="sched-title">
-    <form onsubmit={schedule} novalidate>
-      <div class="body">
-        <h2 id="sched-title">Schedule {schedTarget ? clean(schedTarget.name) : ''}</h2>
+  <Dialog bind:this={schedDialog} title={`Schedule ${schedTarget ? clean(schedTarget.name) : ''}`} {busy} guard={!!(starts || ends)} onsubmit={schedule}>
         <label class="adm-lv">
           <span class="l">Starts at<small>Becomes active</small></span>
           <span class="v"><input class="ui-input" type="datetime-local" bind:value={starts} aria-invalid={schedErrors.starts ? 'true' : undefined} />{#if schedErrors.starts}<span class="ui-error" role="alert">{schedErrors.starts}</span>{/if}</span>
@@ -250,18 +246,13 @@
         </label>
         <p class="hint">Scheduling replaces a pending schedule. Switching back returns to the set that is active when you schedule.</p>
         {#if schedProblem}<p class="problem" role="alert">{schedProblem}</p>{/if}
-      </div>
-      <footer>
-        <button class="ui-btn secondary" type="button" onclick={() => schedDialog.close()}>Cancel</button>
-        <button class="ui-btn primary" type="submit" disabled={busy}>Schedule</button>
-      </footer>
-    </form>
-  </dialog>
+    {#snippet footer()}
+      <button class="ui-btn secondary" type="button" onclick={() => schedDialog.close()}>Cancel</button>
+      <button class="ui-btn primary" type="submit" disabled={busy}>Schedule</button>
+    {/snippet}
+  </Dialog>
 
-  <dialog class="ui-dialog narrow" bind:this={newDialog} aria-labelledby="new-title">
-    <form onsubmit={create} novalidate>
-      <div class="body">
-        <h2 id="new-title">New global set</h2>
+  <Dialog bind:this={newDialog} title="New global set" {busy} guard={!!newName.trim()} onsubmit={create}>
         <label class="adm-lv">
           <span class="l">Name</span>
           <span class="v"><input class="ui-input" bind:value={newName} maxlength="100" aria-invalid={newError ? 'true' : undefined} />{#if newError}<span class="ui-error" role="alert">{newError}</span>{/if}</span>
@@ -269,13 +260,11 @@
         <label class="ui-check"><input type="checkbox" bind:checked={copy} />Copy the active set’s emotes</label>
         <p class="hint">The new set isn’t active until you set it active or schedule it.</p>
         {#if newProblem}<p class="problem" role="alert">{newProblem}</p>{/if}
-      </div>
-      <footer>
-        <button class="ui-btn secondary" type="button" onclick={() => newDialog.close()}>Cancel</button>
-        <button class="ui-btn primary" type="submit" disabled={busy}>Create</button>
-      </footer>
-    </form>
-  </dialog>
+    {#snippet footer()}
+      <button class="ui-btn secondary" type="button" onclick={() => newDialog.close()}>Cancel</button>
+      <button class="ui-btn primary" type="submit" disabled={busy}>Create</button>
+    {/snippet}
+  </Dialog>
 </Gate>
 
 <style>
@@ -287,9 +276,7 @@
   .mono { font-family: var(--font-mono); font-size: var(--t-fine); }
   .off { color: var(--dim); }
   .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; white-space: nowrap; }
-  .narrow { width: min(460px, calc(100vw - 24px)); }
-  h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
-  .body p { margin: 0; font-size: var(--t-small); }
+  .what, .hint, .problem { margin: 0; font-size: var(--t-small); }
   .what { font-weight: 700; overflow-wrap: anywhere; }
   .hint { color: var(--dim); }
   .problem { color: var(--red); }

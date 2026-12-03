@@ -56,7 +56,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title="New set" titleId="new-set-title" onsubmit={create}>
+<Dialog bind:this={dialog} title="New set" titleId="new-set-title" guard={!!name.trim()} onsubmit={create}>
   <label class="ui-field">
     <span class="ui-label">Name</span>
     <input class="ui-input" bind:value={name} maxlength="100" placeholder="Main" aria-invalid={nameError ? 'true' : undefined} aria-describedby={nameError ? 'new-set-err' : undefined} />

@@ -2,11 +2,11 @@
   // Billing on the staff account page: the account's latest orders (bought or received, from the
   // shop) and its subscriptions, past, current and to come. There are no subscriptions yet; the
   // panel says so until the API returns some.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import type { AccountSubscriptionBillingQuery, AccountSubscriptionsQuery, AdminOrdersQuery } from '$lib/gql/graphql';
   import { ACCOUNT_SUBSCRIPTION_BILLING, ACCOUNT_SUBSCRIPTIONS, ADMIN_ORDERS } from '$lib/queries';
   import Icon from '$lib/components/Icon.svelte';
-  import State from '$lib/components/State.svelte';
   import { count, date, dateTime, iso } from '$lib/format';
   import Box from './ui/Box.svelte';
   import { orderRow, orderStatusText, price } from '$lib/shop/shop';
@@ -60,12 +60,8 @@
   {#snippet actions()}
     <a class="ui-btn ghost small" href="/admin/shop/orders?account={encodeURIComponent(accountId)}">All orders<Icon name="arrow-right" size={14} /></a>
   {/snippet}
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load billing">
-      {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !orders || !subs}
-    <State bare kind="loading" title="Loading billing…" />
+  {#if problem || (!orders || !subs)}
+    <PanelState problem={problem} what="billing" onretry={load} />
   {:else}
     <h3 class="box-sub">Subscriptions</h3>
     {#if renewal && renewal.state !== 'NONE'}

@@ -2,8 +2,8 @@
   // An account's upload standing (karma, ADR 0041) as staff see it: the same figures as the
   // owner's Overview tile, and Reset (0 points, no streak; audited) for staff with
   // users.karma_reset. Reset asks once more on the button itself.
+  import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
-  import State from '$lib/components/State.svelte';
   import type { KarmaFieldsFragment } from '$lib/gql/graphql';
   import KarmaStanding from '$lib/profile/KarmaStanding.svelte';
   import { ACCOUNT_KARMA, RESET_ACCOUNT_KARMA } from '$lib/queries';
@@ -62,12 +62,8 @@
       <button class="ui-btn {sure ? 'danger' : 'ghost'} small" type="button" disabled={busy} onclick={reset} onblur={() => (sure = false)}>{sure ? 'Confirm reset' : 'Reset'}</button>
     {/if}
   {/snippet}
-  {#if problem}
-    <State bare kind="error" title="Couldn’t load the upload standing">
-      {#snippet actions()}<button class="ui-btn secondary small" type="button" onclick={load}>Try again</button>{/snippet}
-    </State>
-  {:else if !karma}
-    <State bare kind="loading" title="Loading standing…" />
+  {#if problem || !karma}
+    <PanelState problem={problem} what="upload standing" onretry={load} />
   {:else}
     <KarmaStanding {karma} own={false} />
   {/if}

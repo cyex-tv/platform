@@ -81,6 +81,11 @@
   });
   const invalid = $derived(Object.values(errors).some(Boolean));
 
+  // The form as one string, taken when it opens: differing from it means unsaved changes.
+  const snapshot = () => JSON.stringify([name, description, priceText, currency, priceId, badgeIds, paintIds, from, to, stock, visible, sort]);
+  let opened = $state('');
+  const dirty = $derived(opened !== '' && snapshot() !== opened);
+
   function edit(item: ShopItemFieldsFragment | null, cat: Catalog) {
     editing = item;
     catalog = cat;
@@ -99,6 +104,7 @@
     sort = String(item?.sortOrder ?? 0);
     tried = false;
     problem = null;
+    opened = snapshot();
     dialog.open();
   }
 
@@ -294,7 +300,7 @@
   {/snippet}
 </Split>
 
-<Dialog bind:this={dialog} wide class="item-dialog" title={editing ? `Edit ${iso(editing.name)}` : 'New shop item'} titleId="item-title" onsubmit={save}>
+<Dialog bind:this={dialog} wide class="item-dialog" title={editing ? `Edit ${iso(editing.name)}` : 'New shop item'} titleId="item-title" busy={saving} guard={dirty} onsubmit={save}>
   <h3 class="adm-label">Item</h3>
   <div>
     <label class="adm-lv">

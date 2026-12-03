@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batchState, batchUsage, codeBits, codeShape, codesCsv, customCode, daysText, givesText } from './shop-codes';
+import { BATCH_STEPS, batchState, batchUsage, codeBits, codeShape, codesCsv, customCode, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, shownProblems, stepOf } from './shop-codes';
 
 const now = Date.parse('2026-11-21T12:00:00Z');
 
@@ -51,5 +51,34 @@ describe('codesCsv', () => {
     expect(lines[1]).toBe('GW-AAAA,"Launch, ""big""",B1,1 badge,1,,2027-01-01T00:00:00Z,yes');
     expect(lines[2].startsWith("'=SUM(1)")).toBe(true);
     expect(lines).toHaveLength(3);
+  });
+});
+
+describe('the two-step form', () => {
+  const none = { name: null, days: null, gives: null, price: null, prefix: null, amount: null, uses: null, expires: null };
+  it('puts what a code gives on the first step and its format, limits and dates on the second', () => {
+    expect(['name', 'days', 'gives', 'price'].map(stepOf)).toEqual([0, 0, 0, 0]);
+    expect(['own', 'prefix', 'amount', 'length', 'uses', 'maxUses', 'perAccount', 'starts', 'expires', 'note'].map(stepOf)).toEqual(Array(10).fill(1));
+    // A field nobody listed is checked on the last step, never skipped.
+    expect(stepOf('somethingNew')).toBe(BATCH_STEPS.length - 1);
+  });
+  it('shows a step’s mistakes only once that step was tried', () => {
+    const all = { ...none, name: 'Enter a name.', amount: 'Enter between 1 and 1.000 codes.' };
+    expect(shownProblems(all, [false, false])).toEqual(none);
+    expect(shownProblems(all, [true, false])).toEqual({ ...none, name: 'Enter a name.' });
+    expect(shownProblems(all, [true, true])).toEqual(all);
+  });
+  it('finds the first step with a mistake, looking no further than asked', () => {
+    expect(firstBadStep(none)).toBe(-1);
+    expect(firstBadStep({ ...none, uses: 'x' }, 0)).toBe(-1);
+    expect(firstBadStep({ ...none, uses: 'x' })).toBe(1);
+    expect(firstBadStep({ ...none, uses: 'x', gives: 'y' })).toBe(0);
+  });
+  it('sums the code format up in one line', () => {
+    expect(formatLine(false, 'WIN-XXXX-XXXX', 1000, 8)).toBe('WIN-XXXX-XXXX · 1.000 codes · 39 random bits each');
+    expect(formatLine(false, 'XXXX', 1, 8)).toBe('XXXX · 1 code · 39 random bits each');
+    expect(formatLine(false, 'XXXX', Number.NaN, 0)).toBe('XXXX · 0 codes · 0 random bits each');
+    expect(formatLine(true, 'SUMMER', 1, 12)).toBe('SUMMER · one code, typed by you');
+    expect(FORMAT_FIELDS.every((f) => stepOf(f) === 1)).toBe(true);
   });
 });

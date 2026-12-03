@@ -118,7 +118,7 @@
   </header>
 {:else}
 <header class="band" class:flat>
-  <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap"><Avatar src={account.avatar} {name} size={64} /></span></span>
+  <span class="ring" style:background={dot(profile?.roleColor)}><span class="gap"><Avatar src={account.avatar} {name} size={64} eager /></span></span>
   <div class="id">
     <div class="top">
       <svelte:element this={heading ? 'h1' : 'p'} class="name"><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} badgeSize={22} /></svelte:element>

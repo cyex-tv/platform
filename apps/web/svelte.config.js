@@ -68,10 +68,10 @@ export default {
   preprocess: vitePreprocess(),
   kit: {
     adapter: adapter(),
-    // A deploy replaces every script file. Open tabs check for a new version every 2 minutes (and
+    // A deploy replaces every script file. Open tabs check for a new version every 10 minutes (and
     // when a script fails to load); once there is one, the next link click loads the page fresh
     // instead of asking for files the new build no longer has.
-    version: { pollInterval: 120_000 },
+    version: { pollInterval: 600_000 },
     // 'auto': nonces on server-rendered pages, hashes on prerendered ones (a <meta> tag there,
     // which can't carry frame-ancestors; Cloudflare adds it, see docs/setup/owner-steps.md).
     csp: {

@@ -43,4 +43,20 @@ describe('ReasonPicker', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     expect(onsubmit).toHaveBeenCalledWith('Not an emote');
   });
+
+  it('quick (the review queue): a number key sends that ready reason at once, from anywhere in the dialog', async () => {
+    const onsubmit = vi.fn();
+    const r = render(ReasonPicker, { title: 'Reject pupHmm', action: 'Reject', presets: ['Blurry', 'Duplicate'], quick: true, onsubmit });
+    r.component.open();
+    await Promise.resolve();
+    // Enter is on the button: focus starts there, so Enter sends without a reason.
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reject without reason' })));
+    // A digit past the list does nothing; typing a digit in the field is just typing.
+    await fireEvent.keyDown(document.activeElement!, { key: '3' });
+    await fireEvent.keyDown(screen.getByRole('textbox'), { key: '1' });
+    expect(onsubmit).not.toHaveBeenCalled();
+    await fireEvent.keyDown(document.activeElement!, { key: '2' });
+    await vi.waitFor(() => expect(onsubmit).toHaveBeenCalledWith('Duplicate'));
+    expect(screen.getByText(/Press 1-2 to send a ready reason/)).toBeTruthy();
+  });
 });

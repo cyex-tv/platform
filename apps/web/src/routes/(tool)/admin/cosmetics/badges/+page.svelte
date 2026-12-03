@@ -99,6 +99,9 @@
   const tipError = $derived(tried && !tooltip.trim() ? 'Enter a tooltip (1 to 64 characters).' : null);
   const imageError = $derived(tried && !editing && !imageId && !picturing ? 'Upload a picture.' : null);
 
+  // Changed since it opened: Escape and a click outside ask before discarding.
+  const dirty = $derived(name !== (editing?.name ?? '') || tooltip !== (editing?.tooltip ?? '') || subOnly !== Boolean(editing?.requiresSubscription) || !!imageId || picturing);
+
   function edit(b: Badge | null) {
     editing = b;
     name = b?.name ?? '';
@@ -304,7 +307,7 @@
   if (pickedId === giving?.id) ownerList?.load(1);
 }} />
 
-<Dialog bind:this={dialog} title={editing ? `Edit ${iso(editing.name)}` : 'New badge'} titleId="badge-title" onsubmit={save}>
+<Dialog bind:this={dialog} title={editing ? `Edit ${iso(editing.name)}` : 'New badge'} titleId="badge-title" busy={saving} guard={dirty} onsubmit={save}>
   <label class="ui-field">
     <span class="ui-label">Name</span>
     <input class="ui-input" bind:value={name} maxlength="32" aria-invalid={nameError ? 'true' : undefined} aria-describedby={nameError ? 'b-name-err' : undefined} />

@@ -53,7 +53,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title="Clone to my sets" titleId="clone-set-title" onsubmit={clone}>
+<Dialog bind:this={dialog} title="Clone to my sets" titleId="clone-set-title" guard={name.trim() !== clean(source).slice(0, 100).trim()} onsubmit={clone}>
   <label class="ui-field">
     <span class="ui-label">Set name</span>
     <input class="ui-input" bind:value={name} maxlength="100" autocomplete="off"

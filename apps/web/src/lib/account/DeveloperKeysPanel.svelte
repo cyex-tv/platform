@@ -82,7 +82,7 @@
     {#each keys as k (k.id)}
       {@const bars = usageBars(k.usage)}
       {@const top = peak(k)}
-      <Row label={k.name} hint={keyHint(k)}>
+      <Row label={k.name} truncate hint={keyHint(k)}>
         <div class="key">
           <code class="ui-mono prefix" title="Key prefix">{k.prefix}…</code>
           <span class="use" role="img" aria-label={usageLine(k.usage)} title={usageLine(k.usage)}>
