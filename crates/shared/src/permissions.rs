@@ -114,6 +114,11 @@ pub const USERS_KARMA_RESET: &str = "users.karma_reset";
 
 /// Upload emotes (`POST /v1/emotes`), for yourself or as an account editor.
 pub const EMOTES_UPLOAD: &str = "emotes.upload";
+/// Remove an account's custom profile picture (ADR 0051): it reverts to the connection's, and
+/// the same picture is removed from every account that uploaded it.
+pub const AVATARS_REMOVE: &str = "avatars.remove";
+/// Stop an account uploading profile pictures, for good or until a time, and lift that.
+pub const AVATARS_RESTRICT: &str = "avatars.restrict";
 /// File reports on emotes.
 pub const REPORTS_FILE: &str = "reports.file";
 
@@ -167,6 +172,8 @@ pub const ALL: &[&str] = &[
     USERS_RESTRICTION_HISTORY,
     USERS_KARMA,
     USERS_KARMA_RESET,
+    AVATARS_REMOVE,
+    AVATARS_RESTRICT,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

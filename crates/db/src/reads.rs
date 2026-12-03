@@ -805,15 +805,40 @@ pub async fn tags(
 pub struct Summary {
     pub account_id: Uuid,
     pub display_name: String,
+    /// The picture of the identity it goes by.
     pub avatar: Option<String>,
+    /// The content hash of its cyex.tv picture, when one shows (ADR 0051: set, ready, and the
+    /// account a subscriber now).
+    #[sqlx(default)]
+    pub custom_sha256: Option<Vec<u8>>,
+    #[sqlx(default)]
+    pub custom_animated: Option<bool>,
+    #[sqlx(default)]
+    pub avatar_animated: Option<bool>,
+}
+
+impl Summary {
+    /// Its cyex.tv picture's files, when one shows.
+    pub fn custom(&self) -> Option<cyex_tv_shared::model::CustomAvatar> {
+        let sha = self.custom_sha256.as_deref()?;
+        Some(cyex_tv_shared::avatars::custom_avatar(
+            cyex_tv_shared::avatars::cdn_base(),
+            &crate::avatars::hex(sha),
+            self.custom_animated.unwrap_or(false),
+            self.avatar_animated.unwrap_or(true),
+        ))
+    }
 }
 
 impl From<&Summary> for AccountSummary {
     fn from(s: &Summary) -> Self {
+        let custom = s.custom();
         Self {
             id: crate::ids::to_text(s.account_id),
             display_name: s.display_name.clone(),
-            avatar: s.avatar.clone(),
+            avatar: cyex_tv_shared::avatars::effective_url(custom.as_ref(), s.avatar.as_deref()),
+            avatar_custom: custom,
+            avatar_platform: s.avatar.clone(),
         }
     }
 }
@@ -827,9 +852,13 @@ pub async fn summaries(
         return Ok(HashMap::new());
     }
     let rows: Vec<Summary> = sqlx::query_as(
-        "SELECT DISTINCT ON (i.account_id) i.account_id, i.display_name, i.avatar
+        "SELECT DISTINCT ON (i.account_id) i.account_id, i.display_name, i.avatar,
+                av.sha256 AS custom_sha256, av.animated AS custom_animated,
+                a.avatar_animated
          FROM identities i
          JOIN accounts a ON a.id = i.account_id AND a.deleted_at IS NULL
+         LEFT JOIN account_avatars av ON av.id = a.current_avatar_id AND av.state = 'ready'
+                                     AND account_is_subscriber(a.id)
          WHERE i.account_id = ANY($1)
          ORDER BY i.account_id, i.platform IS NOT DISTINCT FROM a.display_platform DESC,
                   i.platform DESC",

@@ -1110,7 +1110,13 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Cosmetics",
         "subscription_required",
         "Only subscribers can show that cosmetic.",
-        "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it.",
+        "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it. Also uploading or picking a custom profile picture without one (ADR 0051).",
+    ),
+    e(
+        "Cosmetics",
+        "avatar_restricted",
+        "Staff stopped this account uploading profile pictures.",
+        "`POST /v1/me/avatar` while a stop placed with `restrictAvatarUploads` runs (403). The message says until when, or that it is for good.",
     ),
     e(
         "Admin",
