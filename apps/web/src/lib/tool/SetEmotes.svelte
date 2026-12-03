@@ -138,6 +138,10 @@
   });
 
   const byId = $derived(new Map(items.map((m) => [m.emote.id, m])));
+  const aliasChanged = $derived.by(() => {
+    const m = byId.get(editing ?? '');
+    return !!m && (alias !== m.name || zeroWidth !== m.zeroWidth);
+  });
   const aliasFor = $derived(clean(byId.get(editing ?? '')?.emote.name ?? ''));
   /** An emote as this set shows it: its set name when renamed, zero-width as set here. */
   const tiles = $derived<CardEmote[]>(
@@ -257,7 +261,7 @@
   {/if}
 </section>
 
-<Dialog bind:this={dialog} titleId="alias-title" onsubmit={save}>
+<Dialog bind:this={dialog} titleId="alias-title" busy={saving} guard={aliasChanged} onsubmit={save}>
   {#snippet heading()}Rename {#if aliasFor}<bdi>{aliasFor}</bdi>{:else}the emote{/if} in this set{/snippet}
   <label class="ui-field">
     <span class="ui-label">Name in this set</span>

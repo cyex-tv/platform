@@ -53,6 +53,10 @@
   const ends = $derived(saleEndText(item));
   const kind = $derived(isBundle(item) ? 'Bundle' : item.paints.length ? 'Paint' : item.badges.length ? 'Badge' : 'Item');
 
+  /** Something was typed (a gift's recipient): closing the dialog should ask first. */
+  export function dirty() {
+    return login.trim() !== '';
+  }
   /** Puts focus where the item starts: a gift on the login, a purchase for yourself on who gets it, signed out on the heading. */
   export function focusStart() {
     if (mode === 'gift' && signedIn && item.available) loginInput?.focus();
