@@ -194,7 +194,7 @@ export function shopAnswer(q, v, session, admin) {
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   const signedOut = () => (session ? null : err('Sign in to use this.', 'signed_out'));
-  if (/(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|subscriptionPortal)/.test(q)) {
+  if (/\b(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|subscriptionPortal)\b/.test(q)) {
     return subAnswer(q, v, session, has, signedOut);
   }
   if (!mutation) {

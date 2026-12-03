@@ -83,7 +83,7 @@ async function startMock(): Promise<{ base: string; proc: ChildProcess }> {
   const port = await freePort(9341, 9349);
   const proc = spawn(process.execPath, ['dev/mock-api.mjs'], {
     cwd: WEB,
-    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002' },
+    env: { ...process.env, PORT: String(port), MOCK_ADMIN: '1', SITE_ORIGIN: 'http://localhost:5173', MOCK_TWITCH_CHANNEL: '700000001', MOCK_TWITCH_USER: '700000002', MOCK_SUBSCRIPTION: 'active' },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise<void>((ok, fail) => {
@@ -371,6 +371,7 @@ const EXPECTED_ERRORS: Record<string, string> = {
   CancelEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   AcceptEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   DeclineEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
+  StartSubscriptionCheckout: 'the mock account already has a subscription (MOCK_SUBSCRIPTION=active): already_subscribed, as the API',
 };
 
 // ---- Checks ---------------------------------------------------------------------------------------
