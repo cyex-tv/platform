@@ -328,6 +328,8 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   DeleteStaffNote: (c) => ({ id: c.staffNoteId }),
   AccountSessions: (c) => ({ accountId: c.otherAccount }),
   AccountSubscriptions: (c) => ({ accountId: c.otherAccount }),
+  AccountSubscriptionPayments: (c) => ({ accountId: c.otherAccount }),
+  RefundSubscriptionPayment: (c) => ({ polarOrderId: `mockord-${c.otherAccount}-2`, reason: 'A mock reason' }),
   EntitlementGraph: (c) => ({ accountId: c.otherAccount }),
   EntitlementHolders: (c) => ({ kind: 'BADGE', id: c.badgeId }),
   AccountProfile: (c) => ({ accountId: c.otherAccount }),
