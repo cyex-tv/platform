@@ -1209,7 +1209,6 @@ async fn every_site_operation_runs_against_the_real_api() {
             json!({ "id": e_report2, "reason": "This one too." }),
             "/reportEmote/id",
         )
-        .await;
     let data = c
         .op(
             os,
