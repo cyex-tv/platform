@@ -74,7 +74,7 @@
 <div class="acct" class:touch role={menu ? 'none' : undefined}>
   {#if me}
     <a class="head" href={profile?.href} role={item} aria-current={profile?.match(path, search) ? 'page' : undefined} onclick={() => onpick?.()}>
-      <Avatar src={who?.avatar} {name} size={40} />
+      <Avatar src={who?.avatar} {name} size={40} eager />
       <span class="id">
         <strong><PaintedName {name} paint={look.paint} badge={look.badge} color={look.nameColor} /></strong>
         <span class="sub">

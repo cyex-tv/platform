@@ -10,6 +10,24 @@ export function apiUrl(): string {
   return (env.PUBLIC_API_URL || 'https://api.cyex.tv').replace(/\/+$/, '');
 }
 
+/** Where emote, badge and paint pictures are served: `PUBLIC_CDN_URL` (a local stack's own), or production. */
+export function cdnUrl(): string {
+  return (env.PUBLIC_CDN_URL || 'https://cdn.cyex.tv').replace(/\/+$/, '');
+}
+
+/** The origins every page talks to (the API, the picture CDN), for `<link rel="preconnect">`: the connection is open by the first request. */
+export function preconnectOrigins(): string[] {
+  const origins = new Set<string>();
+  for (const url of [apiUrl(), cdnUrl()]) {
+    try {
+      origins.add(new URL(url).origin);
+    } catch {
+      /* not an address: nothing to connect to early */
+    }
+  }
+  return [...origins];
+}
+
 /** The site's own address, for sign-in return links. */
 export function siteUrl(): string {
   return (env.PUBLIC_SITE_URL || 'https://cyex.tv').replace(/\/+$/, '');

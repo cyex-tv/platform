@@ -81,10 +81,10 @@
 </script>
 
 <div class="logo-hero" class:live bind:this={host} aria-hidden="true">
-  <!-- Lazy, so only the one for the theme in use loads (the other is display: none). -->
+  <!-- The dark one is the site's default theme and the page's biggest picture: it loads at once, ahead of the rest. The light one is lazy, so it loads only where the light theme is in use (it is display: none otherwise). -->
   <picture class="still dark">
     <source type="image/avif" srcset="/home/logo-3d-dark-420.avif 420w, /home/logo-3d-dark.avif 840w" sizes={sizes} />
-    <img src="/home/logo-3d-dark.webp" width="840" height="840" alt="" loading="lazy" decoding="async" />
+    <img src="/home/logo-3d-dark.webp" width="840" height="840" alt="" fetchpriority="high" decoding="async" />
   </picture>
   <picture class="still light">
     <source type="image/avif" srcset="/home/logo-3d-light-420.avif 420w, /home/logo-3d-light.avif 840w" sizes={sizes} />

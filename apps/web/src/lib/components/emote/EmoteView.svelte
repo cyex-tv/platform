@@ -229,7 +229,7 @@
               </li>
             {/each}
             <li class="size focus" data-scale={biggest.scale}>
-              <span class="pic" style:--w="{biggest.width}px"><img class="big" src={fileUrl(biggest, frozen)} width={biggest.width} height={biggest.height} alt={name} /></span>
+              <span class="pic" style:--w="{biggest.width}px"><img class="big" src={fileUrl(biggest, frozen)} width={biggest.width} height={biggest.height} alt={name} fetchpriority="high" /></span>
               <span class="dm"><span class="x">{biggest.scale}x</span>{biggest.width} × {biggest.height}</span>
             </li>
           </ul>
