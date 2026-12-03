@@ -30,6 +30,8 @@ export async function refreshCount(): Promise<void> {
 
 let flight: Promise<void> | null = null;
 let loadedAt = 0;
+/** The list holds this many at most; a full one may be only the latest of a longer inbox. */
+const LIST_CAP = 100;
 /** How long a loaded list counts as fresh for `prefetchInbox`. */
 const FRESH = 15_000;
 
@@ -42,9 +44,15 @@ export function loadInbox(): Promise<void> {
     try {
       const list = (await gql(MY_NOTIFICATIONS, {})).myNotifications;
       inbox.items = list;
-      inbox.count = list.filter((n) => !n.read).length;
-      inbox.known = true;
       loadedAt = Date.now();
+      if (list.length < LIST_CAP) {
+        // The whole inbox is here, so the list is the exact count.
+        inbox.count = list.filter((n) => !n.read).length;
+        inbox.known = true;
+      } else {
+        // Only the latest are here: the API's count covers the rest (the bell said 97 with 199 unread).
+        await refreshCount();
+      }
     } catch (e) {
       inbox.error = e instanceof Error ? e.message : 'Couldn’t load notifications.';
     } finally {
@@ -79,8 +87,10 @@ export async function markRead(ids?: string[]): Promise<boolean> {
   }
   if (inbox.items) {
     const set = ids ? new Set(ids) : null;
+    const now = inbox.items.filter((n) => !n.read && (!set || set.has(n.id))).length;
     inbox.items = inbox.items.map((n) => (!set || set.has(n.id) ? { ...n, read: true } : n));
-    inbox.count = inbox.items.filter((n) => !n.read).length;
+    // Take off what this marked rather than recount the list, which may hold only the latest.
+    inbox.count = set ? Math.max(0, inbox.count - now) : 0;
   } else {
     await refreshCount();
   }

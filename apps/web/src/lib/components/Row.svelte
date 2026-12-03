@@ -20,30 +20,33 @@
     inline?: boolean;
     /** A muted label (a row that is off or not there yet). */
     dim?: boolean;
+    /** One line with an ellipsis, the whole label as its tooltip (a name the user typed). */
+    truncate?: boolean;
     /** The value or control at the right. */
     children?: Snippet;
   };
-  let { label, hint, for: forId, icon, media, inline = false, dim = false, children }: Props = $props();
+  let { label, hint, for: forId, icon, media, inline = false, dim = false, truncate = false, children }: Props = $props();
 </script>
 
 <div class="row" class:inline class:has-lead={!!(icon || media)}>
   {#if media}<span class="lead">{@render media()}</span>{:else if icon}<span class="lead ico"><Icon name={icon} size={16} /></span>{/if}
   <div class="txt">
-    {#if forId}<label class="lbl" class:dim for={forId}>{label}</label>{:else}<span class="lbl" class:dim>{label}</span>{/if}
+    {#if forId}<label class="lbl" class:dim class:trunc={truncate} title={truncate ? label : undefined} for={forId}>{label}</label>{:else}<span class="lbl" class:dim class:trunc={truncate} title={truncate ? label : undefined}>{label}</span>{/if}
     {#if hint}<span class="hint">{#if typeof hint === 'string'}{hint}{:else}{@render hint()}{/if}</span>{/if}
   </div>
   {#if children}<div class="val">{@render children()}</div>{/if}
 </div>
 
 <style>
-  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; row-gap: 8px; min-height: 52px;
+  .row { display: grid; grid-template-columns: minmax(min(12rem, 100%), 1fr) auto; align-items: center; column-gap: 16px; row-gap: 8px; min-height: 52px;
     padding: 10px 0; border-bottom: 1px solid var(--border); }
-  .row.has-lead { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  .row.has-lead { grid-template-columns: 24px minmax(min(12rem, 100%), 1fr) auto; }
   .lead { display: inline-flex; align-items: center; justify-content: center; }
   .ico { color: var(--dim); }
   .txt { display: grid; gap: 2px; min-width: 0; }
   .lbl { font-size: var(--t-ui); font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
   .lbl.dim { color: var(--muted); }
+  .lbl.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The row spans its column (the site is full width); the hint keeps a reading measure. */
   .hint { max-width: 72ch; font-size: var(--t-small); line-height: 1.45; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
   .val { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; text-align: right; }

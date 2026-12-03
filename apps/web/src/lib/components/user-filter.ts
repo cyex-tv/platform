@@ -65,3 +65,9 @@ export async function searchPeople(query: string, signal: AbortSignal): Promise<
   const r = await gql(SEARCH_ACCOUNTS, { query, page: 1, perPage: SUGGESTIONS }, fetchWith(signal));
   return r.searchAccounts.items;
 }
+
+/** The list opens above its field only when its real height does not fit below and there is more room above. */
+export function opensUp(below: number, above: number, height: number): boolean {
+  const need = height + 12; // the 4px gap and an 8px margin to the window edge
+  return need > below && above > below;
+}

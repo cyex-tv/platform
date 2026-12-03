@@ -56,6 +56,23 @@ describe('the list', () => {
   });
 });
 
+describe('an inbox longer than the list', () => {
+  const many = Array.from({ length: 100 }, (_, i) => note(`n${i}`, i >= 97)); // 97 unread in the latest 100
+  it('keeps the API count when the list is only the latest', async () => {
+    api({ list: () => ({ myNotifications: many }), count: () => ({ unreadNotificationCount: 199 }) });
+    await loadInbox();
+    expect(inbox.count).toBe(199);
+  });
+  it('takes marked ones off the API count instead of recounting the list', async () => {
+    api({ list: () => ({ myNotifications: many }), count: () => ({ unreadNotificationCount: 199 }), mark: () => ({}) });
+    await loadInbox();
+    expect(await markRead(['n0', 'n1'])).toBe(true);
+    expect(inbox.count).toBe(197);
+    expect(await markRead()).toBe(true);
+    expect(inbox.count).toBe(0);
+  });
+});
+
 describe('loading ahead (the bell on hover, focus and press)', () => {
   it('asks once however often it is called while the answer is on its way', async () => {
     let done: (v: unknown) => void = () => {};
