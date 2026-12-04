@@ -600,6 +600,60 @@
         }
       }
     },
+    "/v1/avatars/users": {
+      "get": {
+        "tags": [
+          "avatars"
+        ],
+        "summary": "The profile pictures of up to 100 chatters (ADR 0051), for chat clients: `custom` is the\ncyex.tv picture while it shows (a subscriber with a ready picture), with every size and both\nthe animated and still files, and `animated_preferred` (the account's choice; a client may\nlet each viewer pick the platform picture, the still or the animated one); `platform_url` is\nthe Twitch or Kick picture cyex.tv last saw. Only chatters with a cyex.tv account are listed.\nPublic and shared-cacheable for 30 s: a lapsed subscription or a staff removal leaves it\nwithin 90 s at most, and a removed picture's files are deleted and purged at once.",
+        "operationId": "get_user_avatars",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "description": "`twitch` or `kick`.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Platform"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "Up to 100 platform user IDs, comma-separated.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAvatarsResult"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "400": {
+            "description": "`too_many`: more than 100 IDs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/channels/lookup": {
       "post": {
         "tags": [
@@ -1379,6 +1433,118 @@
         }
       }
     },
+    "/v1/me/avatar": {
+      "post": {
+        "tags": [
+          "avatars"
+        ],
+        "summary": "Upload a profile picture (subscribers, ADR 0051).",
+        "description": "PNG, APNG, GIF, WebP or JPEG, up to 8 MB, sides up to 2048 px; animated at most 250 frames,\n15 seconds, and width × height × frames up to 150 million pixels, and at most 2 MB per size\nonce converted. A picture that isn't square is cut to its centred square. Made at 32, 64,\n128 and 256 px (`1x`, `2x`, `4x`, `8x`; an animated one also `_static`), under\n`avatars/{sha256}/`. It becomes your picture at once and shows once `READY` (`myAvatars`);\nthe oldest of 5 kept is dropped. At most 10 uploads an hour.",
+        "operationId": "upload_avatar",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadAvatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted. The picture is `PROCESSING` until its files are made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAvatars"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_form`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`subscription_required`, `avatar_restricted` (staff stopped your uploads; the message says until when), `insufficient_scope` or `bad_origin`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over the byte, side, frame or animated size cap.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_image` (doesn't decode).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: 10 uploads an hour, or the per-IP limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: storage isn't reachable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/meta": {
       "get": {
         "tags": [
@@ -1813,7 +1979,26 @@
             "type": [
               "string",
               "null"
+            ],
+            "description": "The picture the account shows (ADR 0051): its cyex.tv picture (128 px, animated or still\nas the account prefers) while it is a subscriber, else its connection's picture. An\nanimated one ends in `#animated` (the file is the same); its still frame is the same URL\nwith `_static` before `.webp`."
+          },
+          "avatar_custom": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustomAvatar",
+                "description": "Its cyex.tv picture, while it shows (a subscriber with a ready picture set); else null."
+              }
             ]
+          },
+          "avatar_platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The picture of the Twitch or Kick account it goes by, whatever `avatar` shows, so a\nclient can offer the platform picture instead."
           },
           "display_name": {
             "type": "string"
@@ -1952,6 +2137,156 @@
           "pending",
           "approved",
           "denied"
+        ]
+      },
+      "AvatarBlock": {
+        "type": "object",
+        "description": "A running stop on uploading profile pictures, as its account sees it.",
+        "properties": {
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it ends; null for good."
+          }
+        }
+      },
+      "AvatarLimits": {
+        "type": "object",
+        "description": "The upload rules for profile pictures, for the one hint line.",
+        "required": [
+          "max_bytes",
+          "max_side",
+          "max_frames",
+          "max_duration_ms",
+          "history",
+          "uploads_per_hour",
+          "formats"
+        ],
+        "properties": {
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`image/png`, `image/gif`, `image/webp`, `image/jpeg` (APNG is a PNG)."
+          },
+          "history": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many pictures are kept to switch back to.",
+            "minimum": 0
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "max_frames": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "max_side": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "uploads_per_hour": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "AvatarPicture": {
+        "type": "object",
+        "description": "One of your uploaded profile pictures.",
+        "required": [
+          "id",
+          "state",
+          "animated",
+          "width",
+          "height",
+          "created_at",
+          "files"
+        ],
+        "properties": {
+          "animated": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its files couldn't be made (`FAILED`)."
+          },
+          "files": {
+            "$ref": "#/components/schemas/CustomAvatar",
+            "description": "Its files (they load once `READY`)."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AvatarState"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The uploaded file's size, before the centred square was cut.",
+            "minimum": 0
+          }
+        }
+      },
+      "AvatarSize": {
+        "type": "object",
+        "description": "One size of a profile picture.",
+        "required": [
+          "size",
+          "static_url"
+        ],
+        "properties": {
+          "animated_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a still picture."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Width and height in px: 32, 64, 128 or 256.",
+            "minimum": 0
+          },
+          "static_url": {
+            "type": "string"
+          }
+        }
+      },
+      "AvatarState": {
+        "type": "string",
+        "description": "Where a profile picture's files are.",
+        "enum": [
+          "processing",
+          "ready",
+          "failed"
         ]
       },
       "Badge": {
@@ -2252,6 +2587,44 @@
           "badge",
           "paint"
         ]
+      },
+      "CustomAvatar": {
+        "type": "object",
+        "description": "A cyex.tv profile picture's files (ADR 0051): squares of 32, 64, 128 and 256 px.",
+        "required": [
+          "animated",
+          "animated_preferred",
+          "static_url",
+          "sizes"
+        ],
+        "properties": {
+          "animated": {
+            "type": "boolean",
+            "description": "The picture moves. Then `animated_url` and each size's `animated_url` are set."
+          },
+          "animated_preferred": {
+            "type": "boolean",
+            "description": "The account wants the animated version shown (`setAvatarAnimated`). A client may still\nshow the still one (reduced motion, its own setting)."
+          },
+          "animated_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The animated picture, 128 px; null for a still one."
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvatarSize"
+            },
+            "description": "Every size, smallest first."
+          },
+          "static_url": {
+            "type": "string",
+            "description": "The still picture (the first frame of an animated one), 128 px."
+          }
+        }
       },
       "DirectUpload": {
         "type": "object",
@@ -3022,6 +3395,7 @@
           "bad_window",
           "bad_checkout",
           "subscription_required",
+          "avatar_restricted",
           "bad_months",
           "months_taken",
           "cosmetic_in_reward",
@@ -4158,7 +4532,13 @@
             "code": "subscription_required",
             "group": "Cosmetics",
             "meaning": "Only subscribers can show that cosmetic.",
-            "when": "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it."
+            "when": "Picking a subscriber-only badge or paint without a running subscription (403). You keep owning it. Also uploading or picking a custom profile picture without one (ADR 0051)."
+          },
+          {
+            "code": "avatar_restricted",
+            "group": "Cosmetics",
+            "meaning": "Staff stopped this account uploading profile pictures.",
+            "when": "`POST /v1/me/avatar` while a stop placed with `restrictAvatarUploads` runs (403). The message says until when, or that it is for good."
           },
           {
             "code": "bad_months",
@@ -4610,6 +4990,71 @@
             ],
             "format": "int32",
             "description": "The smallest side an upload may have (badges: both sides; paints: the height); null for none."
+          }
+        }
+      },
+      "MyAvatars": {
+        "type": "object",
+        "description": "Your profile pictures (`myAvatars`): what shows, the history, and what you may do.",
+        "required": [
+          "subscribed",
+          "animated",
+          "pictures",
+          "limits"
+        ],
+        "properties": {
+          "animated": {
+            "type": "boolean",
+            "description": "The animated version shows (else its still first frame)."
+          },
+          "blocked": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AvatarBlock",
+                "description": "Set while staff stop you uploading."
+              }
+            ]
+          },
+          "current_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The picture set (null: your connection's picture). It shows only while `subscribed`."
+          },
+          "fallback_avatar": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_platform": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Platform",
+                "description": "The connection whose picture shows when no custom one does."
+              }
+            ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/AvatarLimits"
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvatarPicture"
+            },
+            "description": "Newest first, at most `limits.history`."
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "A subscriber now: uploads, and the picture shows. Otherwise the history is kept and\nshows again on resubscribing."
           }
         }
       },
@@ -5353,6 +5798,19 @@
           }
         }
       },
+      "UploadAvatar": {
+        "type": "object",
+        "description": "Multipart upload (REST only): a profile picture (`POST /v1/me/avatar`).",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      },
       "UploadCosmeticImage": {
         "type": "object",
         "description": "Multipart upload (REST only): a badge or paint picture.",
@@ -5470,6 +5928,51 @@
           }
         }
       },
+      "UserAvatar": {
+        "type": "object",
+        "description": "What one chatter shows (`GET /v1/avatars/users`).",
+        "required": [
+          "platform_user_id"
+        ],
+        "properties": {
+          "custom": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CustomAvatar",
+                "description": "The cyex.tv picture, while it shows; null otherwise."
+              }
+            ]
+          },
+          "platform_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account's picture on that platform, as cyex.tv last saw it."
+          },
+          "platform_user_id": {
+            "type": "string"
+          }
+        }
+      },
+      "UserAvatarsResult": {
+        "type": "object",
+        "required": [
+          "users"
+        ],
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserAvatar"
+            },
+            "description": "Chatters with a cyex.tv account, by `platform_user_id`; unknown IDs are left out."
+          }
+        }
+      },
       "UserCosmetics": {
         "type": "object",
         "description": "What one chatter shows, as IDs from the catalog. Only chatters showing something are listed.",
@@ -5527,6 +6030,10 @@
     {
       "name": "cosmetics",
       "description": "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."
+    },
+    {
+      "name": "avatars",
+      "description": "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."
     },
     {
       "name": "shop",

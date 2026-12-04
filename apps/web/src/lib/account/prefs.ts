@@ -49,6 +49,7 @@ export const KIND_GROUPS: KindGroup[] = [
       k('cosmetic.granted', 'New badge or paint', 'You received a badge or paint from a purchase, code, or staff.'),
       k('cosmetic.revoked', 'Removed', 'A badge or paint was removed from your account, such as after a refund.'),
       k('event_set.earned', 'Event set earned', 'You earned an event set, such as from a claim, a code, or staff.'),
+      k('account.avatar_removed', 'Profile picture removed', 'Staff removed your custom profile picture. Always on.'),
     ],
   },
   {

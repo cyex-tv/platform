@@ -60,6 +60,9 @@ pub struct Profile {
     /// fitted into this many px), cut from the original itself, not from the master, with its
     /// animated file kept up to the cap given here. `None`: no such file.
     pub original: Option<Large>,
+    /// A picture that isn't square is cut to the largest centred square first, every frame the
+    /// same (profile pictures, ADR 0051). `false`: the shape is kept.
+    pub crop_square: bool,
 }
 
 /// The cyex badge size ladder past the chat sizes, with the animated caps: 1, 2 and 4 MB.
@@ -94,6 +97,11 @@ const BADGE_ORIGINAL: Large = Large {
 /// The file name stem of a picture at its own size.
 pub const ORIGINAL_STEM: &str = "original";
 
+/// The largest profile picture, and its master: 256 px (ADR 0051).
+pub const AVATAR_MASTER: u32 = 256;
+/// An animated profile picture file is at most 2 MB at any size (checked at upload on the largest).
+pub const AVATAR_MAX_ANIMATED_BYTES: usize = 2 * 1024 * 1024;
+
 /// The badge master, and the largest badge size: 512 px.
 pub const BADGE_MASTER: u32 = 512;
 /// An animated chat-size badge file (18, 36 or 72 px) is at most 512 KB.
@@ -110,6 +118,7 @@ impl Profile {
         master: None,
         max_animated_scale_bytes: None,
         original: None,
+        crop_square: false,
     };
     /// Chat badges (ADR 0015), the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`,
     /// `4x`, as chat badges are), then 128, 256 and 512 px, all scaled from one 512 px master.
@@ -123,6 +132,7 @@ impl Profile {
         master: Some(BADGE_MASTER),
         max_animated_scale_bytes: Some(BADGE_MAX_ANIMATED_CHAT_BYTES),
         original: Some(BADGE_ORIGINAL),
+        crop_square: false,
     };
     /// Paint images (ADR 0015, 0026): 64 px tall at 1x, then 2x and 4x (128 and 256 px), then
     /// `512` (512 px tall), up to 8:1. Each size is scaled from the original, never above it.
@@ -134,6 +144,21 @@ impl Profile {
         master: None,
         max_animated_scale_bytes: None,
         original: None,
+        crop_square: false,
+    };
+
+    /// Profile pictures (ADR 0051): squares of 32, 64, 128 and 256 px (`1x`, `2x`, `4x`, `8x`),
+    /// all from one 256 px master of the centred square, so every size is the size its name says.
+    /// Every size animates, each animated file at most [`AVATAR_MAX_ANIMATED_BYTES`].
+    pub const AVATAR: Self = Self {
+        base_height: 32,
+        scales: &[1, 2, 4, 8],
+        max_aspect: 1,
+        large: &[],
+        master: Some(AVATAR_MASTER),
+        max_animated_scale_bytes: Some(AVATAR_MAX_ANIMATED_BYTES),
+        original: None,
+        crop_square: true,
     };
 
     /// The badge sizes as configured (`CYEX_TV_LIMIT_BADGE_*`, see [`crate::config`]); [`Self::BADGE`]
@@ -584,17 +609,18 @@ fn run(
     let avis_on = !check_only;
     let mut avis_time = std::time::Duration::ZERO;
 
-    let (canvas, frames) = decode_frames(bytes, limits, &mut |canvas, frame, delay| {
+    let (canvas, frames) = decode_frames(bytes, limits, &mut |_, frame, delay| {
         if cancelled() {
             return Err(MediaError::Cancelled);
         }
+        // A profile that wants squares gets the centred square of every frame.
+        let frame = square_of(profile, &frame).unwrap_or(frame);
+        let (cw, ch) = frame.dimensions();
         if scales.is_empty() {
             // The check resizes straight from the original: the 72 px file comes out the same
             // size in bytes, without scaling every frame to the master first.
-            master = profile
-                .master_size(canvas.width, canvas.height)
-                .filter(|_| !check_only);
-            let mut steps = profile.steps(canvas.width, canvas.height);
+            master = profile.master_size(cw, ch).filter(|_| !check_only);
+            let mut steps = profile.steps(cw, ch);
             if check_only {
                 steps.retain(|s| s.required);
                 steps.drain(..steps.len().saturating_sub(1));
@@ -815,6 +841,17 @@ fn run(
         webp,
         avif,
     })
+}
+
+/// The largest centred square of `frame` when `profile` crops to squares and the frame isn't one.
+fn square_of(profile: &Profile, frame: &RgbaImage) -> Option<RgbaImage> {
+    let (w, h) = frame.dimensions();
+    if !profile.crop_square || w == h {
+        return None;
+    }
+    let side = w.min(h);
+    let (x, y) = ((w - side) / 2, (h - side) / 2);
+    Some(image::imageops::crop_imm(frame, x, y, side, side).to_image())
 }
 
 /// Feeds one frame at a size to its animated AVIF: the first is held until a second shows the

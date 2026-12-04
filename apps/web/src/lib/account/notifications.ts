@@ -122,6 +122,9 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       return d.enabled === true
         ? { icon: 'check', text: 'Staff gave your account instant approval. Your uploads are approved without waiting for review, and your upload standing is paused.', href: null }
         : { icon: 'x', text: 'Staff removed instant approval from your account. Your upload standing counts again from where it was.', href: null };
+    // Staff removed your custom profile picture (ADR 0051); your Twitch or Kick picture shows.
+    case 'account.avatar_removed':
+      return { icon: 'image', text: withReason('Staff removed your profile picture. Your Twitch or Kick picture shows instead.', reason), href: null };
     case 'emote.rejected':
       return {
         icon: 'x',

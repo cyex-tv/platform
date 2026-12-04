@@ -106,6 +106,15 @@ pub struct Me {
     #[serde(default)]
     #[schema(required = false)]
     pub subscribed: bool,
+    /// The picture you show (ADR 0051): your cyex.tv picture while you subscribe, else the
+    /// picture of the connection you go by. `identities` keep their own platform pictures.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub avatar: Option<String>,
+    /// Your cyex.tv picture's files, while it shows.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub avatar_custom: Option<CustomAvatar>,
 }
 
 /// A deleted account that can still be restored (ADR 0019), for the page signing in to it opens.
@@ -199,7 +208,48 @@ pub struct AccountSummary {
     /// The account's Snowflake ID, as decimal digits (ADR 0027). Its old ULID is still taken as input.
     pub id: String,
     pub display_name: String,
+    /// The picture the account shows (ADR 0051): its cyex.tv picture (128 px, animated or still
+    /// as the account prefers) while it is a subscriber, else its connection's picture. An
+    /// animated one ends in `#animated` (the file is the same); its still frame is the same URL
+    /// with `_static` before `.webp`.
     pub avatar: Option<String>,
+    /// Its cyex.tv picture, while it shows (a subscriber with a ready picture set); else null.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub avatar_custom: Option<CustomAvatar>,
+    /// The picture of the Twitch or Kick account it goes by, whatever `avatar` shows, so a
+    /// client can offer the platform picture instead.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub avatar_platform: Option<String>,
+}
+
+/// A cyex.tv profile picture's files (ADR 0051): squares of 32, 64, 128 and 256 px.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CustomAvatar {
+    /// The picture moves. Then `animated_url` and each size's `animated_url` are set.
+    pub animated: bool,
+    /// The account wants the animated version shown (`setAvatarAnimated`). A client may still
+    /// show the still one (reduced motion, its own setting).
+    pub animated_preferred: bool,
+    /// The still picture (the first frame of an animated one), 128 px.
+    pub static_url: String,
+    /// The animated picture, 128 px; null for a still one.
+    pub animated_url: Option<String>,
+    /// Every size, smallest first.
+    pub sizes: Vec<AvatarSize>,
+}
+
+/// One size of a profile picture.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct AvatarSize {
+    /// Width and height in px: 32, 64, 128 or 256.
+    pub size: u32,
+    pub static_url: String,
+    /// Null for a still picture.
+    pub animated_url: Option<String>,
 }
 
 // Account editors (ADR 0014)
@@ -2893,4 +2943,143 @@ mod file_url_tests {
         assert_eq!(out["url"], "https://cdn/x/1x.webp");
         assert_eq!(out["mime"], "image/webp");
     }
+}
+
+// Profile pictures (ADR 0051)
+
+/// Where a profile picture's files are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum AvatarState {
+    /// Uploaded; its files are being made (seconds).
+    Processing,
+    Ready,
+    /// Its files couldn't be made (`error` says why). The picture shown before stays.
+    Failed,
+}
+
+impl AvatarState {
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "ready" => Self::Ready,
+            "failed" => Self::Failed,
+            _ => Self::Processing,
+        }
+    }
+}
+
+/// One of your uploaded profile pictures.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct AvatarPicture {
+    pub id: String,
+    pub state: AvatarState,
+    /// Why its files couldn't be made (`FAILED`).
+    pub error: Option<String>,
+    pub animated: bool,
+    /// The uploaded file's size, before the centred square was cut.
+    pub width: u32,
+    pub height: u32,
+    pub created_at: String,
+    /// Its files (they load once `READY`).
+    pub files: CustomAvatar,
+}
+
+/// The upload rules for profile pictures, for the one hint line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct AvatarLimits {
+    pub max_bytes: u64,
+    pub max_side: u32,
+    pub max_frames: u32,
+    pub max_duration_ms: u64,
+    /// How many pictures are kept to switch back to.
+    pub history: u32,
+    pub uploads_per_hour: u32,
+    /// `image/png`, `image/gif`, `image/webp`, `image/jpeg` (APNG is a PNG).
+    pub formats: Vec<String>,
+}
+
+/// A running stop on uploading profile pictures, as its account sees it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct AvatarBlock {
+    /// When it ends; null for good.
+    pub until: Option<String>,
+}
+
+/// Your profile pictures (`myAvatars`): what shows, the history, and what you may do.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct MyAvatars {
+    /// A subscriber now: uploads, and the picture shows. Otherwise the history is kept and
+    /// shows again on resubscribing.
+    pub subscribed: bool,
+    /// The picture set (null: your connection's picture). It shows only while `subscribed`.
+    pub current_id: Option<String>,
+    /// The animated version shows (else its still first frame).
+    pub animated: bool,
+    /// Newest first, at most `limits.history`.
+    pub pictures: Vec<AvatarPicture>,
+    /// The connection whose picture shows when no custom one does.
+    pub fallback_platform: Option<Platform>,
+    pub fallback_avatar: Option<String>,
+    /// Set while staff stop you uploading.
+    pub blocked: Option<AvatarBlock>,
+    pub limits: AvatarLimits,
+}
+
+/// A stop on uploading profile pictures, as staff see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct AvatarRestriction {
+    pub id: String,
+    /// When it ends; null for good.
+    pub until: Option<String>,
+    pub reason: String,
+    pub created_by: Option<AccountSummary>,
+    pub created_at: String,
+    pub lifted_at: Option<String>,
+    pub lifted_by: Option<AccountSummary>,
+    /// Running now.
+    pub active: bool,
+}
+
+/// An account's profile picture, as staff see it (`accountAvatar`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct AdminAvatar {
+    /// The picture set, whether or not it shows now.
+    pub current: Option<AvatarPicture>,
+    /// It shows now (set, ready, subscriber).
+    pub shown: bool,
+    /// How many pictures the account keeps.
+    pub pictures: u32,
+    /// The running stop on uploading, if any.
+    pub restriction: Option<AvatarRestriction>,
+}
+
+/// What one chatter shows (`GET /v1/avatars/users`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct UserAvatar {
+    pub platform_user_id: String,
+    /// The account's picture on that platform, as cyex.tv last saw it.
+    pub platform_url: Option<String>,
+    /// The cyex.tv picture, while it shows; null otherwise.
+    pub custom: Option<CustomAvatar>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UserAvatarsResult {
+    /// Chatters with a cyex.tv account, by `platform_user_id`; unknown IDs are left out.
+    pub users: Vec<UserAvatar>,
+}
+
+/// Multipart upload (REST only): a profile picture (`POST /v1/me/avatar`).
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct UploadAvatar {
+    #[schema(value_type = String, format = Binary)]
+    pub file: Vec<u8>,
 }

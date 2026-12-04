@@ -284,8 +284,8 @@ fn to_json<T: serde::Serialize>(value: &T) -> ApiResult<Value> {
 /// Everything about the caller's account, as one JSON document: the account, identities,
 /// sessions (no tokens), channels, emotes in every state with their tags, sets with their emotes
 /// and editors, account editors both ways, cosmetics owned and shown, roles, reports filed,
-/// notifications, shop orders (bought and received), redeemed codes, hidden lists
-/// and the account's own preferences (notification kinds off, pop-ups off, collection shown).
+/// notifications, shop orders (bought and received), redeemed codes, profile pictures and
+/// upload stops on them, hidden lists and the account's own preferences (notification kinds off, pop-ups off, collection shown).
 /// Website only
 /// (`website_only` with an app token). 5 an hour. Audited (`account.exported`, no content).
 pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
@@ -474,6 +474,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
             })
         })
         .collect();
+    let (profile_pictures, avatar_restrictions) = export_avatars(&mut conn, account_id).await?;
     drop(conn);
     let cosmetics_out = to_json(&crate::cosmetics::my_cosmetics(state, caller, None).await?)?;
 
@@ -501,6 +502,8 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "orders": orders_out,
         "subscription_gifts": gifts_out,
         "code_redemptions": redemptions_out,
+        "profile_pictures": profile_pictures,
+        "avatar_restrictions": avatar_restrictions,
         "hidden_emotes": lists["hidden_emotes"],
         "hidden_creators": lists["hidden_creators"],
         "preferences": {
@@ -518,6 +521,47 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
     )
     .await?;
     serde_json::to_string(&doc).map_err(|_| ApiError::internal())
+}
+
+/// The account's profile pictures (newest first, which shows, whether the animated version
+/// shows) and the stops on uploading them (the reason, not who placed them).
+async fn export_avatars(conn: &mut PgConnection, account_id: Uuid) -> ApiResult<(Value, Value)> {
+    use cyex_tv_db::avatars as avatars_db;
+    let choice = avatars_db::choice(conn, account_id)
+        .await
+        .map_err(db_error)?;
+    let pictures: Vec<Value> = avatars_db::list(conn, account_id)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .map(|a| {
+            json!({
+                "id": ids::to_text(a.id),
+                "sha256": avatars_db::hex(&a.sha256),
+                "state": a.state,
+                "animated": a.animated,
+                "current": choice.current_avatar_id == Some(a.id),
+                "uploaded_at": views::time(a.created_at),
+            })
+        })
+        .collect();
+    let stops: Vec<Value> = avatars_db::restrictions(conn, account_id)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .map(|r| {
+            json!({
+                "reason": r.reason,
+                "placed_at": views::time(r.created_at),
+                "until": r.until.map(views::time),
+                "lifted_at": r.lifted_at.map(views::time),
+            })
+        })
+        .collect();
+    Ok((
+        json!({ "show_animated": choice.avatar_animated, "pictures": pictures }),
+        Value::Array(stops),
+    ))
 }
 
 /// The account's orders, bought and received, newest first. Paddle's transaction ID is the only

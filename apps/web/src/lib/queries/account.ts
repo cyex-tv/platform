@@ -10,6 +10,7 @@ export const ME = graphql(`
       displayPlatform
       importPromptSeen
       subscribed
+      avatar
       identities {
         platform
         platformUserId

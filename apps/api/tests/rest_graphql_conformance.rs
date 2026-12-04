@@ -1000,6 +1000,8 @@ fn rest_keys_are_the_graphql_fields_by_the_rules() {
                 id: "1".into(),
                 display_name: "x".into(),
                 avatar: Some("a".into()),
+                avatar_custom: None,
+                avatar_platform: Some("a".into()),
             })
             .unwrap(),
         ),

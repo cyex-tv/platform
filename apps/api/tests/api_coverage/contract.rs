@@ -1760,6 +1760,57 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(os, "DeletePaint", json!({ "id": image_paint })).await;
     c.op(os, "DeleteBadge", json!({ "id": badge })).await;
 
+    // Profile pictures (ADR 0051): the owner and the staff target subscribe, upload (REST, as
+    // the site sends it), pick, switch the animation; the owner moderates the target's.
+    for who in [o.id, t.id] {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::subscriptions::grant(
+            &mut conn,
+            who,
+            30,
+            cyex_tv_db::subscriptions::Source {
+                kind: "staff",
+                code_id: None,
+                batch_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    for (who, seed) in [(os, 21u8), (ts, 22u8)] {
+        let r = w
+            .post_form(who, "/v1/me/avatar", form(&[], Some(&png(96, 64, seed))))
+            .await;
+        c.check(
+            r.status == StatusCode::ACCEPTED && r.body["pictures"][0]["id"].is_string(),
+            format!("POST /v1/me/avatar: {} {}", r.status, r.body),
+        );
+    }
+    let avatar = c
+        .id(os, "MyAvatars", json!({}), "/myAvatars/pictures/0/id")
+        .await;
+    c.op(os, "SetAvatar", json!({ "id": null })).await;
+    c.op(os, "SetAvatar", json!({ "id": avatar })).await;
+    c.op(os, "SetAvatarAnimated", json!({ "animated": false }))
+        .await;
+    c.op(os, "AccountAvatar", json!({ "accountId": t.tid() }))
+        .await;
+    c.op(
+        os,
+        "RestrictAvatarUploads",
+        json!({ "accountId": t.tid(), "reason": "contract", "until": null, "removeCurrent": false }),
+    )
+    .await;
+    c.op(os, "LiftAvatarRestriction", json!({ "accountId": t.tid() }))
+        .await;
+    c.op(
+        os,
+        "RemoveAccountAvatar",
+        json!({ "accountId": t.tid(), "reason": "contract" }),
+    )
+    .await;
+    c.op(os, "DeleteAvatar", json!({ "id": avatar })).await;
+
     // Deleting an account, and undoing it from a restorable site session.
     c.op(vs, "DeleteAccount", json!({ "confirm": v.login }))
         .await;

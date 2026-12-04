@@ -440,15 +440,13 @@ async fn batch_views(conn: &mut PgConnection, rows: &[BatchRow]) -> ApiResult<Ve
 
 fn summary(map: &std::collections::HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountSummary {
     match map.get(&id) {
-        Some(s) => AccountSummary {
-            id: ids::to_text(s.account_id),
-            display_name: s.display_name.clone(),
-            avatar: s.avatar.clone(),
-        },
+        Some(s) => AccountSummary::from(s),
         None => AccountSummary {
             id: ids::to_text(id),
             display_name: String::new(),
             avatar: None,
+            avatar_custom: None,
+            avatar_platform: None,
         },
     }
 }

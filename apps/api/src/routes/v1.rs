@@ -27,6 +27,7 @@ use cyex_tv_shared::model::{
     SetsLookup, SetsLookupResult, UploadCosmeticImage, UploadEmote, UserCosmeticsQuery,
     UserCosmeticsResult,
 };
+use cyex_tv_shared::model::{MyAvatars, UploadAvatar, UserAvatarsResult};
 use cyex_tv_shared::upload::{CosmeticImageUploaded, EmoteUploaded, LimitsUsed};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -38,7 +39,7 @@ use std::sync::Arc;
 
 use crate::read_cache::{self, Body};
 use crate::state::{AppState, MaybeCaller};
-use crate::{catalog, cosmetics, moderation, shop, upload};
+use crate::{avatars, catalog, cosmetics, moderation, shop, upload};
 
 /// The upload body may be a little over the 8 MB emote file limit (multipart framing, the name
 /// and tags); anything beyond this is cut off before it is read. The biggest of the configured
@@ -55,6 +56,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     let upload = OpenApiRouter::new()
         .routes(routes!(upload_emote))
         .routes(routes!(upload_cosmetic_image))
+        .routes(routes!(upload_avatar))
         .layer(DefaultBodyLimit::max(upload_body_limit()));
     let webhook = OpenApiRouter::new()
         .routes(routes!(paddle_webhook))
@@ -79,6 +81,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_event))
         .routes(routes!(get_cosmetics))
         .routes(routes!(get_user_cosmetics))
+        .routes(routes!(get_user_avatars))
 }
 
 // Auth
@@ -587,6 +590,69 @@ async fn upload_cosmetic_image(
     ))
 }
 
+/// Upload a profile picture (subscribers, ADR 0051).
+///
+/// PNG, APNG, GIF, WebP or JPEG, up to 8 MB, sides up to 2048 px; animated at most 250 frames,
+/// 15 seconds, and width × height × frames up to 150 million pixels, and at most 2 MB per size
+/// once converted. A picture that isn't square is cut to its centred square. Made at 32, 64,
+/// 128 and 256 px (`1x`, `2x`, `4x`, `8x`; an animated one also `_static`), under
+/// `avatars/{sha256}/`. It becomes your picture at once and shows once `READY` (`myAvatars`);
+/// the oldest of 5 kept is dropped. At most 10 uploads an hour.
+#[utoipa::path(
+    post,
+    path = "/v1/me/avatar",
+    tag = "avatars",
+    request_body(content = UploadAvatar, content_type = "multipart/form-data"),
+    responses(
+        (status = 202, description = "Accepted. The picture is `PROCESSING` until its files are made.", body = MyAvatars),
+        (status = 400, description = "`bad_form`.", body = ErrorBody),
+        (status = 401, description = "`signed_out`.", body = ErrorBody),
+        (status = 403, description = "`subscription_required`, `avatar_restricted` (staff stopped your uploads; the message says until when), `insufficient_scope` or `bad_origin`.", body = ErrorBody),
+        (status = 413, description = "`too_large`: over the byte, side, frame or animated size cap.", body = ErrorBody),
+        (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.", body = ErrorBody),
+        (status = 422, description = "`invalid_image` (doesn't decode).", body = ErrorBody),
+        (status = 429, description = "`rate_limited`: 10 uploads an hour, or the per-IP limit.", body = ErrorBody),
+        (status = 503, description = "`unavailable`: storage isn't reachable.", body = ErrorBody)
+    )
+)]
+async fn upload_avatar(
+    State(state): State<AppState>,
+    MaybeCaller(caller): MaybeCaller,
+    mut form: Multipart,
+) -> ApiResult<(StatusCode, Json<MyAvatars>)> {
+    let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
+    no_app_scope(&caller)?;
+    // Refuse a non-subscriber or a stopped account before taking in up to 8 MB.
+    {
+        let mut conn = crate::errors::conn(&state).await?;
+        avatars::may_upload(&mut conn, caller.account_id).await?;
+    }
+    let limits = cyex_tv_media::AvatarRules::limits();
+    let bad_form = |message: &str| ApiError::new(StatusCode::BAD_REQUEST, "bad_form", message);
+    let mut file: Option<Vec<u8>> = None;
+    while let Some(mut field) = form.next_field().await.map_err(|err| {
+        if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            upload::too_large_for(&limits)
+        } else {
+            bad_form("Couldn't read the form data.")
+        }
+    })? {
+        match field.name() {
+            Some("file") if file.is_none() => {
+                file = Some(file_field(&mut field, bad_form, limits, &limits).await?);
+            }
+            _ => {
+                return Err(bad_form(
+                    "Unknown or duplicate form field. Allowed field: file.",
+                ));
+            }
+        }
+    }
+    let file = file.ok_or_else(|| bad_form("Attach the image as `file`."))?;
+    let mine = avatars::upload(&state, &caller, file.into()).await?;
+    Ok((StatusCode::ACCEPTED, Json(mine)))
+}
+
 // Chat-client reads: public, no auth, `ETag` and `Cache-Control`.
 
 /// How one read may be cached (API review 2026-11-26, item 10). One table, [`ReadCache`]'s
@@ -641,6 +707,10 @@ impl ReadCache {
     };
     /// What chatters show; changes come as `user.cosmetics_updated`.
     const USER_COSMETICS: Self = Self::new(30, 60, 600);
+    /// What chatters' profile pictures are (ADR 0051): as short as cosmetics for users, so a
+    /// lapsed subscription or a removed picture is gone from it within 30 s (90 s from a cache
+    /// serving stale while it fetches).
+    const USER_AVATARS: Self = Self::new(30, 60, 600);
 
     /// The `Cache-Control` of a public answer.
     fn public_header(self) -> String {
@@ -1361,6 +1431,43 @@ async fn get_user_cosmetics(
         &headers,
         &UserCosmeticsResult { users },
         ReadCache::USER_COSMETICS,
+    )
+}
+
+/// The profile pictures of up to 100 chatters (ADR 0051), for chat clients: `custom` is the
+/// cyex.tv picture while it shows (a subscriber with a ready picture), with every size and both
+/// the animated and still files, and `animated_preferred` (the account's choice; a client may
+/// let each viewer pick the platform picture, the still or the animated one); `platform_url` is
+/// the Twitch or Kick picture cyex.tv last saw. Only chatters with a cyex.tv account are listed.
+/// Public and shared-cacheable for 30 s: a lapsed subscription or a staff removal leaves it
+/// within 90 s at most, and a removed picture's files are deleted and purged at once.
+#[utoipa::path(
+    get,
+    path = "/v1/avatars/users",
+    tag = "avatars",
+    params(UserCosmeticsQuery),
+    responses(
+        (status = 200, body = UserAvatarsResult),
+        (status = 304, description = "Not modified."),
+        (status = 400, description = "`too_many`: more than 100 IDs.", body = ErrorBody)
+    )
+)]
+async fn get_user_avatars(
+    State(state): State<AppState>,
+    Query(query): Query<UserCosmeticsQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let ids: Vec<String> = query
+        .ids
+        .split(',')
+        .map(str::to_owned)
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    let users = avatars::user_avatars(&state, query.platform, &ids).await?;
+    cached(
+        &headers,
+        &UserAvatarsResult { users },
+        ReadCache::USER_AVATARS,
     )
 }
 

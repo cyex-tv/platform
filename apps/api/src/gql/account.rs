@@ -34,6 +34,11 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
     let permissions = catalog::permissions_of(&mut conn, caller)
         .await
         .map_err(api_error)?;
+    let shown = cyex_tv_db::reads::summaries(&mut conn, &[account.id])
+        .await
+        .map_err(internal)?
+        .get(&account.id)
+        .map(cyex_tv_shared::model::AccountSummary::from);
     let display_platform = accounts::display_platform(&mut conn, account.id)
         .await
         .map_err(internal)?;
@@ -84,6 +89,8 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
         subscribed: cyex_tv_db::subscriptions::has_period(&mut conn, account.id)
             .await
             .map_err(internal)?,
+        avatar: shown.as_ref().and_then(|s| s.avatar.clone()),
+        avatar_custom: shown.and_then(|s| s.avatar_custom),
     })
 }
 
