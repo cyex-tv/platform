@@ -936,3 +936,41 @@ async fn staff_refund_a_gift_through_polar_once() {
     assert_eq!(list[1]["buyer"]["id"], buyer.tid().as_str());
     w.close().await;
 }
+
+#[tokio::test]
+async fn the_ten_year_cap_counts_open_gifts_and_is_audited_when_payments_pass_it() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let a = w.user("700").await;
+    let b = w.user("701").await;
+    let to = w.user("702").await;
+    w.sql(
+        "INSERT INTO account_subscriptions (id, account_id, plan, source, starts_at, ends_at)
+         VALUES (gen_random_uuid(), $1, 'subscriber', 'staff', now(), now() + interval '3250 days')",
+        to.id,
+    )
+    .await;
+    // One open year fits; a second year from someone else would pass ten years.
+    let (checkout, gift) = w.gift(&a, &to, "YEAR", false).await;
+    let r = w
+        .gql(Some(&b), GIFT, json!({ "to": to.tid(), "kind": "YEAR" }))
+        .await;
+    assert_eq!(code(&r), "gift_limit_reached", "{r}");
+    // Its own open checkout is still handed out again.
+    assert_eq!(w.gift(&a, &to, "YEAR", false).await.0, checkout);
+
+    // Time added meanwhile: the payment still gives the days, and staff are told.
+    w.sql(
+        "UPDATE account_subscriptions SET ends_at = now() + interval '3600 days' WHERE account_id = $1",
+        to.id,
+    )
+    .await;
+    let mut order = gift_order(&checkout, "order_c1", GIFT_YEAR);
+    order["total_amount"] = json!(3990);
+    assert_eq!(w.hook("c1", "order.paid", order).await, StatusCode::OK);
+    assert_eq!(w.status(&gift).await, "paid");
+    assert_eq!(w.periods(to.id).await.len(), 2);
+    assert_eq!(w.audits("shop.gift_over_cap").await.len(), 1);
+    w.close().await;
+}

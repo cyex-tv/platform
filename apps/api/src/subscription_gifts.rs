@@ -114,10 +114,11 @@ pub fn limit_of(raw: Option<i32>) -> ApiResult<i64> {
 /// Checks, in this order: gifting is set up (`gift_unavailable`); the checkout rate limit; the
 /// ID reads as one (else `recipient_not_found`); it isn't the caller (`self_gift`); the
 /// recipient is a live account, not deleted or blocked (`recipient_not_found`, the same answer
-/// for each); their queued time stays within ten years (`gift_limit_reached`). Then, one start
-/// per buyer at a time: an open checkout for the same recipient, kind and anonymity is handed
+/// for each); their queued time with the gifts to them still open stays within ten years
+/// (`gift_limit_reached`). An open checkout for the same recipient, kind and anonymity is handed
 /// out again; more than three open ones are refused (`too_many_open_gifts`); else Polar makes
-/// the checkout and our row binds the recipient, anonymity and product to its ID.
+/// the checkout (no connection held) and our row, saved under the buyer's lock after the checks
+/// again, binds the recipient, anonymity and product to its ID.
 pub async fn start_gift(
     state: &AppState,
     caller: &Caller,
@@ -146,55 +147,21 @@ pub async fn start_gift(
     if !live {
         return Err(recipient_not_found());
     }
-    let queued = subscriptions::ends_at(&mut conn, recipient)
-        .await
-        .map_err(db_error)?;
-    if over_cap(queued, kind.days(), Utc::now()) {
-        return Err(conflict(
-            "gift_limit_reached",
-            "They have ten years of subscription queued already. A gift can't add more.",
-        ));
+    // The same gift's open checkout adds nothing: handed out again before the cap is counted.
+    if let Some(open) = reusable(&mut conn, caller, recipient, kind, anonymous, &product).await? {
+        return Ok(open);
     }
-
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    if !db::try_lock_buyer(&mut tx, caller.account_id)
-        .await
-        .map_err(db_error)?
-    {
-        return Err(conflict(
-            "checkout_busy",
-            "A gift checkout of yours is starting already. Try again in a moment.",
-        ));
-    }
-    if let Some(open) = db::reusable(
-        &mut tx,
-        caller.account_id,
-        recipient,
-        kind,
-        anonymous,
-        &product,
-    )
-    .await
-    .map_err(db_error)?
-        && let Some(url) = open.checkout_url
-    {
-        return Ok(SubscriptionCheckout {
-            transaction_id: open.checkout_id,
-            checkout_url: url,
-            provider: "polar".to_owned(),
-            gift_id: Some(ids::to_text(open.id)),
-        });
-    }
-    if db::open_count(&mut tx, caller.account_id)
+    check_cap(&mut conn, recipient, kind).await?;
+    if db::open_count(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?
         >= db::MAX_OPEN
     {
-        return Err(conflict(
-            "too_many_open_gifts",
-            "You have three gift checkouts open. Finish or wait for one of them first.",
-        ));
+        return Err(too_many_open());
     }
+    // No connection is held while Polar makes the checkout.
+    drop(conn);
+
     let gift_id = ids::new_id();
     let origin = state.auth.config().site_origin();
     let success = format!("{origin}/me/subscription?gift={{CHECKOUT_ID}}");
@@ -220,8 +187,26 @@ pub async fn start_gift(
         .as_deref()
         .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
         .map(|at| at.with_timezone(&Utc));
-    // The payment is matched to this row by the checkout ID only. When saving fails the
-    // checkout is never handed out (a payment of it would be audited and refunded by staff).
+
+    // Saved under the buyer's lock, with the checks again: another start may have finished
+    // while Polar answered. A checkout that isn't saved is never handed out (a payment of it
+    // would be audited as `shop.gift_order_unknown` for staff to refund).
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    db::lock_buyer(&mut tx, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    if let Some(open) = reusable(&mut tx, caller, recipient, kind, anonymous, &product).await? {
+        return Ok(open);
+    }
+    if db::open_count(&mut tx, caller.account_id)
+        .await
+        .map_err(db_error)?
+        >= db::MAX_OPEN
+    {
+        return Err(too_many_open());
+    }
+    check_cap(&mut tx, recipient, kind).await?;
     let saved = db::insert(
         &mut tx,
         db::NewGift {
@@ -257,6 +242,55 @@ pub async fn start_gift(
     })
 }
 
+fn too_many_open() -> ApiError {
+    conflict(
+        "too_many_open_gifts",
+        "You have three gift checkouts open. Finish or wait for one of them first.",
+    )
+}
+
+/// `gift_limit_reached` when the recipient's queued time, the gifts to them still open for
+/// payment and this one would reach past [`MAX_QUEUED_DAYS`].
+async fn check_cap(conn: &mut PgConnection, recipient: Uuid, kind: Kind) -> ApiResult<()> {
+    let queued = subscriptions::ends_at(conn, recipient)
+        .await
+        .map_err(db_error)?;
+    let pending = db::pending_days_for(conn, recipient)
+        .await
+        .map_err(db_error)?;
+    let days = i32::try_from(pending)
+        .unwrap_or(i32::MAX)
+        .saturating_add(kind.days());
+    if over_cap(queued, days, Utc::now()) {
+        return Err(conflict(
+            "gift_limit_reached",
+            "They have ten years of subscription queued already. A gift can't add more.",
+        ));
+    }
+    Ok(())
+}
+
+/// The buyer's open checkout for the same gift, handed out again.
+async fn reusable(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    recipient: Uuid,
+    kind: Kind,
+    anonymous: bool,
+    product: &str,
+) -> ApiResult<Option<SubscriptionCheckout>> {
+    let open = db::reusable(conn, caller.account_id, recipient, kind, anonymous, product)
+        .await
+        .map_err(db_error)?;
+    Ok(open.and_then(|g| {
+        g.checkout_url.map(|url| SubscriptionCheckout {
+            transaction_id: g.checkout_id,
+            checkout_url: url,
+            provider: "polar".to_owned(),
+            gift_id: Some(ids::to_text(g.id)),
+        })
+    }))
+}
 fn checkout_failed() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -284,46 +318,46 @@ pub async fn received(
 ) -> ApiResult<Vec<ReceivedGift>> {
     let limit = limit_of(limit)?;
     let mut conn = errors::conn(state).await?;
-    let rows = db::received(&mut conn, caller.account_id, limit)
+    let rows = db::received_with_periods(&mut conn, caller.account_id, limit)
         .await
         .map_err(db_error)?;
     let named: Vec<Uuid> = rows
         .iter()
-        .filter(|g| !g.anonymous)
-        .filter_map(|g| g.buyer_id)
+        .filter(|r| !r.gift.anonymous)
+        .filter_map(|r| r.gift.buyer_id)
         .collect();
     let parties = db::parties(&mut conn, &named).await.map_err(db_error)?;
     let now = Utc::now();
-    let mut out = Vec::with_capacity(rows.len());
-    for g in rows {
-        let period = subscriptions::of_gift(&mut conn, g.id)
-            .await
-            .map_err(db_error)?;
-        let state = match (&period, g.status.as_str()) {
-            (_, db::REFUNDED) => ReceivedGiftState::Refunded,
-            (Some(p), _) if p.revoked_at.is_some() => ReceivedGiftState::Refunded,
-            (Some(p), _) if p.starts_at > now => ReceivedGiftState::Queued,
-            (Some(p), _) if p.ends_at > now => ReceivedGiftState::Running,
-            _ => ReceivedGiftState::Ended,
-        };
-        let from = if g.anonymous {
-            None
-        } else {
-            g.buyer_id.and_then(|b| parties.get(&b)).map(party_view)
-        };
-        out.push(ReceivedGift {
-            id: ids::to_text(g.id),
-            kind: kind_view(&g.kind),
-            from,
-            anonymous: g.anonymous,
-            starts_at: period.as_ref().map(|p| time(p.starts_at)),
-            ends_at: period.as_ref().map(|p| time(p.ends_at)),
-            state,
-        });
-    }
-    Ok(out)
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let g = &r.gift;
+            let state = if g.status == db::REFUNDED || r.revoked_at.is_some() {
+                ReceivedGiftState::Refunded
+            } else if r.starts_at > now {
+                ReceivedGiftState::Queued
+            } else if r.ends_at > now {
+                ReceivedGiftState::Running
+            } else {
+                ReceivedGiftState::Ended
+            };
+            let from = if g.anonymous {
+                None
+            } else {
+                g.buyer_id.and_then(|b| parties.get(&b)).map(party_view)
+            };
+            ReceivedGift {
+                id: ids::to_text(g.id),
+                kind: kind_view(&g.kind),
+                from,
+                anonymous: g.anonymous,
+                starts_at: Some(time(r.starts_at)),
+                ends_at: Some(time(r.ends_at)),
+                state,
+            }
+        })
+        .collect())
 }
-
 /// `mySentGifts`: gifts you bought, newest first, pending ones too.
 pub async fn sent(
     state: &AppState,

@@ -213,6 +213,25 @@ pub async fn order_paid(conn: &mut PgConnection, gift: GiftRow, data: &Value) ->
         tracing::error!(gift = %gift.id, "gift period existed before its payment");
         return Ok(());
     };
+    // Several gifts paid at once can reach past the ten years `startGiftCheckout` allows. The
+    // buyer paid, so the days are given; staff are told.
+    if period.ends_at
+        > chrono::Utc::now() + chrono::Duration::days(crate::subscription_gifts::MAX_QUEUED_DAYS)
+    {
+        tracing::warn!(gift = %gift.id, "gift reaches past the ten-year cap; given anyway");
+        record_audit(
+            conn,
+            None,
+            Audit::new("shop.gift_over_cap", "subscription_gift", &target(&gift)).change(
+                None,
+                Some(json!({
+                    "recipient_id": ids::to_text(recipient),
+                    "ends_at": time(period.ends_at),
+                })),
+            ),
+        )
+        .await?;
+    }
     // The launched subscriber rewards the recipient qualifies for, at once (ADR 0050).
     let rewards = crate::subscriber_rewards::give_now(conn, recipient).await?;
     if let Some(buyer) = gift.buyer_id {
