@@ -11,6 +11,8 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import State from '$lib/components/State.svelte';
   import PickTile from './PickTile.svelte';
+  import CosmeticFilters from '$lib/cosmetics/CosmeticFilters.svelte';
+  import { BADGE_OPTIONS, PAINT_OPTIONS, badgeFacts, offered, paintFacts, passes } from '$lib/cosmetics/filters';
   import { loadOwned, picked, type Owned } from '$lib/cosmetics/store.svelte';
   import { clean, iso } from '$lib/format';
   import { SELECT_COSMETICS } from '$lib/queries';
@@ -27,6 +29,9 @@
 
   let badgeFind = $state('');
   let paintFind = $state('');
+  // Filters (lib/cosmetics/filters): the picked options of each list.
+  let badgePick = $state<ReadonlySet<string>>(new Set());
+  let paintPick = $state<ReadonlySet<string>>(new Set());
   let preview = $state<'paint' | 'name'>('paint');
   let saving = $state(false);
   // Picks go one after the other, and a failure puts back only its own field, and only while no
@@ -89,8 +94,10 @@
       {mine ? 'Click one to wear it.' : `Click one to change what ${iso(owner)} wears; you’re asked first.`}
       Press and hold it, or use its eye button, to preview<span class="kb">{' '}(Shift+Enter on a keyboard)</span>.
     </p>
-    {@const badges = owned.badges.filter((b) => match(badgeFind)(b.name))}
-    {@const paints = owned.paints.filter((p) => match(paintFind)(p.name))}
+    {@const badgeIs = new Map(owned.badges.map((b) => [b.id, badgeFacts(b, { locked: isLocked(owned, 'badge', b), reward: owned.rewardBadgeIds?.includes(b.id) ?? false })]))}
+    {@const paintIs = new Map(owned.paints.map((p) => [p.id, paintFacts(p, { locked: isLocked(owned, 'paint', p), reward: owned.rewardPaintIds?.includes(p.id) ?? false })]))}
+    {@const badges = owned.badges.filter((b) => match(badgeFind)(b.name) && passes(BADGE_OPTIONS, badgeIs.get(b.id)!, badgePick))}
+    {@const paints = owned.paints.filter((p) => match(paintFind)(p.name) && passes(PAINT_OPTIONS, paintIs.get(p.id)!, paintPick))}
     <section class="panel" aria-labelledby="badge-h">
       <header class="bar">
         <h2 id="badge-h">Badge</h2>
@@ -103,15 +110,17 @@
       {#if !owned.badges.length}
         <State bare title="No badges yet.">{#if mine}Get badges in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Badges are currently granted by the cyex.tv team.{/if}</State>
       {:else}
+        <CosmeticFilters what="badges" options={offered(BADGE_OPTIONS, [...badgeIs.values()], badgePick)} picked={badgePick} onchange={(v) => (badgePick = v)}
+          shown={badges.length} total={owned.badges.length} />
         <div class="opts" role="radiogroup" aria-labelledby="badge-h" aria-busy={saving}>
-          {#if !badgeFind.trim()}
+          {#if !badgeFind.trim() && !badgePick.size}
             <PickTile kind="badge" item={null} {owner} {mine} on={!owned.badgeId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {/if}
           {#each badges as b (b.id)}
             {@const locked = isLocked(owned, 'badge', b)}
             <PickTile kind="badge" item={b} {owner} {mine} on={owned.badgeId === b.id} {locked} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {:else}
-            <p class="none">No badge matches “{badgeFind.trim()}”.</p>
+            <p class="none">{badgeFind.trim() ? `No badge matches “${badgeFind.trim()}”${badgePick.size ? ' with these filters' : ''}.` : 'No badge matches these filters.'}</p>
           {/each}
         </div>
       {/if}
@@ -131,8 +140,10 @@
       {#if !owned.paints.length}
         <State bare title="No paints yet.">{#if mine}Get paints in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Paints are currently granted by the cyex.tv team.{/if}</State>
       {:else}
+        <CosmeticFilters what="paints" options={offered(PAINT_OPTIONS, [...paintIs.values()], paintPick)} picked={paintPick} onchange={(v) => (paintPick = v)}
+          shown={paints.length} total={owned.paints.length} />
         <div class="opts" role="radiogroup" aria-labelledby="paint-h" aria-busy={saving}>
-          {#if !paintFind.trim()}
+          {#if !paintFind.trim() && !paintPick.size}
             <PickTile kind="paint" item={null} {owner} {mine} on={!owned.paintId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'paint', id)} />
           {/if}
           {#each paints as p (p.id)}
@@ -140,7 +151,7 @@
             <PickTile kind="paint" item={p} {owner} {mine} on={owned.paintId === p.id} {locked} busy={saving} why={LOCKED}
               sample={preview === 'paint' ? p.name : name} onchoose={(id) => choose(owned, 'paint', id)} />
           {:else}
-            <p class="none">No paint matches “{paintFind.trim()}”.</p>
+            <p class="none">{paintFind.trim() ? `No paint matches “${paintFind.trim()}”${paintPick.size ? ' with these filters' : ''}.` : 'No paint matches these filters.'}</p>
           {/each}
         </div>
       {/if}

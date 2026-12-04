@@ -7,7 +7,7 @@
   // What you can't grant (you don't hold it) can't be changed; the User role can't deny
   // (it ranks last, so a deny there would never win).
   import Icon from '$lib/components/Icon.svelte';
-  import { groupsFor, type PermissionGroup } from './permissions';
+  import { groupsFor, searchGroups, type PermissionGroup } from './permissions';
   import { EFFECTS, effectOf, groupCounts, setEffect, setGroup, type Effect } from './role-effects';
 
   let {
@@ -31,7 +31,13 @@
     idPrefix?: string;
   } = $props();
 
-  const groups = $derived(groupsFor(available));
+  // The search narrows what is listed, never what is set: a group's own buttons then set only
+  // the permissions still listed.
+  let find = $state('');
+  const every = $derived(groupsFor(available));
+  const groups = $derived(searchGroups(every, find));
+  const total = $derived(every.reduce((n, g) => n + g.items.length, 0));
+  const listed = $derived(groups.reduce((n, g) => n + g.items.length, 0));
   const sets = $derived({ allows, denies });
   const ICON = { allow: 'check', inherit: 'minus', deny: 'ban' } as const;
 
@@ -77,6 +83,25 @@
   }
 </script>
 
+<div class="findrow">
+  <label class="find">
+    <span class="sr-only">Search permissions</span>
+    <Icon name="search" size={15} />
+    <input class="input" type="search" placeholder="Search permissions…" bind:value={find} autocomplete="off" spellcheck="false"
+      onkeydown={(e) => {
+        // Escape clears the search first; only an empty one lets the dialog close.
+        if (e.key === 'Escape' && find) {
+          e.stopPropagation();
+          e.preventDefault();
+          find = '';
+        }
+      }} />
+  </label>
+  <span class="found ui-num" aria-live="polite">{#if find.trim()}{listed} of {total}{/if}</span>
+</div>
+{#if !groups.length}
+  <p class="nomatch">No permission matches “{find.trim()}”.</p>
+{/if}
 <div class="groups" role="presentation" {onkeydown}>
   {#each groups as g (g.id)}
     {@const n = groupCounts(sets, g)}
@@ -87,7 +112,7 @@
         <span class="n ui-num" aria-hidden="true">{n.allow + n.deny}/{n.of}</span>
         <span class="all" role="group" aria-label="Set all {g.label} permissions">
           {#each choices as x (x.id)}
-            <button type="button" class="allbtn {x.id}" disabled={locked} aria-label="{x.label} all in {g.label}" onclick={() => all(g, x.id)}>{x.label} all</button>
+            <button type="button" class="allbtn {x.id}" disabled={locked} aria-label="{x.label} all in {g.label}" title={find.trim() ? `${x.label} the ${g.items.length} listed` : undefined} onclick={() => all(g, x.id)}>{x.label} all</button>
           {/each}
         </span>
       </div>
@@ -119,6 +144,13 @@
 </div>
 
 <style>
+  .findrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .find { position: relative; display: block; flex: 0 1 320px; min-width: 0; }
+  .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+  .find .input { width: 100%; height: var(--ctl-s, 32px); padding-left: 32px; font-size: var(--t-small); }
+  .found { font-size: var(--t-fine); color: var(--dim); font-family: var(--font-mono); white-space: nowrap; }
+  .nomatch { margin: 0; padding: 10px 0; color: var(--dim); font-size: var(--t-small); }
+  @media (max-width: 639.98px) { .find { flex-basis: 100%; } }
   /* Flat groups: an uppercase head over rows, hairlines between, no boxes. */
   .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 0 28px; }
   .group { margin: 0; padding: 0 0 8px; min-width: 0; }

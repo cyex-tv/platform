@@ -101,7 +101,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('shop.orders', 'View orders', 'View all orders, purchases and gifts. Refunding one needs Refund orders.'),
       p('shop.refund', 'Refund orders', 'Refund a paid shop order in full through the payment provider that took it. Its cosmetics are taken back.'),
       p('billing.view', 'View billing', "View a user’s orders and payments without issuing refunds."),
-      p('subscriptions.manage', 'Manage subscriptions', "View and manage users’ subscriptions."),
+      p('subscriptions.manage', 'View subscriptions', "View users’ subscriptions, their payments and subscription gifts. Giving time needs Give subscription time; refunding needs Refund subscription payments."),
       p('subscriptions.refund', 'Refund subscription payments', 'Refund a subscription payment in full through Polar. The subscription ends at once and doesn’t renew. Needs a permission that shows billing to find the payment.'),
       p('subscriptions.grant', 'Give subscription time', 'Give subscription time without the payment step: days straight to an account, and code batches that skip the checkout.'),
       p('codes.manage', 'Manage redeem codes', 'Create and disable redeem code batches.'),
@@ -148,6 +148,25 @@ export function groupsFor(available: string[]): PermissionGroup[] {
   const other = available.filter((k) => !BY_KEY.has(k)).map(permissionInfo);
   if (other.length) out.push({ id: 'other', label: 'Other', items: other });
   return out;
+}
+
+/**
+ * The groups narrowed to a search: every word must be in the permission's label, its hint, its
+ * key or its group's name, in any order and any case. A group with nothing left is dropped.
+ */
+export function searchGroups(groups: PermissionGroup[], query: string): PermissionGroup[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return groups;
+  return groups
+    .map((g) => {
+      const group = g.label.toLowerCase();
+      const items = g.items.filter((i) => {
+        const text = `${i.label} ${i.hint} ${i.key} ${i.key.replace(/[._]/g, ' ')} ${group}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      });
+      return { ...g, items };
+    })
+    .filter((g) => g.items.length);
 }
 
 export type GroupState = 'all' | 'some' | 'none';
