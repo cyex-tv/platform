@@ -32,7 +32,7 @@
     on: boolean;
     locked: boolean;
     reward: boolean;
-    /** A pick is being saved: the tiles wait. */
+    /** A pick is being saved: the tiles ignore input, and keep their focus. */
     busy: boolean;
     /** The name a paint tile is drawn on (a paint's own name, or the account's). */
     sample?: string;
@@ -61,14 +61,28 @@
     pv = true;
   }
   function click(e: MouseEvent) {
-    if (intent === 'equip') return; // the radio's own change does it
+    if (intent === 'equip') {
+      if (busy) e.preventDefault(); // the radio's own change does it; while a pick saves it waits
+      return;
+    }
     e.preventDefault();
     if (busy) return;
     if (intent === 'preview') preview();
     else confirmer?.ask();
   }
+  /** The radio's change: ignored while a pick saves (and put back), so the pick can't be doubled. */
+  function change() {
+    if (busy) {
+      if (input) input.checked = on;
+      return;
+    }
+    onchoose(item?.id ?? null);
+  }
   function keydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && e.shiftKey && item) {
+    if (busy && !asks && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
+      // The tiles wait, but focus stays where it is (a disabled radio would drop it to the page).
+      e.preventDefault();
+    } else if (e.key === 'Enter' && e.shiftKey && item) {
       e.preventDefault();
       pv = true;
     } else if (asks && e.key === 'Enter') {
@@ -96,9 +110,10 @@
         bind:this={input}
         type="radio"
         name={group}
-        disabled={busy || locked}
+        disabled={locked}
+        aria-disabled={busy || undefined}
         checked={on}
-        onchange={() => onchoose(item?.id ?? null)}
+        onchange={change}
         onkeydown={keydown}
         aria-label={locked ? `${label}, ${why.toLowerCase()}` : item ? label : undefined}
         aria-describedby={locked ? 'cos-locked' : undefined}
@@ -187,6 +202,8 @@
   .lb > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .paint { font-size: var(--t-ui); }
   .locked .main { cursor: not-allowed; }
+  /* A disabled radio swallows its clicks in some browsers: let a click on a locked tile reach the label, which opens the preview. */
+  .locked .main input { pointer-events: none; }
   .locked :global(.badge) { opacity: .55; }
   .locked .paint { opacity: .7; }
   .why { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-fine); font-weight: 500; color: var(--dim); }

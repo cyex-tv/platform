@@ -71,6 +71,33 @@ describe('the picker on your own profile', () => {
     await screen.findByRole('dialog', { name: 'Badge preview' });
     expect(selects()).toBe(0);
   });
+  it('keeps focus on the tile that is now current after an arrow key, also while it saves', async () => {
+    fresh();
+    let done: () => void = () => {};
+    gqlMock.fn.mockImplementationOnce(() => new Promise((r) => (done = () => r({}))));
+    const user = userEvent.setup();
+    render(CosmeticsPicker, { accountId: 'own5', mine: true, name: 'lumen_fox' });
+    const none = (await screen.findAllByRole('radio', { name: /None/ }))[1] as HTMLInputElement;
+    none.focus();
+    await user.keyboard('{ArrowRight}');
+    const sunset = await radio(/Sunset/);
+    await waitFor(() => expect(selects()).toBe(1));
+    expect(sunset.checked).toBe(true);
+    // Saving: the radio is not disabled (that would drop focus to the page), it only ignores input.
+    expect(sunset.disabled).toBe(false);
+    expect(sunset.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(sunset);
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(sunset);
+    expect(selects()).toBe(1);
+    done();
+    await waitFor(() => expect(sunset.getAttribute('aria-disabled')).toBeNull());
+    expect(document.activeElement).toBe(sunset);
+    await user.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(selects()).toBe(2));
+    expect(document.activeElement).not.toBe(document.body);
+    expect((document.activeElement as HTMLElement).getAttribute('type')).toBe('radio');
+  });
   it('previews a locked one on a click and never equips it', async () => {
     fresh();
     const user = userEvent.setup();
@@ -95,6 +122,28 @@ describe('the picker on an account you edit', () => {
     expect(selects()).toBe(0);
     await user.click(screen.getByRole('button', { name: 'Set paint' }));
     await waitFor(() => expect(selects()).toBe(1));
+  });
+  it('keeps focus on the tile after the answer, and after Escape, also while it saves', async () => {
+    fresh();
+    let done: () => void = () => {};
+    gqlMock.fn.mockImplementationOnce(() => new Promise((r) => (done = () => r({}))));
+    const user = userEvent.setup();
+    render(CosmeticsPicker, { accountId: 'oth4', mine: false, name: 'quietoak' });
+    const sunset = await radio(/Sunset/);
+    sunset.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('alertdialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(document.activeElement).toBe(sunset);
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(selects()).toBe(1));
+    expect(sunset.disabled).toBe(false);
+    expect(document.activeElement).toBe(sunset);
+    done();
+    await waitFor(() => expect(sunset.getAttribute('aria-disabled')).toBeNull());
+    expect(document.activeElement).toBe(sunset);
   });
   it('cancels with Escape and leaves everything as it was', async () => {
     fresh();
