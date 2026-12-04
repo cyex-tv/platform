@@ -8,13 +8,13 @@ const plain = (s: string) => s.replace(/[⁦-⁩]/g, '');
 describe('subscription notifications', () => {
   it('names the giver, the length and when the time runs until', () => {
     const line = say('subscription.gift_received', body({ kind: 'month', from: { id: 'u1', display_name: 'Ana' }, ends_at: '2026-12-31T12:00:00Z' }));
-    expect(plain(line.text)).toMatch(/^Ana gifted you 1 month of subscription\. Your subscription runs until 2026\/12\/\d\d\.$/);
+    expect(plain(line.text)).toMatch(/^Ana gifted you 1 month\. Runs until 2026\/12\/\d\d\.$/);
     expect(line.icon).toBe('gift');
     expect(line.href).toBe('/me/subscription');
   });
   it('never names anyone for an anonymous gift', () => {
     const line = say('subscription.gift_received', body({ kind: 'YEAR', from: null }));
-    expect(line.text).toBe('Someone gifted you 1 year of subscription.');
+    expect(line.text).toBe('Someone gifted you 1 year.');
     expect(pictureOf('subscription.gift_received', body({ kind: 'year', from: null }))).toBeUndefined();
   });
   it('shows the giver’s picture when there is one', () => {

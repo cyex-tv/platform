@@ -237,10 +237,10 @@ function describeText(kind: string, payload: string | null | undefined): Line {
       const from = d.from && typeof d.from === 'object' ? (d.from as Record<string, unknown>) : null;
       const giver = from ? str(from, 'display_name', 100) : null;
       const length = String(d.kind).toLowerCase() === 'year' ? '1 year' : '1 month';
-      const ends = typeof d.ends_at === 'string' && date(d.ends_at) ? ` Your subscription runs until ${date(d.ends_at)}.` : '';
+      const ends = typeof d.ends_at === 'string' && date(d.ends_at) ? ` Runs until ${date(d.ends_at)}.` : '';
       return {
         icon: 'gift',
-        text: `${giver ? `${iso(giver)} gifted you` : 'Someone gifted you'} ${length} of subscription.${ends}`,
+        text: `${giver ? `${iso(giver)} gifted you` : 'Someone gifted you'} ${length}.${ends}`,
         href: '/me/subscription',
       };
     }
