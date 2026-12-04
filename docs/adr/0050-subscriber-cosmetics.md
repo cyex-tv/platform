@@ -70,3 +70,13 @@ Owner decisions (2026/12/03):
 
 - A paid gift gives the recipient the launched rewards they now qualify for at once, like a payment. A refunded gift's days come off (its period is revoked), as for a refunded payment; nothing given is taken back.
 - `SubscriberProgress` gains `totalDays` (all subscribed days) and `currentCosmetics` (while subscribed: the every-subscriber reward and the highest launched step reached).
+
+## Changed 2026/12/04: a refunded gift takes back what it earned (owner's decision)
+
+Replaces "nothing given is taken back" above, for gifts only. A gift could be sent to an alt, the "every subscriber" reward collected, and the payment charged back.
+
+- When a paid gift is refunded or charged back (Polar's `order.refunded` in full, which is also how a staff refund of a gift lands), in the same transaction that revokes its period: the recipient's months are counted again from the periods left (the same SQL as the runs), and every subscriber-reward record whose reward's current step needs more months than that is taken back. With no subscribed time left at all (none so far and no running period), the "every subscriber" step (0) goes too. Records whose reward was deleted have no step and stay.
+- Taking back deletes the record in `subscriber_reward_grants` and, only when the account's entitlement row is the reward's own (source `subscriber`), that row, clearing a pick of it. A row another source holds (staff grant, purchase, event, code, gift goal) stays; only the record under it goes. The account is told (`cosmetic.revoked` with a reason), and the gift's `shop.gift_refunded` audit lists what was taken (`subscriber_rewards_taken_back`).
+- Because the record is deleted, the runs and the at-once path give the reward again once the account earns the months honestly. A staff revoke keeps the record and is never given again, as before; the two are told apart by the record being there or not.
+- A lapse still takes nothing back (kept, locked). A refunded paid subscription payment takes nothing back either (unchanged; only its days come off).
+- Code: `subscriber_rewards::take_back_unearned` (`crates/db`, rule in `still_earned`) and its API wrapper, called from `shop::polar_gift::order_refunded`. Tests: `crates/db/tests/subscriber_rewards.rs`, `apps/api/tests/subscription_gifts_flow.rs`.
