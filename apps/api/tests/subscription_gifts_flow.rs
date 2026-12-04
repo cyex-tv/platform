@@ -145,7 +145,7 @@ fn code(response: &Value) -> &str {
         .unwrap_or_default()
 }
 
-const GIFT: &str = "mutation($to: String!, $kind: GiftKind!, $anon: Boolean) {
+const GIFT: &str = "mutation($to: String!, $kind: GiftKind!, $anon: Boolean = false) {
     startGiftCheckout(recipientId: $to, kind: $kind, anonymous: $anon) {
         transactionId checkoutUrl provider giftId
     }
@@ -423,7 +423,7 @@ async fn gifting_needs_its_products_and_checks_in_order() {
         .gql(
             Some(&buyer),
             GIFT,
-            json!({ "to": to.tid(), "kind": "MONTH" }),
+            json!({ "to": to.tid(), "kind": "MONTH", "anon": false }),
         )
         .await;
     assert_eq!(code(&r), "gift_unavailable", "{r}");
@@ -688,7 +688,7 @@ async fn an_anonymous_buyer_appears_nowhere_the_recipient_looks() {
     let doc: Value = serde_json::from_str(r["data"]["exportMyData"].as_str().unwrap()).unwrap();
     assert_eq!(
         doc["subscription_gifts"]["sent"][0]["recipient_id"],
-        to.tid().as_str()
+        w.public(to.id).await.as_str()
     );
     let r = w
         .gql(Some(&staff), STAFF_GIFTS, json!({ "id": to.tid() }))
@@ -963,7 +963,11 @@ async fn the_ten_year_cap_counts_open_gifts_and_is_audited_when_payments_pass_it
     // One open year fits; a second year from someone else would pass ten years.
     let (checkout, gift) = w.gift(&a, &to, "YEAR", false).await;
     let r = w
-        .gql(Some(&b), GIFT, json!({ "to": to.tid(), "kind": "YEAR" }))
+        .gql(
+            Some(&b),
+            GIFT,
+            json!({ "to": to.tid(), "kind": "YEAR", "anon": false }),
+        )
         .await;
     assert_eq!(code(&r), "gift_limit_reached", "{r}");
     // Its own open checkout is still handed out again.
