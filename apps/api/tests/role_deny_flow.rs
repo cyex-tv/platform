@@ -428,13 +428,25 @@ async fn a_deny_counts_for_who_manages_roles() {
             .is_empty()
     );
     drop(conn);
-    // roles.assign still opens the list; denying it too closes it.
+    // roles.assign and roles.limits still open the list; denying them too closes it.
     let r = w.gql(&admin, ROLES, json!({})).await;
     assert!(r["errors"].is_null(), "{r}");
     let mut conn = w.db.conn().await;
     roles::set_effects(&mut conn, cap, &[], &["roles.manage", "roles.assign"])
         .await
         .unwrap();
+    drop(conn);
+    let r = w.gql(&admin, ROLES, json!({})).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let mut conn = w.db.conn().await;
+    roles::set_effects(
+        &mut conn,
+        cap,
+        &[],
+        &["roles.manage", "roles.assign", "roles.limits"],
+    )
+    .await
+    .unwrap();
     drop(conn);
     let r = w.gql(&admin, ROLES, json!({})).await;
     assert_eq!(code(&r), "forbidden", "{r}");
