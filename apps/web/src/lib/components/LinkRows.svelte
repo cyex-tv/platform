@@ -6,11 +6,12 @@
   import Icon, { type IconName } from './Icon.svelte';
 
   type Row = { href: string; label: string; hint?: string; icon?: IconName; external?: boolean };
+  // Keyed by address and label: two rows may lead to the same place (two benefits, one page).
   let { items, label }: { items: Row[]; label?: string } = $props();
 </script>
 
 <ul class="rows" aria-label={label}>
-  {#each items as r (r.href)}
+  {#each items as r (r.href + ' ' + r.label)}
     <li>
       <a href={r.href} target={r.external ? '_blank' : undefined} rel={r.external ? 'noopener' : undefined}>
         {#if r.icon}<Icon name={r.icon} size={16} />{/if}

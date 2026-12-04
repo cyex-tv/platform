@@ -26,6 +26,13 @@ describe('LinkRows', () => {
   });
 });
 
+describe('LinkRows with two rows to one place', () => {
+  it('shows both rows (the subscription page lists two benefits that open the same page)', () => {
+    render(LinkRows, { label: 'Benefits', items: [{ href: '/me/cosmetics', label: 'Subscriber badges' }, { href: '/me/cosmetics', label: 'Subscriber namepaints' }] });
+    expect(screen.getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['Subscriber badges', 'Subscriber namepaints']);
+  });
+});
+
 describe('Segmented without icons', () => {
   it('marks the picked option with the accent tick (the others keep its room, hidden)', () => {
     render(Segmented, { label: 'Motion', value: 'on', onchange: () => {}, options: [{ value: 'sys', label: 'System' }, { value: 'on', label: 'On' }] });
