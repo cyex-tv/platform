@@ -3,7 +3,11 @@
   // top matches, 150 ms after the last key, a newer request aborts the older). Your own row is
   // there but can't be picked ("That's you"). Picking shows the person with a Change button. An
   // ARIA 1.2 combobox: the input owns the list, ↑ ↓ move the active row, Enter picks it, Escape
-  // closes the list (and only the list, not the dialog around it).
+  // closes the list (and only the list, not the dialog around it; the next Escape is the dialog's).
+  // The list is a popup over what follows the field, so opening it moves nothing: a click on the
+  // length, the tick box or Continue lands where it was aimed. Picking moves focus to "Change"
+  // (the field is gone), and Change brings it back to the field.
+  import { tick } from 'svelte';
   import { fetchWith, gql } from '$lib/api';
   import Avatar from '$lib/components/Avatar.svelte';
   import { clean } from '$lib/format';
@@ -12,13 +16,17 @@
 
   type Person = QuickSearchQuery['quickSearch']['users'][number];
   export type Picked = { id: string; displayName: string; login: string; platform: string; avatar: string | null };
-  type Props = { value: Picked | null; meId: string | null; disabled?: boolean; error?: string | null };
-  let { value = $bindable(), meId, disabled = false, error = null }: Props = $props();
+  type Props = { value: Picked | null; meId: string | null; disabled?: boolean; error?: string | null; /** What is typed in the field, for the caller's unsaved-changes question. */ query?: string; /** Escape with no list open: the dialog around it decides (it may ask first). */ onescape?: () => void };
+  let { value = $bindable(), meId, disabled = false, error = null, query = $bindable(''), onescape }: Props = $props();
 
   const uid = $props.id();
   const listId = `${uid}-list`;
   let input = $state<HTMLInputElement>();
+  let changeBtn = $state<HTMLButtonElement>();
   let text = $state('');
+  $effect(() => {
+    query = text;
+  });
   let focused = $state(false);
   let dismissed = $state(false);
   let active = $state(-1);
@@ -76,10 +84,12 @@
     value = { id: p.account.id, displayName: p.account.displayName, login: ident?.login ?? p.account.displayName, platform: ident?.platform ?? 'TWITCH', avatar: p.account.avatar ?? null };
     text = '';
     focused = false;
+    // The field is replaced by the person: keep focus in the dialog, on the way back.
+    void tick().then(() => changeBtn?.focus());
   }
   async function change() {
     value = null;
-    await Promise.resolve();
+    await tick();
     input?.focus();
   }
 
@@ -107,13 +117,13 @@
       e.preventDefault();
       if (open && active >= 0 && people[active]) pick(people[active]);
       else if (open && people.length === 1 && !isMe(people[0]) && shownFor === q) pick(people[0]);
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' && (open || onescape)) {
+      e.preventDefault();
+      e.stopPropagation();
       if (open) {
-        e.preventDefault();
-        e.stopPropagation();
         dismissed = true;
         active = -1;
-      }
+      } else onescape?.();
     }
   }
 </script>
@@ -124,9 +134,10 @@
     <div class="picked" aria-labelledby="{uid}-l" role="group">
       <Avatar src={value.avatar} name={value.displayName} size={28} />
       <span class="who"><bdi class="nm">{clean(value.displayName)}</bdi><span class="sub"><bdi>{clean(value.login)}</bdi> on {platformName(value.platform)}</span></span>
-      <button class="ui-btn secondary small" type="button" {disabled} onclick={change}>Change</button>
+      <button bind:this={changeBtn} class="ui-btn secondary small" type="button" {disabled} onclick={change}>Change</button>
     </div>
   {:else}
+    <div class="anchor">
     <input
       bind:this={input}
       bind:value={text}
@@ -185,6 +196,7 @@
         {/if}
       </div>
     {/if}
+    </div>
     <p class="sr-only" role="status">{#if open && !searching && shownFor === q}{nothing ? 'No people found.' : failed ? 'Search isn’t available.' : `${people.length} ${people.length === 1 ? 'person' : 'people'} found.`}{/if}</p>
   {/if}
   {#if error}<p class="ui-error" id="{uid}-e" role="alert">{error}</p>{/if}
@@ -196,7 +208,9 @@
   .who { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
   .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: var(--t-ui); }
   .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); color: var(--muted); }
-  .list { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; padding: var(--menu-pad); border: 1px solid var(--border-strong); border-radius: var(--radius-m); background: var(--surface); }
+  .anchor { position: relative; min-width: 0; }
+  /* A popup under the field, over what follows it: nothing below moves when it opens or closes. */
+  .list { position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 5; box-shadow: var(--shadow-pop); max-height: 232px; overflow-y: auto; overscroll-behavior: contain; padding: var(--menu-pad); border: 1px solid var(--border-strong); border-radius: var(--radius-m); background: var(--surface); }
   .row { display: flex; align-items: center; gap: 10px; min-height: var(--menu-row-art); padding: 2px var(--menu-row-pad); border-radius: var(--radius-btn); font-size: var(--menu-text); cursor: pointer; }
   .row[aria-selected='true'] .label { font-weight: 700; }
   .row[aria-disabled='true'] { cursor: not-allowed; color: var(--dim); }

@@ -79,6 +79,38 @@ describe('the recipient picker', () => {
     expect(screen.getByRole('combobox')).toBeTruthy();
   });
 
+  it('Enter on a row moves focus to Change; Change moves it back to the field', async () => {
+    const { user } = await typed('qu');
+    await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change' })));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox')));
+  });
+
+  it('a click on a row moves focus to Change as well', async () => {
+    await typed('qu');
+    await userEvent.setup().click(screen.getAllByRole('option')[1]);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change' })));
+  });
+
+  it('the list is a popup over what follows, not part of the flow', async () => {
+    await typed('qu');
+    const list = screen.getByRole('listbox');
+    // The field and its popup share one anchor; the popup is positioned out of the flow.
+    expect(list.parentElement?.classList.contains('anchor')).toBe(true);
+    expect(list.parentElement?.querySelector('input')).toBeTruthy();
+  });
+
+  it('the first Escape closes the list; the next one is handed on to the dialog', async () => {
+    const onescape = vi.fn();
+    const { user } = await typed('qu', { onescape });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onescape).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onescape).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an error under the field', async () => {
     render(RecipientPicker, { props: { value: null, meId: 'me', error: 'Pick who gets the gift.' } });
     expect(screen.getByRole('alert').textContent).toBe('Pick who gets the gift.');

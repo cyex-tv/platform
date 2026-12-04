@@ -57,6 +57,21 @@
   export function close() {
     dialog.close();
   }
+  /**
+   * What Escape does, asked from code: nothing while busy, the discard question first when `guard`
+   * is on, otherwise it closes. For a field that handles Escape itself (closing its own list first)
+   * and passes the next one on: a browser lets only one Escape through without a click or key in
+   * between, so the second would otherwise be swallowed.
+   */
+  export function requestClose() {
+    if (busy || !dialog?.open) return;
+    if (guard && !asking) {
+      asking = true;
+      void tick().then(() => keep?.focus());
+      return;
+    }
+    close();
+  }
   /** The <dialog> itself, for queries inside it. */
   export function element() {
     return dialog;

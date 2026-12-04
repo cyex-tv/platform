@@ -118,6 +118,59 @@ describe('the gift dialog', () => {
     expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
   });
 
+  it('a failed start moves focus to the error message, which stays an alert', async () => {
+    const user = userEvent.setup();
+    await opened();
+    await pickOne(user);
+    Object.assign(gift, { phase: 'failed', error: 'The payment window closed before the payment went through. Nothing was charged. Start again to gift.' });
+    const msg = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(msg));
+    expect(msg.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('focus is on the message that replaces the form, never on the page behind', async () => {
+    const user = userEvent.setup();
+    await opened();
+    await pickOne(user);
+    screen.getByRole('button', { name: 'Continue to payment' }).focus();
+    Object.assign(gift, { phase: 'starting' });
+    await screen.findByText('Opening the payment…');
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(dialogEl().contains(document.activeElement)).toBe(true);
+  });
+
+  it('after picking someone with Enter, focus is on Change', async () => {
+    const user = userEvent.setup();
+    await opened();
+    await pickOne(user);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change' })));
+  });
+
+  it('Escape: the first closes the list, the next asks about what was typed, the one after closes', async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.type(screen.getByRole('combobox'), 'quiet');
+    await screen.findByRole('option');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(dialogEl().hasAttribute('open')).toBe(true);
+    await user.keyboard('{Escape}');
+    await screen.findByText('Discard your changes?');
+    expect(dialogEl().hasAttribute('open')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(dialogEl().hasAttribute('open')).toBe(false);
+  });
+
+  it('Escape with nothing typed closes the dialog on the second press', async () => {
+    const user = userEvent.setup();
+    await opened();
+    await user.type(screen.getByRole('combobox'), 'quiet');
+    await screen.findByRole('option');
+    await user.clear(screen.getByRole('combobox'));
+    await user.keyboard('{Escape}');
+    expect(dialogEl().hasAttribute('open')).toBe(false);
+  });
+
   it('shows the confirming and slow states, and the done state with the days', async () => {
     await opened();
     Object.assign(gift, { phase: 'confirming', to: { id: 'u2', displayName: 'quietoak' } });
