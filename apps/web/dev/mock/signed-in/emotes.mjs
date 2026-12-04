@@ -2,8 +2,9 @@
 import { ME_ID, ME_SUMMARY } from '../config.mjs';
 import { ALL, MINE } from '../emotes.mjs';
 import { SETS } from '../set-data.mjs';
-import { EMOTE_LOG, EMOTE_NOTES, NSFW_REFUSAL, PENDING, RESOLVED, UNLISTED_REFUSAL, decideListing, logEmote } from '../review.mjs';
+import { EMOTE_LOG, EMOTE_NOTES, NSFW_REFUSAL, PENDING, REPORTS, RESOLVED, UNLISTED_REFUSAL, decideListing, logEmote } from '../review.mjs';
 import { NOTES } from '../account.mjs';
+import { reportedPicture } from '../avatars.mjs';
 import { publicAccount } from '../directory.mjs';
 import { anyEmote, emoteGrant, err, findEmote, managed } from '../sets.mjs';
 import { badCursor, pageOf } from '../cursor.mjs';
@@ -73,6 +74,17 @@ export function signedInEmotes(op, body, v, ADMIN) {
       else ALL.splice(j, 1);
       for (const s of SETS) s.emotes = s.emotes.filter((m) => m.emote.id !== v.id);
       return { data: { deleteEmote: true } };
+    }
+    // A profile picture (ADR 0054): the one the account shows now, never your own, once per picture while it is open.
+    case 'ReportPicture': {
+      if (!v.reason?.trim()) return err('Give a reason of 1 to 500 characters; the uploader sees it.', 'bad_reason');
+      if (v.accountId === ME_ID) return err("You can't report your own picture.", 'own_account');
+      const shown = reportedPicture(v.accountId);
+      if (!shown) return err('Not found.', 'not_found');
+      if (REPORTS.some((r) => r.pictureOf === v.accountId && r.reporterId === ME_ID)) return err("You've already reported this picture. A moderator will review it.", 'already_reported');
+      const made = { id: 'RP' + Date.now(), kind: 'PICTURE', reason: v.reason.trim(), reporterId: ME_ID, state: 'OPEN', createdAt: new Date().toISOString(), emote: null, pictureOf: v.accountId };
+      REPORTS.push(made);
+      return { data: { reportPicture: { id: made.id } } };
     }
     case 'ReportEmote':
       if (!v.reason?.trim()) return err('Give a reason of 1 to 500 characters; the uploader sees it.', 'bad_reason');

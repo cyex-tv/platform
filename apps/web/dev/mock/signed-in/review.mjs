@@ -5,6 +5,15 @@ import { CLOSED_REPORTS, FILE_EMOTES, INSTANT_FLAG, KARMA, KARMA_EVENTS, NSFW_RE
 import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
+import { reportedPicture, removePictureOf } from '../avatars.mjs';
+
+/** A report as the API answers it: a picture report names the picture its account shows now (null once none shows). */
+const reportOut = (r) => {
+  const { pictureOf, aboutAccount, ...out } = r;
+  return { picture: null, ...out, ...(pictureOf ? { picture: reportedPicture(pictureOf) } : {}) };
+};
+/** Open reports: a picture report whose picture is gone is closed with it (as the API does). */
+const openReports = () => REPORTS.filter((r) => !r.pictureOf || reportedPicture(r.pictureOf));
 
 // approveEmote and reviewEmotes decide the listing only (ADR 0039): no visibility or PUBLIC approves it,
 // UNLISTED denies it, PRIVATE makes the emote private and approves it. Personal use waits in its own queue.
@@ -31,7 +40,7 @@ export function signedInReview(op, body, v, ADMIN) {
         data: {
           ...(v.review === false ? {} : { reviewQueue: { total: PENDING.length, counts: { personal: personalPending().length } } }),
           ...(v.personal ? { personalQueue: { total: personalPending().length } } : {}),
-          reportQueue: { total: REPORTS.length },
+          reportQueue: { total: openReports().length },
           globalSet: { id: GLOBAL.id },
         },
       };
@@ -182,7 +191,7 @@ export function signedInReview(op, body, v, ADMIN) {
       return { data: { dismissReports: { done, failed } } };
     }
     case 'ReportQueue':
-      return { data: { reportQueue: { total: REPORTS.length, items: REPORTS } } };
+      return { data: { reportQueue: { total: openReports().length, items: openReports().map(reportOut) } } };
     // Uploader karma (ADR 0041): the mock account's own, and staff reading and resetting anyone's.
     case 'MyKarma':
       return { data: { myKarma: karmaOf(ME_ID) } };
@@ -211,12 +220,25 @@ export function signedInReview(op, body, v, ADMIN) {
       return { data: { resetAccountKarma: karmaOf(v.accountId) } };
     case 'AccountReports': {
       if (!ADMIN) return err('Requires emotes.review or emotes.takedown.', 'forbidden');
-      const all = [...REPORTS, ...CLOSED_REPORTS];
-      return { data: { accountReports: { about: all.filter((r) => r.emote?.owner?.id === v.accountId), by: all.filter((r) => r.reporterId === v.accountId) } } };
+      const all = [...openReports(), ...CLOSED_REPORTS].map(reportOut);
+      const about = (r) => r.emote?.owner?.id === v.accountId || r.picture?.account?.id === v.accountId || CLOSED_REPORTS.find((c) => c.id === r.id)?.aboutAccount === v.accountId;
+      return { data: { accountReports: { about: all.filter(about), by: all.filter((r) => r.reporterId === v.accountId) } } };
     }
     case 'ResolveReport': {
-      const r = REPORTS.splice(REPORTS.findIndex((x) => x.id === v.id), 1)[0];
-      if (v.action === 'TAKE_DOWN') for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].emote?.id === r.emote?.id) REPORTS.splice(k, 1);
+      const at = REPORTS.findIndex((x) => x.id === v.id);
+      if (at < 0) return err('This report has already been resolved.', 'not_open');
+      const r = REPORTS[at];
+      if ((v.action === 'TAKE_DOWN' && r.pictureOf) || (v.action === 'REMOVE_PICTURE' && !r.pictureOf)) return err("That action doesn't fit this kind of report.", 'bad_report_action');
+      if (v.action === 'REMOVE_PICTURE') {
+        // The picture goes for every account holding the file, the account is told, the file is blocked (ADR 0054).
+        if (!ADMIN) return err('Requires avatars.remove.', 'forbidden');
+        if (!reportedPicture(r.pictureOf)) return err('That picture is gone already. Dismiss the report.', 'picture_gone');
+        removePictureOf(r.pictureOf, String(v.note ?? '').trim() || 'Removed after a report.');
+        for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].pictureOf === r.pictureOf) REPORTS.splice(k, 1);
+      } else {
+        REPORTS.splice(at, 1);
+        if (v.action === 'TAKE_DOWN') for (let k = REPORTS.length - 1; k >= 0; k--) if (REPORTS[k].emote?.id === r.emote?.id) REPORTS.splice(k, 1);
+      }
       return { data: { resolveReport: { id: r.id, state: v.action === 'DISMISS' ? 'DISMISSED' : 'ACTIONED' } } };
     }
     default:

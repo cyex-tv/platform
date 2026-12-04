@@ -136,3 +136,26 @@ export const LIFT_AVATAR_RESTRICTION = graphql(`
     }
   }
 `);
+
+// The picture files staff removed, which can't be uploaded again (ADR 0054).
+export const BLOCKED_PICTURES = graphql(`
+  query BlockedPictures {
+    blockedPictures {
+      total
+      items {
+        sha256
+        createdAt
+        createdBy {
+          id
+          displayName
+        }
+      }
+    }
+  }
+`);
+
+export const LIFT_PICTURE_BLOCK = graphql(`
+  mutation LiftPictureBlock($sha256: String!) {
+    liftPictureBlock(sha256: $sha256)
+  }
+`);
