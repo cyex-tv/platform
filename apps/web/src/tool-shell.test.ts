@@ -32,6 +32,7 @@ describe('the signed-in pages render their shell on the server', () => {
     expect(body).toContain('data-testid="rail-skeleton"');
     expect(body.match(/<span class="row[^"]* sk[^"]*">/g)?.length).toBe(8);
     expect(body).not.toContain('Your profile');
+    expect(body).not.toContain('Staff');
     expect(body).toContain('<p>page</p>');
   });
 });

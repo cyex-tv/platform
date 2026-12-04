@@ -1,6 +1,8 @@
 <script lang="ts">
-  // /me/settings is the Overview tab: the other tabs at a glance.
-  import SettingsOverview from '$lib/account/SettingsOverview.svelte';
-</script>
+  // /me/settings has no page of its own: it opens the first tab, Appearance.
+  import { goto } from '$app/navigation';
+  import { onMount } from 'svelte';
+  import { settingsTabs } from '$lib/account/settings';
 
-<SettingsOverview />
+  onMount(() => void goto(settingsTabs('')[0].href, { replaceState: true }));
+</script>

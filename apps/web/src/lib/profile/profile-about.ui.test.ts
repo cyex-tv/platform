@@ -1,6 +1,6 @@
 // The profile's About panel (the Inspector profile, redesign 2026/11/21): public facts, the same
 // for every viewer. Connections and Editors start collapsed and open on purpose; editors show ten
-// at a time; the numbers are the public ones.
+// at a time; blocks with nothing in them are left out.
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,7 +25,7 @@ const profile = {
 
 describe('profile About panel', () => {
   it('starts with connections and editors collapsed, with their counts', () => {
-    render(ProfileAbout, { accountId: 'A1', profile, uploads: 1234 });
+    render(ProfileAbout, { accountId: 'A1', profile, });
     const conn = screen.getByRole('button', { name: /Connections/ });
     const eds = screen.getByRole('button', { name: /Editors/ });
     expect(conn.getAttribute('aria-expanded')).toBe('false');
@@ -37,7 +37,7 @@ describe('profile About panel', () => {
 
   it('opens connections with the set each channel shows', async () => {
     const user = userEvent.setup();
-    render(ProfileAbout, { accountId: 'A1', profile, uploads: 0 });
+    render(ProfileAbout, { accountId: 'A1', profile });
     await user.click(screen.getByRole('button', { name: /Connections/ }));
     const list = screen.getByRole('list', { name: 'Connections' });
     expect(list.querySelectorAll('li')).toHaveLength(2);
@@ -47,7 +47,7 @@ describe('profile About panel', () => {
 
   it('shows editors ten at a time', async () => {
     const user = userEvent.setup();
-    render(ProfileAbout, { accountId: 'A1', profile, uploads: 0 });
+    render(ProfileAbout, { accountId: 'A1', profile });
     await user.click(screen.getByRole('button', { name: /Editors/ }));
     const rows = () => screen.getByRole('list', { name: 'Editors' }).querySelectorAll('li');
     expect(rows()).toHaveLength(10);
@@ -58,15 +58,16 @@ describe('profile About panel', () => {
     expect(rows()).toHaveLength(23);
   });
 
-  it('lists the public numbers', () => {
-    render(ProfileAbout, { accountId: 'A1', profile, uploads: 1234 });
-    const dl = document.querySelector('dl.kv')!;
-    const pairs = [...dl.querySelectorAll('dt')].map((dt) => `${dt.textContent}=${dt.nextElementSibling?.textContent}`);
-    expect(pairs).toEqual(['Public uploads=1.234', 'Channels with an active set=2', 'Connections=2', 'Editors=23', 'Member since=2026/11/08']);
+  it('leaves out an empty editors block', () => {
+    render(ProfileAbout, { accountId: 'A1', profile: { ...profile, editors: [] } as PublicProfile });
+    expect(screen.queryByRole('button', { name: /Editors/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Connections/ })).toBeTruthy();
+    expect(screen.queryByText('Nothing public here yet.')).toBeNull();
   });
 
-  it('says so when nobody else edits', () => {
-    render(ProfileAbout, { accountId: 'A1', profile: { ...profile, editors: [] } as PublicProfile, uploads: 0 });
-    expect(screen.getByText('No editors yet.')).toBeTruthy();
+  it('says so once when there is nothing public', () => {
+    render(ProfileAbout, { accountId: 'A1', profile: { ...profile, editors: [], identities: [], activeSets: [] } as unknown as PublicProfile });
+    expect(screen.getByText('Nothing public here yet.')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

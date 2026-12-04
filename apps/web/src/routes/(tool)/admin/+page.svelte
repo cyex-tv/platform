@@ -7,20 +7,19 @@
   import { gql } from '$lib/api';
   import { clean, clock, count, date, dateTime } from '$lib/format';
   import Icon from '$lib/components/Icon.svelte';
-  import type { AdminCountsQuery, AdminOrdersQuery, AuditQuery, ReportQueueQuery, ReviewQueueQuery } from '$lib/gql/graphql';
-  import { ADMIN_COUNTS, ADMIN_ORDERS, AUDIT, REPORT_QUEUE, REVIEW_QUEUE, START_AVIF_BACKFILL } from '$lib/queries';
+  import type { AdminOrdersQuery, AuditQuery, ReportQueueQuery, ReviewQueueQuery } from '$lib/gql/graphql';
+  import { ADMIN_ORDERS, AUDIT, REPORT_QUEUE, REVIEW_QUEUE, START_AVIF_BACKFILL } from '$lib/queries';
   import { pictureFor, ready, size } from '$lib/emote';
   import { display } from '$lib/dpr.svelte';
-  import { can, session } from '$lib/tool/session.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { loadOwned, looks, NO_LOOK } from '$lib/cosmetics/store.svelte';
+  import { can } from '$lib/tool/session.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { ApiError } from '$lib/api';
   import Confirm from '$lib/tool/Confirm.svelte';
   import { price } from '$lib/shop/shop';
   import { actionText } from '$lib/admin/audit';
   import AccountLink from '$lib/admin/AccountLink.svelte';
-  import { adminCountVars, reviewWaiting } from '$lib/admin/review-count';
+  import { reviewWaiting } from '$lib/admin/review-count';
+  import { adminCounts } from '$lib/admin/shell/counts';
   import { quiet } from '$lib/quiet';
   import PanelState from '$lib/admin/ui/PanelState.svelte';
 
@@ -30,7 +29,9 @@
   const ordersOk = can('shop.orders');
   const maintenance = can('roles.manage');
 
-  let counts = $state<AdminCountsQuery | null>(null);
+  // The open-ticket counts come from the admin layout, which already asks for them for the rail.
+  const shared = adminCounts();
+  const counts = $derived(shared?.data ?? null);
   let nextReview = $state<ReviewQueueQuery['reviewQueue']['items'] | null>(null);
   let nextReports = $state<ReportQueueQuery['reportQueue']['items'] | null>(null);
   let recent = $state<AuditQuery['auditLog'] | null>(null);
@@ -38,34 +39,23 @@
   const NEXT = 6;
 
   // A request that failed: its figures show a dash and a retry line, not a skeleton for ever.
-  let countsFailed = $state(false);
+  const countsFailed = $derived(shared?.failed ?? false);
   let ordersFailed = $state(false);
 
-  function loadCounts() {
-    countsFailed = false;
-    gql(ADMIN_COUNTS, adminCountVars(can))
-      .then((r) => (counts = r))
-      .catch((e) => {
-        countsFailed = true;
-        fail(e);
-      });
-  }
   function loadOrders() {
     ordersFailed = false;
     void quiet(gql(ADMIN_ORDERS, { page: 1, perPage: 100 }).then((r) => (orders = r.orders.items)), 'overview orders', () => (ordersFailed = true));
   }
   function retry() {
-    if (countsFailed) loadCounts();
+    if (countsFailed) shared?.reload();
     if (ordersFailed) loadOrders();
   }
 
   $effect(() => {
-    loadCounts();
     if (review) void quiet(gql(REVIEW_QUEUE, { page: 1, perPage: NEXT, filter: null }).then((r) => (nextReview = r.reviewQueue.items)), 'overview review');
     if (reports) void quiet(gql(REPORT_QUEUE, { page: 1, perPage: 40 }).then((r) => (nextReports = r.reportQueue.items)), 'overview reports');
     if (auditOk) void quiet(gql(AUDIT, { limit: 8 }).then((r) => (recent = r.auditLog)), 'overview audit');
     if (ordersOk) loadOrders();
-    if (session.me) loadOwned(session.me.id, true).catch(() => {});
   });
   // Maintenance: the one-off AVIF clean-up (the worker removes stored AVIF stills larger than their WebP).
   let cleaning = $state(false);
@@ -81,8 +71,6 @@
       cleaning = false;
     }
   }
-  const me = $derived(session.me);
-  const look = $derived((me && looks[me.id]) || NO_LOOK);
 
   // Reports come one row per report: the next emotes with open reports, how many each.
   const reported = $derived.by(() => {
@@ -129,7 +117,6 @@
 <div class="ov">
   <header class="head">
     <h1>Overview</h1>
-    <p class="hi">Signed in as {#if me}<PaintedName name={me.identities[0]?.displayName ?? ''} paint={look.paint} color={look.nameColor} />{/if}</p>
   </header>
 
   {#if review || reports || ordersOk}
@@ -152,14 +139,9 @@
         {/if}
         {#if ordersOk}
           <li><a class="fig" href="/admin/shop/orders">
-            <span class="adm-label"><Icon name="list" size={14} />Orders today</span>
+            <span class="adm-label"><Icon name="list" size={14} />Shop today</span>
             <span class="num quiet">{#if today}{count(today.paid)}{:else if ordersFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
-            <span class="sub">{today ? `paid of ${count(today.started)} started` : 'paid'}</span>
-          </a></li>
-          <li><a class="fig" href="/admin/shop/orders">
-            <span class="adm-label"><Icon name="tag" size={14} />Revenue today</span>
-            <span class="num quiet">{#if today}{today.revenue.join(' + ') || '0'}{:else if ordersFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
-            <span class="sub">tax included{today?.refunded ? `, ${count(today.refunded)} refunded` : ''}</span>
+            <span class="sub">{today ? `paid, ${today.revenue.join(' + ') || '0'} tax included${today.refunded ? `, ${count(today.refunded)} refunded` : ''}` : 'paid'}</span>
           </a></li>
         {/if}
       </ul>
@@ -168,7 +150,9 @@
       {/if}
 
       {#if review && nextReview?.length}
-        <ul class="adm-sheet tiles" aria-label="Next in review">
+        <div class="next">
+        <h3 class="adm-label" id="ov-next-review">Next in review</h3>
+        <ul class="adm-sheet tiles" aria-labelledby="ov-next-review">
           {#each nextReview as e (e.id)}
             <li>
               <a class="adm-cell tile" href="/admin/review?q={encodeURIComponent(e.name)}">
@@ -180,11 +164,14 @@
             </li>
           {/each}
         </ul>
+        </div>
       {:else if review && nextReview === null}
         <ul class="adm-sheet tiles" aria-hidden="true">{#each { length: NEXT } as _, i (i)}<li class="adm-cell tile"><span class="ph-tile ui-skeleton"></span></li>{/each}</ul>
       {/if}
       {#if reports && reported?.length}
-        <ul class="adm-sheet tiles" aria-label="Next reports">
+        <div class="next">
+        <h3 class="adm-label" id="ov-next-reports">Next reports</h3>
+        <ul class="adm-sheet tiles" aria-labelledby="ov-next-reports">
           {#each reported as g (g.emote.id)}
             <li>
               <a class="adm-cell tile" href="/admin/reports?emote={encodeURIComponent(g.emote.id)}">
@@ -196,6 +183,7 @@
             </li>
           {/each}
         </ul>
+        </div>
       {/if}
     </section>
   {/if}
@@ -223,23 +211,21 @@
   {/if}
 
   {#if maintenance}
-    <section class="adm-flat" aria-labelledby="ov-maint">
-      <header><h2 class="adm-label" id="ov-maint">Maintenance</h2></header>
-      <div class="maint">
+    <details class="adm-flat maint">
+      <summary><Icon name="chevron-right" size={14} /><span class="adm-label">Maintenance</span></summary>
+      <div class="run">
         <p class="none">Remove stored AVIF stills that are larger than their WebP. Runs in the background.</p>
         <Confirm small label="Start clean-up" confirm="Click again to start" busy={cleaning} onconfirm={startCleanup} />
       </div>
-    </section>
+    </details>
   {/if}
-
 </div>
 
 <style>
   h1, h2, p { margin: 0; }
+  .next { display: grid; gap: 8px; min-width: 0; }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 40px; margin-bottom: 8px; }
   h1 { font-size: var(--t-page); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
-  .hi { font-size: var(--t-small); color: var(--muted); }
-  .hi :global(.pn) { font-weight: 700; }
 
   .ov { display: grid; gap: 24px; min-width: 0; }
   .head { margin-bottom: -12px; }
@@ -266,8 +252,14 @@
   .tile .pic img { max-height: 44px; }
   .ph-tile { display: block; height: 100%; border-radius: var(--radius); }
   .none { font-size: var(--t-small); color: var(--muted); }
-  .maint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  .maint p { flex: 1 1 260px; min-width: 0; }
+  /* A closed disclosure: the one-off tools stay out of the way until asked for. */
+  .maint summary { display: flex; align-items: center; gap: 6px; min-height: 24px; cursor: pointer; list-style: none; }
+  .maint summary::-webkit-details-marker { display: none; }
+  .maint summary :global(svg) { color: var(--dim); transition: rotate var(--fast, .15s); }
+  .maint[open] summary :global(svg) { rotate: 90deg; }
+  .maint summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .run { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 8px; }
+  .run p { flex: 1 1 260px; min-width: 0; }
 
   .adm-flat > header { justify-content: space-between; }
   .more { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-small); font-weight: 600; color: var(--muted); text-decoration: none; }
@@ -285,6 +277,7 @@
   }
 
   .more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .maint summary :global(svg) { transition: none; } }
   @media (hover: hover) {
     .more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
     .fig:hover { background: var(--row-hover); }

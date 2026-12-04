@@ -76,6 +76,19 @@ describe('profile tabs', () => {
     }
   });
 
+  it('the owner has no Notifications tab, except as the current one while on it', () => {
+    session.me = { id: 'U1', createdAt: '2026-11-10T12:00:00.000Z', permissions: [], roles: [], identities: [] } as unknown as typeof session.me;
+    for (const s of ['sets', 'notifications']) {
+      url.current = new SvelteURL(`http://x/users/U1?s=${s}`);
+      render(Page, { data: data as never });
+      const nav = screen.getByRole('navigation', { name: /profile$/ });
+      const tab = nav.querySelector('a[href="/users/U1?s=notifications"]');
+      expect(tab?.getAttribute('aria-current') ?? null).toBe(s === 'notifications' ? 'page' : null);
+      expect(!!tab).toBe(s === 'notifications');
+      cleanup();
+    }
+  });
+
   it('everyone else has no Overview tab', () => {
     render(Page, { data: data as never });
     expect(screen.queryByRole('link', { name: 'Overview' })).toBeNull();

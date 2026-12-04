@@ -5,7 +5,7 @@
   // the roles replaced the link-copy button, owner rule) heads the left column, then the
   // section tabs (the same public rows for every viewer, rows.ts) and the section. On the right a
   // panel (lib/shell/InspectorLayout, the frame every Inspector page shares; tabs are LinkTabs) shows
-  // About (ProfileAbout: connections and editors, collapsed, and numbers; public, the
+  // About (ProfileAbout: connections and editors, collapsed; public, the
   // same for everyone) until an emote tile is picked: then that emote (EmoteInspector, ?e=<id>),
   // and Escape, the close button or back return to About; ← → step through the grid. Under 1100px
   // About sits under the person and tiles open the emote page as anywhere else. The server renders the public
@@ -303,7 +303,7 @@
       {:else if showing}
         <EmoteInspector head={false} emote={picked?.id === pickedId ? picked.emote : null} failed={picked?.id === pickedId && picked.failed} onclose={unpick} />
       {:else}
-        <ProfileAbout accountId={data.id} profile={data.profile} uploads={data.total} />
+        <ProfileAbout accountId={data.id} profile={data.profile} />
       {/if}
     {/snippet}
   </InspectorLayout>
