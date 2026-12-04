@@ -8,11 +8,11 @@
 //        ↘ idle with an error sentence
 import { ApiError, gql } from '$lib/api';
 import {
-  HUB_BILLING,
-  HUB_CANCEL_SUBSCRIPTION,
+  MY_SUBSCRIPTION,
+  CANCEL_SUBSCRIPTION,
   HUB_PROGRESS,
-  HUB_RESUME_SUBSCRIPTION,
-  HUB_START_SUBSCRIPTION,
+  RESUME_SUBSCRIPTION,
+  START_SUBSCRIPTION,
   MY_RECEIVED_GIFTS,
   SUBSCRIPTION_PORTAL,
   type HubBilling,
@@ -63,7 +63,7 @@ function stop() {
 
 export async function loadBilling(): Promise<void> {
   try {
-    subscription.billing = (await gql(HUB_BILLING, {})).mySubscription;
+    subscription.billing = (await gql(MY_SUBSCRIPTION, {})).mySubscription;
   } catch (e) {
     subscription.error = say(e);
   }
@@ -75,7 +75,7 @@ export async function loadBilling(): Promise<void> {
  */
 export async function loadHub(): Promise<void> {
   subscription.error = null;
-  const [billing, progress, gifts] = await Promise.allSettled([gql(HUB_BILLING, {}), gql(HUB_PROGRESS, {}), gql(MY_RECEIVED_GIFTS, { limit: 20 })]);
+  const [billing, progress, gifts] = await Promise.allSettled([gql(MY_SUBSCRIPTION, {}), gql(HUB_PROGRESS, {}), gql(MY_RECEIVED_GIFTS, { limit: 20 })]);
   if (billing.status === 'rejected') {
     subscription.error = say(billing.reason);
     return;
@@ -118,7 +118,7 @@ export async function subscribe(plan: SubscriptionPlan = 'MONTHLY'): Promise<voi
   subscription.error = null;
   subscription.phase = 'starting';
   try {
-    const { startSubscriptionCheckout: co } = await gql(HUB_START_SUBSCRIPTION, { plan });
+    const { startSubscriptionCheckout: co } = await gql(START_SUBSCRIPTION, { plan });
     if (mine !== gen) return;
     const url = safeCheckoutUrl(co.checkoutUrl);
     if (!url) {
@@ -164,8 +164,8 @@ async function change(run: () => Promise<Billing>): Promise<void> {
   }
 }
 
-export const cancel = () => change(async () => (await gql(HUB_CANCEL_SUBSCRIPTION, {})).cancelSubscription);
-export const resume = () => change(async () => (await gql(HUB_RESUME_SUBSCRIPTION, {})).resumeSubscription);
+export const cancel = () => change(async () => (await gql(CANCEL_SUBSCRIPTION, {})).cancelSubscription);
+export const resume = () => change(async () => (await gql(RESUME_SUBSCRIPTION, {})).resumeSubscription);
 
 /** Polar's customer portal, in a new tab (payment method, invoices). */
 export async function openPortal(): Promise<void> {

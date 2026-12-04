@@ -14,7 +14,7 @@
   import Confirm from '$lib/tool/Confirm.svelte';
   import { cancel, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
-  import { daysText, hubOf, offerOf, offerPrice, planName } from './hub';
+  import { daysText, hasPrice, hubOf, offerOf, offerPrice, planName } from './hub';
   import LadderProgress from './LadderProgress.svelte';
   import PlanOffer from './PlanOffer.svelte';
   import ReceivedGifts from './ReceivedGifts.svelte';
@@ -31,7 +31,7 @@
     const rows: { label: string; value: string; mono?: boolean; tone?: 'ok' | 'warn' | 'bad' | 'muted' }[] = [];
     const b = billing;
     if (hub.paid) {
-      rows.push({ label: 'Plan', value: `${planName(b.plan)}${own && own.priceCents > 0 ? ` · ${offerPrice(own)} ${b.plan === 'YEARLY' ? 'a year' : 'a month'}` : ''}` });
+      rows.push({ label: 'Plan', value: `${planName(b.plan)}${hasPrice(own) ? ` · ${offerPrice(own)} ${b.plan === 'YEARLY' ? 'a year' : 'a month'}` : ''}` });
       rows.push({
         label: 'Status',
         value: b.state === 'ACTIVE' ? 'Active' : b.state === 'CANCELING' ? 'Cancelled, still running' : 'Payment failed',

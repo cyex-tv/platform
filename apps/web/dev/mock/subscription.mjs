@@ -49,9 +49,11 @@ const RECEIVED = [];
 const giftRunning = () => RECEIVED.some((g) => g.state === 'RUNNING');
 
 const AVAILABLE = PAYMENT_PROVIDER === 'polar' && MODE !== 'unavailable';
-const cents = (c) => (OFFERS === 'noprices' ? 0 : c);
-const offers = () => (!AVAILABLE ? [] : [{ plan: 'MONTHLY', priceCents: cents(399), currency: 'USD' }, ...(OFFERS === 'monthly' ? [] : [{ plan: 'YEARLY', priceCents: cents(3990), currency: 'USD' }])]);
-const giftOffers = () => (!AVAILABLE || OFFERS === 'nogifts' ? [] : [{ kind: 'MONTH', months: 1, days: 30, priceCents: cents(399), currency: 'USD' }, { kind: 'YEAR', months: 12, days: 365, priceCents: cents(3990), currency: 'USD' }]);
+// Polar's price unreadable: the API sends null for the price and the currency, not 0.
+const cents = (c) => (OFFERS === 'noprices' ? null : c);
+const cur = () => (OFFERS === 'noprices' ? null : 'USD');
+const offers = () => (!AVAILABLE ? [] : [{ plan: 'MONTHLY', priceCents: cents(399), currency: cur() }, ...(OFFERS === 'monthly' ? [] : [{ plan: 'YEARLY', priceCents: cents(3990), currency: cur() }])]);
+const giftOffers = () => (!AVAILABLE || OFFERS === 'nogifts' ? [] : [{ kind: 'MONTH', months: 1, days: 30, priceCents: cents(399), currency: cur() }, { kind: 'YEAR', months: 12, days: 365, priceCents: cents(3990), currency: cur() }]);
 const paid = () => SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.state === 'PAST_DUE';
 
 /** The subscription as the API's SubscriptionBilling. */

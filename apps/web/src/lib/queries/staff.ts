@@ -75,6 +75,45 @@ export const REFUND_SUBSCRIPTION_PAYMENT = graphql(`
   }
 `);
 
+export const STAFF_GIFT_FIELDS = graphql(`
+  fragment StaffGiftFields on StaffGift {
+    id
+    kind
+    anonymous
+    status
+    amountCents
+    currency
+    polarOrderId
+    checkoutId
+    createdAt
+    paidAt
+    refundRequestedAt
+    refundedAt
+    buyer {
+      ...GiftPartyFields
+    }
+    recipient {
+      ...GiftPartyFields
+    }
+  }
+`);
+
+export const ACCOUNT_SUBSCRIPTION_GIFTS = graphql(`
+  query AccountSubscriptionGifts($accountId: String!) {
+    accountSubscriptionGifts(accountId: $accountId) {
+      ...StaffGiftFields
+    }
+  }
+`);
+
+export const REFUND_SUBSCRIPTION_GIFT = graphql(`
+  mutation RefundSubscriptionGift($giftId: String!, $reason: String!) {
+    refundSubscriptionGift(giftId: $giftId, reason: $reason) {
+      ...StaffGiftFields
+    }
+  }
+`);
+
 export const ACCOUNT_SUBSCRIPTIONS = graphql(`
   query AccountSubscriptions($accountId: String!) {
     accountSubscriptions(accountId: $accountId) {

@@ -335,40 +335,6 @@ export const SUBSCRIPTION_FIELDS = graphql(`
   }
 `);
 
-export const MY_SUBSCRIPTION = graphql(`
-  query MySubscription {
-    mySubscription {
-      ...SubscriptionFields
-    }
-  }
-`);
-
-export const START_SUBSCRIPTION = graphql(`
-  mutation StartSubscriptionCheckout {
-    startSubscriptionCheckout {
-      transactionId
-      checkoutUrl
-      provider
-    }
-  }
-`);
-
-export const CANCEL_SUBSCRIPTION = graphql(`
-  mutation CancelSubscription {
-    cancelSubscription {
-      ...SubscriptionFields
-    }
-  }
-`);
-
-export const RESUME_SUBSCRIPTION = graphql(`
-  mutation ResumeSubscription {
-    resumeSubscription {
-      ...SubscriptionFields
-    }
-  }
-`);
-
 export const SUBSCRIPTION_PORTAL = graphql(`
   mutation SubscriptionPortal {
     subscriptionPortal

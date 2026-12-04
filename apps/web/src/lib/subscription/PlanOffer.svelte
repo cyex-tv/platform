@@ -5,7 +5,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import type { PlanOffer, SubscriptionPlan } from '$lib/queries';
-  import { offerPrice, yearlyDeal } from './hub';
+  import { hasPrice, offerPrice, yearlyDeal } from './hub';
 
   type Props = {
     offers: PlanOffer[];
@@ -35,7 +35,7 @@
       options={offers.map((o) => ({ value: o.plan, label: o.plan === 'YEARLY' ? 'Yearly' : 'Monthly' }))}
     />
   {/if}
-  <p class="price"><span class="amount ui-num">{offerPrice(offer)}</span>{#if offer && offer.priceCents > 0}<span class="per"> {every}</span>{/if}</p>
+  <p class="price"><span class="amount ui-num">{offerPrice(offer)}</span>{#if hasPrice(offer)}<span class="per"> {every}</span>{/if}</p>
   {#if plan === 'YEARLY' && deal}<p class="deal">{deal}</p>{/if}
   <p class="ui-hint">Renews until you cancel it. Cancel any time; you keep what you paid for.</p>
   <ul class="benefits" aria-label="What you get">

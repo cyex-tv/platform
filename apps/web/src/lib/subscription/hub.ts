@@ -35,16 +35,18 @@ export type Hub = {
 };
 
 const liveGift = (g: ReceivedGift) => g.state === 'RUNNING' || g.state === 'QUEUED';
+/** A time as milliseconds; 0 when the API left it out. */
+const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0);
 const later = (a: string | null, b: string | null) => (!a ? b : !b ? a : Date.parse(a) >= Date.parse(b) ? a : b);
 
 export function hubOf(b: HubBilling, p: HubProgress | null, gifts: ReceivedGift[]): Hub {
   const paid = b.state === 'ACTIVE' || b.state === 'CANCELING' || b.state === 'PAST_DUE';
   const runningGift = gifts.find((g) => g.state === 'RUNNING') ?? null;
-  const queued = gifts.filter((g) => g.state === 'QUEUED').sort((x, y) => Date.parse(x.startsAt) - Date.parse(y.startsAt));
-  const past = gifts.filter((g) => !liveGift(g)).sort((x, y) => Date.parse(y.endsAt) - Date.parse(x.endsAt));
+  const queued = gifts.filter((g) => g.state === 'QUEUED').sort((x, y) => ms(x.startsAt) - ms(y.startsAt));
+  const past = gifts.filter((g) => !liveGift(g)).sort((x, y) => ms(y.endsAt) - ms(x.endsAt));
   const gifted = !!runningGift || queued.length > 0;
   let until: string | null = paid ? b.paidUntil : null;
-  for (const g of gifts) if (liveGift(g)) until = later(until, g.endsAt);
+  for (const g of gifts) if (liveGift(g)) until = later(until, g.endsAt ?? null);
   const running = paid || !!runningGift || !!p?.subscribed;
   const history = (p?.totalDays ?? 0) > 0 || b.state === 'ENDED' || past.length > 0;
 
@@ -77,13 +79,17 @@ export const offerOf = (b: Pick<HubBilling, 'offers'>, plan: SubscriptionPlan): 
 export const giftOffer = (b: Pick<HubBilling, 'giftOffers'>, kind: GiftKind): GiftOffer | null => b.giftOffers.find((o) => o.kind === kind) ?? null;
 
 /** `3,99 €`, or "price at checkout" when Polar's price could not be read. */
-export const offerPrice = (o: { priceCents: number; currency: string } | null): string => (o && o.priceCents > 0 ? price(o.priceCents, o.currency) : 'Price at checkout');
+export const offerPrice = (o: { priceCents?: number | null; currency?: string | null } | null): string => (hasPrice(o) ? price(o.priceCents, o.currency) : 'Price at checkout');
+
+/** Polar's price could be read (the API sends null for both when it could not). */
+export const hasPrice = (o: { priceCents?: number | null; currency?: string | null } | null | undefined): o is { priceCents: number; currency: string } =>
+  !!o && typeof o.priceCents === 'number' && o.priceCents > 0 && !!o.currency;
 
 /** "12 months for the price of 10", from the two prices; null when the yearly one isn't cheaper. */
 export function yearlyDeal(offers: PlanOffer[]): string | null {
   const m = offers.find((o) => o.plan === 'MONTHLY');
   const y = offers.find((o) => o.plan === 'YEARLY');
-  if (!m || !y || m.priceCents <= 0 || y.priceCents <= 0 || y.priceCents >= m.priceCents * 12) return null;
+  if (!hasPrice(m) || !hasPrice(y) || y.priceCents >= m.priceCents * 12) return null;
   const paidMonths = Math.round(y.priceCents / m.priceCents);
   return paidMonths >= 1 && paidMonths < 12 ? `12 months for the price of ${paidMonths}` : null;
 }
@@ -97,6 +103,7 @@ export const giftedBy = (g: Pick<ReceivedGift, 'from' | 'anonymous'>): string =>
 
 /** "1 month, 2026/12/24 18:30 to 2027/01/23 18:30". */
 export function giftSpan(g: ReceivedGift): string {
+  if (!g.startsAt || !g.endsAt) return '';
   return `${dateTime(g.startsAt)} to ${dateTime(g.endsAt)}`;
 }
 
@@ -134,9 +141,12 @@ const MESSAGES: Record<string, string> = {
   gift_unavailable: 'Gifting isn’t available right now. Try again later.',
   plan_unavailable: 'That plan isn’t available right now. Pick the other one, or try again later.',
   self_gift: 'You can’t gift yourself. Pick someone else.',
-  recipient_not_found: 'That person can’t be found. They must have signed in to cyex.tv at least once.',
-  gift_limit_reached: 'They already have a lot of subscription time queued. Try again when some of it has run.',
-  too_many_open_gifts: 'You have several gifts waiting for payment. Finish or wait for those, then try again.',
+  recipient_not_found: 'No cyex.tv account was found to send that gift to. They must have signed in to cyex.tv at least once.',
+  gift_limit_reached: 'They already have as much subscription time queued as a gift can add. Try again when some of it has run.',
+  too_many_open_gifts: 'You have three gift payments open. Finish them, or wait for them to expire, then try again.',
+  checkout_busy: 'A payment is starting already. Wait a moment and try again.',
+  checkout_failed: 'The payment couldn’t be started. You weren’t charged. Try again in a moment.',
+  no_subscription: 'There is no subscription to change.',
   already_subscribed: 'You already have a subscription.',
   subscription_unavailable: 'Subscribing isn’t available right now. Try again later.',
   rate_limited: 'Too many attempts. Wait a moment and try again.',

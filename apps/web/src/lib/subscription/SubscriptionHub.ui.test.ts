@@ -17,7 +17,7 @@ const offers = [
 ];
 const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, offers, giftOffers: [], ...over });
 const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], ...over });
-const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH', avatar: null };
+const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH' as const, avatar: null };
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({ id: 'g' + Math.random(), kind: 'MONTH', from: ana, anonymous: false, startsAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-31T10:00:00Z', state, ...over });
 const active = { state: 'ACTIVE' as const, plan: 'MONTHLY' as const, renewsAt: '2026-12-24T18:30:00Z', paidUntil: '2026-12-24T18:30:00Z', canManage: true };
 

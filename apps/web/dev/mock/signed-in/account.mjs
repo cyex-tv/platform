@@ -16,9 +16,7 @@ const MINE = PERMISSIONS.filter((p) => !DROP.includes(p));
 export function signedInAccount(op, body, v, ADMIN) {
   switch (op) {
     case 'Me':
-      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? MINE : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, importPromptSeen: imports.promptSeen, roles: MY_ROLES(ADMIN) } } };
-    case 'MySubscribed':
-      return { data: { me: { id: ME_ID, subscribed: subscribedNow() } } };
+      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? MINE : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, importPromptSeen: imports.promptSeen, subscribed: subscribedNow(), roles: MY_ROLES(ADMIN) } } };
     case 'SetDisplayPlatform': {
       if (!IDENTITIES.some((i) => i.platform === v.platform)) return err('That platform isn’t linked to your account.', 'not_found');
       setDisplayPlatform(v.platform);

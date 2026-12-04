@@ -36,7 +36,7 @@ type Documents = {
     "\n  query PendingDeletion {\n    pendingDeletion {\n      requestedAt\n      eraseAfter\n      displayName\n      avatar\n    }\n  }\n": typeof types.PendingDeletionDocument,
     "\n  mutation RestoreAccount {\n    restoreAccount\n  }\n": typeof types.RestoreAccountDocument,
     "\n  query MyRoles {\n    me {\n      id\n      roles {\n        id\n        name\n        public\n        invisible\n        color\n      }\n    }\n  }\n": typeof types.MyRolesDocument,
-    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.MeDocument,
+    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      subscribed\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.MeDocument,
     "\n  query AccountActivity($accountId: String!, $before: String, $limit: Int, $filter: ActivityFilter) {\n    accountActivityPage(accountId: $accountId, before: $before, limit: $limit, filter: $filter) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        editor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": typeof types.AccountActivityDocument,
     "\n  query EmoteActivity($emoteId: String!, $before: String, $limit: Int, $actorId: String) {\n    emoteActivityPage(emoteId: $emoteId, before: $before, limit: $limit, actorId: $actorId) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": typeof types.EmoteActivityDocument,
     "\n  fragment AdminEventFields on EmoteEvent {\n    id\n    slug\n    title\n    description\n    state\n    claimFrom\n    claimUntil\n    claimRoleId\n    claimRoleName\n    claimOpen\n    holderCount\n    createdAt\n    updatedAt\n    set {\n      id\n      name\n      capacity\n      slotsUsed\n      emotes {\n        name\n        emote {\n          id\n          name\n        }\n      }\n    }\n    banner {\n      ...CosmeticImageFields\n    }\n    badges {\n      id\n      name\n    }\n    paints {\n      id\n      name\n    }\n  }\n": typeof types.AdminEventFieldsFragmentDoc,
@@ -240,10 +240,6 @@ type Documents = {
     "\n  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {\n    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        codeId\n        codeHint\n        account {\n          id\n          displayName\n          avatar\n        }\n        status\n        redeemedAt\n        completedAt\n        heldUntil\n      }\n    }\n  }\n": typeof types.CodeRedemptionsDocument,
     "\n  query ShopCounts($items: Boolean!, $orders: Boolean!, $codes: Boolean!) {\n    shopItems(all: true) @include(if: $items) {\n      id\n    }\n    orders(page: 1, perPage: 1) @include(if: $orders) {\n      total\n    }\n    codeBatches(page: 1, perPage: 1) @include(if: $codes) {\n      total\n    }\n  }\n": typeof types.ShopCountsDocument,
     "\n  fragment SubscriptionFields on SubscriptionBilling {\n    available\n    state\n    paidUntil\n    renewsAt\n    canManage\n  }\n": typeof types.SubscriptionFieldsFragmentDoc,
-    "\n  query MySubscription {\n    mySubscription {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.MySubscriptionDocument,
-    "\n  mutation StartSubscriptionCheckout {\n    startSubscriptionCheckout {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n": typeof types.StartSubscriptionCheckoutDocument,
-    "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.CancelSubscriptionDocument,
-    "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.ResumeSubscriptionDocument,
     "\n  mutation SubscriptionPortal {\n    subscriptionPortal\n  }\n": typeof types.SubscriptionPortalDocument,
     "\n  query AccountSubscriptionBilling($accountId: String!) {\n    accountSubscriptionBilling(accountId: $accountId) {\n      ...SubscriptionFields\n    }\n  }\n": typeof types.AccountSubscriptionBillingDocument,
     "\n  fragment AnnouncementFields on Announcement {\n    id\n    kind\n    text\n    linkUrl\n    linkLabel\n    badgeId\n    startsAt\n    endsAt\n    endedAt\n    createdAt\n    updatedAt\n    live\n    emote {\n      id\n      name\n      host\n      animated\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": typeof types.AnnouncementFieldsFragmentDoc,
@@ -261,6 +257,9 @@ type Documents = {
     "\n  fragment SubscriptionPaymentFields on SubscriptionPayment {\n    polarOrderId\n    polarSubscriptionId\n    amountCents\n    currency\n    billingReason\n    granted\n    status\n    paidAt\n    refundRequestedAt\n    refundedAt\n  }\n": typeof types.SubscriptionPaymentFieldsFragmentDoc,
     "\n  query AccountSubscriptionPayments($accountId: String!) {\n    accountSubscriptionPayments(accountId: $accountId) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": typeof types.AccountSubscriptionPaymentsDocument,
     "\n  mutation RefundSubscriptionPayment($polarOrderId: String!, $reason: String!) {\n    refundSubscriptionPayment(polarOrderId: $polarOrderId, reason: $reason) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": typeof types.RefundSubscriptionPaymentDocument,
+    "\n  fragment StaffGiftFields on StaffGift {\n    id\n    kind\n    anonymous\n    status\n    amountCents\n    currency\n    polarOrderId\n    checkoutId\n    createdAt\n    paidAt\n    refundRequestedAt\n    refundedAt\n    buyer {\n      ...GiftPartyFields\n    }\n    recipient {\n      ...GiftPartyFields\n    }\n  }\n": typeof types.StaffGiftFieldsFragmentDoc,
+    "\n  query AccountSubscriptionGifts($accountId: String!) {\n    accountSubscriptionGifts(accountId: $accountId) {\n      ...StaffGiftFields\n    }\n  }\n": typeof types.AccountSubscriptionGiftsDocument,
+    "\n  mutation RefundSubscriptionGift($giftId: String!, $reason: String!) {\n    refundSubscriptionGift(giftId: $giftId, reason: $reason) {\n      ...StaffGiftFields\n    }\n  }\n": typeof types.RefundSubscriptionGiftDocument,
     "\n  query AccountSubscriptions($accountId: String!) {\n    accountSubscriptions(accountId: $accountId) {\n      id\n      plan\n      state\n      startsAt\n      endsAt\n      source\n    }\n  }\n": typeof types.AccountSubscriptionsDocument,
     "\n  fragment GrantFields on EntitlementGrant {\n    kind\n    itemId\n    itemName\n    accountId\n    source\n    reason\n    grantedBy\n    grantedAt\n    orderId\n    orderName\n    orderStatus\n    codeBatchId\n    codeBatchName\n    rewardId\n    rewardMonths\n    months\n    revokedAt\n    revokedBy\n    revokeReason\n    active\n  }\n": typeof types.GrantFieldsFragmentDoc,
     "\n  query EntitlementGraph($accountId: String!) {\n    entitlementGraph(accountId: $accountId) {\n      ...GrantFields\n    }\n  }\n": typeof types.EntitlementGraphDocument,
@@ -275,6 +274,16 @@ type Documents = {
     "\n  mutation DeleteSubscriberReward($id: String!) {\n    deleteSubscriberReward(id: $id)\n  }\n": typeof types.DeleteSubscriberRewardDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.RunSubscriberRewardsDocument,
+    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    paidUntil\n    renewsAt\n    canManage\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": typeof types.HubBillingFieldsFragmentDoc,
+    "\n  fragment GiftPartyFields on GiftParty {\n    id\n    displayName\n    login\n    platform\n    avatar\n  }\n": typeof types.GiftPartyFieldsFragmentDoc,
+    "\n  query MySubscription {\n    mySubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.MySubscriptionDocument,
+    "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": typeof types.StartSubscriptionCheckoutDocument,
+    "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.CancelSubscriptionDocument,
+    "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.ResumeSubscriptionDocument,
+    "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        kind\n        id\n        name\n        badge {\n          ...BadgeFields\n        }\n        paint {\n          ...PaintFields\n        }\n      }\n    }\n  }\n": typeof types.HubProgressDocument,
+    "\n  query MyReceivedGifts($limit: Int) {\n    myReceivedGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      startsAt\n      endsAt\n      state\n      from {\n        ...GiftPartyFields\n      }\n    }\n  }\n": typeof types.MyReceivedGiftsDocument,
+    "\n  query MySentGifts($limit: Int) {\n    mySentGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      status\n      createdAt\n      paidAt\n      checkoutId\n      recipient {\n        ...GiftPartyFields\n      }\n    }\n  }\n": typeof types.MySentGiftsDocument,
+    "\n  mutation StartGiftCheckout($recipientId: String!, $kind: GiftKind!, $anonymous: Boolean!) {\n    startGiftCheckout(recipientId: $recipientId, kind: $kind, anonymous: $anonymous) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": typeof types.StartGiftCheckoutDocument,
     "\n  fragment PersonCountFields on PersonCount {\n    account {\n      id\n      displayName\n      avatar\n    }\n    identities {\n      platform\n      login\n      displayName\n    }\n    count\n  }\n": typeof types.PersonCountFieldsFragmentDoc,
     "\n  query ActivityTopActors($accountId: String, $emoteId: String, $filter: ActivityFilter, $limit: Int) {\n    activityTopActors(accountId: $accountId, emoteId: $emoteId, filter: $filter, limit: $limit) {\n      ...PersonCountFields\n    }\n  }\n": typeof types.ActivityTopActorsDocument,
     "\n  query AuditTopPeople(\n    $by: AuditPersonRole\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $limit: Int\n  ) {\n    auditTopPeople(\n      by: $by\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      limit: $limit\n    ) {\n      ...PersonCountFields\n    }\n  }\n": typeof types.AuditTopPeopleDocument,
@@ -304,7 +313,7 @@ const documents: Documents = {
     "\n  query PendingDeletion {\n    pendingDeletion {\n      requestedAt\n      eraseAfter\n      displayName\n      avatar\n    }\n  }\n": types.PendingDeletionDocument,
     "\n  mutation RestoreAccount {\n    restoreAccount\n  }\n": types.RestoreAccountDocument,
     "\n  query MyRoles {\n    me {\n      id\n      roles {\n        id\n        name\n        public\n        invisible\n        color\n      }\n    }\n  }\n": types.MyRolesDocument,
-    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": types.MeDocument,
+    "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      subscribed\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": types.MeDocument,
     "\n  query AccountActivity($accountId: String!, $before: String, $limit: Int, $filter: ActivityFilter) {\n    accountActivityPage(accountId: $accountId, before: $before, limit: $limit, filter: $filter) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        editor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": types.AccountActivityDocument,
     "\n  query EmoteActivity($emoteId: String!, $before: String, $limit: Int, $actorId: String) {\n    emoteActivityPage(emoteId: $emoteId, before: $before, limit: $limit, actorId: $actorId) {\n      entries {\n        id\n        kind\n        actor {\n          id\n          displayName\n          avatar\n        }\n        set {\n          id\n          name\n        }\n        emote {\n          id\n          name\n          host\n          files {\n            name\n            width\n            height\n            isStatic\n          }\n        }\n        fromName\n        toName\n        badge {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        paint {\n          fromId\n          fromName\n          toId\n          toName\n        }\n        createdAt\n      }\n      next\n    }\n  }\n": types.EmoteActivityDocument,
     "\n  fragment AdminEventFields on EmoteEvent {\n    id\n    slug\n    title\n    description\n    state\n    claimFrom\n    claimUntil\n    claimRoleId\n    claimRoleName\n    claimOpen\n    holderCount\n    createdAt\n    updatedAt\n    set {\n      id\n      name\n      capacity\n      slotsUsed\n      emotes {\n        name\n        emote {\n          id\n          name\n        }\n      }\n    }\n    banner {\n      ...CosmeticImageFields\n    }\n    badges {\n      id\n      name\n    }\n    paints {\n      id\n      name\n    }\n  }\n": types.AdminEventFieldsFragmentDoc,
@@ -508,10 +517,6 @@ const documents: Documents = {
     "\n  query CodeRedemptions($batchId: String!, $page: Int, $perPage: Int) {\n    codeRedemptions(batchId: $batchId, page: $page, perPage: $perPage) {\n      total\n      items {\n        codeId\n        codeHint\n        account {\n          id\n          displayName\n          avatar\n        }\n        status\n        redeemedAt\n        completedAt\n        heldUntil\n      }\n    }\n  }\n": types.CodeRedemptionsDocument,
     "\n  query ShopCounts($items: Boolean!, $orders: Boolean!, $codes: Boolean!) {\n    shopItems(all: true) @include(if: $items) {\n      id\n    }\n    orders(page: 1, perPage: 1) @include(if: $orders) {\n      total\n    }\n    codeBatches(page: 1, perPage: 1) @include(if: $codes) {\n      total\n    }\n  }\n": types.ShopCountsDocument,
     "\n  fragment SubscriptionFields on SubscriptionBilling {\n    available\n    state\n    paidUntil\n    renewsAt\n    canManage\n  }\n": types.SubscriptionFieldsFragmentDoc,
-    "\n  query MySubscription {\n    mySubscription {\n      ...SubscriptionFields\n    }\n  }\n": types.MySubscriptionDocument,
-    "\n  mutation StartSubscriptionCheckout {\n    startSubscriptionCheckout {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n": types.StartSubscriptionCheckoutDocument,
-    "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...SubscriptionFields\n    }\n  }\n": types.CancelSubscriptionDocument,
-    "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...SubscriptionFields\n    }\n  }\n": types.ResumeSubscriptionDocument,
     "\n  mutation SubscriptionPortal {\n    subscriptionPortal\n  }\n": types.SubscriptionPortalDocument,
     "\n  query AccountSubscriptionBilling($accountId: String!) {\n    accountSubscriptionBilling(accountId: $accountId) {\n      ...SubscriptionFields\n    }\n  }\n": types.AccountSubscriptionBillingDocument,
     "\n  fragment AnnouncementFields on Announcement {\n    id\n    kind\n    text\n    linkUrl\n    linkLabel\n    badgeId\n    startsAt\n    endsAt\n    endedAt\n    createdAt\n    updatedAt\n    live\n    emote {\n      id\n      name\n      host\n      animated\n      files {\n        name\n        width\n        height\n        isStatic\n      }\n    }\n  }\n": types.AnnouncementFieldsFragmentDoc,
@@ -529,6 +534,9 @@ const documents: Documents = {
     "\n  fragment SubscriptionPaymentFields on SubscriptionPayment {\n    polarOrderId\n    polarSubscriptionId\n    amountCents\n    currency\n    billingReason\n    granted\n    status\n    paidAt\n    refundRequestedAt\n    refundedAt\n  }\n": types.SubscriptionPaymentFieldsFragmentDoc,
     "\n  query AccountSubscriptionPayments($accountId: String!) {\n    accountSubscriptionPayments(accountId: $accountId) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": types.AccountSubscriptionPaymentsDocument,
     "\n  mutation RefundSubscriptionPayment($polarOrderId: String!, $reason: String!) {\n    refundSubscriptionPayment(polarOrderId: $polarOrderId, reason: $reason) {\n      ...SubscriptionPaymentFields\n    }\n  }\n": types.RefundSubscriptionPaymentDocument,
+    "\n  fragment StaffGiftFields on StaffGift {\n    id\n    kind\n    anonymous\n    status\n    amountCents\n    currency\n    polarOrderId\n    checkoutId\n    createdAt\n    paidAt\n    refundRequestedAt\n    refundedAt\n    buyer {\n      ...GiftPartyFields\n    }\n    recipient {\n      ...GiftPartyFields\n    }\n  }\n": types.StaffGiftFieldsFragmentDoc,
+    "\n  query AccountSubscriptionGifts($accountId: String!) {\n    accountSubscriptionGifts(accountId: $accountId) {\n      ...StaffGiftFields\n    }\n  }\n": types.AccountSubscriptionGiftsDocument,
+    "\n  mutation RefundSubscriptionGift($giftId: String!, $reason: String!) {\n    refundSubscriptionGift(giftId: $giftId, reason: $reason) {\n      ...StaffGiftFields\n    }\n  }\n": types.RefundSubscriptionGiftDocument,
     "\n  query AccountSubscriptions($accountId: String!) {\n    accountSubscriptions(accountId: $accountId) {\n      id\n      plan\n      state\n      startsAt\n      endsAt\n      source\n    }\n  }\n": types.AccountSubscriptionsDocument,
     "\n  fragment GrantFields on EntitlementGrant {\n    kind\n    itemId\n    itemName\n    accountId\n    source\n    reason\n    grantedBy\n    grantedAt\n    orderId\n    orderName\n    orderStatus\n    codeBatchId\n    codeBatchName\n    rewardId\n    rewardMonths\n    months\n    revokedAt\n    revokedBy\n    revokeReason\n    active\n  }\n": types.GrantFieldsFragmentDoc,
     "\n  query EntitlementGraph($accountId: String!) {\n    entitlementGraph(accountId: $accountId) {\n      ...GrantFields\n    }\n  }\n": types.EntitlementGraphDocument,
@@ -543,6 +551,16 @@ const documents: Documents = {
     "\n  mutation DeleteSubscriberReward($id: String!) {\n    deleteSubscriberReward(id: $id)\n  }\n": types.DeleteSubscriberRewardDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.RunSubscriberRewardsDocument,
+    "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    paidUntil\n    renewsAt\n    canManage\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": types.HubBillingFieldsFragmentDoc,
+    "\n  fragment GiftPartyFields on GiftParty {\n    id\n    displayName\n    login\n    platform\n    avatar\n  }\n": types.GiftPartyFieldsFragmentDoc,
+    "\n  query MySubscription {\n    mySubscription {\n      ...HubBillingFields\n    }\n  }\n": types.MySubscriptionDocument,
+    "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": types.StartSubscriptionCheckoutDocument,
+    "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...HubBillingFields\n    }\n  }\n": types.CancelSubscriptionDocument,
+    "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...HubBillingFields\n    }\n  }\n": types.ResumeSubscriptionDocument,
+    "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        kind\n        id\n        name\n        badge {\n          ...BadgeFields\n        }\n        paint {\n          ...PaintFields\n        }\n      }\n    }\n  }\n": types.HubProgressDocument,
+    "\n  query MyReceivedGifts($limit: Int) {\n    myReceivedGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      startsAt\n      endsAt\n      state\n      from {\n        ...GiftPartyFields\n      }\n    }\n  }\n": types.MyReceivedGiftsDocument,
+    "\n  query MySentGifts($limit: Int) {\n    mySentGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      status\n      createdAt\n      paidAt\n      checkoutId\n      recipient {\n        ...GiftPartyFields\n      }\n    }\n  }\n": types.MySentGiftsDocument,
+    "\n  mutation StartGiftCheckout($recipientId: String!, $kind: GiftKind!, $anonymous: Boolean!) {\n    startGiftCheckout(recipientId: $recipientId, kind: $kind, anonymous: $anonymous) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": types.StartGiftCheckoutDocument,
     "\n  fragment PersonCountFields on PersonCount {\n    account {\n      id\n      displayName\n      avatar\n    }\n    identities {\n      platform\n      login\n      displayName\n    }\n    count\n  }\n": types.PersonCountFieldsFragmentDoc,
     "\n  query ActivityTopActors($accountId: String, $emoteId: String, $filter: ActivityFilter, $limit: Int) {\n    activityTopActors(accountId: $accountId, emoteId: $emoteId, filter: $filter, limit: $limit) {\n      ...PersonCountFields\n    }\n  }\n": types.ActivityTopActorsDocument,
     "\n  query AuditTopPeople(\n    $by: AuditPersonRole\n    $targetKind: String\n    $targetId: String\n    $actorId: String\n    $action: String\n    $actions: [String!]\n    $since: String\n    $until: String\n    $limit: Int\n  ) {\n    auditTopPeople(\n      by: $by\n      targetKind: $targetKind\n      targetId: $targetId\n      actorId: $actorId\n      action: $action\n      actions: $actions\n      since: $since\n      until: $until\n      limit: $limit\n    ) {\n      ...PersonCountFields\n    }\n  }\n": types.AuditTopPeopleDocument,
@@ -638,7 +656,7 @@ export function graphql(source: "\n  query MyRoles {\n    me {\n      id\n      
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n"): typeof import('./graphql').MeDocument;
+export function graphql(source: "\n  query Me {\n    me {\n      id\n      createdAt\n      permissions\n      displayPlatform\n      importPromptSeen\n      subscribed\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n"): typeof import('./graphql').MeDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1454,22 +1472,6 @@ export function graphql(source: "\n  fragment SubscriptionFields on Subscription
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query MySubscription {\n    mySubscription {\n      ...SubscriptionFields\n    }\n  }\n"): typeof import('./graphql').MySubscriptionDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation StartSubscriptionCheckout {\n    startSubscriptionCheckout {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n"): typeof import('./graphql').StartSubscriptionCheckoutDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...SubscriptionFields\n    }\n  }\n"): typeof import('./graphql').CancelSubscriptionDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...SubscriptionFields\n    }\n  }\n"): typeof import('./graphql').ResumeSubscriptionDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
 export function graphql(source: "\n  mutation SubscriptionPortal {\n    subscriptionPortal\n  }\n"): typeof import('./graphql').SubscriptionPortalDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -1538,6 +1540,18 @@ export function graphql(source: "\n  mutation RefundSubscriptionPayment($polarOr
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  fragment StaffGiftFields on StaffGift {\n    id\n    kind\n    anonymous\n    status\n    amountCents\n    currency\n    polarOrderId\n    checkoutId\n    createdAt\n    paidAt\n    refundRequestedAt\n    refundedAt\n    buyer {\n      ...GiftPartyFields\n    }\n    recipient {\n      ...GiftPartyFields\n    }\n  }\n"): typeof import('./graphql').StaffGiftFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountSubscriptionGifts($accountId: String!) {\n    accountSubscriptionGifts(accountId: $accountId) {\n      ...StaffGiftFields\n    }\n  }\n"): typeof import('./graphql').AccountSubscriptionGiftsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RefundSubscriptionGift($giftId: String!, $reason: String!) {\n    refundSubscriptionGift(giftId: $giftId, reason: $reason) {\n      ...StaffGiftFields\n    }\n  }\n"): typeof import('./graphql').RefundSubscriptionGiftDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  query AccountSubscriptions($accountId: String!) {\n    accountSubscriptions(accountId: $accountId) {\n      id\n      plan\n      state\n      startsAt\n      endsAt\n      source\n    }\n  }\n"): typeof import('./graphql').AccountSubscriptionsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -1591,6 +1605,46 @@ export function graphql(source: "\n  mutation PushSubscriberReward($id: String!)
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n"): typeof import('./graphql').RunSubscriberRewardsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    paidUntil\n    renewsAt\n    canManage\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n"): typeof import('./graphql').HubBillingFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment GiftPartyFields on GiftParty {\n    id\n    displayName\n    login\n    platform\n    avatar\n  }\n"): typeof import('./graphql').GiftPartyFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MySubscription {\n    mySubscription {\n      ...HubBillingFields\n    }\n  }\n"): typeof import('./graphql').MySubscriptionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation StartSubscriptionCheckout($plan: SubscriptionPlan!) {\n    startSubscriptionCheckout(plan: $plan) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n"): typeof import('./graphql').StartSubscriptionCheckoutDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CancelSubscription {\n    cancelSubscription {\n      ...HubBillingFields\n    }\n  }\n"): typeof import('./graphql').CancelSubscriptionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...HubBillingFields\n    }\n  }\n"): typeof import('./graphql').ResumeSubscriptionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        kind\n        id\n        name\n        badge {\n          ...BadgeFields\n        }\n        paint {\n          ...PaintFields\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').HubProgressDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyReceivedGifts($limit: Int) {\n    myReceivedGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      startsAt\n      endsAt\n      state\n      from {\n        ...GiftPartyFields\n      }\n    }\n  }\n"): typeof import('./graphql').MyReceivedGiftsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MySentGifts($limit: Int) {\n    mySentGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      status\n      createdAt\n      paidAt\n      checkoutId\n      recipient {\n        ...GiftPartyFields\n      }\n    }\n  }\n"): typeof import('./graphql').MySentGiftsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation StartGiftCheckout($recipientId: String!, $kind: GiftKind!, $anonymous: Boolean!) {\n    startGiftCheckout(recipientId: $recipientId, kind: $kind, anonymous: $anonymous) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n"): typeof import('./graphql').StartGiftCheckoutDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

@@ -41,7 +41,7 @@ describe('mock subscription modes', () => {
     ({ sub } = await mock({ MOCK_OFFERS: 'nogifts' }));
     expect(sub.billingOut().giftOffers).toEqual([]);
     ({ sub } = await mock({ MOCK_OFFERS: 'noprices' }));
-    expect(sub.billingOut().offers.every((o) => o.priceCents === 0)).toBe(true);
+    expect(sub.billingOut().offers.every((o) => o.priceCents === null)).toBe(true);
   });
 
   it('unavailable has no offers and says so', async () => {

@@ -5,12 +5,12 @@ const polarOpen = vi.fn();
 let polarEvent: ((e: { name: 'success' | 'close' }) => void) | null = null;
 vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), ApiError: class extends Error {} }));
 vi.mock('$lib/queries', () => ({
-  HUB_BILLING: 'BILLING',
+  MY_SUBSCRIPTION: 'BILLING',
   HUB_PROGRESS: 'PROGRESS',
   MY_RECEIVED_GIFTS: 'GIFTS',
-  HUB_START_SUBSCRIPTION: 'START',
-  HUB_CANCEL_SUBSCRIPTION: 'CANCEL',
-  HUB_RESUME_SUBSCRIPTION: 'RESUME',
+  START_SUBSCRIPTION: 'START',
+  CANCEL_SUBSCRIPTION: 'CANCEL',
+  RESUME_SUBSCRIPTION: 'RESUME',
   SUBSCRIPTION_PORTAL: 'PORTAL',
 }));
 vi.mock('$lib/tool/session.svelte', () => ({ loadMe: vi.fn().mockResolvedValue({}) }));

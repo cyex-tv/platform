@@ -9,8 +9,10 @@
 
   let { gifts }: { gifts: ReceivedGift[] } = $props();
   const STATE: Record<ReceivedGift['state'], string> = { RUNNING: 'Running', QUEUED: 'Queued', ENDED: 'Ended', REFUNDED: 'Refunded' };
+  // The API leaves the times out for a gift whose days never ran (refunded before they started).
+  const at = (iso: string | null | undefined) => (iso ? dateTime(iso) : '');
   const when = (g: ReceivedGift) =>
-    g.state === 'QUEUED' ? `Starts ${dateTime(g.startsAt)}, ends ${dateTime(g.endsAt)}` : g.state === 'RUNNING' ? `Until ${dateTime(g.endsAt)}` : g.state === 'ENDED' ? `Ended ${dateTime(g.endsAt)}` : 'Taken back';
+    g.state === 'QUEUED' ? `Starts ${at(g.startsAt)}, ends ${at(g.endsAt)}` : g.state === 'RUNNING' ? `Until ${at(g.endsAt)}` : g.state === 'ENDED' ? `Ended ${at(g.endsAt)}` : 'Taken back';
 </script>
 
 <ul class="gifts">

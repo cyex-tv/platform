@@ -99,10 +99,12 @@ describe('starting a gift', () => {
   it('maps the API’s error codes to plain sentences', async () => {
     for (const [code, text] of [
       ['self_gift', /can’t gift yourself/],
-      ['recipient_not_found', /can’t be found/],
-      ['gift_limit_reached', /already have a lot/],
-      ['too_many_open_gifts', /several gifts waiting/],
+      ['recipient_not_found', /No cyex.tv account was found/],
+      ['gift_limit_reached', /as much subscription time queued/],
+      ['too_many_open_gifts', /three gift payments open/],
       ['gift_unavailable', /isn’t available/],
+      ['checkout_busy', /already/],
+      ['checkout_failed', /weren’t charged/],
     ] as const) {
       resetGift();
       gql.mockRejectedValueOnce(new ApiError(code, 'raw'));

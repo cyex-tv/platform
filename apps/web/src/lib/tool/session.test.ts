@@ -1,24 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The header's subscribed flag is a second, tolerant query; these tests are about the account query,
-// so it is answered apart and not counted.
 const gql = vi.fn();
-const flag = vi.fn();
-vi.mock('$lib/api', () => ({
-  gql: (doc: { toString(): string }, ...a: unknown[]) => (String(doc).includes('MySubscribed') ? flag(...a) : gql(doc, ...a)),
-  onSignedOut: () => () => {},
-}));
+vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 
 const { forgetMe, isAdmin, loadMe, session } = await import('./session.svelte');
 
-const me = (id: string, permissions: string[] = []) => ({ me: { id, createdAt: '', permissions, identities: [] } });
+const me = (id: string, permissions: string[] = [], subscribed = false) => ({ me: { id, createdAt: '', permissions, subscribed, identities: [] } });
 
 describe('loadMe', () => {
   beforeEach(() => {
     forgetMe();
     gql.mockReset();
-    flag.mockReset();
-    flag.mockResolvedValue({ me: { id: 'a', subscribed: false } });
   });
 
   it('shares one request between callers', async () => {
@@ -82,22 +74,25 @@ describe('the subscribed flag', () => {
   beforeEach(() => {
     forgetMe();
     gql.mockReset();
-    flag.mockReset();
   });
 
-  it('arrives after the account and joins it', async () => {
-    gql.mockResolvedValue(me('a'));
-    flag.mockResolvedValue({ me: { id: 'a', subscribed: true } });
+  it('comes with the account, in the same request', async () => {
+    gql.mockResolvedValue(me('a', [], true));
     await loadMe();
-    await vi.waitFor(() => expect(session.me?.subscribed).toBe(true));
+    expect(session.me?.subscribed).toBe(true);
+    expect(gql).toHaveBeenCalledTimes(1);
   });
 
-  it('is false, quietly, when the query fails', async () => {
+  it('is false for an account without a running period', async () => {
     gql.mockResolvedValue(me('a'));
-    flag.mockRejectedValue(new Error('down'));
     await loadMe();
-    await Promise.resolve();
-    expect(session.me?.id).toBe('a');
-    expect(session.me?.subscribed ?? false).toBe(false);
+    expect(session.me?.subscribed).toBe(false);
+  });
+
+  it('is read again with a fresh account read', async () => {
+    gql.mockResolvedValueOnce(me('a', [], true)).mockResolvedValueOnce(me('a', [], false));
+    await loadMe();
+    await loadMe({ fresh: true });
+    expect(session.me?.subscribed).toBe(false);
   });
 });
