@@ -70,7 +70,7 @@ describe('subscription gifts', () => {
     // Short status; the reason sits on a second muted line (and in the tooltip).
     expect(within(table).getByText('Not delivered')).toBeTruthy();
     expect(within(table).getByText('Account gone')).toBeTruthy();
-    expect(within(table).getByText('Expired, not paid')).toBeTruthy();
+    expect(within(table).getByText('Expired')).toBeTruthy();
     expect(within(table).queryByRole('button', { name: 'Refund' })).toBeNull();
   });
 
@@ -144,7 +144,7 @@ describe('subscription gifts', () => {
     const tone = (t: string) => within(table).getByText(t).className;
     expect(tone('Not delivered')).toContain('bad');
     expect(tone('Refunded')).toContain('muted');
-    expect(tone('Expired, not paid')).toContain('muted');
+    expect(tone('Expired')).toContain('muted');
     expect(tone('Refund requested')).not.toContain('bad');
   });
 

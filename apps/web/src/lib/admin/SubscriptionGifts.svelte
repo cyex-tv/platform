@@ -91,6 +91,8 @@
 {:else if rows.length === 0}
   <p class="box-none">No subscription gifts.</p>
 {:else}
+  <!-- Between a phone and a wide screen the side rails leave this table less room than its columns need: it scrolls inside itself. -->
+  <div class="scroll">
   <table class="adm-table stack" data-testid="subscription-gifts" bind:this={table}>
     <thead><tr><th>When</th><th>Gift</th><th>From</th><th>To</th><th class="num">Amount</th><th>Status</th>{#if canRefund}<th><span class="sr">Actions</span></th>{/if}</tr></thead>
     <tbody>
@@ -119,6 +121,7 @@
       {/each}
     </tbody>
   </table>
+  </div>
   {#if canRefund}
     <p class="ui-hint">Refunds the full payment through Polar. The recipient’s gifted days are taken back when Polar confirms it. Anonymous only hides the buyer from the recipient.</p>
   {/if}
@@ -138,15 +141,17 @@
 
 <style>
   .act { text-align: right; }
-  .who { display: grid; min-width: 88px; overflow-wrap: anywhere; }
-  .who small { font-size: var(--t-fine); color: var(--dim); }
+  .who { display: grid; min-width: 64px; overflow-wrap: anywhere; }
+  .who small { font-size: var(--t-fine); color: var(--dim); white-space: nowrap; }
   .nowrap { white-space: nowrap; }
-  .stcell { white-space: nowrap; }
+  .scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+  /* Seven columns: a little less room between them, so the table fits beside the rails at 1280. */
+  .scroll :global(.adm-table th:not(:first-child):not(:last-child)), .scroll :global(.adm-table td:not(:first-child):not(:last-child)) { padding-inline: 8px; }
   .stcell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
-  .st { font-size: var(--t-fine); font-weight: 500; color: var(--text); }
+  .st { font-size: var(--t-fine); font-weight: 500; color: var(--text); white-space: nowrap; }
   .st.muted { color: var(--muted); }
   .st.bad { color: var(--red); font-weight: 600; }
-  .why { display: block; font-size: var(--t-fine); color: var(--muted); }
+  .why { display: block; font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
   @media (max-width: 719.98px) { .who { min-width: 0; text-align: right; } }
   .link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent-text); cursor: pointer; }
   .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }

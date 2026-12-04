@@ -9,13 +9,13 @@ export const GIFT_STATUS: Record<GiftStatus, string> = {
   PENDING: 'Waiting for payment',
   PAID: 'Paid',
   REFUNDED: 'Refunded',
-  EXPIRED: 'Expired, not paid',
+  EXPIRED: 'Expired',
   MISMATCH: 'Not delivered',
   UNDELIVERABLE: 'Not delivered',
 };
 
 /** The reason behind a short status, for a second muted line and the tooltip. */
-export const giftStatusDetail = (g: GiftLike): string => (g.status === 'MISMATCH' ? 'Wrong payment' : g.status === 'UNDELIVERABLE' ? 'Account gone' : '');
+export const giftStatusDetail = (g: GiftLike): string => (g.status === 'MISMATCH' ? 'Wrong payment' : g.status === 'UNDELIVERABLE' ? 'Account gone' : g.status === 'EXPIRED' ? 'Not paid' : '');
 
 /** Only real failures read in the danger colour; a refund or an expiry is just how it ended. */
 export const giftStatusTone = (g: GiftLike): 'bad' | 'muted' | 'normal' =>
