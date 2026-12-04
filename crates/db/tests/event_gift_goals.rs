@@ -97,7 +97,11 @@ fn window() -> (DateTime<Utc>, DateTime<Utc>) {
 
 async fn goal(conn: &mut PgConnection, event: Uuid, needed: i32, items: &[Uuid]) -> Uuid {
     let (from, until) = window();
-    let by = account(conn, &format!("by{}", new_id())).await;
+    let by = account(
+        conn,
+        &format!("7{}", new_id().as_u128() % 1_000_000_000_000_000),
+    )
+    .await;
     let row = goals::create(
         conn,
         event,
@@ -404,7 +408,7 @@ async fn changing_a_goal_recounts_everyone_it_concerns() {
     let g = goal(&mut c, ev, 2, &[b1]).await;
     let mut buyers = Vec::new();
     for n in 0..3 {
-        let buyer = account(&mut c, &format!("b{n}")).await;
+        let buyer = account(&mut c, &format!("50{n}")).await;
         paid_gift(&mut c, buyer, to, Kind::Month, 1).await;
         paid_gift(&mut c, buyer, to, Kind::Month, 2).await;
         buyers.push(buyer);
@@ -472,7 +476,7 @@ async fn goal_checks_and_erase() {
         counts_until: until,
         note: None,
     };
-    let by = account(&mut c, "by1").await;
+    let by = account(&mut c, "771").await;
     assert!(matches!(
         goals::create(&mut c, ev, &fields(1), by).await,
         Err(DbError::GoalTaken)
