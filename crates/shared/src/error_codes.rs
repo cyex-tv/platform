@@ -1134,7 +1134,31 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "bad_days",
         "Subscription days are out of range.",
-        "A code gives 1 to 3650 days of subscription.",
+        "A code gives 1 to 3650 days of subscription, and at most 1000 when it starts a free trial (ADR 0055). `grantSubscription` gives 1 to 3650.",
+    ),
+    e(
+        "Codes",
+        "bad_skip_checkout",
+        "Skipping the checkout doesn't fit this batch.",
+        "`skipCheckout` on a batch without subscription days, or beside `requiresCheckout` (ADR 0055).",
+    ),
+    e(
+        "Codes",
+        "trial_unavailable",
+        "The free trial isn't available right now.",
+        "A code that starts a free trial was redeemed while Polar or the monthly product isn't set up (503).",
+    ),
+    e(
+        "Codes",
+        "trial_used",
+        "This account can't start a free trial.",
+        "Polar made the code's checkout without a trial, so it wasn't handed out (409).",
+    ),
+    e(
+        "Shop",
+        "subscription_limit_reached",
+        "They would have too much subscription time queued.",
+        "`grantSubscription` would take the account's queued subscription time past ten years from now (409).",
     ),
     e(
         "Codes",
