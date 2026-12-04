@@ -35,6 +35,7 @@ export const HUB_BILLING_FIELDS = graphql(`
     paidUntil
     renewsAt
     canManage
+    trial
     offers {
       plan
       priceCents

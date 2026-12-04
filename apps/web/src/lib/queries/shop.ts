@@ -127,6 +127,7 @@ export const REDEEM_CODE = graphql(`
         clientToken
         environment
         heldUntil
+        provider
       }
     }
   }
@@ -208,6 +209,7 @@ export const CODE_BATCH_FIELDS = graphql(`
     note
     subscriptionDays
     requiresCheckout
+    skipCheckout
     checkoutPriceId
     pending
     disabledCodes
@@ -332,6 +334,7 @@ export const SUBSCRIPTION_FIELDS = graphql(`
     paidUntil
     renewsAt
     canManage
+    trial
   }
 `);
 

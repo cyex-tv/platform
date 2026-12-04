@@ -103,6 +103,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('billing.view', 'View billing', "View a user’s orders and payments without issuing refunds."),
       p('subscriptions.manage', 'Manage subscriptions', "View and manage users’ subscriptions."),
       p('subscriptions.refund', 'Refund subscription payments', 'Refund a subscription payment in full through Polar. The subscription ends at once and doesn’t renew. Needs a permission that shows billing to find the payment.'),
+      p('subscriptions.grant', 'Give subscription time', 'Give subscription time without the payment step: days straight to an account, and code batches that skip the checkout.'),
       p('codes.manage', 'Manage redeem codes', 'Create and disable redeem code batches.'),
     ],
   },

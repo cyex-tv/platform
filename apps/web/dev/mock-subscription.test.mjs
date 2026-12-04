@@ -26,6 +26,7 @@ describe('mock subscription modes', () => {
     ['ended', 'ENDED', false],
     ['gifted', 'NONE', true],
     ['gifted_paid', 'ACTIVE', true],
+    ['trial', 'ACTIVE', true],
   ])('%s: state %s, subscribed %s', async (mode, state, subscribed) => {
     const { sub } = await mock({ MOCK_SUBSCRIPTION: mode });
     expect(sub.billingOut().state).toBe(state);
@@ -117,5 +118,49 @@ describe('the cosmetics mock follows the subscription mock', () => {
     const cos = await import('./mock/cosmetics.mjs');
     expect(cos.isSubscriber(ME_ID)).toBe(subscribed);
     expect(Boolean(cos.subscriptionEnd(ME_ID))).toBe(subscribed);
+  });
+});
+
+describe('the free trial (ADR 0055)', () => {
+  const DAY = 86_400_000;
+
+  it('trial mode: active, a trial, the first payment 14 days away', async () => {
+    const { sub } = await mock({ MOCK_SUBSCRIPTION: 'trial' });
+    const b = sub.billingOut();
+    expect(b).toMatchObject({ state: 'ACTIVE', plan: 'MONTHLY', trial: true });
+    expect(Date.parse(b.renewsAt) - Date.now()).toBeGreaterThan(13.9 * DAY);
+    expect(Date.parse(b.renewsAt) - Date.now()).toBeLessThan(14.1 * DAY);
+  });
+
+  it('other modes are no trial', async () => {
+    const { sub } = await mock({ MOCK_SUBSCRIPTION: 'active' });
+    expect(sub.billingOut().trial).toBe(false);
+  });
+
+  it('POLAR-TRIAL answers a Polar checkout with nothing given, and the trial runs once Polar confirms', async () => {
+    const { sub, ask } = await mock();
+    const shop = await import('./mock/shop.mjs'); // the server's load order (shop and cosmetics import each other)
+    const redeem = () => shop.shopAnswer('mutation { redeemCode(code: $code) { name } }', { code: 'polar trial' }, {}, false);
+    const first = (await redeem()).data.redeemCode;
+    expect(first).toMatchObject({ subscriptionDays: 14, subscriptionEndsAt: null, badges: [], paints: [] });
+    expect(first.checkout).toMatchObject({ provider: 'polar', clientToken: null });
+    expect(first.checkout.checkoutUrl).toMatch(/^https:\/\/buy\.polar\.sh\//);
+    // The same code again while the checkout is open: the same checkout.
+    expect((await redeem()).data.redeemCode.checkout.transactionId).toBe(first.checkout.transactionId);
+    expect(sub.billingOut().state).toBe('NONE');
+    await new Promise((done) => setTimeout(done, 5)); // Polar's "webhook"
+    const b = (await ask('mySubscription')).data.mySubscription;
+    expect(b).toMatchObject({ state: 'ACTIVE', trial: true });
+    expect(Date.parse(b.renewsAt) - Date.now()).toBeGreaterThan(13.9 * DAY);
+  });
+
+  it('a Paddle code says so, and a code without a checkout of its own can be given at once', async () => {
+    await mock();
+    const shop = await import('./mock/shop.mjs');
+    const redeem = (code) => shop.shopAnswer('mutation { redeemCode(code: $code) { name } }', { code }, {}, false);
+    expect((await redeem('TRIAL-2026')).data.redeemCode.checkout.provider).toBe('paddle');
+    const given = (await redeem('GIVEN-30')).data.redeemCode;
+    expect(given).toMatchObject({ checkout: null, subscriptionDays: 30 });
+    expect(given.subscriptionEndsAt).toBeTruthy();
   });
 });

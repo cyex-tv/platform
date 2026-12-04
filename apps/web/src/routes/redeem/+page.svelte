@@ -7,7 +7,12 @@
   // A code may give days of subscription too, and a checkout-gated code (ADR 0047) answers a Paddle
   // checkout instead: nothing is given until it completes. The page opens Paddle's checkout (or its
   // hosted page) and says the rewards arrive once Paddle confirms it.
+  // A code with days and no checkout of its own is a free trial (ADR 0055): the answer is Polar's checkout,
+  // and the page first says what it is (days free, nothing charged now, renews unless cancelled). The button
+  // opens it (overlay, else the hosted page); back from the overlay, or from Polar's page at `?trial=<id>`,
+  // the page asks `mySubscription` until the days run, and a minute without that is not an error.
   import { onDestroy } from 'svelte';
+  import { page } from '$app/state';
   import { ApiError, gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
@@ -23,6 +28,9 @@
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import { lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, tidyCode } from '$lib/shop/shop';
   import { openPaddle } from '$lib/shop/paddle';
+  import { openPolar, type PolarEvent } from '$lib/shop/polar';
+  import { watchTrial } from '$lib/shop/trial';
+  import { daysText } from '$lib/subscription/hub';
   import { dateTime } from '$lib/format';
   import { session } from '$lib/tool/session.svelte';
 
@@ -37,6 +45,13 @@
   const keys = keyKeeper();
   // A checkout-gated code's checkout: opening, open, done (Paddle said so), closed, or it failed to open.
   let pay = $state<'idle' | 'opening' | 'open' | 'done' | 'closed' | 'failed'>('idle');
+
+  // A free trial's steps: its explanation, Polar's window open, waiting for Polar, confirmed, or still waiting after a minute.
+  let trial = $state<'ready' | 'paying' | 'confirming' | 'done' | 'slow' | null>(null);
+  let trialClosed = $state(false);
+  let trialFailed = $state(false);
+  let trialUntil = $state<string | null>(null);
+  let stopWatch: (() => void) | undefined;
 
   const me = $derived(session.me);
   const known = $derived(session.known);
@@ -56,13 +71,18 @@
       }
     }, 1000);
   }
-  onDestroy(() => clearInterval(tick));
+  onDestroy(() => {
+    clearInterval(tick);
+    stopWatch?.();
+  });
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (busy || locked) return;
     problem = null;
     result = null;
+    trial = null;
+    stopWatch?.();
     if (!ready) {
       problem = normalised ? 'That code is too short. Check for typos and try again.' : 'Enter a code.';
       input?.focus();
@@ -75,7 +95,11 @@
       keys.done();
       code = '';
       pay = 'idle';
-      if (result.checkout) void startCheckout(result.checkout);
+      if (result.checkout?.provider === 'polar') {
+        trialClosed = false;
+        trialFailed = false;
+        trial = 'ready';
+      } else if (result.checkout) void startCheckout(result.checkout);
       else if (me) loadOwned(me.id, true, true).catch(() => {});
     } catch (err) {
       problem = redeemMessage(err);
@@ -109,6 +133,52 @@
       if (url) location.assign(url);
     }
   }
+
+  // Waiting for Polar: the subscription runs once its webhook arrives.
+  function confirm() {
+    trial = 'confirming';
+    stopWatch?.();
+    stopWatch = watchTrial(
+      (b) => {
+        trialUntil = b.paidUntil;
+        trial = 'done';
+        if (me) void loadOwned(me.id, true, true).catch(() => {});
+      },
+      () => (trial = 'slow'),
+    );
+  }
+
+  async function startTrial(c: NonNullable<RedeemCodeMutation['redeemCode']['checkout']>) {
+    const url = safeCheckoutUrl(c.checkoutUrl);
+    if (!url) {
+      trialFailed = true;
+      return;
+    }
+    trialClosed = false;
+    trialFailed = false;
+    trial = 'paying';
+    const onevent = (e: PolarEvent) => {
+      if (e.name === 'success') confirm();
+      else if (trial === 'paying') {
+        // Closed without paying: back to the explanation.
+        trialClosed = true;
+        trial = 'ready';
+      }
+    };
+    try {
+      await openPolar(url, onevent);
+    } catch {
+      location.assign(url);
+    }
+  }
+
+  // Back from Polar's hosted page: /redeem?trial=<checkout id>.
+  let resumed = false;
+  $effect(() => {
+    if (!me || resumed || !page.url.searchParams.has('trial')) return;
+    resumed = true;
+    confirm();
+  });
 
   const gave = $derived(result ? result.badges.length + result.paints.length : 0);
 </script>
@@ -172,7 +242,38 @@
     {/if}
   </section>
 
-  {#if me && result}
+  {#if me && trial}
+    <section class="sec result" aria-labelledby="trial-h" role="status">
+      {#if trial === 'done'}
+        <h2 class="label" id="trial-h"><Icon name="check" size={13} stroke={2.4} />Added to your account</h2>
+        <p class="sub">Subscription: your free trial has started{result?.subscriptionDays ? `, ${daysText(result.subscriptionDays)} free` : ''}{trialUntil ? `, running until ${dateTime(trialUntil)}` : ''}.</p>
+        <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
+      {:else if trial === 'confirming' || trial === 'slow'}
+        <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Waiting for Polar to confirm</h2>
+        {#if trial === 'slow'}
+          <p class="sub">This can take a moment. Your free days will show on the subscription page once Polar confirms it.</p>
+          <div class="actions"><a class="btn btn-s btn-primary" href="/me/subscription">Open subscription</a></div>
+        {:else}
+          <p class="sub">Your payment details are in. The free days start as soon as Polar confirms it.</p>
+        {/if}
+      {:else if result?.checkout}
+        {@const c = result.checkout}
+        {@const n = result.subscriptionDays ?? 0}
+        <h2 class="label" id="trial-h"><Icon name="ticket" size={13} />Start your free trial</h2>
+        <p class="sub"><bdi>{clean(result.name)}</bdi> gives {n ? `${daysText(n)}` : 'free days'} of subscription. Polar takes your payment details, and nothing is charged now.</p>
+        <p class="sub">After {n ? `the ${daysText(n)}` : 'the free days'} it renews at the regular monthly price unless you cancel before then. You can cancel any time on the <a href="/me/subscription">subscription page</a>.</p>
+        <p class="hint">Your use of the code is held until {dateTime(c.heldUntil)}. Redeem it again to reopen the same checkout.</p>
+        {#if trialFailed}<p class="problem" role="alert">The checkout couldn’t open. Try again in a moment.</p>{/if}
+        {#if trialClosed}<p class="hint">The checkout was closed before it finished. Nothing was charged.</p>{/if}
+        <div class="actions">
+          <button class="btn btn-s btn-primary" type="button" disabled={trial === 'paying'} onclick={() => startTrial(c)}>{trial === 'paying' ? 'Opening…' : 'Continue to checkout'}</button>
+          <button class="btn btn-s" type="button" disabled={trial === 'paying'} onclick={() => { trial = null; result = null; input?.focus(); }}>Not now</button>
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  {#if me && result && !trial}
     <section class="sec result" aria-labelledby="gave-h" role="status">
       {#if result.checkout}
         {@const c = result.checkout}

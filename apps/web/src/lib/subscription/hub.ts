@@ -128,12 +128,19 @@ export function untilText(iso: string | null | undefined, now = Date.now()): str
 }
 
 /** The page's headline: where the subscription stands, in one line, and the fact under it. */
-export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'paidUntil'>, now = Date.now()): { title: string; line: string } {
+export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'paidUntil' | 'trial'>, now = Date.now()): { title: string; line: string } {
   const at = (iso: string | null) => (iso ? dateTime(iso) : '');
   const inTime = (iso: string | null, lead: string, past: string) => {
     const left = untilText(iso, now);
     return left ? `${lead} ${left}` : past;
   };
+  // A free trial (a code with days, taken through Polar): the first payment is still to come.
+  if (b.trial && (hub.key === 'monthly' || hub.key === 'yearly')) {
+    return { title: inTime(b.renewsAt, 'Free trial: first payment in', 'Free trial'), line: b.renewsAt ? `${planName(hub.plan)} plan, nothing is charged until ${at(b.renewsAt)}` : `${planName(hub.plan)} plan` };
+  }
+  if (b.trial && hub.key === 'canceling') {
+    return { title: inTime(b.paidUntil, 'Free trial ends in', 'Free trial ending'), line: b.paidUntil ? `Cancelled, so nothing will be charged. Yours until ${at(b.paidUntil)}` : 'Cancelled, so nothing will be charged' };
+  }
   switch (hub.key) {
     case 'monthly':
     case 'yearly':

@@ -75,6 +75,19 @@ export const REFUND_SUBSCRIPTION_PAYMENT = graphql(`
   }
 `);
 
+export const GRANT_SUBSCRIPTION = graphql(`
+  mutation GrantSubscription($accountId: String!, $days: Int!, $reason: String!) {
+    grantSubscription(accountId: $accountId, days: $days, reason: $reason) {
+      id
+      plan
+      state
+      startsAt
+      endsAt
+      source
+    }
+  }
+`);
+
 export const STAFF_GIFT_FIELDS = graphql(`
   fragment StaffGiftFields on StaffGift {
     id

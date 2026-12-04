@@ -64,6 +64,24 @@ export function daysText(days: number): string {
   return `${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
+/** The most days a batch gives: with the payment step skipped (subscriptions.grant), and as a free trial. */
+export const DAYS_MAX = 3650;
+export const TRIAL_DAYS_MAX = 1000;
+
+/** The days field's mistake, or null. Without the skip a batch is a free trial, which takes at most 1.000 days. */
+export function daysProblem(days: number | null, skipCheckout: boolean): string | null {
+  if (days === null) return null;
+  if (Number.isNaN(days) || days < 1 || days > DAYS_MAX) return 'Enter 1 to 3.650 days, or leave it empty.';
+  if (!skipCheckout && days > TRIAL_DAYS_MAX) return 'A free trial takes at most 1.000 days. Skip the payment step for more.';
+  return null;
+}
+
+/** How a batch with subscription days is redeemed: a free trial (Polar checkout), or at once; null without days or with a Paddle checkout. */
+export function daysKind(b: { subscriptionDays?: number | null; requiresCheckout?: boolean; skipCheckout?: boolean }): 'Free trial' | 'No checkout' | null {
+  if (!b.subscriptionDays || b.requiresCheckout) return null;
+  return b.skipCheckout ? 'No checkout' : 'Free trial';
+}
+
 type Gives = { itemName?: string | null; eventIds?: readonly unknown[] | null; badgeIds?: readonly unknown[] | null; paintIds?: readonly unknown[] | null; subscriptionDays?: number | null };
 
 /** What a code gives, in a few words: "Item + 2 badges + 30 days of subscription". */

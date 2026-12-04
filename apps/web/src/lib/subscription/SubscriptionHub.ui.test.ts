@@ -15,7 +15,7 @@ const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
   { plan: 'YEARLY' as const, priceCents: 3990, currency: 'USD' },
 ];
-const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, offers, giftOffers: [], ...over });
+const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, trial: false, offers, giftOffers: [], ...over });
 const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], ...over });
 const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH' as const, avatar: null };
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({ id: 'g' + Math.random(), kind: 'MONTH', from: ana, anonymous: false, startsAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-31T10:00:00Z', state, ...over });
@@ -75,6 +75,13 @@ describe('the subscription page, state by state', () => {
     expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Manage billing/ })).toBeTruthy();
     expect(screen.queryByText('Resume subscription')).toBeNull();
+  });
+
+  it('a free trial: says so, and that the first payment comes at the end', () => {
+    show(billing({ ...active, trial: true }), progress({ subscribed: true }));
+    expect(has('Free trial')).toBe(true);
+    expect(has('First payment')).toBe(true);
+    expect(screen.queryByText('Renews')).toBeNull();
   });
 
   it('the cancel bubble’s action reads "Cancel subscription", not a bare "Cancel"', async () => {

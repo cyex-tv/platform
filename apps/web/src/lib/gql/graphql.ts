@@ -220,6 +220,11 @@ export type CodeBatchInput = {
    * when Paddle confirms it. Default false.
    */
   requiresCheckout?: boolean | null | undefined;
+  /**
+   * The codes give their subscription days at once, without Polar's free-trial checkout
+   * (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
+   */
+  skipCheckout?: boolean | null | undefined;
   /** RFC 3339: codes work from then. None: now. */
   startsAt?: string | null | undefined;
   /** Days of subscription a code gives, 1 to 3650 (added after a running subscription). */
@@ -2734,7 +2739,7 @@ export type RedeemCodeMutationVariables = Exact<{
 }>;
 
 
-export type RedeemCodeMutation = { redeemCode: { name: string, subscriptionDays: number | null, subscriptionEndsAt: string | null, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, checkout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, heldUntil: string } | null } };
+export type RedeemCodeMutation = { redeemCode: { name: string, subscriptionDays: number | null, subscriptionEndsAt: string | null, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, checkout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, heldUntil: string, provider: string } | null } };
 
 export type CreateShopItemMutationVariables = Exact<{
   input: ShopItemInput;
@@ -2777,7 +2782,7 @@ export type RefundOrderMutationVariables = Exact<{
 
 export type RefundOrderMutation = { refundOrder: { provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null } };
 
-export type CodeBatchFieldsFragment = { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null };
+export type CodeBatchFieldsFragment = { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null };
 
 export type CodeBatchesQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -2785,35 +2790,35 @@ export type CodeBatchesQueryVariables = Exact<{
 }>;
 
 
-export type CodeBatchesQuery = { codeBatches: { total: number, items: Array<{ id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null }> } };
+export type CodeBatchesQuery = { codeBatches: { total: number, items: Array<{ id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null }> } };
 
 export type CreateCodeBatchMutationVariables = Exact<{
   input: CodeBatchInput;
 }>;
 
 
-export type CreateCodeBatchMutation = { createCodeBatch: { codes: Array<string>, batch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } } };
+export type CreateCodeBatchMutation = { createCodeBatch: { codes: Array<string>, batch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } } };
 
 export type DisableCodeBatchMutationVariables = Exact<{
   id: string;
 }>;
 
 
-export type DisableCodeBatchMutation = { disableCodeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } };
+export type DisableCodeBatchMutation = { disableCodeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } };
 
 export type EnableCodeBatchMutationVariables = Exact<{
   id: string;
 }>;
 
 
-export type EnableCodeBatchMutation = { enableCodeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } };
+export type EnableCodeBatchMutation = { enableCodeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } };
 
 export type CodeBatchQueryVariables = Exact<{
   id: string;
 }>;
 
 
-export type CodeBatchQuery = { codeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } | null };
+export type CodeBatchQuery = { codeBatch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } | null };
 
 export type RedeemCodesQueryVariables = Exact<{
   batchId: string;
@@ -2850,7 +2855,7 @@ export type ShopCountsQueryVariables = Exact<{
 
 export type ShopCountsQuery = { shopItems?: Array<{ id: string }>, orders?: { total: number }, codeBatches?: { total: number } };
 
-export type SubscriptionFieldsFragment = { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean };
+export type SubscriptionFieldsFragment = { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean };
 
 export type SubscriptionPortalMutationVariables = Exact<{ [key: string]: never; }>;
 
@@ -2862,7 +2867,7 @@ export type AccountSubscriptionBillingQueryVariables = Exact<{
 }>;
 
 
-export type AccountSubscriptionBillingQuery = { accountSubscriptionBilling: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean } };
+export type AccountSubscriptionBillingQuery = { accountSubscriptionBilling: { available: boolean, state: BillingState, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean } };
 
 export type AnnouncementFieldsFragment = { id: string, kind: AnnouncementKind, text: string, linkUrl: string | null, linkLabel: string | null, badgeId: string | null, startsAt: string | null, endsAt: string | null, endedAt: string | null, createdAt: string, updatedAt: string, live: boolean, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
 
@@ -2955,6 +2960,15 @@ export type RefundSubscriptionPaymentMutationVariables = Exact<{
 
 
 export type RefundSubscriptionPaymentMutation = { refundSubscriptionPayment: { polarOrderId: string, polarSubscriptionId: string, amountCents: number, currency: string, billingReason: string | null, granted: boolean, status: SubscriptionPaymentStatus, paidAt: string, refundRequestedAt: string | null, refundedAt: string | null } };
+
+export type GrantSubscriptionMutationVariables = Exact<{
+  accountId: string;
+  days: number;
+  reason: string;
+}>;
+
+
+export type GrantSubscriptionMutation = { grantSubscription: { id: string, plan: string, state: SubscriptionState, startsAt: string, endsAt: string | null, source: string } };
 
 export type StaffGiftFieldsFragment = { id: string, kind: GiftKind, anonymous: boolean, status: GiftStatus, amountCents: number | null, currency: string | null, polarOrderId: string | null, checkoutId: string, createdAt: string, paidAt: string | null, refundRequestedAt: string | null, refundedAt: string | null, buyer: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null, recipient: { id: string, displayName: string, login: string, platform: Platform, avatar: string | null } | null };
 
@@ -3053,14 +3067,14 @@ export type RunSubscriberRewardsMutationVariables = Exact<{ [key: string]: never
 
 export type RunSubscriberRewardsMutation = { runSubscriberRewards: { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null } };
 
-export type HubBillingFieldsFragment = { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> };
+export type HubBillingFieldsFragment = { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> };
 
 export type GiftPartyFieldsFragment = { id: string, displayName: string, login: string, platform: Platform, avatar: string | null };
 
 export type MySubscriptionQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MySubscriptionQuery = { mySubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type MySubscriptionQuery = { mySubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type StartSubscriptionCheckoutMutationVariables = Exact<{
   plan: SubscriptionPlan;
@@ -3072,12 +3086,12 @@ export type StartSubscriptionCheckoutMutation = { startSubscriptionCheckout: { t
 export type CancelSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
 
 
-export type CancelSubscriptionMutation = { cancelSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type CancelSubscriptionMutation = { cancelSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type ResumeSubscriptionMutationVariables = Exact<{ [key: string]: never; }>;
 
 
-export type ResumeSubscriptionMutation = { resumeSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
+export type ResumeSubscriptionMutation = { resumeSubscription: { available: boolean, state: BillingState, plan: SubscriptionPlan | null, paidUntil: string | null, renewsAt: string | null, canManage: boolean, trial: boolean, offers: Array<{ plan: SubscriptionPlan, priceCents: number | null, currency: string | null }>, giftOffers: Array<{ kind: GiftKind, months: number, days: number, priceCents: number | null, currency: string | null }> } };
 
 export type HubProgressQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -4035,6 +4049,7 @@ export const CodeBatchFieldsFragmentDoc = new TypedDocumentString(`
   note
   subscriptionDays
   requiresCheckout
+  skipCheckout
   checkoutPriceId
   pending
   disabledCodes
@@ -4048,6 +4063,7 @@ export const SubscriptionFieldsFragmentDoc = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  trial
 }
     `, {"fragmentName":"SubscriptionFields"}) as unknown as TypedDocumentString<SubscriptionFieldsFragment, unknown>;
 export const AnnouncementFieldsFragmentDoc = new TypedDocumentString(`
@@ -4251,6 +4267,7 @@ export const HubBillingFieldsFragmentDoc = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  trial
   offers {
     plan
     priceCents
@@ -9554,6 +9571,7 @@ export const RedeemCodeDocument = new TypedDocumentString(`
       clientToken
       environment
       heldUntil
+      provider
     }
   }
 }
@@ -9879,6 +9897,7 @@ export const CodeBatchesDocument = new TypedDocumentString(`
   note
   subscriptionDays
   requiresCheckout
+  skipCheckout
   checkoutPriceId
   pending
   disabledCodes
@@ -9921,6 +9940,7 @@ export const CreateCodeBatchDocument = new TypedDocumentString(`
   note
   subscriptionDays
   requiresCheckout
+  skipCheckout
   checkoutPriceId
   pending
   disabledCodes
@@ -9960,6 +9980,7 @@ export const DisableCodeBatchDocument = new TypedDocumentString(`
   note
   subscriptionDays
   requiresCheckout
+  skipCheckout
   checkoutPriceId
   pending
   disabledCodes
@@ -9999,6 +10020,7 @@ export const EnableCodeBatchDocument = new TypedDocumentString(`
   note
   subscriptionDays
   requiresCheckout
+  skipCheckout
   checkoutPriceId
   pending
   disabledCodes
@@ -10038,6 +10060,7 @@ export const CodeBatchDocument = new TypedDocumentString(`
   note
   subscriptionDays
   requiresCheckout
+  skipCheckout
   checkoutPriceId
   pending
   disabledCodes
@@ -10120,6 +10143,7 @@ export const AccountSubscriptionBillingDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  trial
 }`) as unknown as TypedDocumentString<AccountSubscriptionBillingQuery, AccountSubscriptionBillingQueryVariables>;
 export const ActiveAnnouncementDocument = new TypedDocumentString(`
     query ActiveAnnouncement {
@@ -10374,6 +10398,18 @@ export const RefundSubscriptionPaymentDocument = new TypedDocumentString(`
   refundRequestedAt
   refundedAt
 }`) as unknown as TypedDocumentString<RefundSubscriptionPaymentMutation, RefundSubscriptionPaymentMutationVariables>;
+export const GrantSubscriptionDocument = new TypedDocumentString(`
+    mutation GrantSubscription($accountId: String!, $days: Int!, $reason: String!) {
+  grantSubscription(accountId: $accountId, days: $days, reason: $reason) {
+    id
+    plan
+    state
+    startsAt
+    endsAt
+    source
+  }
+}
+    `) as unknown as TypedDocumentString<GrantSubscriptionMutation, GrantSubscriptionMutationVariables>;
 export const AccountSubscriptionGiftsDocument = new TypedDocumentString(`
     query AccountSubscriptionGifts($accountId: String!) {
   accountSubscriptionGifts(accountId: $accountId) {
@@ -10846,6 +10882,7 @@ export const MySubscriptionDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  trial
   offers {
     plan
     priceCents
@@ -10882,6 +10919,7 @@ export const CancelSubscriptionDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  trial
   offers {
     plan
     priceCents
@@ -10908,6 +10946,7 @@ export const ResumeSubscriptionDocument = new TypedDocumentString(`
   paidUntil
   renewsAt
   canManage
+  trial
   offers {
     plan
     priceCents

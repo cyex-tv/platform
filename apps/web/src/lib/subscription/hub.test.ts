@@ -13,6 +13,7 @@ const billing = (over: Partial<HubBilling> = {}): HubBilling => ({
   paidUntil: null,
   renewsAt: null,
   canManage: false,
+  trial: false,
   offers,
   giftOffers: [{ kind: 'MONTH', months: 1, days: 30, priceCents: 399, currency: 'USD' }],
   ...over,
@@ -154,7 +155,7 @@ describe('error sentences', () => {
 
 describe('the page headline', () => {
   const NOW = Date.parse('2026-12-04T12:00:00Z');
-  const b = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, offers: [{ plan: 'MONTHLY', priceCents: 399, currency: 'USD' }], giftOffers: [], ...over });
+  const b = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, trial: false, offers: [{ plan: 'MONTHLY', priceCents: 399, currency: 'USD' }], giftOffers: [], ...over });
 
   it('counts down in the largest unit that fits', () => {
     expect(untilText('2027-01-04T12:00:00Z', NOW)).toBe('31 days');
@@ -179,6 +180,17 @@ describe('the page headline', () => {
     expect(headline(hubOf(ended, null, []), ended, NOW).title).toBe('Your subscription has ended');
     const off = b({ available: false, offers: [] });
     expect(headline(hubOf(off, null, []), off, NOW).title).toBe('Not available right now');
+  });
+
+  it('a free trial says when the first payment comes, and that cancelling ends it without one', () => {
+    const trial = b({ state: 'ACTIVE', plan: 'MONTHLY', trial: true, renewsAt: '2026-12-18T12:00:00Z', paidUntil: '2026-12-18T12:00:00Z' });
+    expect(headline(hubOf(trial, null, []), trial, NOW).title).toBe('Free trial: first payment in 14 days');
+    expect(headline(hubOf(trial, null, []), trial, NOW).line).toMatch(/^Monthly plan, nothing is charged until 2026\/12\/18/);
+    const late = { ...trial, renewsAt: '2026-12-04T11:00:00Z' };
+    expect(headline(hubOf(late, null, []), late, NOW).title).toBe('Free trial');
+    const cancelled = b({ state: 'CANCELING', plan: 'MONTHLY', trial: true, paidUntil: '2026-12-18T12:00:00Z' });
+    expect(headline(hubOf(cancelled, null, []), cancelled, NOW).title).toBe('Free trial ends in 14 days');
+    expect(headline(hubOf(cancelled, null, []), cancelled, NOW).line).toMatch(/^Cancelled, so nothing will be charged\. Yours until 2026\/12\/18/);
   });
 
   it('a renewal time that has passed still reads as renewing', () => {

@@ -12,7 +12,7 @@
   import { tick } from 'svelte';
   import { page as route } from '$app/state';
   import { gql } from '$lib/api';
-  import { BATCH_STEPS, batchState, batchUsage, codeShape, codesCsv, customCode, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, LENGTH_MAX, LENGTH_MIN, shownProblems } from '$lib/admin/shop-codes';
+  import { BATCH_STEPS, batchState, batchUsage, codeShape, codesCsv, customCode, daysKind, daysProblem, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, LENGTH_MAX, LENGTH_MIN, shownProblems } from '$lib/admin/shop-codes';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
   import { copy } from '$lib/clipboard.svelte';
@@ -119,6 +119,7 @@
   let eventIds = $state<string[]>([]);
   let days = $state('');
   let checkout = $state(false);
+  let skip = $state(false);
   let priceId = $state('');
   // Two steps (what it grants, then limits and dates); each shows its mistakes once it was tried.
   let step = $state(0);
@@ -135,6 +136,9 @@
   const opt = (s: string) => (s.trim() ? num(s) : null);
   const custom = $derived(mode === 'custom');
   const inRange = (v: number | null, lo: number, hi: number) => v === null || (v >= lo && v <= hi);
+  // The payment step is skipped (days at once, no checkout): only with subscriptions.grant, days, and no Paddle checkout.
+  const canSkip = $derived(can('subscriptions.grant'));
+  const skipNow = $derived(canSkip && skip && !checkout && !!days.trim());
   const problems = $derived({
     name: (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters). Visible to staff only.' : null,
     prefix: !custom && !/^[A-Za-z0-9]{0,12}$/.test(prefix.trim()) ? 'Enter up to 12 letters or digits, or leave it empty.' : null,
@@ -150,7 +154,7 @@
         ? 'Choose a time in the future and after the start, or leave it empty.'
         : null,
     note: note.trim().length > 500 ? 'Keep the note to 500 characters.' : null,
-    days: (Number.isNaN(opt(days)) || !inRange(opt(days), 1, 3650)) ? 'Enter 1 to 3.650 days, or leave it empty.' : null,
+    days: daysProblem(opt(days), skipNow),
     price: checkout && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID, like pri_01h…' : null,
     gives: !itemId && badgeIds.length + paintIds.length + eventIds.length === 0 && !opt(days) ? 'Select a shop item, an event, a badge or paint, or days of subscription.' : null,
   });
@@ -158,7 +162,7 @@
   const errors = $derived(shownProblems(problems, tried));
   // Anything typed or picked: Escape and a click outside ask before throwing it away.
   const dirty = $derived(
-    !!(name || prefix || own || maxUses || starts || expires || note || itemId || days || checkout || priceId || badgeIds.length || paintIds.length) ||
+    !!(name || prefix || own || maxUses || starts || expires || note || itemId || days || checkout || skip || priceId || badgeIds.length || paintIds.length) ||
       mode !== 'generate' || amount !== '10' || length !== '12' || uses !== '1' || perAccount !== '1',
   );
   const shape = $derived(custom ? (customCode(own) ?? 'YOUR-CODE') : codeShape(prefix, num(length) || 0));
@@ -187,6 +191,7 @@
     paintIds = [];
     days = '';
     checkout = false;
+    skip = false;
     priceId = '';
     step = 0;
     tried = [false, false];
@@ -286,6 +291,7 @@
             eventIds,
             subscriptionDays: opt(days),
             requiresCheckout: checkout,
+            skipCheckout: skipNow,
             checkoutPriceId: checkout ? priceId.trim() : null,
           },
         })
@@ -413,7 +419,7 @@
                 {@const u = batchUsage(b)}
                 <tr data-row data-item={b.id} aria-selected={b.id === pickedId} tabindex={(pickedBatch ? b.id === pickedId : n === 0) ? 0 : -1}
                   onclick={() => pick(b.id)} onkeydown={(e) => rowKey(e, b.id)}>
-                  <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(b.name)}</bdi><span class="pre">{codeLabel(b)}</span>{#if b.requiresCheckout}<span class="tag">Checkout</span>{/if}</span><span class="sub"><bdi>{gives(b)}</bdi></span></span></td>
+                  <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(b.name)}</bdi><span class="pre">{codeLabel(b)}</span>{#if b.requiresCheckout}<span class="tag">Checkout</span>{:else if daysKind(b)}<span class="tag kind">{daysKind(b)}</span>{/if}</span><span class="sub"><bdi>{gives(b)}</bdi></span></span></td>
                   <td class="num" data-l="Codes">{count(b.codeCount)}</td>
                   <td class="num" data-l="Used">{count(u.used)} of {count(u.total)}{#if b.pending}<span class="dim"> +{count(b.pending)}</span>{/if}</td>
                   <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
@@ -449,7 +455,7 @@
         <div class="adm-ip-body">
           <section class="adm-sec">
             <h2 class="adm-name"><bdi>{clean(b.name)}</bdi></h2>
-            <p class="adm-flags"><span class:ok={st === 'Active'}>{st}</span>{#if b.requiresCheckout}<span>Checkout first</span>{/if}<span class="adm-num">{codeLabel(b)}</span></p>
+            <p class="adm-flags"><span class:ok={st === 'Active'}>{st}</span>{#if b.requiresCheckout}<span>Checkout first</span>{:else if daysKind(b)}<span>{daysKind(b)}</span>{/if}<span class="adm-num">{codeLabel(b)}</span></p>
             {#if b.custom && b.customCode}
               <div class="own"><code>{b.customCode}</code><button class="ui-btn secondary small" type="button" onclick={() => copyCode(b.customCode ?? '')}><Icon name="copy" size={14} />Copy</button></div>
             {/if}
@@ -471,7 +477,7 @@
             <h3 class="adm-label">Details</h3>
             <dl class="adm-kv">
               <dt>Grants</dt><dd class="txt">{gives(b)}</dd>
-              {#if b.requiresCheckout}<dt>Checkout</dt><dd class="mono">{b.checkoutPriceId}</dd>{/if}
+              {#if b.requiresCheckout}<dt>Checkout</dt><dd class="mono">{b.checkoutPriceId}</dd>{:else if daysKind(b)}<dt>Redeeming</dt><dd class="txt">{daysKind(b) === 'Free trial' ? 'Free trial: opens a 0$ Polar checkout' : 'No checkout: days given at once'}</dd>{/if}
               <dt>Starts</dt><dd class="mono">{b.startsAt ? dateTime(b.startsAt) : 'When made'}</dd>
               <dt>Expires</dt><dd class="mono">{b.expiresAt ? dateTime(b.expiresAt) : 'Never'}</dd>
               {#if !b.custom}<dt>Length</dt><dd>{count(b.codeLength)} characters</dd>{/if}
@@ -554,8 +560,18 @@
             <input class="ui-input adm-num" inputmode="numeric" bind:value={days} placeholder="None" aria-labelledby="cb-days" aria-invalid={errors.days ? 'true' : undefined} />
             <Segmented label="Subscription days" size="s" options={DAYS} value={days.trim()} onchange={(v) => (days = v)} />
             {#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}
+            {#if days.trim() && !checkout && !skipNow}<span class="ui-hint">Redeeming opens a 0$ Polar checkout. The subscription renews at the regular price unless it is cancelled before the days end.</span>{/if}
           </span>
         </div>
+        {#if canSkip}
+          <div class="adm-lv">
+            <span class="l">Payment step</span>
+            <span class="v">
+              <label class="ui-check"><input type="checkbox" bind:checked={skip} disabled={checkout || !days.trim()} aria-describedby="cb-skip-hint" />Skip the payment step</label>
+              <span class="ui-hint" id="cb-skip-hint">The days are given at once, with no checkout and no renewal.</span>
+            </span>
+          </div>
+        {/if}
         {#if itemChoices.length}
           <label class="adm-lv">
             <span class="l">Shop item</span>
@@ -681,6 +697,8 @@
   .adm-ip-head + .none { padding: 16px; }
   .pre { margin-left: 6px; font-family: var(--font-mono); font-size: var(--t-fine); color: var(--dim); }
   .tag { margin-left: 6px; font-size: var(--t-fine); font-weight: 600; color: var(--accent-text); }
+  .v .ui-hint { flex: 1 1 100%; }
+  .tag.kind { color: var(--muted); }
   .pk { font-weight: 600; }
   .dim { color: var(--dim); }
   /* The two steps: a quiet numbered line under the title; the current one is bold, a finished one is a way back. */
