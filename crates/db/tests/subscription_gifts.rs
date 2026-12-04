@@ -417,3 +417,124 @@ async fn the_gift_checks_end_up_validated() {
     drop(c);
     db.close().await;
 }
+
+#[tokio::test]
+async fn a_gifts_status_goes_with_its_order_and_times() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let buyer = account(&mut c, "9960").await;
+    let to = account(&mut c, "9961").await;
+    let g = gift(&mut c, buyer, to, Kind::Month, 1).await;
+    for (sql, constraint) in [
+        (
+            "UPDATE subscription_gifts SET status = 'paid', paid_at = now() WHERE id = $1",
+            "subscription_gifts_order_status",
+        ),
+        (
+            "UPDATE subscription_gifts SET polar_order_id = 'order_test_x' WHERE id = $1",
+            "subscription_gifts_unpaid_status",
+        ),
+        (
+            "UPDATE subscription_gifts SET status = 'paid', polar_order_id = 'order_test_x' WHERE id = $1",
+            "subscription_gifts_paid_at",
+        ),
+        (
+            "UPDATE subscription_gifts SET status = 'refunded' WHERE id = $1",
+            "subscription_gifts_refunded_at",
+        ),
+    ] {
+        let err = sqlx::query(sql).bind(g).execute(&mut *c).await.unwrap_err();
+        assert!(err.to_string().contains(constraint), "{sql}: {err}");
+    }
+    // Every write path keeps them: paid, then refunded.
+    assert!(
+        gifts::settle(&mut c, g, gifts::PAID, paid("order_test_y"))
+            .await
+            .unwrap()
+    );
+    assert!(gifts::mark_refunded(&mut c, g).await.unwrap());
+    // Refunded before it was paid.
+    let early = gift(&mut c, buyer, to, Kind::Month, 2).await;
+    assert!(
+        gifts::settle(&mut c, early, gifts::REFUNDED, paid("order_test_z"))
+            .await
+            .unwrap()
+    );
+    drop(c);
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_paid_plan_change_runs_to_polars_new_end_once() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let a = account(&mut c, "9970").await;
+    let month_end = Utc::now() + Duration::days(30);
+    subscriptions::grant_polar_order(
+        &mut c,
+        a,
+        "order_test_m",
+        "sub_test_s",
+        None,
+        Some(month_end),
+        Plan::Monthly,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    // Gifted days after the paid month.
+    let buyer = account(&mut c, "9971").await;
+    let g = gift(&mut c, buyer, a, Kind::Month, 3).await;
+    subscriptions::grant_gift(&mut c, a, g, 30)
+        .await
+        .unwrap()
+        .unwrap();
+    let year_end = Utc::now() + Duration::days(365);
+    let p = subscriptions::extend_polar_order(&mut c, a, "order_test_u", "sub_test_s", year_end)
+        .await
+        .unwrap()
+        .unwrap();
+    // After the gift, as long as the paid time grew.
+    assert_eq!(p.starts_at, live(&mut c, a).await[1].1);
+    assert!(
+        ((p.ends_at - p.starts_at) - (year_end - month_end))
+            .num_seconds()
+            .abs()
+            < 2
+    );
+    assert!(
+        subscriptions::extend_polar_order(&mut c, a, "order_test_u", "sub_test_s", year_end)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // An end that isn't later, or too far out, adds nothing.
+    assert!(
+        subscriptions::extend_polar_order(&mut c, a, "order_test_v", "sub_test_s", month_end)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        subscriptions::extend_polar_order(
+            &mut c,
+            a,
+            "order_test_w",
+            "sub_test_s",
+            Utc::now() + Duration::days(500)
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    // What the recipient sees comes with its period, in one read.
+    gifts::settle(&mut c, g, gifts::PAID, paid("order_test_g"))
+        .await
+        .unwrap();
+    let got = gifts::received_with_periods(&mut c, a, 10).await.unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].gift.id, g);
+    assert_eq!((got[0].ends_at - got[0].starts_at).num_days(), 30);
+    drop(c);
+    db.close().await;
+}

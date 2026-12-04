@@ -226,6 +226,52 @@ pub async fn grant_polar_order(
     .await?)
 }
 
+/// A paid plan change (`subscription_update`, ADR 0053): Polar moved the subscription's period
+/// end to `period_end` (a switch to the yearly plan charges for the longer period). The
+/// account gets the time from the end of that subscription's paid time to `period_end`, as a
+/// period of this order queued after everything it has (so gifted time isn't cut). Nothing when
+/// `period_end` isn't later, or is more than [`MAX_PERIOD_DAYS`] away. One period per order.
+pub async fn extend_polar_order(
+    conn: &mut PgConnection,
+    account: Uuid,
+    polar_order_id: &str,
+    polar_subscription_id: &str,
+    period_end: DateTime<Utc>,
+) -> DbResult<Option<SubscriptionRow>> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_as(&format!(
+        "WITH paid AS (
+             SELECT greatest(now(), coalesce(max(ends_at), now())) AS until
+               FROM account_subscriptions
+              WHERE account_id = $2 AND polar_subscription_id = $6 AND revoked_at IS NULL
+         ), start AS (
+             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
+               FROM account_subscriptions
+              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
+         )
+         INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, polar_order_id, polar_subscription_id)
+         SELECT $1, $2, $3, 'purchase', start.at, start.at + ($4::timestamptz - paid.until), $5, $6
+           FROM start, paid
+          WHERE $4::timestamptz > paid.until
+            AND $4::timestamptz <= now() + make_interval(days => $7)
+         ON CONFLICT (polar_order_id) DO NOTHING
+         RETURNING {ROW}"
+    ))
+    .bind(new_id())
+    .bind(account)
+    .bind(PLAN)
+    .bind(period_end)
+    .bind(polar_order_id)
+    .bind(polar_subscription_id)
+    .bind(i32::try_from(MAX_PERIOD_DAYS).unwrap_or(400))
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// Gives a gift's days (ADR 0053): from now, or from the end of the last period that hasn't
 /// ended, so gifted time comes after paid time and the renewal date at Polar doesn't move. One
 /// period per gift: `None` when that gift granted already. The account row is locked.

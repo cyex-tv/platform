@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -198,12 +198,23 @@ const PRICE_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long a failed price lookup is remembered (no price shown meanwhile).
 const PRICE_FAILURE_TTL: Duration = Duration::from_secs(60);
 
-type PriceCache = Mutex<HashMap<String, (Instant, Option<Price>)>>;
+/// Per product: when it was last asked, what Polar answered then (`None`: it failed), and the
+/// last price it did give (served while a later lookup fails).
+#[derive(Clone, Default)]
+struct PriceEntry {
+    at: Option<Instant>,
+    answered: bool,
+    last: Option<Price>,
+}
+
+type PriceCache = Mutex<HashMap<String, PriceEntry>>;
 
 pub struct Polar {
     pub cfg: PolarConfig,
     http: reqwest::Client,
     prices: PriceCache,
+    /// One lookup per product at a time; others wait for its answer (single flight).
+    price_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Polar {
@@ -218,6 +229,7 @@ impl Polar {
             cfg,
             http,
             prices: Mutex::new(HashMap::new()),
+            price_locks: Mutex::new(HashMap::new()),
         })
     }
 
@@ -359,40 +371,65 @@ impl Polar {
         checkout_of(&value)
     }
 
-    /// `GET /v1/products/{id}`: the product's fixed price, kept for [`PRICE_TTL`]. `None` when
-    /// Polar doesn't answer or the product has no fixed price (the site then says "price at
-    /// checkout"); a failure is remembered for a minute so a page view can't hammer Polar.
+    /// `GET /v1/products/{id}`: the product's fixed price, kept for [`PRICE_TTL`]. Only one
+    /// lookup per product runs at a time; callers that miss meanwhile wait for it. When Polar
+    /// doesn't answer, the last price it gave is served (`None` if it never gave one: the site
+    /// says "price at checkout"), and Polar isn't asked again for a minute.
     pub async fn product_price(&self, product_id: &str) -> Option<Price> {
-        let now = Instant::now();
-        if let Ok(cache) = self.prices.lock()
-            && let Some((at, price)) = cache.get(product_id)
-        {
-            let ttl = if price.is_some() {
-                PRICE_TTL
-            } else {
-                PRICE_FAILURE_TTL
-            };
-            if now.duration_since(*at) < ttl {
-                return price.clone();
-            }
+        if let Some(fresh) = self.cached_price(product_id) {
+            return fresh;
         }
-        let price = match safe_path("/v1/products/", product_id) {
+        let lock = self
+            .price_locks
+            .lock()
+            .ok()
+            .map(|mut locks| locks.entry(product_id.to_owned()).or_default().clone());
+        let _turn = match &lock {
+            Some(lock) => Some(lock.lock().await),
+            None => None,
+        };
+        // Another caller may have looked it up while this one waited.
+        if let Some(fresh) = self.cached_price(product_id) {
+            return fresh;
+        }
+        let answer = match safe_path("/v1/products/", product_id) {
             Ok(path) => match self
                 .send_timed(reqwest::Method::GET, &path, None, PRICE_TIMEOUT)
                 .await
             {
-                Ok(value) => price_of(&value),
+                Ok(value) => Some(price_of(&value)),
                 Err(err) => {
                     tracing::warn!(error = %err, product = %product_id, "polar product price unavailable");
                     None
                 }
             },
-            Err(_) => None,
+            Err(_) => Some(None),
         };
-        if let Ok(mut cache) = self.prices.lock() {
-            cache.insert(product_id.to_owned(), (now, price.clone()));
+        let Ok(mut cache) = self.prices.lock() else {
+            return answer.flatten();
+        };
+        let entry = cache.entry(product_id.to_owned()).or_default();
+        entry.at = Some(Instant::now());
+        entry.answered = answer.is_some();
+        if let Some(price) = answer {
+            entry.last = price;
         }
-        price
+        entry.last.clone()
+    }
+
+    /// The cached price while it is fresh: `Some(price)`; `None` when Polar has to be asked.
+    fn cached_price(&self, product_id: &str) -> Option<Option<Price>> {
+        let cache = self.prices.lock().ok()?;
+        let entry = cache.get(product_id)?;
+        let ttl = if entry.answered {
+            PRICE_TTL
+        } else {
+            PRICE_FAILURE_TTL
+        };
+        entry
+            .at
+            .filter(|at| at.elapsed() < ttl)
+            .map(|_| entry.last.clone())
     }
 
     /// `PATCH /v1/subscriptions/{id}`: stop (or, with `false`, resume) renewing at the end of

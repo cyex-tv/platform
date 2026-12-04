@@ -151,6 +151,29 @@ pub async fn try_lock_buyer(conn: &mut PgConnection, buyer: Uuid) -> DbResult<bo
     .await?)
 }
 
+/// [`try_lock_buyer`], waiting for the lock: gift starts of one buyer save one at a time.
+pub async fn lock_buyer(conn: &mut PgConnection, buyer: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('subscription_gift:' || $1::text, 0))",
+    )
+    .bind(buyer)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The days of gifts to `recipient` that are still open for payment (anyone's).
+pub async fn pending_days_for(conn: &mut PgConnection, recipient: Uuid) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(sum(days), 0)::bigint FROM subscription_gifts
+          WHERE recipient_id = $1 AND status = 'pending'
+            AND coalesce(checkout_expires_at, created_at + interval '1 day') > now()",
+    )
+    .bind(recipient)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The buyer's pending gift for the same recipient, kind and anonymity whose checkout can
 /// still be paid for a while: handed out again instead of a second checkout.
 pub async fn reusable(
@@ -369,6 +392,39 @@ pub async fn received(
         "SELECT {ROW} FROM subscription_gifts g
           WHERE g.recipient_id = $1 AND g.status IN ('paid', 'refunded')
             AND EXISTS (SELECT 1 FROM account_subscriptions s WHERE s.gift_id = g.id)
+          ORDER BY g.paid_at DESC NULLS LAST, g.id DESC LIMIT $2"
+    ))
+    .bind(recipient)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// A received gift with the period it gave.
+#[derive(Clone, Debug, FromRow)]
+pub struct ReceivedRow {
+    #[sqlx(flatten)]
+    pub gift: GiftRow,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+/// [`received`] with each gift's period, in one query.
+pub async fn received_with_periods(
+    conn: &mut PgConnection,
+    recipient: Uuid,
+    limit: i64,
+) -> DbResult<Vec<ReceivedRow>> {
+    let cols: String = ROW
+        .split(',')
+        .map(|c| format!("g.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(sqlx::query_as(&format!(
+        "SELECT {cols}, s.starts_at, s.ends_at, s.revoked_at
+           FROM subscription_gifts g JOIN account_subscriptions s ON s.gift_id = g.id
+          WHERE g.recipient_id = $1 AND g.status IN ('paid', 'refunded')
           ORDER BY g.paid_at DESC NULLS LAST, g.id DESC LIMIT $2"
     ))
     .bind(recipient)

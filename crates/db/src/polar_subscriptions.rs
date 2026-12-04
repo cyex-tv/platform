@@ -185,6 +185,23 @@ pub async fn open_checkout_of_account(
     .await?)
 }
 
+/// Any checkout of the account Polar may still take a payment for (its expiry not passed; one
+/// without an expiry for a day after it was made, Polar's session length), newest first.
+pub async fn payable_checkout_of_account(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<Option<PolarSubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM polar_subscriptions
+          WHERE account_id = $1 AND status = 'pending' AND polar_subscription_id IS NULL
+            AND coalesce(checkout_expires_at, created_at + interval '1 day') > now()
+          ORDER BY created_at DESC LIMIT 1"
+    ))
+    .bind(account)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// [`open_checkout_of_account`] for one plan: a checkout is handed out again only for the plan
 /// it was made for (ADR 0053).
 pub async fn open_checkout_of_plan(

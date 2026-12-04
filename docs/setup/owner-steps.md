@@ -335,6 +335,9 @@ CYEX_TV_POLAR_GIFT_YEAR_PRODUCT_ID=<the gifted year's ID>
 ```
    The webhook endpoint stays the same: gifts use `order.paid`, `order.refunded` and
    `checkout.expired`, already subscribed in step 5.
+   Polar → **Settings → Customer portal**: turn **off** changing plans for now. A switch there
+   charges a prorated amount the site gives time for, but how Polar prorates hasn't been tested
+   against the live API; turn it on only after one test switch shows the right time.
 4. Check: Account → Subscription offers monthly and yearly with their prices. Gift a month to a
    second test account: after paying, that account has 30 more days and a notification. Refund
    that gift in Polar's dashboard: the 30 days go again.

@@ -259,6 +259,7 @@ pub async fn account_billing(
     account_id: &str,
 ) -> ApiResult<cyex_tv_shared::model::SubscriptionBilling> {
     let account_id = parse_id(account_id)?;
+    let prices = crate::subscription::prices(state).await;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require_any(
         &mut conn,
@@ -271,7 +272,7 @@ pub async fn account_billing(
     )
     .await?;
     live_account(&mut conn, account_id).await?;
-    crate::subscription::billing_of(state, &mut conn, account_id).await
+    crate::subscription::billing_of(&mut conn, account_id, prices).await
 }
 
 // The entitlement graph
