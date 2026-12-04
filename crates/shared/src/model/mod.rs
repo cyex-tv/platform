@@ -101,6 +101,11 @@ pub struct Me {
     #[serde(default)]
     #[schema(required = false)]
     pub import_prompt_seen: bool,
+    /// Subscribed time is running now (paid or gifted; a subscriber role doesn't count): the
+    /// website shows its Subscription entry (ADR 0053).
+    #[serde(default)]
+    #[schema(required = false)]
+    pub subscribed: bool,
     /// The picture you show (ADR 0051): your cyex.tv picture while you subscribe, else the
     /// picture of the connection you go by. `identities` keep their own platform pictures.
     #[serde(default)]

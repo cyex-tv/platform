@@ -65,3 +65,8 @@ Owner decisions (2026/12/03):
 - A run touches every running subscriber once per reward item; at 1.000 per transaction this stays short for tens of thousands of subscribers.
 - Tests: pure functions (months from periods with overlaps, refunds and gaps; the Berlin slots across both clock changes; who qualifies) in `crates/db/src/subscriber_rewards.rs`; Postgres tests in CI (`crates/db/tests/subscriber_rewards.rs`, `apps/api/tests/subscriber_rewards_flow.rs`): idempotent and concurrent runs, scheduled launch, the at-once path for Polar and codes, a refund not taking a given cosmetic away, locked on lapse and back on resubscribe, erase; permissions and the public reads hiding a locked pick; events and the audit carrying what shows; the revoke fallback; the heartbeat; a push of a deleted reward; waiting for the lock.
 - The new source checks are added `NOT VALID` and validated by `20270113000102` in a transaction of their own, so the swap holds the table lock only briefly.
+
+## Amendment 2026/12/04: gifted time and progress (ADR 0053)
+
+- A paid gift gives the recipient the launched rewards they now qualify for at once, like a payment. A refunded gift's days come off (its period is revoked), as for a refunded payment; nothing given is taken back.
+- `SubscriberProgress` gains `totalDays` (all subscribed days) and `currentCosmetics` (while subscribed: the every-subscriber reward and the highest launched step reached).

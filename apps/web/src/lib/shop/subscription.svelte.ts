@@ -8,25 +8,44 @@
 //        ↘ idle with an error sentence
 import { ApiError, gql } from '$lib/api';
 import {
-  CANCEL_SUBSCRIPTION,
   MY_SUBSCRIPTION,
+  CANCEL_SUBSCRIPTION,
+  HUB_PROGRESS,
   RESUME_SUBSCRIPTION,
   START_SUBSCRIPTION,
+  MY_RECEIVED_GIFTS,
   SUBSCRIPTION_PORTAL,
+  type HubBilling,
+  type HubProgress,
+  type ReceivedGift,
+  type SubscriptionPlan,
 } from '$lib/queries';
-import type { SubscriptionFieldsFragment } from '$lib/gql/graphql';
+import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
 import { openPolar, type PolarEvent } from './polar';
+import { giftMessage } from '$lib/subscription/hub';
 import { safeCheckoutUrl, shopMessage } from './shop';
 
 /** The sentence for a failed call: the API's own, or a plain one (these calls don't charge anything). */
-const say = (e: unknown) => (e instanceof ApiError ? shopMessage(e) : 'Couldn’t reach the server. Try again in a moment.');
+const say = (e: unknown) => (e instanceof ApiError ? (e.code === 'checkout_open' ? giftMessage(e.code, shopMessage(e)) : shopMessage(e)) : 'Couldn’t reach the server. Try again in a moment.');
 
-export type Billing = SubscriptionFieldsFragment;
+export type Billing = HubBilling;
 export type SubPhase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow';
 
-export const subscription = $state<{ billing: Billing | null; phase: SubPhase; error: string | null; busy: boolean }>({
+export const subscription = $state<{
+  billing: Billing | null;
+  phase: SubPhase;
+  error: string | null;
+  busy: boolean;
+  /** The subscription page's other reads; null until read, and `hubFailed` lists those that failed. */
+  progress: HubProgress | null;
+  gifts: ReceivedGift[] | null;
+  hubFailed: boolean;
+}>({
   billing: null,
+  progress: null,
+  gifts: null,
+  hubFailed: false,
   phase: 'idle',
   error: null,
   busy: false,
@@ -51,6 +70,23 @@ export async function loadBilling(): Promise<void> {
   }
 }
 
+/**
+ * Everything the subscription page shows: the billing (its failure is the page's error), then the
+ * progress and the received gifts (their failure only leaves those blocks out).
+ */
+export async function loadHub(): Promise<void> {
+  subscription.error = null;
+  const [billing, progress, gifts] = await Promise.allSettled([gql(MY_SUBSCRIPTION, {}), gql(HUB_PROGRESS, {}), gql(MY_RECEIVED_GIFTS, { limit: 20 })]);
+  if (billing.status === 'rejected') {
+    subscription.error = say(billing.reason);
+    return;
+  }
+  subscription.billing = billing.value.mySubscription;
+  subscription.progress = progress.status === 'fulfilled' ? progress.value.mySubscriberProgress : null;
+  subscription.gifts = gifts.status === 'fulfilled' ? gifts.value.myReceivedGifts : null;
+  subscription.hubFailed = progress.status === 'rejected' || gifts.status === 'rejected';
+}
+
 function poll(mine: number, since: number) {
   stop();
   timer = setTimeout(async () => {
@@ -60,6 +96,9 @@ function poll(mine: number, since: number) {
     if (subscription.billing?.state === 'ACTIVE') {
       subscription.phase = 'idle';
       notify('You’re subscribed. Thank you!');
+      // The header's Subscription link, and the rest of the page, follow.
+      void loadMe({ fresh: true }).catch(() => {});
+      void loadHub();
       return;
     }
     const waited = Date.now() - since;
@@ -74,13 +113,13 @@ function poll(mine: number, since: number) {
 }
 
 /** Opens Polar's checkout over the page (its hosted page when the overlay can't load). */
-export async function subscribe(): Promise<void> {
+export async function subscribe(plan: SubscriptionPlan = 'MONTHLY'): Promise<void> {
   if (subscription.phase !== 'idle') return;
   const mine = ++gen;
   subscription.error = null;
   subscription.phase = 'starting';
   try {
-    const { startSubscriptionCheckout: co } = await gql(START_SUBSCRIPTION, {});
+    const { startSubscriptionCheckout: co } = await gql(START_SUBSCRIPTION, { plan });
     if (mine !== gen) return;
     const url = safeCheckoutUrl(co.checkoutUrl);
     if (!url) {
@@ -103,7 +142,7 @@ export async function subscribe(): Promise<void> {
       }
     };
     openPolar(url, onevent).catch(() => {
-      if (mine === gen) window.location.assign(url);
+      if (mine === gen && subscription.phase === 'paying') window.location.assign(url);
     });
     poll(mine, since);
   } catch (e) {
@@ -158,10 +197,21 @@ export function safePortal(raw: string | null | undefined): string | null {
   }
 }
 
+/** Back from Polar's hosted page (`?checkout=`): the payment may be confirmed by now, so it is awaited like after the overlay. */
+export function watchCheckout() {
+  if (subscription.phase !== 'idle') return;
+  const mine = ++gen;
+  subscription.phase = 'confirming';
+  poll(mine, Date.now());
+}
+
 export function resetSubscription() {
   gen++;
   stop();
   subscription.billing = null;
+  subscription.progress = null;
+  subscription.gifts = null;
+  subscription.hubFailed = false;
   subscription.phase = 'idle';
   subscription.error = null;
   subscription.busy = false;

@@ -314,6 +314,34 @@ CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID=<the product's ID>
 4. A refund done in Polar's dashboard ends the subscription (the `order.refunded` event); there is no
    refund button for subscription orders on the site.
 
+## The yearly plan and gifted subscriptions (ADR 0053)
+
+Optional, each on its own; a product left unset is simply not offered.
+
+1. Polar → **Products**: create three products, each in USD, and copy each ID (a UUID):
+   - the yearly subscription: recurring, yearly, 39.90 USD;
+   - a gifted month: one-time, 3.99 USD;
+   - a gifted year: one-time, 39.90 USD.
+   Use four different products: the API refuses to start when two of the IDs are the same. Turn
+   discount codes off for the two gift products (checkouts ask for none either).
+2. Polar → **Settings → Developers**: add `products:read` to the access token of step 4, so the
+   site can show each product's price (without it the prices read "at checkout").
+3. Server `.env`, next to `CYEX_TV_POLAR_SUBSCRIPTION_PRODUCT_ID` (then
+   `docker compose up -d api worker`):
+```
+CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID=<the yearly subscription's ID>
+CYEX_TV_POLAR_GIFT_MONTH_PRODUCT_ID=<the gifted month's ID>
+CYEX_TV_POLAR_GIFT_YEAR_PRODUCT_ID=<the gifted year's ID>
+```
+   The webhook endpoint stays the same: gifts use `order.paid`, `order.refunded` and
+   `checkout.expired`, already subscribed in step 5.
+   Polar → **Settings → Customer portal**: turn **off** changing plans for now. A switch there
+   charges a prorated amount the site gives time for, but how Polar prorates hasn't been tested
+   against the live API; turn it on only after one test switch shows the right time.
+4. Check: Account → Subscription offers monthly and yearly with their prices. Gift a month to a
+   second test account: after paying, that account has 30 more days and a notification. Refund
+   that gift in Polar's dashboard: the 30 days go again.
+
 
 # Hardening checks 2026/11
 

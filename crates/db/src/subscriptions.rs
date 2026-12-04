@@ -25,15 +25,17 @@ pub struct SubscriptionRow {
     pub ends_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// The gift that gave it (source `gift`, ADR 0053).
+    pub gift_id: Option<Uuid>,
 }
 
-const ROW: &str =
-    "id, account_id, plan, source, code_id, batch_id, starts_at, ends_at, created_at, revoked_at";
+const ROW: &str = "id, account_id, plan, source, code_id, batch_id, starts_at, ends_at, created_at,
+    revoked_at, gift_id";
 
 /// Where a period came from.
 #[derive(Clone, Copy, Debug)]
 pub struct Source {
-    /// `code`, `staff` or `purchase`.
+    /// `code`, `staff` or `purchase` (a gift's period comes from [`grant_gift`]).
     pub kind: &'static str,
     pub code_id: Option<Uuid>,
     pub batch_id: Option<Uuid>,
@@ -103,6 +105,17 @@ pub async fn is_subscriber(conn: &mut PgConnection, account: Uuid) -> DbResult<b
         .await?)
 }
 
+/// Subscribed time so far, in seconds: every period that wasn't revoked, overlaps once, up to
+/// now (gifted time included).
+pub async fn subscribed_seconds(conn: &mut PgConnection, account: Uuid) -> DbResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT account_subscribed_seconds($1, now())")
+            .bind(account)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
 /// Whether the account has a running period (roles aside).
 pub async fn has_period(conn: &mut PgConnection, account: Uuid) -> DbResult<bool> {
     Ok(sqlx::query_scalar("SELECT account_has_subscription($1)")
@@ -111,21 +124,78 @@ pub async fn has_period(conn: &mut PgConnection, account: Uuid) -> DbResult<bool
         .await?)
 }
 
-/// The period a paid Polar order buys (ADR 0049): from now, or from the end of the last period
-/// that hasn't ended, up to `period_end` (Polar's end of the billing period). A period that
-/// would not be longer than a day (Polar's date missing or odd) lasts a month instead. One
-/// period per Polar order: `None` when that order granted already.
+/// Which renewing plan a Polar order is of (ADR 0053): what a period falls back to when Polar's
+/// own dates are missing or odd.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plan {
+    Monthly,
+    Yearly,
+}
+
+impl Plan {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Monthly => "monthly",
+            Self::Yearly => "yearly",
+        }
+    }
+
+    pub fn from_db(raw: &str) -> Self {
+        if raw == "yearly" {
+            Self::Yearly
+        } else {
+            Self::Monthly
+        }
+    }
+
+    /// Days a period lasts when Polar's dates can't be used.
+    pub fn fallback_days(self) -> i64 {
+        match self {
+            Self::Monthly => 30,
+            Self::Yearly => 365,
+        }
+    }
+}
+
+/// The longest period a Polar order may set (a year and some slack); a later end is ignored.
+pub const MAX_PERIOD_DAYS: i64 = 400;
+
+/// How long a paid order's period lasts: Polar's billing period (`end - start`) when both are
+/// there and it is 1 to [`MAX_PERIOD_DAYS`] days, else the plan's length (30 or 365 days).
+pub fn period_length(
+    plan: Plan,
+    polar_start: Option<DateTime<Utc>>,
+    polar_end: Option<DateTime<Utc>>,
+) -> chrono::Duration {
+    if let (Some(start), Some(end)) = (polar_start, polar_end) {
+        let len = end - start;
+        if len >= chrono::Duration::days(1) && len <= chrono::Duration::days(MAX_PERIOD_DAYS) {
+            return len;
+        }
+    }
+    chrono::Duration::days(plan.fallback_days())
+}
+
+/// The period a paid Polar order buys (ADR 0049, 0053): from now, or from the end of the last
+/// period that hasn't ended (gifted time included), for the length of Polar's billing period
+/// ([`period_length`]), and never ending before Polar's end of the period (unless that is more
+/// than [`MAX_PERIOD_DAYS`] away). A renewal queued behind gifted time keeps its full length:
+/// a yearly renewal is a year, wherever it starts. One period per Polar order: `None` when that
+/// order granted already.
 pub async fn grant_polar_order(
     conn: &mut PgConnection,
     account: Uuid,
     polar_order_id: &str,
     polar_subscription_id: &str,
+    period_start: Option<DateTime<Utc>>,
     period_end: Option<DateTime<Utc>>,
+    plan: Plan,
 ) -> DbResult<Option<SubscriptionRow>> {
     sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
         .bind(account)
         .execute(&mut *conn)
         .await?;
+    let len_secs = period_length(plan, period_start, period_end).num_seconds() as f64;
     Ok(sqlx::query_as(&format!(
         "WITH start AS (
              SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
@@ -135,9 +205,10 @@ pub async fn grant_polar_order(
          INSERT INTO account_subscriptions
                 (id, account_id, plan, source, starts_at, ends_at, polar_order_id, polar_subscription_id)
          SELECT $1, $2, $3, 'purchase', start.at,
-                CASE WHEN $4::timestamptz > start.at + interval '1 day'
-                          AND $4::timestamptz < start.at + interval '400 days'
-                     THEN $4::timestamptz ELSE start.at + interval '1 month' END,
+                greatest(
+                    CASE WHEN $4::timestamptz < start.at + make_interval(days => $8)
+                         THEN $4::timestamptz END,
+                    start.at + make_interval(secs => $7)),
                 $5, $6
            FROM start
          ON CONFLICT (polar_order_id) DO NOTHING
@@ -149,8 +220,150 @@ pub async fn grant_polar_order(
     .bind(period_end)
     .bind(polar_order_id)
     .bind(polar_subscription_id)
+    .bind(len_secs)
+    .bind(i32::try_from(MAX_PERIOD_DAYS).unwrap_or(400))
     .fetch_optional(conn)
     .await?)
+}
+
+/// A paid plan change (`subscription_update`, ADR 0053): Polar moved the subscription's period
+/// end to `period_end` (a switch to the yearly plan charges for the longer period). The
+/// account gets the time from the end of that subscription's paid time to `period_end`, as a
+/// period of this order queued after everything it has (so gifted time isn't cut). Nothing when
+/// `period_end` isn't later, or is more than [`MAX_PERIOD_DAYS`] away. One period per order.
+pub async fn extend_polar_order(
+    conn: &mut PgConnection,
+    account: Uuid,
+    polar_order_id: &str,
+    polar_subscription_id: &str,
+    period_end: DateTime<Utc>,
+) -> DbResult<Option<SubscriptionRow>> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_as(&format!(
+        "WITH paid AS (
+             SELECT greatest(now(), coalesce(max(ends_at), now())) AS until
+               FROM account_subscriptions
+              WHERE account_id = $2 AND polar_subscription_id = $6 AND revoked_at IS NULL
+         ), start AS (
+             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
+               FROM account_subscriptions
+              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
+         )
+         INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, polar_order_id, polar_subscription_id)
+         SELECT $1, $2, $3, 'purchase', start.at, start.at + ($4::timestamptz - paid.until), $5, $6
+           FROM start, paid
+          WHERE $4::timestamptz > paid.until
+            AND $4::timestamptz <= now() + make_interval(days => $7)
+         ON CONFLICT (polar_order_id) DO NOTHING
+         RETURNING {ROW}"
+    ))
+    .bind(new_id())
+    .bind(account)
+    .bind(PLAN)
+    .bind(period_end)
+    .bind(polar_order_id)
+    .bind(polar_subscription_id)
+    .bind(i32::try_from(MAX_PERIOD_DAYS).unwrap_or(400))
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Gives a gift's days (ADR 0053): from now, or from the end of the last period that hasn't
+/// ended, so gifted time comes after paid time and the renewal date at Polar doesn't move. One
+/// period per gift: `None` when that gift granted already. The account row is locked.
+pub async fn grant_gift(
+    conn: &mut PgConnection,
+    recipient: Uuid,
+    gift_id: Uuid,
+    days: i32,
+) -> DbResult<Option<SubscriptionRow>> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(recipient)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_as(&format!(
+        "WITH start AS (
+             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
+               FROM account_subscriptions
+              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
+         )
+         INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, gift_id)
+         SELECT $1, $2, $3, 'gift', start.at, start.at + make_interval(days => $5), $4
+           FROM start
+         ON CONFLICT (gift_id) DO NOTHING
+         RETURNING {ROW}"
+    ))
+    .bind(new_id())
+    .bind(recipient)
+    .bind(PLAN)
+    .bind(gift_id)
+    .bind(days)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The period a gift gave, if any.
+pub async fn of_gift(conn: &mut PgConnection, gift_id: Uuid) -> DbResult<Option<SubscriptionRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ROW} FROM account_subscriptions WHERE gift_id = $1"
+    ))
+    .bind(gift_id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Ends a period at once and moves the account's later live periods earlier by the time it
+/// took away, so no gap is left (a refunded gift, ADR 0053; paid refunds use
+/// [`end_polar_order`], which doesn't move anything). A running period gives back what was left
+/// of it, one still to come all of it, an ended one nothing. Returns the period as it was;
+/// `None` when it doesn't exist or was ended already. The account row is locked.
+pub async fn revoke_period(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<SubscriptionRow>> {
+    let Some(account) =
+        sqlx::query_scalar::<_, Uuid>("SELECT account_id FROM account_subscriptions WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+    else {
+        return Ok(None);
+    };
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *conn)
+        .await?;
+    let Some(period) = sqlx::query_as::<_, SubscriptionRow>(&format!(
+        "UPDATE account_subscriptions SET revoked_at = now()
+          WHERE id = $1 AND revoked_at IS NULL
+          RETURNING {ROW}"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    // What it took away: the part not used yet.
+    sqlx::query(
+        "WITH gone AS (
+             SELECT greatest($3::timestamptz - greatest($2::timestamptz, now()), interval '0') AS d
+         )
+         UPDATE account_subscriptions s
+            SET starts_at = s.starts_at - gone.d, ends_at = s.ends_at - gone.d
+           FROM gone
+          WHERE s.account_id = $1 AND s.id <> $4 AND s.revoked_at IS NULL
+            AND s.starts_at >= $3::timestamptz AND gone.d > interval '0'",
+    )
+    .bind(account)
+    .bind(period.starts_at)
+    .bind(period.ends_at)
+    .bind(period.id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(Some(period))
 }
 
 /// Ends the period a Polar order bought, at once (a refund). Returns the account and Polar
@@ -168,4 +381,50 @@ pub async fn end_polar_order(
     .bind(polar_order_id)
     .fetch_optional(conn)
     .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_period_is_polars_billing_period_or_the_plans_length() {
+        let start = Utc::now();
+        let days = |plan, s, e| period_length(plan, s, e).num_days();
+        // Polar's own period, whatever the plan.
+        assert_eq!(
+            days(Plan::Monthly, Some(start), Some(start + Duration::days(31))),
+            31
+        );
+        assert_eq!(
+            days(Plan::Yearly, Some(start), Some(start + Duration::days(366))),
+            366
+        );
+        // Missing, too short or too long: the plan's length.
+        assert_eq!(
+            days(Plan::Monthly, None, Some(start + Duration::days(31))),
+            30
+        );
+        assert_eq!(days(Plan::Yearly, None, None), 365);
+        assert_eq!(
+            days(Plan::Yearly, Some(start), Some(start + Duration::hours(2))),
+            365
+        );
+        assert_eq!(
+            days(Plan::Monthly, Some(start), Some(start - Duration::days(30))),
+            30
+        );
+        assert_eq!(
+            days(
+                Plan::Yearly,
+                Some(start),
+                Some(start + Duration::days(MAX_PERIOD_DAYS + 1))
+            ),
+            365
+        );
+        assert_eq!(Plan::from_db("yearly"), Plan::Yearly);
+        assert_eq!(Plan::from_db("anything"), Plan::Monthly);
+    }
 }

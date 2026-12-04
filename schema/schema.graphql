@@ -1877,6 +1877,11 @@ type EmoteEvent {
 	"""
 	holderCount: Int!
 	"""
+	What gifting subscriptions during the event unlocks (ADR 0053), by months needed. No
+	counts and no names.
+	"""
+	giftGoals: [PublicGiftGoal!]!
+	"""
 	The signed-in caller holds the set; empty when signed out.
 	"""
 	held: Boolean
@@ -2395,6 +2400,94 @@ type Event {
 }
 
 """
+A gift goal for staff.
+"""
+type EventGiftGoal {
+	id: String!
+	eventId: String!
+	giftsNeeded: Int!
+	countsFrom: String!
+	countsUntil: String!
+	"""
+	Staff's own note.
+	"""
+	note: String
+	items: [EventGiftGoalItem!]!
+	"""
+	Accounts that hold it now.
+	"""
+	reached: Int!
+	createdAt: String!
+	updatedAt: String!
+}
+
+"""
+What a gift goal is to be.
+"""
+input EventGiftGoalInput {
+	"""
+	Months of gifts to reach it, 1 to 1000 (a year counts 12).
+	"""
+	giftsNeeded: Int!
+	"""
+	Gifts paid from this time (RFC 3339) count.
+	"""
+	countsFrom: String!
+	"""
+	Gifts paid before this time count; after `countsFrom`.
+	"""
+	countsUntil: String!
+	"""
+	Staff's own note, up to 200 characters.
+	"""
+	note: String
+	"""
+	Up to 20 badges and paints. Each is in one goal only.
+	"""
+	items: [EventGiftGoalItemInput!]!
+}
+
+"""
+One badge or paint of a gift goal.
+"""
+type EventGiftGoalItem {
+	kind: CosmeticKind!
+	id: String!
+	name: String!
+	"""
+	The badge, for its picture (`kind` badge).
+	"""
+	badge: Badge
+	"""
+	The paint, for its swatch (`kind` paint).
+	"""
+	paint: Paint
+}
+
+"""
+A badge or paint to put in a gift goal.
+"""
+input EventGiftGoalItemInput {
+	kind: CosmeticKind!
+	id: String!
+}
+
+"""
+The caller's own gifting progress in an event.
+"""
+type EventGiftProgress {
+	eventId: String!
+	"""
+	The most months you gifted inside any goal's window.
+	"""
+	gifts: Int!
+	"""
+	By gifts needed.
+	"""
+	goals: [GiftGoalProgress!]!
+}
+
+"""
 What a list grant did, each login or ID as it was given.
 """
 type EventGrantOutcome {
@@ -2549,6 +2642,83 @@ enum EventType {
 	Too much was missed: refetch what you show.
 	"""
 	RESYNC
+}
+
+"""
+Where the caller stands on one goal.
+"""
+type GiftGoalProgress {
+	goalId: String!
+	giftsNeeded: Int!
+	"""
+	Months you gifted inside this goal's window.
+	"""
+	gifts: Int!
+	reached: Boolean!
+}
+
+"""
+A gifted subscription: one month (30 days) or one year (365 days, counted as 12 for event
+gift goals). One-time payments; they never renew.
+"""
+enum GiftKind {
+	MONTH
+	YEAR
+}
+
+"""
+A gift on offer, with Polar's price when it could be read (null: "price at checkout").
+"""
+type GiftOffer {
+	kind: GiftKind!
+	"""
+	What it counts as for event gift goals: 1 or 12.
+	"""
+	months: Int!
+	"""
+	What it gives: 30 or 365.
+	"""
+	days: Int!
+	priceCents: Int
+	currency: String
+}
+
+"""
+Someone a gift names, as the site shows a person.
+"""
+type GiftParty {
+	id: String!
+	displayName: String!
+	login: String!
+	platform: Platform!
+	avatar: String
+}
+
+"""
+Where a gift you bought stands.
+"""
+enum GiftStatus {
+	"""
+	Waiting for the payment.
+	"""
+	PENDING
+	"""
+	Paid: the recipient has the days.
+	"""
+	PAID
+	REFUNDED
+	"""
+	The checkout ran out unpaid.
+	"""
+	EXPIRED
+	"""
+	Paid, but not what the checkout was for: nothing given; staff refund it.
+	"""
+	MISMATCH
+	"""
+	Paid, but the recipient's account is gone: nothing given; staff refund it.
+	"""
+	UNDELIVERABLE
 }
 
 type GlobalSetEntry {
@@ -3072,6 +3242,11 @@ type Me {
 	"""
 	importPromptSeen: Boolean!
 	"""
+	Subscribed time is running now (paid or gifted; a subscriber role doesn't count): the
+	website shows its Subscription entry (ADR 0053).
+	"""
+	subscribed: Boolean!
+	"""
 	The picture you show (ADR 0051): your cyex.tv picture while you subscribe, else the
 	picture of the connection you go by. `identities` keep their own platform pictures.
 	"""
@@ -3401,12 +3576,34 @@ type Mutation {
 	"""
 	refundSubscriptionPayment(polarOrderId: String!, reason: String!): SubscriptionPayment!
 	"""
-	Start the renewing monthly subscription: answers Polar's checkout to open (overlay or
-	page). The paid time is added when Polar confirms the first payment, and again at each
-	renewal. `subscription_unavailable` while it isn't set up, `already_subscribed` while one
-	renews (or is past due).
+	Start the renewing subscription, monthly (the default) or yearly: answers Polar's
+	checkout to open (overlay or page). The paid time is added when Polar confirms the first
+	payment, and again at each renewal. `subscription_unavailable` while no plan is set up,
+	`plan_unavailable` for a plan that isn't, `already_subscribed` while one renews (or is
+	past due).
 	"""
-	startSubscriptionCheckout: SubscriptionCheckout!
+	startSubscriptionCheckout(plan: SubscriptionPlan! = MONTHLY): SubscriptionCheckout!
+	"""
+	Gift someone a month (30 days) or a year (365 days) of the subscription, paid once
+	through Polar (ADR 0053): answers Polar's checkout to open, with `giftId`. The days are
+	added after any time the recipient has once Polar confirms the payment; poll
+	`mySentGifts`. With `anonymous` the recipient never sees who gave it (staff can).
+	`gift_unavailable` while that gift isn't set up; `self_gift` for yourself;
+	`recipient_not_found` for an account that can't get one; `gift_limit_reached` when
+	they have ten years queued; `too_many_open_gifts` with three checkouts open. The same
+	recipient, kind and anonymity again while its checkout is open hands out that checkout.
+	"""
+	startGiftCheckout(recipientId: String!, kind: GiftKind!, anonymous: Boolean! = false): SubscriptionCheckout!
+	"""
+	Refund a gifted subscription in full through Polar (`id` from
+	`accountSubscriptionGifts`), with a reason for the trail (1 to 500 characters). Only
+	asks Polar: the gift reads refunded once Polar's webhook confirms it, which takes the
+	recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
+	`already_refunded`; `refund_in_progress` while a refund of it is under way;
+	`refund_unavailable` without Polar; `refund_failed` when Polar says no (nothing
+	changed). Needs `subscriptions.refund`. Audited.
+	"""
+	refundSubscriptionGift(giftId: String!, reason: String!): StaffGift!
 	"""
 	Stop the subscription renewing at the end of the paid time; what was paid for stays.
 	`no_subscription` when none renews.
@@ -3719,6 +3916,20 @@ type Mutation {
 	Drop a pending global set switch (`global_set.switch`).
 	"""
 	cancelGlobalSetSchedule: GlobalSets!
+	"""
+	Makes a gift goal for an event and gives its cosmetics to everyone who already reached
+	it. Needs `events.manage`. `bad_goal`, `goal_taken`, `cosmetic_in_goal`, `bad_time`.
+	"""
+	createEventGiftGoal(eventId: String!, input: EventGiftGoalInput!): EventGiftGoal!
+	"""
+	Changes a gift goal and recounts the accounts it concerns: a goal made harder takes
+	back what only it gave. Needs `events.manage`.
+	"""
+	updateEventGiftGoal(id: String!, input: EventGiftGoalInput!): EventGiftGoal!
+	"""
+	Removes a gift goal; whoever got its cosmetics keeps them. Needs `events.manage`.
+	"""
+	deleteEventGiftGoal(id: String!): Boolean!
 	"""
 	Imports your own emotes from `input.provider` in the background; read `importJob` for its
 	progress, and you get the `emote.import_finished` notification when it is done. Who owns
@@ -4423,6 +4634,26 @@ enum Platform {
 }
 
 """
+A gift goal as everyone sees it on the event page: what gifting that many months unlocks.
+Never how many accounts reached it, and never who.
+"""
+type PublicGiftGoal {
+	"""
+	Months of gifts needed (a year counts 12).
+	"""
+	giftsNeeded: Int!
+	"""
+	Gifts paid from this time (RFC 3339) count.
+	"""
+	countsFrom: String!
+	"""
+	Gifts paid before this time count.
+	"""
+	countsUntil: String!
+	cosmetics: [EventGiftGoalItem!]!
+}
+
+"""
 A linked Twitch or Kick account as anyone may see it: no IDs.
 """
 type PublicIdentity {
@@ -4770,6 +5001,16 @@ type Query {
 	"""
 	globalSets: GlobalSets!
 	"""
+	An event's gift goals, by gifts needed, with how many accounts reached each. Needs
+	`events.manage`. The public side is `event(slug).giftGoals`.
+	"""
+	eventGiftGoals(eventId: String!): [EventGiftGoal!]!
+	"""
+	Your own gifting progress toward an event's goals: months gifted inside each goal's
+	window, and which goals you reached. Nobody else's.
+	"""
+	myEventGiftProgress(eventId: String!): EventGiftProgress!
+	"""
 	Where you can import your own emotes from: 7TV (Twitch and Kick), BTTV and FFZ (Twitch).
 	For each: whether an account of yours was found there (looked up by the Twitch and Kick
 	accounts you signed in with), why not, how many of your emotes could come and how many
@@ -4950,6 +5191,17 @@ type Query {
 	until `state` is `ACTIVE`.
 	"""
 	mySubscription: SubscriptionBilling!
+	"""
+	Gifted subscriptions you got that gave you time, newest first (ADR 0053): kind, when its
+	days run, and who gave it (null for an anonymous gift, which never names its buyer).
+	`limit` 1 to 50, default 20 (`bad_limit`).
+	"""
+	myReceivedGifts(limit: Int): [ReceivedGift!]!
+	"""
+	Gifted subscriptions you bought, newest first, pending ones too. Poll it after
+	`startGiftCheckout` until the gift is `PAID`. `limit` 1 to 50, default 20 (`bad_limit`).
+	"""
+	mySentGifts(limit: Int): [SentGift!]!
 	"""
 	Redeem code batches, newest first. Needs `codes.manage`. The codes themselves are shown
 	only once, by `createCodeBatch`. `perPage` is 1 to 100, default 50.
@@ -5171,6 +5423,12 @@ type Query {
 	"""
 	accountSubscriptionPayments(accountId: String!): [SubscriptionPayment!]!
 	"""
+	Gifted subscriptions an account bought or got (the last 100), any status, with the
+	buyer whether the gift is anonymous or not. Needs `billing.view`, `subscriptions.manage`
+	or `shop.orders`; refunding one is `refundSubscriptionGift`.
+	"""
+	accountSubscriptionGifts(accountId: String!): [StaffGift!]!
+	"""
 	An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
 	`cosmetics.grant` or `entitlements.view`.
 	"""
@@ -5247,6 +5505,44 @@ type RateInfo {
 	"""
 	count: Int!
 	windowSeconds: Int!
+}
+
+"""
+A gift you got (`myReceivedGifts`). An anonymous one never names its buyer here.
+"""
+type ReceivedGift {
+	id: String!
+	kind: GiftKind!
+	"""
+	Who gave it; null when it is anonymous (or the buyer's account is gone).
+	"""
+	from: GiftParty
+	anonymous: Boolean!
+	"""
+	When its days start and end.
+	"""
+	startsAt: String
+	endsAt: String
+	state: ReceivedGiftState!
+}
+
+"""
+Where a gift's time stands, for its recipient.
+"""
+enum ReceivedGiftState {
+	"""
+	Its days are running now.
+	"""
+	RUNNING
+	"""
+	Its days start when the time before it ends.
+	"""
+	QUEUED
+	ENDED
+	"""
+	Refunded: its days were taken back.
+	"""
+	REFUNDED
 }
 
 """
@@ -5698,6 +5994,26 @@ type SearchResults {
 }
 
 """
+A gift you bought (`mySentGifts`): poll it after `startGiftCheckout` until it is `PAID`.
+"""
+type SentGift {
+	id: String!
+	kind: GiftKind!
+	"""
+	Null when the recipient's account is gone.
+	"""
+	recipient: GiftParty
+	anonymous: Boolean!
+	status: GiftStatus!
+	createdAt: String!
+	paidAt: String
+	"""
+	Polar's checkout ID (`startGiftCheckout`'s `transactionId`).
+	"""
+	checkoutId: String!
+}
+
+"""
 How a session signed in.
 """
 enum SessionKind {
@@ -6026,6 +6342,35 @@ input ShopItemInput {
 }
 
 """
+A gift as staff see it (`accountSubscriptionGifts`): the buyer always, anonymous or not.
+"""
+type StaffGift {
+	id: String!
+	kind: GiftKind!
+	buyer: GiftParty
+	recipient: GiftParty
+	anonymous: Boolean!
+	status: GiftStatus!
+	"""
+	What was paid, tax included, in the smallest unit of `currency`; null until paid.
+	"""
+	amountCents: Int
+	currency: String
+	"""
+	Polar's order; null until paid.
+	"""
+	polarOrderId: String
+	checkoutId: String!
+	createdAt: String!
+	paidAt: String
+	"""
+	A staff refund was asked of Polar; it reads `REFUNDED` once Polar's webhook says so.
+	"""
+	refundRequestedAt: String
+	refundedAt: String
+}
+
+"""
 A note staff keep on an account (`users.notes`).
 """
 type StaffNote {
@@ -6069,6 +6414,15 @@ type SubscriberProgress {
 	The next launched step above `months`; null when none is left.
 	"""
 	nextStep: Int
+	"""
+	Whole days of subscribed time so far, gifted time included (ADR 0053).
+	"""
+	totalDays: Int!
+	"""
+	This month's cosmetics while subscribed: the every-subscriber reward's and the highest
+	step reached's (launched ones only). Empty when not subscribed.
+	"""
+	currentCosmetics: [SubscriberRewardItem!]!
 }
 
 """
@@ -6329,6 +6683,18 @@ type SubscriptionBilling {
 	Whether a Polar customer exists to open the portal for.
 	"""
 	canManage: Boolean!
+	"""
+	The plan of the renewing subscription; null when there is none.
+	"""
+	plan: SubscriptionPlan
+	"""
+	The plans set up, with their prices.
+	"""
+	offers: [SubscriptionOffer!]!
+	"""
+	The gifts set up, with their prices.
+	"""
+	giftOffers: [GiftOffer!]!
 }
 
 """
@@ -6343,6 +6709,22 @@ type SubscriptionCheckout {
 	transactionId: String!
 	checkoutUrl: String!
 	provider: String!
+	"""
+	The gift this checkout pays for (`startGiftCheckout`); null for a subscription.
+	"""
+	giftId: String
+}
+
+"""
+A plan on offer, with Polar's price when it could be read (null: "price at checkout").
+"""
+type SubscriptionOffer {
+	plan: SubscriptionPlan!
+	"""
+	In the smallest unit of `currency`, before tax.
+	"""
+	priceCents: Int
+	currency: String
 }
 
 """
@@ -6384,6 +6766,17 @@ enum SubscriptionPaymentStatus {
 	"""
 	REFUND_REQUESTED
 	REFUNDED
+}
+
+"""
+The renewing plans (ADR 0053).
+"""
+enum SubscriptionPlan {
+	MONTHLY
+	"""
+	Renews every year; priced at ten months.
+	"""
+	YEARLY
 }
 
 """

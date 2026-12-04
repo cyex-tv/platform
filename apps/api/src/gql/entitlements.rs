@@ -51,6 +51,20 @@ impl EntitlementQuery {
             .map_err(api_error)
     }
 
+    /// Gifted subscriptions an account bought or got (the last 100), any status, with the
+    /// buyer whether the gift is anonymous or not. Needs `billing.view`, `subscriptions.manage`
+    /// or `shop.orders`; refunding one is `refundSubscriptionGift`.
+    async fn account_subscription_gifts(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<Vec<cyex_tv_shared::model::StaffGift>> {
+        let caller = caller(ctx)?;
+        crate::subscription_gifts::account_gifts(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// An account's "all cosmetics" flag (see `setAllCosmetics`). Needs `cosmetics.grant_all`,
     /// `cosmetics.grant` or `entitlements.view`.
     async fn account_all_cosmetics(

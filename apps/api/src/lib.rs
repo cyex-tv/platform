@@ -2,6 +2,10 @@
 //! The REST router and its OpenAPI document come from the same handlers, and the GraphQL SDL from
 //! the schema itself, so neither committed description can drift from the code.
 
+// The merged GraphQL roots nest one type per area; the layout of their resolvers needs more
+// than the default depth.
+#![recursion_limit = "256"]
+
 pub mod abuse;
 pub mod account;
 pub mod activity;
@@ -19,6 +23,7 @@ pub mod developers;
 pub mod direct_upload;
 pub mod editors;
 pub mod errors;
+pub mod event_gift_goals;
 pub mod event_sets;
 pub mod global_sets;
 pub mod gql;
@@ -48,6 +53,7 @@ pub mod staff;
 pub mod state;
 pub mod subscriber_rewards;
 pub mod subscription;
+pub mod subscription_gifts;
 pub mod top_people;
 pub mod transfers;
 pub mod upload;

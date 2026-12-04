@@ -1,7 +1,7 @@
 <script lang="ts">
   // Billing on the staff account page: the account's latest orders (bought or received, from the
   // shop), its subscription periods, past, current and to come, and the renewing subscription's
-  // payments (refundable with subscriptions.refund; SubscriptionPayments).
+  // payments and gifts (refundable with subscriptions.refund; SubscriptionPayments, SubscriptionGifts).
   import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import type { AccountSubscriptionBillingQuery, AccountSubscriptionsQuery, AdminOrdersQuery } from '$lib/gql/graphql';
@@ -10,6 +10,7 @@
   import { count, date, dateTime, iso } from '$lib/format';
   import Box from './ui/Box.svelte';
   import SubscriptionPayments from './SubscriptionPayments.svelte';
+  import SubscriptionGifts from './SubscriptionGifts.svelte';
   import { orderRow, orderStatusText, price } from '$lib/shop/shop';
 
   type Orders = AdminOrdersQuery['orders'];
@@ -89,6 +90,7 @@
       </table>
     {/if}
     <SubscriptionPayments {accountId} />
+    <SubscriptionGifts {accountId} />
     <h3 class="box-sub">
       Orders
       {#if orders.total}<span class="sum"><span class="ui-num">{count(orders.total)}</span> total{#if spent}{' · paid '}<span class="ui-num">{price(spent, currency)}</span> in these{/if}</span>{/if}

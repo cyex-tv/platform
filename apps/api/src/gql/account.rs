@@ -86,6 +86,9 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
         import_prompt_seen: cyex_tv_db::imports::prompt_seen(&mut conn, account.id)
             .await
             .map_err(internal)?,
+        subscribed: cyex_tv_db::subscriptions::has_period(&mut conn, account.id)
+            .await
+            .map_err(internal)?,
         avatar: shown.as_ref().and_then(|s| s.avatar.clone()),
         avatar_custom: shown.and_then(|s| s.avatar_custom),
     })

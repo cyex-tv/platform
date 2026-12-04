@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::cosmetics::{Badge, CosmeticImage, Paint};
+use crate::cosmetics::{Badge, CosmeticImage, Paint, PublicGiftGoal};
 use crate::model::{AccountSummary, EmoteSet, Platform};
 
 /// Where an event is in its life. Drafts are for staff only; live and ended events have a
@@ -93,6 +93,9 @@ pub struct EmoteEvent {
     pub paints: Vec<Paint>,
     /// How many accounts hold the set. Never who.
     pub holder_count: u64,
+    /// What gifting subscriptions during the event unlocks (ADR 0053), by months needed. No
+    /// counts and no names.
+    pub gift_goals: Vec<PublicGiftGoal>,
     /// The signed-in caller holds the set; empty when signed out.
     pub held: Option<bool>,
     pub created_at: String,

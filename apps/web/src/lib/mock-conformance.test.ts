@@ -111,6 +111,7 @@ async function gql(query: string, variables: Record<string, unknown>, cookie = C
 // ---- Variables ------------------------------------------------------------------------------------
 type Ctx = Record<string, any>;
 const ctx: Ctx = {};
+const GOAL_INPUT = (badgeId: string, needed: number) => ({ giftsNeeded: needed, countsFrom: '2026-11-25T00:00:00.000Z', countsUntil: '2026-12-20T00:00:00.000Z', note: 'Conformance', items: [{ kind: 'BADGE', id: badgeId }] });
 
 function pick(obj: any, path: string): any {
   return path.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
@@ -322,6 +323,12 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CodeRedemptions: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
   SetRedeemCodeDisabled: (c) => ({ id: c.redeemCodeId, disabled: false }),
   // Subscriber rewards (ADR 0050): a step over the badge the earlier operations made.
+  // Event gift goals (dev/mock/admin-events.mjs): the live staff event has two goals already (3 and 10 gifts).
+  EventGiftGoals: () => ({ eventId: '01JD8XEVA00000000000000001' }),
+  CreateEventGiftGoal: (c) => ({ eventId: '01JD8XEVA00000000000000001', input: GOAL_INPUT(c.badgeId, 5) }),
+  UpdateEventGiftGoal: (c) => ({ id: c.newGoalId, input: GOAL_INPUT(c.badgeId, 6) }),
+  DeleteEventGiftGoal: (c) => ({ id: c.newGoalId }),
+  MyEventGiftProgress: () => ({ eventId: '01JD8XEVT000000000000000001' }),
   SubscriberRewardPreview: (c) => ({ minMonths: 3, items: [{ kind: 'BADGE', id: c.badgeId }] }),
   CreateSubscriberReward: (c) => ({ input: { minMonths: 7, items: [{ kind: 'BADGE', id: c.newBadgeId }], launch: 'DRAFT' } }),
   UpdateSubscriberReward: (c) => ({ id: c.newRewardId, input: { minMonths: 7, note: 'Conformance', items: [{ kind: 'BADGE', id: c.newBadgeId }] } }),
@@ -339,7 +346,11 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   AccountSessions: (c) => ({ accountId: c.otherAccount }),
   AccountSubscriptions: (c) => ({ accountId: c.otherAccount }),
   AccountSubscriptionPayments: (c) => ({ accountId: c.otherAccount }),
+  // Gifts (ADR 0053): a buyer who is someone else; the refund names a paid gift the mock seeds for that account.
+  StartGiftCheckout: (c) => ({ recipientId: c.otherAccount, kind: 'MONTH', anonymous: true }),
   RefundSubscriptionPayment: (c) => ({ polarOrderId: `mockord-${c.otherAccount}-2`, reason: 'A mock reason' }),
+  AccountSubscriptionGifts: (c) => ({ accountId: c.otherAccount }),
+  RefundSubscriptionGift: (c) => ({ giftId: `mockgift-${c.otherAccount}-1`, reason: 'A mock reason' }),
   EntitlementGraph: (c) => ({ accountId: c.otherAccount }),
   EntitlementHolders: (c) => ({ kind: 'BADGE', id: c.badgeId }),
   AccountProfile: (c) => ({ accountId: c.otherAccount }),
@@ -576,6 +587,7 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
   CreateRole: (d, c) => (c.newRoleId = d.createRole.id),
   CreateBadge: (d, c) => (c.newBadgeId = d.createBadge.id),
   CreateSubscriberReward: (d, c) => (c.newRewardId = d.createSubscriberReward.id),
+  CreateEventGiftGoal: (d, c) => (c.newGoalId = d.createEventGiftGoal.id),
   StudioCreatePaint: (d, c) => (c.newPaintId = d.createPaint.id),
   CreateShopItem: (d, c) => (c.newItemId = d.createShopItem.id),
   CreateAnnouncement: (d, c) => (c.announcementId = d.createAnnouncement.id),

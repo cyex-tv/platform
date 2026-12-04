@@ -68,3 +68,7 @@ Any mix of: a shop item's cosmetics, any number of badges and paints, event sets
 - A lapsed subscription sends no `user.cosmetics_updated` event: chat clients see the change on their next read of the account's cosmetics.
 - `account_is_subscriber` runs for each selection that names a subscriber-only cosmetic on every public read; selections of ordinary cosmetics don't call it.
 - Tests: `apps/api/tests/codes_flow.rs` (generation, custom codes, several cosmetics plus days, limits and windows, revoking, the redemption list, checkout-gated codes with a fake Paddle, subscriber-only selection and lapse) and unit tests in `apps/api/src/codes.rs`; web `lib/admin/shop-codes.test.ts`.
+
+## Amendment 2026/12/04: gifted periods (ADR 0053)
+
+- `account_subscriptions.source` also allows `gift`: a period a gifted subscription gave, tied to its gift by `gift_id` (unique, one period per gift). It stacks after the account's other time like any period. A refunded gift ends its period at once and moves the account's later periods up so no gap is left.

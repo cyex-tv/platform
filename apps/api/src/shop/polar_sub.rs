@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use cyex_tv_db::polar_subscriptions::{self as db, PolarSubscriptionRow, Seen};
+use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::{ids, subscriptions};
 use cyex_tv_shared::error::ApiResult;
 use serde_json::{Value, json};
@@ -20,6 +21,44 @@ use crate::errors::{Audit, record_audit, sqlx_error};
 use crate::polar::PolarError;
 use crate::state::AppState;
 use crate::views::time;
+
+/// The configured products of the renewing plans (ADR 0053).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Products<'a> {
+    pub monthly: Option<&'a str>,
+    pub yearly: Option<&'a str>,
+}
+
+impl Products<'_> {
+    /// Which plan a product is, when it is one of these.
+    pub fn plan_of(&self, product: &str) -> Option<Plan> {
+        if self.monthly == Some(product) {
+            Some(Plan::Monthly)
+        } else if self.yearly == Some(product) {
+            Some(Plan::Yearly)
+        } else {
+            None
+        }
+    }
+
+    pub fn contains(&self, product: Option<&str>) -> bool {
+        product.is_some_and(|p| self.plan_of(p).is_some())
+    }
+}
+
+fn ordered_product(data: &Value) -> Option<&str> {
+    data["product_id"]
+        .as_str()
+        .or_else(|| data["product"]["id"].as_str())
+}
+
+/// The plan an order of `row` is of: by the configured product it names, else the row's own
+/// (an order of the row's product that is no longer configured).
+pub fn plan_of_order(row: &PolarSubscriptionRow, products: Products<'_>, data: &Value) -> Plan {
+    ordered_product(data)
+        .and_then(|p| products.plan_of(p))
+        .unwrap_or_else(|| Plan::from_db(&row.plan))
+}
 
 /// Polar's subscription ID in an order payload.
 pub fn subscription_id(data: &Value) -> Option<&str> {
@@ -109,19 +148,21 @@ async fn row_of(
         .filter(|r| r.polar_subscription_id.is_none()))
 }
 
-/// Whether a paid subscription order is what we sell: the configured subscription product, in
-/// the currency Polar gave the checkout (when stored), and more than nothing (a 100 % discount
-/// or a free plan of the same organisation buys no time).
+/// Whether a paid subscription order is what we sell: the row's own product or either
+/// configured subscription product (Polar's portal may switch monthly and yearly), in the
+/// currency Polar gave the checkout (when stored), and more than nothing (a 100 % discount or a
+/// free plan of the same organisation buys no time).
 pub fn matches_subscription(
     row: &PolarSubscriptionRow,
-    product: Option<&str>,
+    products: Products<'_>,
     data: &Value,
 ) -> Result<(), &'static str> {
-    let expected = product.ok_or("no subscription product set up")?;
-    let ordered = data["product_id"]
-        .as_str()
-        .or_else(|| data["product"]["id"].as_str());
-    if ordered != Some(expected) {
+    if row.product_id.is_none() && products.monthly.is_none() && products.yearly.is_none() {
+        return Err("no subscription product set up");
+    }
+    let ordered = ordered_product(data);
+    if !(products.contains(ordered) || (ordered.is_some() && ordered == row.product_id.as_deref()))
+    {
         return Err("another product");
     }
     if let Some(currency) = row.currency.as_deref()
@@ -142,8 +183,9 @@ pub fn matches_subscription(
 
 /// `order.paid` of a subscription order: the first payment (`subscription_create`) and every
 /// renewal (`subscription_cycle`) add one period ending when Polar's billing period does,
-/// after a period still running. A replay adds nothing. Proration and one-off orders
-/// (`subscription_update`, `purchase`) add nothing.
+/// after a period still running. A paid plan change (`subscription_update`) adds the time up to
+/// Polar's new period end, if later. A replay adds nothing; one-off orders (`purchase`) add
+/// nothing.
 ///
 /// An order Polar refunded in full before its payment was handled here grants nothing (audited
 /// as `shop.subscription_paid_after_refund`); its subscription is revoked if it wasn't yet.
@@ -152,17 +194,16 @@ pub fn matches_subscription(
 pub async fn order_paid(
     conn: &mut PgConnection,
     data: &Value,
-    product: Option<&str>,
+    products: Products<'_>,
     after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     let Some(sub_id) = subscription_id(data) else {
         tracing::debug!("polar subscription order without a subscription; ignored");
         return Ok(());
     };
-    if matches!(
-        data["billing_reason"].as_str(),
-        Some("subscription_update" | "purchase")
-    ) {
+    let free_update = data["billing_reason"].as_str() == Some("subscription_update")
+        && data["total_amount"].as_i64().is_none_or(|t| t <= 0);
+    if data["billing_reason"].as_str() == Some("purchase") || free_update {
         tracing::debug!(subscription = %sub_id, "polar order grants no subscription time; ignored");
         return Ok(());
     }
@@ -170,12 +211,12 @@ pub async fn order_paid(
         return Ok(());
     };
     let Some(row) = row_of(conn, sub_id, data["checkout_id"].as_str()).await? else {
-        return unknown_subscription_paid(conn, data, sub_id, order_id, product).await;
+        return unknown_subscription_paid(conn, data, sub_id, order_id, products).await;
     };
     if db::was_refunded(conn, order_id).await.map_err(db_error)? {
         return paid_after_refund(conn, &row, sub_id, order_id, after).await;
     }
-    if let Err(why) = matches_subscription(&row, product, data) {
+    if let Err(why) = matches_subscription(&row, products, data) {
         tracing::warn!(order = %order_id, why, "polar subscription order doesn't match; nothing granted");
         return record_audit(
             conn,
@@ -232,17 +273,36 @@ pub async fn order_paid(
     }
     let seen = seen(&row, sub_id, &data["subscription"], data);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    // The plan follows the ordered product (a switch in Polar's portal shows here).
+    let plan = plan_of_order(&row, products, data);
+    if let Some(ordered) = ordered_product(data) {
+        db::set_plan(conn, row.id, plan, ordered)
+            .await
+            .map_err(db_error)?;
+    }
     remember_payment(conn, row.account_id, sub_id, order_id, data, true).await?;
-    let Some(period) = subscriptions::grant_polar_order(
-        conn,
-        row.account_id,
-        order_id,
-        sub_id,
-        seen.current_period_end,
-    )
-    .await
-    .map_err(db_error)?
-    else {
+    let granted = if data["billing_reason"].as_str() == Some("subscription_update") {
+        // A paid plan change: the time up to Polar's new period end (ADR 0053). Polar's
+        // proration isn't verified against the live API.
+        match seen.current_period_end {
+            Some(end) => {
+                subscriptions::extend_polar_order(conn, row.account_id, order_id, sub_id, end).await
+            }
+            None => Ok(None),
+        }
+    } else {
+        subscriptions::grant_polar_order(
+            conn,
+            row.account_id,
+            order_id,
+            sub_id,
+            at(&data["subscription"]["current_period_start"]),
+            seen.current_period_end,
+            plan,
+        )
+        .await
+    };
+    let Some(period) = granted.map_err(db_error)? else {
         tracing::info!(order = %order_id, "polar subscription order granted before; ignored");
         return Ok(());
     };
@@ -261,6 +321,7 @@ pub async fn order_paid(
             Some(json!({
                 "polar_order_id": order_id,
                 "reason": data["billing_reason"],
+                "plan": plan.as_str(),
                 "starts_at": time(period.starts_at),
                 "ends_at": time(period.ends_at),
                 "subscriber_rewards": rewards,
@@ -343,14 +404,12 @@ async fn unknown_subscription_paid(
     data: &Value,
     sub_id: &str,
     order_id: &str,
-    product: Option<&str>,
+    products: Products<'_>,
 ) -> ApiResult<()> {
-    let ordered = data["product_id"]
-        .as_str()
-        .or_else(|| data["product"]["id"].as_str());
+    let ordered = ordered_product(data);
     let tagged = data["metadata"]["cyex_tv_kind"].as_str() == Some("subscription")
         || data["subscription"]["metadata"]["cyex_tv_kind"].as_str() == Some("subscription");
-    if !tagged && (product.is_none() || ordered != product) {
+    if !tagged && !products.contains(ordered) {
         tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
         return Ok(());
     }
@@ -452,7 +511,7 @@ async fn refunded_before_payment(
     conn: &mut PgConnection,
     data: &Value,
     order_id: &str,
-    product: Option<&str>,
+    products: Products<'_>,
     after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     let sub_id = subscription_id(data);
@@ -464,10 +523,8 @@ async fn refunded_before_payment(
             .map_err(db_error)?,
         (None, None) => None,
     };
-    let ordered = data["product_id"]
-        .as_str()
-        .or_else(|| data["product"]["id"].as_str());
-    if row.is_none() && (product.is_none() || ordered != product) {
+    let ordered = ordered_product(data);
+    if row.is_none() && !products.contains(ordered) {
         tracing::debug!(order = %order_id, "polar refund names no subscription of ours; ignored");
         return Ok(());
     }
@@ -642,7 +699,7 @@ async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiR
 pub async fn order_refunded(
     conn: &mut PgConnection,
     data: &Value,
-    product: Option<&str>,
+    products: Products<'_>,
     after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     if data["status"].as_str() != Some("refunded") {
@@ -659,7 +716,7 @@ pub async fn order_refunded(
         .await
         .map_err(db_error)?
     else {
-        return refunded_before_payment(conn, data, order_id, product, after).await;
+        return refunded_before_payment(conn, data, order_id, products, after).await;
     };
     let subscription = subscription.or_else(|| subscription_id(data).map(str::to_owned));
     let mut revoke = json!("not_needed");
@@ -722,6 +779,17 @@ mod tests {
             checkout_url: None,
             checkout_expires_at: None,
             polar_modified_at: None,
+            plan: "monthly".into(),
+            product_id: None,
+        }
+    }
+
+    const YEARLY: &str = "0d4e2c8b-6f1a-4b3d-9e5c-2a7f8b1c3d90";
+
+    fn monthly() -> Products<'static> {
+        Products {
+            monthly: Some(PRODUCT),
+            yearly: None,
         }
     }
 
@@ -730,40 +798,71 @@ mod tests {
         let paid = |product: &str, currency: &str, total: i64| json!({ "product_id": product, "currency": currency, "total_amount": total });
         let eur = row(Some("EUR"));
         assert_eq!(
-            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "eur", 300)),
+            matches_subscription(&eur, monthly(), &paid(PRODUCT, "eur", 300)),
             Ok(())
         );
         assert_eq!(
-            matches_subscription(&eur, Some(PRODUCT), &paid("cheaper", "eur", 100)),
+            matches_subscription(&eur, monthly(), &paid("cheaper", "eur", 100)),
             Err("another product")
         );
         assert_eq!(
-            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "jpy", 300)),
+            matches_subscription(&eur, monthly(), &paid(PRODUCT, "jpy", 300)),
             Err("another currency")
         );
         assert_eq!(
-            matches_subscription(&eur, Some(PRODUCT), &paid(PRODUCT, "eur", 0)),
+            matches_subscription(&eur, monthly(), &paid(PRODUCT, "eur", 0)),
             Err("nothing paid")
         );
         assert_eq!(
             matches_subscription(
                 &eur,
-                Some(PRODUCT),
+                monthly(),
                 &json!({ "product_id": PRODUCT, "currency": "eur" })
             ),
             Err("no amount")
         );
         assert_eq!(
-            matches_subscription(&eur, None, &paid(PRODUCT, "eur", 300)),
+            matches_subscription(&eur, Products::default(), &paid(PRODUCT, "eur", 300)),
             Err("no subscription product set up")
         );
         // A row from before the currency was stored: not checked.
         assert_eq!(
-            matches_subscription(&row(None), Some(PRODUCT), &paid(PRODUCT, "usd", 300)),
+            matches_subscription(&row(None), monthly(), &paid(PRODUCT, "usd", 300)),
             Ok(())
         );
     }
 
+    #[test]
+    fn either_plan_or_the_rows_own_product_is_accepted() {
+        let paid = |product: &str| json!({ "product_id": product, "currency": "eur", "total_amount": 300 });
+        let both = Products {
+            monthly: Some(PRODUCT),
+            yearly: Some(YEARLY),
+        };
+        let eur = row(Some("EUR"));
+        assert_eq!(matches_subscription(&eur, both, &paid(YEARLY)), Ok(()));
+        assert_eq!(plan_of_order(&eur, both, &paid(YEARLY)), Plan::Yearly);
+        assert_eq!(plan_of_order(&eur, both, &paid(PRODUCT)), Plan::Monthly);
+        // A row made for a product no longer configured still takes its own product's orders,
+        // with its stored plan.
+        let mut old = row(Some("EUR"));
+        old.product_id = Some("retired".into());
+        "yearly".clone_into(&mut old.plan);
+        assert_eq!(
+            matches_subscription(&old, Products::default(), &paid("retired")),
+            Ok(())
+        );
+        assert_eq!(
+            plan_of_order(&old, Products::default(), &paid("retired")),
+            Plan::Yearly
+        );
+        // Never another product, whatever the row says.
+        assert_eq!(
+            matches_subscription(&old, both, &paid("gift-product")),
+            Err("another product")
+        );
+        assert!(!both.contains(None));
+    }
     #[test]
     fn older_subscription_events_are_stale() {
         let mut stored = row(None);

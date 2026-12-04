@@ -2148,6 +2148,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("badge_entitlements", "account_id", "deleted"),
         ("paint_entitlements", "account_id", "deleted"),
         ("subscriber_reward_grants", "account_id", "deleted"),
+        ("event_gift_goal_grants", "account_id", "deleted"),
         ("event_set_holders", "account_id", "deleted"),
         ("cosmetic_selections", "account_id", "deleted"),
         ("staff_notes", "account_id", "deleted"),
@@ -2223,6 +2224,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who made a subscriber reward (ADR 0050)",
         ),
         (
+            "event_gift_goals",
+            "created_by",
+            "who made a gift goal (ADR 0053)",
+        ),
+        (
             "subscriber_reward_runs",
             "requested_by",
             "who started a subscriber reward run",
@@ -2258,6 +2264,16 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "polar_subscription_payments",
             "account_id",
             "subscription payments are kept for the accounts, like orders",
+        ),
+        (
+            "subscription_gifts",
+            "buyer_id",
+            "gifts are payments, kept for the accounts like orders (ADR 0053)",
+        ),
+        (
+            "subscription_gifts",
+            "recipient_id",
+            "gifts are payments, kept for the accounts like orders (ADR 0053)",
         ),
         (
             "shop_order_entitlements",

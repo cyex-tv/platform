@@ -52,3 +52,9 @@ ADR 0016 sells the shop through cyex.tv's own Paddle account. The owner wants Po
 - **One refund per payment:** the row lock and the stored mark, committed before Polar is called. Polar's API documents no idempotency key for refunds, so none is sent; a second refund of a refunded order is refused by Polar.
 - **Website:** the account page's billing panel lists the payments; with `subscriptions.refund` a paid one has Refund (reason dialog, as for orders) and then reads "Refund requested" until the webhook marks it refunded.
 - **Not verified against real Polar:** whether `total_amount` is what Polar accepts as the full refund amount when tax is included (as for one-time orders), and the error type Polar answers for a second refund of a refunded order.
+
+## Amendment 2026/12/04: yearly plan and gifts (ADR 0053)
+
+- **Plans:** a yearly product (`CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID`) beside the monthly one; `polar_subscriptions` keeps each subscription's `plan` and `product_id`. An order of either plan's product, or of the row's own product, is granted (a plan switch in Polar's portal is no longer a `shop.subscription_mismatch`).
+- **Period length** replaces "ending at Polar's `current_period_end` (a month when that is missing or odd)": a period lasts Polar's billing period (1 to 400 days), else 30 or 365 days by plan, and never ends before Polar's period end unless that is more than 400 days away. A renewal queued behind gifted time keeps its full length.
+- **Gifts:** one-time gift products and their checkouts, webhooks and staff refunds are ADR 0053. The webhook looks a checkout up as a gift's first; checkout IDs are unique, so nothing of a subscription or shop order changes. The access token gains `products:read` for prices.

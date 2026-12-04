@@ -5,7 +5,7 @@ vi.mock('$lib/api', () => ({ gql: (...a: unknown[]) => gql(...a), onSignedOut: (
 
 const { forgetMe, isAdmin, loadMe, session } = await import('./session.svelte');
 
-const me = (id: string, permissions: string[] = []) => ({ me: { id, createdAt: '', permissions, identities: [] } });
+const me = (id: string, permissions: string[] = [], subscribed = false) => ({ me: { id, createdAt: '', permissions, subscribed, identities: [] } });
 
 describe('loadMe', () => {
   beforeEach(() => {
@@ -67,5 +67,32 @@ describe('isAdmin', () => {
     expect(isAdmin(null)).toBe(false);
     expect(isAdmin({ permissions: ['emotes.upload'] })).toBe(false);
     expect(isAdmin({ permissions: ['audit.view'] })).toBe(true);
+  });
+});
+
+describe('the subscribed flag', () => {
+  beforeEach(() => {
+    forgetMe();
+    gql.mockReset();
+  });
+
+  it('comes with the account, in the same request', async () => {
+    gql.mockResolvedValue(me('a', [], true));
+    await loadMe();
+    expect(session.me?.subscribed).toBe(true);
+    expect(gql).toHaveBeenCalledTimes(1);
+  });
+
+  it('is false for an account without a running period', async () => {
+    gql.mockResolvedValue(me('a'));
+    await loadMe();
+    expect(session.me?.subscribed).toBe(false);
+  });
+
+  it('is read again with a fresh account read', async () => {
+    gql.mockResolvedValueOnce(me('a', [], true)).mockResolvedValueOnce(me('a', [], false));
+    await loadMe();
+    await loadMe({ fresh: true });
+    expect(session.me?.subscribed).toBe(false);
   });
 });

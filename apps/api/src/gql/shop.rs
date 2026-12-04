@@ -6,9 +6,10 @@ use cyex_tv_shared::model::{
     Order, OrderPage, OrderStatus, Recipient, RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult,
     ShopItem, ShopItemInput, SubscriptionBilling, SubscriptionCheckout,
 };
+use cyex_tv_shared::model::{GiftKind, ReceivedGift, SentGift, SubscriptionPlan};
 
 use super::{api_error, caller, caller_opt, state};
-use crate::{codes, idempotency, shop, subscription};
+use crate::{codes, idempotency, shop, subscription, subscription_gifts};
 
 #[derive(Default)]
 pub struct ShopQuery;
@@ -87,6 +88,35 @@ impl ShopQuery {
     async fn my_subscription(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
         let caller = caller(ctx)?;
         subscription::billing(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Gifted subscriptions you got that gave you time, newest first (ADR 0053): kind, when its
+    /// days run, and who gave it (null for an anonymous gift, which never names its buyer).
+    /// `limit` 1 to 50, default 20 (`bad_limit`).
+    #[graphql(
+        complexity = "10 + (limit.unwrap_or(20).clamp(1, 50) as usize).div_ceil(10) * (10 + child_complexity)"
+    )]
+    async fn my_received_gifts(
+        &self,
+        ctx: &Context<'_>,
+        limit: Option<i32>,
+    ) -> Result<Vec<ReceivedGift>> {
+        let caller = caller(ctx)?;
+        subscription_gifts::received(state(ctx), caller, limit)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Gifted subscriptions you bought, newest first, pending ones too. Poll it after
+    /// `startGiftCheckout` until the gift is `PAID`. `limit` 1 to 50, default 20 (`bad_limit`).
+    #[graphql(
+        complexity = "10 + (limit.unwrap_or(20).clamp(1, 50) as usize).div_ceil(10) * (10 + child_complexity)"
+    )]
+    async fn my_sent_gifts(&self, ctx: &Context<'_>, limit: Option<i32>) -> Result<Vec<SentGift>> {
+        let caller = caller(ctx)?;
+        subscription_gifts::sent(state(ctx), caller, limit)
             .await
             .map_err(api_error)
     }
@@ -252,13 +282,58 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
-    /// Start the renewing monthly subscription: answers Polar's checkout to open (overlay or
-    /// page). The paid time is added when Polar confirms the first payment, and again at each
-    /// renewal. `subscription_unavailable` while it isn't set up, `already_subscribed` while one
-    /// renews (or is past due).
-    async fn start_subscription_checkout(&self, ctx: &Context<'_>) -> Result<SubscriptionCheckout> {
+    /// Start the renewing subscription, monthly (the default) or yearly: answers Polar's
+    /// checkout to open (overlay or page). The paid time is added when Polar confirms the first
+    /// payment, and again at each renewal. `subscription_unavailable` while no plan is set up,
+    /// `plan_unavailable` for a plan that isn't, `already_subscribed` while one renews (or is
+    /// past due).
+    async fn start_subscription_checkout(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(default_with = "SubscriptionPlan::Monthly")] plan: SubscriptionPlan,
+    ) -> Result<SubscriptionCheckout> {
         let caller = caller(ctx)?;
-        subscription::start(state(ctx), caller)
+        subscription::start(state(ctx), caller, plan)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Gift someone a month (30 days) or a year (365 days) of the subscription, paid once
+    /// through Polar (ADR 0053): answers Polar's checkout to open, with `giftId`. The days are
+    /// added after any time the recipient has once Polar confirms the payment; poll
+    /// `mySentGifts`. With `anonymous` the recipient never sees who gave it (staff can).
+    /// `gift_unavailable` while that gift isn't set up; `self_gift` for yourself;
+    /// `recipient_not_found` for an account that can't get one; `gift_limit_reached` when
+    /// they have ten years queued; `too_many_open_gifts` with three checkouts open. The same
+    /// recipient, kind and anonymity again while its checkout is open hands out that checkout.
+    async fn start_gift_checkout(
+        &self,
+        ctx: &Context<'_>,
+        recipient_id: String,
+        kind: GiftKind,
+        #[graphql(default = false)] anonymous: bool,
+    ) -> Result<SubscriptionCheckout> {
+        let caller = caller(ctx)?;
+        subscription_gifts::start_gift(state(ctx), caller, &recipient_id, kind, anonymous)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Refund a gifted subscription in full through Polar (`id` from
+    /// `accountSubscriptionGifts`), with a reason for the trail (1 to 500 characters). Only
+    /// asks Polar: the gift reads refunded once Polar's webhook confirms it, which takes the
+    /// recipient's gifted days back. `no_gift` for a gift that doesn't exist or was never paid;
+    /// `already_refunded`; `refund_in_progress` while a refund of it is under way;
+    /// `refund_unavailable` without Polar; `refund_failed` when Polar says no (nothing
+    /// changed). Needs `subscriptions.refund`. Audited.
+    async fn refund_subscription_gift(
+        &self,
+        ctx: &Context<'_>,
+        gift_id: String,
+        reason: String,
+    ) -> Result<cyex_tv_shared::model::StaffGift> {
+        let caller = caller(ctx)?;
+        subscription_gifts::refund_gift(state(ctx), caller, &gift_id, &reason)
             .await
             .map_err(api_error)
     }

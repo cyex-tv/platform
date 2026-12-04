@@ -183,6 +183,7 @@ async fn event_views(
         .map_err(db_error)?;
     let mut set_views: HashMap<Uuid, _> = set_rows.iter().map(|s| s.id).zip(built).collect();
     let now = Utc::now();
+    let mut goals = crate::event_gift_goals::public_goals(state, conn, &event_ids).await?;
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let Some(set) = set_views.remove(&r.set_id) else {
@@ -229,6 +230,7 @@ async fn event_views(
             holder_count: counts
                 .get(&r.set_id)
                 .map_or(0, |n| u64::try_from(*n).unwrap_or(0)),
+            gift_goals: goals.remove(&r.id).unwrap_or_default(),
             held,
             created_at: time(r.created_at),
             updated_at: time(r.updated_at),

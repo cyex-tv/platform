@@ -422,6 +422,9 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("account.avatar_removed", true),
     // You earned an event set (ADR 0044).
     ("event_set.earned", false),
+    // Someone gifted you subscription time, or a gift you got was refunded (ADR 0053).
+    ("subscription.gift_received", false),
+    ("subscription.gift_revoked", false),
     // A channel webhook was turned off after repeated failed deliveries (ADR 0034).
     ("webhook.disabled", true),
 ];
@@ -538,6 +541,7 @@ pub async fn set_notification_prefs(
 fn collection_source(raw: &str) -> GrantSource {
     match raw {
         "subscriber" => GrantSource::Subscriber,
+        "gift_goal" => GrantSource::Event,
         "purchase" => GrantSource::Purchase,
         "code" => GrantSource::Code,
         "event" => GrantSource::Event,

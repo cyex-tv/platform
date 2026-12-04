@@ -45,6 +45,9 @@
   .acts { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   /* The toolbar wraps; tabs in it scroll sideways inside it instead of widening the page. */
   .tools { min-width: 0; border-bottom: 1px solid var(--border); }
+  .tools > :global(div.row) { flex: 1 1 auto; min-width: 0; }
+  /* A row of link tabs draws its own hairline under the words: the toolbar's would be a second one. */
+  .tools:has(> :global(div.row > nav.tabs)) { border-bottom: 0; padding-bottom: 0; }
   .tools > :global(nav.tabs) { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .tools > :global(nav.tabs)::-webkit-scrollbar { display: none; }
   @media (hover: hover) { .back:hover { color: var(--text); } }

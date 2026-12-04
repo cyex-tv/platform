@@ -27,7 +27,8 @@ const activeAnnouncement = () => {
 // In the order and with the `required` flags of `NOTIFICATION_KINDS` in apps/api/src/site.rs.
 const NOTE_KINDS = [['emote.approved', false], ['emote.rejected', false], ['emote.approvals_changed', false], ['emote.failed', false], ['emote.taken_down', true], ['emote.visibility_changed', true], ['emote.transfer_requested', true], ['emote.transferred', false],
   ['emote.transfer_declined', false], ['emote.transfer_cancelled', false], ['emote.merged', false], ['emote.restored', false], ['emote.import_finished', false], ['editor.added', false], ['editor.changed', false], ['editor.removed', false],
-  ['cosmetic.granted', false], ['cosmetic.revoked', false], ['account.instant_approval', false], ['event_set.earned', false], ['webhook.disabled', true]];
+  ['cosmetic.granted', false], ['cosmetic.revoked', false], ['account.instant_approval', false], ['event_set.earned', false],
+  ['subscription.gift_received', false], ['subscription.gift_revoked', false], ['webhook.disabled', true]];
 // A sample with some switches off, so Settings → Notifications shows a mixed category switch per column.
 const NOTE_PREFS = { off: new Set(['editor.changed']), quiet: new Set(['cosmetic.revoked']) };
 const prefsOut = () => NOTE_KINDS.map(([kind, required]) => ({ kind, notify: required || !NOTE_PREFS.off.has(kind), toast: !NOTE_PREFS.quiet.has(kind), required }));

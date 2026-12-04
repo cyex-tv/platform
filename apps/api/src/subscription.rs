@@ -1,5 +1,5 @@
-//! The renewing monthly subscription sold through Polar (ADR 0049). Subscribing, cancelling and
-//! resuming, and Polar's customer portal. The time it pays for is periods of the subscriber
+//! The renewing subscription sold through Polar (ADR 0049), monthly or yearly (ADR 0053).
+//! Subscribing, cancelling and resuming, and Polar's customer portal. The time it pays for is periods of the subscriber
 //! plan (`cyex_tv_db::subscriptions`), added by Polar's signed webhook only (`shop::polar_sub`);
 //! nothing here grants anything.
 //!
@@ -11,12 +11,13 @@ use axum::http::StatusCode;
 use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::polar_subscriptions::{self as db, PaymentRow, PolarSubscriptionRow};
+use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::{ids, shop as shop_db, subscriptions};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    BillingState, SubscriptionBilling, SubscriptionCheckout, SubscriptionPayment,
-    SubscriptionPaymentStatus,
+    BillingState, GiftKind, GiftOffer, SubscriptionBilling, SubscriptionCheckout,
+    SubscriptionOffer, SubscriptionPayment, SubscriptionPaymentStatus, SubscriptionPlan,
 };
 use cyex_tv_shared::permissions;
 use serde_json::json;
@@ -50,17 +51,138 @@ fn none() -> ApiError {
     )
 }
 
-/// Polar's client and the subscription's product, when subscribing is set up: Polar is the
-/// payment provider, has its token, and the product is configured.
-fn setup(state: &AppState) -> Option<(std::sync::Arc<Polar>, String)> {
+fn plan_unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "plan_unavailable",
+        "That plan isn't available. Pick another one.",
+    )
+}
+
+/// Polar's client, when Polar is the payment provider and has its token.
+pub(crate) fn polar_ready(state: &AppState) -> Option<std::sync::Arc<Polar>> {
     if state.payment_provider != PaymentProvider::Polar {
         return None;
     }
-    let polar = state.polar.clone().filter(|p| p.checkout_ready())?;
-    let product = polar.cfg.subscription_product_id.clone()?;
-    Some((polar, product))
+    state.polar.clone().filter(|p| p.checkout_ready())
 }
 
+pub fn plan_of(plan: SubscriptionPlan) -> Plan {
+    match plan {
+        SubscriptionPlan::Monthly => Plan::Monthly,
+        SubscriptionPlan::Yearly => Plan::Yearly,
+    }
+}
+
+pub fn plan_view(plan: Plan) -> SubscriptionPlan {
+    match plan {
+        Plan::Monthly => SubscriptionPlan::Monthly,
+        Plan::Yearly => SubscriptionPlan::Yearly,
+    }
+}
+
+/// The Polar product a plan is sold as, when it is configured.
+pub fn product_of(cfg: &crate::polar::PolarConfig, plan: Plan) -> Option<&str> {
+    match plan {
+        Plan::Monthly => cfg.subscription_product_id.as_deref(),
+        Plan::Yearly => cfg.subscription_yearly_product_id.as_deref(),
+    }
+}
+
+/// Which plan a Polar product is, when it is one of the configured subscription products.
+pub fn plan_of_product(cfg: &crate::polar::PolarConfig, product: &str) -> Option<Plan> {
+    [Plan::Monthly, Plan::Yearly]
+        .into_iter()
+        .find(|p| product_of(cfg, *p) == Some(product))
+}
+
+/// The plans set up, in order.
+fn plans(polar: &Polar) -> Vec<Plan> {
+    [Plan::Monthly, Plan::Yearly]
+        .into_iter()
+        .filter(|p| product_of(&polar.cfg, *p).is_some())
+        .collect()
+}
+
+/// Polar's client and the product of `plan`, when that plan is set up. Without Polar or any
+/// plan: `subscription_unavailable`; with another plan only: `plan_unavailable`.
+fn setup(state: &AppState, plan: Plan) -> ApiResult<(std::sync::Arc<Polar>, String)> {
+    let polar = polar_ready(state).ok_or_else(unavailable)?;
+    if let Some(product) = product_of(&polar.cfg, plan) {
+        let product = product.to_owned();
+        return Ok((polar, product));
+    }
+    if plans(&polar).is_empty() {
+        Err(unavailable())
+    } else {
+        Err(plan_unavailable())
+    }
+}
+
+/// The plans and gifts on offer with Polar's prices (cached; the last known price when Polar
+/// doesn't answer, else null: "price at checkout"). Fetched before any connection is taken,
+/// every product at once.
+#[derive(Clone, Debug, Default)]
+pub struct Prices {
+    offers: Vec<SubscriptionOffer>,
+    gift_offers: Vec<GiftOffer>,
+    /// Whether any plan is set up (subscribing is offered).
+    available: bool,
+}
+
+pub async fn prices(state: &AppState) -> Prices {
+    let Some(polar) = polar_ready(state) else {
+        return Prices::default();
+    };
+    let plans = plans(&polar);
+    let gifts: Vec<(GiftKind, &str)> = [
+        (GiftKind::Month, polar.cfg.gift_month_product_id.as_deref()),
+        (GiftKind::Year, polar.cfg.gift_year_product_id.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(kind, product)| product.map(|p| (kind, p)))
+    .collect();
+    let plan_prices = futures_util::future::join_all(
+        plans
+            .iter()
+            .filter_map(|p| product_of(&polar.cfg, *p))
+            .map(|product| polar.product_price(product)),
+    );
+    let gift_prices = futures_util::future::join_all(
+        gifts
+            .iter()
+            .map(|(_, product)| polar.product_price(product)),
+    );
+    let (plan_prices, gift_prices) = tokio::join!(plan_prices, gift_prices);
+    let offers = plans
+        .iter()
+        .zip(plan_prices)
+        .map(|(plan, price)| SubscriptionOffer {
+            plan: plan_view(*plan),
+            price_cents: price.as_ref().map(|p| p.amount_cents),
+            currency: price.map(|p| p.currency),
+        })
+        .collect();
+    let gift_offers = gifts
+        .iter()
+        .zip(gift_prices)
+        .map(|((kind, _), price)| {
+            let k = crate::subscription_gifts::kind_of(*kind);
+            GiftOffer {
+                kind: *kind,
+                months: u32::try_from(k.months()).unwrap_or(0),
+                days: u32::try_from(k.days()).unwrap_or(0),
+                price_cents: price.as_ref().map(|p| p.amount_cents),
+                currency: price.map(|p| p.currency),
+            }
+        })
+        .collect();
+    Prices {
+        offers,
+        gift_offers,
+        available: !plans.is_empty(),
+    }
+}
 /// Where a Polar subscription stands, for the account page.
 pub fn state_of(row: Option<&PolarSubscriptionRow>) -> BillingState {
     let Some(row) = row else {
@@ -76,10 +198,11 @@ pub fn state_of(row: Option<&PolarSubscriptionRow>) -> BillingState {
     }
 }
 
+/// What the account page shows; prices from [prices], fetched before conn was taken.
 pub async fn billing_of(
-    state: &AppState,
     conn: &mut PgConnection,
     account: Uuid,
+    prices: Prices,
 ) -> ApiResult<SubscriptionBilling> {
     let row = db::latest_of_account(conn, account)
         .await
@@ -88,8 +211,9 @@ pub async fn billing_of(
         .await
         .map_err(db_error)?;
     let billing_state = state_of(row.as_ref());
+    let live = !matches!(billing_state, BillingState::None | BillingState::Ended);
     Ok(SubscriptionBilling {
-        available: setup(state).is_some(),
+        available: prices.available,
         state: billing_state,
         paid_until: paid_until.map(time),
         renews_at: row
@@ -98,20 +222,33 @@ pub async fn billing_of(
             .and_then(|r| r.current_period_end)
             .map(time),
         can_manage: row.as_ref().is_some_and(|r| r.polar_customer_id.is_some()),
+        plan: row
+            .as_ref()
+            .filter(|_| live)
+            .map(|r| plan_view(Plan::from_db(&r.plan))),
+        offers: prices.offers,
+        gift_offers: prices.gift_offers,
     })
 }
 
 /// `mySubscription`.
 pub async fn billing(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionBilling> {
+    let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
-    billing_of(state, &mut conn, caller.account_id).await
+    billing_of(&mut conn, caller.account_id, prices).await
 }
 
-/// `startSubscriptionCheckout`: a Polar checkout for the subscription product. Nothing is
-/// granted until Polar says the first payment went through. While the account's last checkout
-/// can still be paid (Polar's `expires_at`, with a margin), that one is handed out again.
-pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionCheckout> {
-    let (polar, product) = setup(state).ok_or_else(unavailable)?;
+/// `startSubscriptionCheckout`: a Polar checkout for the product of `plan`. Nothing is granted
+/// until Polar says the first payment went through. While the account's last checkout for the
+/// same plan can still be paid (Polar's `expires_at`, with a margin), that one is handed out
+/// again.
+pub async fn start(
+    state: &AppState,
+    caller: &Caller,
+    plan: SubscriptionPlan,
+) -> ApiResult<SubscriptionCheckout> {
+    let plan = plan_of(plan);
+    let (polar, product) = setup(state, plan)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let mut conn = errors::conn(state).await?;
     if db::live_of_account(&mut conn, caller.account_id)
@@ -126,7 +263,7 @@ pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionC
     }
     // A checkout started before that can still be paid is handed out again, so one account
     // doesn't hold two payable subscription checkouts (two subscriptions billing every month).
-    if let Some(open) = db::open_checkout_of_account(&mut conn, caller.account_id)
+    if let Some(open) = db::open_checkout_of_plan(&mut conn, caller.account_id, plan, &product)
         .await
         .map_err(db_error)?
         && let Some(url) = open.checkout_url
@@ -135,10 +272,26 @@ pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionC
             transaction_id: open.checkout_id,
             checkout_url: url,
             provider: "polar".to_owned(),
+            gift_id: None,
         });
     }
+    // One payable checkout per account: a checkout of the other plan that Polar may still take
+    // a payment for would let one account start two subscriptions. Polar has no call to close a
+    // checkout, so the buyer finishes that one or lets it run out.
+    if let Some(open) = db::payable_checkout_of_account(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?
+        && (open.plan != plan.as_str() || open.product_id.as_deref() != Some(product.as_str()))
+    {
+        return Err(conflict(
+            "checkout_open",
+            "You have a checkout for the other plan open. Finish it, or wait until it runs out (at most a day).",
+        ));
+    }
+    // No connection is held while Polar answers.
+    drop(conn);
     let origin = state.auth.config().site_origin();
-    let success = format!("{origin}/me/settings/billing?checkout={{CHECKOUT_ID}}");
+    let success = format!("{origin}/me/subscription?checkout={{CHECKOUT_ID}}");
     let account = ids::to_text(caller.account_id);
     let checkout = polar
         .create_subscription_checkout(&product, &account, &origin, &success)
@@ -166,7 +319,10 @@ pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionC
         currency,
         url: Some(&url),
         expires_at,
+        plan,
+        product_id: &product,
     };
+    let mut conn = errors::conn(state).await?;
     db::insert_pending(&mut conn, caller.account_id, new)
         .await
         .map_err(|e| {
@@ -181,6 +337,7 @@ pub async fn start(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionC
         transaction_id: checkout.id,
         checkout_url: url,
         provider: "polar".to_owned(),
+        gift_id: None,
     })
 }
 
@@ -197,6 +354,7 @@ pub async fn set_cancel(
         .filter(|p| p.checkout_ready())
         .ok_or_else(unavailable)?;
     limited(state, AccountLimit::Checkout, caller)?;
+    let prices = prices(state).await;
     let mut conn = errors::conn(state).await?;
     let row = db::live_of_account(&mut conn, caller.account_id)
         .await
@@ -213,7 +371,7 @@ pub async fn set_cancel(
             .await
             .map_err(db_error)?;
     }
-    billing_of(state, &mut conn, caller.account_id).await
+    billing_of(&mut conn, caller.account_id, prices).await
 }
 
 /// `subscriptionPortal`: a link to Polar's customer portal (payment method, invoices).

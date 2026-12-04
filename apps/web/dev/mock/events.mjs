@@ -3,6 +3,7 @@ import { ME_SUMMARY } from './config.mjs';
 import { ALL, MINE, member } from './emotes.mjs';
 import { BADGES, C_IMAGES, PAINTS } from './cosmetics.mjs';
 import { err } from './sets.mjs';
+import { publicGoals } from './admin-events.mjs';
 
 // Three sample events: a live one with an open claim window (not held yet, so Claim works), a live
 // one without a claim that the mock account holds, and an ended one it holds too. Each has one
@@ -31,7 +32,13 @@ const HELD = [
 ];
 const COUNTS = { [EVENTS[0].id]: 1204, [EVENTS[1].id]: 86, [EVENTS[2].id]: 412 };
 const open = (e) => e.state === 'LIVE' && !!e.claimFrom && Date.now() >= Date.parse(e.claimFrom) && (!e.claimUntil || Date.now() <= Date.parse(e.claimUntil));
-const out = (e, session) => ({ ...e, claimOpen: open(e), holderCount: COUNTS[e.id], held: session ? HELD.some((h) => h.eventId === e.id) : null });
+// The public sample events share the winter goals of the staff mock (admin-events.mjs): the first one
+// shows them, the others have none. The mock account has gifted 7 months in the first.
+const goalsOf = (e) => (e === EVENTS[0] ? publicGoals(eid1()) : []);
+const eid1 = () => `01JD8XEVA${String(1).padStart(17, '0')}`;
+const GIFTED = 7;
+const out = (e, session) => ({ ...e, claimOpen: open(e), holderCount: COUNTS[e.id], held: session ? HELD.some((h) => h.eventId === e.id) : null, giftGoals: goalsOf(e) });
+const progress = (e) => ({ gifts: Math.min(GIFTED, 9999), goals: goalsOf(e).map((g) => ({ goalId: `goal-${g.giftsNeeded}`, giftsNeeded: g.giftsNeeded, gifts: GIFTED, reached: GIFTED >= g.giftsNeeded })) });
 const bySlug = (slug) => EVENTS.find((e) => e.slug === slug || e.id === slug);
 
 /** The accountEventSets answer: only the mock account holds any. */
@@ -49,6 +56,11 @@ export function eventsAnswer(q, v, session) {
   if (/\bevent\s*\(/.test(q) && !/query AdminEvent\b/.test(q)) {
     const e = bySlug(String(v.slug ?? ''));
     data.event = e && e.state !== 'DRAFT' ? out(e, session) : null;
+  }
+  if (/\bmyEventGiftProgress\s*\(/.test(q)) {
+    if (!session) return err('Sign in to use this.', 'signed_out');
+    const e = EVENTS.find((x) => x.id === v.eventId);
+    data.myEventGiftProgress = e ? progress(e) : { gifts: 0, goals: [] };
   }
   if (/\baccountEventSets\s*\(/.test(q)) data.accountEventSets = accountEventSets(v.accountId, session);
   if (/\bclaimEvent\s*\(/.test(q)) {

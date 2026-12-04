@@ -11,6 +11,7 @@
     describe,
     presets = [],
     onsubmit,
+    onclose,
   }: {
     title: string;
     hint: string;
@@ -24,6 +25,8 @@
     /** Ready reasons: one click fills the field (and can still be edited). */
     presets?: string[];
     onsubmit: (reason: string) => Promise<void> | void;
+    /** The dialog has closed (after a send or a cancel), for putting focus where the page wants it. */
+    onclose?: () => void;
   } = $props();
   let field = $state<HTMLTextAreaElement>();
 
@@ -55,7 +58,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} {title} guard={!!reason.trim()} onsubmit={submit}>
+<Dialog bind:this={dialog} {title} guard={!!reason.trim()} onsubmit={submit} {onclose}>
   <label class="ui-field">
     <span class="ui-label">{optional ? 'Note (optional)' : 'Reason'}</span>
     <textarea class="ui-input" rows="3" maxlength={max} bind:value={reason} bind:this={field} aria-describedby="rd-hint"></textarea>

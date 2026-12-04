@@ -1,0 +1,134 @@
+// Mock API: the renewing subscription, its plans and gifts (plan-subscription-hub.md, section 3).
+// SAMPLE DATA ONLY. MOCK_SUBSCRIPTION picks where it starts (default none):
+//   none | active | yearly | canceling | past_due | ended | lapsed | gifted | gifted_paid | unavailable | fail
+// MOCK_GIFTS picks the gifts you were given (default follows MOCK_SUBSCRIPTION): none | named | anonymous | queued | mixed
+// MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
+// MOCK_GIFT_FAIL=<error code> makes startGiftCheckout answer with it; MOCK_GIFT_END=expired|undeliverable|mismatch
+// ends a paid-for gift that way instead of paying it. Subscribing and gifting pay PADDLE_DELAY ms
+// after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag.
+import { ME_ID, OWNERS, OTHERS, PADDLE_DELAY, PAYMENT_PROVIDER } from './config.mjs';
+import { err } from './sets.mjs';
+
+const DAY = 86_400_000;
+const iso = (ms) => new Date(ms).toISOString();
+const MODE = (process.env.MOCK_SUBSCRIPTION ?? 'none').toLowerCase().replace('-', '_');
+const OFFERS = process.env.MOCK_OFFERS ?? '';
+const LIVE = ['active', 'yearly', 'canceling', 'past_due'];
+
+const SUB = {
+  state: { active: 'ACTIVE', yearly: 'ACTIVE', canceling: 'CANCELING', past_due: 'PAST_DUE', ended: 'ENDED', lapsed: 'ENDED' }[MODE] ?? 'NONE',
+  plan: MODE === 'yearly' ? 'YEARLY' : LIVE.includes(MODE) || MODE === 'gifted_paid' ? 'MONTHLY' : null,
+  paidUntil: { active: 17, yearly: 250, canceling: 12, past_due: 3, gifted_paid: 17 }[MODE] != null ? Date.now() + { active: 17, yearly: 250, canceling: 12, past_due: 3, gifted_paid: 17 }[MODE] * DAY : null,
+  days: { active: 128, yearly: 400, canceling: 95, past_due: 70, gifted_paid: 128, ended: 190, lapsed: 190, gifted: 20 }[MODE] ?? 0,
+  since: 0,
+  pendingPlan: 'MONTHLY',
+};
+if (MODE === 'gifted_paid') SUB.state = 'ACTIVE';
+
+const party = (id) => {
+  const o = OWNERS.find((x) => x.id === id) ?? OTHERS[0];
+  return { id: o.id, displayName: o.displayName, login: o.displayName.toLowerCase().slice(0, 30), platform: 'TWITCH', avatar: o.avatar };
+};
+
+// Gifts you were given.
+const GIFTS_MODE = process.env.MOCK_GIFTS ?? ({ gifted: 'named', gifted_paid: 'mixed', lapsed: 'ended' }[MODE] ?? 'none');
+const RECEIVED = [];
+{
+  const g = (id, kind, who, anon, from, to, state) => ({ id: `01JD8XGIFT0000000000000${id}`, kind, from: anon ? null : who ? party(who) : null, anonymous: anon, startsAt: iso(from), endsAt: iso(to), state });
+  const now = Date.now();
+  const first = SUB.paidUntil && SUB.state !== 'NONE' ? SUB.paidUntil : now;
+  if (GIFTS_MODE === 'named') RECEIVED.push(g('001', 'MONTH', OTHERS[0].id, false, now - 10 * DAY, now + 20 * DAY, 'RUNNING'));
+  if (GIFTS_MODE === 'anonymous') RECEIVED.push(g('002', 'YEAR', OTHERS[1].id, true, now - 5 * DAY, now + 360 * DAY, 'RUNNING'));
+  if (GIFTS_MODE === 'queued') RECEIVED.push(g('003', 'MONTH', OTHERS[2].id, false, first, first + 30 * DAY, 'QUEUED'));
+  if (GIFTS_MODE === 'mixed') {
+    RECEIVED.push(g('004', 'MONTH', OTHERS[0].id, false, first, first + 30 * DAY, 'QUEUED'), g('005', 'YEAR', null, true, first + 30 * DAY, first + 395 * DAY, 'QUEUED'),
+      g('006', 'MONTH', OTHERS[3].id, false, now - 70 * DAY, now - 40 * DAY, 'ENDED'));
+  }
+  if (GIFTS_MODE === 'ended') RECEIVED.push(g('007', 'MONTH', OTHERS[0].id, false, now - 60 * DAY, now - 30 * DAY, 'ENDED'), g('008', 'MONTH', null, true, now - 100 * DAY, now - 70 * DAY, 'REFUNDED'));
+}
+const giftRunning = () => RECEIVED.some((g) => g.state === 'RUNNING');
+
+const AVAILABLE = PAYMENT_PROVIDER === 'polar' && MODE !== 'unavailable';
+// Polar's price unreadable: the API sends null for the price and the currency, not 0.
+const cents = (c) => (OFFERS === 'noprices' ? null : c);
+const cur = () => (OFFERS === 'noprices' ? null : 'USD');
+const offers = () => (!AVAILABLE ? [] : [{ plan: 'MONTHLY', priceCents: cents(399), currency: cur() }, ...(OFFERS === 'monthly' ? [] : [{ plan: 'YEARLY', priceCents: cents(3990), currency: cur() }])]);
+const giftOffers = () => (!AVAILABLE || OFFERS === 'nogifts' ? [] : [{ kind: 'MONTH', months: 1, days: 30, priceCents: cents(399), currency: cur() }, { kind: 'YEAR', months: 12, days: 365, priceCents: cents(3990), currency: cur() }]);
+const paid = () => SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.state === 'PAST_DUE';
+
+/** The subscription as the API's SubscriptionBilling. */
+export const billingOut = () => ({
+  available: AVAILABLE, state: SUB.state, plan: paid() ? SUB.plan : null,
+  paidUntil: paid() ? iso(SUB.paidUntil) : null, renewsAt: SUB.state === 'ACTIVE' ? iso(SUB.paidUntil) : null,
+  canManage: SUB.state !== 'NONE', offers: offers(), giftOffers: giftOffers(),
+});
+/** `me.subscribed`: a period is running now. */
+export const subscribedNow = () => paid() || giftRunning();
+/** When the running period ends: the later of the paid period and a running gift (an ISO time), or null. */
+export const subscriptionEndsAt = () => {
+  const ends = [paid() ? iso(SUB.paidUntil) : null, ...RECEIVED.filter((g) => g.state === 'RUNNING').map((g) => g.endsAt)].filter(Boolean);
+  return ends.sort().pop() ?? null;
+};
+/** What HubProgress needs: whole months, days and whether something runs. */
+export const progressFacts = () => ({ subscribed: subscribedNow(), totalDays: SUB.days, months: Math.floor(SUB.days / 30) });
+
+// Gifts you bought.
+const SENT = [];
+let sentSeq = 1;
+const sentOut = (g) => {
+  if (g.status === 'PENDING' && Date.now() - g.createdAtMs > PADDLE_DELAY) {
+    g.status = { expired: 'EXPIRED', undeliverable: 'UNDELIVERABLE', mismatch: 'MISMATCH' }[process.env.MOCK_GIFT_END ?? ''] ?? 'PAID';
+    if (g.status === 'PAID') g.paidAt = iso(Date.now());
+  }
+  const { createdAtMs, ...rest } = g;
+  return { ...rest, createdAt: iso(createdAtMs) };
+};
+
+const subAnswer = (q, v, session, has, signedOut) => {
+  if (SUB.since && Date.now() - SUB.since > PADDLE_DELAY) {
+    SUB.since = 0;
+    SUB.state = 'ACTIVE';
+    SUB.plan = SUB.pendingPlan;
+    SUB.paidUntil = Date.now() + (SUB.plan === 'YEARLY' ? 365 : 30) * DAY;
+    SUB.days += 1;
+  }
+  const denied = signedOut();
+  if (denied) return denied;
+  if (MODE === 'fail' && /\b(mySubscription|mySubscriberProgress|myReceivedGifts)\b/.test(q)) return err('The database is not answering.', 'internal');
+  if (has('mySubscription')) return { data: { mySubscription: billingOut() } };
+  if (has('startSubscriptionCheckout')) {
+    if (!AVAILABLE) return err('Subscribing isn’t available yet.', 'subscription_unavailable');
+    if (paid()) return err('You already have a subscription.', 'already_subscribed');
+    const plan = v.plan ?? 'MONTHLY';
+    if (!offers().some((o) => o.plan === plan)) return err('That plan isn’t available.', 'plan_unavailable');
+    SUB.since = Date.now();
+    SUB.pendingPlan = plan;
+    return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: 'https://buy.polar.sh/polar_c_mock', provider: 'polar', giftId: null } } };
+  }
+  if (has('cancelSubscription') || has('resumeSubscription')) {
+    if (!paid()) return err('There is no subscription to change.', 'no_subscription');
+    SUB.state = has('cancelSubscription') ? 'CANCELING' : 'ACTIVE';
+    return { data: has('cancelSubscription') ? { cancelSubscription: billingOut() } : { resumeSubscription: billingOut() } };
+  }
+  if (has('subscriptionPortal')) return SUB.state === 'NONE' ? err('There is no subscription to change.', 'no_subscription') : { data: { subscriptionPortal: 'https://polar.sh/mock/portal' } };
+  if (has('myReceivedGifts')) return { data: { myReceivedGifts: RECEIVED.slice(0, Math.min(50, v.limit ?? 20)) } };
+  if (has('mySentGifts')) {
+    if ((v.limit ?? 20) > 50) return err('Ask for 50 or fewer.', 'bad_limit');
+    return { data: { mySentGifts: SENT.slice().reverse().slice(0, v.limit ?? 20).map(sentOut) } };
+  }
+  if (has('startGiftCheckout')) {
+    if (process.env.MOCK_GIFT_FAIL) return err('Mock failure.', process.env.MOCK_GIFT_FAIL);
+    if (!giftOffers().length) return err('Gifting isn’t available.', 'gift_unavailable');
+    if (v.recipientId === ME_ID) return err('You can’t gift yourself.', 'self_gift');
+    if (!OWNERS.some((o) => o.id === v.recipientId)) return err('That account was not found.', 'recipient_not_found');
+    if (SENT.filter((g) => g.status === 'PENDING').length > 3) return err('Too many open gifts.', 'too_many_open_gifts');
+    const n = sentSeq++;
+    const gift = { id: `01JD8XSENT0000000000000${String(n).padStart(3, '0')}`, kind: v.kind, recipient: party(v.recipientId), anonymous: !!v.anonymous, status: 'PENDING', createdAtMs: Date.now(), paidAt: null, checkoutId: `checkout_mock_gift_${n}` };
+    SENT.push(gift);
+    return { data: { startGiftCheckout: { transactionId: gift.checkoutId, checkoutUrl: 'https://buy.polar.sh/polar_c_mock', provider: 'polar', giftId: gift.id } } };
+  }
+  return null;
+};
+
+export const SUBSCRIPTION_FIELDS = /\b(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|subscriptionPortal|myReceivedGifts|mySentGifts|startGiftCheckout)\b/;
+export { subAnswer };

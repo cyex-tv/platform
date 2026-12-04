@@ -24,6 +24,7 @@ mod developers;
 mod editors;
 mod emotes;
 mod entitlements;
+mod event_gift_goals;
 mod events;
 mod extensions;
 mod imports;
@@ -60,6 +61,7 @@ pub struct Query(
     activity::ActivityQuery,
     personal::PersonalQuery,
     events::EventQuery,
+    event_gift_goals::EventGiftGoalQuery,
     imports::ImportQuery,
     editors::EditorQuery,
     cosmetics::CosmeticQuery,
@@ -93,6 +95,7 @@ pub struct Mutation(
     moderation::ModerationMutation,
     personal::PersonalMutation,
     events::EventMutation,
+    event_gift_goals::EventGiftGoalMutation,
     imports::ImportMutation,
     account::AccountSessionMutation,
     developers::DeveloperMutation,

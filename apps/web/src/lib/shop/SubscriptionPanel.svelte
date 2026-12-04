@@ -63,7 +63,7 @@
     {#if sub.error}<p class="err" role="alert">{sub.error}</p>{/if}
     <div class="acts">
       {#if (b.state === 'NONE' || b.state === 'ENDED') && b.available}
-        <button class="ui-btn primary" type="button" disabled={sub.phase !== 'idle'} onclick={subscribe}>{sub.phase === 'starting' ? 'Opening…' : 'Subscribe'}</button>
+        <button class="ui-btn primary" type="button" disabled={sub.phase !== 'idle'} onclick={() => subscribe()}>{sub.phase === 'starting' ? 'Opening…' : 'Subscribe'}</button>
       {/if}
       {#if b.state === 'CANCELING'}
         <button class="ui-btn primary" type="button" disabled={sub.busy} onclick={resume}>{sub.busy ? 'Resuming…' : 'Resume subscription'}</button>

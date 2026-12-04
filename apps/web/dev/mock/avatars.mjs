@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { BASE, ME_ID, ME_SUMMARY, OTHERS } from './config.mjs';
 import { NOTES, myIdentities } from './account.mjs';
 import { err } from './sets.mjs';
-import { subscribed } from './shop.mjs';
+import { subscribedNow as subscribed } from './subscription.mjs';
 
 const SIZES = [[32, '1x'], [64, '2x'], [128, '4x'], [256, '8x']];
 const DAY = 86_400_000;

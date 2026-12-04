@@ -2862,6 +2862,7 @@
           "badges",
           "paints",
           "holder_count",
+          "gift_goals",
           "created_at",
           "updated_at"
         ],
@@ -2919,6 +2920,13 @@
           },
           "description": {
             "type": "string"
+          },
+          "gift_goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicGiftGoal"
+            },
+            "description": "What gifting subscriptions during the event unlocks (ADR 0053), by months needed. No\ncounts and no names."
           },
           "held": {
             "type": [
@@ -3351,6 +3359,13 @@
           "bad_price_id",
           "bad_polar_product_id",
           "subscription_unavailable",
+          "plan_unavailable",
+          "checkout_open",
+          "gift_unavailable",
+          "self_gift",
+          "gift_limit_reached",
+          "too_many_open_gifts",
+          "no_gift",
           "no_subscription",
           "bad_currency",
           "bad_stock",
@@ -3384,6 +3399,9 @@
           "bad_months",
           "months_taken",
           "cosmetic_in_reward",
+          "bad_goal",
+          "goal_taken",
+          "cosmetic_in_goal",
           "reward_launched",
           "reward_run_busy",
           "bad_permissions",
@@ -4301,6 +4319,48 @@
             "when": "The subscription product or Polar isn't set up (503)."
           },
           {
+            "code": "plan_unavailable",
+            "group": "Shop",
+            "meaning": "That plan isn't available.",
+            "when": "Starting a subscription checkout for a plan whose Polar product isn't set up (503)."
+          },
+          {
+            "code": "checkout_open",
+            "group": "Shop",
+            "meaning": "You have a checkout for the other plan open.",
+            "when": "Starting a subscription checkout while one for the other plan can still be paid (409). Finish that one, or wait until it runs out."
+          },
+          {
+            "code": "gift_unavailable",
+            "group": "Shop",
+            "meaning": "Gifting isn't available.",
+            "when": "Starting a gift checkout while Polar or that gift's product isn't set up (503)."
+          },
+          {
+            "code": "self_gift",
+            "group": "Shop",
+            "meaning": "You can't gift yourself.",
+            "when": "Starting a gift checkout for your own account (400)."
+          },
+          {
+            "code": "gift_limit_reached",
+            "group": "Shop",
+            "meaning": "They have as much subscription time queued as a gift can add.",
+            "when": "A gift would take the recipient's queued subscription time past ten years from now (409)."
+          },
+          {
+            "code": "too_many_open_gifts",
+            "group": "Shop",
+            "meaning": "You have too many gift checkouts open.",
+            "when": "Starting a fourth gift checkout while three of yours can still be paid (409)."
+          },
+          {
+            "code": "no_gift",
+            "group": "Shop",
+            "meaning": "There is no paid gift to refund.",
+            "when": "Refunding a gift that doesn't exist or was never paid (404)."
+          },
+          {
             "code": "no_subscription",
             "group": "Shop",
             "meaning": "There is no subscription to change.",
@@ -4497,6 +4557,24 @@
             "group": "Cosmetics",
             "meaning": "That cosmetic is in another subscriber reward.",
             "when": "A badge or paint can be in one reward only (409)."
+          },
+          {
+            "code": "bad_goal",
+            "group": "Sets",
+            "meaning": "Invalid gift goal.",
+            "when": "Gifts needed outside 1 to 1000, or a window that doesn't end after it starts (400)."
+          },
+          {
+            "code": "goal_taken",
+            "group": "Sets",
+            "meaning": "The event has a gift goal for that many gifts already.",
+            "when": "Creating or moving a gift goal to a number another goal of the event has (409)."
+          },
+          {
+            "code": "cosmetic_in_goal",
+            "group": "Sets",
+            "meaning": "That cosmetic is in another gift goal.",
+            "when": "A badge or paint can be in one gift goal only (409)."
           },
           {
             "code": "reward_launched",
@@ -4711,6 +4789,48 @@
             "format": "int64",
             "description": "What is allowed: a count, or bytes for a file.",
             "minimum": 0
+          }
+        }
+      },
+      "EventGiftGoalItem": {
+        "type": "object",
+        "description": "One badge or paint of a gift goal.",
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "badge": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Badge",
+                "description": "The badge, for its picture (`kind` badge)."
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CosmeticKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paint": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Paint",
+                "description": "The paint, for its swatch (`kind` paint)."
+              }
+            ]
           }
         }
       },
@@ -5235,6 +5355,38 @@
           "twitch",
           "kick"
         ]
+      },
+      "PublicGiftGoal": {
+        "type": "object",
+        "description": "A gift goal as everyone sees it on the event page: what gifting that many months unlocks.\nNever how many accounts reached it, and never who.",
+        "required": [
+          "gifts_needed",
+          "counts_from",
+          "counts_until",
+          "cosmetics"
+        ],
+        "properties": {
+          "cosmetics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventGiftGoalItem"
+            }
+          },
+          "counts_from": {
+            "type": "string",
+            "description": "Gifts paid from this time (RFC 3339) count."
+          },
+          "counts_until": {
+            "type": "string",
+            "description": "Gifts paid before this time count."
+          },
+          "gifts_needed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months of gifts needed (a year counts 12).",
+            "minimum": 0
+          }
+        }
       },
       "PublicLimits": {
         "type": "object",

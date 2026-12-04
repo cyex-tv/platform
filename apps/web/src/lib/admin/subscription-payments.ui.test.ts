@@ -2,7 +2,7 @@
 // billing readers, refundable only with subscriptions.refund, and "Refund requested" after a
 // refund until Polar's webhook marks the payment refunded.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import SubscriptionPayments from './SubscriptionPayments.svelte';
 
@@ -28,8 +28,19 @@ beforeEach(() => {
   gql.mockReset();
   perms.clear();
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
 });
+
+afterEach(() => vi.useRealTimers());
+
+async function requestRefund(table: HTMLElement) {
+  await fireEvent.click(within(table).getByRole('button', { name: 'Refund' }));
+  await fireEvent.input(await screen.findByRole('textbox'), { target: { value: 'asked' } });
+  await fireEvent.click(screen.getAllByRole('button', { name: 'Refund' }).find((b) => !table.contains(b))!);
+}
 
 describe('subscription payments', () => {
   it('are read-only without subscriptions.refund', async () => {
@@ -102,5 +113,46 @@ describe('subscription payments', () => {
     await fireEvent.click(submit);
     await screen.findByText(/may still go through/);
     await waitFor(() => expect(within(screen.getByTestId('subscription-payments')).getByText('Refund requested')).toBeTruthy());
+  });
+
+  it('after a successful refund focus is on the row’s status cell, not the page', async () => {
+    perms.add('subscriptions.refund');
+    perms.add('billing.view');
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('refundSubscriptionPayment') ? { refundSubscriptionPayment: payment(2, 'REFUND_REQUESTED') } : { accountSubscriptionPayments: [payment(2)] }));
+    render(SubscriptionPayments, { accountId: 'A' });
+    const table = await screen.findByTestId('subscription-payments');
+    await requestRefund(table);
+    await waitFor(() => expect(within(table).getByText('Refund requested')).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(table.querySelector('td[data-status="order_2"]')));
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('a requested refund is looked at again until it turns Refunded, without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    perms.add('billing.view');
+    let loads = 0;
+    gql.mockImplementation(async () => ({ accountSubscriptionPayments: [payment(2, ++loads > 2 ? 'REFUNDED' : 'REFUND_REQUESTED')] }));
+    render(SubscriptionPayments, { accountId: 'A' });
+    const table = await screen.findByTestId('subscription-payments');
+    expect(within(table).getByText('Refund requested')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(within(table).getByText('Refund requested')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(6000);
+    await waitFor(() => expect(within(table).getByText('Refunded')).toBeTruthy());
+    const seen = loads;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(loads).toBe(seen); // done: nothing more is asked once it settled
+  });
+
+  it('stops looking when the page goes away', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    perms.add('billing.view');
+    let loads = 0;
+    gql.mockImplementation(async () => ({ accountSubscriptionPayments: [payment(2, (loads++, 'REFUND_REQUESTED'))] }));
+    const r = render(SubscriptionPayments, { accountId: 'A' });
+    await screen.findByTestId('subscription-payments');
+    r.unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(loads).toBe(1);
   });
 });

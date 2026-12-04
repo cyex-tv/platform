@@ -940,6 +940,48 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "plan_unavailable",
+        "That plan isn't available.",
+        "Starting a subscription checkout for a plan whose Polar product isn't set up (503).",
+    ),
+    e(
+        "Shop",
+        "checkout_open",
+        "You have a checkout for the other plan open.",
+        "Starting a subscription checkout while one for the other plan can still be paid (409). Finish that one, or wait until it runs out.",
+    ),
+    e(
+        "Shop",
+        "gift_unavailable",
+        "Gifting isn't available.",
+        "Starting a gift checkout while Polar or that gift's product isn't set up (503).",
+    ),
+    e(
+        "Shop",
+        "self_gift",
+        "You can't gift yourself.",
+        "Starting a gift checkout for your own account (400).",
+    ),
+    e(
+        "Shop",
+        "gift_limit_reached",
+        "They have as much subscription time queued as a gift can add.",
+        "A gift would take the recipient's queued subscription time past ten years from now (409).",
+    ),
+    e(
+        "Shop",
+        "too_many_open_gifts",
+        "You have too many gift checkouts open.",
+        "Starting a fourth gift checkout while three of yours can still be paid (409).",
+    ),
+    e(
+        "Shop",
+        "no_gift",
+        "There is no paid gift to refund.",
+        "Refunding a gift that doesn't exist or was never paid (404).",
+    ),
+    e(
+        "Shop",
         "no_subscription",
         "There is no subscription to change.",
         "Cancelling, resuming or opening the portal without a live subscription (404).",
@@ -1135,6 +1177,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "cosmetic_in_reward",
         "That cosmetic is in another subscriber reward.",
         "A badge or paint can be in one reward only (409).",
+    ),
+    e(
+        "Sets",
+        "bad_goal",
+        "Invalid gift goal.",
+        "Gifts needed outside 1 to 1000, or a window that doesn't end after it starts (400).",
+    ),
+    e(
+        "Sets",
+        "goal_taken",
+        "The event has a gift goal for that many gifts already.",
+        "Creating or moving a gift goal to a number another goal of the event has (409).",
+    ),
+    e(
+        "Sets",
+        "cosmetic_in_goal",
+        "That cosmetic is in another gift goal.",
+        "A badge or paint can be in one gift goal only (409).",
     ),
     e(
         "Cosmetics",

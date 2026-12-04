@@ -53,6 +53,14 @@ export const KIND_GROUPS: KindGroup[] = [
     ],
   },
   {
+    id: 'subscription',
+    label: 'Subscription',
+    kinds: [
+      k('subscription.gift_received', 'Gift received', 'Someone gave you a subscription, or you got an anonymous gift.'),
+      k('subscription.gift_revoked', 'Gift taken back', 'A gifted subscription was taken back after a refund.'),
+    ],
+  },
+  {
     id: 'developers',
     label: 'Developers',
     kinds: [k('webhook.disabled', 'Webhook turned off', 'A channel webhook was turned off after too many failed deliveries. Always on.')],

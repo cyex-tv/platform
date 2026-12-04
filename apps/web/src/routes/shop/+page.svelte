@@ -196,6 +196,13 @@
 
     <CheckoutStatus />
 
+    <!-- Subscribing and gifting live on their own page. -->
+    <a class="subcard" href={me ? '/me/subscription' : `/signin?back=${encodeURIComponent('/me/subscription')}`}>
+      <Icon name="star" size={18} />
+      <span class="st"><span class="sl">Subscribe or gift</span><span class="sh">Subscriber cosmetics, a larger personal set and a profile picture, for you or as a gift.</span></span>
+      <Icon name="chevron-right" size={16} />
+    </a>
+
     {#if extraFailed && wanted}
       <RetryNote onretry={() => loadExtra(wanted)}>Couldn’t load that item.</RetryNote>
     {/if}
@@ -278,6 +285,14 @@
   @media (max-width: 639.98px) { .head { flex-direction: column; gap: 12px; } }
   .line { margin-top: 6px; max-width: 62ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); }
   .head .btn :global(svg) { color: var(--muted); }
+
+  .subcard { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--border);
+    border-radius: var(--radius-card); background: var(--surface); color: var(--text); text-decoration: none; }
+  .subcard > :global(svg) { flex: none; color: var(--muted); }
+  .subcard .st { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
+  .sl { font-size: var(--t-ui); font-weight: 600; }
+  .sh { font-size: var(--t-small); color: var(--muted); }
+  @media (hover: hover) { .subcard:hover { border-color: var(--border-strong); background: var(--surface-2); } }
 
   /* The toolbar: one line, a hairline under it, flush with the sheet. */
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border-top: 1px solid var(--border); }

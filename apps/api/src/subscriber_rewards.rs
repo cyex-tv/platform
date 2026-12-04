@@ -327,12 +327,95 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
         .map_err(db_error)?;
     let steps = db::launched_steps(&mut conn).await.map_err(db_error)?;
     let next_step = steps.iter().copied().find(|s| *s > months);
+    let seconds = subscriptions::subscribed_seconds(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    let current_cosmetics = if subscribed {
+        current_cosmetics(state, &mut conn, months).await?
+    } else {
+        Vec::new()
+    };
     Ok(SubscriberProgress {
         subscribed,
         months,
         steps,
         next_step,
+        total_days: u32::try_from(seconds / 86_400).unwrap_or(0),
+        current_cosmetics,
     })
+}
+
+/// The launched rewards "this month" is about: the every-subscriber one (0 months) and the
+/// highest step reached at `months`.
+pub fn current_steps(launched: &[RewardRow], months: u32) -> Vec<Uuid> {
+    let live = || launched.iter().filter(|r| r.launched_at.is_some());
+    let base = live().find(|r| r.min_months == 0).map(|r| r.id);
+    let top = live()
+        .filter(|r| r.min_months > 0 && u32::try_from(r.min_months).is_ok_and(|m| m <= months))
+        .max_by_key(|r| r.min_months)
+        .map(|r| r.id);
+    base.into_iter().chain(top).collect()
+}
+
+/// The cosmetics of [`current_steps`], as the rewards list them.
+async fn current_cosmetics(
+    state: &AppState,
+    conn: &mut PgConnection,
+    months: u32,
+) -> ApiResult<Vec<SubscriberRewardItem>> {
+    let rows = db::list(conn).await.map_err(db_error)?;
+    let wanted = current_steps(&rows, months);
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let items: Vec<_> = db::items(conn, None)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .filter(|i| wanted.contains(&i.reward_id))
+        .collect();
+    let of = |k: CosmeticKind| -> Vec<Uuid> {
+        items
+            .iter()
+            .filter(|i| i.kind == k)
+            .map(|i| i.cosmetic_id)
+            .collect()
+    };
+    let (badges, paints) = crate::cosmetics::build(
+        conn,
+        &state.cdn_url,
+        Some(&of(CosmeticKind::Badge)),
+        Some(&of(CosmeticKind::Paint)),
+    )
+    .await?;
+    Ok(items
+        .iter()
+        .filter_map(|i| {
+            let id = ids::to_text(i.cosmetic_id);
+            match i.kind {
+                CosmeticKind::Badge => {
+                    let b = badges.iter().find(|b| b.id == id)?;
+                    Some(SubscriberRewardItem {
+                        kind: i.kind,
+                        name: b.name.clone(),
+                        id,
+                        badge: Some(b.clone()),
+                        paint: None,
+                    })
+                }
+                CosmeticKind::Paint => {
+                    let p = paints.iter().find(|p| p.id == id)?;
+                    Some(SubscriberRewardItem {
+                        kind: i.kind,
+                        name: p.name.clone(),
+                        id,
+                        badge: None,
+                        paint: Some(p.clone()),
+                    })
+                }
+            }
+        })
+        .collect())
 }
 
 // Writes
@@ -601,6 +684,36 @@ pub async fn give_now(conn: &mut PgConnection, account: Uuid) -> ApiResult<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn this_months_cosmetics_are_the_base_and_the_highest_step_reached() {
+        let now = Utc::now();
+        let reward =
+            |n: u128, min_months: i32, launched: bool| cyex_tv_db::subscriber_rewards::RewardRow {
+                id: Uuid::from_u128(n),
+                min_months,
+                note: None,
+                launch_at: None,
+                launched_at: launched.then_some(now),
+                created_by: None,
+                created_at: now,
+                updated_at: now,
+            };
+        let rows = [
+            reward(1, 0, true),
+            reward(2, 1, true),
+            reward(3, 3, true),
+            reward(4, 6, false),
+            reward(5, 12, true),
+        ];
+        let ids = |v: &[u128]| v.iter().map(|n| Uuid::from_u128(*n)).collect::<Vec<_>>();
+        assert_eq!(current_steps(&rows, 0), ids(&[1]));
+        assert_eq!(current_steps(&rows, 2), ids(&[1, 2]));
+        // A step not launched yet doesn't count; the highest launched one reached does.
+        assert_eq!(current_steps(&rows, 7), ids(&[1, 3]));
+        assert_eq!(current_steps(&rows, 40), ids(&[1, 5]));
+        assert_eq!(current_steps(&rows[1..], 4), ids(&[3]));
+    }
 
     #[test]
     fn months_and_notes_are_checked() {

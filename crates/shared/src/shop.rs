@@ -186,6 +186,149 @@ pub struct SubscriptionCheckout {
     pub transaction_id: String,
     pub checkout_url: String,
     pub provider: String,
+    /// The gift this checkout pays for (`startGiftCheckout`); null for a subscription.
+    #[serde(default)]
+    pub gift_id: Option<String>,
+}
+
+/// The renewing plans (ADR 0053).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriptionPlan {
+    Monthly,
+    /// Renews every year; priced at ten months.
+    Yearly,
+}
+
+/// A gifted subscription: one month (30 days) or one year (365 days, counted as 12 for event
+/// gift goals). One-time payments; they never renew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum GiftKind {
+    Month,
+    Year,
+}
+
+/// A plan on offer, with Polar's price when it could be read (null: "price at checkout").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriptionOffer {
+    pub plan: SubscriptionPlan,
+    /// In the smallest unit of `currency`, before tax.
+    pub price_cents: Option<i64>,
+    pub currency: Option<String>,
+}
+
+/// A gift on offer, with Polar's price when it could be read (null: "price at checkout").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct GiftOffer {
+    pub kind: GiftKind,
+    /// What it counts as for event gift goals: 1 or 12.
+    pub months: u32,
+    /// What it gives: 30 or 365.
+    pub days: u32,
+    pub price_cents: Option<i64>,
+    pub currency: Option<String>,
+}
+
+/// Someone a gift names, as the site shows a person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct GiftParty {
+    pub id: String,
+    pub display_name: String,
+    pub login: String,
+    pub platform: crate::model::Platform,
+    pub avatar: Option<String>,
+}
+
+/// Where a gift's time stands, for its recipient.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum ReceivedGiftState {
+    /// Its days are running now.
+    Running,
+    /// Its days start when the time before it ends.
+    Queued,
+    Ended,
+    /// Refunded: its days were taken back.
+    Refunded,
+}
+
+/// A gift you got (`myReceivedGifts`). An anonymous one never names its buyer here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ReceivedGift {
+    pub id: String,
+    pub kind: GiftKind,
+    /// Who gave it; null when it is anonymous (or the buyer's account is gone).
+    pub from: Option<GiftParty>,
+    pub anonymous: bool,
+    /// When its days start and end.
+    pub starts_at: Option<String>,
+    pub ends_at: Option<String>,
+    pub state: ReceivedGiftState,
+}
+
+/// Where a gift you bought stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum GiftStatus {
+    /// Waiting for the payment.
+    Pending,
+    /// Paid: the recipient has the days.
+    Paid,
+    Refunded,
+    /// The checkout ran out unpaid.
+    Expired,
+    /// Paid, but not what the checkout was for: nothing given; staff refund it.
+    Mismatch,
+    /// Paid, but the recipient's account is gone: nothing given; staff refund it.
+    Undeliverable,
+}
+
+/// A gift you bought (`mySentGifts`): poll it after `startGiftCheckout` until it is `PAID`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SentGift {
+    pub id: String,
+    pub kind: GiftKind,
+    /// Null when the recipient's account is gone.
+    pub recipient: Option<GiftParty>,
+    pub anonymous: bool,
+    pub status: GiftStatus,
+    pub created_at: String,
+    pub paid_at: Option<String>,
+    /// Polar's checkout ID (`startGiftCheckout`'s `transactionId`).
+    pub checkout_id: String,
+}
+
+/// A gift as staff see it (`accountSubscriptionGifts`): the buyer always, anonymous or not.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct StaffGift {
+    pub id: String,
+    pub kind: GiftKind,
+    pub buyer: Option<GiftParty>,
+    pub recipient: Option<GiftParty>,
+    pub anonymous: bool,
+    pub status: GiftStatus,
+    /// What was paid, tax included, in the smallest unit of `currency`; null until paid.
+    pub amount_cents: Option<i64>,
+    pub currency: Option<String>,
+    /// Polar's order; null until paid.
+    pub polar_order_id: Option<String>,
+    pub checkout_id: String,
+    pub created_at: String,
+    pub paid_at: Option<String>,
+    /// A staff refund was asked of Polar; it reads `REFUNDED` once Polar's webhook says so.
+    pub refund_requested_at: Option<String>,
+    pub refunded_at: Option<String>,
 }
 
 /// Where the renewing subscription stands.
@@ -219,6 +362,15 @@ pub struct SubscriptionBilling {
     pub renews_at: Option<String>,
     /// Whether a Polar customer exists to open the portal for.
     pub can_manage: bool,
+    /// The plan of the renewing subscription; null when there is none.
+    #[serde(default)]
+    pub plan: Option<SubscriptionPlan>,
+    /// The plans set up, with their prices.
+    #[serde(default)]
+    pub offers: Vec<SubscriptionOffer>,
+    /// The gifts set up, with their prices.
+    #[serde(default)]
+    pub gift_offers: Vec<GiftOffer>,
 }
 
 /// Where a payment of the renewing subscription stands, for staff.

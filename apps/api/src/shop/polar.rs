@@ -10,7 +10,8 @@ use cyex_tv_shared::error::{ApiError, ApiResult};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 
-use super::polar_sub;
+use super::polar_gift;
+use super::polar_sub::{self, Products};
 use super::{Adjustment, Paid, apply_adjustment, order_json, paid_unfulfilled, settle};
 use crate::catalog::db_error;
 use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
@@ -46,12 +47,29 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
     let mut conn = errors::conn(state).await?;
     // Subscriptions to revoke at Polar: only after the commit, never while rows are locked.
     let mut after = Vec::new();
-    // The renewing subscription's product: its orders have to be for it.
-    let product = state
-        .polar
+    // The renewing plans' products (their orders have to be for one of them) and the gifts'
+    // (an order of one that names no gift of ours is told to staff).
+    let cfg = state.polar.as_ref().map(|p| p.cfg.clone());
+    let products = Products {
+        monthly: cfg
+            .as_ref()
+            .and_then(|c| c.subscription_product_id.as_deref()),
+        yearly: cfg
+            .as_ref()
+            .and_then(|c| c.subscription_yearly_product_id.as_deref()),
+    };
+    let gift_products: Vec<&str> = cfg
         .as_ref()
-        .and_then(|p| p.cfg.subscription_product_id.clone());
-    let product = product.as_deref();
+        .map(|c| {
+            [
+                c.gift_month_product_id.as_deref(),
+                c.gift_year_product_id.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+        .unwrap_or_default();
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     if !db::record_event(&mut tx, &format!("polar:{id}"), &event.event_type)
         .await
@@ -61,9 +79,11 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
         return Ok(());
     }
     match event.event_type.as_str() {
-        "order.paid" => fulfil(&mut tx, &event.data, product, &mut after).await?,
+        "order.paid" => fulfil(&mut tx, &event.data, products, &gift_products, &mut after).await?,
         "checkout.expired" => expired(&mut tx, &event.data).await?,
-        "order.refunded" => order_refunded(&mut tx, &event.data, product, &mut after).await?,
+        "order.refunded" => {
+            order_refunded(&mut tx, &event.data, products, &gift_products, &mut after).await?
+        }
         "subscription.updated"
         | "subscription.canceled"
         | "subscription.uncanceled"
@@ -138,22 +158,35 @@ pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str>
     }
 }
 
-/// `order.paid`: like Paddle's `transaction.completed`.
+/// `order.paid`: like Paddle's `transaction.completed`. A gift's checkout (found by the
+/// checkout ID stored with the gift, ADR 0053) gives the gift; a subscription's order adds time
+/// to the subscriber plan; anything else is a shop order's.
 async fn fulfil(
     conn: &mut PgConnection,
     data: &Value,
-    product: Option<&str>,
+    products: Products<'_>,
+    gift_products: &[&str],
     after: &mut Vec<polar_sub::Revoke>,
 ) -> ApiResult<()> {
-    // A subscription's order adds time to the subscriber plan, not cosmetics.
+    // Checkout IDs are Polar's and unique: a gift's checkout is never a subscription's or an
+    // order's. Looked up first so a gift checkout paid in an unexpected shape still lands on its
+    // gift (which then refuses it as a mismatch) instead of going unnoticed.
+    if let Some(checkout) = data["checkout_id"].as_str()
+        && let Some(gift) = polar_gift::lock_by_checkout(conn, checkout).await?
+    {
+        return polar_gift::order_paid(conn, gift, data).await;
+    }
     if polar_sub::is_subscription_order(data) {
-        return polar_sub::order_paid(conn, data, product, after).await;
+        return polar_sub::order_paid(conn, data, products, after).await;
     }
     let Some(checkout) = data["checkout_id"].as_str() else {
         return Ok(());
     };
     let tagged = data["metadata"]["cyex_tv_order_id"].as_str();
     let Some(order) = order_of(conn, checkout, tagged).await? else {
+        if polar_gift::looks_like_gift(data, gift_products) {
+            return polar_gift::unknown_order(conn, data).await;
+        }
         return unsaved_checkout(conn, checkout, tagged, data).await;
     };
     let check = matches_order(&order, data);
@@ -217,6 +250,9 @@ async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     let Some(checkout) = data["id"].as_str() else {
         return Ok(());
     };
+    if let Some(gift) = polar_gift::lock_by_checkout(conn, checkout).await? {
+        return polar_gift::checkout_expired(conn, &gift).await;
+    }
     let Some(order) = order_of(
         conn,
         checkout,
@@ -250,11 +286,15 @@ async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
 async fn order_refunded(
     conn: &mut PgConnection,
     data: &Value,
-    product: Option<&str>,
+    products: Products<'_>,
+    gift_products: &[&str],
     after: &mut Vec<polar_sub::Revoke>,
 ) -> ApiResult<()> {
     if polar_sub::is_subscription_order(data) {
-        return polar_sub::order_refunded(conn, data, product, after).await;
+        return polar_sub::order_refunded(conn, data, products, after).await;
+    }
+    if let Some(gift) = polar_gift::for_refund(conn, data).await? {
+        return polar_gift::order_refunded(conn, gift, data).await;
     }
     let status = data["status"].as_str().unwrap_or("");
     if !matches!(status, "refunded" | "partially_refunded") {
@@ -274,6 +314,8 @@ async fn order_refunded(
             .map_err(db_error)?;
     }
     let Some(order) = found.filter(|o| o.provider == "polar") else {
+        // A gift's order Polar refunded before its payment reached us: remembered.
+        polar_gift::refunded_unknown(conn, data, gift_products).await?;
         return Ok(());
     };
     apply_adjustment(

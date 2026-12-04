@@ -81,6 +81,7 @@ const STAFF: &[&str] = &[
     "accountSessions",
     "accountSubscriptions",
     "accountSubscriptionPayments",
+    "accountSubscriptionGifts",
     "entitlementGraph",
     "entitlementHolders",
     "roles",
@@ -99,6 +100,7 @@ const STAFF: &[&str] = &[
     "accountAvatar",
     "subscriberRewards",
     "subscriberRewardPreview",
+    "eventGiftGoals",
     // Mutations.
     "removeAccountAvatar",
     "restrictAvatarUploads",
@@ -117,6 +119,7 @@ const STAFF: &[&str] = &[
     "deleteShopItem",
     "refundOrder",
     "refundSubscriptionPayment",
+    "refundSubscriptionGift",
     "createCodeBatch",
     "disableCodeBatch",
     "approveEmote",
@@ -166,6 +169,9 @@ const STAFF: &[&str] = &[
     "deleteSubscriberReward",
     "pushSubscriberReward",
     "runSubscriberRewards",
+    "createEventGiftGoal",
+    "updateEventGiftGoal",
+    "deleteEventGiftGoal",
 ];
 
 /// Staff mutations that check their input before the caller's permission (cheap checks first):

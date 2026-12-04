@@ -19,6 +19,7 @@ pub mod direct_uploads;
 pub mod editors;
 pub mod emotes;
 mod error;
+pub mod event_gift_goals;
 pub mod event_sessions;
 pub mod events;
 pub mod files;
@@ -47,6 +48,7 @@ pub mod sets;
 pub mod shop;
 pub mod staff;
 pub mod subscriber_rewards;
+pub mod subscription_gifts;
 pub mod subscriptions;
 #[cfg(feature = "testing")]
 pub mod testing;

@@ -5,6 +5,7 @@
 import { ME_SUMMARY } from './config.mjs';
 import { BADGES, PAINTS } from './cosmetics.mjs';
 import { err } from './sets.mjs';
+import { progressFacts } from './subscription.mjs';
 
 const SUBSCRIBERS = 1234;
 const RUN_MS = Number(process.env.MOCK_RUN_MS ?? 5000);
@@ -127,6 +128,17 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       const live = rewards.filter((r) => r.launchedAt).map((r) => r.minMonths).sort((a, b) => a - b);
       const months = 4;
       return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null } } };
+    }
+    case 'HubProgress': {
+      // The subscription page's read: months and days from the mock subscription (./subscription.mjs), every
+      // step (launched or not, so the ladder has somewhere to go), and this month's cosmetics: the
+      // every-subscriber step and the highest step reached.
+      const f = progressFacts();
+      const steps = [...new Set(rewards.map((r) => r.minMonths))].sort((a, b) => a - b);
+      const reached = rewards.filter((r) => r.minMonths <= f.months);
+      const top = reached.filter((r) => r.minMonths > 0).sort((a, b) => b.minMonths - a.minMonths)[0];
+      const mine = f.subscribed ? [...reached.filter((r) => r.minMonths === 0), ...(top ? [top] : [])].flatMap((r) => r.items.map(itemOut)) : [];
+      return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep: steps.find((s) => s > f.months) ?? null, totalDays: f.totalDays, currentCosmetics: mine } } };
     }
     case 'CreateSubscriberReward': {
       const denied = need() ?? check(v.input);

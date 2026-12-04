@@ -75,6 +75,9 @@ async fn subscriptions_are_revoked_at_polar_retried_and_audited() {
         access_token: Some("polar-test-access-token".into()),
         webhook_secret: None,
         subscription_product_id: None,
+        subscription_yearly_product_id: None,
+        gift_month_product_id: None,
+        gift_year_product_id: None,
         api_url: url,
     })
     .unwrap();

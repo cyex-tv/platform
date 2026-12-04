@@ -460,6 +460,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         .await
         .map_err(db_error)?;
     let orders_out = export_orders(&mut conn, account_id).await?;
+    let gifts_out = crate::subscription_gifts::export(&mut conn, account_id).await?;
     let redemptions_out: Vec<Value> = cyex_tv_db::codes::redemptions_of(&mut conn, account_id)
         .await
         .map_err(db_error)?
@@ -499,6 +500,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "reports_filed": reports_out,
         "notifications": notes,
         "orders": orders_out,
+        "subscription_gifts": gifts_out,
         "code_redemptions": redemptions_out,
         "profile_pictures": profile_pictures,
         "avatar_restrictions": avatar_restrictions,

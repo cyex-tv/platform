@@ -6,6 +6,7 @@ import { SIGNED_OUT_TEXT, dismiss, notify, toasts } from './notices.svelte';
 import { ME } from '$lib/queries';
 import type { MeQuery } from '$lib/gql/graphql';
 
+/** The account. `subscribed`: a subscription period (paid or gifted) is running now. */
 export type Me = MeQuery['me'];
 
 /**

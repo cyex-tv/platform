@@ -95,6 +95,9 @@
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
   .n { font-size: var(--t-small); color: var(--dim); font-weight: 500; font-variant-numeric: tabular-nums; }
   @media (hover: hover) { .tabs a:hover { color: var(--text); } }
+  /* Each tab already has 10px of padding each side; on a phone the extra gap only made the row a few
+     pixels wider than the screen, so it scrolled sideways by 2px with nothing to reach. */
+  @media (max-width: 719.98px) { .tabs { gap: 0; } }
 
   @media (min-width: 720px) {
     @container (max-width: 1000px) {

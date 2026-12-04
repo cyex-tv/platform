@@ -1,0 +1,136 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
+
+const { state, actions } = vi.hoisted(() => ({
+  state: { billing: null as unknown, progress: null as unknown, gifts: null as unknown, hubFailed: false, phase: 'idle', error: null as string | null, busy: false },
+  actions: { subscribe: vi.fn(), cancel: vi.fn(), resume: vi.fn(), openPortal: vi.fn(), loadHub: vi.fn() },
+}));
+vi.mock('$env/dynamic/public', () => ({ env: {} }));
+vi.mock('$lib/shop/subscription.svelte', () => ({ subscription: state, ...actions }));
+
+import SubscriptionHub from './SubscriptionHub.svelte';
+
+const offers = [
+  { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
+  { plan: 'YEARLY' as const, priceCents: 3990, currency: 'USD' },
+];
+const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, offers, giftOffers: [], ...over });
+const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], ...over });
+const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH' as const, avatar: null };
+const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({ id: 'g' + Math.random(), kind: 'MONTH', from: ana, anonymous: false, startsAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-31T10:00:00Z', state, ...over });
+const active = { state: 'ACTIVE' as const, plan: 'MONTHLY' as const, renewsAt: '2026-12-24T18:30:00Z', paidUntil: '2026-12-24T18:30:00Z', canManage: true };
+
+function show(b: HubBilling, p: HubProgress | null, gifts: ReceivedGift[] | null = [], over: Partial<typeof state> = {}) {
+  Object.assign(state, { billing: b, progress: p, gifts, hubFailed: false, phase: 'idle', error: null, busy: false, ...over });
+  return render(SubscriptionHub, { props: { billing: b } });
+}
+const has = (t: string | RegExp) => screen.queryAllByText(t).length > 0;
+
+beforeEach(() => {
+  for (const f of Object.values(actions)) f.mockReset();
+});
+afterEach(() => cleanup());
+
+describe('the subscription page, state by state', () => {
+  it('Polar not set up: one calm sentence and the shop link', () => {
+    show(billing({ available: false, offers: [] }), progress());
+    expect(has('Subscriptions aren’t available right now')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Browse the shop' })).toBeTruthy();
+    expect(screen.queryByText('Your subscription')).toBeNull();
+  });
+
+  it('not subscribed: the offer with Monthly and Yearly, and "12 months for the price of 10"', async () => {
+    show(billing(), progress());
+    expect(has('Subscribe')).toBe(true);
+    expect(has('12 months for the price of 10')).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: /Subscribe/ }));
+    expect(actions.subscribe).toHaveBeenCalled();
+    expect(screen.queryByText('Cancel subscription')).toBeNull();
+  });
+
+  it('monthly: plan and price, renews at date and time, Cancel and Manage billing', () => {
+    show(billing(active), progress({ subscribed: true, months: 2, totalDays: 61 }));
+    expect(has('Monthly · 3,99 $ a month')).toBe(true);
+    expect(has('Active')).toBe(true);
+    expect(screen.getByText(/^2026\/12\/24 \d\d:\d\d$/)).toBeTruthy();
+    expect(has('61 days')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Manage billing/ })).toBeTruthy();
+    expect(screen.queryByText('Resume subscription')).toBeNull();
+  });
+
+  it('the cancel bubble’s action reads "Cancel subscription", not a bare "Cancel"', async () => {
+    show(billing(active), progress({ subscribed: true }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    const bubble = await screen.findByRole('alertdialog');
+    expect(within(bubble).getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
+  });
+
+  it('yearly: says a year', () => {
+    show(billing({ ...active, plan: 'YEARLY' }), progress({ subscribed: true }));
+    expect(has('Yearly · 39,90 $ a year')).toBe(true);
+  });
+
+  it('cancelled but still running: says when it ends, offers Resume, no Cancel', async () => {
+    show(billing({ ...active, state: 'CANCELING', renewsAt: null }), progress({ subscribed: true }));
+    expect(has('Cancelled, still running')).toBe(true);
+    expect(screen.getByText(/It won’t renew\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Resume subscription' }));
+    expect(actions.resume).toHaveBeenCalled();
+  });
+
+  it('past due: says the payment failed and points to billing', () => {
+    show(billing({ ...active, state: 'PAST_DUE', renewsAt: null }), progress({ subscribed: true }));
+    expect(has('Payment failed')).toBe(true);
+    expect(screen.getByText(/Update your payment method under Manage billing/)).toBeTruthy();
+  });
+
+  it('gifted only: names the giver, when it ends, and still offers your own', () => {
+    show(billing(), progress({ subscribed: true }), [gift('RUNNING'), gift('QUEUED', { startsAt: '2026-12-31T10:00:00Z', endsAt: '2027-01-30T10:00:00Z', from: null, anonymous: true })]);
+    expect(has('Gifted time')).toBe(true);
+    expect(document.body.textContent).toMatch(/Gifted by .?Ana/);
+    expect(document.body.textContent).toContain('Anonymous gift');
+    // The anonymous row has its own round tile with the gift icon inside it, like a named row's avatar.
+    expect(document.querySelector('.gifts .anon svg')).toBeTruthy();
+    expect(has('Keep it going')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
+    expect(screen.getByText(/Queued gifts start when/)).toBeTruthy();
+  });
+
+  it('gifted and paid: explains that the gift comes after the paid time', () => {
+    show(billing(active), progress({ subscribed: true }), [gift('RUNNING')]);
+    expect(screen.getByText(/gift’s days come after your paid time/)).toBeTruthy();
+    expect(has('Gifted time until')).toBe(true);
+  });
+
+  it('lapsed: says it ended, the total days, and offers to subscribe again', () => {
+    show(billing({ state: 'ENDED' }), progress({ totalDays: 90 }), [gift('ENDED')]);
+    expect(screen.getByText(/Your subscription has ended\. You were subscribed for 90 days in total\./)).toBeTruthy();
+    expect(has('12 months for the price of 10')).toBe(true);
+  });
+
+  it('shows this month’s cosmetics and the ladder with the way to the next step', () => {
+    show(billing(active), progress({ subscribed: true, months: 1, currentCosmetics: [{ kind: 'BADGE', id: 'b1', name: 'Winter badge', badge: null, paint: null }] }));
+    expect(has('This month’s cosmetics')).toBe(true);
+    expect(has('Winter badge')).toBe(true);
+    expect(has('Month ladder')).toBe(true);
+    expect(screen.getByText(/Next step at 3 months/)).toBeTruthy();
+  });
+
+  it('confirming and slow: a status line while the payment is checked', () => {
+    show(billing(), progress(), [], { phase: 'confirming' });
+    expect(screen.getByRole('status').textContent).toContain('Confirming your payment…');
+    cleanup();
+    show(billing(), progress(), [], { phase: 'slow' });
+    expect(screen.getByRole('status').textContent).toContain('Still waiting for the payment to be confirmed');
+  });
+
+  it('shows a failed call as a sentence, and a retry when the gifts did not load', async () => {
+    show(billing(active), progress({ subscribed: true }), null, { error: 'Couldn’t reach the server. Try again in a moment.', hubFailed: true });
+    expect(screen.getByRole('alert').textContent).toContain('Couldn’t reach the server');
+    await fireEvent.click(screen.getByRole('button', { name: /Try again|Retry/ }));
+    expect(actions.loadHub).toHaveBeenCalled();
+  });
+});
