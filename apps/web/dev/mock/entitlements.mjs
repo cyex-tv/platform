@@ -10,7 +10,7 @@ export const STAFF_NOTES = {
   ],
 };
 // The entitlement graph: where each cosmetic and role came from, per account.
-export const grant = (o) => ({ reason: null, grantedBy: null, grantedAt: null, orderId: null, orderName: null, orderStatus: null, codeBatchId: null, codeBatchName: null,
+export const grant = (o) => ({ reason: null, grantedBy: null, grantedAt: null, orderId: null, orderName: null, orderStatus: null, codeBatchId: null, codeBatchName: null, rewardId: null, rewardMonths: null, months: null,
   revokedAt: null, revokedBy: null, revokeReason: null, active: true, ...o });
 export const graphOf = (id) => {
   const base = [grant({ kind: 'ROLE', itemId: 'ROLEUSER', itemName: 'User', accountId: id, source: 'DEFAULT' })];
@@ -24,6 +24,8 @@ export const graphOf = (id) => {
     grant({ kind: 'PAINT', itemId: 'PAINT2', itemName: 'Aurora', accountId: id, source: 'CODE', codeBatchId: 'BATCH1', codeBatchName: 'Launch week', grantedAt: '2026-11-10T08:00:00.000Z' }),
     grant({ kind: 'BADGE', itemId: 'BADGE2', itemName: 'Event host', accountId: id, source: 'STAFF', grantedBy: '01JD8X0000000000000000OAK1', grantedAt: '2026-11-03T12:00:00.000Z', revokedAt: '2026-11-09T12:00:00.000Z', revokedBy: ME_ID, revokeReason: 'Event over', active: false }),
     grant({ kind: 'PAINT', itemId: 'PAINT3', itemName: 'Ember', accountId: id, source: 'PURCHASE', orderId: 'ORDER2', orderName: 'Ember collector', orderStatus: 'refunded', grantedAt: '2026-11-11T10:00:00.000Z', revokedAt: '2026-11-12T10:00:00.000Z', revokeReason: 'Order refunded', active: false }),
+    grant({ kind: 'BADGE', itemId: 'BADGE3', itemName: 'Half year', accountId: id, source: 'SUBSCRIBER', rewardId: '01JD8XSRW000000000000000003', rewardMonths: 6, months: 7, grantedAt: '2026-12-02T10:00:00.000Z' }),
+    grant({ kind: 'PAINT', itemId: 'PAINT4', itemName: 'Welcome glow', accountId: id, source: 'SUBSCRIBER', rewardId: '01JD8XSRW000000000000000001', rewardMonths: 0, months: 1, grantedAt: '2026-12-01T10:00:00.000Z' }),
     ...richGraph(id),
     ...base,
   ];

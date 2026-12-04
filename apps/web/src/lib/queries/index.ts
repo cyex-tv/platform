@@ -16,6 +16,7 @@ export * from './admin-users';
 export * from './audit';
 export * from './emote-pages';
 export * from './cosmetics';
+export * from './subscriber-rewards';
 export * from './profile';
 export * from './activity';
 export * from './shop';

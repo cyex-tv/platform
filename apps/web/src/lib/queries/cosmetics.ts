@@ -155,6 +155,10 @@ export const MY_COSMETICS = graphql(`
       paintId
       subscribed
       subscriptionEndsAt
+      lockedBadgeIds
+      lockedPaintIds
+      rewardBadgeIds
+      rewardPaintIds
     }
   }
 `);

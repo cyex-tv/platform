@@ -175,6 +175,8 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM cosmetic_selections WHERE account_id = $1",
         "DELETE FROM badge_entitlements WHERE account_id = $1",
         "DELETE FROM paint_entitlements WHERE account_id = $1",
+        // What subscriber rewards gave it (ADR 0050).
+        "DELETE FROM subscriber_reward_grants WHERE account_id = $1",
         // Event sets it earned (ADR 0044).
         "DELETE FROM event_set_holders WHERE account_id = $1",
         "DELETE FROM notifications WHERE account_id = $1",

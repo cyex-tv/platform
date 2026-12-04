@@ -96,6 +96,8 @@ const STAFF: &[&str] = &[
     "events",
     "eventHolders",
     "globalSets",
+    "subscriberRewards",
+    "subscriberRewardPreview",
     // Mutations.
     "createBadge",
     "updateBadge",
@@ -155,6 +157,11 @@ const STAFF: &[&str] = &[
     "setActiveGlobalSet",
     "scheduleGlobalSet",
     "cancelGlobalSetSchedule",
+    "createSubscriberReward",
+    "updateSubscriberReward",
+    "deleteSubscriberReward",
+    "pushSubscriberReward",
+    "runSubscriberRewards",
 ];
 
 /// Staff mutations that check their input before the caller's permission (cheap checks first):

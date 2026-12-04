@@ -45,6 +45,7 @@ pub mod sessions;
 pub mod sets;
 pub mod shop;
 pub mod staff;
+pub mod subscriber_rewards;
 pub mod subscriptions;
 #[cfg(feature = "testing")]
 pub mod testing;

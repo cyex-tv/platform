@@ -2,6 +2,7 @@
 // source (a staff member, an order, a code batch, the User role, the owner list), then what came
 // from it. Pure, so the shape is unit-tested; the page draws it and offers a list beside it.
 import type { GrantKind, GrantSource } from '$lib/gql/graphql';
+import { rewardNote, stepHref } from './subscriber-rewards';
 
 export type Grant = {
   kind: `${GrantKind}`;
@@ -17,6 +18,10 @@ export type Grant = {
   orderStatus?: string | null;
   codeBatchId?: string | null;
   codeBatchName?: string | null;
+  /** A subscriber reward (ADR 0050): the step, its months and the account's months then. */
+  rewardId?: string | null;
+  rewardMonths?: number | null;
+  months?: number | null;
   revokedAt?: string | null;
   revokedBy?: string | null;
   revokeReason?: string | null;
@@ -34,7 +39,7 @@ export type Branch = {
 };
 
 const KIND_ORDER: Grant['kind'][] = ['ROLE', 'BADGE', 'PAINT', 'EVENT_SET'];
-const SOURCE_ORDER: Grant['source'][] = ['OWNER', 'DEFAULT', 'ALL_COSMETICS', 'STAFF', 'PURCHASE', 'CODE', 'EVENT'];
+const SOURCE_ORDER: Grant['source'][] = ['OWNER', 'DEFAULT', 'ALL_COSMETICS', 'STAFF', 'PURCHASE', 'CODE', 'EVENT', 'SUBSCRIBER'];
 
 export const KIND_LABEL: Record<Grant['kind'], string> = { ROLE: 'Role', BADGE: 'Badge', PAINT: 'Paint', EVENT_SET: 'Event set' };
 
@@ -55,6 +60,10 @@ function branchOf(g: Grant, by: 'source' | 'account'): Omit<Branch, 'grants'> {
         : { key: 'code', source: g.source, label: 'Redeem code' };
     case 'EVENT':
       return { key: 'event', source: g.source, label: 'Event' };
+    case 'SUBSCRIBER':
+      return g.rewardId
+        ? { key: `r:${g.rewardId}`, source: g.source, label: rewardNote(g) ?? 'Subscriber reward', href: stepHref(g.rewardId) }
+        : { key: 'subscriber', source: g.source, label: 'Subscriber reward' };
     case 'ALL_COSMETICS':
       return { key: 'all-cosmetics', source: g.source, label: 'All cosmetics' };
     default:
@@ -110,11 +119,12 @@ export const SOURCE_LABEL: Record<Grant['source'], string> = {
   DEFAULT: 'All accounts',
   OWNER: 'Owner list',
   ALL_COSMETICS: 'All cosmetics',
+  SUBSCRIBER: 'Subscriber reward',
 };
 
 /** The source with its order or code batch: `Bought · Supporter pack`. */
 export function how(g: Grant): string {
-  const extra = g.orderName ?? g.codeBatchName ?? null;
+  const extra = g.orderName ?? g.codeBatchName ?? rewardNote(g);
   return extra ? `${SOURCE_LABEL[g.source]} · ${extra}` : SOURCE_LABEL[g.source];
 }
 

@@ -66,7 +66,7 @@ pub const SHADOW_RADIUS_MAX: f64 = 16.0;
 // Errors
 
 /// Cosmetics writes per account (ADR 0015).
-fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
+pub(crate) fn rate_limited(state: &AppState, caller: &Caller) -> ApiResult<()> {
     limited_as(
         state,
         AccountLimit::Cosmetics,
@@ -447,7 +447,7 @@ async fn one_paint(conn: &mut PgConnection, cdn: &str, id: Uuid) -> ApiResult<Pa
         .ok_or_else(not_found)
 }
 
-fn summary(map: &HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountSummary {
+pub(crate) fn summary(map: &HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountSummary {
     match map.get(&id) {
         Some(s) => AccountSummary {
             id: ids::to_text(s.account_id),
@@ -521,12 +521,12 @@ pub(crate) async fn announce_release(
     publish_cosmetic(conn, EventType::CosmeticUpdated, kind, id, Some(body)).await
 }
 
-/// `user.cosmetics_updated` on every identity of the account.
-pub(crate) async fn publish_selection(
-    conn: &mut PgConnection,
-    account: Uuid,
-    (badge, paint): (Option<Uuid>, Option<Uuid>),
-) -> ApiResult<()> {
+/// `user.cosmetics_updated` on every identity of the account, with what it shows now: a locked
+/// pick (ADR 0047, 0050) goes out as none, so a lapsed subscriber's reward never reaches chat.
+pub(crate) async fn publish_selection(conn: &mut PgConnection, account: Uuid) -> ApiResult<()> {
+    let (badge, paint) = db::shown_selection(&mut *conn, account)
+        .await
+        .map_err(db_error)?;
     let topics: Vec<String> = accounts::identities(conn, account)
         .await
         .map_err(db_error)?
@@ -748,6 +748,20 @@ async fn owned_of(
         .await
         .map_err(db_error)?;
     let summaries = reads::summaries(conn, &[account]).await.map_err(db_error)?;
+    // Locked ones (ADR 0047, 0050): listed greyed out, not pickable.
+    let texts = |v: Vec<Uuid>| v.into_iter().map(ids::to_text).collect::<Vec<_>>();
+    let locked_badges = db::locked_ids(conn, CosmeticKind::Badge, account)
+        .await
+        .map_err(db_error)?;
+    let locked_paints = db::locked_ids(conn, CosmeticKind::Paint, account)
+        .await
+        .map_err(db_error)?;
+    let reward_badges = db::reward_ids(conn, CosmeticKind::Badge, account)
+        .await
+        .map_err(db_error)?;
+    let reward_paints = db::reward_ids(conn, CosmeticKind::Paint, account)
+        .await
+        .map_err(db_error)?;
     Ok(OwnedCosmetics {
         account: summary(&summaries, account),
         badges,
@@ -756,6 +770,10 @@ async fn owned_of(
         paint_id: paint.map(ids::to_text),
         subscribed,
         subscription_ends_at: ends.map(time),
+        locked_badge_ids: texts(locked_badges),
+        locked_paint_ids: texts(locked_paints),
+        reward_badge_ids: texts(reward_badges),
+        reward_paint_ids: texts(reward_paints),
     })
 }
 
@@ -800,6 +818,9 @@ pub async fn select(
     let account = subject(&mut conn, caller, owner_id).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = db::selection(&mut tx, account).await.map_err(db_error)?;
+    let shown_before = db::shown_selection(&mut tx, account)
+        .await
+        .map_err(db_error)?;
     let after = (picked(before.0, badge)?, picked(before.1, paint)?);
     for (kind, id) in [
         (CosmeticKind::Badge, after.0),
@@ -816,34 +837,20 @@ pub async fn select(
             ));
         }
     }
-    // Picking a subscriber-only cosmetic needs a subscription (ADR 0047), even when it is the
-    // stored pick already (it shows as none while they aren't one). A field left out keeps its
-    // pick: that is never refused.
+    // Picking a locked cosmetic needs a subscription: a subscriber-only one (ADR 0047), or one
+    // held through a subscriber reward (ADR 0050), even when it is the stored pick already (it
+    // shows as none while locked). A field left out keeps its pick: that is never refused.
     let set = |pick: &Pick, id: Option<Uuid>| matches!(pick, Pick::Set(_)).then_some(id).flatten();
     let newly = [
         (CosmeticKind::Badge, set(badge, after.0)),
         (CosmeticKind::Paint, set(paint, after.1)),
     ];
-    let mut subscribed = None;
     for (kind, id) in newly {
         let Some(id) = id else { continue };
-        if !db::requires_subscription(&mut tx, kind, id)
+        if db::locked(&mut tx, kind, account, id)
             .await
             .map_err(db_error)?
         {
-            continue;
-        }
-        let ok = match subscribed {
-            Some(v) => v,
-            None => {
-                let v = subscriptions::is_subscriber(&mut tx, account)
-                    .await
-                    .map_err(db_error)?;
-                subscribed = Some(v);
-                v
-            }
-        };
-        if !ok {
             return Err(subscription_required());
         }
     }
@@ -851,10 +858,14 @@ pub async fn select(
         db::select(&mut tx, account, after.0, after.1)
             .await
             .map_err(db_error)?;
-        publish_selection(&mut tx, account, after).await?;
-        // The owner's own picks are audited too: they are on their public activity feed.
+        publish_selection(&mut tx, account).await?;
+        // The owner's own picks are audited too: they are on their public activity feed, so it
+        // records what shows (a locked pick as none), like the event.
+        let shown_after = db::shown_selection(&mut tx, account)
+            .await
+            .map_err(db_error)?;
         let show = |(b, p): (Option<Uuid>, Option<Uuid>)| json!({ "badge_id": b.map(ids::to_text), "paint_id": p.map(ids::to_text) });
-        let mut after_json = show(after);
+        let mut after_json = show(shown_after);
         if account != caller.account_id {
             after_json["via"] = json!("account_editor");
         }
@@ -862,7 +873,7 @@ pub async fn select(
             &mut tx,
             caller.account_id,
             Audit::new("cosmetics.selected", "account", &ids::to_text(account))
-                .change(Some(show(before)), Some(after_json))
+                .change(Some(show(shown_before)), Some(after_json))
                 .subject(Some(account)),
         )
         .await?;
@@ -1607,7 +1618,7 @@ pub(crate) async fn revoke_in(
     };
     let after = db::selection(&mut *tx, account).await.map_err(db_error)?;
     if after != before {
-        publish_selection(&mut *tx, account, after).await?;
+        publish_selection(&mut *tx, account).await?;
     }
     record_audit(
         &mut *tx,
@@ -1703,7 +1714,7 @@ pub async fn set_all_cosmetics(
     if changed {
         let after = db::selection(&mut tx, account).await.map_err(db_error)?;
         if after != before {
-            publish_selection(&mut tx, account, after).await?;
+            publish_selection(&mut tx, account).await?;
         }
         record_audit(
             &mut tx,

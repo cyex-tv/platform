@@ -10,6 +10,7 @@
   import { date } from '$lib/format';
   import AccountLink from './AccountLink.svelte';
   import { branches, KIND_LABEL, SOURCE_LABEL, type Grant } from './graph';
+  import { rewardNote } from './subscriber-rewards';
 
   let {
     grants,
@@ -61,7 +62,7 @@
               <button type="button" class="leaf" data-item={i} aria-current={picked === i ? 'true' : undefined} tabindex={i === first ? 0 : -1} onclick={() => onpick?.(i)}>
                 <span class="kind adm-flags"><span>{KIND_LABEL[g.kind]}</span></span>
                 <span class="what">
-                  {#if by === 'source'}<bdi>{g.itemName || 'Deleted'}</bdi>{:else}<span>{SOURCE[g.source]}{#if g.orderName} · {g.orderName}{/if}{#if g.codeBatchName} · {g.codeBatchName}{/if}</span>{/if}
+                  {#if by === 'source'}<bdi>{g.itemName || 'Deleted'}</bdi>{:else}<span>{SOURCE[g.source]}{#if g.orderName} · {g.orderName}{/if}{#if g.codeBatchName} · {g.codeBatchName}{/if}{#if g.rewardMonths != null} · {rewardNote(g)}{/if}</span>{/if}
                 </span>
                 {#if !g.active}<span class="adm-flags"><span class="warn">Revoked</span></span>{/if}
                 <span class="dt adm-num">{g.revokedAt ? date(g.revokedAt) : when(g)}</span>
@@ -80,7 +81,7 @@
         <tr class:gone={!g.active} data-row aria-selected={picked === at(g)} tabindex={at(g) === first ? 0 : -1} onclick={() => onpick?.(at(g))}
           onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onpick?.(at(g)); } }}>
           <td class="pk" data-l="Item"><span class="lead"><span class="ui-hint">{KIND_LABEL[g.kind]}</span> <bdi>{g.itemName || 'Deleted'}</bdi></span></td>
-          <td data-l={by === 'account' ? 'Holder' : 'Source'}>{#if by === 'account'}<AccountLink id={g.accountId} />{:else}{SOURCE[g.source]}{#if g.orderName} · {g.orderName}{/if}{#if g.codeBatchName} · {g.codeBatchName}{/if}{/if}</td>
+          <td data-l={by === 'account' ? 'Holder' : 'Source'}>{#if by === 'account'}<AccountLink id={g.accountId} />{:else}{SOURCE[g.source]}{#if g.orderName} · {g.orderName}{/if}{#if g.codeBatchName} · {g.codeBatchName}{/if}{#if g.rewardMonths != null} · {rewardNote(g)}{/if}{/if}</td>
           <td class="dim mono" data-l="Granted">{g.grantedAt ? date(g.grantedAt) : '-'}</td>
           <td data-l="By">{#if g.grantedBy}<AccountLink id={g.grantedBy} />{:else}-{/if}</td>
           <td class="mono" data-l="Revoked">{g.revokedAt ? date(g.revokedAt) : '-'}</td>

@@ -45,6 +45,7 @@ pub mod short_cache;
 pub mod site;
 pub mod staff;
 pub mod state;
+pub mod subscriber_rewards;
 pub mod subscription;
 pub mod top_people;
 pub mod transfers;

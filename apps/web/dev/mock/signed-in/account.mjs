@@ -5,12 +5,17 @@ import { ROLES } from '../roles.mjs';
 import { PERMISSIONS } from '../editors.mjs';
 import { err } from '../sets.mjs';
 import { state as imports } from '../imports.mjs';
+import { SUB_PERMS } from '../subscriber-rewards.mjs';
+
+// MOCK_SUB_PERMS (see subscriber-rewards.mjs) takes one of the two subscriber permissions away.
+const DROP = { rewards: ['cosmetics.subscriber_run'], run: ['cosmetics.subscriber_rewards'], none: ['cosmetics.subscriber_run', 'cosmetics.subscriber_rewards'] }[SUB_PERMS] ?? [];
+const MINE = PERMISSIONS.filter((p) => !DROP.includes(p));
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 export function signedInAccount(op, body, v, ADMIN) {
   switch (op) {
     case 'Me':
-      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? PERMISSIONS : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, importPromptSeen: imports.promptSeen, roles: MY_ROLES(ADMIN) } } };
+      return { data: { me: { id: ME_ID, createdAt: '2026-11-10T12:00:00.000Z', permissions: ADMIN ? MINE : ROLES.find((r) => r.builtIn === 'USER').permissions, identities: myIdentities(), displayPlatform: DISPLAY_PLATFORM, importPromptSeen: imports.promptSeen, roles: MY_ROLES(ADMIN) } } };
     case 'SetDisplayPlatform': {
       if (!IDENTITIES.some((i) => i.platform === v.platform)) return err('That platform isn’t linked to your account.', 'not_found');
       setDisplayPlatform(v.platform);

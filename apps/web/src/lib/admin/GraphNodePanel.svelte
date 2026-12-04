@@ -7,6 +7,7 @@
   import { dateTime } from '$lib/format';
   import AccountLink from './AccountLink.svelte';
   import { KIND_LABEL, SOURCE_LABEL, type Grant } from './graph';
+  import { rewardNote, stepHref } from './subscriber-rewards';
   import { NODE_LABEL, type GNode, type Graph } from './entitlement-graph';
 
   let { node, graph, grants, labelOf, onclose }: { node: GNode; graph: Graph; grants: Grant[]; labelOf: (n: GNode) => string; onclose: () => void } = $props();
@@ -62,6 +63,7 @@
         <dl class="adm-kv">
           <dt>Item</dt><dd class="txt">{KIND_LABEL[g.kind]}: <bdi>{g.itemName || 'Deleted'}</bdi></dd>
           <dt>Source</dt><dd class="txt">{SOURCE_LABEL[g.source]}</dd>
+          {#if g.rewardMonths != null}<dt>Reward</dt><dd class="txt">{#if g.rewardId}<a href={stepHref(g.rewardId)}>{rewardNote(g)}</a>{:else}{rewardNote(g)}{/if}</dd>{/if}
           {#if g.orderName}<dt>Order</dt><dd class="txt">{#if g.orderId}<a href="/admin/shop/orders?order={encodeURIComponent(g.orderId)}">{g.orderName}</a>{:else}{g.orderName}{/if}</dd>{/if}
           {#if g.codeBatchName}<dt>Code batch</dt><dd class="txt"><a href="/admin/shop/codes{g.codeBatchId ? `?batch=${encodeURIComponent(g.codeBatchId)}` : ''}">{g.codeBatchName}</a></dd>{/if}
           {#if holdersView}<dt>Holder</dt><dd class="txt"><AccountLink id={g.accountId} /></dd>{/if}

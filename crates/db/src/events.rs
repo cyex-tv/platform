@@ -535,7 +535,10 @@ pub async fn grant_cosmetic(
     let done = sqlx::query(&format!(
         "INSERT INTO {table} (account_id, {column}, source, reason, granted_by, event_id)
          VALUES ($1, $2, 'event', $3, $4, $5)
-         ON CONFLICT DO NOTHING"
+         ON CONFLICT (account_id, {column}) DO UPDATE
+            SET source = 'event', reason = EXCLUDED.reason, granted_by = EXCLUDED.granted_by,
+                event_id = EXCLUDED.event_id, granted_at = now()
+          WHERE {table}.source = 'subscriber'"
     ))
     .bind(account)
     .bind(cosmetic)

@@ -36,8 +36,13 @@
   let pending = 0;
 
   const match = (q: string) => (n: string) => n.toLowerCase().includes(q.trim().toLowerCase());
-  const isLocked = (owned: Owned, c: { requiresSubscription?: boolean | null }) => Boolean(c.requiresSubscription) && !owned.subscribed;
-  const LOCKED = 'Subscribers only';
+  // Locked: the API's own lists (subscriber-only ones and subscriber rewards, without a running
+  // subscription). An answer without the lists falls back to the subscriber-only rule.
+  const isLocked = (owned: Owned, kind: 'badge' | 'paint', c: { id: string; requiresSubscription?: boolean | null }) => {
+    const list = kind === 'badge' ? owned.lockedBadgeIds : owned.lockedPaintIds;
+    return list ? list.includes(c.id) : Boolean(c.requiresSubscription) && !owned.subscribed;
+  };
+  const LOCKED = 'Needs a running subscription';
 
   function choose(owned: Owned, kind: 'badge' | 'paint', id: string | null) {
     const cur = L.data ?? owned;
@@ -102,10 +107,10 @@
             </label>
           {/if}
           {#each badges as b (b.id)}
-            {@const locked = isLocked(owned, b)}
-            <label class="opt" class:on={owned.badgeId === b.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it while you have a subscription.` : undefined}>
+            {@const locked = isLocked(owned, 'badge', b)}
+            <label class="opt" class:on={owned.badgeId === b.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it again once you subscribe.` : undefined}>
               <input type="radio" name="badge" disabled={saving || locked} checked={owned.badgeId === b.id} onchange={() => choose(owned, 'badge', b.id)}
-                aria-describedby={locked ? 'cos-locked' : undefined} />
+                aria-label={locked ? `${b.name}, ${LOCKED.toLowerCase()}` : undefined} aria-describedby={locked ? 'cos-locked' : undefined} />
               <span class="dot" aria-hidden="true"></span><BadgeIcon badge={b} size={28} />
               <span class="lb"><bdi>{clean(b.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{LOCKED}</span>{/if}</span>
             </label>
@@ -138,8 +143,8 @@
             </label>
           {/if}
           {#each paints as p (p.id)}
-            {@const locked = isLocked(owned, p)}
-            <label class="opt" class:on={owned.paintId === p.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it while you have a subscription.` : undefined}>
+            {@const locked = isLocked(owned, 'paint', p)}
+            <label class="opt" class:on={owned.paintId === p.id} class:locked title={locked ? `${LOCKED}: you own it, and can show it again once you subscribe.` : undefined}>
               <input type="radio" name="paint" disabled={saving || locked} checked={owned.paintId === p.id} onchange={() => choose(owned, 'paint', p.id)}
                 aria-label={locked ? `${p.name}, ${LOCKED.toLowerCase()}` : p.name} aria-describedby={locked ? 'cos-locked' : undefined} />
               <span class="dot" aria-hidden="true"></span>
@@ -154,8 +159,8 @@
         </div>
       {/if}
     </section>
-    {#if owned.badges.some((b) => isLocked(owned, b)) || owned.paints.some((p) => isLocked(owned, p))}
-      <p class="lock-note" id="cos-locked"><Icon name="lock" size={13} />Locked ones need a subscription to show in chat. {mine ? 'You keep them' : 'They keep them'}, and can pick them once subscribed.</p>
+    {#if owned.badges.some((b) => isLocked(owned, 'badge', b)) || owned.paints.some((p) => isLocked(owned, 'paint', p))}
+      <p class="lock-note" id="cos-locked"><Icon name="lock" size={13} />Locked ones show in chat only with a running subscription. {mine ? 'You keep them' : 'They keep them'}.</p>
     {/if}
   {/snippet}
 </LoadGate>

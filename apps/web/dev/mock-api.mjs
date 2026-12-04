@@ -43,7 +43,9 @@ import { extensionRead, linkedNote } from './mock/extension.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
 import { DELETED, deletedHits, emoteChannelUses, lifecycleAnswer, deletedEmote } from './mock/emote-page.mjs';
+const SUBSCRIBER_OPS = /\b(subscriberRewards|subscriberRewardPreview|mySubscriberProgress|createSubscriberReward|updateSubscriberReward|deleteSubscriberReward|pushSubscriberReward|runSubscriberRewards)\b/;
 function newFields(q, v, session, admin = false) {
+  if (SUBSCRIBER_OPS.test(q)) return null;
   if (/\b(mySessions|myConsoleToken|createConsoleToken|unreadNotificationCount|revokeSession|revokeOtherSessions|signOutEverywhere|exportMyData|deleteAccount|markNotificationsRead)\b/.test(q))
     if (!session) return err('Sign in to use this.', 'signed_out');
   // Each handler answers one new field; an operation may ask for several, and for older ones too.
@@ -124,6 +126,11 @@ function answer(body, session, admin) {
 function baseAnswer(body, session, admin) {
   const q = body.query ?? '';
   const v = body.variables ?? {};
+  // The subscriber reward operations first: their answers carry fields named like the cosmetics ones.
+  if (session && SUBSCRIBER_OPS.test(q)) {
+    const out = signedIn(body, v, admin);
+    if (out) return out;
+  }
   const cosmetic = cosmeticsAnswer(q, v, session, admin);
   if (cosmetic) return cosmetic;
   const shop = shopAnswer(q, v, session, admin);

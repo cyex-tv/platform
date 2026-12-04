@@ -258,6 +258,20 @@ pub struct OwnedCosmetics {
     /// doesn't end).
     #[serde(default)]
     pub subscription_ends_at: Option<String>,
+    /// Owned badges that can't be shown or picked now (ADR 0050): subscriber-only ones without
+    /// a subscription, and ones held through a subscriber reward without a running subscription.
+    /// Listed greyed out: "Needs a running subscription".
+    #[serde(default)]
+    pub locked_badge_ids: Vec<String>,
+    /// Owned paints that can't be shown or picked now (as `lockedBadgeIds`).
+    #[serde(default)]
+    pub locked_paint_ids: Vec<String>,
+    /// Owned badges held through a subscriber reward (ADR 0050), locked or not.
+    #[serde(default)]
+    pub reward_badge_ids: Vec<String>,
+    /// Owned paints held through a subscriber reward (ADR 0050), locked or not.
+    #[serde(default)]
+    pub reward_paint_ids: Vec<String>,
 }
 
 /// How an account came to own a cosmetic: given by staff, bought in the shop (ADR 0016), from an
@@ -270,6 +284,9 @@ pub enum EntitlementSource {
     Purchase,
     Event,
     Code,
+    /// A subscriber reward (ADR 0050): kept forever, locked while the account has no running
+    /// subscription.
+    Subscriber,
 }
 
 impl EntitlementSource {
@@ -279,6 +296,7 @@ impl EntitlementSource {
             "purchase" => Some(Self::Purchase),
             "event" => Some(Self::Event),
             "code" => Some(Self::Code),
+            "subscriber" => Some(Self::Subscriber),
             _ => None,
         }
     }
@@ -414,4 +432,188 @@ mod tests {
         assert_eq!(CosmeticKind::parse("Badge"), None);
         assert_eq!(PaintKind::parse("url"), None);
     }
+}
+
+// Subscriber rewards (ADR 0050)
+
+/// Where a subscriber reward stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriberRewardState {
+    /// Not launched and no launch time: gives nothing.
+    Draft,
+    /// Launches by itself at the first run after `launchAt`.
+    Scheduled,
+    /// Launched: every run gives it to whoever qualifies.
+    Live,
+}
+
+/// One badge or paint in a reward.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriberRewardItem {
+    pub kind: CosmeticKind,
+    pub id: String,
+    pub name: String,
+    /// The badge, for its picture (`kind` badge).
+    pub badge: Option<Badge>,
+    /// The paint, for its swatch (`kind` paint).
+    pub paint: Option<Paint>,
+}
+
+/// A bundle of badges and paints given to subscribers with at least `minMonths` of subscribed
+/// time (a month is 30 days in total, not in a row). One per month step.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriberReward {
+    pub id: String,
+    /// 0: every subscriber.
+    pub min_months: u32,
+    /// Staff's own note.
+    pub note: Option<String>,
+    pub state: SubscriberRewardState,
+    /// When it launches by itself (RFC 3339); null without a time.
+    pub launch_at: Option<String>,
+    /// When it was launched; null until then.
+    pub launched_at: Option<String>,
+    pub items: Vec<SubscriberRewardItem>,
+    /// Accounts it gave at least one cosmetic to.
+    pub holders: u32,
+    /// Accounts that qualify now and still miss one of its cosmetics.
+    pub waiting: u32,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// What started a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriberRunTrigger {
+    /// The 00:00 or 12:00 Europe/Berlin run.
+    Schedule,
+    /// Staff's "Run now".
+    Manual,
+    /// Staff's "Push now" of one reward.
+    Push,
+}
+
+/// Where a run stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriberRunState {
+    Queued,
+    Running,
+    Done,
+    Failed,
+}
+
+/// One pass that gives subscriber rewards.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriberRewardRun {
+    pub id: String,
+    pub trigger: SubscriberRunTrigger,
+    pub state: SubscriberRunState,
+    /// The reward pushed (`PUSH`).
+    pub reward_id: Option<String>,
+    /// Who started it; null for the schedule.
+    pub requested_by: Option<AccountSummary>,
+    /// Scheduled rewards it launched.
+    pub launched: u32,
+    /// Cosmetics it gave.
+    pub given: u32,
+    /// Accounts it gave something to.
+    pub accounts: u32,
+    pub error: Option<String>,
+    pub created_at: String,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+}
+
+/// The Subscribers admin page in one read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriberRewardBoard {
+    /// By `minMonths`, every subscriber first.
+    pub rewards: Vec<SubscriberReward>,
+    /// Accounts with a running subscription now.
+    pub subscribers: u32,
+    /// Accounts that qualify for a launched reward and still miss something of it.
+    pub waiting: u32,
+    /// The next scheduled run (00:00 or 12:00 Europe/Berlin), RFC 3339.
+    pub next_run_at: String,
+    /// A run queued or running now; "Run now" and "Push now" wait for it.
+    pub open_run: Option<SubscriberRewardRun>,
+    /// The last 10 runs, newest first.
+    pub runs: Vec<SubscriberRewardRun>,
+}
+
+/// A badge or paint to put in a reward.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "SubscriberRewardItemInput"))]
+pub struct SubscriberRewardItemRef {
+    pub kind: CosmeticKind,
+    pub id: String,
+}
+
+/// When a reward launches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriberRewardLaunch {
+    /// Keep as draft (a launched reward can't go back: `reward_launched`).
+    Draft,
+    /// Launch now: given at the next run, or push it.
+    Now,
+    /// Launch at `launchAt`.
+    At,
+}
+
+/// A reward to create or change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "SubscriberRewardInput"))]
+pub struct SubscriberRewardInput {
+    /// 0 to 1200; 0 is every subscriber. One reward per step (`months_taken`).
+    pub min_months: u32,
+    /// Up to 200 characters; blank is none.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Up to 20 badges and paints, each in no other reward (`cosmetic_in_reward`).
+    pub items: Vec<SubscriberRewardItemRef>,
+    /// Left out on a change: unchanged. On create: draft.
+    #[serde(default)]
+    pub launch: Option<SubscriberRewardLaunch>,
+    /// With `launch: AT`: when (RFC 3339, in the future).
+    #[serde(default)]
+    pub launch_at: Option<String>,
+}
+
+/// What a reward would give now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriberRewardPreview {
+    /// Accounts that qualify now and miss at least one of the cosmetics.
+    pub accounts: u32,
+    /// Cosmetics that would be given.
+    pub cosmetics: u32,
+}
+
+/// The signed-in account's subscribed time and the launched steps (ADR 0050). Drafts and
+/// scheduled steps never show.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SubscriberProgress {
+    /// A running subscription now.
+    pub subscribed: bool,
+    /// Whole months of subscribed time so far (30 days each, in total).
+    pub months: u32,
+    /// The launched steps, in months, ascending.
+    pub steps: Vec<u32>,
+    /// The next launched step above `months`; null when none is left.
+    pub next_step: Option<u32>,
 }

@@ -17,6 +17,8 @@
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import { forgetCatalog, loadCatalog, type Badge } from '$lib/cosmetics/store.svelte';
   import { clean, count, iso } from '$lib/format';
+  import { loadGiven, type Given } from '$lib/admin/subscribers/given';
+  import { givenLine, stepHref } from '$lib/admin/subscriber-rewards';
   import { COSMETIC_IMAGE, CREATE_BADGE, DELETE_BADGE, ENTITLEMENTS, REMAKE_COSMETIC_IMAGE, UPDATE_BADGE } from '$lib/queries';
   import BadgeOriginal from '$lib/cosmetics/BadgeOriginal.svelte';
   import { badgeOriginal, lacksLadder, lacksOriginal } from '$lib/cosmetics/badgeFile';
@@ -33,6 +35,13 @@
 
   const manage = $derived(can('cosmetics.manage'));
   const grant = $derived(can('cosmetics.grant'));
+
+  // Given to subscribers by a reward step (ADR 0050): one read-only line, for staff who see the Subscribers page.
+  const seesRewards = can('cosmetics.subscriber_rewards') || can('cosmetics.subscriber_run');
+  let given = $state(new Map<string, Given>());
+  $effect(() => {
+    if (seesRewards) void loadGiven().then((m) => (given = m));
+  });
 
   const L = loader(async () => {
     forgetCatalog();
@@ -270,6 +279,7 @@
             <dt>Original</dt><dd class="txt ui-num">{originalText(b)}</dd>
             <dt>Sizes</dt><dd class="txt">{lacksLadder(b.image.files.map((f) => f.name)) ? 'Up to 72 px' : 'Up to 512 px'}</dd>
             <dt>Shown by</dt><dd class="txt">{b.requiresSubscription ? 'Subscribers only' : 'Every owner'}</dd>
+            {#if given.get(`BADGE:${b.id}`)}{@const g = given.get(`BADGE:${b.id}`)!}<dt>Reward</dt><dd class="txt"><a href={stepHref(g.id)}>{givenLine(g.minMonths)}</a></dd>{/if}
             <dt>ID</dt><dd class="mono">{b.id}</dd>
           </dl>
         </section>

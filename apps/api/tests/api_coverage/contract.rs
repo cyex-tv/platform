@@ -823,6 +823,48 @@ async fn every_site_operation_runs_against_the_real_api() {
     )
     .await;
 
+    // Subscriber rewards (ADR 0050): a step, its preview, run, push and removal.
+    let items = json!([{ "kind": "BADGE", "id": badge }, { "kind": "PAINT", "id": image_paint }]);
+    c.op(
+        os,
+        "SubscriberRewardPreview",
+        json!({ "minMonths": 6, "items": items }),
+    )
+    .await;
+    let step = c
+        .id(
+            os,
+            "CreateSubscriberReward",
+            json!({ "input": { "minMonths": 6, "note": "contract", "items": items, "launch": "DRAFT" } }),
+            "/createSubscriberReward/id",
+        )
+        .await;
+    c.op(
+        os,
+        "UpdateSubscriberReward",
+        json!({ "id": step, "input": { "minMonths": 3, "items": items, "launch": "NOW" } }),
+    )
+    .await;
+    let data = c.op(os, "SubscriberRewards", json!({})).await;
+    c.check(
+        data["subscriberRewards"]["rewards"][0]["state"] == "LIVE",
+        format!("SubscriberRewards: the step is live: {data}"),
+    );
+    c.op(os, "RunSubscriberRewards", json!({})).await;
+    // No worker here: the queued run is finished by hand so the push can queue its own.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE subscriber_reward_runs SET state = 'done' WHERE state = 'queued'")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    c.op(os, "PushSubscriberReward", json!({ "id": step }))
+        .await;
+    c.op(os, "MySubscriberProgress", json!({})).await;
+    c.op(os, "DeleteSubscriberReward", json!({ "id": step }))
+        .await;
+
     // The shop.
     let item_input = |name: &str| json!({ "name": name, "description": "A test item", "priceCents": 500, "currency": "EUR", "badgeIds": [badge], "paintIds": [], "visible": true, "sortOrder": 1 });
     let item = c

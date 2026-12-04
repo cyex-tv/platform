@@ -1,0 +1,1205 @@
+//! Subscriber rewards (ADR 0050): bundles of badges and paints given to subscribers with enough
+//! subscribed months, twice a day (00:00 and 12:00 Europe/Berlin), by staff at once, and to a
+//! new subscriber when their payment or code is handled.
+//!
+//! - A month is 30 days of subscribed time in total ([`MONTH_SECONDS`]): the union of the
+//!   account's periods, each clipped to now, refunded (revoked) ones left out. SQL:
+//!   `account_subscribed_months`; the same rule in Rust: [`subscribed_seconds`].
+//! - Giving is one set-based insert per reward ([`give`]): a record in `subscriber_reward_grants`
+//!   where there is none, and an entitlement with source `subscriber` where the account doesn't
+//!   own the cosmetic otherwise. Idempotent; each new entitlement notifies its account once.
+//! - Whether a held reward cosmetic is locked (no running subscription) is never stored; the
+//!   selection reads in `cosmetics` work it out.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc, Weekday};
+use cyex_tv_shared::model::{CosmeticKind, EventType};
+use serde_json::{Value, json};
+use sqlx::{FromRow, PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::error::{DbError, DbResult, unique_violation};
+use crate::ids::new_id;
+use crate::{audit, jobs, notifications, outbox};
+
+/// Seconds in one subscribed month.
+pub const MONTH_SECONDS: i64 = 30 * 86_400;
+/// The highest month step.
+pub const MAX_MONTHS: u32 = 1200;
+/// Most badges and paints in one reward.
+pub const MAX_ITEMS: usize = 20;
+/// The worker job that runs a pass.
+pub const RUN_JOB: &str = "subscriber_rewards.run";
+/// How many accounts one transaction of a run covers (each gets every reward it qualifies for).
+pub const BATCH: i64 = 1000;
+/// The session advisory lock a run holds ("SubRew" in ASCII).
+pub const LOCK_KEY: i64 = 0x5375_6252_6577;
+/// A run with no sign of life for this long (queued and never started, or no batch done) is
+/// marked failed, so the next can start.
+pub const STUCK_AFTER_HOURS: i64 = 2;
+
+// Pure rules
+
+/// One subscription period, as far as months are concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Period {
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    /// Ended by a refund: its days don't count.
+    pub revoked: bool,
+}
+
+/// Subscribed time up to `now`, in seconds: the union of the periods (overlaps once), each
+/// clipped to `now`, revoked ones left out.
+pub fn subscribed_seconds(periods: &[Period], now: DateTime<Utc>) -> i64 {
+    let mut spans: Vec<(DateTime<Utc>, DateTime<Utc>)> = periods
+        .iter()
+        .filter(|p| !p.revoked && p.starts_at < now && p.ends_at > p.starts_at)
+        .map(|p| (p.starts_at, p.ends_at.min(now)))
+        .collect();
+    spans.sort();
+    let mut total = 0;
+    let mut current: Option<(DateTime<Utc>, DateTime<Utc>)> = None;
+    for (start, end) in spans {
+        current = match current {
+            Some((s, e)) if start <= e => Some((s, e.max(end))),
+            Some((s, e)) => {
+                total += (e - s).num_seconds();
+                Some((start, end))
+            }
+            None => Some((start, end)),
+        };
+    }
+    if let Some((s, e)) = current {
+        total += (e - s).num_seconds();
+    }
+    total
+}
+
+/// Whole months in `seconds` of subscribed time.
+pub fn months_of(seconds: i64) -> u32 {
+    u32::try_from(seconds.max(0) / MONTH_SECONDS).unwrap_or(u32::MAX)
+}
+
+/// Whether an account gets a reward: it is launched, the account has a running subscription,
+/// and its months reach the step.
+pub fn qualifies(launched: bool, running: bool, months: u32, min_months: u32) -> bool {
+    launched && running && months >= min_months
+}
+
+/// `draft`, `scheduled` or `live`.
+pub fn state_of(
+    launch_at: Option<DateTime<Utc>>,
+    launched_at: Option<DateTime<Utc>>,
+) -> &'static str {
+    match (launched_at, launch_at) {
+        (Some(_), _) => "live",
+        (None, Some(_)) => "scheduled",
+        (None, None) => "draft",
+    }
+}
+
+fn last_sunday(year: i32, month: u32) -> NaiveDate {
+    let next = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1)
+    }
+    .unwrap_or(NaiveDate::MIN);
+    let mut day = next.pred_opt().unwrap_or(NaiveDate::MIN);
+    while day.weekday() != Weekday::Sun {
+        day = day.pred_opt().unwrap_or(NaiveDate::MIN);
+    }
+    day
+}
+
+/// Whether Berlin is on summer time at `at`: from the last Sunday of March to the last Sunday of
+/// October, 01:00 UTC both (the EU rule).
+pub fn berlin_is_summer(at: DateTime<Utc>) -> bool {
+    let year = at.year();
+    let start = Utc.from_utc_datetime(
+        &last_sunday(year, 3)
+            .and_hms_opt(1, 0, 0)
+            .unwrap_or_default(),
+    );
+    let end = Utc.from_utc_datetime(
+        &last_sunday(year, 10)
+            .and_hms_opt(1, 0, 0)
+            .unwrap_or_default(),
+    );
+    at >= start && at < end
+}
+
+/// Berlin's offset from UTC at `at`, in hours (1 in winter, 2 in summer).
+pub fn berlin_offset_hours(at: DateTime<Utc>) -> i64 {
+    if berlin_is_summer(at) { 2 } else { 1 }
+}
+
+/// The UTC instant of a Berlin wall-clock time. Only for times the clocks never skip or repeat
+/// (00:00 and 12:00 are never in the 02:00 to 03:00 change).
+fn berlin_to_utc(date: NaiveDate, hour: u32) -> DateTime<Utc> {
+    let local = Utc.from_utc_datetime(&date.and_hms_opt(hour, 0, 0).unwrap_or_default());
+    let summer = local - Duration::hours(2);
+    if berlin_is_summer(summer) {
+        summer
+    } else {
+        local - Duration::hours(1)
+    }
+}
+
+fn slots_around(now: DateTime<Utc>) -> Vec<DateTime<Utc>> {
+    let today = now.date_naive();
+    let mut out = Vec::with_capacity(8);
+    for offset in -1..=2 {
+        let day = today + Duration::days(offset);
+        for hour in [0, 12] {
+            out.push(berlin_to_utc(day, hour));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The latest 00:00 or 12:00 Europe/Berlin at or before `now`: the run that should have happened.
+pub fn due_slot(now: DateTime<Utc>) -> DateTime<Utc> {
+    slots_around(now)
+        .into_iter()
+        .filter(|s| *s <= now)
+        .max()
+        .unwrap_or(now)
+}
+
+/// The next 00:00 or 12:00 Europe/Berlin after `now`.
+pub fn next_slot(now: DateTime<Utc>) -> DateTime<Utc> {
+    slots_around(now)
+        .into_iter()
+        .find(|s| *s > now)
+        .unwrap_or(now + Duration::hours(12))
+}
+
+// Rewards
+
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct RewardRow {
+    pub id: Uuid,
+    pub min_months: i32,
+    pub note: Option<String>,
+    pub launch_at: Option<DateTime<Utc>>,
+    pub launched_at: Option<DateTime<Utc>>,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+const REWARD: &str =
+    "id, min_months, note, launch_at, launched_at, created_by, created_at, updated_at";
+
+/// One badge or paint of a reward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub reward_id: Uuid,
+    pub kind: CosmeticKind,
+    pub cosmetic_id: Uuid,
+}
+
+fn months_error(err: sqlx::Error) -> DbError {
+    match unique_violation(&err) {
+        Some("subscriber_rewards_months") => DbError::MonthsTaken,
+        Some(c) if c.starts_with("subscriber_reward_items_") => DbError::CosmeticInReward,
+        _ => match err.as_database_error() {
+            Some(db) if db.is_foreign_key_violation() => DbError::NotFound,
+            _ => err.into(),
+        },
+    }
+}
+
+/// Every reward, by month step.
+pub async fn list(conn: &mut PgConnection) -> DbResult<Vec<RewardRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {REWARD} FROM subscriber_rewards ORDER BY min_months, id"
+    ))
+    .fetch_all(conn)
+    .await?)
+}
+
+pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<RewardRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {REWARD} FROM subscriber_rewards WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Every reward's badges and paints (or one reward's), in the order they were added.
+pub async fn items(conn: &mut PgConnection, reward: Option<Uuid>) -> DbResult<Vec<Item>> {
+    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT reward_id, badge_id, paint_id FROM subscriber_reward_items
+          WHERE $1::uuid IS NULL OR reward_id = $1
+          ORDER BY added_at, badge_id NULLS LAST, paint_id",
+    )
+    .bind(reward)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(reward_id, badge, paint)| match (badge, paint) {
+            (Some(id), _) => Some(Item {
+                reward_id,
+                kind: CosmeticKind::Badge,
+                cosmetic_id: id,
+            }),
+            (None, Some(id)) => Some(Item {
+                reward_id,
+                kind: CosmeticKind::Paint,
+                cosmetic_id: id,
+            }),
+            _ => None,
+        })
+        .collect())
+}
+
+/// What a reward is to be.
+#[derive(Clone, Debug)]
+pub struct RewardFields<'a> {
+    pub min_months: i32,
+    pub note: Option<&'a str>,
+    pub launch_at: Option<DateTime<Utc>>,
+    /// Launch it now (sets `launched_at` when not launched yet).
+    pub launch_now: bool,
+}
+
+/// Makes a reward. `MonthsTaken` when the step has one.
+pub async fn create(
+    conn: &mut PgConnection,
+    fields: &RewardFields<'_>,
+    created_by: Uuid,
+) -> DbResult<RewardRow> {
+    sqlx::query_as(&format!(
+        "INSERT INTO subscriber_rewards (id, min_months, note, launch_at, launched_at, created_by)
+         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6)
+         RETURNING {REWARD}"
+    ))
+    .bind(new_id())
+    .bind(fields.min_months)
+    .bind(fields.note)
+    .bind(fields.launch_at)
+    .bind(fields.launch_now)
+    .bind(created_by)
+    .fetch_one(conn)
+    .await
+    .map_err(months_error)
+}
+
+/// Changes a reward. A launched one stays launched. `None` when it doesn't exist.
+pub async fn update(
+    conn: &mut PgConnection,
+    id: Uuid,
+    fields: &RewardFields<'_>,
+) -> DbResult<Option<RewardRow>> {
+    sqlx::query_as(&format!(
+        "UPDATE subscriber_rewards SET min_months = $2, note = $3,
+                launch_at = CASE WHEN launched_at IS NULL THEN $4 ELSE launch_at END,
+                launched_at = CASE WHEN launched_at IS NULL AND $5 THEN now() ELSE launched_at END,
+                updated_at = now()
+          WHERE id = $1
+          RETURNING {REWARD}"
+    ))
+    .bind(id)
+    .bind(fields.min_months)
+    .bind(fields.note)
+    .bind(fields.launch_at)
+    .bind(fields.launch_now)
+    .fetch_optional(conn)
+    .await
+    .map_err(months_error)
+}
+
+/// Puts exactly these cosmetics in a reward. Taken-out ones stay with whoever got them.
+/// `CosmeticInReward` when one is in another reward, `NotFound` for an unknown one.
+pub async fn set_items(
+    conn: &mut PgConnection,
+    reward: Uuid,
+    wanted: &[(CosmeticKind, Uuid)],
+) -> DbResult<()> {
+    let badges: Vec<Uuid> = wanted
+        .iter()
+        .filter(|(k, _)| *k == CosmeticKind::Badge)
+        .map(|(_, id)| *id)
+        .collect();
+    let paints: Vec<Uuid> = wanted
+        .iter()
+        .filter(|(k, _)| *k == CosmeticKind::Paint)
+        .map(|(_, id)| *id)
+        .collect();
+    sqlx::query(
+        "DELETE FROM subscriber_reward_items
+          WHERE reward_id = $1
+            AND NOT (coalesce(badge_id = ANY($2), false) OR coalesce(paint_id = ANY($3), false))",
+    )
+    .bind(reward)
+    .bind(&badges)
+    .bind(&paints)
+    .execute(&mut *conn)
+    .await?;
+    for (kind, id) in wanted {
+        let (badge, paint) = match kind {
+            CosmeticKind::Badge => (Some(*id), None),
+            CosmeticKind::Paint => (None, Some(*id)),
+        };
+        // Already in this reward: kept as it is (with its `added_at`).
+        let here: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM subscriber_reward_items
+                             WHERE reward_id = $1 AND (badge_id = $2 OR paint_id = $3))",
+        )
+        .bind(reward)
+        .bind(badge)
+        .bind(paint)
+        .fetch_one(&mut *conn)
+        .await?;
+        if here {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO subscriber_reward_items (reward_id, badge_id, paint_id) VALUES ($1, $2, $3)",
+        )
+        .bind(reward)
+        .bind(badge)
+        .bind(paint)
+        .execute(&mut *conn)
+        .await
+        .map_err(months_error)?;
+    }
+    Ok(())
+}
+
+/// Removes a reward. What it gave stays (the records lose their reward). False when it didn't
+/// exist.
+pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
+    let done = sqlx::query("DELETE FROM subscriber_rewards WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Launches a reward now. `None` when it doesn't exist; `Some(false)` when it was live already.
+pub async fn launch_now(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<bool>> {
+    let before: Option<Option<DateTime<Utc>>> =
+        sqlx::query_scalar("SELECT launched_at FROM subscriber_rewards WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    match before {
+        None => Ok(None),
+        Some(Some(_)) => Ok(Some(false)),
+        Some(None) => {
+            sqlx::query(
+                "UPDATE subscriber_rewards SET launched_at = now(), updated_at = now() WHERE id = $1",
+            )
+            .bind(id)
+            .execute(conn)
+            .await?;
+            Ok(Some(true))
+        }
+    }
+}
+
+/// Launches the scheduled rewards whose time has come. Returns their IDs.
+pub async fn launch_due(conn: &mut PgConnection) -> DbResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "UPDATE subscriber_rewards SET launched_at = now(), updated_at = now()
+          WHERE launched_at IS NULL AND launch_at <= now()
+          RETURNING id",
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+// Who qualifies
+
+/// Live accounts with a running subscription period, with their months (`$1`: one account or
+/// all). The SQL every count and every give starts from.
+const ELIGIBLE: &str = "SELECT a.id AS account_id, account_subscribed_months(a.id) AS months
+       FROM accounts a
+      WHERE a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+        AND ($1::uuid IS NULL OR a.id = $1)
+        AND a.id IN (SELECT s.account_id FROM account_subscriptions s
+                      WHERE s.revoked_at IS NULL AND s.starts_at <= now() AND s.ends_at > now())";
+
+/// One page of [`ELIGIBLE`] for a run, by account ID after `$1` (none: from the start), at most
+/// `$2` accounts. Months are worked out only for the accounts of the page.
+const ELIGIBLE_PAGE: &str = "SELECT p.id AS account_id, account_subscribed_months(p.id) AS months
+       FROM (SELECT a.id FROM accounts a
+              WHERE a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+                AND ($1::uuid IS NULL OR a.id > $1)
+                AND EXISTS (SELECT 1 FROM account_subscriptions s
+                             WHERE s.account_id = a.id AND s.revoked_at IS NULL
+                               AND s.starts_at <= now() AND s.ends_at > now())
+              ORDER BY a.id
+              LIMIT $2) p
+      ORDER BY p.id";
+
+/// Whether the account has given record for the item `i`.
+const NOT_GIVEN: &str = "NOT EXISTS (SELECT 1 FROM subscriber_reward_grants g
+                    WHERE g.account_id = e.account_id
+                      AND (g.badge_id = i.badge_id OR g.paint_id = i.paint_id))";
+
+/// Accounts with a running subscription now.
+pub async fn running_subscribers(conn: &mut PgConnection) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(DISTINCT s.account_id) FROM account_subscriptions s
+           JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL
+          WHERE s.revoked_at IS NULL AND s.starts_at <= now() AND s.ends_at > now()",
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Per reward: accounts it gave something to.
+pub async fn holders(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, i64>> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT reward_id, count(DISTINCT account_id) FROM subscriber_reward_grants
+          WHERE reward_id IS NOT NULL GROUP BY reward_id",
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Per reward (launched or not): accounts that qualify by months now and miss one of its
+/// cosmetics.
+pub async fn waiting(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, i64>> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(&format!(
+        "WITH e AS ({ELIGIBLE})
+         SELECT r.id, count(DISTINCT e.account_id)
+           FROM subscriber_rewards r
+           JOIN subscriber_reward_items i ON i.reward_id = r.id
+           JOIN e ON e.months >= r.min_months
+          WHERE {NOT_GIVEN}
+          GROUP BY r.id"
+    ))
+    .bind(None::<Uuid>)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Accounts a launched reward is waiting to give something to.
+pub async fn waiting_total(conn: &mut PgConnection) -> DbResult<i64> {
+    Ok(sqlx::query_scalar(&format!(
+        "WITH e AS ({ELIGIBLE})
+         SELECT count(DISTINCT e.account_id)
+           FROM subscriber_rewards r
+           JOIN subscriber_reward_items i ON i.reward_id = r.id
+           JOIN e ON e.months >= r.min_months
+          WHERE r.launched_at IS NOT NULL AND {NOT_GIVEN}"
+    ))
+    .bind(None::<Uuid>)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// What a reward of `min_months` with these cosmetics would give now: (accounts, cosmetics).
+pub async fn preview(
+    conn: &mut PgConnection,
+    min_months: i32,
+    wanted: &[(CosmeticKind, Uuid)],
+) -> DbResult<(i64, i64)> {
+    let badges: Vec<Uuid> = wanted
+        .iter()
+        .filter(|(k, _)| *k == CosmeticKind::Badge)
+        .map(|(_, id)| *id)
+        .collect();
+    let paints: Vec<Uuid> = wanted
+        .iter()
+        .filter(|(k, _)| *k == CosmeticKind::Paint)
+        .map(|(_, id)| *id)
+        .collect();
+    Ok(sqlx::query_as(&format!(
+        "WITH e AS ({ELIGIBLE}),
+              i AS (SELECT b AS badge_id, NULL::uuid AS paint_id FROM unnest($3::uuid[]) b
+                    UNION ALL
+                    SELECT NULL::uuid, p FROM unnest($4::uuid[]) p)
+         SELECT count(DISTINCT e.account_id), count(*)
+           FROM e CROSS JOIN i
+          WHERE e.months >= $2 AND {NOT_GIVEN}"
+    ))
+    .bind(None::<Uuid>)
+    .bind(min_months)
+    .bind(&badges)
+    .bind(&paints)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// An account's subscribed months now.
+pub async fn months_of_account(conn: &mut PgConnection, account: Uuid) -> DbResult<u32> {
+    let months: i32 = sqlx::query_scalar("SELECT account_subscribed_months($1)")
+        .bind(account)
+        .fetch_one(conn)
+        .await?;
+    Ok(u32::try_from(months).unwrap_or(0))
+}
+
+/// The launched steps, ascending.
+pub async fn launched_steps(conn: &mut PgConnection) -> DbResult<Vec<u32>> {
+    let rows: Vec<i32> = sqlx::query_scalar(
+        "SELECT min_months FROM subscriber_rewards WHERE launched_at IS NOT NULL ORDER BY min_months",
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|m| u32::try_from(m).ok())
+        .collect())
+}
+
+// Giving
+
+/// One cosmetic a reward gave an account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Given {
+    pub account_id: Uuid,
+    pub kind: CosmeticKind,
+    pub cosmetic_id: Uuid,
+    /// The account's months then.
+    pub months: i32,
+    /// It made an entitlement (the account didn't own it otherwise): notified.
+    pub new: bool,
+}
+
+/// One ledger row a run wrote: account, badge, paint, months, newly held.
+type GivenRow = (Uuid, Option<Uuid>, Option<Uuid>, i32, bool);
+
+/// Accounts that qualify for rewards, with their months: (account, months).
+pub type Eligible = Vec<(Uuid, i32)>;
+
+/// One account's [`Eligible`] row (none without a running period).
+pub async fn eligible_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Eligible> {
+    Ok(sqlx::query_as(ELIGIBLE)
+        .bind(account)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// One page of the accounts that qualify, by account ID after `after`, at most `limit`.
+pub async fn eligible_page(
+    conn: &mut PgConnection,
+    after: Option<Uuid>,
+    limit: i64,
+) -> DbResult<Eligible> {
+    Ok(sqlx::query_as(ELIGIBLE_PAGE)
+        .bind(after)
+        .bind(limit)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// Gives one launched reward to the accounts of `eligible` whose months reach it. Records first,
+/// then the entitlements; each new entitlement notifies its account once. Safe to run twice and
+/// side by side (`ON CONFLICT DO NOTHING`).
+pub async fn give(
+    conn: &mut PgConnection,
+    reward: &RewardRow,
+    eligible: &[(Uuid, i32)],
+) -> DbResult<Vec<Given>> {
+    if reward.launched_at.is_none() || eligible.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (accounts, months): (Vec<Uuid>, Vec<i32>) = eligible.iter().copied().unzip();
+    let reason = if reward.min_months == 0 {
+        "Subscriber reward".to_owned()
+    } else {
+        format!("Subscriber reward: {} months", reward.min_months)
+    };
+    let rows: Vec<GivenRow> = sqlx::query_as(&format!(
+        "WITH e AS (SELECT * FROM unnest($1::uuid[], $4::int[]) AS e(account_id, months)),
+         want AS (
+             SELECT e.account_id, e.months, i.badge_id, i.paint_id
+               FROM e JOIN subscriber_reward_items i ON i.reward_id = $2
+              WHERE e.months >= $3 AND {NOT_GIVEN}
+         ),
+         given AS (
+             INSERT INTO subscriber_reward_grants (account_id, badge_id, paint_id, reward_id, months)
+             SELECT account_id, badge_id, paint_id, $2, months FROM want
+             ON CONFLICT DO NOTHING
+             RETURNING account_id, badge_id, paint_id, months
+         ),
+         nb AS (
+             INSERT INTO badge_entitlements (account_id, badge_id, source, reason)
+             SELECT account_id, badge_id, 'subscriber', $5 FROM given WHERE badge_id IS NOT NULL
+             ON CONFLICT DO NOTHING
+             RETURNING account_id, badge_id
+         ),
+         np AS (
+             INSERT INTO paint_entitlements (account_id, paint_id, source, reason)
+             SELECT account_id, paint_id, 'subscriber', $5 FROM given WHERE paint_id IS NOT NULL
+             ON CONFLICT DO NOTHING
+             RETURNING account_id, paint_id
+         )
+         SELECT g.account_id, g.badge_id, g.paint_id, g.months,
+                (nb.account_id IS NOT NULL OR np.account_id IS NOT NULL) AS new
+           FROM given g
+           LEFT JOIN nb ON nb.account_id = g.account_id AND nb.badge_id = g.badge_id
+           LEFT JOIN np ON np.account_id = g.account_id AND np.paint_id = g.paint_id"
+    ))
+    .bind(&accounts)
+    .bind(reward.id)
+    .bind(reward.min_months)
+    .bind(&months)
+    .bind(&reason)
+    .fetch_all(&mut *conn)
+    .await?;
+    let given: Vec<Given> = rows
+        .into_iter()
+        .filter_map(|(account_id, badge, paint, months, new)| {
+            let (kind, cosmetic_id) = match (badge, paint) {
+                (Some(id), _) => (CosmeticKind::Badge, id),
+                (None, Some(id)) => (CosmeticKind::Paint, id),
+                _ => return None,
+            };
+            Some(Given {
+                account_id,
+                kind,
+                cosmetic_id,
+                months,
+                new,
+            })
+        })
+        .collect();
+    tell(conn, reward, &given).await?;
+    Ok(given)
+}
+
+/// Notifies each account of each new entitlement, and announces cosmetics held for the first
+/// time on the public topic (clients add them to their catalog).
+async fn tell(conn: &mut PgConnection, reward: &RewardRow, given: &[Given]) -> DbResult<()> {
+    let mut names: HashMap<(CosmeticKind, Uuid), String> = HashMap::new();
+    let mut fresh: HashMap<(CosmeticKind, Uuid), i64> = HashMap::new();
+    for g in given.iter().filter(|g| g.new) {
+        *fresh.entry((g.kind, g.cosmetic_id)).or_default() += 1;
+    }
+    for (kind, id) in fresh.keys() {
+        let (parent, table, column) = match kind {
+            CosmeticKind::Badge => ("badges", "badge_entitlements", "badge_id"),
+            CosmeticKind::Paint => ("paints", "paint_entitlements", "paint_id"),
+        };
+        let (name, held): (String, i64) = sqlx::query_as(&format!(
+            "SELECT c.name, (SELECT count(*) FROM {table} e WHERE e.{column} = c.id)
+               FROM {parent} c WHERE c.id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .unwrap_or_default();
+        names.insert((*kind, *id), name);
+        if held > 0 && held == fresh[&(*kind, *id)] {
+            outbox::publish(
+                conn,
+                &outbox::NewEvent {
+                    event_type: EventType::CosmeticUpdated,
+                    topics: vec![outbox::COSMETICS_TOPIC.to_owned()],
+                    set_id: None,
+                    payload: json!({ "cosmetic_kind": kind.as_str(), "cosmetic_id": crate::ids::to_text(*id) }),
+                },
+            )
+            .await?;
+        }
+    }
+    for g in given.iter().filter(|g| g.new) {
+        let payload = json!({
+            "kind": g.kind.as_str(),
+            "cosmetic_id": crate::ids::to_text(g.cosmetic_id),
+            "name": names.get(&(g.kind, g.cosmetic_id)).cloned().unwrap_or_default(),
+            "via": "subscriber_reward",
+            "months": reward.min_months,
+        });
+        notifications::create(conn, g.account_id, "cosmetic.granted", &payload).await?;
+    }
+    Ok(())
+}
+
+/// Gives one account everything launched it qualifies for, now (a payment or a code just gave
+/// it a period). The same give the runs use, narrowed to the account. Call it in the
+/// transaction that made the period.
+pub async fn give_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Given>> {
+    let eligible = eligible_account(conn, account).await?;
+    let mut out = Vec::new();
+    if eligible.is_empty() {
+        return Ok(out);
+    }
+    for reward in list(conn).await? {
+        out.extend(give(conn, &reward, &eligible).await?);
+    }
+    Ok(out)
+}
+
+// Runs
+
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct RunRow {
+    pub id: Uuid,
+    pub trigger: String,
+    pub slot: Option<DateTime<Utc>>,
+    pub reward_id: Option<Uuid>,
+    pub requested_by: Option<Uuid>,
+    pub state: String,
+    pub launched: i32,
+    pub given: i32,
+    pub accounts: i32,
+    pub error: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    /// Last sign of life: set when it starts and after every batch.
+    pub heartbeat_at: Option<DateTime<Utc>>,
+}
+
+const RUN: &str = "id, trigger, slot, reward_id, requested_by, state, launched, given, accounts, \
+                   error, created_at, started_at, finished_at, heartbeat_at";
+
+/// Records a run and queues its job. `None` when a run is queued or running already (or the
+/// slot has its run). Call it in a transaction.
+pub async fn request_run(
+    conn: &mut PgConnection,
+    trigger: &str,
+    slot: Option<DateTime<Utc>>,
+    reward: Option<Uuid>,
+    requested_by: Option<Uuid>,
+) -> DbResult<Option<RunRow>> {
+    let run: Option<RunRow> = sqlx::query_as(&format!(
+        "INSERT INTO subscriber_reward_runs (id, trigger, slot, reward_id, requested_by)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT DO NOTHING
+         RETURNING {RUN}"
+    ))
+    .bind(new_id())
+    .bind(trigger)
+    .bind(slot)
+    .bind(reward)
+    .bind(requested_by)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(run) = &run {
+        jobs::enqueue(
+            conn,
+            RUN_JOB,
+            &json!({ "run_id": crate::ids::to_text(run.id) }),
+            3,
+        )
+        .await?;
+    }
+    Ok(run)
+}
+
+/// The scheduler's tick: marks stuck runs failed (no sign of life for [`STUCK_AFTER_HOURS`]),
+/// then records the run of the latest due slot
+/// when it has none (a slot missed while the worker was down is caught up here). Returns the
+/// run it queued.
+pub async fn tick(conn: &mut PgConnection, now: DateTime<Utc>) -> DbResult<Option<RunRow>> {
+    sqlx::query(
+        "UPDATE subscriber_reward_runs
+            SET state = 'failed', error = coalesce(error, 'stuck'), finished_at = now()
+          WHERE state IN ('queued', 'running')
+            AND coalesce(heartbeat_at, created_at) < now() - make_interval(hours => $1)",
+    )
+    .bind(i32::try_from(STUCK_AFTER_HOURS).unwrap_or(2))
+    .execute(&mut *conn)
+    .await?;
+    let slot = due_slot(now);
+    let has: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM subscriber_reward_runs WHERE slot = $1)")
+            .bind(slot)
+            .fetch_one(&mut *conn)
+            .await?;
+    if has {
+        return Ok(None);
+    }
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let run = request_run(&mut tx, "schedule", Some(slot), None, None).await?;
+    tx.commit().await?;
+    Ok(run)
+}
+
+pub async fn get_run(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<RunRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {RUN} FROM subscriber_reward_runs WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The run queued or running now, if any.
+pub async fn open_run(conn: &mut PgConnection) -> DbResult<Option<RunRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {RUN} FROM subscriber_reward_runs WHERE state IN ('queued', 'running')"
+    ))
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The latest runs, newest first.
+pub async fn runs(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<RunRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {RUN} FROM subscriber_reward_runs ORDER BY created_at DESC, id DESC LIMIT $1"
+    ))
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// What a run did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    pub launched: i32,
+    pub given: i32,
+    pub accounts: i32,
+}
+
+/// Runs a recorded run: launches scheduled rewards whose time has passed (a push launches its
+/// reward when asked), gives every launched reward (or the pushed one) in batches of [`BATCH`],
+/// and writes one audit entry with the counts. Holds a session advisory lock throughout;
+/// `Ok(None)` when another run holds it (try again later) or the run isn't open.
+pub async fn execute(pool: &PgPool, run_id: Uuid, last_try: bool) -> DbResult<Option<Outcome>> {
+    // The lock lives on a connection of its own, taken out of the pool: closing it releases the
+    // lock whatever happens.
+    let mut lock = pool.acquire().await?.detach();
+    let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(LOCK_KEY)
+        .fetch_one(&mut lock)
+        .await?;
+    if !got {
+        let _ = sqlx::Connection::close(lock).await;
+        return Ok(None);
+    }
+    let result = execute_locked(pool, run_id).await;
+    let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(LOCK_KEY)
+        .execute(&mut lock)
+        .await;
+    let _ = sqlx::Connection::close(lock).await;
+    if let Err(err) = &result {
+        let mut conn = pool.acquire().await?;
+        sqlx::query(
+            "UPDATE subscriber_reward_runs
+                SET error = $2,
+                    state = CASE WHEN $3 THEN 'failed' ELSE state END,
+                    finished_at = CASE WHEN $3 THEN now() ELSE finished_at END
+              WHERE id = $1",
+        )
+        .bind(run_id)
+        .bind(err.to_string())
+        .bind(last_try)
+        .execute(&mut *conn)
+        .await?;
+    }
+    result
+}
+
+/// Marks the run alive. False when it isn't running any more (failed as stuck meanwhile).
+async fn beat(conn: &mut PgConnection, run: Uuid) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE subscriber_reward_runs SET heartbeat_at = now() WHERE id = $1 AND state = 'running'",
+    )
+    .bind(run)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Ends a run that has nothing to do as failed, with why.
+async fn fail_run(conn: &mut PgConnection, run: Uuid, why: &str) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE subscriber_reward_runs SET state = 'failed', error = $2, finished_at = now()
+          WHERE id = $1 AND state = 'running'",
+    )
+    .bind(run)
+    .bind(why)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>> {
+    let mut conn = pool.acquire().await?;
+    let run: Option<RunRow> = sqlx::query_as(&format!(
+        "UPDATE subscriber_reward_runs
+            SET state = 'running', started_at = coalesce(started_at, now()), heartbeat_at = now()
+          WHERE id = $1 AND state IN ('queued', 'running')
+          RETURNING {RUN}"
+    ))
+    .bind(run_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(run) = run else {
+        return Ok(None);
+    };
+    // A push whose reward was deleted before it started: never a run of everything.
+    if run.trigger == "push" && run.reward_id.is_none() {
+        fail_run(&mut conn, run.id, "the pushed reward was deleted").await?;
+        return Ok(None);
+    }
+    let launched = launch_due(&mut conn).await?;
+    let wanted: Vec<Uuid> = list(&mut conn)
+        .await?
+        .into_iter()
+        .filter(|r| r.launched_at.is_some())
+        .filter(|r| run.reward_id.is_none() || run.reward_id == Some(r.id))
+        .map(|r| r.id)
+        .collect();
+    let mut outcome = Outcome {
+        launched: i32::try_from(launched.len()).unwrap_or(i32::MAX),
+        ..Outcome::default()
+    };
+    // Months are worked out once per account per run: one page of accounts at a time, each
+    // given every reward it qualifies for in one short transaction.
+    let mut after = None;
+    while !wanted.is_empty() {
+        let page = eligible_page(&mut conn, after, BATCH).await?;
+        let Some(last) = page.last() else {
+            break;
+        };
+        after = Some(last.0);
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        if !beat(&mut tx, run.id).await? {
+            return Ok(None);
+        }
+        // The rewards as they are now; a reward deleted meanwhile is skipped, and the key share
+        // lock keeps it from going away under this batch.
+        let rewards: Vec<RewardRow> = sqlx::query_as(&format!(
+            "SELECT {REWARD} FROM subscriber_rewards
+              WHERE id = ANY($1) AND launched_at IS NOT NULL
+              ORDER BY min_months, id
+              FOR KEY SHARE"
+        ))
+        .bind(&wanted)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut accounts = std::collections::HashSet::new();
+        for reward in &rewards {
+            for g in give(&mut tx, reward, &page).await? {
+                outcome.given += 1;
+                accounts.insert(g.account_id);
+            }
+        }
+        tx.commit().await?;
+        outcome.accounts += i32::try_from(accounts.len()).unwrap_or(i32::MAX);
+        if i64::try_from(page.len()).unwrap_or(i64::MAX) < BATCH {
+            break;
+        }
+    }
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let ended = sqlx::query(
+        "UPDATE subscriber_reward_runs
+            SET state = 'done', launched = $2, given = $3, accounts = $4, error = NULL,
+                finished_at = now(), heartbeat_at = now()
+          WHERE id = $1 AND state = 'running'",
+    )
+    .bind(run.id)
+    .bind(outcome.launched)
+    .bind(outcome.given)
+    .bind(outcome.accounts)
+    .execute(&mut *tx)
+    .await?;
+    if ended.rows_affected() == 0 {
+        // Failed as stuck meanwhile: what was given stays given, the run stays failed.
+        return Ok(None);
+    }
+    let after: Value = json!({
+        "trigger": run.trigger,
+        "reward_id": run.reward_id.map(crate::ids::to_text),
+        "launched": outcome.launched,
+        "launched_ids": launched.iter().map(|id| crate::ids::to_text(*id)).collect::<Vec<_>>(),
+        "given": outcome.given,
+        "accounts": outcome.accounts,
+    });
+    audit::write(
+        &mut tx,
+        &audit::NewEntry {
+            actor: run.requested_by,
+            action: "subscriber_rewards.run",
+            target_kind: "subscriber_reward_run",
+            target_id: &crate::ids::to_text(run.id),
+            before: None,
+            after: Some(after),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Some(outcome))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    fn p(start: &str, end: &str) -> Period {
+        Period {
+            starts_at: at(start),
+            ends_at: at(end),
+            revoked: false,
+        }
+    }
+
+    #[test]
+    fn months_count_total_time_once_across_gaps_and_overlaps() {
+        let now = at("2027-06-01T00:00:00Z");
+        // 30 days, a gap, then 30 more: two months, not in a row.
+        let gaps = [
+            p("2027-01-01T00:00:00Z", "2027-01-31T00:00:00Z"),
+            p("2027-03-01T00:00:00Z", "2027-03-31T00:00:00Z"),
+        ];
+        assert_eq!(months_of(subscribed_seconds(&gaps, now)), 2);
+        // Overlapping periods count once: 1 Jan to 15 Feb is 45 days, one month.
+        let overlap = [
+            p("2027-01-01T00:00:00Z", "2027-01-31T00:00:00Z"),
+            p("2027-01-20T00:00:00Z", "2027-02-15T00:00:00Z"),
+        ];
+        assert_eq!(subscribed_seconds(&overlap, now), 45 * 86_400);
+        assert_eq!(months_of(45 * 86_400), 1);
+        // A period still running counts up to now only; one to come counts nothing.
+        let running = [
+            p("2027-05-02T00:00:00Z", "2027-07-01T00:00:00Z"),
+            p("2027-07-01T00:00:00Z", "2027-08-01T00:00:00Z"),
+        ];
+        assert_eq!(subscribed_seconds(&running, now), 30 * 86_400);
+        assert_eq!(months_of(30 * 86_400 - 1), 0);
+        assert_eq!(subscribed_seconds(&[], now), 0);
+    }
+
+    #[test]
+    fn a_refunded_period_counts_nothing() {
+        let now = at("2027-06-01T00:00:00Z");
+        let mut refunded = p("2027-02-01T00:00:00Z", "2027-03-03T00:00:00Z");
+        refunded.revoked = true;
+        let periods = [p("2027-01-01T00:00:00Z", "2027-01-31T00:00:00Z"), refunded];
+        assert_eq!(subscribed_seconds(&periods, now), 30 * 86_400);
+    }
+
+    #[test]
+    fn who_qualifies() {
+        assert!(qualifies(true, true, 6, 6));
+        assert!(qualifies(true, true, 7, 0));
+        assert!(!qualifies(true, true, 5, 6));
+        assert!(!qualifies(false, true, 12, 6), "not launched");
+        assert!(!qualifies(true, false, 12, 6), "no running subscription");
+    }
+
+    #[test]
+    fn states_follow_the_two_times() {
+        let t = Some(at("2027-01-01T00:00:00Z"));
+        assert_eq!(state_of(None, None), "draft");
+        assert_eq!(state_of(t, None), "scheduled");
+        assert_eq!(state_of(t, t), "live");
+        assert_eq!(state_of(None, t), "live");
+    }
+
+    #[test]
+    fn berlin_summer_time_follows_the_eu_rule() {
+        // 2027: summer time from Sunday 28 March to Sunday 31 October, 01:00 UTC.
+        assert!(!berlin_is_summer(at("2027-03-28T00:59:59Z")));
+        assert!(berlin_is_summer(at("2027-03-28T01:00:00Z")));
+        assert!(berlin_is_summer(at("2027-10-31T00:59:59Z")));
+        assert!(!berlin_is_summer(at("2027-10-31T01:00:00Z")));
+        assert_eq!(berlin_offset_hours(at("2027-01-15T12:00:00Z")), 1);
+        assert_eq!(berlin_offset_hours(at("2027-07-15T12:00:00Z")), 2);
+        // 2026: 29 March and 25 October.
+        assert!(berlin_is_summer(at("2026-03-29T01:00:00Z")));
+        assert!(!berlin_is_summer(at("2026-10-25T01:00:00Z")));
+    }
+
+    #[test]
+    fn runs_are_at_midnight_and_noon_in_berlin() {
+        // Winter: UTC+1.
+        assert_eq!(
+            next_slot(at("2026-12-03T09:00:00Z")),
+            at("2026-12-03T11:00:00Z")
+        );
+        assert_eq!(
+            next_slot(at("2026-12-03T11:00:00Z")),
+            at("2026-12-03T23:00:00Z")
+        );
+        assert_eq!(
+            due_slot(at("2026-12-03T11:00:00Z")),
+            at("2026-12-03T11:00:00Z")
+        );
+        assert_eq!(
+            due_slot(at("2026-12-03T10:59:59Z")),
+            at("2026-12-02T23:00:00Z")
+        );
+        // Summer: UTC+2.
+        assert_eq!(
+            next_slot(at("2027-07-01T09:00:00Z")),
+            at("2027-07-01T10:00:00Z")
+        );
+        assert_eq!(
+            due_slot(at("2027-07-01T21:59:00Z")),
+            at("2027-07-01T10:00:00Z")
+        );
+        assert_eq!(
+            next_slot(at("2027-07-01T21:59:00Z")),
+            at("2027-07-01T22:00:00Z")
+        );
+        // New year in UTC is already 01:00 in Berlin.
+        assert_eq!(
+            due_slot(at("2027-01-01T00:30:00Z")),
+            at("2026-12-31T23:00:00Z")
+        );
+    }
+
+    #[test]
+    fn runs_follow_both_clock_changes() {
+        // Spring forward, Sunday 28 March 2027: midnight is still winter time, noon is summer.
+        assert_eq!(
+            next_slot(at("2027-03-27T12:00:00Z")),
+            at("2027-03-27T23:00:00Z")
+        );
+        assert_eq!(
+            next_slot(at("2027-03-27T23:00:00Z")),
+            at("2027-03-28T10:00:00Z")
+        );
+        assert_eq!(
+            next_slot(at("2027-03-28T10:00:00Z")),
+            at("2027-03-28T22:00:00Z")
+        );
+        // Fall back, Sunday 31 October 2027: midnight is summer time, noon is winter.
+        assert_eq!(
+            next_slot(at("2027-10-30T12:00:00Z")),
+            at("2027-10-30T22:00:00Z")
+        );
+        assert_eq!(
+            next_slot(at("2027-10-30T22:00:00Z")),
+            at("2027-10-31T11:00:00Z")
+        );
+        assert_eq!(
+            next_slot(at("2027-10-31T11:00:00Z")),
+            at("2027-10-31T23:00:00Z")
+        );
+        // Every slot is 00:00 or 12:00 local, never twice and never skipped, all year.
+        let mut t = at("2027-01-01T00:00:00Z");
+        let end = at("2028-01-02T00:00:00Z");
+        let mut count = 0;
+        while t < end {
+            let next = next_slot(t);
+            let local = next + Duration::hours(berlin_offset_hours(next));
+            assert!(
+                matches!(
+                    local.format("%H:%M").to_string().as_str(),
+                    "00:00" | "12:00"
+                ),
+                "{next}"
+            );
+            assert!(next > t && next - t <= Duration::hours(13), "{t} -> {next}");
+            t = next;
+            count += 1;
+        }
+        assert_eq!(count, 2 * 366 + 1);
+    }
+}

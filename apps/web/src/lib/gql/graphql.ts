@@ -432,7 +432,12 @@ export type EntitlementSource =
   | 'CODE'
   | 'EVENT'
   | 'GRANT'
-  | 'PURCHASE';
+  | 'PURCHASE'
+  /**
+   * A subscriber reward (ADR 0050): kept forever, locked while the account has no running
+   * subscription.
+   */
+  | 'SUBSCRIBER';
 
 /** `grantEventSetList`: the platform the logins or IDs are on. */
 export type EventListGrant = {
@@ -521,7 +526,9 @@ export type GrantSource =
   /** Bought in the shop (`orderId`). */
   | 'PURCHASE'
   /** Given by staff (a cosmetic grant or a role assignment). */
-  | 'STAFF';
+  | 'STAFF'
+  /** A subscriber reward (ADR 0050, `rewardId`): given for subscribed months, kept forever. */
+  | 'SUBSCRIBER';
 
 export type ImageFormat =
   | 'AVIF'
@@ -879,6 +886,60 @@ export type StartImportInput = {
   externalIds?: Array<string> | null | undefined;
   provider: ImportProvider;
 };
+
+/** A reward to create or change. */
+export type SubscriberRewardInput = {
+  /** Up to 20 badges and paints, each in no other reward (`cosmetic_in_reward`). */
+  items: Array<SubscriberRewardItemInput>;
+  /** Left out on a change: unchanged. On create: draft. */
+  launch?: SubscriberRewardLaunch | null | undefined;
+  /** With `launch: AT`: when (RFC 3339, in the future). */
+  launchAt?: string | null | undefined;
+  /** 0 to 1200; 0 is every subscriber. One reward per step (`months_taken`). */
+  minMonths: number;
+  /** Up to 200 characters; blank is none. */
+  note?: string | null | undefined;
+};
+
+/** A badge or paint to put in a reward. */
+export type SubscriberRewardItemInput = {
+  id: string;
+  kind: CosmeticKind;
+};
+
+/** When a reward launches. */
+export type SubscriberRewardLaunch =
+  /** Launch at `launchAt`. */
+  | 'AT'
+  /** Keep as draft (a launched reward can't go back: `reward_launched`). */
+  | 'DRAFT'
+  /** Launch now: given at the next run, or push it. */
+  | 'NOW';
+
+/** Where a subscriber reward stands. */
+export type SubscriberRewardState =
+  /** Not launched and no launch time: gives nothing. */
+  | 'DRAFT'
+  /** Launched: every run gives it to whoever qualifies. */
+  | 'LIVE'
+  /** Launches by itself at the first run after `launchAt`. */
+  | 'SCHEDULED';
+
+/** Where a run stands. */
+export type SubscriberRunState =
+  | 'DONE'
+  | 'FAILED'
+  | 'QUEUED'
+  | 'RUNNING';
+
+/** What started a run. */
+export type SubscriberRunTrigger =
+  /** Staff's "Run now". */
+  | 'MANUAL'
+  /** Staff's "Push now" of one reward. */
+  | 'PUSH'
+  /** The 00:00 or 12:00 Europe/Berlin run. */
+  | 'SCHEDULE';
 
 /** Where a payment of the renewing subscription stands, for staff. */
 export type SubscriptionPaymentStatus =
@@ -1406,7 +1467,7 @@ export type MyCosmeticsQueryVariables = Exact<{
 }>;
 
 
-export type MyCosmeticsQuery = { myCosmetics: { badgeId: string | null, paintId: string | null, subscribed: boolean, subscriptionEndsAt: string | null, account: { id: string, displayName: string, avatar: string | null }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type MyCosmeticsQuery = { myCosmetics: { badgeId: string | null, paintId: string | null, subscribed: boolean, subscriptionEndsAt: string | null, lockedBadgeIds: Array<string>, lockedPaintIds: Array<string>, rewardBadgeIds: Array<string>, rewardPaintIds: Array<string>, account: { id: string, displayName: string, avatar: string | null }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type SelectCosmeticsMutationVariables = Exact<{
   badgeId?: string | null | undefined;
@@ -2718,14 +2779,14 @@ export type AccountSubscriptionsQueryVariables = Exact<{
 
 export type AccountSubscriptionsQuery = { accountSubscriptions: Array<{ id: string, plan: string, state: SubscriptionState, startsAt: string, endsAt: string | null, source: string }> };
 
-export type GrantFieldsFragment = { kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean };
+export type GrantFieldsFragment = { kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean };
 
 export type EntitlementGraphQueryVariables = Exact<{
   accountId: string;
 }>;
 
 
-export type EntitlementGraphQuery = { entitlementGraph: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
+export type EntitlementGraphQuery = { entitlementGraph: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
 
 export type EntitlementHoldersQueryVariables = Exact<{
   kind: GrantKind;
@@ -2733,7 +2794,63 @@ export type EntitlementHoldersQueryVariables = Exact<{
 }>;
 
 
-export type EntitlementHoldersQuery = { entitlementHolders: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
+export type EntitlementHoldersQuery = { entitlementHolders: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
+
+export type SubscriberRewardFieldsFragment = { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+
+export type SubscriberRewardRunFieldsFragment = { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null };
+
+export type SubscriberRewardsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type SubscriberRewardsQuery = { subscriberRewards: { subscribers: number, waiting: number, nextRunAt: string, rewards: Array<{ id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }>, openRun: { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null } | null, runs: Array<{ id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null }> } };
+
+export type SubscriberRewardPreviewQueryVariables = Exact<{
+  minMonths: number;
+  items: Array<SubscriberRewardItemInput> | SubscriberRewardItemInput;
+}>;
+
+
+export type SubscriberRewardPreviewQuery = { subscriberRewardPreview: { accounts: number, cosmetics: number } };
+
+export type MySubscriberProgressQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MySubscriberProgressQuery = { mySubscriberProgress: { subscribed: boolean, months: number, steps: Array<number>, nextStep: number | null } };
+
+export type CreateSubscriberRewardMutationVariables = Exact<{
+  input: SubscriberRewardInput;
+}>;
+
+
+export type CreateSubscriberRewardMutation = { createSubscriberReward: { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+
+export type UpdateSubscriberRewardMutationVariables = Exact<{
+  id: string;
+  input: SubscriberRewardInput;
+}>;
+
+
+export type UpdateSubscriberRewardMutation = { updateSubscriberReward: { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+
+export type DeleteSubscriberRewardMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteSubscriberRewardMutation = { deleteSubscriberReward: boolean };
+
+export type PushSubscriberRewardMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type PushSubscriberRewardMutation = { pushSubscriberReward: { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null } };
+
+export type RunSubscriberRewardsMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type RunSubscriberRewardsMutation = { runSubscriberRewards: { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null } };
 
 export type PersonCountFieldsFragment = { count: number, account: { id: string, displayName: string, avatar: string | null }, identities: Array<{ platform: Platform, login: string, displayName: string }> };
 
@@ -3473,12 +3590,105 @@ export const GrantFieldsFragmentDoc = new TypedDocumentString(`
   orderStatus
   codeBatchId
   codeBatchName
+  rewardId
+  rewardMonths
+  months
   revokedAt
   revokedBy
   revokeReason
   active
 }
     `, {"fragmentName":"GrantFields"}) as unknown as TypedDocumentString<GrantFieldsFragment, unknown>;
+export const SubscriberRewardFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SubscriberRewardFields on SubscriberReward {
+  id
+  minMonths
+  note
+  state
+  launchAt
+  launchedAt
+  holders
+  waiting
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}`, {"fragmentName":"SubscriberRewardFields"}) as unknown as TypedDocumentString<SubscriberRewardFieldsFragment, unknown>;
+export const SubscriberRewardRunFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SubscriberRewardRunFields on SubscriberRewardRun {
+  id
+  trigger
+  state
+  rewardId
+  requestedBy {
+    id
+    displayName
+  }
+  launched
+  given
+  accounts
+  error
+  createdAt
+  startedAt
+  finishedAt
+}
+    `, {"fragmentName":"SubscriberRewardRunFields"}) as unknown as TypedDocumentString<SubscriberRewardRunFieldsFragment, unknown>;
 export const PersonCountFieldsFragmentDoc = new TypedDocumentString(`
     fragment PersonCountFields on PersonCount {
   account {
@@ -4555,6 +4765,10 @@ export const MyCosmeticsDocument = new TypedDocumentString(`
     paintId
     subscribed
     subscriptionEndsAt
+    lockedBadgeIds
+    lockedPaintIds
+    rewardBadgeIds
+    rewardPaintIds
   }
 }
     fragment CosmeticImageFields on CosmeticImage {
@@ -8953,6 +9167,9 @@ export const EntitlementGraphDocument = new TypedDocumentString(`
   orderStatus
   codeBatchId
   codeBatchName
+  rewardId
+  rewardMonths
+  months
   revokedAt
   revokedBy
   revokeReason
@@ -8978,11 +9195,339 @@ export const EntitlementHoldersDocument = new TypedDocumentString(`
   orderStatus
   codeBatchId
   codeBatchName
+  rewardId
+  rewardMonths
+  months
   revokedAt
   revokedBy
   revokeReason
   active
 }`) as unknown as TypedDocumentString<EntitlementHoldersQuery, EntitlementHoldersQueryVariables>;
+export const SubscriberRewardsDocument = new TypedDocumentString(`
+    query SubscriberRewards {
+  subscriberRewards {
+    rewards {
+      ...SubscriberRewardFields
+    }
+    subscribers
+    waiting
+    nextRunAt
+    openRun {
+      ...SubscriberRewardRunFields
+    }
+    runs {
+      ...SubscriberRewardRunFields
+    }
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment SubscriberRewardFields on SubscriberReward {
+  id
+  minMonths
+  note
+  state
+  launchAt
+  launchedAt
+  holders
+  waiting
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}
+fragment SubscriberRewardRunFields on SubscriberRewardRun {
+  id
+  trigger
+  state
+  rewardId
+  requestedBy {
+    id
+    displayName
+  }
+  launched
+  given
+  accounts
+  error
+  createdAt
+  startedAt
+  finishedAt
+}`) as unknown as TypedDocumentString<SubscriberRewardsQuery, SubscriberRewardsQueryVariables>;
+export const SubscriberRewardPreviewDocument = new TypedDocumentString(`
+    query SubscriberRewardPreview($minMonths: Int!, $items: [SubscriberRewardItemInput!]!) {
+  subscriberRewardPreview(minMonths: $minMonths, items: $items) {
+    accounts
+    cosmetics
+  }
+}
+    `) as unknown as TypedDocumentString<SubscriberRewardPreviewQuery, SubscriberRewardPreviewQueryVariables>;
+export const MySubscriberProgressDocument = new TypedDocumentString(`
+    query MySubscriberProgress {
+  mySubscriberProgress {
+    subscribed
+    months
+    steps
+    nextStep
+  }
+}
+    `) as unknown as TypedDocumentString<MySubscriberProgressQuery, MySubscriberProgressQueryVariables>;
+export const CreateSubscriberRewardDocument = new TypedDocumentString(`
+    mutation CreateSubscriberReward($input: SubscriberRewardInput!) {
+  createSubscriberReward(input: $input) {
+    ...SubscriberRewardFields
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment SubscriberRewardFields on SubscriberReward {
+  id
+  minMonths
+  note
+  state
+  launchAt
+  launchedAt
+  holders
+  waiting
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}`) as unknown as TypedDocumentString<CreateSubscriberRewardMutation, CreateSubscriberRewardMutationVariables>;
+export const UpdateSubscriberRewardDocument = new TypedDocumentString(`
+    mutation UpdateSubscriberReward($id: String!, $input: SubscriberRewardInput!) {
+  updateSubscriberReward(id: $id, input: $input) {
+    ...SubscriberRewardFields
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment SubscriberRewardFields on SubscriberReward {
+  id
+  minMonths
+  note
+  state
+  launchAt
+  launchedAt
+  holders
+  waiting
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}`) as unknown as TypedDocumentString<UpdateSubscriberRewardMutation, UpdateSubscriberRewardMutationVariables>;
+export const DeleteSubscriberRewardDocument = new TypedDocumentString(`
+    mutation DeleteSubscriberReward($id: String!) {
+  deleteSubscriberReward(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteSubscriberRewardMutation, DeleteSubscriberRewardMutationVariables>;
+export const PushSubscriberRewardDocument = new TypedDocumentString(`
+    mutation PushSubscriberReward($id: String!) {
+  pushSubscriberReward(id: $id) {
+    ...SubscriberRewardRunFields
+  }
+}
+    fragment SubscriberRewardRunFields on SubscriberRewardRun {
+  id
+  trigger
+  state
+  rewardId
+  requestedBy {
+    id
+    displayName
+  }
+  launched
+  given
+  accounts
+  error
+  createdAt
+  startedAt
+  finishedAt
+}`) as unknown as TypedDocumentString<PushSubscriberRewardMutation, PushSubscriberRewardMutationVariables>;
+export const RunSubscriberRewardsDocument = new TypedDocumentString(`
+    mutation RunSubscriberRewards {
+  runSubscriberRewards {
+    ...SubscriberRewardRunFields
+  }
+}
+    fragment SubscriberRewardRunFields on SubscriberRewardRun {
+  id
+  trigger
+  state
+  rewardId
+  requestedBy {
+    id
+    displayName
+  }
+  launched
+  given
+  accounts
+  error
+  createdAt
+  startedAt
+  finishedAt
+}`) as unknown as TypedDocumentString<RunSubscriberRewardsMutation, RunSubscriberRewardsMutationVariables>;
 export const ActivityTopActorsDocument = new TypedDocumentString(`
     query ActivityTopActors($accountId: String, $emoteId: String, $filter: ActivityFilter, $limit: Int) {
   activityTopActors(
