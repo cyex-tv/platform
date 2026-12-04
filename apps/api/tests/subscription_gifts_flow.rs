@@ -987,3 +987,146 @@ async fn the_ten_year_cap_counts_open_gifts_and_is_audited_when_payments_pass_it
     assert_eq!(w.audits("shop.gift_over_cap").await.len(), 1);
     w.close().await;
 }
+
+/// A badge made straight in the database, launched as the "every subscriber" reward or not.
+async fn reward_badge(w: &World, name: &str, by: Uuid, step: Option<i32>) -> Uuid {
+    use cyex_tv_db::cosmetics::{self, NewImage};
+    use cyex_tv_db::subscriber_rewards::{self as rewards, RewardFields};
+    use cyex_tv_shared::model::CosmeticKind;
+    let mut conn = w.db.conn().await;
+    let mut sha = [0u8; 32];
+    sha[..16].copy_from_slice(ids::new_id().as_bytes());
+    sha[16..].copy_from_slice(ids::new_id().as_bytes());
+    let (image, _) = cosmetics::insert_image(
+        &mut conn,
+        &NewImage {
+            kind: CosmeticKind::Badge,
+            sha256: &sha,
+            mime: "image/png",
+            width: 72,
+            height: 72,
+            frame_count: 1,
+            animated: false,
+            storage_key: &format!("originals/cosmetics/{name}"),
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    let badge = cosmetics::create_badge(&mut conn, name, name, image.id, None)
+        .await
+        .unwrap()
+        .id;
+    if let Some(step) = step {
+        let reward = rewards::create(
+            &mut conn,
+            &RewardFields {
+                min_months: step,
+                note: None,
+                launch_at: None,
+                launch_now: true,
+            },
+            by,
+        )
+        .await
+        .unwrap();
+        rewards::set_items(&mut conn, reward.id, &[(CosmeticKind::Badge, badge)])
+            .await
+            .unwrap();
+    }
+    badge
+}
+
+async fn owns_badge(w: &World, account: Uuid, badge: Uuid) -> bool {
+    let mut conn = w.db.conn().await;
+    cyex_tv_db::cosmetics::owns(
+        &mut conn,
+        cyex_tv_shared::model::CosmeticKind::Badge,
+        account,
+        badge,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_refunded_gift_takes_back_the_subscriber_reward_it_earned() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let staff = w.user("700").await;
+    let buyer = w.user("701").await;
+    let alt = w.user("702").await;
+    let every = reward_badge(&w, "every", staff.id, Some(0)).await;
+    let other = reward_badge(&w, "other", staff.id, None).await;
+    {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::cosmetics::grant(
+            &mut conn,
+            cyex_tv_shared::model::CosmeticKind::Badge,
+            alt.id,
+            other,
+            "grant",
+            None,
+            Some(staff.id),
+        )
+        .await
+        .unwrap();
+    }
+
+    // The gift arrives: the alt is a subscriber and gets the "every subscriber" badge at once.
+    let (checkout, gift) = w.gift(&buyer, &alt, "MONTH", false).await;
+    let order = gift_order(&checkout, "order_rw1", GIFT_MONTH);
+    assert_eq!(
+        w.hook("rw1", "order.paid", order.clone()).await,
+        StatusCode::OK
+    );
+    assert!(owns_badge(&w, alt.id, every).await);
+
+    // Charged back: the days and the reward go; the granted badge stays.
+    assert_eq!(
+        w.hook("rw2", "order.refunded", refunded(&order, "refunded"))
+            .await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&gift).await, "refunded");
+    assert!(w.periods(alt.id).await.is_empty());
+    assert!(!owns_badge(&w, alt.id, every).await);
+    assert!(owns_badge(&w, alt.id, other).await);
+    let audits = w.audits("shop.gift_refunded").await;
+    assert_eq!(audits.len(), 1);
+    let taken = &audits[0]["subscriber_rewards_taken_back"];
+    assert_eq!(taken.as_array().map(Vec::len), Some(1), "{taken}");
+    assert_eq!(taken[0]["cosmetic_id"], ids::to_text(every));
+    assert_eq!(taken[0]["entitlement_removed"], true);
+    let lost: Vec<_> = w
+        .notes(alt.id)
+        .await
+        .into_iter()
+        .filter(|(k, _)| k == "cosmetic.revoked")
+        .collect();
+    assert_eq!(lost.len(), 1);
+    assert_eq!(lost[0].1["cosmetic_id"], ids::to_text(every));
+
+    // Delivered again: nothing more.
+    assert_eq!(
+        w.hook("rw3", "order.refunded", refunded(&order, "refunded"))
+            .await,
+        StatusCode::OK
+    );
+    assert_eq!(w.audits("shop.gift_refunded").await.len(), 1);
+    let lost = w
+        .notes(alt.id)
+        .await
+        .into_iter()
+        .filter(|(k, _)| k == "cosmetic.revoked")
+        .count();
+    assert_eq!(lost, 1);
+
+    // A new gift that stays paid: the reward comes back at once.
+    let (checkout, _) = w.gift(&buyer, &alt, "MONTH", false).await;
+    let order = gift_order(&checkout, "order_rw2", GIFT_MONTH);
+    assert_eq!(w.hook("rw4", "order.paid", order).await, StatusCode::OK);
+    assert!(owns_badge(&w, alt.id, every).await);
+    w.close().await;
+}

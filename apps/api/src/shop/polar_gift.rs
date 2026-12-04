@@ -309,8 +309,9 @@ pub async fn for_refund(conn: &mut PgConnection, data: &Value) -> ApiResult<Opti
 }
 
 /// `order.refunded` of a gift. In full: a paid gift's days end at once and later time moves up
-/// so no gap is left, the recipient is told (never who bought it), the buyer's gift goals are
-/// counted again (`shop.gift_refunded`). A refund that arrives before the payment was handled
+/// so no gap is left, the subscriber rewards the recipient no longer earns are taken back, the
+/// recipient is told (never who bought it), the buyer's gift goals are counted again
+/// (`shop.gift_refunded`). A refund that arrives before the payment was handled
 /// is remembered and settles the gift as refunded, so the payment grants nothing when it comes.
 /// A partial refund is audited only. A refund of another order of the same checkout leaves the
 /// gift alone.
@@ -405,6 +406,13 @@ pub async fn order_refunded(conn: &mut PgConnection, gift: GiftRow, data: &Value
             if let Some(buyer) = gift.buyer_id {
                 crate::event_gift_goals::recount(conn, buyer).await?;
             }
+            // The subscriber rewards the gifted time earned and the recipient's own time no
+            // longer does go too (ADR 0050, changed 2026/12/04); they come back when earned.
+            let mut taken_back = json!([]);
+            if let Some(period) = &revoked {
+                taken_back =
+                    crate::subscriber_rewards::take_back_unearned(conn, period.account_id).await?;
+            }
             if revoked.is_some()
                 && let Some(recipient) = gift.recipient_id
             {
@@ -418,6 +426,7 @@ pub async fn order_refunded(conn: &mut PgConnection, gift: GiftRow, data: &Value
             }
             let mut after = detail;
             after["period_revoked"] = json!(revoked.is_some());
+            after["subscriber_rewards_taken_back"] = taken_back;
             record_audit(
                 conn,
                 None,

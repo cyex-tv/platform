@@ -199,7 +199,7 @@
     <!-- Subscribing and gifting live on their own page. -->
     <a class="subcard" href={me ? '/me/subscription' : `/signin?back=${encodeURIComponent('/me/subscription')}`}>
       <Icon name="star" size={18} />
-      <span class="st"><span class="sl">Subscribe or gift</span><span class="sh">Subscriber cosmetics, a larger personal set and a profile picture, for you or as a gift.</span></span>
+      <span class="st"><span class="sl">Subscribe or gift</span><span class="sh">Larger personal emote set, animated profile pictures, subscriber badges and namepaints, for you or as a gift.</span></span>
       <Icon name="chevron-right" size={16} />
     </a>
 

@@ -318,9 +318,10 @@ pub async fn of_gift(conn: &mut PgConnection, gift_id: Uuid) -> DbResult<Option<
 }
 
 /// Ends a period at once and moves the account's later live periods earlier by the time it
-/// took away, so no gap is left (a refunded gift, ADR 0053; paid refunds use
-/// [`end_polar_order`], which doesn't move anything). A running period gives back what was left
-/// of it, one still to come all of it, an ended one nothing. Returns the period as it was;
+/// took away, so no gap is left (a refunded gift, and since 2026/12/04 a refunded payment
+/// through [`end_polar_order`], ADR 0053). A running period gives back what was left of it, one
+/// still to come all of it, an ended one nothing. Nothing is extended: the later periods keep
+/// their lengths and only start and end earlier. Returns the period as it was;
 /// `None` when it doesn't exist or was ended already. The account row is locked.
 pub async fn revoke_period(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<SubscriptionRow>> {
     let Some(account) =
@@ -366,21 +367,27 @@ pub async fn revoke_period(conn: &mut PgConnection, id: Uuid) -> DbResult<Option
     Ok(Some(period))
 }
 
-/// Ends the period a Polar order bought, at once (a refund). Returns the account and Polar
-/// subscription of a period that was running or to come; `None` when no period of that order
-/// exists or it was ended already.
+/// Ends the period a Polar order bought, at once (a refund), through [`revoke_period`]: the
+/// account's later periods move up by the time it took away, as for a refunded gift (ADR 0053,
+/// changed 2026/12/04). Returns the account and Polar subscription of the period; `None` when no
+/// period of that order exists or it was ended already.
 pub async fn end_polar_order(
     conn: &mut PgConnection,
     polar_order_id: &str,
 ) -> DbResult<Option<(Uuid, Option<String>)>> {
-    Ok(sqlx::query_as(
-        "UPDATE account_subscriptions SET revoked_at = now()
-          WHERE polar_order_id = $1 AND revoked_at IS NULL
-          RETURNING account_id, polar_subscription_id",
+    let Some((id, subscription)) = sqlx::query_as::<_, (Uuid, Option<String>)>(
+        "SELECT id, polar_subscription_id FROM account_subscriptions
+          WHERE polar_order_id = $1 AND revoked_at IS NULL",
     )
     .bind(polar_order_id)
-    .fetch_optional(conn)
-    .await?)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(revoke_period(conn, id)
+        .await?
+        .map(|period| (period.account_id, subscription)))
 }
 
 #[cfg(test)]

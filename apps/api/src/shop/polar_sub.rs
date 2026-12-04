@@ -689,7 +689,8 @@ async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiR
 
 /// `order.refunded` of a subscription order, refunded in full: its period ends now and the
 /// subscription is to be revoked at Polar so it doesn't renew (after the commit; see
-/// [`revoke_after_commit`]). Time the other orders paid for stays. A partial refund changes
+/// [`revoke_after_commit`]). Time the other orders paid for, and gifted time, stays and moves up
+/// so no gap is left (`subscriptions::end_polar_order`, ADR 0053). A partial refund changes
 /// nothing. When Polar can't be told, the period is still ended: a refunded buyer doesn't keep
 /// the time.
 ///

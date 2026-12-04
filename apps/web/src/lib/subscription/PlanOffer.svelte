@@ -17,13 +17,13 @@
   };
   let { offers, busy = false, note = null, onsubscribe }: Props = $props();
 
-  let chosen = $state<SubscriptionPlan>('YEARLY');
+  let chosen = $state<SubscriptionPlan>('MONTHLY');
   const plan = $derived(offers.some((o) => o.plan === chosen) ? chosen : (offers[0]?.plan ?? 'MONTHLY'));
   const offer = $derived(offers.find((o) => o.plan === plan) ?? null);
   const deal = $derived(yearlyDeal(offers));
   const every = $derived(plan === 'YEARLY' ? 'a year' : 'a month');
 
-  const BENEFITS = ['A larger personal emote set', 'A profile picture', 'Subscriber cosmetics: a badge and paint each month, more as the months add up'];
+  const BENEFITS = ['Larger personal emote set', 'Animated profile pictures', 'Subscriber badges', 'Subscriber namepaints'];
 </script>
 
 <div class="offer">
