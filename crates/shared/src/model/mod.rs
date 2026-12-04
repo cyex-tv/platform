@@ -2082,7 +2082,7 @@ pub struct AccountProfile {
 pub enum ReportState {
     Open,
     Dismissed,
-    /// The emote was taken down.
+    /// The emote was taken down, or the profile picture removed.
     Actioned,
 }
 
@@ -2094,14 +2094,48 @@ pub enum ReportAction {
     Dismiss,
     /// Take the emote down (needs `emotes.takedown`).
     TakeDown,
+    /// Remove the reported profile picture and block its file from being uploaded again (needs
+    /// `avatars.remove`). Only for picture reports.
+    RemovePicture,
+}
+
+/// What a report is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum ReportKind {
+    Emote,
+    /// A custom profile picture (ADR 0054).
+    Picture,
+}
+
+/// The profile picture a report is about, as moderators see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ReportedPicture {
+    pub picture: AvatarPicture,
+    /// Who uploaded it.
+    pub account: Option<AccountSummary>,
+    /// It is the account's current picture now (else it was switched away from).
+    pub current: bool,
+    /// The file's SHA-256, as hex: the hash an upload of the same file is blocked by.
+    pub sha256: String,
+    /// Uploads of this file are blocked already.
+    pub blocked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Report {
     pub id: String,
-    /// The reported emote, as moderators see it. Empty if it was deleted since.
+    /// Emote or profile picture.
+    pub kind: ReportKind,
+    /// The reported emote, as moderators see it. Empty if it was deleted since, and for a
+    /// picture report.
     pub emote: Option<Emote>,
+    /// The reported profile picture. Empty for an emote report, and once the picture is gone
+    /// (deleted by its owner, or removed).
+    pub picture: Option<ReportedPicture>,
     pub reporter_id: Option<String>,
     pub reason: String,
     pub state: ReportState,
@@ -3058,6 +3092,26 @@ pub struct AdminAvatar {
     pub pictures: u32,
     /// The running stop on uploading, if any.
     pub restriction: Option<AvatarRestriction>,
+}
+
+/// A picture file staff removed, which can't be uploaded again until the block is lifted.
+/// Only the file's hash is kept, never who uploaded it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct BlockedPicture {
+    /// The file's SHA-256, as hex.
+    pub sha256: String,
+    pub created_at: String,
+    /// The moderator who removed it; null when their account is gone.
+    pub created_by: Option<AccountSummary>,
+}
+
+/// The blocked picture files, newest first, at most 100 of them (`blockedPictures`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct BlockedPictures {
+    pub items: Vec<BlockedPicture>,
+    pub total: u64,
 }
 
 /// What one chatter shows (`GET /v1/avatars/users`).

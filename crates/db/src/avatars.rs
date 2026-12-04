@@ -24,6 +24,8 @@ pub fn hex(bytes: &[u8]) -> String {
 pub const TRANSCODE_JOB: &str = "avatar.transcode";
 /// The worker job that deletes a hash's files once nothing names it (or at once, `force`).
 pub const DELETE_JOB: &str = "avatar.delete";
+/// What an open report on a picture says when its owner (or an erase) deletes the picture.
+pub const GONE_BY_OWNER: &str = "The picture was deleted.";
 
 #[derive(Clone, Debug, PartialEq, FromRow)]
 pub struct Avatar {
@@ -103,6 +105,8 @@ pub async fn insert(
         .collect();
     let mut dropped = None;
     if let Some(drop_id) = to_drop(&marks) {
+        crate::reports::close_for_avatars(conn, &[drop_id], "dismissed", None, GONE_BY_OWNER)
+            .await?;
         dropped = sqlx::query_as(&format!(
             "DELETE FROM account_avatars WHERE id = $1 RETURNING {AVATAR}"
         ))
@@ -236,6 +240,17 @@ pub async fn set_animated(conn: &mut PgConnection, account: Uuid, on: bool) -> D
 /// Deletes one of the account's pictures (a current one leaves the account on its connection's
 /// picture). The row, when there was one.
 pub async fn delete(conn: &mut PgConnection, account: Uuid, id: Uuid) -> DbResult<Option<Avatar>> {
+    // Open reports on it close with it (the link to the row is cleared by the delete).
+    sqlx::query(
+        "UPDATE reports SET state = 'dismissed', resolution = $3, resolved_at = now()
+          WHERE avatar_id = $1 AND state = 'open'
+            AND EXISTS (SELECT 1 FROM account_avatars WHERE id = $1 AND account_id = $2)",
+    )
+    .bind(id)
+    .bind(account)
+    .bind(GONE_BY_OWNER)
+    .execute(&mut *conn)
+    .await?;
     Ok(sqlx::query_as(&format!(
         "DELETE FROM account_avatars WHERE id = $1 AND account_id = $2 RETURNING {AVATAR}"
     ))
@@ -272,6 +287,15 @@ pub async fn delete_content(
 
 /// Deletes every picture of an account (erase). The hashes it had.
 pub async fn delete_all(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Vec<u8>>> {
+    sqlx::query(
+        "UPDATE reports SET state = 'dismissed', resolution = $2, resolved_at = now()
+          WHERE state = 'open'
+            AND avatar_id IN (SELECT id FROM account_avatars WHERE account_id = $1)",
+    )
+    .bind(account)
+    .bind(GONE_BY_OWNER)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query("UPDATE accounts SET current_avatar_id = NULL WHERE id = $1")
         .bind(account)
         .execute(&mut *conn)
@@ -364,6 +388,114 @@ pub async fn ready_files(conn: &mut PgConnection, sha256: &[u8]) -> DbResult<Opt
     .bind(sha256)
     .fetch_optional(conn)
     .await?)
+}
+
+/// The account's picture as everyone sees it now, for reporting it: the current one, ready, on
+/// a live, unblocked account that is a subscriber (the rule `for_users` and the summaries use).
+pub async fn shown(conn: &mut PgConnection, account: Uuid) -> DbResult<Option<Avatar>> {
+    Ok(sqlx::query_as(
+        "SELECT av.id, av.account_id, av.sha256, av.mime, av.width, av.height, av.frame_count,
+                av.animated, av.state, av.error, av.variants, av.created_at
+           FROM accounts a
+           JOIN account_avatars av ON av.id = a.current_avatar_id AND av.state = 'ready'
+          WHERE a.id = $1 AND a.deleted_at IS NULL
+            AND (a.blocked_at IS NULL OR a.blocked_until <= now())
+            AND account_is_subscriber(a.id)",
+    )
+    .bind(account)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The pictures with these ids, as rows (a report's pictures, for staff).
+pub async fn get_many(conn: &mut PgConnection, ids: &[Uuid]) -> DbResult<Vec<Avatar>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {AVATAR} FROM account_avatars WHERE id = ANY($1)"
+    ))
+    .bind(ids)
+    .fetch_all(conn)
+    .await?)
+}
+
+// The block list: hashes of pictures staff removed
+
+/// A blocked hash.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct Blocked {
+    pub sha256: Vec<u8>,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Which of these hashes are blocked.
+pub async fn blocked_among(conn: &mut PgConnection, hashes: &[Vec<u8>]) -> DbResult<Vec<Vec<u8>>> {
+    Ok(
+        sqlx::query_scalar("SELECT sha256 FROM avatar_blocked_hashes WHERE sha256 = ANY($1)")
+            .bind(hashes)
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
+/// The picture each of these accounts has set, where it has one.
+pub async fn currents(conn: &mut PgConnection, accounts: &[Uuid]) -> DbResult<Vec<(Uuid, Uuid)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, current_avatar_id FROM accounts
+          WHERE id = ANY($1) AND current_avatar_id IS NOT NULL",
+    )
+    .bind(accounts)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Blocks a hash from being uploaded again. False when it already was.
+pub async fn block(conn: &mut PgConnection, sha256: &[u8], by: Uuid) -> DbResult<bool> {
+    Ok(sqlx::query(
+        "INSERT INTO avatar_blocked_hashes (sha256, created_by) VALUES ($1, $2)
+         ON CONFLICT (sha256) DO NOTHING",
+    )
+    .bind(sha256)
+    .bind(by)
+    .execute(conn)
+    .await?
+    .rows_affected()
+        == 1)
+}
+
+pub async fn is_blocked(conn: &mut PgConnection, sha256: &[u8]) -> DbResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM avatar_blocked_hashes WHERE sha256 = $1)")
+            .bind(sha256)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+/// The newest `limit` blocked hashes, and how many there are.
+pub async fn blocked(conn: &mut PgConnection, limit: i64) -> DbResult<(Vec<Blocked>, i64)> {
+    let items = sqlx::query_as(
+        "SELECT sha256, created_by, created_at FROM avatar_blocked_hashes
+          ORDER BY created_at DESC, sha256 LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(&mut *conn)
+    .await?;
+    let total = sqlx::query_scalar("SELECT count(*) FROM avatar_blocked_hashes")
+        .fetch_one(conn)
+        .await?;
+    Ok((items, total))
+}
+
+/// Lifts a block. False when the hash wasn't blocked.
+pub async fn unblock(conn: &mut PgConnection, sha256: &[u8]) -> DbResult<bool> {
+    Ok(
+        sqlx::query("DELETE FROM avatar_blocked_hashes WHERE sha256 = $1")
+            .bind(sha256)
+            .execute(conn)
+            .await?
+            .rows_affected()
+            == 1,
+    )
 }
 
 // Restrictions
