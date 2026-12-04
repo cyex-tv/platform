@@ -16,7 +16,7 @@
   import { tick, type Snippet } from 'svelte';
   import { createAttachmentKey } from 'svelte/attachments';
   import { pop } from '$lib/motion';
-  import { boxOn, bubbleText, placeBubble, type Box, type BubbleSide } from './confirm';
+  import { boxOn, bubbleText, placeBubble, visibleArea, type Box, type BubbleSide, type Clip } from './confirm';
 
   let {
     label,
@@ -63,7 +63,7 @@
   function close(refocus = false) {
     if (!open) return;
     open = false;
-    if (refocus) button?.focus();
+    if (refocus) button?.focus({ preventScroll: true });
   }
 
   async function show() {
@@ -87,18 +87,37 @@
       close();
       return;
     }
+    // The action is as tall as the trigger when that is a standard control height, else the small one.
+    if (flip) bubble.style.setProperty('--yes-h', `${t.height >= 32 && t.height <= 44 ? Math.round(t.height) : 32}px`);
     const w = bubble.offsetWidth;
     const h = bubble.offsetHeight;
     const rtl = getComputedStyle(bubble).direction === 'rtl';
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    const area = visibleArea(vw, vh, clips(), w, h, EDGE);
     if (!flip) {
       // Scrolling or resizing keeps the side chosen on open; only the coordinates follow.
-      ({ left, top, tail } = boxOn(side, t, w, h, innerWidth, innerHeight, GAP, EDGE, rtl));
+      ({ left, top, tail } = boxOn(side, t, w, h, vw, vh, GAP, EDGE, rtl, area));
       return;
     }
-    const p = placeBubble(t, w, h, innerWidth, innerHeight, GAP, EDGE, rtl, neighbours(t));
+    const p = placeBubble(t, w, h, vw, vh, GAP, EDGE, rtl, neighbours(t), area);
     side = p.side;
     ({ left, top, tail } = p);
     wing = side === 'start' || side === 'end' ? ((side === 'start') !== rtl ? 'left' : 'right') : '';
+  }
+
+  /** The scroll boxes (and clipping boxes) around the trigger: the bubble stays inside what they show. */
+  function clips(): Clip[] {
+    const out: Clip[] = [];
+    for (let el = button?.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+      const s = getComputedStyle(el);
+      const x = s.overflowX !== 'visible';
+      const y = s.overflowY !== 'visible';
+      if (!x && !y) continue;
+      const r = el.getBoundingClientRect();
+      out.push({ box: { left: r.left + el.clientLeft, top: r.top + el.clientTop, right: r.left + el.clientLeft + el.clientWidth, bottom: r.top + el.clientTop + el.clientHeight }, x, y });
+    }
+    return out;
   }
 
   /** Boxes of the other visible controls near the trigger, which the bubble should not sit on. */
@@ -202,9 +221,10 @@
   .bare .tail { background: var(--tint); border-color: var(--red); z-index: 1; }
   .note { margin: 0; padding-left: 6px; font-size: var(--t-fine); color: var(--muted); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bubble.wide .note { max-width: 240px; white-space: normal; overflow: visible; overflow-wrap: anywhere; padding: 3px 0 3px 6px; line-height: 1.35; }
-  .bubble .yes.yes { height: 28px; padding: 0 10px; border-color: transparent; white-space: nowrap; }
+  .bubble .yes.yes { height: var(--yes-h, 32px); padding: 0 10px; border-color: transparent; white-space: nowrap; }
   .bubble .yes.yes::after { inset: -6px -3px; }
-  .yes:focus-visible { outline-offset: 2px; }
+  /* The site's one focus ring: 2px in the text colour, offset 2px. */
+  .bubble .yes:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   /* The tail: a small square turned 45 degrees, its two outer edges drawn, on the side facing the button. */
   .tail { position: absolute; left: var(--tail); top: -5px; width: 8px; height: 8px; translate: -50% 0; rotate: 45deg;
     background: var(--elevated); border-left: 1px solid var(--border-strong); border-top: 1px solid var(--border-strong); }
