@@ -10,8 +10,8 @@ export const GIFT_STATUS: Record<GiftStatus, string> = {
   PAID: 'Paid',
   REFUNDED: 'Refunded',
   EXPIRED: 'Expired, not paid',
-  MISMATCH: 'Paid, not delivered (wrong payment)',
-  UNDELIVERABLE: 'Paid, not delivered (account gone)',
+  MISMATCH: 'Not delivered: wrong payment',
+  UNDELIVERABLE: 'Not delivered: account gone',
 };
 
 /** What the row says: a refund Polar hasn't confirmed yet reads "Refund requested". */

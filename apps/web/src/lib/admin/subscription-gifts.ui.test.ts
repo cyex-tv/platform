@@ -52,10 +52,11 @@ describe('subscription gifts', () => {
     const table = await screen.findByTestId('subscription-gifts');
     expect(within(table).getByText('1 year')).toBeTruthy();
     expect(within(table).getByText('Cleo')).toBeTruthy(); // the buyer of an anonymous gift, as staff see it
-    expect(within(table).getByText('Anonymous')).toBeTruthy();
-    expect(within(table).getAllByText('(this account)')).toHaveLength(4);
+    expect(within(table).getByText('anonymous')).toBeTruthy();
+    expect(within(table).getAllByText('this account')).toHaveLength(4);
+
     expect(within(table).getByText('Deleted account')).toBeTruthy();
-    expect(within(table).getByText('Paid, not delivered (account gone)')).toBeTruthy();
+    expect(within(table).getByText('Not delivered: account gone')).toBeTruthy();
     expect(within(table).getByText('Expired, not paid')).toBeTruthy();
     expect(within(table).queryByRole('button', { name: 'Refund' })).toBeNull();
   });

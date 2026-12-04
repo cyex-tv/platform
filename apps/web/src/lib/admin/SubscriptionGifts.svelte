@@ -77,13 +77,13 @@
         {@const paid = amount(g)}
         <tr>
           <td class="pk mono">{dateTime(g.paidAt ?? g.createdAt)}</td>
-          <td data-l="Gift">{giftLength(g.kind)}</td>
+          <td data-l="Gift" class="nowrap">{giftLength(g.kind)}</td>
           <td data-l="From">
-            <span class="who"><bdi>{who(g.buyer)}</bdi>{#if g.buyer?.id === accountId}<span class="dim"> (this account)</span>{/if}{#if g.anonymous}<span class="adm-flags"><span>Anonymous</span></span>{/if}</span>
+            <span class="who"><bdi>{who(g.buyer)}</bdi>{#if g.buyer?.id === accountId || g.anonymous}<small>{g.buyer?.id === accountId ? 'this account' : ''}{g.buyer?.id === accountId && g.anonymous ? ' · ' : ''}{g.anonymous ? 'anonymous' : ''}</small>{/if}</span>
           </td>
-          <td data-l="To"><span class="who"><bdi>{who(g.recipient)}</bdi>{#if g.recipient?.id === accountId}<span class="dim"> (this account)</span>{/if}</span></td>
-          <td data-l={paid ? 'Amount' : undefined} class="num">{paid}</td>
-          <td data-l="Status"><span class="adm-flags"><span class:warn={g.status !== 'PAID' || !!g.refundRequestedAt}>{giftStatusText(g)}</span></span></td>
+          <td data-l="To"><span class="who"><bdi>{who(g.recipient)}</bdi>{#if g.recipient?.id === accountId}<small>this account</small>{/if}</span></td>
+          <td data-l={paid ? 'Amount' : undefined} class="num nowrap">{paid}</td>
+          <td data-l="Status"><span class="st" class:warn={g.status !== 'PAID' || !!g.refundRequestedAt}>{giftStatusText(g)}</span></td>
           {#if canRefund}
             <td data-l={giftRefundable(g) ? 'Actions' : undefined} class="act">
               {#if giftRefundable(g)}
@@ -113,8 +113,12 @@
 
 <style>
   .act { text-align: right; }
-  .who { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
-  .dim { color: var(--dim); }
+  .who { display: grid; min-width: 88px; overflow-wrap: anywhere; }
+  .who small { font-size: var(--t-fine); color: var(--dim); }
+  .nowrap { white-space: nowrap; }
+  .st { font-size: var(--t-fine); font-weight: 500; color: var(--dim); }
+  .st.warn { color: var(--red); font-weight: 600; }
+  @media (max-width: 719.98px) { .who { min-width: 0; text-align: right; } }
   .link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent-text); cursor: pointer; }
   .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
