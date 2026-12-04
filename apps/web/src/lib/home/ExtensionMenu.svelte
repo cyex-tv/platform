@@ -40,5 +40,6 @@
   .name { font-weight: 500; }
   .hint { margin-left: auto; color: var(--dim); font-size: 12px; }
   @media (hover: hover) { a:hover { background: var(--row-hover); } }
-  @media (hover: none) and (pointer: coarse) { .stores { font-size: var(--t-nav); } a { min-height: var(--menu-row-touch); } }
+  :global(html[data-input='touch']) .stores { font-size: var(--t-nav); }
+  :global(html[data-input='touch']) a { min-height: var(--menu-row-touch); }
 </style>

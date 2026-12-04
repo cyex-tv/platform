@@ -88,7 +88,7 @@
   .quiet:not(:disabled):hover { color: var(--text); }
   kbd { margin-left: 2px; padding: 0 4px; min-width: 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 11px;
     line-height: 16px; text-align: center; color: inherit; opacity: .75; }
-  @media (hover: none) and (pointer: coarse) { kbd { display: none; } }
+  :global(html[data-input='touch']) kbd { display: none; }
   .more { width: var(--ctl-h, 32px); padding: 0; justify-content: center; }
   /* Narrow: the quieter buttons go to icons; the primary keeps its word. */
   @container (max-width: 380px) {

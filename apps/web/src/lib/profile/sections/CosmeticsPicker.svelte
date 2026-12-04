@@ -105,11 +105,11 @@
       {:else}
         <div class="opts" role="radiogroup" aria-labelledby="badge-h" aria-busy={saving}>
           {#if !badgeFind.trim()}
-            <PickTile kind="badge" item={null} {owner} {mine} on={!owned.badgeId} locked={false} reward={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
+            <PickTile kind="badge" item={null} {owner} {mine} on={!owned.badgeId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {/if}
           {#each badges as b (b.id)}
             {@const locked = isLocked(owned, 'badge', b)}
-            <PickTile kind="badge" item={b} {owner} {mine} on={owned.badgeId === b.id} {locked} reward={!!owned.rewardBadgeIds?.includes(b.id)} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
+            <PickTile kind="badge" item={b} {owner} {mine} on={owned.badgeId === b.id} {locked} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {:else}
             <p class="none">No badge matches “{badgeFind.trim()}”.</p>
           {/each}
@@ -133,11 +133,11 @@
       {:else}
         <div class="opts" role="radiogroup" aria-labelledby="paint-h" aria-busy={saving}>
           {#if !paintFind.trim()}
-            <PickTile kind="paint" item={null} {owner} {mine} on={!owned.paintId} locked={false} reward={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'paint', id)} />
+            <PickTile kind="paint" item={null} {owner} {mine} on={!owned.paintId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'paint', id)} />
           {/if}
           {#each paints as p (p.id)}
             {@const locked = isLocked(owned, 'paint', p)}
-            <PickTile kind="paint" item={p} {owner} {mine} on={owned.paintId === p.id} {locked} reward={!!owned.rewardPaintIds?.includes(p.id)} busy={saving} why={LOCKED}
+            <PickTile kind="paint" item={p} {owner} {mine} on={owned.paintId === p.id} {locked} busy={saving} why={LOCKED}
               sample={preview === 'paint' ? p.name : name} onchoose={(id) => choose(owned, 'paint', id)} />
           {:else}
             <p class="none">No paint matches “{paintFind.trim()}”.</p>

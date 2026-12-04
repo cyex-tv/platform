@@ -51,3 +51,6 @@ Every account shows the picture of the Twitch or Kick account it goes by. The ow
 - Reads that list accounts now evaluate `account_is_subscriber` for accounts that have a current custom picture (a partial index keeps that set small).
 - The `avatar` string of an account can now be a cyex.tv CDN URL instead of a Twitch or Kick one; clients that drew it already keep working.
 - Not built yet: report kind for profile pictures (owner decision), blocking a removed hash from being uploaded again.
+
+## 2026/12/04: the picture page is in Settings
+The owner asked for the profile picture page to be in Settings and not on the profile, so nothing about it is on a page anyone else can open. It is now Settings → Profile picture (`/me/settings/picture`), with the same content. The profile no longer has a Picture tab; its old address (`/users/{id}?s=avatar`) opens the new page. The camera button on your own profile's picture stays.

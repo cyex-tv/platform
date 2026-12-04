@@ -7,7 +7,7 @@
   import { goto } from '$app/navigation';
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import { sectionHref } from './rows';
+  import { PICTURE } from '$lib/account/settings';
   import { ACCEPT, avatars, loadMine, upload } from './avatars.svelte';
 
   type Props = { accountId: string; src: string | null; name: string; size?: number };
@@ -29,7 +29,7 @@
   function open() {
     if (up) return;
     if (!may) {
-      void goto(sectionHref(accountId, 'avatar'));
+      void goto(PICTURE);
       return;
     }
     input?.click();

@@ -153,6 +153,9 @@
   .aside { flex: none; font-size: 12px; color: var(--dim); }
   .none { margin: 0; padding: 6px var(--menu-row-pad); font-size: var(--menu-text); color: var(--muted); }
   @media (hover: hover) { .row:hover { background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .row { min-height: var(--menu-row-touch); font-size: var(--t-small); } .row input { width: 16px; height: 16px; } .pick { min-height: 44px; } .find input { height: 44px; font-size: 16px; } }
+  :global(html[data-input='touch']) .row { min-height: var(--menu-row-touch); font-size: var(--t-small); }
+  :global(html[data-input='touch']) .row input { width: 16px; height: 16px; }
+  :global(html[data-input='touch']) .pick { min-height: 44px; }
+  :global(html[data-input='touch']) .find input { height: 44px; font-size: 16px; }
   @media (max-width: 639.98px) { .find input { font-size: 16px; } }
 </style>

@@ -97,7 +97,7 @@
   let swapper = $state<SwapSetDialog>();
   const swap = (p?: string) => swapper?.open(p === 'KICK' ? 'KICK' : p === 'TWITCH' ? 'TWITCH' : chan?.platform);
 
-  const TITLE: Record<SectionKey, string> = { overview: 'Overview', uploads: 'Uploaded emotes', standing: 'Upload standing', active: 'Active emotes', sets: 'Emote sets', cosmetics: 'Cosmetics', activity: 'Activity', notifications: 'Notifications', account: 'Account', avatar: 'Profile picture', editors: 'Editors' };
+  const TITLE: Record<SectionKey, string> = { overview: 'Overview', uploads: 'Uploaded emotes', standing: 'Upload standing', active: 'Active emotes', sets: 'Emote sets', cosmetics: 'Cosmetics', activity: 'Activity', notifications: 'Notifications', account: 'Account', editors: 'Editors' };
 
   // The section tabs: the profile's public rows, the off-row section you are on, and the owner's own tabs.
   const tabList = $derived(

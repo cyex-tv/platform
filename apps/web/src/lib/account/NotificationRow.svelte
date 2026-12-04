@@ -121,15 +121,13 @@
     .mark:hover { color: var(--text); background: var(--surface-hover); }
   }
   /* Fingers: 48px rows; the dot stays and is the button (44px wide, the row's height). */
-  @media (hover: none) and (pointer: coarse) {
-    .main { min-height: 48px; padding-right: 44px; font-size: var(--t-small); line-height: 20px; }
-    .ico, .when { height: 20px; line-height: 20px; }
-    .end { right: 0; width: 44px; }
-    .mark { width: 44px; height: 100%; min-height: 44px; }
-    .mark :global(svg) { display: none; }
-    .nrow:has(.main:focus-visible) .mark { opacity: 0; }
-    .nrow:has(.main:focus-visible):has(.mark) .dot { opacity: 1; }
-  }
+  :global(html[data-input='touch']) .main { min-height: 48px; padding-right: 44px; font-size: var(--t-small); line-height: 20px; }
+  :global(html[data-input='touch']) .ico, :global(html[data-input='touch']) .when { height: 20px; line-height: 20px; }
+  :global(html[data-input='touch']) .end { right: 0; width: 44px; }
+  :global(html[data-input='touch']) .mark { width: 44px; height: 100%; min-height: 44px; }
+  :global(html[data-input='touch']) .mark :global(svg) { display: none; }
+  :global(html[data-input='touch']) .nrow:has(.main:focus-visible) .mark { opacity: 0; }
+  :global(html[data-input='touch']) .nrow:has(.main:focus-visible):has(.mark) .dot { opacity: 1; }
   @media (forced-colors: active) { .unread .dot { background: Highlight; } }
 
   .detail { display: grid; justify-items: start; gap: 10px; }

@@ -21,7 +21,7 @@
 </button>
 
 <style>
-  .theme { position: relative; width: 40px; height: 40px; flex: none; display: inline-grid; place-items: center; border-radius: var(--radius-btn);
+  .theme { position: relative; width: var(--ctl-h); height: var(--ctl-h); flex: none; display: inline-grid; place-items: center; border-radius: var(--radius-btn);
     border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
     transition: color var(--fast), border-color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
   @media (hover: hover) {

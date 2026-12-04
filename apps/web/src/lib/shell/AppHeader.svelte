@@ -173,33 +173,31 @@
   .end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; }
   /* Flat in the bar, by design: the primary button's glow (app.css, cyex-web allows it on a page's
      one main action) would spill over the header's hairline and the page under it. */
-  .hb { height: 40px; padding: 0 14px; gap: 8px; font-size: var(--t-nav); box-shadow: none; }
+  .hb { height: var(--ctl-h); padding: 0 12px; gap: 8px; font-size: var(--t-nav); box-shadow: none; }
   .up :global(svg) { color: var(--muted); }
   /* The theme toggle and the bell sit flat in the bar (a fill on hover), like the account. */
   .end :global(.theme), .end :global(.bell) { border-color: transparent; }
   .hb:not(:has(svg)) { padding: 0 16px; }
-  .hb-hold { width: 84px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius-btn); }
+  .hb-hold { width: 84px; height: var(--ctl-h); border: 1px solid var(--border); border-radius: var(--radius-btn); }
   /* Signed in last time on this device (app.html's hint): the hold is Upload's size and keeps the
      bell's place too, so the bar doesn't move when the session arrives. */
   :global(html[data-signed]) .hb-hold { width: 100px; margin-right: 48px; }
-  .bell-hold { display: none; width: 40px; height: 40px; }
+  .bell-hold { display: none; width: var(--ctl-h); height: var(--ctl-h); }
   :global(html[data-signed]) .bell-hold { display: block; }
 
   .phone { display: none; align-items: center; justify-content: flex-end; gap: 4px; }
-  .menu-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--radius-btn);
+  .menu-btn { display: inline-grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0; border: 0; border-radius: var(--radius-btn);
     background: none; color: var(--muted); cursor: pointer; transition: transform var(--dur-press) ease-out; }
   .menu-btn { position: relative; }
   .menu-btn .dot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
   @media (forced-colors: active) { .menu-btn .dot { background: Highlight; } }
   .menu-btn:active { transform: scale(var(--press)); }
-  @media (hover: none) and (pointer: coarse) {
-    .menu-btn, .bell-hold { width: 44px; height: 44px; }
-    .brand { min-height: 44px; }
-    .hb { min-height: 0; } /* 40px to see, 44px to hit (the ::after below) */
-    .hb { position: relative; }
-    .hb::after { content: ''; position: absolute; inset: -2px 0; }
-    .up::after { inset: -2px; } /* icon-only Upload: 44 by 44 */
-  }
+  :global(html[data-input='touch']) .menu-btn, :global(html[data-input='touch']) .bell-hold { width: 44px; height: 44px; }
+  :global(html[data-input='touch']) .brand { min-height: 44px; }
+  :global(html[data-input='touch']) .hb { min-height: 0; } /* 40px to see, 44px to hit (the ::after below) */
+  :global(html[data-input='touch']) .hb { position: relative; }
+  :global(html[data-input='touch']) .hb::after { content: ''; position: absolute; inset: -2px 0; }
+  :global(html[data-input='touch']) .up::after { inset: -2px; } /* icon-only Upload: 44 by 44 */
 
   @media (hover: hover) {
     .links a:hover { color: var(--text); }

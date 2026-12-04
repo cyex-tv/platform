@@ -163,20 +163,18 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
   background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px; }
 .ps-imgbox img { max-width: 100%; height: auto; max-height: 128px; image-rendering: auto; }
 
-@media (hover: none) and (pointer: coarse) { .ps-item .ps-pick { min-height: 44px; } }
+html[data-input='touch'] .ps-item .ps-pick { min-height: 44px; }
 @media (forced-colors: active) {
   .ps-painted { -webkit-text-fill-color: currentColor; background: none; }
 }
 .ps-stage.ps-chip { padding: 8px 10px; border-radius: var(--radius); }
 .ps .ui-check .ui-switch { width: 32px; height: 32px; margin: 0 -2px 0 -4px; } /* .ui-check sizes plain checkboxes to 16px */
-@media (hover: none) and (pointer: coarse) {
-  .ps .ui-check .ui-switch { width: 44px; height: 44px; }
-  .ps-text, .ps-num, .ps-hex { min-height: 44px; font-size: 16px; }
-  .ps-swatch { width: 44px; height: 44px; }
-  .ps-item { min-height: 44px; }
-  .ps-slider input[type='range'], .ps-alpha input[type='range'] { height: 44px; }
-  .ps-preset { min-height: 44px; }
-}
+html[data-input='touch'] .ps .ui-check .ui-switch { width: 44px; height: 44px; }
+html[data-input='touch'] .ps-text, html[data-input='touch'] .ps-num, html[data-input='touch'] .ps-hex { min-height: 44px; font-size: 16px; }
+html[data-input='touch'] .ps-swatch { width: 44px; height: 44px; }
+html[data-input='touch'] .ps-item { min-height: 44px; }
+html[data-input='touch'] .ps-slider input[type='range'], html[data-input='touch'] .ps-alpha input[type='range'] { height: 44px; }
+html[data-input='touch'] .ps-preset { min-height: 44px; }
 .ps-chat .ps-painted { display: inline; overflow: visible; }
 .ps-chat .colon { margin-right: 4px; }
 /* Stops and shadows sit in two columns where the panel is wide enough. */
@@ -254,7 +252,7 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
 .ps-gen-bar > p { flex: 1 1 100%; margin: 0; }
 .ps-gen-go kbd { margin-left: 2px; padding: 0 5px; min-width: 18px; font-family: var(--font-mono); font-size: var(--t-fine); line-height: 18px;
   border: 1px solid currentColor; border-radius: var(--radius-sm); opacity: .7; }
-@media (hover: none) and (pointer: coarse) { .ps-gen-go kbd { display: none; } }
+html[data-input='touch'] .ps-gen-go kbd { display: none; }
 .ps-gen-seed { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ps-gen-seed > label { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
 .ps-gen-seed .ps-num { width: 96px; }
@@ -286,12 +284,10 @@ textarea.ps-text { min-height: 180px; font-family: var(--font-mono); font-size: 
 
 /* Phones and touch: controls at least 44px to hit, nothing wider than the screen. */
 .ps button, .ps input, .ps select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-@media (hover: none) and (pointer: coarse) {
-  .ps-gen-q { width: 44px; height: 44px; }
-  .ps-gen-thumb { height: 44px; }
-  .ps .ui-icon { min-width: 44px; min-height: 44px; }
-  .ps select.ui-input { min-height: 44px; font-size: 16px; }
-}
+html[data-input='touch'] .ps-gen-q { width: 44px; height: 44px; }
+html[data-input='touch'] .ps-gen-thumb { height: 44px; }
+html[data-input='touch'] .ps .ui-icon { min-width: 44px; min-height: 44px; }
+html[data-input='touch'] .ps select.ui-input { min-height: 44px; font-size: 16px; }
 @container ps (max-width: 520px) {
   .ps-gen-seed { flex: 1 1 100%; }
   .ps-gen-seed .ps-num { flex: 1; width: auto; min-width: 0; }

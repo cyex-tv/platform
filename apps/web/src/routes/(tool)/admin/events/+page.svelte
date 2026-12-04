@@ -241,7 +241,7 @@
   .tl { display: inline-grid; }
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
   @media (hover: hover) { .tabs a:hover { color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .tabs a { height: 44px; } }
+  :global(html[data-input='touch']) .tabs a { height: 44px; }
   .sect { padding-top: 12px; border-top: 1px solid var(--border); }
   .ui-hint { margin: 0; }
   .adm-lv.top { align-items: start; }

@@ -107,7 +107,7 @@
 </Popover>
 
 <style>
-  .bell { position: relative; width: 40px; height: 40px; flex: none; display: inline-grid; place-items: center; padding: 0;
+  .bell { position: relative; width: var(--ctl-h); height: var(--ctl-h); flex: none; display: inline-grid; place-items: center; padding: 0;
     border: 1px solid var(--border); border-radius: var(--radius-btn); background: transparent; color: var(--muted); cursor: pointer;
     transition: color var(--fast), border-color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
   .bell:active { transform: scale(var(--press)); }
@@ -140,10 +140,8 @@
     .all:hover { background: var(--row-hover); }
   }
   @media (forced-colors: active) { .badge { border: 1px solid CanvasText; } .bell[aria-expanded='true'] { outline: 2px solid Highlight; } }
-  @media (hover: none) and (pointer: coarse) {
-    .bell::after { content: ''; position: absolute; inset: -2px; }
-    .phone { width: 44px; height: 44px; }
-    .markall, .retry { height: 44px; padding: 0 10px; font-size: var(--t-small); }
-    .all { min-height: 44px; }
-  }
+  :global(html[data-input='touch']) .bell::after { content: ''; position: absolute; inset: -2px; }
+  :global(html[data-input='touch']) .phone { width: 44px; height: 44px; }
+  :global(html[data-input='touch']) .markall, :global(html[data-input='touch']) .retry { height: 44px; padding: 0 10px; font-size: var(--t-small); }
+  :global(html[data-input='touch']) .all { min-height: 44px; }
 </style>

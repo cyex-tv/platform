@@ -60,7 +60,7 @@ describe('profile rows', () => {
     expect(profileRail('a1', 'uploads', true).flatMap((g) => g.items).some((r) => r.label === 'Collection')).toBe(false);
   });
   it('lets the owner open every section, activity only when the API has it', () => {
-    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'account', 'avatar', 'editors', 'notifications']);
+    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'account', 'editors', 'notifications']);
     expect(sectionsFor(mine, true)).toContain('activity');
   });
   it('gives the owner alone Overview (private, never in the rail), and nobody Favourites', () => {
@@ -162,7 +162,7 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
   });
   it('puts the owner tabs between Emote sets and Activity for the owner, and nothing for anyone else', () => {
     const own = profileTabs('a1', mine, 'uploads', '/users/a1', true);
-    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Picture', 'Editors', 'Notifications', 'Activity']);
+    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Notifications', 'Activity']);
     expect(own.find((t) => t.label === 'Notifications')?.href).toBe('/users/a1?s=notifications');
     expect(own.find((t) => t.label === 'Account')?.href).toBe('/users/a1?s=account');
     expect(own.find((t) => t.label === 'Editors')?.href).toBe('/users/a1?s=editors');
@@ -182,9 +182,9 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     // Overview leads the owner's row on every section, not only when opened from the account menu.
     for (const k of ['uploads', 'sets', 'cosmetics', 'activity', 'overview', 'notifications'] as const)
       expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1?s=overview', icon: 'gauge' });
-    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Picture', 'Editors', 'Notifications', 'Activity']);
+    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Notifications', 'Activity']);
     // The off-row sections still show while you are on them, after Emote sets.
-    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Picture', 'Editors', 'Notifications', 'Activity']);
+    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Notifications', 'Activity']);
   });
 });
 

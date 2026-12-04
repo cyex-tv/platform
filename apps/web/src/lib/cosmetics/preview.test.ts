@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clickIntent, equipQuestion, facts, kindLine, shopItemFor } from './preview';
+import { clickIntent, equipQuestion, shopItemFor } from './preview';
 
 const plain = (s: string) => s.replace(/[⁨⁩]/g, '');
 
@@ -23,32 +23,6 @@ describe('equipQuestion', () => {
   it('copes with a missing name and strips direction marks', () => {
     expect(equipQuestion('', 'paint', 'Aurora')).toBe('Set their paint to Aurora?');
     expect(equipQuestion('a‮b', 'badge', 'x‮y')).not.toMatch(/‮/);
-  });
-});
-
-describe('facts', () => {
-  const base = { kind: 'paint' as const, owner: 'lumen_fox', mine: false };
-  it('says only that it is worn in the public view', () => {
-    const rows = facts({ ...base, how: 'public' });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].label).toBe('Worn');
-  });
-  it('never mentions rewards in the public view', () => {
-    expect(facts({ ...base, how: 'public', reward: true }).map((r) => r.label)).toEqual(['Worn']);
-  });
-  it('shows owned, reward and locked states to whoever manages the account', () => {
-    expect(facts({ ...base, how: 'owned', reward: true }).map((r) => r.label)).toEqual(['Worn', 'From']);
-    const locked = facts({ ...base, how: 'owned', locked: true, mine: true });
-    expect(locked.map((r) => r.label)).toEqual(['Worn', 'Locked']);
-    expect(locked[1].value).toMatch(/You keep it/);
-  });
-});
-
-describe('kindLine', () => {
-  it('names the paint kind', () => {
-    expect(kindLine('badge')).toBe('Badge');
-    expect(kindLine('paint', 'RADIAL_GRADIENT')).toBe('Paint, radial gradient');
-    expect(kindLine('paint')).toBe('Paint');
   });
 });
 

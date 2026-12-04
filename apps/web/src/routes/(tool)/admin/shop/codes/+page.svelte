@@ -693,7 +693,7 @@
   .no { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--border-strong); border-radius: 50%; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 600; }
   .steps .on .no { border-color: var(--accent-border); color: var(--accent-text); }
   @media (hover: hover) { .steps button:hover { color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .steps .st, .steps button { min-height: 44px; } }
+  :global(html[data-input='touch']) .steps .st, :global(html[data-input='touch']) .steps button { min-height: 44px; }
   .sect { border-top: 1px solid var(--border); }
   /* Room for a field and its quick picks side by side; the second step is shorter, so the footer stays at the
      bottom of the size the dialog opened at (it never shrinks while open). */

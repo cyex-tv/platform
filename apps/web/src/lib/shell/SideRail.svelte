@@ -300,7 +300,8 @@
   .tab[aria-current='page'] { color: var(--text); font-weight: 600; }
   .tab[aria-current='page'] :global(svg) { color: var(--accent-text); }
   .tab[aria-current='page'] .count { color: var(--muted); }
-  @media (hover: none) and (pointer: coarse) { .tab { height: 44px; } .row { min-height: 44px; } }
+  :global(html[data-input='touch']) .tab { height: 44px; }
+  :global(html[data-input='touch']) .row { min-height: 44px; }
 
   .sheet-bar { position: sticky; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
     margin-inline: calc(-1 * var(--page-pad)); padding: 8px var(--page-pad); background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -310,7 +311,7 @@
   .bar-extra { flex: 1; min-width: 0; }
   .with-bar .sheet-btn { flex: none; }
   .with-bar .now { display: none; }
-  .sheet-btn { height: 40px; padding: 0 14px; gap: 8px; font-size: var(--t-nav); }
+  .sheet-btn { height: var(--ctl-h); padding: 0 14px; gap: 8px; font-size: var(--t-nav); }
   .now { color: var(--muted); font-weight: 400; }
   .now::before { content: '·'; margin-right: 8px; color: var(--dim); }
   .in-sheet .row { min-height: 48px; font-size: var(--t-ui); }

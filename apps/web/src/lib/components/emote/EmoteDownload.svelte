@@ -181,10 +181,8 @@
   .say { padding: 4px var(--menu-row-pad) 2px; text-align: center; color: var(--muted); font-size: 12px; line-height: 16px; }
   .dl-btn { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   .dl-btn.bar { width: 44px; height: 44px; }
-  @media (hover: none) and (pointer: coarse) {
-    .opt, .back { min-height: var(--menu-row-touch); font-size: var(--t-ui); }
-    .seg label { min-height: 36px; font-size: var(--t-ui); }
-  }
+  :global(html[data-input='touch']) .opt, :global(html[data-input='touch']) .back { min-height: var(--menu-row-touch); font-size: var(--t-ui); }
+  :global(html[data-input='touch']) .seg label { min-height: 36px; font-size: var(--t-ui); }
   @media (hover: hover) { .opt:hover:not([aria-disabled='true']), .back:hover { background: var(--surface-2); } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .opt, :global(html:not([data-motion='full'])) .back { transition: background-color var(--dur-color); } }
 </style>

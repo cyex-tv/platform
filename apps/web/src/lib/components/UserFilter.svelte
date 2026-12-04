@@ -465,7 +465,7 @@
     input { font-size: 16px; } /* no zoom on focus (iOS) */
     .x { width: 32px; height: 32px; }
   }
-  @media (hover: none) and (pointer: coarse) { .opt, .opt.id { min-height: 48px; font-size: var(--t-small); } }
+  :global(html[data-input='touch']) .opt, :global(html[data-input='touch']) .opt.id { min-height: 48px; font-size: var(--t-small); }
   @media (forced-colors: active) {
     .opt[aria-selected='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
   }

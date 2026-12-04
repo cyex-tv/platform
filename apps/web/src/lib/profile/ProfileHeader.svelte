@@ -131,7 +131,7 @@
       <div class="name">
         {#if look.badge}
           {@const b = look.badge}
-          <CosmeticPreview kind="badge" badge={b} {name} mine={relation.mine} how="public">
+          <CosmeticPreview kind="badge" badge={b} {name}>
             {#snippet trigger(p)}
               <button class="cos" type="button" {...p} aria-label="Preview badge: {clean(b.name)}"><BadgeIcon badge={b} size={22} /></button>
             {/snippet}
@@ -140,7 +140,7 @@
         <svelte:element this={heading ? 'h1' : 'p'} class="nm">
           {#if look.paint}
             {@const pt = look.paint}
-            <CosmeticPreview kind="paint" paint={pt} {name} mine={relation.mine} how="public">
+            <CosmeticPreview kind="paint" paint={pt} {name}>
               {#snippet trigger(p)}
                 <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} color={look.nameColor} /></button>
               {/snippet}
@@ -236,7 +236,7 @@
   .ph-av { display: block; width: 64px; height: 64px; border-radius: var(--radius); }
   .ph-name { display: block; width: 160px; max-width: 100%; height: 24px; border-radius: var(--radius); }
   .ph-fact { display: block; width: 220px; max-width: 100%; height: 28px; border-radius: var(--radius); }
-  .ph-btn { display: block; width: 104px; height: 40px; border-radius: var(--radius-btn); }
+  .ph-btn { display: block; width: 104px; height: var(--ctl-h); border-radius: var(--radius-btn); }
   .top { min-height: 29px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
   .name { display: flex; align-items: center; gap: .35em; margin: 0; min-width: 0; max-width: 100%; font-size: 24px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; overflow-wrap: anywhere; }
   .nm { margin: 0; min-width: 0; font: inherit; letter-spacing: inherit; }
@@ -284,7 +284,7 @@
     .name { font-size: 20px; }
     .acts { grid-column: 1 / -1; }
     /* Your own profile before the session is known (app.html's hint): the buttons' row is kept. */
-    :global(html[data-own]) .acts:empty { min-height: 40px; }
+    :global(html[data-own]) .acts:empty { min-height: var(--ctl-h); }
   }
   /* Phones: the roles get their own line under the name, so its height never depends on the name;
      on your own profile (app.html's hint) that line is kept until your roles arrive. */

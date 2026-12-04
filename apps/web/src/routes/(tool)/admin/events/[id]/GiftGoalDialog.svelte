@@ -215,7 +215,7 @@
   .x { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
   .x:focus-visible, .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   @media (hover: hover) { .x:hover { background: var(--surface-hover); color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .x { width: 32px; height: 32px; } }
+  :global(html[data-input='touch']) .x { width: 32px; height: 32px; }
   .link { padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; }
   .ui-hint { margin: 0; }
   .says { flex: 1 1 100%; margin: 0; font-size: var(--t-small); color: var(--muted); }

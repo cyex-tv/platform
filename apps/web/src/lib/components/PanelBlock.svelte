@@ -77,6 +77,6 @@
     .pb-dis:hover { background: var(--row-hover); }
     .pb-more:hover { color: var(--text); }
   }
-  @media (hover: none) and (pointer: coarse) { .pb-dis, .pb-more { min-height: 44px; } }
+  :global(html[data-input='touch']) .pb-dis, :global(html[data-input='touch']) .pb-more { min-height: 44px; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .pb-chev { transition: none; } }
 </style>

@@ -55,7 +55,7 @@ describe('the quick picture button', () => {
     const button = await screen.findByRole('button', { name: 'Profile picture settings' });
     await fireEvent.click(button);
     expect(click).not.toHaveBeenCalled();
-    expect(goto).toHaveBeenCalledWith(expect.stringContaining('s=avatar'));
+    expect(goto).toHaveBeenCalledWith('/me/settings/picture');
   });
 
   it('shows the upload on the picture', async () => {

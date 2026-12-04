@@ -58,5 +58,5 @@
     background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-fine); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
   input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-color: var(--accent-border); }
   .u { position: absolute; right: 8px; font-size: 11px; color: var(--dim); pointer-events: none; }
-  @media (hover: none) and (pointer: coarse) { input { height: 40px; font-size: 16px; } }
+  :global(html[data-input='touch']) input { height: 40px; font-size: 16px; }
 </style>

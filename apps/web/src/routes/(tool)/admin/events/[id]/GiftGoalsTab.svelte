@@ -165,7 +165,7 @@
   .chip :global(.paint), .chip :global(bdi) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   @media (hover: hover) { .chip:hover { border-color: var(--border-strong); background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .chip { min-height: 36px; } }
+  :global(html[data-input='touch']) .chip { min-height: 36px; }
   .note { margin: 0; font-size: var(--t-fine); color: var(--muted); }
   .empty { display: grid; justify-items: start; gap: 8px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-card, var(--radius)); }
   .empty h3 { margin: 0; font-size: var(--t-ui); font-weight: 600; }

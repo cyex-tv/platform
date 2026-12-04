@@ -46,7 +46,7 @@ kbd { font: inherit; }
   .btn-s.btn-primary:not(.btn-glow):hover { box-shadow: none; }
   .btn:hover .arrow { transform: translateX(3px); }
 }
-.btn-s { height: 40px; padding: 0 14px; }
+.btn-s { height: var(--ctl-h); padding: 0 12px; }
 /* Variants of the one public button: .btn-primary above, plus a quiet one and a destructive one. */
 .btn-ghost { background: none; border-color: transparent; color: var(--muted); }
 .btn-danger { color: var(--red); }
@@ -110,12 +110,10 @@ body.polar-no-scroll { overflow: hidden; }
    any height a component sets) or by the ::after hit area the components use where the look stays
    smaller, and text fields are 16px so iOS doesn't zoom the page. !important only on the font
    size, because a component's own scoped size would otherwise win. */
-@media (hover: none) and (pointer: coarse) {
-  .btn { min-height: 44px; min-width: 44px; } /* .btn-s too, so it stays level with .ui-btn and .ui-btn.small, which are 44px here */
-  .link { min-height: 44px; margin-block: -12px; }
-  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), select, textarea { min-height: 44px; font-size: 16px !important; }
-  summary { min-height: 44px; }
-}
+html[data-input='touch'] .btn { min-height: 44px; min-width: 44px; } /* .btn-s too, so it stays level with .ui-btn and .ui-btn.small, which are 44px here */
+html[data-input='touch'] .link { min-height: 44px; margin-block: -12px; }
+html[data-input='touch'] input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), html[data-input='touch'] select, html[data-input='touch'] textarea { min-height: 44px; font-size: 16px !important; }
+html[data-input='touch'] summary { min-height: 44px; }
 
 /* ---- Round 2 of the redesign (2026/11/21): the shared flat language (lib/components/README.md).
    A contact sheet: items share hairlines in one sheet, no gaps between floating cards. Put

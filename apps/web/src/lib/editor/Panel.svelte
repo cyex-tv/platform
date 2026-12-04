@@ -400,6 +400,8 @@
     .tb:hover { color: var(--text); background: var(--surface-hover); }
     .row:hover { background: var(--surface-hover); }
   }
-  @media (hover: none) and (pointer: coarse) { .tb { width: 44px; height: 44px; } .chip { width: 32px; height: 32px; } .swatch input { height: 40px; } }
+  :global(html[data-input='touch']) .tb { width: 44px; height: 44px; }
+  :global(html[data-input='touch']) .chip { width: 32px; height: 32px; }
+  :global(html[data-input='touch']) .swatch input { height: 40px; }
   @media (max-width: 1099.98px) { .panel { border-left: 0; border-top: 1px solid var(--border); } .body { overflow: visible; } }
 </style>

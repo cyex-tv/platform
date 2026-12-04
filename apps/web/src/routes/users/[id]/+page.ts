@@ -15,6 +15,8 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   if (untrack(() => url.searchParams.get('s')) === 'collection') {
     redirect(308, `/users/${encodeURIComponent(params.id)}?s=cosmetics`);
   }
+  // Profile picture moved to Settings (owner rule 2026/12/04): its old tab opens that page.
+  if (untrack(() => url.searchParams.get('s')) === 'avatar') redirect(308, '/me/settings/picture');
   // The section the address asks for loads with the page, so it renders at once (server and browser).
   const preload = preloadFor(untrack(() => url.searchParams.get('s')), !browser);
   // The uploads page in the address renders at once; changing it later is the grid's own fetch.

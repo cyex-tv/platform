@@ -333,9 +333,7 @@
   .tool:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .tool:active { opacity: .6; transition: none; }
   @media (hover: hover) { .tool:hover { background: var(--surface-hover); color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) {
-    .msg { font-size: 16px; }
-    .tool { width: 44px; height: 44px; }
-    .chatline { padding-block: 3px; }
-  }
+  :global(html[data-input='touch']) .msg { font-size: 16px; }
+  :global(html[data-input='touch']) .tool { width: 44px; height: 44px; }
+  :global(html[data-input='touch']) .chatline { padding-block: 3px; }
 </style>

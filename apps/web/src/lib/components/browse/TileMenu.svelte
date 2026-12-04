@@ -378,5 +378,5 @@
   .meter.full i { background: var(--red); }
   .none { padding: 8px; font-size: var(--t-small); color: var(--muted); }
   @media (hover: hover) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .item { min-height: var(--menu-row-touch); font-size: var(--t-nav); } }
+  :global(html[data-input='touch']) .item { min-height: var(--menu-row-touch); font-size: var(--t-nav); }
 </style>

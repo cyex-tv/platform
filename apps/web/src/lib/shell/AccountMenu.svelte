@@ -38,7 +38,7 @@
 <style>
   /* Flat in the bar: your avatar alone, a 40px square with a fill on hover. The header's tools share
      the width of the right-hand panel (300px), which leaves no room for the name (owner, 2026/11/29). */
-  .who { position: relative; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
+  .who { position: relative; display: flex; align-items: center; justify-content: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0;
     border: 1px solid transparent; border-radius: var(--radius-btn); background: transparent; color: var(--text);
     font: inherit; font-size: var(--t-nav); font-weight: 500; cursor: pointer;
     transition: background-color var(--fast), border-color var(--fast), transform var(--dur-press) ease-out; }

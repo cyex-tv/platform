@@ -78,5 +78,5 @@
   .rename:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .row { height: 28px; font-size: inherit; }
   .title { height: 44px; margin-left: -7px; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
-  @media (hover: none) and (pointer: coarse) { .rename { font-size: 16px; } }
+  :global(html[data-input='touch']) .rename { font-size: 16px; }
 </style>

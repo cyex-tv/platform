@@ -118,9 +118,10 @@
   .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .chip:active { opacity: .6; transition: none; }
   @media (hover: hover) { .chip:hover { color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .chip { min-height: 40px; } .chip .n { display: none; } }
+  :global(html[data-input='touch']) .chip { min-height: 40px; }
+  :global(html[data-input='touch']) .chip .n { display: none; }
   .keys { display: block; }
-  @media (hover: none) and (pointer: coarse) { .keys { display: none; } }
+  :global(html[data-input='touch']) .keys { display: none; }
   .opt { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--dim); }
   textarea { resize: vertical; min-height: 72px; }
 </style>

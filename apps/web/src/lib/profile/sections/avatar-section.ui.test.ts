@@ -57,7 +57,7 @@ describe('the Profile picture tab', () => {
     });
     render(AvatarSection);
     expect(await screen.findByText('Still, for reduced motion')).toBeTruthy();
-    expect(screen.getByText('5/5')).toBeTruthy();
+    expect(screen.queryByText('5/5')).toBeNull(); // no count beside the title: the last 5 are simply kept
     const inUse = screen.getByRole('button', { name: /in use/ });
     expect(inUse.getAttribute('aria-pressed')).toBe('true');
     await fireEvent.click(screen.getByRole('button', { name: 'Use picture from 2026/11/23' }));
@@ -76,7 +76,6 @@ describe('the Profile picture tab', () => {
     await fireEvent.click(sw);
     await waitFor(() => expect(gql).toHaveBeenCalledWith(expect.anything(), { id: null }));
     await waitFor(() => expect(sw.checked).toBe(true));
-    expect(screen.getByText('5/5')).toBeTruthy();
   });
 
   it('says custom pictures are for subscribers, links to subscribe, and greys the history', async () => {

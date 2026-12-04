@@ -427,7 +427,7 @@
 
 <style>
   .hs { position: relative; width: 100%; min-width: 0; }
-  .field { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px 0 12px; border: 1px solid var(--border);
+  .field { display: flex; align-items: center; gap: 10px; height: var(--ctl-h); padding: 0 10px 0 12px; border: 1px solid var(--border);
     border-radius: var(--radius-btn); background: var(--surface); color: var(--muted); cursor: text;
     transition: border-color var(--fast), color var(--fast); }
   .field:focus-within { border-color: var(--border-strong); color: var(--text); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -472,15 +472,13 @@
   .foot .row[aria-selected='true'] { color: var(--text); }
 
   /* Phones: the field fills the header row, the list spans the screen under the header. */
-  .phone .field { height: 40px; }
+  .phone .field { height: var(--ctl-h); }
   .phone input { font-size: 16px; } /* no zoom on focus (iOS) */
   .phone .drop { position: fixed; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); left: 0; right: 0; width: auto; transform: none;
     border-width: 0 0 1px; border-radius: 0; box-shadow: var(--shadow-pop); }
   .phone .list { max-height: calc(100dvh - var(--top-h) - env(safe-area-inset-top, 0px) - 1px); padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
-  @media (hover: none) and (pointer: coarse) {
-    .row, .foot .row { min-height: 48px; font-size: var(--t-ui); }
-    .deleted-switch { min-height: 44px; }
-  }
+  :global(html[data-input='touch']) .row, :global(html[data-input='touch']) .foot .row { min-height: 48px; font-size: var(--t-ui); }
+  :global(html[data-input='touch']) .deleted-switch { min-height: 44px; }
 
   @media (hover: hover) { .field:hover { border-color: var(--border-strong); } }
   @media (forced-colors: active) {

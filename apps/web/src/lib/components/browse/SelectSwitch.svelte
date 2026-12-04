@@ -12,7 +12,7 @@
 </label>
 
 <style>
-  .switch { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 2px;
+  .switch { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding: 0 2px;
     font-size: var(--t-nav); font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; }
   .switch.on { color: var(--text); font-weight: 700; }
   .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -25,7 +25,7 @@
   .on .track::before { translate: 16px 0; background: var(--primary-ink); }
   .on .track::after { opacity: 1; }
   .switch:has(input:focus-visible) .track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-  @media (hover: none) and (pointer: coarse) { .switch { min-height: 44px; } }
+  :global(html[data-input='touch']) .switch { min-height: 44px; }
   @media (forced-colors: active) { .on .track { background: Highlight; } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .track, :global(html:not([data-motion='full'])) .track::before { transition: none; } }
 </style>

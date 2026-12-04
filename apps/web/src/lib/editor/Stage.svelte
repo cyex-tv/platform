@@ -684,5 +684,5 @@
   .zb:active, .zl:active { transform: scale(var(--press)); }
   .zb:focus-visible, .zl:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   @media (hover: hover) { .zb:hover, .zl:hover { color: var(--text); background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .zb, .zl { height: 40px; min-width: 40px; } }
+  :global(html[data-input='touch']) .zb, :global(html[data-input='touch']) .zl { height: 40px; min-width: 40px; }
 </style>

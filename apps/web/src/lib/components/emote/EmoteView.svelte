@@ -477,7 +477,8 @@
     .tag:hover { background: var(--surface-hover); }
     .tabbtn:hover:not([aria-selected='true']) { color: var(--text); }
   }
-  @media (hover: none) and (pointer: coarse) { .back, .tabbtn { min-height: 44px; } .tag { height: 36px; } }
+  :global(html[data-input='touch']) .back, :global(html[data-input='touch']) .tabbtn { min-height: 44px; }
+  :global(html[data-input='touch']) .tag { height: 36px; }
 
   @media (max-width: 899.98px) {
     .cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }

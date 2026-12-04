@@ -97,8 +97,9 @@ export function literalHeights(src: string): string[] {
   const css = [...src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
   const found: string[] = [];
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    // The touch prefix (html[data-input='touch'], lib/shell/input.ts) is not a field: it only says when the rule applies.
     const sel = m[1].trim();
-    if (!LITERAL.test(sel)) continue;
+    if (!LITERAL.test(sel.replace(/(?::global\()?html\[data-input='touch'\]\)?/g, ''))) continue;
     const d = /(?:^|[;\s])(?:min-)?height:\s*(28|30|36|38)px/.exec(m[2]);
     if (d) found.push(`${sel} { ${d[0].trim()} }`);
   }
@@ -135,18 +136,18 @@ describe('rows cannot mix control heights', () => {
 describe('one control height', () => {
   it('tool.css defines it, with the compact and touch sizes, and fields and buttons read it', () => {
     const css = src('../../tool.css');
-    expect(css).toMatch(/:root\s*\{\s*--ctl-h:\s*40px;\s*--ctl-s:\s*32px/);
+    expect(css).toMatch(/:root\s*\{\s*--ctl-h:\s*36px;\s*--ctl-s:\s*32px/);
     expect(css).toMatch(/\.ui-btn\.small\s*\{\s*height:\s*var\(--ctl-s\)/);
     expect(css).toMatch(/\.adm-toolbar,\s*\.ui-compact\s*\{\s*--ctl-h:\s*var\(--ctl-s\)/);
     expect(css).toMatch(/\.ui-btn\s*\{[^}]*height:\s*var\(--ctl-h\)/);
     expect(css).toMatch(/input\.ui-input, select\.ui-input\s*\{\s*height:\s*var\(--ctl-h\)/);
-    expect(css).toMatch(/@media \(hover: none\) and \(pointer: coarse\) \{\s*:root, \.adm-toolbar, \.ui-compact \{ --ctl-h: 44px/);
+    expect(css).toMatch(/html\[data-input='touch'\], html\[data-input='touch'\] \.adm-toolbar, html\[data-input='touch'\] \.ui-compact \{ --ctl-h: 44px/);
   });
   it('the person picker, the date button and the range button follow it', () => {
     const uf = src('./UserFilter.svelte');
     expect(uf).not.toMatch(/height:\s*3[46]px/);
     expect(uf.match(/height:\s*var\(--ctl-h, 32px\)/g)?.length).toBe(3);
-    expect(src('./DateField.svelte')).toMatch(/\.date\.ui-btn\s*\{\s*height:\s*var\(--ctl-h, 40px\)/);
+    expect(src('./DateField.svelte')).toMatch(/\.date\.ui-btn\s*\{\s*height:\s*var\(--ctl-h, 36px\)/);
     expect(src('../profile/DateRangePicker.svelte')).toMatch(/\.ui-btn\.trig\s*\{[^}]*height:\s*var\(--ctl-h, 32px\)/);
   });
   it('the set emotes filter field reads the token', () => {
