@@ -142,4 +142,5 @@ Owner rule: every payment-related staff ability is adjustable one by one in the 
 | `shop.refund` (new) | Refund a one-time order (`refundOrder`). Finding it needs `shop.orders` (or `billing.view` on the account page). |
 | `billing.view` | See one account's orders, subscription periods, renewal state and subscription payments. Never refunds. |
 | `subscriptions.manage` | Reads the same subscription data as `billing.view`; changes nothing today. |
+| `subscriptions.grant` (new, 2026/12/04, ADR 0055) | Give subscription time without Polar's checkout: days straight to an account (`grantSubscription`) and code batches with `skipCheckout`. No role gets it by a migration; the owners add it. |
 | `subscriptions.refund` (new) | Refund a subscription payment (`refundSubscriptionPayment`, ADR 0049). Finding it needs `billing.view`, `subscriptions.manage` or `shop.orders`: a refund permission alone reads nothing. |

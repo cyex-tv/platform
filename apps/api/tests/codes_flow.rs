@@ -459,7 +459,12 @@ async fn one_code_gives_several_cosmetics_and_subscription_days() {
     let Some(w) = World::new(false).await else {
         return;
     };
-    let staff = w.staff("201", &["codes.manage", "billing.view"]).await;
+    let staff = w
+        .staff(
+            "201",
+            &["codes.manage", "billing.view", "subscriptions.grant"],
+        )
+        .await;
     let fan = w.user("202").await;
     let (b1, b2, p1) = (
         w.badge("One").await,
@@ -470,7 +475,7 @@ async fn one_code_gives_several_cosmetics_and_subscription_days() {
         .batch(
             &staff,
             json!({ "name": "Bundle", "prefix": "B", "count": 1, "badgeIds": [b1, b2], "paintIds": [p1],
-                    "subscriptionDays": 30 }),
+                    "subscriptionDays": 30, "skipCheckout": true }),
         )
         .await;
     assert_eq!(batch["subscriptionDays"], 30);
@@ -503,7 +508,7 @@ async fn one_code_gives_several_cosmetics_and_subscription_days() {
     let (_, more, _) = w
         .batch(
             &staff,
-            json!({ "name": "Ten days", "prefix": "", "count": 1, "subscriptionDays": 10 }),
+            json!({ "name": "Ten days", "prefix": "", "count": 1, "subscriptionDays": 10, "skipCheckout": true }),
         )
         .await;
     let r = w.redeem(&fan, &more[0]).await;
@@ -530,7 +535,7 @@ async fn one_code_gives_several_cosmetics_and_subscription_days() {
     let (_, again, _) = w
         .batch(
             &staff,
-            json!({ "name": "Bundle again", "prefix": "", "count": 1, "badgeIds": [b1], "subscriptionDays": 1 }),
+            json!({ "name": "Bundle again", "prefix": "", "count": 1, "badgeIds": [b1], "subscriptionDays": 1, "skipCheckout": true }),
         )
         .await;
     let r = w.redeem(&fan, &again[0]).await;
@@ -848,7 +853,12 @@ async fn subscriber_only_cosmetics_need_a_running_subscription() {
     let Some(w) = World::new(false).await else {
         return;
     };
-    let staff = w.staff("601", &["codes.manage", "cosmetics.manage"]).await;
+    let staff = w
+        .staff(
+            "601",
+            &["codes.manage", "cosmetics.manage", "subscriptions.grant"],
+        )
+        .await;
     let fan = w.user("602").await;
     let paint = w.paint("Gold").await;
     let plain = w.badge("Plain").await;
@@ -901,7 +911,7 @@ async fn subscriber_only_cosmetics_need_a_running_subscription() {
     let (_, codes, _) = w
         .batch(
             &staff,
-            json!({ "name": "Sub", "prefix": "", "count": 1, "subscriptionDays": 3 }),
+            json!({ "name": "Sub", "prefix": "", "count": 1, "subscriptionDays": 3, "skipCheckout": true }),
         )
         .await;
     assert!(w.redeem(&fan, &codes[0]).await["errors"].is_null());
@@ -976,7 +986,9 @@ async fn a_running_period_counts_as_the_subscriber_role_for_every_limit() {
     let Some(w) = World::new(false).await else {
         return;
     };
-    let staff = w.staff("701", &["codes.manage"]).await;
+    let staff = w
+        .staff("701", &["codes.manage", "subscriptions.grant"])
+        .await;
     let fan = w.user("702").await;
     // The Subscriber role (ADR 0038) raises three kinds of limit.
     let role: Uuid = {
@@ -1003,7 +1015,7 @@ async fn a_running_period_counts_as_the_subscriber_role_for_every_limit() {
     let (_, codes, _) = w
         .batch(
             &staff,
-            json!({ "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 3 }),
+            json!({ "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 3, "skipCheckout": true }),
         )
         .await;
     assert!(w.redeem(&fan, &codes[0]).await["errors"].is_null());

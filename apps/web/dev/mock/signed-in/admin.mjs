@@ -3,10 +3,13 @@ import { ME_ID, ME_SUMMARY, OTHERS } from '../config.mjs';
 import { IDENTITIES } from '../account.mjs';
 import { rolesOf } from '../roles.mjs';
 import { AUDIT, HOLD_FIELD, RESTRICTIONS, STATUS, statusOf } from '../admin.mjs';
-import { ALL_FLAG, BADGES, C_GRANTS, PAINTS } from '../cosmetics.mjs';
+import { ALL_FLAG, BADGES, C_GRANTS, PAINTS, addSubscription } from '../cosmetics.mjs';
 import { STAFF_NOTES, graphOf } from '../entitlements.mjs';
 import { publicAccount } from '../directory.mjs';
 import { err } from '../sets.mjs';
+
+// Days staff gave per account (grantSubscription), as the periods the account page lists.
+const GIVEN_DAYS = new Map();
 
 // Payments of the renewing subscription (Polar) per account, made on first look: the first
 // payment two months ago and a renewal last month. A staff refund marks one requested; the mock
@@ -126,7 +129,23 @@ export function signedInAdmin(op, body, v, ADMIN) {
       ] } };
     }
     case 'AccountSubscriptions':
-      return { data: { accountSubscriptions: [] } };
+      return { data: { accountSubscriptions: GIVEN_DAYS.get(v.accountId) ?? [] } };
+    case 'GrantSubscription': {
+      if (!ADMIN) return err('Requires subscriptions.grant.', 'forbidden');
+      if (!Number.isInteger(v.days) || v.days < 1 || v.days > 3650) return err('Give 1 to 3.650 days.', 'bad_days');
+      const reason = typeof v.reason === 'string' ? v.reason.trim() : '';
+      if (!reason || reason.length > 500) return err('Enter a reason between 1 and 500 characters.', 'bad_reason');
+      if (!publicAccount(v.accountId)) return err('That account was not found.', 'not_found');
+      const list = GIVEN_DAYS.get(v.accountId) ?? [];
+      const day = 86400000;
+      // After any time already queued.
+      const from = list.reduce((t, p) => Math.max(t, Date.parse(p.endsAt)), Date.now());
+      if ((from - Date.now()) / day + v.days > 3650) return err('They already have the most time that can be queued.', 'subscription_limit_reached');
+      const period = { id: `mockperiod-${v.accountId}-${list.length + 1}`, plan: 'MONTHLY', state: from > Date.now() ? 'FUTURE' : 'CURRENT', startsAt: new Date(from).toISOString(), endsAt: new Date(from + v.days * day).toISOString(), source: 'staff' };
+      GIVEN_DAYS.set(v.accountId, [...list, period]);
+      if (v.accountId === ME_ID) addSubscription(ME_ID, v.days);
+      return { data: { grantSubscription: period } };
+    }
     case 'AccountSubscriptionPayments':
       if (!ADMIN) return err('Requires billing.view, subscriptions.manage or shop.orders.', 'forbidden');
       return { data: { accountSubscriptionPayments: subPaymentsOf(v.accountId).map((p) => ({ ...p })) } };
@@ -158,7 +177,7 @@ export function signedInAdmin(op, body, v, ADMIN) {
       return { data: { refundSubscriptionGift: { ...g } } };
     }
     case 'AccountSubscriptionBilling':
-      return { data: { accountSubscriptionBilling: { available: true, state: 'NONE', paidUntil: null, renewsAt: null, canManage: false } } };
+      return { data: { accountSubscriptionBilling: { available: true, state: 'NONE', paidUntil: null, renewsAt: null, canManage: false, trial: false } } };
     case 'EntitlementGraph':
       // The staff-given badges and paints are the cosmetics grants the mock keeps (grant and revoke change them).
       const given = C_GRANTS.filter((g) => g.accountId === v.accountId).map((g) => ({ kind: g.kind, itemId: g.cosmeticId,

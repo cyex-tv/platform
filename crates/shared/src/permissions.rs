@@ -61,6 +61,9 @@ pub const ENTITLEMENTS_VIEW: &str = "entitlements.view";
 pub const BILLING_VIEW: &str = "billing.view";
 /// See and change subscriptions.
 pub const SUBSCRIPTIONS_MANAGE: &str = "subscriptions.manage";
+/// Give subscription time without Polar's checkout (ADR 0055): days straight to an account, and
+/// code batches whose codes skip the checkout. Audited.
+pub const SUBSCRIPTIONS_GRANT: &str = "subscriptions.grant";
 /// Delete any account's emote, as its owner can (`emotes.edit_any` already renames, retags and
 /// changes the flags and visibility of anyone's emotes). Audited.
 pub const EMOTES_DELETE_ANY: &str = "emotes.delete_any";
@@ -188,6 +191,7 @@ pub const ALL: &[&str] = &[
     AVATARS_RESTRICT,
     SHOP_REFUND,
     SUBSCRIPTIONS_REFUND,
+    SUBSCRIPTIONS_GRANT,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

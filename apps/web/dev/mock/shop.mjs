@@ -1,6 +1,6 @@
 // Mock API: shop. See ../mock-api.mjs.
 import { ME_ID, ME_SUMMARY, OTHERS, OWNERS, PADDLE_DELAY, PADDLE_MOCK, PAYMENT_PROVIDER } from './config.mjs';
-import { SUBSCRIPTION_FIELDS, subAnswer } from './subscription.mjs';
+import { SUBSCRIPTION_FIELDS, beginTrial, subAnswer, trialPending } from './subscription.mjs';
 import { BADGES, C_GRANTS, C_OWNED, C_SELECTED, C_TIME, PAINTS, addSubscription, isSubscriber } from './cosmetics.mjs';
 import { publicAccount } from './directory.mjs';
 import { err } from './sets.mjs';
@@ -13,7 +13,9 @@ import { eventExists } from './admin-events.mjs';
 // page (checkoutUrl and clientToken are null). The known sample code is SAMPLE-CODE-0001 (also
 // "sample code 0001"; codes are compared normalized) and the disabled one OLD-CODE-0001. TRIAL-2026 is
 // a checkout-gated custom code with 30 days of subscription (ADR 0047): redeeming it answers a checkout
-// and the mock completes it at once, as it does purchases. Operations
+// and the mock completes it at once, as it does purchases. POLAR-TRIAL is a free-trial code (ADR 0055): 14 days
+// through a Polar checkout (provider "polar"; the days start when the subscription mock confirms it, so look at
+// /redeem?trial=1 or the subscription page), and GIVEN-30 gives 30 days at once (skipCheckout). Operations
 // are recognised by their root field; arguments are read from variables named like the arguments
 // ($id, $input, $all, $itemId, $recipient, $code, $reason, $status, $accountId, $page, $perPage).
 const shopId = (prefix, n) => prefix + String(n).padStart(26 - prefix.length, '0');
@@ -50,7 +52,7 @@ const codeRow = (shown, custom = false) => {
   return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint: custom ? shown : `\u2026${alnum.slice(-4)}`, disabledAt: null, createdAt: C_TIME };
 };
 const mkBatch = (n, rest) => ({ id: shopId('01JD8XCBT', n), itemId: null, expiresAt: null, disabledAt: null, createdBy: ME_SUMMARY, createdAt: C_TIME,
-  custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false,
+  custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false, skipCheckout: false,
   checkoutPriceId: null, eventIds: [], ...rest });
 const CODE_BATCHES = [
   mkBatch(1, { name: 'Sample giveaway', prefix: 'SAMPLE', usesPerCode: 100, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id], codes: [codeRow('SAMPLE-CODE-0001')],
@@ -58,6 +60,10 @@ const CODE_BATCHES = [
   mkBatch(2, { name: 'Sample: old stream', prefix: 'OLD', usesPerCode: 1, badgeIds: [BADGES[0].id], paintIds: [], disabledAt: '2026-11-10T12:00:00.000Z', codes: [codeRow('OLD-CODE-0001')] }),
   mkBatch(3, { name: 'Sample: supporter trial', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [BADGES[3].id], paintIds: [PAINTS[1].id],
     subscriptionDays: 30, requiresCheckout: true, checkoutPriceId: 'pri_01mocktrial', codes: [codeRow('TRIAL-2026', true)], note: 'Checkout first, then 30 days (mock data)' }),
+  mkBatch(4, { name: 'Sample: free trial', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [BADGES[3].id], paintIds: [],
+    subscriptionDays: 14, codes: [codeRow('POLAR-TRIAL', true)], note: 'Polar free trial, 14 days (mock data)' }),
+  mkBatch(5, { name: 'Sample: given days', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [], paintIds: [],
+    subscriptionDays: 30, skipCheckout: true, codes: [codeRow('GIVEN-30', true)], note: 'No checkout, 30 days at once (mock data)' }),
 ];
 const REDEMPTIONS = [ // { batchId, codeId, code, accountId, status, redeemedAt, completedAt, heldUntil }
   { batchId: CODE_BATCHES[0].id, codeId: CODE_BATCHES[0].codes[0].id, code: CODE_BATCHES[0].codes[0].code, accountId: OTHERS[0].id, status: 'DONE', redeemedAt: '2026-11-20T18:00:00.000Z', completedAt: '2026-11-20T18:00:00.000Z', heldUntil: null },
@@ -108,7 +114,7 @@ const batchOut = (b) => ({ id: b.id, name: b.name, prefix: b.prefix, itemId: b.i
   badgeIds: b.badgeIds, paintIds: b.paintIds, eventIds: b.eventIds ?? [], codeCount: b.codes.length, usesPerCode: b.usesPerCode,
   redemptions: usedOf(b), expiresAt: b.expiresAt, disabledAt: b.disabledAt, createdBy: b.createdBy, createdAt: b.createdAt,
   custom: b.custom, customCode: b.custom ? b.codes[0]?.hint ?? null : null, codeLength: b.codeLength, maxUses: b.maxUses, perAccountLimit: b.perAccountLimit,
-  startsAt: b.startsAt, note: b.note, subscriptionDays: b.subscriptionDays, requiresCheckout: b.requiresCheckout, checkoutPriceId: b.checkoutPriceId,
+  startsAt: b.startsAt, note: b.note, subscriptionDays: b.subscriptionDays, requiresCheckout: b.requiresCheckout, skipCheckout: b.skipCheckout, checkoutPriceId: b.checkoutPriceId,
   pending: REDEMPTIONS.filter((r) => r.batchId === b.id && r.status === 'PENDING').length, disabledCodes: b.codes.filter((c) => c.disabledAt).length,
   status: batchStatus(b) });
 const codeOut = (b, c) => ({ id: c.id, hint: c.hint, uses: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'DONE').length,
@@ -296,6 +302,8 @@ export function shopAnswer(q, v, session, admin) {
         if ((input.note ?? '').length > 500) return err('Notes are up to 500 characters.', 'bad_note');
         if (input.subscriptionDays != null && !(input.subscriptionDays >= 1 && input.subscriptionDays <= 3650)) return err('A code gives 1 to 3.650 days of subscription.', 'bad_days');
         if (input.requiresCheckout && !/^pri_[a-z0-9]{1,64}$/.test(input.checkoutPriceId ?? '')) return err('Checkout codes need a Paddle price, like pri_01h...', 'bad_checkout');
+        if (input.skipCheckout && (input.subscriptionDays == null || input.requiresCheckout)) return err('Skipping the checkout needs days of subscription and no Paddle checkout.', 'bad_skip_checkout');
+        if (!input.skipCheckout && !input.requiresCheckout && input.subscriptionDays > 1000) return err('A free trial gives 1 to 1.000 days.', 'bad_days');
         const badgeIds = input.badgeIds ?? [];
         const paintIds = input.paintIds ?? [];
         const eventIds = input.eventIds ?? [];
@@ -317,7 +325,7 @@ export function shopAnswer(q, v, session, admin) {
         const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: uses, itemId: input.itemId ?? null,
           expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom))), createdAt: new Date().toISOString(),
           custom: Boolean(custom), codeLength: length, maxUses: input.maxUses ?? null, perAccountLimit: input.perAccountLimit ?? null, startsAt: input.startsAt ?? null,
-          note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout),
+          note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout), skipCheckout: Boolean(input.skipCheckout),
           checkoutPriceId: input.requiresCheckout ? input.checkoutPriceId : null });
         CODE_BATCHES.push(batch);
         return { data: { createCodeBatch: { batch: batchOut(batch), codes: shown } } };
@@ -422,7 +430,25 @@ function redeemCode(v) {
       if (days) addSubscription(ME_ID, days);
       REDEMPTIONS.push({ batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'DONE', redeemedAt: at, completedAt: at, heldUntil: null });
       return { data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null,
-        checkout: { transactionId: `txn_mock_code_${REDEMPTIONS.length}`, checkoutUrl: null, clientToken: null, environment: 'sandbox', heldUntil: new Date(Date.now() + 3600_000).toISOString() } } } };
+        checkout: { transactionId: `txn_mock_code_${REDEMPTIONS.length}`, checkoutUrl: null, clientToken: null, environment: 'sandbox', heldUntil: new Date(Date.now() + 3600_000).toISOString(), provider: 'paddle' } } } };
+    }
+    if (days && !batch.skipCheckout) {
+      // A free trial: Polar's checkout (ADR 0055). Nothing is given yet; the subscription mock confirms it after the
+      // delay, and then the code's own rewards arrive. The same code again while it is open answers the same checkout.
+      const open = REDEMPTIONS.find((r) => r.code === code && r.accountId === ME_ID && r.status === 'PENDING');
+      const heldUntil = open?.heldUntil ?? new Date(Date.now() + 3600_000).toISOString();
+      const checkout = { transactionId: open?.checkoutId ?? `checkout_mock_trial_${REDEMPTIONS.length + 1}`, checkoutUrl: 'https://buy.polar.sh/polar_c_mock_trial', clientToken: null, environment: 'production', heldUntil, provider: 'polar' };
+      if (!open) {
+        if (isSubscriber(ME_ID)) return err('You already have a subscription. Redeem this code when it has ended.', 'already_subscribed');
+        if (trialPending()) return err('Another checkout is open. Finish it first.', 'checkout_open');
+        const pending = { batchId: batch.id, codeId: row.id, code, accountId: ME_ID, status: 'PENDING', redeemedAt: at, completedAt: null, heldUntil, checkoutId: checkout.transactionId };
+        REDEMPTIONS.push(pending);
+        beginTrial(days, () => {
+          grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
+          Object.assign(pending, { status: 'DONE', completedAt: new Date().toISOString(), heldUntil: null });
+        });
+      }
+      return { data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null, checkout } } };
     }
     const fresh = grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
     const ends = days ? addSubscription(ME_ID, days) : null;

@@ -3,15 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './+page.svelte';
 
-const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
+const { gql, denied } = vi.hoisted(() => ({ gql: vi.fn(), denied: new Set<string>() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(), afterNavigate: () => {} }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/shop/codes') } }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
-vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof import('$lib/tool/session.svelte')>()), can: () => true }));
+vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof import('$lib/tool/session.svelte')>()), can: (p: string) => !denied.has(p) }));
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadCatalog: async () => ({ badges: new Map(), paints: new Map() }) }));
 
 beforeEach(() => {
+  denied.clear();
   gql.mockReset().mockImplementation(async (_q: unknown, vars: Record<string, unknown>) => {
     if (vars && 'input' in vars) return { createCodeBatch: { batch: { id: 'K', name: 'x', prefix: 'X' }, codes: ['X-1'] } };
     return { codeBatches: { items: [], total: 0 }, shopItems: [] };
@@ -109,6 +110,86 @@ describe('make-a-batch form', () => {
       });
       if (!bad) break; // the first good value creates the batch and closes the form
     }
+  });
+});
+
+describe('days and the payment step', () => {
+  const sent = () => (gql.mock.calls.find((c) => (c[1] as { input?: unknown })?.input)?.[1] as { input: Record<string, unknown> } | undefined)?.input;
+  const skip = (d: HTMLElement) => within(d).queryByRole('checkbox', { name: 'Skip the payment step', hidden: true }) as HTMLInputElement | null;
+  const errors = (d: HTMLElement) => [...d.querySelectorAll('.ui-error')].map((e) => e.textContent).join(' ');
+
+  it('says what redeeming does once days are entered, and that it is a free trial', async () => {
+    const d = await open();
+    expect(d.textContent).not.toMatch(/0\$ Polar checkout/);
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    expect(d.textContent).toContain('Redeeming opens a 0$ Polar checkout. The subscription renews at the regular price unless it is cancelled before the days end.');
+  });
+
+  it('with subscriptions.grant the payment step can be skipped, once there are days', async () => {
+    const d = await open();
+    expect(skip(d)!.disabled).toBe(true);
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    expect(skip(d)!.disabled).toBe(false);
+    await fireEvent.click(skip(d)!);
+    expect(d.textContent).toContain('The days are given at once, with no checkout and no renewal.');
+    expect(d.textContent).not.toMatch(/0\$ Polar checkout/);
+    await fireEvent.input(field(d, 'Name'), { target: { value: 'Prize' } });
+    await next(d);
+    await within(d).findByRole('button', { name: 'Create codes', hidden: true });
+    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
+    await vi.waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: true, requiresCheckout: false });
+  });
+
+  it('is not offered without subscriptions.grant, and then nothing is skipped', async () => {
+    denied.add('subscriptions.grant');
+    const d = await open();
+    expect(skip(d)).toBeNull();
+    await toLimits(d);
+    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
+    await vi.waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: false });
+  });
+
+  it('a Paddle checkout and the skip exclude each other', async () => {
+    const d = await open();
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    await fireEvent.click(skip(d)!);
+    await fireEvent.click(within(d).getByRole('checkbox', { name: /Paddle checkout/, hidden: true }));
+    expect(skip(d)!.disabled).toBe(true);
+    await fireEvent.input(within(d).getByPlaceholderText('pri_01h…'), { target: { value: 'pri_01abc' } });
+    await fireEvent.input(field(d, 'Name'), { target: { value: 'Prize' } });
+    await next(d);
+    await within(d).findByRole('button', { name: 'Create codes', hidden: true });
+    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
+    await vi.waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()).toMatchObject({ requiresCheckout: true, skipCheckout: false });
+  });
+
+  it('a free trial takes at most 1.000 days; skipping the step allows up to 3.650', async () => {
+    const d = await open();
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '1001' } });
+    await next(d);
+    expect(errors(d)).toMatch(/at most 1\.000 days/);
+    await fireEvent.click(skip(d)!);
+    await vi.waitFor(() => expect(errors(d)).not.toMatch(/at most 1\.000 days/));
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '3651' } });
+    expect(errors(d)).toMatch(/1 to 3\.650/);
+  });
+});
+
+describe('batches with subscription days', () => {
+  const batch = (id: string, over: Record<string, unknown>) => ({ id, name: `Batch ${id}`, prefix: 'B', codeCount: 1, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 12, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [],
+    subscriptionDays: 30, requiresCheckout: false, skipCheckout: false, createdAt: '2026-12-01T10:00:00Z', ...over });
+
+  it('names the kind in the list: a free trial, no checkout, or Paddle’s checkout', async () => {
+    gql.mockImplementation(async () => ({ shopItems: [], codeBatches: { total: 3, items: [batch('T', {}), batch('N', { skipCheckout: true }), batch('P', { requiresCheckout: true, checkoutPriceId: 'pri_01abc' })] } }));
+    render(Page);
+    const row = async (name: string) => (await screen.findByText(name)).closest('tr') as HTMLElement;
+    expect((await row('Batch T')).textContent).toContain('Free trial');
+    expect((await row('Batch N')).textContent).toContain('No checkout');
+    expect((await row('Batch P')).textContent).toContain('Checkout');
+    expect((await row('Batch P')).textContent).not.toContain('Free trial');
   });
 });
 

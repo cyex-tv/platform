@@ -35,11 +35,13 @@ pub struct PolarSubscriptionRow {
     /// The Polar product of the checkout, then of the latest paid order; `None` on rows made
     /// before it was stored.
     pub product_id: Option<String>,
+    /// The redeem code whose free trial this checkout is (ADR 0055), if it is one.
+    pub trial_code_id: Option<Uuid>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
-    checkout_url, checkout_expires_at, polar_modified_at, plan, product_id";
+    checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -105,6 +107,8 @@ pub struct NewCheckout<'a> {
     /// The plan and the Polar product it was made for (ADR 0053).
     pub plan: crate::subscriptions::Plan,
     pub product_id: &'a str,
+    /// The redeem code this checkout is the free trial of (ADR 0055).
+    pub trial_code_id: Option<Uuid>,
 }
 
 /// Records a checkout the site just made for an account, with the currency Polar gave it, its
@@ -117,8 +121,8 @@ pub async fn insert_pending(
     Ok(sqlx::query_as(&format!(
         "INSERT INTO polar_subscriptions
                 (id, account_id, checkout_id, currency, checkout_url, checkout_expires_at,
-                 plan, product_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                 plan, product_id, trial_code_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING {ROW}"
     ))
     .bind(new_id())
@@ -129,6 +133,7 @@ pub async fn insert_pending(
     .bind(checkout.expires_at)
     .bind(checkout.plan.as_str())
     .bind(checkout.product_id)
+    .bind(checkout.trial_code_id)
     .fetch_one(conn)
     .await?)
 }
@@ -203,7 +208,7 @@ pub async fn payable_checkout_of_account(
 }
 
 /// [`open_checkout_of_account`] for one plan: a checkout is handed out again only for the plan
-/// it was made for (ADR 0053).
+/// it was made for (ADR 0053). Never a redeem code's free-trial checkout (ADR 0055).
 pub async fn open_checkout_of_plan(
     conn: &mut PgConnection,
     account: Uuid,
@@ -215,7 +220,7 @@ pub async fn open_checkout_of_plan(
           WHERE account_id = $1 AND status = 'pending' AND polar_subscription_id IS NULL
             AND checkout_url IS NOT NULL
             AND checkout_expires_at > now() + make_interval(mins => $2)
-            AND plan = $3 AND product_id = $4
+            AND plan = $3 AND product_id = $4 AND trial_code_id IS NULL
           ORDER BY created_at DESC LIMIT 1"
     ))
     .bind(account)

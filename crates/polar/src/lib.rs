@@ -172,6 +172,9 @@ pub enum PolarError {
     Shape,
 }
 
+/// The longest free trial Polar takes, in days (`trial_interval_count` is 1 to 1000).
+pub const TRIAL_DAYS_MAX: u32 = 1000;
+
 /// A checkout made for an order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkout {
@@ -182,6 +185,8 @@ pub struct Checkout {
     pub currency: Option<String>,
     pub total_amount: Option<i64>,
     pub expires_at: Option<String>,
+    /// Whether Polar says this checkout starts with a free trial (ADR 0055).
+    pub trial: bool,
 }
 
 /// A product's price as Polar lists it: the smallest unit of `currency` (upper case).
@@ -337,6 +342,41 @@ impl Polar {
                     "embed_origin": embed_origin,
                     "success_url": success_url,
                     "allow_discount_codes": false,
+                }),
+            )
+            .await?;
+        checkout_of(&value)
+    }
+
+    /// `POST /v1/checkouts/` for the renewing subscription's product with a free trial of
+    /// `days` first (ADR 0055): Polar takes a payment method, charges nothing, and charges the
+    /// product's price when the trial ends unless it was cancelled. Tagged like
+    /// [`Self::create_subscription_checkout`]; the caller stores the checkout ID.
+    pub async fn create_trial_checkout(
+        &self,
+        product_id: &str,
+        account_id: &str,
+        embed_origin: &str,
+        success_url: &str,
+        days: u32,
+    ) -> Result<Checkout, PolarError> {
+        let value = self
+            .post(
+                "/v1/checkouts/",
+                json!({
+                    "products": [product_id],
+                    "metadata": {
+                        "cyex_tv_account_id": account_id,
+                        "cyex_tv_kind": "subscription",
+                        "cyex_tv_trial": "code",
+                    },
+                    "external_customer_id": account_id,
+                    "embed_origin": embed_origin,
+                    "success_url": success_url,
+                    "allow_discount_codes": false,
+                    "allow_trial": true,
+                    "trial_interval": "day",
+                    "trial_interval_count": days.clamp(1, TRIAL_DAYS_MAX),
                 }),
             )
             .await?;
@@ -531,6 +571,9 @@ fn checkout_of(value: &Value) -> Result<Checkout, PolarError> {
         currency: value["currency"].as_str().map(str::to_uppercase),
         total_amount: value["total_amount"].as_i64(),
         expires_at: value["expires_at"].as_str().map(str::to_owned),
+        trial: value["trial_end"].is_string()
+            || value["active_trial_interval_count"].as_i64().is_some()
+            || value["trial_interval_count"].as_i64().is_some(),
     })
 }
 

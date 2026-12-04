@@ -351,6 +351,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   // Gifts (ADR 0053): a buyer who is someone else; the refund names a paid gift the mock seeds for that account.
   StartGiftCheckout: (c) => ({ recipientId: c.otherAccount, kind: 'MONTH', anonymous: true }),
   RefundSubscriptionPayment: (c) => ({ polarOrderId: `mockord-${c.otherAccount}-2`, reason: 'A mock reason' }),
+  GrantSubscription: (c) => ({ accountId: c.otherAccount, days: 30, reason: 'A mock reason' }),
   AccountSubscriptionGifts: (c) => ({ accountId: c.otherAccount }),
   RefundSubscriptionGift: (c) => ({ giftId: `mockgift-${c.otherAccount}-1`, reason: 'A mock reason' }),
   EntitlementGraph: (c) => ({ accountId: c.otherAccount }),

@@ -2,6 +2,7 @@
   // Billing on the staff account page: the account's latest orders (bought or received, from the
   // shop), its subscription periods, past, current and to come, and the renewing subscription's
   // payments and gifts (refundable with subscriptions.refund; SubscriptionPayments, SubscriptionGifts).
+  // With subscriptions.grant, "Give subscription" adds days with no payment (GiveSubscription).
   import PanelState from './ui/PanelState.svelte';
   import { gql } from '$lib/api';
   import type { AccountSubscriptionBillingQuery, AccountSubscriptionsQuery, AdminOrdersQuery } from '$lib/gql/graphql';
@@ -9,6 +10,8 @@
   import Icon from '$lib/components/Icon.svelte';
   import { count, date, dateTime, iso } from '$lib/format';
   import Box from './ui/Box.svelte';
+  import GiveSubscription from './GiveSubscription.svelte';
+  import { can } from '$lib/tool/session.svelte';
   import SubscriptionPayments from './SubscriptionPayments.svelte';
   import SubscriptionGifts from './SubscriptionGifts.svelte';
   import { orderRow, orderStatusText, price } from '$lib/shop/shop';
@@ -23,6 +26,8 @@
   let renewal = $state<AccountSubscriptionBillingQuery['accountSubscriptionBilling'] | null>(null);
   let problem = $state(false);
   let seq = 0;
+  let give: GiveSubscription;
+  const canGive = $derived(can('subscriptions.grant'));
 
   async function load() {
     const mine = ++seq;
@@ -39,6 +44,16 @@
       renewal = r.accountSubscriptionBilling;
     } catch {
       if (mine === seq) problem = true;
+    }
+  }
+  // After a grant: the periods and the renewing subscription, without the panel's loading state.
+  async function refreshSubs() {
+    try {
+      const [s, r] = await Promise.all([gql(ACCOUNT_SUBSCRIPTIONS, { accountId }), gql(ACCOUNT_SUBSCRIPTION_BILLING, { accountId })]);
+      subs = s.accountSubscriptions;
+      renewal = r.accountSubscriptionBilling;
+    } catch {
+      void load();
     }
   }
   $effect(() => {
@@ -60,6 +75,7 @@
 
 <Box title="Subscriptions and orders">
   {#snippet actions()}
+    {#if canGive}<button class="ui-btn secondary small" type="button" onclick={() => give.open()}>Give subscription</button>{/if}
     <a class="ui-btn ghost small" href="/admin/shop/orders?account={encodeURIComponent(accountId)}">All orders<Icon name="arrow-right" size={14} /></a>
   {/snippet}
   {#if problem || (!orders || !subs)}
@@ -116,6 +132,8 @@
     {/if}
   {/if}
 </Box>
+
+<GiveSubscription bind:this={give} {accountId} ongiven={refreshSubs} />
 
 <style>
   .sum { margin-left: auto; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--dim); }

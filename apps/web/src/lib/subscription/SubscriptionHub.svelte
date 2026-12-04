@@ -34,10 +34,10 @@
       rows.push({ label: 'Plan', value: `${planName(b.plan)}${hasPrice(own) ? ` · ${offerPrice(own)} ${b.plan === 'YEARLY' ? 'a year' : 'a month'}` : ''}` });
       rows.push({
         label: 'Status',
-        value: b.state === 'ACTIVE' ? 'Active' : b.state === 'CANCELING' ? 'Cancelled, still running' : 'Payment failed',
+        value: b.state === 'ACTIVE' ? (b.trial ? 'Free trial' : 'Active') : b.state === 'CANCELING' ? 'Cancelled, still running' : 'Payment failed',
         tone: b.state === 'ACTIVE' ? 'ok' : b.state === 'CANCELING' ? 'warn' : 'bad',
       });
-      if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: 'Renews', value: dateTime(b.renewsAt), mono: true });
+      if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: b.trial ? 'First payment' : 'Renews', value: dateTime(b.renewsAt), mono: true });
       else if (b.state === 'CANCELING' && b.paidUntil) rows.push({ label: 'Ends', value: dateTime(b.paidUntil), mono: true });
       else if (b.state === 'PAST_DUE' && b.paidUntil) rows.push({ label: 'Paid until', value: dateTime(b.paidUntil), mono: true });
       if (hub.key === 'gifted_paid' && hub.until) rows.push({ label: 'Gifted time until', value: dateTime(hub.until), mono: true });

@@ -8,6 +8,11 @@
 //! checkout-gated: redeeming then opens a Paddle checkout first and holds one use for an hour,
 //! and the rewards are given only when Paddle's webhook says the checkout completed.
 //!
+//! Subscription days (ADR 0055): a code that gives them opens a 0$ Polar checkout of the monthly
+//! plan with a free trial of those days, and gives everything when Polar says the trial started;
+//! the subscription then renews at the regular price unless it was cancelled. Only a batch made
+//! with `skipCheckout` (staff with `subscriptions.grant`) gives its days at once.
+//!
 //! Guessing is held back three ways: generated codes carry at least 39 random bits (8 of 31
 //! characters; 16 by default, 79 bits); tries are limited per account; and wrong codes lock an
 //! account (5 in 15 minutes) and an IP (20 in 15 minutes) out for the rest of that window. A
@@ -20,6 +25,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Utc};
 use cyex_tv_auth::Caller;
 use cyex_tv_db::codes::{self as db, BatchRow, CodeRow, NewBatch, NewCode, RedemptionRow};
+use cyex_tv_db::polar_subscriptions as polar_db;
 use cyex_tv_db::shop as shop_db;
 use cyex_tv_db::subscriptions as subs;
 use cyex_tv_db::{ids, reads};
@@ -57,6 +63,8 @@ pub const CUSTOM_MAX: usize = 32;
 pub const ACCOUNT_LIMIT_MAX: u32 = 1000;
 pub const NOTE_MAX: usize = 500;
 pub const DAYS_MAX: u32 = 3650;
+/// The most days a code that starts a free trial gives: Polar's longest trial.
+pub const TRIAL_DAYS_MAX: u32 = crate::polar::TRIAL_DAYS_MAX;
 /// How long a checkout-gated redeem holds its use.
 pub const HOLD_MINUTES: i64 = 60;
 /// The readable alphabet of generated codes: no 0, 1, I, L or O, which people mix up.
@@ -173,6 +181,7 @@ pub struct CheckedBatch {
     pub subscription_days: Option<u32>,
     pub requires_checkout: bool,
     pub checkout_price_id: Option<String>,
+    pub skip_checkout: bool,
     pub item_id: Option<Uuid>,
     pub bundle: Vec<(CosmeticKind, Uuid)>,
 }
@@ -272,6 +281,20 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
     } else {
         None
     };
+    let skip_checkout = input.skip_checkout.unwrap_or(false);
+    if skip_checkout && (subscription_days.is_none() || requires_checkout) {
+        return Err(bad(
+            "bad_skip_checkout",
+            "Skipping the checkout is for codes that give subscription days and have no checkout of their own.",
+        ));
+    }
+    if !skip_checkout && !requires_checkout && subscription_days.is_some_and(|d| d > TRIAL_DAYS_MAX)
+    {
+        return Err(bad(
+            "bad_days",
+            "A code that starts a free trial gives 1 to 1.000 days.",
+        ));
+    }
     let item_id = input
         .item_id
         .as_deref()
@@ -299,6 +322,7 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
         subscription_days,
         requires_checkout,
         checkout_price_id,
+        skip_checkout,
         item_id,
         bundle,
     })
@@ -430,6 +454,7 @@ async fn batch_views(conn: &mut PgConnection, rows: &[BatchRow]) -> ApiResult<Ve
             subscription_days: r.subscription_days.and_then(|d| u32::try_from(d).ok()),
             requires_checkout: r.requires_checkout,
             checkout_price_id: r.checkout_price_id.clone(),
+            skip_checkout: r.skip_checkout,
             pending: u64::try_from(r.pending).unwrap_or(0),
             disabled_codes: u64::try_from(r.disabled_codes).unwrap_or(0),
             status: status(r, now),
@@ -488,6 +513,10 @@ pub async fn create_batch(
     let checked = batch_input(input, Utc::now())?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    if checked.skip_checkout {
+        // Days without Polar's checkout are a permission of their own (ADR 0055).
+        require_any(&mut conn, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
+    }
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     if let Some(item) = checked.item_id
@@ -553,6 +582,7 @@ pub async fn create_batch(
             subscription_days: checked.subscription_days.map(as_i32),
             requires_checkout: checked.requires_checkout,
             checkout_price_id: checked.checkout_price_id.as_deref(),
+            skip_checkout: checked.skip_checkout,
         },
         &checked.bundle,
         &new_codes,
@@ -886,7 +916,10 @@ async fn gives(conn: &mut PgConnection, batch: &BatchRow, account: Uuid) -> ApiR
     Ok(Gives { all, new, events })
 }
 
-/// Gives what a code gives and records the use. `via` is `redeem` or `checkout`.
+/// Gives what a code gives and records the use. `via` is `redeem`, `checkout`, `trial` or
+/// `trial_paid`. `days` is the subscription time given here: the batch's, the trial's as Polar
+/// set it, or none when Polar gave no trial and the first period was paid instead.
+#[allow(clippy::too_many_arguments)]
 async fn give(
     state: &AppState,
     tx: &mut PgConnection,
@@ -894,6 +927,7 @@ async fn give(
     code: &CodeRow,
     batch: &BatchRow,
     gives: &Gives,
+    days: Option<i32>,
     via: &str,
 ) -> ApiResult<RedeemResult> {
     let reason = format!("Code from {}", batch.name);
@@ -933,7 +967,7 @@ async fn give(
         )
         .await?;
     }
-    let period = match batch.subscription_days {
+    let period = match days {
         Some(days) => Some(
             subs::grant(
                 tx,
@@ -1011,10 +1045,17 @@ async fn give(
             .iter()
             .map(crate::event_sets::summary)
             .collect(),
-        subscription_days: batch.subscription_days.and_then(|d| u32::try_from(d).ok()),
+        subscription_days: days.and_then(|d| u32::try_from(d).ok()),
         subscription_ends_at: ends.map(time),
         checkout: None,
     })
+}
+
+/// Whether redeeming a code of `batch` starts a free trial at Polar first (ADR 0055): every
+/// code that gives subscription days, unless staff made the batch skip it or it has a Paddle
+/// checkout of its own.
+pub fn starts_trial(batch: &BatchRow) -> bool {
+    batch.subscription_days.is_some() && !batch.skip_checkout && !batch.requires_checkout
 }
 
 /// Redeems a code for the caller, from `ip`.
@@ -1066,8 +1107,10 @@ pub async fn redeem(
             "You've already redeemed that code.",
         ));
     }
-    // A checkout this account has open for the code is handed out again.
-    if let Some(open) = mine.as_ref().filter(|r| r.holds(now))
+    // A checkout this account has open for the code is handed out again (a trial's by
+    // `start_trial`, below).
+    if !starts_trial(&batch)
+        && let Some(open) = mine.as_ref().filter(|r| r.holds(now))
         && let Some(txn) = open.provider_transaction_id.clone()
     {
         tx.commit().await.map_err(sqlx_error)?;
@@ -1090,6 +1133,11 @@ pub async fn redeem(
             "You already own everything in this code.",
         ));
     }
+    if starts_trial(&batch) {
+        tx.rollback().await.map_err(sqlx_error)?;
+        drop(conn);
+        return start_trial(state, caller, &batch, &code).await;
+    }
     if batch.requires_checkout {
         // Let go of the row locks before the checkout takes them again on another connection:
         // a dropped transaction only rolls back when its connection is used next.
@@ -1104,6 +1152,7 @@ pub async fn redeem(
         &code,
         &batch,
         &gives,
+        batch.subscription_days,
         "redeem",
     )
     .await?;
@@ -1135,6 +1184,7 @@ fn checkout_answer(
             client_token: paddle.cfg.client_token.clone(),
             environment: paddle.cfg.env.as_str().to_owned(),
             held_until: time(held_until),
+            provider: "paddle".to_owned(),
         }),
     })
 }
@@ -1301,8 +1351,281 @@ pub async fn checkout_completed(
         return Ok(true);
     }
     let gives = gives(tx, &batch, row.account_id).await?;
-    give(state, tx, row.account_id, &code, &batch, &gives, "checkout").await?;
+    give(
+        state,
+        tx,
+        row.account_id,
+        &code,
+        &batch,
+        &gives,
+        batch.subscription_days,
+        "checkout",
+    )
+    .await?;
     Ok(true)
+}
+
+// Free trials (ADR 0055)
+
+fn trial_unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "trial_unavailable",
+        "This code starts a free trial of the subscription, which isn't available right now. Try again later.",
+    )
+}
+
+fn trial_answer(
+    polar: &crate::polar::Polar,
+    batch: &BatchRow,
+    days: i32,
+    checkout_id: String,
+    url: String,
+    held_until: DateTime<Utc>,
+) -> RedeemResult {
+    RedeemResult {
+        name: batch.name.clone(),
+        badges: Vec::new(),
+        paints: Vec::new(),
+        events: Vec::new(),
+        subscription_days: u32::try_from(days).ok(),
+        subscription_ends_at: None,
+        checkout: Some(CodeCheckout {
+            transaction_id: checkout_id,
+            checkout_url: Some(url),
+            client_token: None,
+            environment: polar.cfg.env.as_str().to_owned(),
+            held_until: time(held_until),
+            provider: "polar".to_owned(),
+        }),
+    }
+}
+
+/// The days of a batch's free trial: its subscription days, at most Polar's longest trial
+/// (batches from before ADR 0055 may give more).
+pub fn trial_days(batch: &BatchRow) -> i32 {
+    batch
+        .subscription_days
+        .unwrap_or(1)
+        .clamp(1, i32::try_from(TRIAL_DAYS_MAX).unwrap_or(1000))
+}
+
+/// A code with subscription days: holds a use, then opens a 0$ Polar checkout of the monthly
+/// plan with a free trial of the code's days (payment details are taken, nothing is charged).
+/// Nothing is given until Polar's webhook says the trial started (`trial_completed`). The
+/// account's open checkout for the same code is handed out again.
+async fn start_trial(
+    state: &AppState,
+    caller: &Caller,
+    batch: &BatchRow,
+    code: &CodeRow,
+) -> ApiResult<RedeemResult> {
+    let polar = crate::subscription::polar_ready(state).ok_or_else(trial_unavailable)?;
+    let product = crate::subscription::product_of(&polar.cfg, subs::Plan::Monthly)
+        .ok_or_else(trial_unavailable)?
+        .to_owned();
+    limited(state, crate::limits::AccountLimit::Checkout, caller)?;
+    let days = trial_days(batch);
+    let mut conn = errors::conn(state).await?;
+    if polar_db::live_of_account(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?
+        .is_some()
+    {
+        return Err(conflict(
+            "already_subscribed",
+            "You already have a renewing subscription. This code starts a free trial of one, so it can't be added to it.",
+        ));
+    }
+    // One payable subscription checkout per account (as `startSubscriptionCheckout`): this
+    // code's own is handed out again, any other has to be finished or run out first.
+    let open = polar_db::payable_checkout_of_account(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    let now = Utc::now();
+    let reuse = match open {
+        Some(row) if row.trial_code_id == Some(code.id) => row
+            .checkout_url
+            .clone()
+            .filter(|_| {
+                row.checkout_expires_at
+                    .is_some_and(|at| at > now + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES))
+            })
+            .map(|url| (row.checkout_id.clone(), url, row.checkout_expires_at)),
+        Some(_) => {
+            return Err(conflict(
+                "checkout_open",
+                "You have a subscription checkout open. Finish it, or wait until it runs out (at most a day).",
+            ));
+        }
+        None => None,
+    };
+    let until = now + Duration::minutes(HOLD_MINUTES);
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    // The limits again, under the code's lock: another redeem may have taken the last use.
+    db::lock_code_by_id(&mut tx, code.id)
+        .await
+        .map_err(db_error)?;
+    if batch.max_uses.is_some() || batch.per_account_limit.is_some() {
+        db::lock_batch(&mut tx, batch.id).await.map_err(db_error)?;
+    }
+    let mine = db::lock_redemption(&mut tx, code.id, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    if mine.as_ref().is_some_and(|r| r.status == "done") {
+        return Err(conflict(
+            "already_redeemed",
+            "You've already redeemed that code.",
+        ));
+    }
+    let usage = db::usage(&mut tx, code.id, batch.id, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    if let Some(err) = over_limits(batch, usage) {
+        return Err(err);
+    }
+    db::hold(&mut tx, code.id, caller.account_id, until)
+        .await
+        .map_err(db_error)?;
+    if let Some((checkout_id, _, _)) = &reuse {
+        db::set_hold_transaction(&mut tx, code.id, caller.account_id, checkout_id)
+            .await
+            .map_err(db_error)?;
+    } else {
+        record_audit(
+            &mut tx,
+            Some(caller.account_id),
+            Audit::new("code.trial_started", "code_batch", &ids::to_text(batch.id)).change(
+                None,
+                Some(json!({
+                    "code_id": ids::to_text(code.id),
+                    "days": days,
+                    "held_until": time(until),
+                })),
+            ),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    if let Some((checkout_id, url, _)) = reuse {
+        return Ok(trial_answer(&polar, batch, days, checkout_id, url, until));
+    }
+    // No connection is held while Polar answers.
+    drop(conn);
+    let origin = state.auth.config().site_origin();
+    let success = format!("{origin}/redeem?trial={{CHECKOUT_ID}}");
+    let account = ids::to_text(caller.account_id);
+    let made = polar
+        .create_trial_checkout(
+            &product,
+            &account,
+            &origin,
+            &success,
+            u32::try_from(days).unwrap_or(1),
+        )
+        .await;
+    let mut conn = errors::conn(state).await?;
+    let checkout = match made {
+        // A checkout Polar made without a trial would charge the full price at once: never
+        // handed out.
+        Ok(c) if c.trial && c.url.is_some() => c,
+        other => {
+            db::cancel_hold(&mut conn, code.id, caller.account_id)
+                .await
+                .map_err(db_error)?;
+            return Err(match other {
+                Ok(c) if c.url.is_some() => conflict(
+                    "trial_used",
+                    "This account can't start a free trial (it may have had one before). Subscribe on the subscription page instead.",
+                ),
+                Ok(_) => provider_error(&"no usable checkout link"),
+                Err(err) => provider_error(&err),
+            });
+        }
+    };
+    let url = checkout.url.clone().unwrap_or_default();
+    let currency = checkout
+        .currency
+        .as_deref()
+        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
+    let expires_at = checkout
+        .expires_at
+        .as_deref()
+        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+        .map(|at| at.with_timezone(&Utc));
+    // The account and the code are found by this ID when the trial starts. A checkout that
+    // isn't saved is never handed out.
+    let saved = polar_db::insert_pending(
+        &mut conn,
+        caller.account_id,
+        polar_db::NewCheckout {
+            checkout_id: &checkout.id,
+            currency,
+            url: Some(&url),
+            expires_at,
+            plan: subs::Plan::Monthly,
+            product_id: &product,
+            trial_code_id: Some(code.id),
+        },
+    )
+    .await;
+    if let Err(err) = saved {
+        db::cancel_hold(&mut conn, code.id, caller.account_id)
+            .await
+            .map_err(db_error)?;
+        return Err(db_error(err));
+    }
+    db::set_hold_transaction(&mut conn, code.id, caller.account_id, &checkout.id)
+        .await
+        .map_err(db_error)?;
+    Ok(trial_answer(&polar, batch, days, checkout.id, url, until))
+}
+
+/// Polar says the subscription of a code's trial checkout began: gives what the code gives and
+/// counts the use, once. `days` is the trial's length as Polar set it; `None` when Polar gave
+/// no trial and the first period was paid instead (the paid time is added by the order, the
+/// code gives the rest). A checkout whose hold ran out is still honoured: the person onboarded.
+/// False when the use was counted before, or the code is gone.
+pub async fn trial_completed(
+    state: &AppState,
+    tx: &mut PgConnection,
+    account: Uuid,
+    code_id: Uuid,
+    days: Option<i32>,
+) -> ApiResult<bool> {
+    let mine = db::lock_redemption(tx, code_id, account)
+        .await
+        .map_err(db_error)?;
+    if mine.as_ref().is_some_and(|r| r.status == "done") {
+        return Ok(false);
+    }
+    let Some(code) = db::lock_code_by_id(tx, code_id).await.map_err(db_error)? else {
+        return Ok(false);
+    };
+    let Some(batch) = db::get_batch(tx, code.batch_id).await.map_err(db_error)? else {
+        return Ok(false);
+    };
+    let gives = gives(tx, &batch, account).await?;
+    let via = if days.is_some() {
+        "trial"
+    } else {
+        "trial_paid"
+    };
+    give(state, tx, account, &code, &batch, &gives, days, via).await?;
+    Ok(true)
+}
+
+/// A trial checkout that expired at Polar: its hold ends. Nothing when the hold has moved on.
+pub async fn trial_expired(tx: &mut PgConnection, checkout_id: &str) -> ApiResult<()> {
+    if let Some(row) = db::lock_redemption_by_transaction(tx, checkout_id)
+        .await
+        .map_err(db_error)?
+    {
+        db::cancel_hold(tx, row.code_id, row.account_id)
+            .await
+            .map_err(db_error)?;
+    }
+    Ok(())
 }
 
 /// `transaction.canceled` for a code checkout: the hold ends. False when it isn't one.
@@ -1346,6 +1669,7 @@ mod tests {
             subscription_days: None,
             requires_checkout: None,
             checkout_price_id: None,
+            skip_checkout: None,
         }
     }
 
@@ -1371,6 +1695,7 @@ mod tests {
             subscription_days: None,
             requires_checkout: false,
             checkout_price_id: None,
+            skip_checkout: false,
             redemptions: 0,
             pending: 0,
             disabled_codes: 0,
@@ -1418,6 +1743,54 @@ mod tests {
         assert_eq!(normalize(""), None);
         assert_eq!(normalize("ABC"), None);
         assert_eq!(normalize(&"A".repeat(45)), None);
+    }
+
+    #[test]
+    fn days_start_a_trial_unless_staff_skip_the_checkout() {
+        let now = Utc::now();
+        let days = |n: u32, skip: Option<bool>| CodeBatchInput {
+            subscription_days: Some(n),
+            skip_checkout: skip,
+            ..input()
+        };
+        let trial = batch_input(&days(1000, None), now).unwrap();
+        assert!(!trial.skip_checkout);
+        // A trial is at most Polar's longest; days given at once go up to ten years.
+        assert_eq!(
+            batch_input(&days(1001, None), now).unwrap_err().code,
+            "bad_days"
+        );
+        let direct = batch_input(&days(3650, Some(true)), now).unwrap();
+        assert!(direct.skip_checkout);
+        // Skipping is only for days, and not beside a checkout of the batch's own.
+        let none = CodeBatchInput {
+            skip_checkout: Some(true),
+            ..input()
+        };
+        assert_eq!(
+            batch_input(&none, now).unwrap_err().code,
+            "bad_skip_checkout"
+        );
+        let both = CodeBatchInput {
+            requires_checkout: Some(true),
+            checkout_price_id: Some("pri_01abc".into()),
+            ..days(7, Some(true))
+        };
+        assert_eq!(
+            batch_input(&both, now).unwrap_err().code,
+            "bad_skip_checkout"
+        );
+
+        let mut batch = row();
+        assert!(!starts_trial(&batch));
+        batch.subscription_days = Some(2000);
+        assert!(starts_trial(&batch));
+        assert_eq!(trial_days(&batch), 1000);
+        batch.skip_checkout = true;
+        assert!(!starts_trial(&batch));
+        batch.skip_checkout = false;
+        batch.requires_checkout = true;
+        assert!(!starts_trial(&batch));
     }
 
     #[test]

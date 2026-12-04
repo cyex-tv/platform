@@ -1,6 +1,8 @@
 // Mock API: the renewing subscription, its plans and gifts (plan-subscription-hub.md, section 3).
 // SAMPLE DATA ONLY. MOCK_SUBSCRIPTION picks where it starts (default none):
 //   none | active | yearly | canceling | past_due | ended | lapsed | gifted | gifted_paid | unavailable | fail
+// trial runs a free trial (ADR 0055): active, with the first payment 14 days away. Redeeming POLAR-TRIAL starts one
+// (PADDLE_DELAY ms after the checkout is asked for, as the webhook would).
 // MOCK_GIFTS picks the gifts you were given (default follows MOCK_SUBSCRIPTION): none | named | anonymous | queued | mixed
 // MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
 // MOCK_GIFT_FAIL=<error code> makes startGiftCheckout answer with it; MOCK_GIFT_END=expired|undeliverable|mismatch
@@ -13,16 +15,19 @@ const DAY = 86_400_000;
 const iso = (ms) => new Date(ms).toISOString();
 const MODE = (process.env.MOCK_SUBSCRIPTION ?? 'none').toLowerCase().replace('-', '_');
 const OFFERS = process.env.MOCK_OFFERS ?? '';
-const LIVE = ['active', 'yearly', 'canceling', 'past_due'];
+const LIVE = ['active', 'yearly', 'canceling', 'past_due', 'trial'];
 
 const SUB = {
-  state: { active: 'ACTIVE', yearly: 'ACTIVE', canceling: 'CANCELING', past_due: 'PAST_DUE', ended: 'ENDED', lapsed: 'ENDED' }[MODE] ?? 'NONE',
+  state: { active: 'ACTIVE', yearly: 'ACTIVE', canceling: 'CANCELING', past_due: 'PAST_DUE', ended: 'ENDED', lapsed: 'ENDED', trial: 'ACTIVE' }[MODE] ?? 'NONE',
   plan: MODE === 'yearly' ? 'YEARLY' : LIVE.includes(MODE) || MODE === 'gifted_paid' ? 'MONTHLY' : null,
-  paidUntil: { active: 17, yearly: 250, canceling: 12, past_due: 3, gifted_paid: 17 }[MODE] != null ? Date.now() + { active: 17, yearly: 250, canceling: 12, past_due: 3, gifted_paid: 17 }[MODE] * DAY : null,
-  days: { active: 128, yearly: 400, canceling: 95, past_due: 70, gifted_paid: 128, ended: 190, lapsed: 190, gifted: 20 }[MODE] ?? 0,
+  paidUntil: { active: 17, yearly: 250, canceling: 12, past_due: 3, gifted_paid: 17, trial: 14 }[MODE] != null ? Date.now() + { active: 17, yearly: 250, canceling: 12, past_due: 3, gifted_paid: 17, trial: 14 }[MODE] * DAY : null,
+  days: { trial: 14, active: 128, yearly: 400, canceling: 95, past_due: 70, gifted_paid: 128, ended: 190, lapsed: 190, gifted: 20 }[MODE] ?? 0,
   since: 0,
   pendingPlan: 'MONTHLY',
+  trial: MODE === 'trial',
+  trialDays: 0, // days of a free trial waiting for Polar to confirm it
 };
+const TRIAL_DONE = [];
 if (MODE === 'gifted_paid') SUB.state = 'ACTIVE';
 
 const party = (id) => {
@@ -60,8 +65,17 @@ const paid = () => SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.st
 export const billingOut = () => ({
   available: AVAILABLE, state: SUB.state, plan: paid() ? SUB.plan : null,
   paidUntil: paid() ? iso(SUB.paidUntil) : null, renewsAt: SUB.state === 'ACTIVE' ? iso(SUB.paidUntil) : null,
-  canManage: SUB.state !== 'NONE', offers: offers(), giftOffers: giftOffers(),
+  canManage: SUB.state !== 'NONE', trial: SUB.trial && paid(), offers: offers(), giftOffers: giftOffers(),
 });
+/** A free trial's checkout was opened: Polar confirms it after the delay, then `done` runs (the code's own rewards). */
+export const beginTrial = (days, done) => {
+  SUB.since = Date.now();
+  SUB.pendingPlan = 'MONTHLY';
+  SUB.trialDays = days;
+  TRIAL_DONE.push(done);
+};
+/** A free trial is waiting for Polar. */
+export const trialPending = () => SUB.trialDays > 0;
 /** `me.subscribed`: a period is running now. */
 export const subscribedNow = () => paid() || giftRunning();
 /** When the running period ends: the later of the paid period and a running gift (an ISO time), or null. */
@@ -89,8 +103,12 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.since = 0;
     SUB.state = 'ACTIVE';
     SUB.plan = SUB.pendingPlan;
-    SUB.paidUntil = Date.now() + (SUB.plan === 'YEARLY' ? 365 : 30) * DAY;
+    SUB.trial = SUB.trialDays > 0;
+    // A free trial's days run first; the first payment comes when they end.
+    SUB.paidUntil = Date.now() + (SUB.trial ? SUB.trialDays : SUB.plan === 'YEARLY' ? 365 : 30) * DAY;
+    SUB.trialDays = 0;
     SUB.days += 1;
+    TRIAL_DONE.splice(0).forEach((done) => done());
   }
   const denied = signedOut();
   if (denied) return denied;
@@ -103,6 +121,7 @@ const subAnswer = (q, v, session, has, signedOut) => {
     if (!offers().some((o) => o.plan === plan)) return err('That plan isn’t available.', 'plan_unavailable');
     SUB.since = Date.now();
     SUB.pendingPlan = plan;
+    SUB.trialDays = 0;
     return { data: { startSubscriptionCheckout: { transactionId: 'checkout_mock_sub', checkoutUrl: 'https://buy.polar.sh/polar_c_mock', provider: 'polar', giftId: null } } };
   }
   if (has('cancelSubscription') || has('resumeSubscription')) {

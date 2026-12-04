@@ -305,6 +305,7 @@ async fn a_code_gives_at_once_and_public_reads_hide_a_locked_pick() {
                 "cosmetics.subscriber_rewards",
                 "cosmetics.subscriber_run",
                 "codes.manage",
+                "subscriptions.grant",
             ],
         )
         .await;
@@ -324,7 +325,7 @@ async fn a_code_gives_at_once_and_public_reads_hide_a_locked_pick() {
         .gql(
             &staff,
             "mutation($input: CodeBatchInput!) { createCodeBatch(input: $input) { codes } }",
-            json!({ "input": { "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 30 } }),
+            json!({ "input": { "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 30, "skipCheckout": true } }),
         )
         .await;
     let c = r["data"]["createCodeBatch"]["codes"][0]

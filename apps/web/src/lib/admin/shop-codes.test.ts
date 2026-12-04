@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BATCH_STEPS, batchState, batchUsage, codeBits, codeShape, codesCsv, customCode, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, shownProblems, stepOf } from './shop-codes';
+import { BATCH_STEPS, batchState, batchUsage, codeBits, codeShape, codesCsv, customCode, daysKind, daysProblem, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, shownProblems, stepOf } from './shop-codes';
 
 const now = Date.parse('2026-11-21T12:00:00Z');
 
@@ -80,5 +80,26 @@ describe('the two-step form', () => {
     expect(formatLine(false, 'XXXX', Number.NaN, 0)).toBe('XXXX · 0 codes · 0 random bits each');
     expect(formatLine(true, 'SUMMER', 1, 12)).toBe('SUMMER · one code, typed by you');
     expect(FORMAT_FIELDS.every((f) => stepOf(f) === 1)).toBe(true);
+  });
+});
+
+describe('subscription days', () => {
+  it('a free trial takes at most 1.000 days unless the payment step is skipped', () => {
+    expect(daysProblem(null, false)).toBeNull();
+    expect(daysProblem(1000, false)).toBeNull();
+    expect(daysProblem(1001, false)).toMatch(/at most 1\.000 days/);
+    expect(daysProblem(1001, true)).toBeNull();
+    expect(daysProblem(3650, true)).toBeNull();
+    expect(daysProblem(3651, true)).toMatch(/1 to 3\.650/);
+    expect(daysProblem(0, true)).toMatch(/1 to 3\.650/);
+    expect(daysProblem(Number.NaN, false)).toMatch(/1 to 3\.650/);
+  });
+  it('tells a free trial from a batch with no checkout', () => {
+    expect(daysKind({ subscriptionDays: 30 })).toBe('Free trial');
+    expect(daysKind({ subscriptionDays: 30, skipCheckout: false, requiresCheckout: false })).toBe('Free trial');
+    expect(daysKind({ subscriptionDays: 30, skipCheckout: true })).toBe('No checkout');
+    expect(daysKind({ subscriptionDays: 30, requiresCheckout: true })).toBeNull();
+    expect(daysKind({ subscriptionDays: null })).toBeNull();
+    expect(daysKind({ skipCheckout: false })).toBeNull();
   });
 });

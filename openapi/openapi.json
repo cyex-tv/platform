@@ -3392,6 +3392,10 @@
           "bad_max_uses",
           "bad_account_limit",
           "bad_days",
+          "bad_skip_checkout",
+          "trial_unavailable",
+          "trial_used",
+          "subscription_limit_reached",
           "bad_window",
           "bad_checkout",
           "subscription_required",
@@ -4518,7 +4522,31 @@
             "code": "bad_days",
             "group": "Codes",
             "meaning": "Subscription days are out of range.",
-            "when": "A code gives 1 to 3650 days of subscription."
+            "when": "A code gives 1 to 3650 days of subscription, and at most 1000 when it starts a free trial (ADR 0055). `grantSubscription` gives 1 to 3650."
+          },
+          {
+            "code": "bad_skip_checkout",
+            "group": "Codes",
+            "meaning": "Skipping the checkout doesn't fit this batch.",
+            "when": "`skipCheckout` on a batch without subscription days, or beside `requiresCheckout` (ADR 0055)."
+          },
+          {
+            "code": "trial_unavailable",
+            "group": "Codes",
+            "meaning": "The free trial isn't available right now.",
+            "when": "A code that starts a free trial was redeemed while Polar or the monthly product isn't set up (503)."
+          },
+          {
+            "code": "trial_used",
+            "group": "Codes",
+            "meaning": "This account can't start a free trial.",
+            "when": "Polar made the code's checkout without a trial, so it wasn't handed out (409)."
+          },
+          {
+            "code": "subscription_limit_reached",
+            "group": "Shop",
+            "meaning": "They would have too much subscription time queued.",
+            "when": "`grantSubscription` would take the account's queued subscription time past ten years from now (409)."
           },
           {
             "code": "bad_window",

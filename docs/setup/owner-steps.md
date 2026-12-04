@@ -276,8 +276,11 @@ sandbox account in use, so the first purchase is real: make a cheap item and ref
    `subscriptions:write` and `customer_sessions:write`.
 5. **Settings → Webhooks → Add endpoint**: URL `https://api.cyex.tv/v1/shop/polar/webhook`, format
    Raw, API version `2027-01` (the api sends the same `Polar-Version` header), and subscribe to exactly: `order.paid`, `order.refunded`, `refund.created`,
-   `refund.updated`, `checkout.expired`, `subscription.updated`, `subscription.canceled`,
-   `subscription.uncanceled`, `subscription.revoked`. Copy the secret.
+   `refund.updated`, `checkout.expired`, `subscription.created`, `subscription.active`,
+   `subscription.updated`, `subscription.canceled`, `subscription.uncanceled`,
+   `subscription.revoked`. Copy the secret. (`subscription.created` and `subscription.active`
+   are what start a redeem code's free trial, ADR 0055: without them a trial code's days are
+   never given.)
 6. Cloudflare: make sure no WAF or bot rule challenges `POST api.cyex.tv/v1/shop/polar/webhook`.
 7. Server `.env` (then `docker compose up -d api worker`):
 ```

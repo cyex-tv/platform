@@ -942,6 +942,17 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "polarOrderId": "contract_order_1", "reason": "contract test" }),
     )
     .await;
+    let data = c
+        .op(
+            os,
+            "GrantSubscription",
+            json!({ "accountId": f.tid(), "days": 7, "reason": "contract test" }),
+        )
+        .await;
+    c.check(
+        data["grantSubscription"]["source"] == "staff",
+        format!("GrantSubscription: {data}"),
+    );
     c.op(
         fs,
         "StartSubscriptionCheckout",
