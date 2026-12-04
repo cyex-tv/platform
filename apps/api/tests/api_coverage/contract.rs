@@ -1796,6 +1796,35 @@ async fn every_site_operation_runs_against_the_real_api() {
         .await;
     c.op(os, "AccountAvatar", json!({ "accountId": t.tid() }))
         .await;
+    // A picture report (ADR 0054) names the picture that shows, so the target's files are made
+    // (the worker's step). The report is dismissed; the owner's removal of the picture then blocks
+    // its file, which is listed and the block lifted (flow tests cover REMOVE_PICTURE).
+    {
+        let mut conn = w.db.conn().await;
+        for a in cyex_tv_db::avatars::list(&mut conn, t.id).await.unwrap() {
+            cyex_tv_db::avatars::set_ready_content(
+                &mut conn,
+                &a.sha256,
+                &json!([{ "name": "4x.webp" }]),
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let picture_report = c
+        .id(
+            fs,
+            "ReportPicture",
+            json!({ "accountId": t.tid(), "reason": "This is someone else." }),
+            "/reportPicture/id",
+        )
+        .await;
+    c.op(
+        os,
+        "ResolveReport",
+        json!({ "id": picture_report, "action": "DISMISS", "note": "contract" }),
+    )
+    .await;
     c.op(
         os,
         "RestrictAvatarUploads",
@@ -1810,6 +1839,16 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "accountId": t.tid(), "reason": "contract" }),
     )
     .await;
+    let blocked = c
+        .id(
+            os,
+            "BlockedPictures",
+            json!({}),
+            "/blockedPictures/items/0/sha256",
+        )
+        .await;
+    c.op(os, "LiftPictureBlock", json!({ "sha256": blocked }))
+        .await;
     c.op(os, "DeleteAvatar", json!({ "id": avatar })).await;
 
     // Deleting an account, and undoing it from a restorable site session.

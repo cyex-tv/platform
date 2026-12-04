@@ -418,7 +418,9 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         .map(|r| {
             json!({
                 "id": ids::to_text(r.id),
-                "emote_id": ids::to_text(r.emote_id),
+                "emote_id": r.emote_id.map(ids::to_text),
+                "kind": r.kind,
+                "avatar_id": r.avatar_id.map(ids::to_text),
                 "reason": r.reason,
                 "state": r.state,
                 "created_at": views::time(r.created_at),

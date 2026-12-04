@@ -3,7 +3,8 @@
 //! files' deletion), switching back and off, lapse hiding the picture and resubscribing bringing
 //! it back, staff removal (reverts, deletes the content everywhere, notifies, audits, needs the
 //! permission), restrictions for good and until a time (upload refused with the right message)
-//! and their lift, the public lookup's shape and cache headers, and erase. Runs when
+//! and their lift, the public lookup's shape and cache headers, and erase; and (ADR 0054)
+//! reporting a picture, resolving those reports, and the block list of removed files. Runs when
 //! `CYEX_TV_TEST_DATABASE_URL` is set (CI sets it) and skips otherwise.
 
 mod common;
@@ -21,7 +22,7 @@ use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::roles::{self, NewRole};
 use cyex_tv_db::sessions::{self, SessionKind};
-use cyex_tv_db::{avatars, ids, subscriptions};
+use cyex_tv_db::{avatars, ids, public_ids, subscriptions};
 use cyex_tv_shared::model::Platform;
 use cyex_tv_storage::Store;
 use http_body_util::BodyExt;
@@ -91,7 +92,51 @@ const LIFT: &str =
 const ADMIN: &str = "query($a: String!) { accountAvatar(accountId: $a) { shown pictures current { id } restriction { id } } }";
 const PROFILE_AVATAR: &str = "query($id: String!) { accountProfile(accountId: $id) { account { avatar avatarPlatform avatarCustom { staticUrl animated } } } }";
 
+const REPORT_PICTURE: &str =
+    "mutation($a: String!, $r: String!) { reportPicture(accountId: $a, reason: $r) {
+    id kind state reason emote { id }
+    picture { sha256 current blocked account { id } picture { id state } } } }";
+const QUEUE: &str = "{ reportQueue { total items { id kind state reason emote { id }
+    picture { sha256 current blocked account { id } picture { id } } } } }";
+const RESOLVE: &str = "mutation($id: String!, $a: ReportAction!, $n: String) {
+    resolveReport(id: $id, action: $a, note: $n) { id kind state resolution picture { sha256 } } }";
+const BLOCKED: &str = "{ blockedPictures { total items { sha256 createdAt createdBy { id } } } }";
+const LIFT_BLOCK: &str = "mutation($h: String!) { liftPictureBlock(sha256: $h) }";
+
 impl World {
+    /// An account's ID as the API writes it (a Snowflake).
+    async fn public(&self, user: &User) -> String {
+        let mut conn = self.db.conn().await;
+        public_ids::public_text(&mut conn, user.id)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    /// A subscriber with a ready picture of these bytes, the picture's hash, and its row ID.
+    async fn with_picture(&self, twitch_id: &str, file: &[u8]) -> (User, Vec<u8>) {
+        let user = self.subscriber(twitch_id).await;
+        let (status, body) = self.upload(&user, file).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        self.finish(&user).await;
+        let mut conn = self.db.conn().await;
+        let sha = avatars::list(&mut conn, user.id).await.unwrap()[0]
+            .sha256
+            .clone();
+        (user, sha)
+    }
+
+    /// Runs one statement that takes an account's ID.
+    async fn exec(&self, sql: &str, id: Uuid) {
+        let mut conn = self.db.conn().await;
+        sqlx::query(sql).bind(id).execute(&mut *conn).await.unwrap();
+    }
+
+    async fn count(&self, sql: &str) -> i64 {
+        let mut conn = self.db.conn().await;
+        sqlx::query_scalar(sql).fetch_one(&mut *conn).await.unwrap()
+    }
+
     async fn new() -> Option<Self> {
         let db = TestDb::new().await?;
         let cfg = AuthConfig::from_source(|_| None).unwrap();
@@ -732,6 +777,481 @@ async fn a_blocked_account_shows_its_connection_picture() {
         after[&ann.id].avatar.as_deref(),
         Some("https://twitch.example.test/9101.png")
     );
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_picture_can_be_reported_and_the_report_stays_with_it() {
+    let w = world!();
+    let (ann, _) = w.with_picture("9201", &png(64, 64, 41)).await;
+    let bob = w.user("9202").await;
+    let plain = w.user("9203").await;
+
+    // Signed out; a reason is needed; the platform picture and your own can't be reported.
+    let r = w
+        .gql(None, REPORT_PICTURE, json!({ "a": ann.tid(), "r": "x" }))
+        .await;
+    assert_eq!(code(&r), "signed_out", "{r}");
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "  " }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_reason", "{r}");
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": plain.tid(), "r": "x" }),
+        )
+        .await;
+    assert_eq!(code(&r), "not_found", "no custom picture shows: {r}");
+    let r = w
+        .gql(
+            Some(&ann),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "x" }),
+        )
+        .await;
+    assert_eq!(code(&r), "own_account", "{r}");
+    assert_eq!(w.count("SELECT count(*) FROM reports").await, 0);
+
+    // Reported: it names the picture shown, who uploaded it, and no emote.
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "  not them  " }),
+        )
+        .await;
+    let report = &r["data"]["reportPicture"];
+    assert_eq!(report["kind"], "PICTURE", "{r}");
+    assert_eq!(report["state"], "OPEN");
+    assert_eq!(report["reason"], "not them");
+    assert_eq!(report["emote"], Value::Null);
+    assert_eq!(report["picture"]["current"], true);
+    assert_eq!(report["picture"]["blocked"], false);
+    assert_eq!(report["picture"]["picture"]["state"], "READY");
+    assert_eq!(report["picture"]["account"]["id"], w.public(&ann).await);
+    let first = report["picture"]["picture"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // One open report per picture and reporter.
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "again" }),
+        )
+        .await;
+    assert_eq!(code(&r), "already_reported", "{r}");
+
+    // The account switches to a newer picture: the report still names the one reported.
+    let (status, _) = w.upload(&ann, &png(64, 64, 42)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    w.finish(&ann).await;
+    let reviewer = w.staff("9204", &["reports.manage"]).await;
+    let q = w.gql(Some(&reviewer), QUEUE, json!({})).await;
+    assert_eq!(q["data"]["reportQueue"]["total"], 1, "{q}");
+    let item = &q["data"]["reportQueue"]["items"][0];
+    assert_eq!(item["kind"], "PICTURE");
+    assert_eq!(item["picture"]["current"], false, "{q}");
+    assert_eq!(item["picture"]["picture"]["id"], first);
+    // Someone else can report the new one, while the first stays reported.
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "new one too" }),
+        )
+        .await;
+    assert_ne!(
+        r["data"]["reportPicture"]["picture"]["picture"]["id"], first,
+        "{r}"
+    );
+    assert_eq!(
+        w.count("SELECT count(*) FROM reports WHERE state = 'open'")
+            .await,
+        2
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn blocks_and_stops_apply_to_picture_reports_as_to_emote_reports() {
+    let w = world!();
+    let (ann, _) = w.with_picture("9211", &png(64, 64, 43)).await;
+    let (cat, _) = w.with_picture("9212", &png(64, 64, 44)).await;
+    let bob = w.user("9213").await;
+
+    // A reporter stopped from filing reports is refused, as for emotes.
+    w.exec(
+        "UPDATE accounts SET tickets_blocked_at = now() WHERE id = $1",
+        bob.id,
+    )
+    .await;
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "x" }),
+        )
+        .await;
+    assert_eq!(code(&r), "tickets_blocked", "{r}");
+    w.exec(
+        "UPDATE accounts SET tickets_blocked_at = NULL WHERE id = $1",
+        bob.id,
+    )
+    .await;
+
+    // The picture of a blocked account isn't shown anywhere, so there is nothing to report.
+    w.exec(
+        "UPDATE accounts SET blocked_at = now() WHERE id = $1",
+        ann.id,
+    )
+    .await;
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "x" }),
+        )
+        .await;
+    assert_eq!(code(&r), "not_found", "{r}");
+
+    // Nor one that stopped showing because the subscription ended.
+    w.lapse(&cat).await;
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": cat.tid(), "r": "x" }),
+        )
+        .await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    w.subscribe(&cat).await;
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": cat.tid(), "r": "x" }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn staff_resolve_picture_reports_and_the_file_stays_out() {
+    let w = world!();
+    let same = png(64, 64, 51);
+    let (ann, sha) = w.with_picture("9301", &same).await;
+    // Another account with the same bytes (its files are ready at once).
+    let twin = w.subscriber("9302").await;
+    let (_, body) = w.upload(&twin, &same).await;
+    assert_eq!(body["pictures"][0]["state"], "ready", "{body}");
+    let bob = w.user("9303").await;
+    let rae = w.user("9304").await;
+    let mut ids_of = Vec::new();
+    for (by, about) in [(&bob, &ann), (&rae, &ann), (&rae, &twin)] {
+        let r = w
+            .gql(
+                Some(by),
+                REPORT_PICTURE,
+                json!({ "a": about.tid(), "r": "stolen" }),
+            )
+            .await;
+        ids_of.push(
+            r["data"]["reportPicture"]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    let manager = w.staff("9305", &["reports.manage"]).await;
+    let remover = w.staff("9306", &["reports.manage", "avatars.remove"]).await;
+
+    // Actions fit their kind; removing needs avatars.remove; the queue shows all three.
+    let r = w
+        .gql(
+            Some(&manager),
+            RESOLVE,
+            json!({ "id": ids_of[0], "a": "TAKE_DOWN" }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_report_action", "{r}");
+    let r = w
+        .gql(
+            Some(&manager),
+            RESOLVE,
+            json!({ "id": ids_of[0], "a": "REMOVE_PICTURE" }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let q = w.gql(Some(&remover), QUEUE, json!({})).await;
+    assert_eq!(q["data"]["reportQueue"]["total"], 3, "{q}");
+    assert_eq!(
+        w.count("SELECT count(*) FROM avatar_blocked_hashes").await,
+        0
+    );
+
+    // Remove from the first report: every report on the file closes, both owners are told.
+    let r = w
+        .gql(
+            Some(&remover),
+            RESOLVE,
+            json!({ "id": ids_of[0], "a": "REMOVE_PICTURE", "n": "nsfw" }),
+        )
+        .await;
+    let done = &r["data"]["resolveReport"];
+    assert_eq!(done["state"], "ACTIONED", "{r}");
+    assert_eq!(done["resolution"], "nsfw");
+    let q = w.gql(Some(&remover), QUEUE, json!({})).await;
+    assert_eq!(q["data"]["reportQueue"]["total"], 0, "{q}");
+    assert_eq!(
+        w.count("SELECT count(*) FROM reports WHERE state = 'actioned' AND avatar_id IS NULL")
+            .await,
+        3
+    );
+    assert_eq!(
+        w.count(
+            "SELECT count(*) FROM notifications WHERE kind = 'account.avatar_removed'
+              AND payload->>'reason' = 'nsfw'"
+        )
+        .await,
+        2
+    );
+    assert_eq!(
+        w.count("SELECT count(*) FROM audit_log WHERE action = 'avatar.removed'")
+            .await,
+        1
+    );
+    assert_eq!(w.profile_avatar(&ann).await["avatarCustom"], Value::Null);
+    // A second resolve says so.
+    let r = w
+        .gql(
+            Some(&remover),
+            RESOLVE,
+            json!({ "id": ids_of[0], "a": "DISMISS" }),
+        )
+        .await;
+    assert_eq!(code(&r), "not_open", "{r}");
+
+    // The hash is on the block list, with who blocked it and nothing about the uploaders.
+    let r = w.gql(Some(&remover), BLOCKED, json!({})).await;
+    let list = &r["data"]["blockedPictures"];
+    assert_eq!(list["total"], 1, "{r}");
+    assert_eq!(list["items"][0]["sha256"], avatars::hex(&sha));
+    assert_eq!(
+        list["items"][0]["createdBy"]["id"],
+        w.public(&remover).await
+    );
+    assert_eq!(
+        code(&w.gql(Some(&manager), BLOCKED, json!({})).await),
+        "forbidden"
+    );
+    assert_eq!(
+        code(&w.gql(Some(&bob), BLOCKED, json!({})).await),
+        "forbidden"
+    );
+    assert_eq!(code(&w.gql(None, BLOCKED, json!({})).await), "signed_out");
+
+    // The same bytes are refused, whoever sends them; other files are not.
+    for who in [&ann, &twin] {
+        let (status, body) = w.upload(who, &same).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"], "avatar_blocked");
+        assert_eq!(
+            body["message"],
+            "That picture was removed by staff and can't be uploaded again."
+        );
+    }
+    let stranger = w.subscriber("9307").await;
+    let (status, body) = w.upload(&stranger, &same).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(
+        w.upload(&ann, &png(64, 64, 52)).await.0,
+        StatusCode::ACCEPTED
+    );
+
+    // Lifting needs avatars.remove, says whether it did anything, and the file is accepted again.
+    let hash = avatars::hex(&sha);
+    assert_eq!(
+        code(
+            &w.gql(Some(&manager), LIFT_BLOCK, json!({ "h": hash }))
+                .await
+        ),
+        "forbidden"
+    );
+    let r = w
+        .gql(Some(&remover), LIFT_BLOCK, json!({ "h": "nope" }))
+        .await;
+    assert_eq!(code(&r), "bad_hash", "{r}");
+    let r = w
+        .gql(Some(&remover), LIFT_BLOCK, json!({ "h": hash }))
+        .await;
+    assert_eq!(r["data"]["liftPictureBlock"], true, "{r}");
+    let r = w
+        .gql(Some(&remover), LIFT_BLOCK, json!({ "h": hash }))
+        .await;
+    assert_eq!(r["data"]["liftPictureBlock"], false, "{r}");
+    assert_eq!(w.upload(&stranger, &same).await.0, StatusCode::ACCEPTED);
+    assert_eq!(
+        w.count("SELECT count(*) FROM audit_log WHERE action = 'avatar.block_lifted'")
+            .await,
+        1
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn deleting_your_own_picture_blocks_nothing_and_closes_its_reports() {
+    let w = world!();
+    let (ann, _) = w.with_picture("9401", &png(64, 64, 61)).await;
+    let bob = w.user("9402").await;
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "x" }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let mine = w.gql(Some(&ann), MINE, json!({})).await;
+    let id = mine["data"]["myAvatars"]["pictures"][0]["id"]
+        .as_str()
+        .unwrap();
+    let r = w.gql(Some(&ann), DELETE, json!({ "id": id })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    // The report closed with the picture: dismissed, not linked to anything, only the hash kept.
+    let mut conn = w.db.conn().await;
+    let (state, resolution, linked, hash): (String, Option<String>, bool, bool) = sqlx::query_as(
+        "SELECT state, resolution, avatar_id IS NOT NULL, avatar_sha256 IS NOT NULL FROM reports",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(state, "dismissed");
+    assert_eq!(resolution.as_deref(), Some("The picture was deleted."));
+    assert!(!linked && hash);
+    drop(conn);
+    assert_eq!(
+        w.count("SELECT count(*) FROM avatar_blocked_hashes").await,
+        0
+    );
+    // The same file can be uploaded again.
+    assert_eq!(
+        w.upload(&ann, &png(64, 64, 61)).await.0,
+        StatusCode::ACCEPTED
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_report_on_a_picture_that_is_gone_can_only_be_dismissed() {
+    let w = world!();
+    let bob = w.user("9501").await;
+    let remover = w.staff("9502", &["reports.manage", "avatars.remove"]).await;
+    // An open report whose picture row is gone (nothing in the API makes one, a leftover would).
+    let mut conn = w.db.conn().await;
+    let id = ids::new_id();
+    sqlx::query(
+        "INSERT INTO reports (id, kind, avatar_sha256, reporter_id, reason)
+         VALUES ($1, 'avatar', $2, $3, 'old report')",
+    )
+    .bind(id)
+    .bind(vec![7u8; 32])
+    .bind(bob.id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let q = w.gql(Some(&remover), QUEUE, json!({})).await;
+    assert_eq!(
+        q["data"]["reportQueue"]["items"][0]["kind"], "PICTURE",
+        "{q}"
+    );
+    assert_eq!(q["data"]["reportQueue"]["items"][0]["picture"], Value::Null);
+    let report = ids::to_text(id);
+    let r = w
+        .gql(
+            Some(&remover),
+            RESOLVE,
+            json!({ "id": report, "a": "REMOVE_PICTURE" }),
+        )
+        .await;
+    assert_eq!(code(&r), "picture_gone", "{r}");
+    let r = w
+        .gql(
+            Some(&remover),
+            RESOLVE,
+            json!({ "id": report, "a": "DISMISS" }),
+        )
+        .await;
+    assert_eq!(r["data"]["resolveReport"]["state"], "DISMISSED", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_stop_that_removes_the_picture_blocks_it_and_erasing_leaves_only_the_hash() {
+    let w = world!();
+    let (ann, sha) = w.with_picture("9601", &png(64, 64, 71)).await;
+    let bob = w.user("9602").await;
+    let mod_ = w
+        .staff("9603", &["avatars.remove", "avatars.restrict"])
+        .await;
+    let r = w
+        .gql(
+            Some(&bob),
+            REPORT_PICTURE,
+            json!({ "a": ann.tid(), "r": "x" }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(
+            Some(&mod_),
+            RESTRICT,
+            json!({ "a": ann.tid(), "r": "spam", "x": true }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        w.count("SELECT count(*) FROM avatar_blocked_hashes").await,
+        1
+    );
+    assert_eq!(
+        w.count("SELECT count(*) FROM reports WHERE state = 'actioned'")
+            .await,
+        1
+    );
+    // Erasing the uploader changes nothing in the list; erasing the moderator forgets who.
+    let mut conn = w.db.conn().await;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await.unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, ann.id)
+        .await
+        .unwrap();
+    cyex_tv_db::privacy::erase_account(&mut tx, mod_.id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (kept, by): (Vec<u8>, Option<Uuid>) =
+        sqlx::query_as("SELECT sha256, created_by FROM avatar_blocked_hashes")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(kept, sha);
+    assert_eq!(by, None);
+    // The report keeps the hash, not the account.
+    let reported: Vec<u8> = sqlx::query_scalar("SELECT avatar_sha256 FROM reports")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(reported, sha);
     drop(conn);
     w.db.close().await;
 }

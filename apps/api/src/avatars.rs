@@ -7,8 +7,10 @@
 //! - **History:** at most 5; the 6th upload drops the oldest that isn't current, and a hash's
 //!   files go (`avatar.delete`) once no account names them.
 //! - **Staff:** `avatars.remove` takes a picture's content down for every account that has it
-//!   (files deleted and purged at once, owners notified, audited); `avatars.restrict` stops an
-//!   account uploading, for good or until a time, and lifts that.
+//!   (files deleted and purged at once, owners notified, audited) and blocks its hash, so the
+//!   same file can't be uploaded again until a moderator lifts the block; `avatars.restrict`
+//!   stops an account uploading, for good or until a time, and lifts that. Reports on pictures
+//!   are filed and resolved in `abuse` (ADR 0054).
 //! - **Chat clients:** `GET /v1/avatars/users` names what up to 100 chatters show.
 
 use axum::http::StatusCode;
@@ -23,7 +25,7 @@ use cyex_tv_shared::avatars::{HISTORY_CAP, UPLOADS_PER_HOUR, cdn_base, custom_av
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
     AccountSummary, AdminAvatar, AvatarBlock, AvatarLimits, AvatarPicture, AvatarRestriction,
-    AvatarState, MyAvatars, Platform, UserAvatar,
+    AvatarState, BlockedPicture, BlockedPictures, MyAvatars, Platform, UserAvatar,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_storage::{Put, avatar_original_key};
@@ -49,6 +51,15 @@ pub fn subscription_required() -> ApiError {
         StatusCode::FORBIDDEN,
         "subscription_required",
         "Custom profile pictures are for subscribers. Your pictures are kept and show again once you subscribe.",
+    )
+}
+
+/// `403 avatar_blocked`: staff removed this file before, so it can't be uploaded again.
+pub fn blocked_hash() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "avatar_blocked",
+        "That picture was removed by staff and can't be uploaded again.",
     )
 }
 
@@ -111,7 +122,7 @@ pub fn limits() -> AvatarLimits {
     }
 }
 
-fn picture(a: &Avatar, animated_preferred: bool) -> AvatarPicture {
+pub(crate) fn picture(a: &Avatar, animated_preferred: bool) -> AvatarPicture {
     AvatarPicture {
         id: ids::to_text(a.id),
         state: AvatarState::parse(&a.state),
@@ -250,6 +261,11 @@ pub async fn upload(state: &AppState, caller: &Caller, file: Bytes) -> ApiResult
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     db::lock_content(&mut tx, &sha256).await.map_err(db_error)?;
+    // A file staff removed stays out, whoever sends it (checked under the hash's lock, which a
+    // removal takes too, so a block placed while this was checked counts).
+    if db::is_blocked(&mut tx, &sha256).await.map_err(db_error)? {
+        return Err(blocked_hash());
+    }
     // A restriction placed or a subscription ended while the file was checked counts.
     db::lock_account(&mut tx, account).await.map_err(db_error)?;
     may_upload(&mut tx, account).await?;
@@ -461,10 +477,8 @@ async fn may_take_from(
     Ok(actor(tx, caller).await?.may_act_on(highest).is_ok())
 }
 
-/// Removes the account's current picture, as content: every account's picture of the same bytes
-/// goes, each owner is told, and the files are deleted and purged at once. A holder the caller
-/// may not act on (the owner, staff ranked as high or higher) keeps its picture, and then the
-/// files stay. Inside `tx`; the target was checked by `may_act`.
+/// Removes the account's current picture, as content (see [`remove_content_in`]). Inside `tx`;
+/// the target was checked by `may_act`.
 async fn remove_in(
     state: &AppState,
     tx: &mut PgConnection,
@@ -481,6 +495,22 @@ async fn remove_in(
     let Some(avatar) = db::get(tx, current).await.map_err(db_error)? else {
         return Ok(false);
     };
+    remove_content_in(state, tx, caller, &avatar, why).await?;
+    Ok(true)
+}
+
+/// Removes one picture as content: every account's picture of the same bytes goes, each owner is
+/// told, open reports on them close as actioned, the files are deleted and purged at once, and
+/// the hash is blocked so the same file can't come back (ADR 0054). A holder the caller may not
+/// act on (the owner, staff ranked as high or higher) keeps its picture, and then the files stay.
+async fn remove_content_in(
+    state: &AppState,
+    tx: &mut PgConnection,
+    caller: &Caller,
+    avatar: &Avatar,
+    why: &str,
+) -> ApiResult<()> {
+    let account = avatar.account_id;
     db::lock_content(tx, &avatar.sha256)
         .await
         .map_err(db_error)?;
@@ -496,6 +526,15 @@ async fn remove_in(
             kept = true;
         }
     }
+    cyex_tv_db::reports::action_for_picture_content(
+        tx,
+        &avatar.sha256,
+        &allowed,
+        caller.account_id,
+        why,
+    )
+    .await
+    .map_err(db_error)?;
     let gone = db::delete_content(tx, &avatar.sha256, &allowed)
         .await
         .map_err(db_error)?;
@@ -515,6 +554,9 @@ async fn remove_in(
     if !kept {
         queue_delete(tx, &avatar.sha256, true).await?;
     }
+    let newly = db::block(tx, &avatar.sha256, caller.account_id)
+        .await
+        .map_err(db_error)?;
     record_audit(
         tx,
         caller.account_id,
@@ -525,12 +567,44 @@ async fn remove_in(
                     "reason": why,
                     "accounts": owners.iter().map(|o| ids::to_text(*o)).collect::<Vec<_>>(),
                     "files_kept": kept,
+                    "blocked": newly,
                 })),
             )
             .subject(Some(account)),
     )
     .await?;
-    Ok(true)
+    Ok(())
+}
+
+/// Removes the picture a report is about (`avatars.remove`), whether or not it is the account's
+/// current one: the guards of any staff action on the account, then [`remove_content_in`].
+/// `picture_gone` when the row is already gone. Inside `tx`.
+pub async fn remove_reported(
+    state: &AppState,
+    tx: &mut PgConnection,
+    caller: &Caller,
+    avatar_id: Option<Uuid>,
+    why: &str,
+) -> ApiResult<()> {
+    let avatar = match avatar_id {
+        Some(id) => db::get(tx, id).await.map_err(db_error)?,
+        None => None,
+    }
+    .ok_or_else(|| {
+        errors::conflict(
+            "picture_gone",
+            "That picture is gone already. Dismiss the report.",
+        )
+    })?;
+    may_act(
+        state,
+        tx,
+        caller,
+        avatar.account_id,
+        permissions::AVATARS_REMOVE,
+    )
+    .await?;
+    remove_content_in(state, tx, caller, &avatar, why).await
 }
 
 /// Removes an account's current profile picture (`avatars.remove`). It reverts to its
@@ -711,6 +785,74 @@ async fn admin_in(conn: &mut PgConnection, account: Uuid) -> ApiResult<AdminAvat
     })
 }
 
+// The block list
+
+/// The picture files staff removed, newest 100 first (needs `avatars.remove`).
+pub async fn blocked_list(state: &AppState, caller: &Caller) -> ApiResult<BlockedPictures> {
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::AVATARS_REMOVE]).await?;
+    let (rows, total) = db::blocked(&mut conn, 100).await.map_err(db_error)?;
+    let people: Vec<Uuid> = rows.iter().filter_map(|r| r.created_by).collect();
+    let names = reads::summaries(&mut conn, &people)
+        .await
+        .map_err(db_error)?;
+    Ok(BlockedPictures {
+        items: rows
+            .iter()
+            .map(|r| BlockedPicture {
+                sha256: db::hex(&r.sha256),
+                created_at: time(r.created_at),
+                created_by: r
+                    .created_by
+                    .and_then(|id| names.get(&id))
+                    .map(AccountSummary::from),
+            })
+            .collect(),
+        total: u64::try_from(total).unwrap_or(0),
+    })
+}
+
+/// A hash as the API takes it: 64 hexadecimal digits.
+fn parse_hash(raw: &str) -> ApiResult<[u8; 32]> {
+    let raw = raw.trim();
+    let invalid = || {
+        bad(
+            "bad_hash",
+            "That isn't a picture hash (64 hexadecimal digits).",
+        )
+    };
+    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid());
+    }
+    let mut out = [0u8; 32];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&raw[i * 2..i * 2 + 2], 16).map_err(|_| invalid())?;
+    }
+    Ok(out)
+}
+
+/// Lifts a block (needs `avatars.remove`): the same file can be uploaded again. False when the
+/// hash wasn't blocked. Audited.
+pub async fn lift_block(state: &AppState, caller: &Caller, sha256: &str) -> ApiResult<bool> {
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    require_any(&mut tx, caller, &[permissions::AVATARS_REMOVE]).await?;
+    let sha = parse_hash(sha256)?;
+    // Under the hash's lock, so an upload and the lift don't interleave.
+    db::lock_content(&mut tx, &sha).await.map_err(db_error)?;
+    let lifted = db::unblock(&mut tx, &sha).await.map_err(db_error)?;
+    if lifted {
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new("avatar.block_lifted", "avatar_hash", &db::hex(&sha)),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(lifted)
+}
+
 // Chat clients
 
 /// What up to 100 chatters show: their cyex.tv picture while it shows, and their platform one.
@@ -775,6 +917,26 @@ mod tests {
         assert!(until(Some("tomorrow")).is_err());
         let soon = (Utc::now() + chrono::Duration::days(3)).to_rfc3339();
         assert!(until(Some(&soon)).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_blocked_file_has_its_own_code_and_sentence() {
+        let e = blocked_hash();
+        assert_eq!(e.code, "avatar_blocked");
+        assert_eq!(
+            e.message,
+            "That picture was removed by staff and can't be uploaded again."
+        );
+    }
+
+    #[test]
+    fn hashes_are_64_hex_digits() {
+        let hex = "ab".repeat(32);
+        assert_eq!(parse_hash(&hex).unwrap(), [0xab; 32]);
+        assert_eq!(parse_hash(&format!(" {hex} ")).unwrap(), [0xab; 32]);
+        assert!(parse_hash("abc").is_err());
+        assert!(parse_hash(&"zz".repeat(32)).is_err());
+        assert!(parse_hash(&"é".repeat(32)).is_err());
     }
 
     #[test]
