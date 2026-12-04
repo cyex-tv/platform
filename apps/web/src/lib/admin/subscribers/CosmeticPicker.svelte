@@ -66,7 +66,7 @@
 </script>
 
 <Dialog bind:this={dialog} title="Pick cosmetics" wide class="cosmetic-picker">
-  <div class="bar">
+  <div class="bar ui-compact">
     <Segmented label="Kind" size="s" options={[{ value: 'BADGE', label: `Badges ${count(badges.length)}` }, { value: 'PAINT', label: `Paints ${count(paints.length)}` }]} value={tab} onchange={(v) => (tab = v)} />
     <label class="find">
       <Icon name="search" size={15} />
@@ -113,16 +113,17 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
   .find { position: relative; flex: 1 1 160px; min-width: 0; display: block; }
   .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--dim); pointer-events: none; }
-  .find .ui-input { width: 100%; padding-left: 32px; }
+  .find .ui-input { width: 100%; padding-left: 32px; min-height: var(--ctl-h); }
   .grid-wrap { min-height: 220px; max-height: min(52vh, 420px); overflow: auto; border: 1px solid var(--border); border-bottom: 0; border-right: 0; }
   .grid-wrap .adm-sheet { border: 0; }
-  .tile { height: 128px; justify-items: center; text-align: center; }
-  .tile .sub { justify-content: center; min-height: 18px; white-space: normal; text-align: center; line-height: 1.3; overflow: visible; }
+  /* Tall enough for the icon, the name and a two-line note ("In the 6 months reward"). */
+  .tile { height: 156px; justify-items: center; text-align: center; }
+  .tile .sub { justify-content: center; min-height: 36px; white-space: normal; text-align: center; line-height: 1.3; overflow: visible; }
   .tile.taken { cursor: not-allowed; }
   .tile.taken .pic, .tile.taken .nm { opacity: .45; }
   .tile[aria-disabled='true']:not(.on) .pic { opacity: .45; }
   .none { margin: 0; padding: 20px 16px; font-size: var(--t-small); color: var(--muted); border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
-  .sk .adm-cell { height: 128px; }
+  .sk .adm-cell { height: 156px; }
   .sk span { display: block; height: 14px; margin: 8px auto 0; background: var(--elevated-2); border-radius: var(--radius-sm); }
   .sk .s1 { width: 36px; height: 36px; margin-top: 10px; }
   .sk .s2 { width: 60%; }

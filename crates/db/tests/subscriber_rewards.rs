@@ -297,7 +297,7 @@ async fn runs_side_by_side_give_once_and_only_one_run_is_open() {
     let staff = account(&mut c, "9200").await;
     let mut subs = Vec::new();
     for n in 0..30 {
-        let a = account(&mut c, &format!("92{n:02}x")).await;
+        let a = account(&mut c, &format!("92{n:02}7")).await;
         period(&mut c, a, 40, 20, false).await;
         subs.push(a);
     }

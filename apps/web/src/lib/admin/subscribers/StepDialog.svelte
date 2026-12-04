@@ -138,11 +138,11 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title={editing ? `Edit ${stepLabel(editing.minMonths)}` : 'New step'} wide busy={saving} guard={dirty} onsubmit={save}>
+<Dialog bind:this={dialog} title={editing ? `Edit ${stepLabel(editing.minMonths)}` : 'New step'} wide class="step-dialog" busy={saving} guard={dirty} onsubmit={save}>
   <div class="form">
     <section aria-labelledby="sd-who">
       <h3 class="adm-label" id="sd-who">Who</h3>
-      <Segmented label="Who gets it" size="s" value={mode} onchange={(v) => (mode = v)}
+      <Segmented label="Who gets it" size="m" value={mode} onchange={(v) => (mode = v)}
         options={[{ value: 'all', label: 'Every subscriber', disabled: used.has(0) }, { value: 'from', label: 'From N months' }]} />
       {#if mode === 'from'}
         <div class="months">
@@ -179,7 +179,7 @@
         </ul>
       {/if}
       <div class="row">
-        <button class="ui-btn secondary small" type="button" onclick={() => picker.open()}><Icon name="plus" size={14} />Pick cosmetics</button>
+        <button class="ui-btn secondary" type="button" onclick={() => picker.open()}><Icon name="plus" size={14} />Pick cosmetics</button>
         {#if itemsError}<span class="ui-error" role="alert">{itemsError}</span>{/if}
       </div>
     </section>
@@ -189,7 +189,7 @@
       {#if live && editing?.launchedAt}
         <p class="live">Live since {berlinDate(editing.launchedAt)}. A live step stays live; what you change here is given at the next run.</p>
       {:else}
-        <Segmented label="When it launches" size="s" value={launch} onchange={(v) => (launch = v)}
+        <Segmented label="When it launches" size="m" value={launch} onchange={(v) => (launch = v)}
           options={[{ value: 'DRAFT', label: 'Draft' }, { value: 'NOW', label: 'Launch now' }, { value: 'AT', label: 'Schedule' }]} />
         {#if launch === 'AT'}
           <div class="at">
@@ -206,7 +206,7 @@
 
     <label class="ui-field">
       <span class="ui-label">Staff note</span>
-      <input class="ui-input" bind:value={note} maxlength={NOTE_MAX + 20} aria-invalid={noteError ? 'true' : undefined} />
+      <input class="ui-input" bind:value={note} maxlength={NOTE_MAX} aria-invalid={noteError ? 'true' : undefined} />
       {#if noteError}<span class="ui-error" role="alert">{noteError}</span>{/if}
     </label>
     {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
@@ -232,14 +232,17 @@
   .pick small { font-size: 11px; color: var(--dim); }
   .pick.on { border-color: var(--accent-border); color: var(--accent-text); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 4px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated-2); font-size: var(--t-small); font-weight: 500; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: var(--ctl-s, 32px); padding: 2px 4px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated-2); font-size: var(--t-small); font-weight: 500; min-width: 0; }
   .chip .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .x { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+  .x { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+  .x::after { content: ''; position: absolute; inset: -4px; } /* a 32px hit area around the 24px button */
   .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   @media (hover: hover) { .x:hover { background: var(--surface-hover); color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .x { width: 32px; height: 32px; } }
+  @media (hover: none) and (pointer: coarse) { .x { width: 32px; height: 32px; } .x::after { inset: -6px; } }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .live { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .ui-hint { margin: 0; }
+  /* The dialog's top stays put: a validation line or the Schedule row grows it downwards instead of re-centring it. */
+  :global(.ui-dialog.step-dialog) { --pin: clamp(12px, 8vh, 72px); margin-block: var(--pin) auto; max-height: calc(100dvh - var(--pin) - 12px); }
   .says { flex: 1 1 100%; margin: 0; font-size: var(--t-small); color: var(--muted); font-variant-numeric: tabular-nums; }
 </style>
