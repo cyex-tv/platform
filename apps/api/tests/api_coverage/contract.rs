@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::emotes::{self, NewEmote};
 use cyex_tv_db::sessions::SessionKind;
-use cyex_tv_db::{ids, shop};
+use cyex_tv_db::{ids, shop, subscription_gifts};
 use cyex_tv_shared::model::{EmoteState, Platform};
 use serde_json::{Value, json};
 
@@ -140,6 +140,16 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "StartSubscriptionCheckout",
         "subscription_unavailable",
         "no payment provider keys in tests; shop_flow covers the subscription against stubs",
+    ),
+    (
+        "StartGiftCheckout",
+        "gift_unavailable",
+        "no payment provider keys in tests; subscription_gifts_flow covers gift checkouts against stubs",
+    ),
+    (
+        "RefundSubscriptionGift",
+        "refund_unavailable",
+        "no payment provider keys in tests; subscription_gifts_flow covers gift refunds against stubs",
     ),
     (
         "CancelSubscription",
@@ -932,10 +942,80 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "polarOrderId": "contract_order_1", "reason": "contract test" }),
     )
     .await;
-    c.op(fs, "StartSubscriptionCheckout", json!({})).await;
+    c.op(
+        fs,
+        "StartSubscriptionCheckout",
+        json!({ "plan": "MONTHLY" }),
+    )
+    .await;
     c.op(fs, "CancelSubscription", json!({})).await;
     c.op(fs, "ResumeSubscription", json!({})).await;
     c.op(fs, "SubscriptionPortal", json!({})).await;
+    // Subscription gifts (ADR 0053): the subscription page's reads, the checkout (refused
+    // without Polar), and a gift Polar has taken payment for, which staff can see and refund
+    // (the refund needs Polar: subscription_gifts_flow covers it against stubs).
+    c.op(fs, "HubProgress", json!({})).await;
+    c.op(fs, "MyReceivedGifts", json!({ "limit": 20 })).await;
+    c.op(fs, "MySentGifts", json!({ "limit": 20 })).await;
+    c.op(
+        fs,
+        "StartGiftCheckout",
+        json!({ "recipientId": t.tid(), "kind": "MONTH", "anonymous": false }),
+    )
+    .await;
+    let gift = {
+        let mut conn = w.db.conn().await;
+        let id = ids::new_id();
+        subscription_gifts::insert(
+            &mut conn,
+            subscription_gifts::NewGift {
+                id,
+                buyer: f.id,
+                recipient: t.id,
+                kind: subscription_gifts::Kind::Month,
+                anonymous: true,
+                product_id: "contract_gift_product",
+                checkout_id: "contract_gift_checkout",
+                checkout_url: None,
+                checkout_expires_at: None,
+                currency: Some("EUR"),
+            },
+        )
+        .await
+        .unwrap();
+        subscription_gifts::settle(
+            &mut conn,
+            id,
+            subscription_gifts::PAID,
+            subscription_gifts::Paid {
+                polar_order_id: "contract_gift_order_1",
+                amount_cents: Some(399),
+                currency: Some("EUR"),
+            },
+        )
+        .await
+        .unwrap();
+        ids::to_text(id)
+    };
+    let data = c
+        .op(
+            os,
+            "AccountSubscriptionGifts",
+            json!({ "accountId": t.tid() }),
+        )
+        .await;
+    c.check(
+        data["accountSubscriptionGifts"][0]["id"] == gift.as_str()
+            && data["accountSubscriptionGifts"][0]["anonymous"] == true
+            && data["accountSubscriptionGifts"][0]["buyer"]["id"] == f.tid().as_str(),
+        format!("AccountSubscriptionGifts: staff see the buyer of an anonymous gift: {data}"),
+    );
+    c.op(
+        os,
+        "RefundSubscriptionGift",
+        json!({ "giftId": gift, "reason": "contract test" }),
+    )
+    .await;
     c.op(fs, "StartCheckout", json!({ "itemId": item })).await;
     c.op(
         fs,
