@@ -1711,6 +1711,11 @@ type EmoteEvent {
 	"""
 	holderCount: Int!
 	"""
+	What gifting subscriptions during the event unlocks (ADR 0053), by months needed. No
+	counts and no names.
+	"""
+	giftGoals: [PublicGiftGoal!]!
+	"""
 	The signed-in caller holds the set; empty when signed out.
 	"""
 	held: Boolean
@@ -2229,6 +2234,94 @@ type Event {
 }
 
 """
+A gift goal for staff.
+"""
+type EventGiftGoal {
+	id: String!
+	eventId: String!
+	giftsNeeded: Int!
+	countsFrom: String!
+	countsUntil: String!
+	"""
+	Staff's own note.
+	"""
+	note: String
+	items: [EventGiftGoalItem!]!
+	"""
+	Accounts that hold it now.
+	"""
+	reached: Int!
+	createdAt: String!
+	updatedAt: String!
+}
+
+"""
+What a gift goal is to be.
+"""
+input EventGiftGoalInput {
+	"""
+	Months of gifts to reach it, 1 to 1000 (a year counts 12).
+	"""
+	giftsNeeded: Int!
+	"""
+	Gifts paid from this time (RFC 3339) count.
+	"""
+	countsFrom: String!
+	"""
+	Gifts paid before this time count; after `countsFrom`.
+	"""
+	countsUntil: String!
+	"""
+	Staff's own note, up to 200 characters.
+	"""
+	note: String
+	"""
+	Up to 20 badges and paints. Each is in one goal only.
+	"""
+	items: [EventGiftGoalItemInput!]!
+}
+
+"""
+One badge or paint of a gift goal.
+"""
+type EventGiftGoalItem {
+	kind: CosmeticKind!
+	id: String!
+	name: String!
+	"""
+	The badge, for its picture (`kind` badge).
+	"""
+	badge: Badge
+	"""
+	The paint, for its swatch (`kind` paint).
+	"""
+	paint: Paint
+}
+
+"""
+A badge or paint to put in a gift goal.
+"""
+input EventGiftGoalItemInput {
+	kind: CosmeticKind!
+	id: String!
+}
+
+"""
+The caller's own gifting progress in an event.
+"""
+type EventGiftProgress {
+	eventId: String!
+	"""
+	The most months you gifted inside any goal's window.
+	"""
+	gifts: Int!
+	"""
+	By gifts needed.
+	"""
+	goals: [GiftGoalProgress!]!
+}
+
+"""
 What a list grant did, each login or ID as it was given.
 """
 type EventGrantOutcome {
@@ -2383,6 +2476,19 @@ enum EventType {
 	Too much was missed: refetch what you show.
 	"""
 	RESYNC
+}
+
+"""
+Where the caller stands on one goal.
+"""
+type GiftGoalProgress {
+	goalId: String!
+	giftsNeeded: Int!
+	"""
+	Months you gifted inside this goal's window.
+	"""
+	gifts: Int!
+	reached: Boolean!
 }
 
 """
@@ -3636,6 +3742,20 @@ type Mutation {
 	"""
 	cancelGlobalSetSchedule: GlobalSets!
 	"""
+	Makes a gift goal for an event and gives its cosmetics to everyone who already reached
+	it. Needs `events.manage`. `bad_goal`, `goal_taken`, `cosmetic_in_goal`, `bad_time`.
+	"""
+	createEventGiftGoal(eventId: String!, input: EventGiftGoalInput!): EventGiftGoal!
+	"""
+	Changes a gift goal and recounts the accounts it concerns: a goal made harder takes
+	back what only it gave. Needs `events.manage`.
+	"""
+	updateEventGiftGoal(id: String!, input: EventGiftGoalInput!): EventGiftGoal!
+	"""
+	Removes a gift goal; whoever got its cosmetics keeps them. Needs `events.manage`.
+	"""
+	deleteEventGiftGoal(id: String!): Boolean!
+	"""
 	Imports your own emotes from `input.provider` in the background; read `importJob` for its
 	progress, and you get the `emote.import_finished` notification when it is done. Who owns
 	what is looked up again now. Statuses carry over as ADR 0043 says; imports never earn
@@ -4276,6 +4396,26 @@ enum Platform {
 }
 
 """
+A gift goal as everyone sees it on the event page: what gifting that many months unlocks.
+Never how many accounts reached it, and never who.
+"""
+type PublicGiftGoal {
+	"""
+	Months of gifts needed (a year counts 12).
+	"""
+	giftsNeeded: Int!
+	"""
+	Gifts paid from this time (RFC 3339) count.
+	"""
+	countsFrom: String!
+	"""
+	Gifts paid before this time count.
+	"""
+	countsUntil: String!
+	cosmetics: [EventGiftGoalItem!]!
+}
+
+"""
 A linked Twitch or Kick account as anyone may see it: no IDs.
 """
 type PublicIdentity {
@@ -4622,6 +4762,16 @@ type Query {
 	`global_set.edit` or `global_set.switch`.
 	"""
 	globalSets: GlobalSets!
+	"""
+	An event's gift goals, by gifts needed, with how many accounts reached each. Needs
+	`events.manage`. The public side is `event(slug).giftGoals`.
+	"""
+	eventGiftGoals(eventId: String!): [EventGiftGoal!]!
+	"""
+	Your own gifting progress toward an event's goals: months gifted inside each goal's
+	window, and which goals you reached. Nobody else's.
+	"""
+	myEventGiftProgress(eventId: String!): EventGiftProgress!
 	"""
 	Where you can import your own emotes from: 7TV (Twitch and Kick), BTTV and FFZ (Twitch).
 	For each: whether an account of yours was found there (looked up by the Twitch and Kick
