@@ -26,6 +26,7 @@ use cyex_tv_storage::Store;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 
+pub mod avatars;
 pub mod avif_backfill;
 pub mod cosmetics;
 pub mod polar;
@@ -252,6 +253,8 @@ pub fn main_handlers() -> Handlers {
         .on(purge::KIND, purge::run)
         .on(cosmetics::KIND, cosmetics::run)
         .on(polar::KIND, polar::run)
+        .on(avatars::TRANSCODE, avatars::transcode)
+        .on(avatars::DELETE, avatars::delete)
         .on(subscriber_rewards::KIND, subscriber_rewards::run)
         .on(avif_backfill::KIND, avif_backfill::run)
 }
@@ -985,6 +988,8 @@ mod tests {
             transcode::KIND,
             purge::KIND,
             cosmetics::KIND,
+            avatars::TRANSCODE,
+            avatars::DELETE,
             subscriber_rewards::KIND,
         ] {
             assert!(main.contains(&kind.to_owned()), "{kind}");

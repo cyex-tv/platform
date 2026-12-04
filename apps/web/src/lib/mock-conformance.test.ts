@@ -282,6 +282,10 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   RemakeCosmeticImage: (c) => ({ id: c.imageId }),
   StudioCosmeticImage: (c) => ({ id: c.imageId }),
   Entitlements: () => ({ kind: 'BADGE', page: 1, perPage: 5 }),
+  // Profile pictures (ADR 0051): switch to the second, delete the oldest.
+  SetAvatar: (c) => ({ id: c.avatarIds?.[1] ?? null }),
+  DeleteAvatar: (c) => ({ id: c.avatarIds?.at(-1) }),
+  RestrictAvatarUploads: (c) => ({ accountId: c.otherAccount, reason: 'A mock reason', until: '2099-01-01T12:00:00.000Z', removeCurrent: false }),
   CreateBadge: (c) => ({ input: { name: 'Conformance badge', tooltip: 'A mock tooltip', imageId: c.imageId } }),
   UpdateBadge: (c) => ({ id: c.newBadgeId, input: { name: 'Conformance badge 2' } }),
   DeleteBadge: (c) => ({ id: c.newBadgeId }),
@@ -549,6 +553,7 @@ const SEEDS: { op: string; take: (d: any, c: Ctx) => void }[] = [
   },
   { op: 'EditorOf', take: (d, c) => (c.editorAccount = d.editorOf?.[0]?.account?.id) },
   { op: 'Me', take: (d, c) => (c.meId = d.me.id) },
+  { op: 'MyAvatars', take: (d, c) => (c.avatarIds = d.myAvatars.pictures.map((p: { id: string }) => p.id)) },
   { op: 'MyEmotes', take: (d, c) => { c.myEmoteId = d.myEmotes.items[0]?.id; c.deletableEmoteId = d.myEmotes.items.at(-1)?.id; c.mergeSourceId = d.myEmotes.items[1]?.id; c.keptEmoteId = d.myEmotes.items.find((e: { approvals?: { listingRequested?: boolean } }) => e.approvals?.listingRequested === false)?.id; } },
   { op: 'MySets', take: (d, c) => { const s = pick(d, 'mySets') ?? pick(d, 'me.sets') ?? []; c.setId = s[0]?.id; c.deletableSetId = s.at(-1)?.id; } },
   { op: 'MyChannels', take: (d, c) => { const ch = pick(d, 'myChannels') ?? []; c.channelId = ch[0]?.platformChannelId; c.channelPlatform = ch[0]?.platform; } },
@@ -659,6 +664,16 @@ describe('mock-api conformance with the real schema', () => {
       return f;
     };
     const post = (path: string, body: FormData, cookie = COOKIE) => fetch(`${base}${path}`, { method: 'POST', body, headers: { cookie } });
+
+    // A profile picture (ADR 0051): the upload answers your pictures; the public lookup is cacheable.
+    const pic = await post('/v1/me/avatar', form({}));
+    stats.rest += 1;
+    checkResponse('post', '/v1/me/avatar', pic.status, await pic.json(), 'POST /v1/me/avatar', out);
+    if (pic.status !== 202) out.push(`POST /v1/me/avatar: status ${pic.status}, the API answers 202`);
+    const look = await fetch(`${base}/v1/avatars/users?platform=twitch&ids=141981764,1`);
+    stats.rest += 1;
+    checkResponse('get', '/v1/avatars/users', look.status, await look.json(), 'GET /v1/avatars/users', out);
+    if (!/max-age=30/.test(look.headers.get('cache-control') ?? '')) out.push('GET /v1/avatars/users: not cacheable as the API (max-age=30)');
 
     // Cosmetic image upload, twice with the same bytes: the same picture again.
     const first = await post('/v1/cosmetics/images', form({ kind: 'badge' }));

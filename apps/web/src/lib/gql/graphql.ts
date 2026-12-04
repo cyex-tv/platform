@@ -142,6 +142,14 @@ export type AuditPersonRole =
   /** The accounts the changes were about (target kind `account`). */
   | 'TARGET';
 
+/** Where a profile picture's files are. */
+export type AvatarState =
+  /** Its files couldn't be made (`error` says why). The picture shown before stays. */
+  | 'FAILED'
+  /** Uploaded; its files are being made (seconds). */
+  | 'PROCESSING'
+  | 'READY';
+
 /** Where the renewing subscription stands. */
 export type BillingState =
   /** Renews at the end of the paid time. */
@@ -1219,7 +1227,7 @@ export type MyRolesQuery = { me: { id: string, roles: Array<{ id: string, name: 
 export type MeQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, importPromptSeen: boolean, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
+export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, importPromptSeen: boolean, avatar: string | null, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
 
 export type AccountActivityQueryVariables = Exact<{
   accountId: string;
@@ -1412,6 +1420,72 @@ export type AuditQueryVariables = Exact<{
 
 
 export type AuditQuery = { auditLog: Array<{ id: string, actorId: string | null, action: string, targetKind: string, targetId: string, before: string | null, after: string | null, createdAt: string }> };
+
+export type AvatarFilesFragment = { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> };
+
+export type AvatarPictureFieldsFragment = { id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } };
+
+export type MyAvatarsFieldsFragment = { subscribed: boolean, currentId: string | null, animated: boolean, fallbackPlatform: Platform | null, fallbackAvatar: string | null, blocked: { until: string | null } | null, limits: { maxBytes: number, maxSide: number, maxFrames: number, maxDurationMs: number, history: number, uploadsPerHour: number }, pictures: Array<{ id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } }> };
+
+export type MyAvatarsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type MyAvatarsQuery = { myAvatars: { subscribed: boolean, currentId: string | null, animated: boolean, fallbackPlatform: Platform | null, fallbackAvatar: string | null, blocked: { until: string | null } | null, limits: { maxBytes: number, maxSide: number, maxFrames: number, maxDurationMs: number, history: number, uploadsPerHour: number }, pictures: Array<{ id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } }> } };
+
+export type SetAvatarMutationVariables = Exact<{
+  id?: string | null | undefined;
+}>;
+
+
+export type SetAvatarMutation = { setAvatar: { subscribed: boolean, currentId: string | null, animated: boolean, fallbackPlatform: Platform | null, fallbackAvatar: string | null, blocked: { until: string | null } | null, limits: { maxBytes: number, maxSide: number, maxFrames: number, maxDurationMs: number, history: number, uploadsPerHour: number }, pictures: Array<{ id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } }> } };
+
+export type SetAvatarAnimatedMutationVariables = Exact<{
+  animated: boolean;
+}>;
+
+
+export type SetAvatarAnimatedMutation = { setAvatarAnimated: { subscribed: boolean, currentId: string | null, animated: boolean, fallbackPlatform: Platform | null, fallbackAvatar: string | null, blocked: { until: string | null } | null, limits: { maxBytes: number, maxSide: number, maxFrames: number, maxDurationMs: number, history: number, uploadsPerHour: number }, pictures: Array<{ id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } }> } };
+
+export type DeleteAvatarMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteAvatarMutation = { deleteAvatar: { subscribed: boolean, currentId: string | null, animated: boolean, fallbackPlatform: Platform | null, fallbackAvatar: string | null, blocked: { until: string | null } | null, limits: { maxBytes: number, maxSide: number, maxFrames: number, maxDurationMs: number, history: number, uploadsPerHour: number }, pictures: Array<{ id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } }> } };
+
+export type AdminAvatarFieldsFragment = { shown: boolean, pictures: number, current: { id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null };
+
+export type AccountAvatarQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type AccountAvatarQuery = { accountAvatar: { shown: boolean, pictures: number, current: { id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null } };
+
+export type RemoveAccountAvatarMutationVariables = Exact<{
+  accountId: string;
+  reason: string;
+}>;
+
+
+export type RemoveAccountAvatarMutation = { removeAccountAvatar: boolean };
+
+export type RestrictAvatarUploadsMutationVariables = Exact<{
+  accountId: string;
+  reason: string;
+  until?: string | null | undefined;
+  removeCurrent?: boolean | null | undefined;
+}>;
+
+
+export type RestrictAvatarUploadsMutation = { restrictAvatarUploads: { shown: boolean, pictures: number, current: { id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null } };
+
+export type LiftAvatarRestrictionMutationVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type LiftAvatarRestrictionMutation = { liftAvatarRestriction: { shown: boolean, pictures: number, current: { id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null } };
 
 export type ChannelQueryVariables = Exact<{
   platform: Platform;
@@ -3031,6 +3105,129 @@ export const AdminEventFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"AdminEventFields"}) as unknown as TypedDocumentString<AdminEventFieldsFragment, unknown>;
+export const AvatarFilesFragmentDoc = new TypedDocumentString(`
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+    `, {"fragmentName":"AvatarFiles"}) as unknown as TypedDocumentString<AvatarFilesFragment, unknown>;
+export const AvatarPictureFieldsFragmentDoc = new TypedDocumentString(`
+    fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}`, {"fragmentName":"AvatarPictureFields"}) as unknown as TypedDocumentString<AvatarPictureFieldsFragment, unknown>;
+export const MyAvatarsFieldsFragmentDoc = new TypedDocumentString(`
+    fragment MyAvatarsFields on MyAvatars {
+  subscribed
+  currentId
+  animated
+  fallbackPlatform
+  fallbackAvatar
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    maxSide
+    maxFrames
+    maxDurationMs
+    history
+    uploadsPerHour
+  }
+  pictures {
+    ...AvatarPictureFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}`, {"fragmentName":"MyAvatarsFields"}) as unknown as TypedDocumentString<MyAvatarsFieldsFragment, unknown>;
+export const AdminAvatarFieldsFragmentDoc = new TypedDocumentString(`
+    fragment AdminAvatarFields on AdminAvatar {
+  shown
+  pictures
+  current {
+    ...AvatarPictureFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}`, {"fragmentName":"AdminAvatarFields"}) as unknown as TypedDocumentString<AdminAvatarFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
     fragment WebhookFields on Webhook {
   id
@@ -3988,6 +4185,7 @@ export const MeDocument = new TypedDocumentString(`
     permissions
     displayPlatform
     importPromptSeen
+    avatar
     identities {
       platform
       platformUserId
@@ -4552,6 +4750,354 @@ export const AuditDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<AuditQuery, AuditQueryVariables>;
+export const MyAvatarsDocument = new TypedDocumentString(`
+    query MyAvatars {
+  myAvatars {
+    ...MyAvatarsFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+fragment MyAvatarsFields on MyAvatars {
+  subscribed
+  currentId
+  animated
+  fallbackPlatform
+  fallbackAvatar
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    maxSide
+    maxFrames
+    maxDurationMs
+    history
+    uploadsPerHour
+  }
+  pictures {
+    ...AvatarPictureFields
+  }
+}`) as unknown as TypedDocumentString<MyAvatarsQuery, MyAvatarsQueryVariables>;
+export const SetAvatarDocument = new TypedDocumentString(`
+    mutation SetAvatar($id: String) {
+  setAvatar(id: $id) {
+    ...MyAvatarsFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+fragment MyAvatarsFields on MyAvatars {
+  subscribed
+  currentId
+  animated
+  fallbackPlatform
+  fallbackAvatar
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    maxSide
+    maxFrames
+    maxDurationMs
+    history
+    uploadsPerHour
+  }
+  pictures {
+    ...AvatarPictureFields
+  }
+}`) as unknown as TypedDocumentString<SetAvatarMutation, SetAvatarMutationVariables>;
+export const SetAvatarAnimatedDocument = new TypedDocumentString(`
+    mutation SetAvatarAnimated($animated: Boolean!) {
+  setAvatarAnimated(animated: $animated) {
+    ...MyAvatarsFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+fragment MyAvatarsFields on MyAvatars {
+  subscribed
+  currentId
+  animated
+  fallbackPlatform
+  fallbackAvatar
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    maxSide
+    maxFrames
+    maxDurationMs
+    history
+    uploadsPerHour
+  }
+  pictures {
+    ...AvatarPictureFields
+  }
+}`) as unknown as TypedDocumentString<SetAvatarAnimatedMutation, SetAvatarAnimatedMutationVariables>;
+export const DeleteAvatarDocument = new TypedDocumentString(`
+    mutation DeleteAvatar($id: String!) {
+  deleteAvatar(id: $id) {
+    ...MyAvatarsFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+fragment MyAvatarsFields on MyAvatars {
+  subscribed
+  currentId
+  animated
+  fallbackPlatform
+  fallbackAvatar
+  blocked {
+    until
+  }
+  limits {
+    maxBytes
+    maxSide
+    maxFrames
+    maxDurationMs
+    history
+    uploadsPerHour
+  }
+  pictures {
+    ...AvatarPictureFields
+  }
+}`) as unknown as TypedDocumentString<DeleteAvatarMutation, DeleteAvatarMutationVariables>;
+export const AccountAvatarDocument = new TypedDocumentString(`
+    query AccountAvatar($accountId: String!) {
+  accountAvatar(accountId: $accountId) {
+    ...AdminAvatarFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+fragment AdminAvatarFields on AdminAvatar {
+  shown
+  pictures
+  current {
+    ...AvatarPictureFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}`) as unknown as TypedDocumentString<AccountAvatarQuery, AccountAvatarQueryVariables>;
+export const RemoveAccountAvatarDocument = new TypedDocumentString(`
+    mutation RemoveAccountAvatar($accountId: String!, $reason: String!) {
+  removeAccountAvatar(accountId: $accountId, reason: $reason)
+}
+    `) as unknown as TypedDocumentString<RemoveAccountAvatarMutation, RemoveAccountAvatarMutationVariables>;
+export const RestrictAvatarUploadsDocument = new TypedDocumentString(`
+    mutation RestrictAvatarUploads($accountId: String!, $reason: String!, $until: String, $removeCurrent: Boolean) {
+  restrictAvatarUploads(
+    accountId: $accountId
+    reason: $reason
+    until: $until
+    removeCurrent: $removeCurrent
+  ) {
+    ...AdminAvatarFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+fragment AdminAvatarFields on AdminAvatar {
+  shown
+  pictures
+  current {
+    ...AvatarPictureFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}`) as unknown as TypedDocumentString<RestrictAvatarUploadsMutation, RestrictAvatarUploadsMutationVariables>;
+export const LiftAvatarRestrictionDocument = new TypedDocumentString(`
+    mutation LiftAvatarRestriction($accountId: String!) {
+  liftAvatarRestriction(accountId: $accountId) {
+    ...AdminAvatarFields
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment AvatarPictureFields on AvatarPicture {
+  id
+  state
+  error
+  animated
+  width
+  height
+  createdAt
+  files {
+    ...AvatarFiles
+  }
+}
+fragment AdminAvatarFields on AdminAvatar {
+  shown
+  pictures
+  current {
+    ...AvatarPictureFields
+  }
+  restriction {
+    id
+    until
+    reason
+    createdAt
+    createdBy {
+      id
+      displayName
+    }
+  }
+}`) as unknown as TypedDocumentString<LiftAvatarRestrictionMutation, LiftAvatarRestrictionMutationVariables>;
 export const ChannelDocument = new TypedDocumentString(`
     query Channel($platform: Platform!, $login: String!) {
   channelByLogin(platform: $platform, login: $login) {

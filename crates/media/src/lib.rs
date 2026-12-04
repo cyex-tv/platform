@@ -189,6 +189,37 @@ impl EmoteRules {
     }
 }
 
+/// The profile picture rules (ADR 0051): fixed, the same for every subscriber, like the emote
+/// rules. Nothing here is read from a role or the environment. A picture of any shape is
+/// accepted; the worker cuts it to its centred square.
+#[derive(Clone, Copy, Debug)]
+pub struct AvatarRules;
+
+impl AvatarRules {
+    /// The file is at most this many bytes (8 MB).
+    pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+    /// Neither side is longer than this many px.
+    pub const MAX_SIDE: u32 = 2048;
+    /// An animation has at most this many frames.
+    pub const MAX_FRAMES: u32 = 250;
+    /// One run of an animation lasts at most this long, as shown.
+    pub const MAX_DURATION_MS: u64 = 15_000;
+    /// Width × height × frames, all frames together.
+    pub const MAX_TOTAL_PIXELS: u64 = 150_000_000;
+
+    pub const fn limits() -> Limits {
+        Limits {
+            max_bytes: Self::MAX_BYTES,
+            max_side: Self::MAX_SIDE,
+            max_frames: Self::MAX_FRAMES,
+            max_total_pixels: Self::MAX_TOTAL_PIXELS,
+            max_duration_ms: Self::MAX_DURATION_MS,
+            max_aspect: None,
+            max_tall: None,
+        }
+    }
+}
+
 /// What a client hears about a file over `limits.max_bytes`.
 pub fn too_large_message(limits: &Limits) -> String {
     format!(

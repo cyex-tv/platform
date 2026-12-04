@@ -96,9 +96,13 @@ const STAFF: &[&str] = &[
     "events",
     "eventHolders",
     "globalSets",
+    "accountAvatar",
     "subscriberRewards",
     "subscriberRewardPreview",
     // Mutations.
+    "removeAccountAvatar",
+    "restrictAvatarUploads",
+    "liftAvatarRestriction",
     "createBadge",
     "updateBadge",
     "deleteBadge",

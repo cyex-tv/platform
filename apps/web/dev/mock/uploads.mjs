@@ -21,7 +21,7 @@ export function multipart(body, contentType = '') {
     if (headEnd >= 0) {
       const head = part.subarray(0, headEnd).toString('utf8');
       const name = /name="([^"]*)"/i.exec(head)?.[1];
-      if (name && !(name in out)) out[name] = { data: part.subarray(headEnd + 4), type: /content-type:\s*([^\r\n]+)/i.exec(head)?.[1] ?? '' };
+      if (name && !(name in out)) out[name] = { data: part.subarray(headEnd + 4), type: /content-type:\s*([^\r\n]+)/i.exec(head)?.[1] ?? '', filename: /filename="([^"]*)"/i.exec(head)?.[1] ?? '' };
     }
     at = next;
   }

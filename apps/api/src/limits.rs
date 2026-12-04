@@ -907,7 +907,9 @@ fn class<'a>(limits: &'a Limits, method: &Method, path: &str) -> Option<&'a Limi
     match (method, path) {
         (&Method::POST | &Method::GET | &Method::HEAD, "/v1/gql") => Some(&limits.gql),
         (_, "/v1/gql/ws") => Some(&limits.socket),
-        (&Method::POST, "/v1/emotes" | "/v1/cosmetics/images") => Some(&limits.upload),
+        (&Method::POST, "/v1/emotes" | "/v1/cosmetics/images" | "/v1/me/avatar") => {
+            Some(&limits.upload)
+        }
         // Direct uploads (ADR 0036): the presign and the finalize (which decodes the picture).
         (&Method::POST, p) if p.starts_with("/v1/cosmetics/images/uploads") => Some(&limits.upload),
         (&Method::POST, "/v1/personal-sets/lookup" | "/v1/sets/lookup" | "/v1/channels/lookup") => {

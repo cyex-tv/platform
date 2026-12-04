@@ -20,6 +20,7 @@
   import AccountSetsPanel from '$lib/admin/AccountSetsPanel.svelte';
   import AccountEditorsPanel from '$lib/admin/AccountEditorsPanel.svelte';
   import AccountKarma from '$lib/admin/AccountKarma.svelte';
+  import AccountAvatar from '$lib/admin/AccountAvatar.svelte';
   import AccountOverview from '$lib/admin/AccountOverview.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { accessParts, knownSections, resolveSection, userTabs, type UserParts } from '$lib/admin/user-tabs';
@@ -137,6 +138,7 @@
   // "All cosmetics": changed with cosmetics.grant_all, read by it or by what reads ownership.
   const canAllCosmetics = can('cosmetics.grant_all') || can('cosmetics.grant') || can('entitlements.view');
   const canBilling = can('billing.view') || can('shop.orders');
+  const canAvatar = can('users.view') || can('avatars.remove') || can('avatars.restrict');
   const canGraph = can('entitlements.view') || can('cosmetics.grant');
   // Sessions end when the account is blocked: ask again after a change.
   const sessionKey = $derived(status ? `${status.blocked}` : '');
@@ -144,7 +146,7 @@
   // The tabs this viewer has something in (?s=), the first one when none is asked for. Roles,
   // cosmetics and billing are parts of one tab, Access; their old addresses still open it there.
   const parts = $derived<UserParts>({
-    moderation: !!status || canNotes || canSessions || canInstant,
+    moderation: !!status || canNotes || canSessions || canInstant || canAvatar,
     roles: canRoles,
     cosmetics: canGraph || canAllCosmetics,
     billing: canBilling,
@@ -277,6 +279,7 @@
           href={tabHref} tabs={knownSections(parts)} can={{ uploads: canUploads, reports: canReports, notes: canNotes, sessions: canSessions, karma: canKarma }} />
       {:else if section === 'moderation'}
         {#if status}<Restrictions accountId={account.id} bind:status {self} />{/if}
+        {#if canAvatar}<AccountAvatar accountId={account.id} name={account.displayName} {self} />{/if}
         {#if canKarma}{#key karmaKey}<AccountKarma accountId={account.id} />{/key}{/if}
         {#if canInstant}<InstantApprovalFlag accountId={account.id} onchange={() => (karmaKey += 1)} />{/if}
         <div class="cols">
