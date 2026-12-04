@@ -40,6 +40,44 @@ function init() {
   return state;
 }
 const events = () => (state ?? init()).events;
+
+// ---- Gift goals (ADR 0053): what gifting subscriptions during an event unlocks ------------------
+// Two seeded goals on the live "Winter fest" event; MOCK_GOALS=empty starts with none, MOCK_GOALS=fail
+// makes the list fail. `reached` is a made-up count that follows no real gifts.
+const GOALS_MODE = process.env.MOCK_GOALS ?? '';
+let goals = null;
+const goalList = () => {
+  goals ??= GOALS_MODE === 'empty' ? [] : [
+    { id: gid(1), eventId: eid(1), giftsNeeded: 3, countsFrom: '2026-11-25T00:00:00.000Z', countsUntil: '2026-12-20T00:00:00.000Z', note: 'First step', reached: 41, items: [{ kind: 'BADGE', id: BADGES[1].id }] },
+    { id: gid(2), eventId: eid(1), giftsNeeded: 10, countsFrom: '2026-11-25T00:00:00.000Z', countsUntil: '2026-12-20T00:00:00.000Z', note: null, reached: 7, items: [{ kind: 'BADGE', id: BADGES[2].id }, { kind: 'PAINT', id: PAINTS[2].id }] },
+  ];
+  return goals;
+};
+const gid = (n) => `01JD8XGGL${String(n).padStart(17, '0')}`;
+let goalSeq = 10;
+const goalOut = (g) => ({ id: g.id, eventId: g.eventId, giftsNeeded: g.giftsNeeded, countsFrom: g.countsFrom, countsUntil: g.countsUntil, note: g.note, reached: g.reached,
+  createdAt: T, updatedAt: T, items: g.items.map((i) => ({ kind: i.kind, id: i.id, name: (i.kind === 'BADGE' ? BADGES : PAINTS).find((c) => c.id === i.id)?.name ?? '',
+    badge: i.kind === 'BADGE' ? (BADGES.find((c) => c.id === i.id) ?? null) : null, paint: i.kind === 'PAINT' ? (PAINTS.find((c) => c.id === i.id) ?? null) : null })) });
+/** The public side: goals of an event without counts (events.mjs). */
+export const publicGoals = (eventId) => goalList().filter((g) => g.eventId === eventId).sort((a, b) => a.giftsNeeded - b.giftsNeeded)
+  .map((g) => ({ giftsNeeded: g.giftsNeeded, countsFrom: g.countsFrom, countsUntil: g.countsUntil, cosmetics: goalOut(g).items }));
+function goalInput(i, eventId, exceptId) {
+  const n = i?.giftsNeeded;
+  if (!Number.isInteger(n) || n < 1 || n > 1000) return { error: err('Gifts needed must be between 1 and 1000 months.', 'bad_goal') };
+  const from = Date.parse(i.countsFrom), until = Date.parse(i.countsUntil);
+  if (Number.isNaN(from) || Number.isNaN(until)) return { error: err('Timestamps must be in RFC 3339 format.', 'bad_time') };
+  if (until <= from) return { error: err('Counting must end after it starts.', 'bad_goal') };
+  if ((i.note ?? '').length > 200) return { error: err('Keep the note under 200 characters.', 'bad_note') };
+  const items = [];
+  for (const it of i.items ?? []) {
+    if (!(it.kind === 'BADGE' ? BADGES : PAINTS).some((c) => c.id === it.id)) return { error: err('Not found.', 'not_found') };
+    if (!items.some((x) => x.kind === it.kind && x.id === it.id)) items.push({ kind: it.kind, id: it.id });
+  }
+  if (items.length > 20) return { error: err('A gift goal holds up to 20 badges and paints.', 'too_many') };
+  if (goalList().some((g) => g.eventId === eventId && g.id !== exceptId && g.giftsNeeded === n)) return { error: err('This event has a gift goal for that many gifts already.', 'goal_taken') };
+  if (goalList().some((g) => g.id !== exceptId && g.items.some((x) => items.some((y) => y.kind === x.kind && y.id === x.id)))) return { error: err('One of those cosmetics is in another gift goal.', 'cosmetic_in_goal') };
+  return { n, countsFrom: i.countsFrom, countsUntil: i.countsUntil, note: i.note?.trim() || null, items };
+}
 const find = (key) => events().find((e) => e.id === key || e.slug === key);
 
 /** Whether an event ID exists (the code batch mock checks its `eventIds`). */
@@ -208,6 +246,37 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       return { data: { eventHolders: { total: rows.length, items: rows.slice((page - 1) * per, page * per).map((h) => ({
         account: person(h.accountId), source: h.source, reason: h.reason, grantedBy: h.grantedBy ? person(h.grantedBy) : null, grantedAt: h.grantedAt,
         badgeIds: h.badgeIds ?? [], paintIds: h.paintIds ?? [] })) } } };
+    }
+    case 'EventGiftGoals': {
+      if (!ADMIN) return forbidden('events.manage');
+      if (GOALS_MODE === 'fail') return err('The server had a problem. Try again.', 'internal');
+      if (!find(v.eventId)) return { data: { eventGiftGoals: [] } };
+      return { data: { eventGiftGoals: goalList().filter((g) => g.eventId === v.eventId).sort((a, b) => a.giftsNeeded - b.giftsNeeded).map(goalOut) } };
+    }
+    case 'CreateEventGiftGoal': {
+      if (!ADMIN) return forbidden('events.manage');
+      if (!find(v.eventId)) return err('Not found.', 'not_found');
+      const g = goalInput(v.input, v.eventId, null);
+      if (g.error) return g.error;
+      const row = { id: gid(++goalSeq), eventId: v.eventId, giftsNeeded: g.n, countsFrom: g.countsFrom, countsUntil: g.countsUntil, note: g.note, reached: 0, items: g.items };
+      goalList().push(row);
+      return { data: { createEventGiftGoal: goalOut(row) } };
+    }
+    case 'UpdateEventGiftGoal': {
+      if (!ADMIN) return forbidden('events.manage');
+      const row = goalList().find((x) => x.id === v.id);
+      if (!row) return err('Not found.', 'not_found');
+      const g = goalInput(v.input, row.eventId, row.id);
+      if (g.error) return g.error;
+      Object.assign(row, { giftsNeeded: g.n, countsFrom: g.countsFrom, countsUntil: g.countsUntil, note: g.note, items: g.items });
+      return { data: { updateEventGiftGoal: goalOut(row) } };
+    }
+    case 'DeleteEventGiftGoal': {
+      if (!ADMIN) return forbidden('events.manage');
+      const at = goalList().findIndex((x) => x.id === v.id);
+      if (at < 0) return { data: { deleteEventGiftGoal: false } };
+      goalList().splice(at, 1);
+      return { data: { deleteEventGiftGoal: true } };
     }
     default:
       return null;
