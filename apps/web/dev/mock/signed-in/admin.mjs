@@ -28,6 +28,35 @@ function subPaymentsOf(accountId) {
   return list;
 }
 
+// Gifted subscriptions (ADR 0053) per account, made on first look: one it bought and named, one it
+// got anonymously (staff see the buyer), one that was paid but could not be delivered (the
+// recipient's account is gone), one that ran out unpaid and one already refunded. A refund works as
+// the payments' does: requested now, refunded by the "webhook" on the next read after 8 seconds.
+const SUB_GIFTS = new Map();
+function subGiftsOf(accountId) {
+  if (!SUB_GIFTS.has(accountId)) {
+    const day = 86400000;
+    const at = (days) => new Date(Date.now() - days * day).toISOString();
+    const other = OTHERS.find((o) => o.id !== accountId) ?? OTHERS[0];
+    const party = (a) => (a ? { id: a.id, displayName: a.displayName, login: a.displayName.toLowerCase().slice(0, 30), platform: 'TWITCH', avatar: a.avatar } : null);
+    const me = party(accountId === ME_ID ? ME_SUMMARY : OTHERS.find((o) => o.id === accountId) ?? OTHERS[0]);
+    const row = (n, f) => ({ id: `mockgift-${accountId}-${n}`, kind: 'MONTH', buyer: me, recipient: party(other), anonymous: false, status: 'PAID', amountCents: 399, currency: 'USD',
+      polarOrderId: `mockgiftord-${accountId}-${n}`, checkoutId: `mockgiftco-${accountId}-${n}`, createdAt: at(20), paidAt: at(20), refundRequestedAt: null, refundedAt: null, ...f });
+    SUB_GIFTS.set(accountId, [
+      row(1, {}),
+      row(2, { kind: 'YEAR', buyer: party(other), recipient: me, anonymous: true, amountCents: 3990, createdAt: at(45), paidAt: at(45) }),
+      row(3, { status: 'UNDELIVERABLE', recipient: null, createdAt: at(60), paidAt: at(60) }),
+      row(4, { status: 'EXPIRED', amountCents: null, currency: null, polarOrderId: null, paidAt: null, createdAt: at(75) }),
+      row(5, { status: 'REFUNDED', createdAt: at(90), paidAt: at(90), refundRequestedAt: at(88), refundedAt: at(88) }),
+    ]);
+  }
+  const list = SUB_GIFTS.get(accountId);
+  for (const g of list) {
+    if (g.refundRequestedAt && g.status !== 'REFUNDED' && Date.now() - Date.parse(g.refundRequestedAt) > REFUND_SETTLES_MS) Object.assign(g, { status: 'REFUNDED', refundedAt: new Date().toISOString() });
+  }
+  return list;
+}
+
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 // The AVIF clean-up the worker runs in batches: one at a time, as the API allows.
 let avifBackfillStarted = false;
@@ -112,6 +141,21 @@ export function signedInAdmin(op, body, v, ADMIN) {
       if (p.status === 'REFUND_REQUESTED') return err('A refund of this payment is under way already.', 'refund_in_progress');
       Object.assign(p, { status: 'REFUND_REQUESTED', refundRequestedAt: new Date().toISOString() });
       return { data: { refundSubscriptionPayment: { ...p } } };
+    }
+    case 'AccountSubscriptionGifts':
+      if (!ADMIN) return err('Requires billing.view, subscriptions.manage or shop.orders.', 'forbidden');
+      return { data: { accountSubscriptionGifts: subGiftsOf(v.accountId).map((g) => ({ ...g })) } };
+    case 'RefundSubscriptionGift': {
+      if (!ADMIN) return err('Requires subscriptions.refund.', 'forbidden');
+      const reason = typeof v.reason === 'string' ? v.reason.trim() : '';
+      if (!reason || reason.length > 500) return err('Enter a reason between 1 and 500 characters.', 'bad_reason');
+      const m = /^mockgift-(.+)-\d+$/.exec(String(v.giftId ?? ''));
+      const g = m ? subGiftsOf(m[1]).find((x) => x.id === v.giftId) : null;
+      if (!g || !g.polarOrderId) return err('There is no paid gift with that ID to refund.', 'no_gift');
+      if (g.status === 'REFUNDED') return err('This gift has already been refunded.', 'already_refunded');
+      if (g.refundRequestedAt) return err('A refund of this gift is under way already.', 'refund_in_progress');
+      g.refundRequestedAt = new Date().toISOString();
+      return { data: { refundSubscriptionGift: { ...g } } };
     }
     case 'AccountSubscriptionBilling':
       return { data: { accountSubscriptionBilling: { available: true, state: 'NONE', paidUntil: null, renewsAt: null, canManage: false } } };
