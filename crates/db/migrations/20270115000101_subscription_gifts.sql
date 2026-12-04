@@ -34,7 +34,15 @@ CREATE TABLE subscription_gifts (
     CONSTRAINT subscription_gifts_not_self CHECK (buyer_id <> recipient_id),
     CONSTRAINT subscription_gifts_kind_length CHECK (
         (kind = 'month' AND months = 1 AND days = 30)
-        OR (kind = 'year' AND months = 12 AND days = 365))
+        OR (kind = 'year' AND months = 12 AND days = 365)),
+    -- Each status with what it needs: a payment Polar took has its order, a paid gift when it
+    -- was paid, a refunded one when; a gift not paid by any order has none.
+    CONSTRAINT subscription_gifts_order_status CHECK (
+        status NOT IN ('paid', 'mismatch', 'undeliverable') OR polar_order_id IS NOT NULL),
+    CONSTRAINT subscription_gifts_unpaid_status CHECK (
+        status NOT IN ('pending', 'expired') OR polar_order_id IS NULL),
+    CONSTRAINT subscription_gifts_paid_at CHECK (status <> 'paid' OR paid_at IS NOT NULL),
+    CONSTRAINT subscription_gifts_refunded_at CHECK (status <> 'refunded' OR refunded_at IS NOT NULL)
 );
 CREATE INDEX subscription_gifts_buyer ON subscription_gifts (buyer_id, created_at DESC);
 CREATE INDEX subscription_gifts_recipient ON subscription_gifts (recipient_id, paid_at DESC);
@@ -42,9 +50,9 @@ CREATE INDEX subscription_gifts_recipient ON subscription_gifts (recipient_id, p
 CREATE INDEX subscription_gifts_goal_count ON subscription_gifts (buyer_id, paid_at)
     WHERE status = 'paid';
 
--- Gifted time is a period like any other, tied to its gift (one period per gift).
+-- Gifted time is a period like any other, tied to its gift (one period per gift: the unique
+-- index is built without a write lock by 20270115000105).
 ALTER TABLE account_subscriptions ADD COLUMN gift_id uuid;
-CREATE UNIQUE INDEX account_subscriptions_gift ON account_subscriptions (gift_id);
 ALTER TABLE account_subscriptions
     ADD CONSTRAINT account_subscriptions_gift_fkey FOREIGN KEY (gift_id)
         REFERENCES subscription_gifts (id) ON DELETE SET NULL NOT VALID,
