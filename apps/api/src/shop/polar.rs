@@ -79,16 +79,36 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
         return Ok(());
     }
     match event.event_type.as_str() {
-        "order.paid" => fulfil(&mut tx, &event.data, products, &gift_products, &mut after).await?,
+        "order.paid" => {
+            fulfil(
+                state,
+                &mut tx,
+                &event.data,
+                products,
+                &gift_products,
+                &mut after,
+            )
+            .await?
+        }
         "checkout.expired" => expired(&mut tx, &event.data).await?,
         "order.refunded" => {
             order_refunded(&mut tx, &event.data, products, &gift_products, &mut after).await?
         }
-        "subscription.updated"
+        // `created` and `active` are only needed for a redeem code's free trial (ADR 0055).
+        "subscription.created"
+        | "subscription.active"
+        | "subscription.updated"
         | "subscription.canceled"
         | "subscription.uncanceled"
         | "subscription.revoked" => {
-            polar_sub::subscription_event(&mut tx, &event.event_type, &event.data).await?
+            polar_sub::subscription_event(
+                state,
+                &mut tx,
+                &event.event_type,
+                &event.data,
+                &mut after,
+            )
+            .await?
         }
         "refund.created" | "refund.updated" => refund(&mut tx, &event.data).await?,
         other => tracing::debug!(event_type = other, "polar event not used"),
@@ -162,6 +182,7 @@ pub fn matches_order(order: &OrderRow, data: &Value) -> Result<(), &'static str>
 /// checkout ID stored with the gift, ADR 0053) gives the gift; a subscription's order adds time
 /// to the subscriber plan; anything else is a shop order's.
 async fn fulfil(
+    state: &AppState,
     conn: &mut PgConnection,
     data: &Value,
     products: Products<'_>,
@@ -177,7 +198,7 @@ async fn fulfil(
         return polar_gift::order_paid(conn, gift, data).await;
     }
     if polar_sub::is_subscription_order(data) {
-        return polar_sub::order_paid(conn, data, products, after).await;
+        return polar_sub::order_paid(state, conn, data, products, after).await;
     }
     let Some(checkout) = data["checkout_id"].as_str() else {
         return Ok(());
@@ -253,6 +274,8 @@ async fn expired(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     if let Some(gift) = polar_gift::lock_by_checkout(conn, checkout).await? {
         return polar_gift::checkout_expired(conn, &gift).await;
     }
+    // A code's free-trial checkout that ran out lets go of the use it held (ADR 0055).
+    crate::codes::trial_expired(conn, checkout).await?;
     let Some(order) = order_of(
         conn,
         checkout,

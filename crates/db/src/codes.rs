@@ -36,6 +36,8 @@ pub struct BatchRow {
     pub subscription_days: Option<i32>,
     pub requires_checkout: bool,
     pub checkout_price_id: Option<String>,
+    /// Codes give their subscription days at once, without Polar's trial checkout (ADR 0055).
+    pub skip_checkout: bool,
     /// Uses over every code.
     pub redemptions: i64,
     /// Uses held by open checkouts (ADR 0047).
@@ -47,7 +49,7 @@ pub struct BatchRow {
 const BATCH: &str = "b.id, b.name, b.prefix, b.item_id, b.code_count, b.uses_per_code, \
                      b.expires_at, b.disabled_at, b.disabled_by, b.created_by, b.created_at, \
                      b.custom, b.code_length, b.max_uses, b.per_account_limit, b.starts_at, b.note, \
-                     b.subscription_days, b.requires_checkout, b.checkout_price_id, \
+                     b.subscription_days, b.requires_checkout, b.checkout_price_id, b.skip_checkout, \
                      coalesce((SELECT sum(c.uses) FROM redeem_codes c WHERE c.batch_id = b.id), 0)::bigint AS redemptions, \
                      (SELECT count(*) FROM code_redemptions r JOIN redeem_codes c ON c.id = r.code_id \
                        WHERE c.batch_id = b.id AND r.status = 'pending' AND r.held_until > now()) AS pending, \
@@ -70,6 +72,7 @@ pub struct NewBatch<'a> {
     pub subscription_days: Option<i32>,
     pub requires_checkout: bool,
     pub checkout_price_id: Option<&'a str>,
+    pub skip_checkout: bool,
 }
 
 /// A new code: the sha256 of its normalized text, and what staff may see of it.
@@ -91,8 +94,8 @@ pub async fn create_batch(
     sqlx::query(
         "INSERT INTO code_batches (id, name, prefix, item_id, code_count, uses_per_code, expires_at, created_by,
                                    custom, code_length, max_uses, per_account_limit, starts_at, note,
-                                   subscription_days, requires_checkout, checkout_price_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                                   subscription_days, requires_checkout, checkout_price_id, skip_checkout)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(id)
     .bind(new.name)
@@ -111,6 +114,7 @@ pub async fn create_batch(
     .bind(new.subscription_days)
     .bind(new.requires_checkout)
     .bind(new.checkout_price_id)
+    .bind(new.skip_checkout)
     .execute(&mut *conn)
     .await?;
     for (kind, cosmetic) in bundle {
@@ -351,7 +355,7 @@ pub async fn lock_redemption(
     .await?)
 }
 
-/// The row a Paddle transaction belongs to, locked.
+/// The row a Paddle transaction or a Polar trial checkout belongs to, locked.
 pub async fn lock_redemption_by_transaction(
     conn: &mut PgConnection,
     transaction_id: &str,
@@ -469,7 +473,7 @@ pub async fn hold(
     Ok(())
 }
 
-/// Stores the Paddle transaction of a hold.
+/// Stores the Paddle transaction or the Polar checkout of a hold.
 pub async fn set_hold_transaction(
     conn: &mut PgConnection,
     code: Uuid,

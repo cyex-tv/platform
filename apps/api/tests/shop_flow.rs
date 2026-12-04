@@ -2778,6 +2778,8 @@ struct FakePolar {
     refund_status: Mutex<Option<u16>>,
     /// Checkouts come with a link on a host we don't hand out.
     bad_url: AtomicBool,
+    /// A checkout asked with a trial comes without one.
+    no_trial: AtomicBool,
     /// Revoking a subscription fails.
     revoke_fails: AtomicBool,
     /// The portal link is on a host we don't hand out.
@@ -2803,7 +2805,10 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
         path: &str,
         body: Value,
     ) -> (StatusCode, axum::Json<Value>) {
-        fake.calls.lock().unwrap().push((path.to_owned(), body));
+        fake.calls
+            .lock()
+            .unwrap()
+            .push((path.to_owned(), body.clone()));
         let token = headers
             .get("authorization")
             .and_then(|v| v.to_str().ok())
@@ -2842,14 +2847,20 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
         } else {
             format!("https://buy.polar.sh/polar_c_test{n}")
         };
-        (
-            StatusCode::CREATED,
-            axum::Json(json!({
-                "id": format!("checkout_test{n}"), "url": url, "status": "open",
-                "currency": currency, "total_amount": 499,
-                "expires_at": (Utc::now() + Duration::days(1)).to_rfc3339()
-            })),
-        )
+        let mut checkout = json!({
+            "id": format!("checkout_test{n}"), "url": url, "status": "open",
+            "currency": currency, "total_amount": 499,
+            "expires_at": (Utc::now() + Duration::days(1)).to_rfc3339()
+        });
+        // A checkout asked with a trial says so, unless Polar "gives no trial" (trial abuse).
+        if let Some(days) = body["trial_interval_count"].as_i64()
+            && !fake.no_trial.load(Ordering::SeqCst)
+        {
+            checkout["trial_interval"] = body["trial_interval"].clone();
+            checkout["trial_interval_count"] = json!(days);
+            checkout["trial_end"] = json!((Utc::now() + Duration::days(days)).to_rfc3339());
+        }
+        (StatusCode::CREATED, axum::Json(checkout))
     }
     let app = Router::new()
         .route(
@@ -5162,4 +5173,359 @@ async fn a_payable_checkout_of_one_plan_blocks_a_checkout_of_the_other() {
         r["data"]["startSubscriptionCheckout"]["transactionId"].is_string(),
         "{r}"
     );
+}
+
+// Subscription time without a payment, and codes' free trials (ADR 0055).
+
+const TRIAL_BATCH: &str = "mutation($input: CodeBatchInput!) {
+    createCodeBatch(input: $input) { codes batch { id subscriptionDays skipCheckout } } }";
+const TRIAL_REDEEM: &str = "mutation($code: String!) { redeemCode(code: $code) {
+    subscriptionDays subscriptionEndsAt badges { id }
+    checkout { transactionId checkoutUrl clientToken provider heldUntil } } }";
+const GRANT: &str = "mutation($a: String!, $d: Int!, $r: String!) {
+    grantSubscription(accountId: $a, days: $d, reason: $r) { state source startsAt endsAt } }";
+
+/// A `subscription.*` payload of a trial that began at `checkout`.
+fn trialing(checkout: &str, subscription: &str, days: i64) -> Value {
+    let now = Utc::now();
+    json!({
+        "id": subscription,
+        "status": "trialing",
+        "checkout_id": checkout,
+        "product_id": SUB_PRODUCT,
+        "customer_id": "cus_t",
+        "trial_start": now.to_rfc3339(),
+        "trial_end": (now + Duration::days(days)).to_rfc3339(),
+        "current_period_end": (now + Duration::days(days)).to_rfc3339(),
+        "cancel_at_period_end": false,
+    })
+}
+
+#[tokio::test]
+async fn a_code_with_days_starts_a_free_trial_at_polar() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("811", &["codes.manage"]).await;
+    let fan = w.user("812").await;
+    let badge = w.badge("Trial").await;
+    let r = w
+        .gql(
+            Some(&staff),
+            TRIAL_BATCH,
+            json!({ "input": { "name": "Two weeks", "prefix": "", "count": 1,
+                "subscriptionDays": 14, "badgeIds": [badge] } }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["createCodeBatch"]["batch"]["skipCheckout"], false,
+        "{r}"
+    );
+    let key = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Redeeming gives nothing yet: it answers Polar's checkout, asked with a 14-day trial.
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    let got = &r["data"]["redeemCode"];
+    assert_eq!(got["checkout"]["provider"], "polar", "{r}");
+    assert!(got["checkout"]["clientToken"].is_null());
+    assert!(got["badges"].as_array().unwrap().is_empty());
+    assert!(got["subscriptionEndsAt"].is_null());
+    assert_eq!(got["subscriptionDays"], 14);
+    let checkout = got["checkout"]["transactionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        got["checkout"]["checkoutUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://buy.polar.sh/")
+    );
+    let calls = w.polar_calls("/v1/checkouts/").await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["products"], json!([SUB_PRODUCT]));
+    assert_eq!(calls[0]["trial_interval"], "day");
+    assert_eq!(calls[0]["trial_interval_count"], 14);
+    assert_eq!(calls[0]["allow_discount_codes"], false);
+    assert!(!w.subscribed(fan.id).await);
+    assert!(w.owned(fan.id).await.is_empty());
+
+    // Again: the same checkout, and Polar isn't asked twice.
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    assert_eq!(
+        r["data"]["redeemCode"]["checkout"]["transactionId"],
+        checkout.as_str(),
+        "{r}"
+    );
+    assert_eq!(w.polar_calls("/v1/checkouts/").await.len(), 1);
+
+    // Polar says the trial started: the days and the badge are given, once.
+    let event = trialing(&checkout, "sub_t1", 14);
+    assert_eq!(
+        w.polar_hook("t1", "subscription.created", event.clone())
+            .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        w.polar_hook("t2", "subscription.updated", event).await,
+        StatusCode::OK
+    );
+    assert!(w.subscribed(fan.id).await);
+    assert_eq!(w.owned(fan.id).await.len(), 1);
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 1);
+    assert!(
+        (periods[0].1 - periods[0].0 - Duration::days(14))
+            .num_minutes()
+            .abs()
+            < 5
+    );
+    let r = w
+        .gql(
+            Some(&fan),
+            "{ mySubscription { state trial renewsAt } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(r["data"]["mySubscription"]["state"], "ACTIVE", "{r}");
+    assert_eq!(r["data"]["mySubscription"]["trial"], true);
+    assert!(r["data"]["mySubscription"]["renewsAt"].is_string());
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    assert_eq!(code(&r), "already_redeemed", "{r}");
+
+    // The first payment after the trial is an ordinary renewal after the trial's days.
+    let end = Utc::now() + Duration::days(44);
+    let paid = sub_order(None, "sub_t1", "order_t1", "subscription_cycle", end);
+    assert_eq!(w.polar_hook("t3", "order.paid", paid).await, StatusCode::OK);
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 2, "{periods:?}");
+    assert!((periods[1].0 - periods[0].1).num_minutes().abs() < 5);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn trial_codes_need_polar_and_no_running_subscription() {
+    // Without Polar a code with days can't be redeemed (nothing is given for free).
+    let Some(w) = World::new(false).await else {
+        return;
+    };
+    let staff = w.staff("821", &["codes.manage"]).await;
+    let fan = w.user("822").await;
+    let r = w
+        .gql(
+            Some(&staff),
+            TRIAL_BATCH,
+            json!({ "input": { "name": "Week", "prefix": "", "count": 1, "subscriptionDays": 7 } }),
+        )
+        .await;
+    let key = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    assert_eq!(code(&r), "trial_unavailable", "{r}");
+    assert!(!w.subscribed(fan.id).await);
+    // More days than Polar's longest trial are refused when the batch is made.
+    let r = w
+        .gql(
+            Some(&staff),
+            TRIAL_BATCH,
+            json!({ "input": { "name": "Long", "prefix": "", "count": 1, "subscriptionDays": 1001 } }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_days", "{r}");
+    w.db.close().await;
+
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("823", &["codes.manage"]).await;
+    let fan = w.user("824").await;
+    let r = w
+        .gql(
+            Some(&staff),
+            TRIAL_BATCH,
+            json!({ "input": { "name": "Week", "prefix": "", "count": 2, "subscriptionDays": 7 } }),
+        )
+        .await;
+    let codes: Vec<String> = r["data"]["createCodeBatch"]["codes"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{r}"))
+        .iter()
+        .map(|c| c.as_str().unwrap().to_owned())
+        .collect();
+    // Polar gives no trial: the checkout isn't handed out and the use isn't held.
+    w.polar.no_trial.store(true, Ordering::SeqCst);
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": codes[0] }))
+        .await;
+    assert_eq!(code(&r), "trial_used", "{r}");
+    w.polar.no_trial.store(false, Ordering::SeqCst);
+    // A renewing subscription: a trial can't be added to it.
+    let checkout = w.subscribe(&fan).await;
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": codes[0] }))
+        .await;
+    assert_eq!(code(&r), "checkout_open", "{r}");
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_p1",
+        "order_p1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("p1", "order.paid", paid).await, StatusCode::OK);
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": codes[0] }))
+        .await;
+    assert_eq!(code(&r), "already_subscribed", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_trial_checkout_paid_in_full_gives_the_code_without_the_days() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("831", &["codes.manage"]).await;
+    let fan = w.user("832").await;
+    let badge = w.badge("Paid trial").await;
+    let r = w
+        .gql(
+            Some(&staff),
+            TRIAL_BATCH,
+            json!({ "input": { "name": "Week", "prefix": "", "count": 1,
+                "subscriptionDays": 7, "badgeIds": [badge] } }),
+        )
+        .await;
+    let key = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    let checkout = r["data"]["redeemCode"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    // Polar charged the first period instead of starting a trial.
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_q1",
+        "order_q1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("q1", "order.paid", paid).await, StatusCode::OK);
+    assert!(w.subscribed(fan.id).await);
+    assert_eq!(w.owned(fan.id).await.len(), 1);
+    // The paid month only: the code's days weren't added on top.
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    assert_eq!(code(&r), "already_redeemed", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn staff_with_the_grant_permission_give_days_without_a_checkout() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let coder = w.staff("841", &["codes.manage"]).await;
+    let giver = w
+        .staff("842", &["codes.manage", "subscriptions.grant"])
+        .await;
+    let fan = w.user("843").await;
+    let fan_id = ids::to_text(fan.id);
+    let input = json!({ "input": { "name": "Partners", "prefix": "", "count": 1,
+        "subscriptionDays": 30, "skipCheckout": true } });
+
+    // Skipping the checkout needs the permission of its own, and days to give.
+    let r = w.gql(Some(&coder), TRIAL_BATCH, input.clone()).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(
+            Some(&giver),
+            TRIAL_BATCH,
+            json!({ "input": { "name": "None", "prefix": "", "count": 1,
+                "badgeIds": [w.badge("Plain").await], "skipCheckout": true } }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_skip_checkout", "{r}");
+    let r = w.gql(Some(&giver), TRIAL_BATCH, input).await;
+    assert_eq!(
+        r["data"]["createCodeBatch"]["batch"]["skipCheckout"], true,
+        "{r}"
+    );
+    let key = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Its code gives the days at once; Polar is never asked.
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    assert!(r["data"]["redeemCode"]["checkout"].is_null(), "{r}");
+    assert!(r["data"]["redeemCode"]["subscriptionEndsAt"].is_string());
+    assert!(w.subscribed(fan.id).await);
+    assert!(w.polar_calls("/v1/checkouts/").await.is_empty());
+
+    // Days straight to an account: the permission, the bounds, a reason, a live account.
+    let grant = |a: &str, d: i64, r: &str| json!({ "a": a, "d": d, "r": r });
+    let r = w
+        .gql(Some(&coder), GRANT, grant(&fan_id, 10, "Partner"))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(Some(&giver), GRANT, grant(&fan_id, 0, "Partner"))
+        .await;
+    assert_eq!(code(&r), "bad_days", "{r}");
+    let r = w.gql(Some(&giver), GRANT, grant(&fan_id, 10, " ")).await;
+    assert_eq!(code(&r), "bad_reason", "{r}");
+    let r = w
+        .gql(
+            Some(&giver),
+            GRANT,
+            grant(&ids::to_text(ids::new_id()), 10, "Partner"),
+        )
+        .await;
+    assert_eq!(code(&r), "not_found", "{r}");
+    let r = w
+        .gql(Some(&giver), GRANT, grant(&fan_id, 3650, "Partner"))
+        .await;
+    assert_eq!(code(&r), "subscription_limit_reached", "{r}");
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    let r = w
+        .gql(Some(&giver), GRANT, grant(&fan_id, 10, "Partner"))
+        .await;
+    let got = &r["data"]["grantSubscription"];
+    assert_eq!(got["source"], "staff", "{r}");
+    // Queued after the code's days.
+    assert_eq!(got["state"], "FUTURE");
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 2);
+    assert!(
+        (periods[1].1 - periods[1].0 - Duration::days(10))
+            .num_minutes()
+            .abs()
+            < 5
+    );
+    assert_eq!(w.audit_count("subscription.granted").await, 1);
+    w.db.close().await;
 }

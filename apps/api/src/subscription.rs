@@ -222,12 +222,98 @@ pub async fn billing_of(
             .and_then(|r| r.current_period_end)
             .map(time),
         can_manage: row.as_ref().is_some_and(|r| r.polar_customer_id.is_some()),
+        trial: live && row.as_ref().is_some_and(|r| r.status == "trialing"),
         plan: row
             .as_ref()
             .filter(|_| live)
             .map(|r| plan_view(Plan::from_db(&r.plan))),
         offers: prices.offers,
         gift_offers: prices.gift_offers,
+    })
+}
+
+/// The most days staff give at once (`grantSubscription`).
+pub const GRANT_DAYS_MAX: i32 = 3650;
+
+/// `grantSubscription` (ADR 0055): staff with `subscriptions.grant` give an account days of the
+/// subscriber plan, with no payment and no checkout. The days start after any time the account
+/// has (like a code's or a gift's), the launched subscriber rewards it then qualifies for are
+/// given at once, and who gave how much and why is audited. `subscription_limit_reached` when
+/// the account would have more than ten years queued.
+pub async fn grant_days(
+    state: &AppState,
+    caller: &Caller,
+    account_id: &str,
+    days: i32,
+    reason: &str,
+) -> ApiResult<cyex_tv_shared::model::AccountSubscription> {
+    let account = crate::catalog::parse_id(account_id)?;
+    if !(1..=GRANT_DAYS_MAX).contains(&days) {
+        return Err(crate::errors::bad("bad_days", "Give 1 to 3.650 days."));
+    }
+    let reason = crate::cosmetics::reason(reason)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    if cyex_tv_db::accounts::get(&mut tx, account)
+        .await
+        .map_err(db_error)?
+        .is_none_or(|a| a.deleted_at.is_some())
+    {
+        return Err(not_found());
+    }
+    let period = subscriptions::grant(
+        &mut tx,
+        account,
+        days,
+        subscriptions::Source {
+            kind: "staff",
+            code_id: None,
+            batch_id: None,
+        },
+    )
+    .await
+    .map_err(db_error)?;
+    // Checked after the grant, which holds the account's lock: two grants can't both fit.
+    let now = Utc::now();
+    if period.ends_at > now + chrono::Duration::days(crate::subscription_gifts::MAX_QUEUED_DAYS) {
+        return Err(conflict(
+            "subscription_limit_reached",
+            "They would have more than ten years of subscription queued. Give fewer days.",
+        ));
+    }
+    let rewards = crate::subscriber_rewards::give_now(&mut tx, account).await?;
+    record_audit(
+        &mut tx,
+        Some(caller.account_id),
+        Audit::new("subscription.granted", "account", &ids::to_text(account)).change(
+            None,
+            Some(json!({
+                "id": ids::to_text(period.id),
+                "days": days,
+                "reason": reason,
+                "starts_at": time(period.starts_at),
+                "ends_at": time(period.ends_at),
+                "subscriber_rewards": rewards,
+            })),
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    // A running period counts as the Subscriber role for every role limit: read them again.
+    state.limits.forget(account);
+    Ok(cyex_tv_shared::model::AccountSubscription {
+        id: ids::to_text(period.id),
+        plan: period.plan,
+        state: if period.starts_at > now {
+            cyex_tv_shared::model::SubscriptionState::Future
+        } else {
+            cyex_tv_shared::model::SubscriptionState::Current
+        },
+        starts_at: time(period.starts_at),
+        ends_at: Some(time(period.ends_at)),
+        source: period.source,
     })
 }
 
@@ -281,11 +367,15 @@ pub async fn start(
     if let Some(open) = db::payable_checkout_of_account(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?
-        && (open.plan != plan.as_str() || open.product_id.as_deref() != Some(product.as_str()))
+        && (open.plan != plan.as_str()
+            || open.product_id.as_deref() != Some(product.as_str())
+            || open.trial_code_id.is_some())
     {
+        // A redeem code's free-trial checkout counts too (ADR 0055): it would start a
+        // subscription of its own.
         return Err(conflict(
             "checkout_open",
-            "You have a checkout for the other plan open. Finish it, or wait until it runs out (at most a day).",
+            "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
         ));
     }
     // No connection is held while Polar answers.
@@ -321,6 +411,7 @@ pub async fn start(
         expires_at,
         plan,
         product_id: &product,
+        trial_code_id: None,
     };
     let mut conn = errors::conn(state).await?;
     db::insert_pending(&mut conn, caller.account_id, new)

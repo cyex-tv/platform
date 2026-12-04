@@ -358,6 +358,7 @@ async fn a_polar_checkout_keeps_its_plan_and_product() {
             expires_at: Some(Utc::now() + Duration::hours(1)),
             plan: Plan::Yearly,
             product_id: "prod_test_yearly",
+            trial_code_id: None,
         },
     )
     .await

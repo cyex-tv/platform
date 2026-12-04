@@ -3067,4 +3067,5 @@ async fn refund_permissions_follow_shop_orders() {
     assert_eq!(rows, expected);
     assert!(permissions::is_known(permissions::SHOP_REFUND));
     assert!(permissions::is_known(permissions::SUBSCRIPTIONS_REFUND));
+    assert!(permissions::is_known(permissions::SUBSCRIPTIONS_GRANT));
 }

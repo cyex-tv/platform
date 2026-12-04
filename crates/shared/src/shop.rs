@@ -362,6 +362,9 @@ pub struct SubscriptionBilling {
     pub renews_at: Option<String>,
     /// Whether a Polar customer exists to open the portal for.
     pub can_manage: bool,
+    /// A free trial runs (ADR 0055): `renewsAt` is when Polar takes the first payment.
+    #[serde(default)]
+    pub trial: bool,
     /// The plan of the renewing subscription; null when there is none.
     #[serde(default)]
     pub plan: Option<SubscriptionPlan>,
@@ -469,6 +472,11 @@ pub struct CodeBatch {
     /// The Paddle price (`pri_…`) of that checkout.
     #[serde(default)]
     pub checkout_price_id: Option<String>,
+    /// The codes give their subscription days at once (ADR 0055). False for every other code
+    /// with days: redeeming one opens Polar's free-trial checkout first, and the subscription
+    /// renews at the regular price when the days end unless it was cancelled.
+    #[serde(default)]
+    pub skip_checkout: bool,
     /// Uses held by checkouts that are open now (each for up to an hour).
     #[serde(default)]
     pub pending: u64,
@@ -560,6 +568,14 @@ pub struct CodeCheckout {
     pub environment: String,
     /// The use is held for you until then (RFC 3339); redeem again for a new checkout.
     pub held_until: String,
+    /// `paddle`, or `polar` for the free trial a code with subscription days starts (ADR 0055):
+    /// open `checkoutUrl` in Polar's overlay or page. `clientToken` is null for Polar.
+    #[serde(default = "paddle")]
+    pub provider: String,
+}
+
+fn paddle() -> String {
+    "paddle".to_owned()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -622,6 +638,10 @@ pub struct CodeBatchInput {
     /// The Paddle price (`pri_…`) of that checkout; needed with `requiresCheckout`.
     #[serde(default)]
     pub checkout_price_id: Option<String>,
+    /// The codes give their subscription days at once, without Polar's free-trial checkout
+    /// (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
+    #[serde(default)]
+    pub skip_checkout: Option<bool>,
     /// A shop item whose cosmetics a code gives.
     pub item_id: Option<String>,
     #[serde(default)]

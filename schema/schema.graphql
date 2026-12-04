@@ -1191,6 +1191,12 @@ type CodeBatch {
 	"""
 	checkoutPriceId: String
 	"""
+	The codes give their subscription days at once (ADR 0055). False for every other code
+	with days: redeeming one opens Polar's free-trial checkout first, and the subscription
+	renews at the regular price when the days end unless it was cancelled.
+	"""
+	skipCheckout: Boolean!
+	"""
 	Uses held by checkouts that are open now (each for up to an hour).
 	"""
 	pending: Int!
@@ -1263,6 +1269,11 @@ input CodeBatchInput {
 	"""
 	checkoutPriceId: String
 	"""
+	The codes give their subscription days at once, without Polar's free-trial checkout
+	(ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
+	"""
+	skipCheckout: Boolean
+	"""
 	A shop item whose cosmetics a code gives.
 	"""
 	itemId: String
@@ -1312,6 +1323,11 @@ type CodeCheckout {
 	The use is held for you until then (RFC 3339); redeem again for a new checkout.
 	"""
 	heldUntil: String!
+	"""
+	`paddle`, or `polar` for the free trial a code with subscription days starts (ADR 0055):
+	open `checkoutUrl` in Polar's overlay or page. `clientToken` is null for Polar.
+	"""
+	provider: String!
 }
 
 """
@@ -3599,6 +3615,14 @@ type Mutation {
 	Audited.
 	"""
 	refundSubscriptionPayment(polarOrderId: String!, reason: String!): SubscriptionPayment!
+	"""
+	Give an account days of the subscription with no payment and no checkout (ADR 0055): 1 to
+	3650 days, added after any time the account has, with a reason for the trail (1 to 500
+	characters). The subscriber rewards it then qualifies for are given at once.
+	`subscription_limit_reached` when the account would have more than ten years queued.
+	Needs `subscriptions.grant`. Audited.
+	"""
+	grantSubscription(accountId: String!, days: Int!, reason: String!): AccountSubscription!
 	"""
 	Start the renewing subscription, monthly (the default) or yearly: answers Polar's
 	checkout to open (overlay or page). The paid time is added when Polar confirms the first
@@ -6775,6 +6799,10 @@ type SubscriptionBilling {
 	Whether a Polar customer exists to open the portal for.
 	"""
 	canManage: Boolean!
+	"""
+	A free trial runs (ADR 0055): `renewsAt` is when Polar takes the first payment.
+	"""
+	trial: Boolean!
 	"""
 	The plan of the renewing subscription; null when there is none.
 	"""

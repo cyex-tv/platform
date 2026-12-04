@@ -4,6 +4,10 @@
 //! subscription at Polar so it doesn't renew. Anything not tied to a checkout or subscription
 //! we stored is another product's (the same Polar organisation may sell other things) and is
 //! ignored.
+//!
+//! A redeem code's free trial (ADR 0055): the checkout's row names the code. When Polar says the
+//! subscription is `trialing`, the code's rewards and the trial's days are given; the first
+//! paid order after the trial is an ordinary renewal.
 
 use std::time::Duration;
 
@@ -192,6 +196,7 @@ pub fn matches_subscription(
 /// An order that isn't for `product` (the configured subscription product), in the checkout's
 /// currency and for more than nothing grants nothing either (`shop.subscription_mismatch`).
 pub async fn order_paid(
+    state: &AppState,
     conn: &mut PgConnection,
     data: &Value,
     products: Products<'_>,
@@ -215,6 +220,12 @@ pub async fn order_paid(
     };
     if db::was_refunded(conn, order_id).await.map_err(db_error)? {
         return paid_after_refund(conn, &row, sub_id, order_id, after).await;
+    }
+    if row.trial_code_id.is_some() && data["total_amount"].as_i64() == Some(0) {
+        // The order of a free trial's start, if Polar makes one: nothing was paid and nothing
+        // is wrong. The `trialing` subscription event gives the days.
+        tracing::debug!(order = %order_id, "polar order of a free trial's start; ignored");
+        return Ok(());
     }
     if let Err(why) = matches_subscription(&row, products, data) {
         tracing::warn!(order = %order_id, why, "polar subscription order doesn't match; nothing granted");
@@ -273,6 +284,14 @@ pub async fn order_paid(
     }
     let seen = seen(&row, sub_id, &data["subscription"], data);
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    if row.polar_subscription_id.is_none()
+        && let Some(code) = row.trial_code_id
+    {
+        // A trial checkout whose first period was paid: Polar gave no trial (it gives one per
+        // customer when its trial-abuse setting is on). The order adds the paid time below;
+        // the code gives the rest and its use is counted.
+        crate::codes::trial_completed(state, conn, row.account_id, code, None).await?;
+    }
     // The plan follows the ordered product (a switch in Polar's portal shows here).
     let plan = plan_of_order(&row, products, data);
     if let Some(ordered) = ordered_product(data) {
@@ -563,9 +582,11 @@ async fn refunded_before_payment(
 /// cancel never touches paid time (periods stay); an unknown subscription is ignored, and so is
 /// an event older (Polar's `modified_at`) than the state already stored.
 pub async fn subscription_event(
+    state: &AppState,
     conn: &mut PgConnection,
     event_type: &str,
     data: &Value,
+    after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     let Some(sub_id) = data["id"].as_str() else {
         return Ok(());
@@ -574,6 +595,16 @@ pub async fn subscription_event(
         .await
         .map_err(db_error)?
     else {
+        // A subscription we don't know by its ID yet is a code's free trial starting, when its
+        // checkout is one we made for a code (found by the stored checkout ID only).
+        if let Some(checkout) = data["checkout_id"].as_str()
+            && let Some(row) = db::lock_by_checkout(conn, checkout)
+                .await
+                .map_err(db_error)?
+                .filter(|r| r.polar_subscription_id.is_none() && r.trial_code_id.is_some())
+        {
+            return trial_started(state, conn, &row, sub_id, data, after).await;
+        }
         tracing::debug!(subscription = %sub_id, "polar subscription isn't one of ours; ignored");
         return Ok(());
     };
@@ -601,6 +632,96 @@ pub async fn subscription_event(
 
 /// A subscription to revoke at Polar once the webhook's transaction is committed: no call to
 /// Polar is made while it holds its rows.
+/// The days of a trial as Polar set it (`trial_end` after `trial_start`, or after now), rounded
+/// to whole days and kept within Polar's longest trial. `None` when Polar names no end.
+pub fn trial_length(sub: &Value, now: DateTime<Utc>) -> Option<i32> {
+    let end = at(&sub["trial_end"])?;
+    let start = at(&sub["trial_start"]).unwrap_or(now);
+    let hours = (end - start).num_hours();
+    let days = (hours + 12).div_euclid(24);
+    let max = i64::from(crate::polar::TRIAL_DAYS_MAX);
+    i32::try_from(days.clamp(1, max)).ok()
+}
+
+/// The first event of a subscription a code's trial checkout started. While it is `trialing`,
+/// the row takes Polar's subscription ID and the code gives its rewards and the trial's days
+/// (once: later events find the row by that ID). Any other status is left to the first paid
+/// order. A second subscription of the account grants nothing and is revoked at Polar.
+async fn trial_started(
+    state: &AppState,
+    conn: &mut PgConnection,
+    row: &PolarSubscriptionRow,
+    sub_id: &str,
+    data: &Value,
+    after: &mut Vec<Revoke>,
+) -> ApiResult<()> {
+    if data["status"].as_str() != Some("trialing") {
+        tracing::debug!(subscription = %sub_id, "polar subscription of a trial checkout isn't trialing; left to its first order");
+        return Ok(());
+    }
+    let Some(code) = row.trial_code_id else {
+        return Ok(());
+    };
+    let mut seen = seen(row, sub_id, data, data);
+    if let Some(live) = db::other_live(conn, row.account_id, row.id)
+        .await
+        .map_err(db_error)?
+    {
+        db::DUPLICATE.clone_into(&mut seen.status);
+        seen.cancel_at_period_end = false;
+        db::record(conn, row.id, &seen).await.map_err(db_error)?;
+        crate::codes::trial_expired(conn, &row.checkout_id).await?;
+        after.push(Revoke {
+            account: row.account_id,
+            subscription: sub_id.to_owned(),
+            polar_order_id: String::new(),
+            reason: "duplicate_subscription",
+        });
+        return record_audit(
+            conn,
+            None,
+            Audit::new(
+                "shop.subscription_duplicate",
+                "account",
+                &ids::to_text(row.account_id),
+            )
+            .change(
+                None,
+                Some(json!({
+                    "polar_subscription_id": sub_id,
+                    "live_subscription_id": live.polar_subscription_id,
+                    "trial": true,
+                })),
+            ),
+        )
+        .await;
+    }
+    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    let days = trial_length(data, Utc::now());
+    let given =
+        crate::codes::trial_completed(state, conn, row.account_id, code, days.or(Some(1))).await?;
+    record_audit(
+        conn,
+        None,
+        Audit::new(
+            "shop.subscription_trial_started",
+            "account",
+            &ids::to_text(row.account_id),
+        )
+        .change(
+            None,
+            Some(json!({
+                "polar_subscription_id": sub_id,
+                "code_id": ids::to_text(code),
+                "days": days,
+                "trial_end": data["trial_end"],
+                "given": given,
+            })),
+        ),
+    )
+    .await
+}
+
 #[derive(Clone, Debug)]
 pub struct Revoke {
     pub account: Uuid,
@@ -659,7 +780,7 @@ async fn record_revoke(state: &AppState, revoke: &Revoke, outcome: &str) -> ApiR
             &revoke.subscription,
             revoke.reason,
             "revoke",
-            Some(&revoke.polar_order_id),
+            Some(revoke.polar_order_id.as_str()).filter(|id| !id.is_empty()),
         )
         .await
         .map_err(db_error)?;
@@ -782,6 +903,7 @@ mod tests {
             polar_modified_at: None,
             plan: "monthly".into(),
             product_id: None,
+            trial_code_id: None,
         }
     }
 
@@ -864,6 +986,36 @@ mod tests {
         );
         assert!(!both.contains(None));
     }
+    #[test]
+    fn a_trials_length_is_what_polar_set_in_whole_days() {
+        let now = DateTime::parse_from_rfc3339("2027-01-10T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let sub = |start: Option<&str>, end: Option<&str>| json!({ "trial_start": start, "trial_end": end });
+        assert_eq!(
+            trial_length(
+                &sub(Some("2027-01-10T12:00:00Z"), Some("2027-01-24T12:00:05Z")),
+                now
+            ),
+            Some(14)
+        );
+        // No start: from now. Under a day still counts as one.
+        assert_eq!(
+            trial_length(&sub(None, Some("2027-01-17T11:00:00Z")), now),
+            Some(7)
+        );
+        assert_eq!(
+            trial_length(&sub(None, Some("2027-01-10T13:00:00Z")), now),
+            Some(1)
+        );
+        // Never more than Polar's longest trial, and none without an end.
+        assert_eq!(
+            trial_length(&sub(None, Some("2037-01-10T12:00:00Z")), now),
+            Some(1000)
+        );
+        assert_eq!(trial_length(&sub(None, None), now), None);
+    }
+
     #[test]
     fn older_subscription_events_are_stale() {
         let mut stored = row(None);

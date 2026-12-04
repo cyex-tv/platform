@@ -282,6 +282,24 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
+    /// Give an account days of the subscription with no payment and no checkout (ADR 0055): 1 to
+    /// 3650 days, added after any time the account has, with a reason for the trail (1 to 500
+    /// characters). The subscriber rewards it then qualifies for are given at once.
+    /// `subscription_limit_reached` when the account would have more than ten years queued.
+    /// Needs `subscriptions.grant`. Audited.
+    async fn grant_subscription(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+        days: i32,
+        reason: String,
+    ) -> Result<cyex_tv_shared::model::AccountSubscription> {
+        let caller = caller(ctx)?;
+        subscription::grant_days(state(ctx), caller, &account_id, days, &reason)
+            .await
+            .map_err(api_error)
+    }
+
     /// Start the renewing subscription, monthly (the default) or yearly: answers Polar's
     /// checkout to open (overlay or page). The paid time is added when Polar confirms the first
     /// payment, and again at each renewal. `subscription_unavailable` while no plan is set up,
