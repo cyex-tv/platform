@@ -1,0 +1,522 @@
+// The subscription's 3D artwork: one piece per benefit and a star for the subscription itself, in
+// the material language of the hero's logo (lib/home/logo-scene.ts). Each piece is an open frame of
+// the same dense polymer with a clear coat (pale on dark, near-black on light, reflecting a studio
+// room) around a neon line in the accent, which lights the frame's inner faces and has a faint
+// haze. Seen from above and to the side so tops and sides show; it sways and floats slowly, and
+// stands still under reduced motion. It never follows the pointer.
+//
+// Every piece on a page shares one WebGL context: each is drawn into a corner of one hidden canvas
+// and copied to its own 2D canvas, so five pieces cost one context, one studio room and one loop.
+// Pieces off screen aren't drawn, and the loop stops when none moves. Loaded on its own (dynamic
+// import from SubArt, capable devices only), so three.js stays out of the page's first bundle.
+import {
+  AgXToneMapping,
+  AmbientLight,
+  CatmullRomCurve3,
+  Color,
+  DataTexture,
+  DirectionalLight,
+  ExtrudeGeometry,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  Path,
+  PerspectiveCamera,
+  PMREMGenerator,
+  PointLight,
+  Scene,
+  Shape,
+  SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
+  TubeGeometry,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+  type BufferGeometry,
+  type Material,
+  type Texture,
+} from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint';
+export type Art = { dispose(): void };
+type Options = { still?: boolean; onReady?: () => void; onFail?: () => void };
+
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const isLight = () => document.documentElement.dataset.theme === 'light';
+
+// --- Outlines (pure: tested) ---------------------------------------------------------------------
+
+export type Pt = readonly [number, number];
+
+/** A star's corners, the first one straight up: `points` tips at `outer`, the notches between at `inner`. */
+export function starPoints(outer: number, inner: number, points = 5): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 ? inner : outer;
+    const a = Math.PI / 2 + (i * Math.PI) / points;
+    out.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  return out;
+}
+
+/** A regular polygon's corners, the first one straight up. */
+export function polygonPoints(radius: number, sides: number): Pt[] {
+  return Array.from({ length: sides }, (_, i) => {
+    const a = Math.PI / 2 + (i * 2 * Math.PI) / sides;
+    return [Math.cos(a) * radius, Math.sin(a) * radius] as const;
+  });
+}
+
+/** Points along an arc of a circle, angles in degrees counted from the x axis. */
+export function arcPoints(cx: number, cy: number, radius: number, from: number, to: number, n = 24): Pt[] {
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
+    return [cx + Math.cos(a) * radius, cy + Math.sin(a) * radius] as const;
+  });
+}
+
+// --- Geometry ------------------------------------------------------------------------------------
+
+function polygon<T extends Path>(p: T, pts: readonly Pt[]): T {
+  pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+  p.closePath();
+  return p;
+}
+
+function roundRect<T extends Path>(p: T, w: number, h: number, r: number): T {
+  const x = -w / 2;
+  const y = -h / 2;
+  p.moveTo(x + r, y);
+  p.lineTo(x + w - r, y);
+  p.quadraticCurveTo(x + w, y, x + w, y + r);
+  p.lineTo(x + w, y + h - r);
+  p.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  p.lineTo(x + r, y + h);
+  p.quadraticCurveTo(x, y + h, x, y + h - r);
+  p.lineTo(x, y + r);
+  p.quadraticCurveTo(x, y, x + r, y);
+  return p;
+}
+
+/** An open frame: the outline with its opening cut out, as deep as `depth`, its edges rounded. */
+function frame(outline: Shape, opening: Path, depth: number, bevel = 0.045): ExtrudeGeometry {
+  outline.holes.push(opening);
+  const g = new ExtrudeGeometry(outline, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 5, curveSegments: 20 });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+
+/** A neon line through the points (flat, at depth z), closed or open. */
+function line(pts: readonly Pt[], radius: number, closed: boolean, z = 0, sharp = false): TubeGeometry {
+  const curve = new CatmullRomCurve3(
+    pts.map(([x, y]) => new Vector3(x, y, z)),
+    closed,
+    'catmullrom',
+    sharp ? 0.02 : 0.5,
+  );
+  return new TubeGeometry(curve, Math.max(48, pts.length * (sharp ? 14 : 6)), radius, 12, closed);
+}
+
+/** A soft round light, white with the light in its alpha: the neon's haze. */
+function hazeTexture(n = 64): DataTexture {
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const dx = (x + 0.5) / n - 0.5;
+      const dy = (y + 0.5) / n - 0.5;
+      const i = (y * n + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(255 * Math.max(0, Math.exp(-(dx * dx + dy * dy) * 14) - 0.03));
+    }
+  const t = new DataTexture(data, n, n);
+  t.needsUpdate = true;
+  return t;
+}
+
+// --- The shared context ----------------------------------------------------------------------------
+
+type View = {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  scene: Scene;
+  camera: PerspectiveCamera;
+  root: Group;
+  /** Moves the piece to its pose at time t (seconds). */
+  pose: (t: number) => void;
+  /** Colours and light for the theme in use. */
+  paint: () => void;
+  still: boolean;
+  seen: boolean;
+  dirty: boolean;
+  ready: boolean;
+  onReady?: () => void;
+  onFail?: () => void;
+  geos: BufferGeometry[];
+  mats: Material[];
+  stop: () => void;
+};
+
+type Shared = { renderer: WebGLRenderer; env: Texture; haze: DataTexture; views: Set<View>; raf: number; size: Vector2; theme: MutationObserver };
+let shared: Shared | null = null;
+
+function open(): Shared {
+  if (shared) return shared;
+  const canvas = document.createElement('canvas');
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(1); // the views size their own pixels
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.toneMapping = AgXToneMapping;
+  renderer.setClearColor(0x000000, 0);
+  renderer.setScissorTest(true);
+  const pmrem = new PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const env = pmrem.fromScene(room, 0.04).texture;
+  room.dispose();
+  pmrem.dispose();
+  // The theme changed: every piece takes its new colours and is drawn again.
+  const theme = new MutationObserver(() => {
+    for (const v of s.views) {
+      v.paint();
+      v.dirty = true;
+    }
+    kick();
+  });
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-platform', 'class', 'style'] });
+  const s: Shared = { renderer, env, haze: hazeTexture(), views: new Set(), raf: 0, size: new Vector2(), theme };
+  canvas.addEventListener('webglcontextlost', () => {
+    for (const v of [...s.views]) v.onFail?.();
+  });
+  document.addEventListener('visibilitychange', kick);
+  shared = s;
+  return s;
+}
+
+function close() {
+  const s = shared;
+  if (!s || s.views.size) return;
+  cancelAnimationFrame(s.raf);
+  document.removeEventListener('visibilitychange', kick);
+  s.theme.disconnect();
+  s.env.dispose();
+  s.haze.dispose();
+  s.renderer.dispose();
+  s.renderer.forceContextLoss();
+  shared = null;
+}
+
+function kick() {
+  if (shared && !shared.raf && !document.hidden) shared.raf = requestAnimationFrame(loop);
+}
+
+function loop(now: number) {
+  const s = shared;
+  if (!s) return;
+  s.raf = 0;
+  let moving = false;
+  for (const v of s.views) {
+    if (!v.seen || (v.still && !v.dirty)) continue;
+    draw(s, v, now / 1000);
+    if (!v.still) moving = true;
+  }
+  if (moving) kick();
+}
+
+function draw(s: Shared, v: View, t: number) {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = Math.round(v.canvas.clientWidth * dpr);
+  const h = Math.round(v.canvas.clientHeight * dpr);
+  if (!w || !h) return;
+  if (v.canvas.width !== w || v.canvas.height !== h) {
+    v.canvas.width = w;
+    v.canvas.height = h;
+  }
+  const r = s.renderer;
+  r.getSize(s.size);
+  if (s.size.x < w || s.size.y < h) r.setSize(Math.max(s.size.x, w), Math.max(s.size.y, h), false);
+  r.setViewport(0, 0, w, h);
+  r.setScissor(0, 0, w, h);
+  v.camera.aspect = w / h;
+  // A piece fills the shorter side: on a wide canvas the lens keeps its height, on a tall one its width.
+  v.camera.fov = w >= h ? FOV : (2 * Math.atan(Math.tan((FOV * Math.PI) / 360) * (h / w)) * 180) / Math.PI;
+  v.camera.updateProjectionMatrix();
+  v.pose(v.still ? 0 : t);
+  r.render(v.scene, v.camera);
+  // The view sits in the hidden canvas's bottom left corner (WebGL counts from the bottom).
+  v.ctx.clearRect(0, 0, w, h);
+  v.ctx.drawImage(r.domElement, 0, r.domElement.height - h, w, h, 0, 0, w, h);
+  v.dirty = false;
+  if (!v.ready) {
+    v.ready = true;
+    v.onReady?.();
+  }
+}
+
+// --- The pieces ----------------------------------------------------------------------------------
+
+const FOV = 26;
+const CAM_Z = 9.2;
+const DEPTH = 0.5;
+
+type Build = {
+  /** Polymer parts, drawn with the ink material. */
+  ink: (g: BufferGeometry) => Mesh;
+  /** A neon part: gives light, in the accent (or its own colours when the geometry carries them). */
+  neon: (g: BufferGeometry, own?: boolean) => Mesh;
+  /** The neon's light on the polymer around it, and its haze behind. */
+  lamp: (x: number, y: number, z: number, size: number) => void;
+  root: Group;
+};
+
+/** What turns besides the whole piece, by name. */
+type Parts = { orbit?: Group; turn?: Mesh[] };
+
+function star(b: Build): Parts {
+  b.root.add(b.ink(frame(polygon(new Shape(), starPoints(1.62, 0.72)), polygon(new Path(), starPoints(1.08, 0.48)), DEPTH + 0.1)));
+  b.root.add(b.neon(line(starPoints(0.62, 0.275), 0.07, true, 0, true)));
+  b.lamp(0, 0, 0.1, 4.6);
+  // Two small frames drift around it, like the pieces around the hero's logo.
+  const orbit = new Group();
+  const small = frame(roundRect(new Shape(), 0.74, 0.74, 0.2), roundRect(new Path(), 0.46, 0.46, 0.1), 0.2, 0.02);
+  const a = b.ink(small);
+  a.position.set(1.9, 1.2, -0.6);
+  a.rotation.set(0.25, 0.5, 0.3);
+  const c = b.ink(small);
+  c.position.set(-1.9, -1.2, 0.5);
+  c.rotation.set(-0.2, 0.3, -0.4);
+  c.scale.setScalar(0.72);
+  orbit.add(a, c);
+  b.root.add(orbit);
+  return { orbit, turn: [a, c] };
+}
+
+function emotes(b: Build): Parts {
+  // A set: four slots, one holding an emote and one a plus (there is room for more).
+  const slot = frame(roundRect(new Shape(), 1.22, 1.22, 0.32), roundRect(new Path(), 0.84, 0.84, 0.16), 0.36);
+  const at = 0.69;
+  for (const [x, y] of [[-at, at], [at, at], [-at, -at], [at, -at]] as const) {
+    const m = b.ink(slot);
+    m.position.set(x, y, 0);
+    b.root.add(m);
+  }
+  const face = new Group();
+  face.position.set(-at, at, 0);
+  const eye = new SphereGeometry(0.06, 16, 12);
+  const l = b.neon(eye);
+  l.position.set(-0.15, 0.1, 0);
+  const r = b.neon(eye);
+  r.position.set(0.15, 0.1, 0);
+  face.add(l, r, b.neon(line(arcPoints(0, 0.03, 0.21, 205, 335, 16), 0.042, false)));
+  const plus = new Group();
+  plus.position.set(at, -at, 0);
+  plus.add(b.neon(line([[-0.19, 0], [0.19, 0]], 0.042, false)), b.neon(line([[0, -0.19], [0, 0.19]], 0.042, false)));
+  b.root.add(face, plus);
+  b.lamp(-at, at, 0.05, 2.4);
+  b.lamp(at, -at, 0.05, 2.4);
+  return {};
+}
+
+function picture(b: Build): Parts {
+  // A profile picture's rounded square, and in it a person drawn in neon; a second line runs round
+  // them, because the picture moves.
+  b.root.add(b.ink(frame(roundRect(new Shape(), 2.5, 2.5, 0.66), roundRect(new Path(), 1.86, 1.86, 0.36), DEPTH)));
+  b.root.add(b.neon(line(arcPoints(0, 0.3, 0.3, 0, 360, 28).slice(0, -1), 0.055, true)));
+  b.root.add(b.neon(line(arcPoints(0, -0.86, 0.66, 28, 152, 20), 0.055, false)));
+  const ring = b.neon(line(arcPoints(0, 0, 1.92, 40, 110, 20), 0.035, false));
+  const ring2 = b.neon(line(arcPoints(0, 0, 1.92, 220, 290, 20), 0.035, false));
+  const orbit = new Group();
+  orbit.add(ring, ring2);
+  orbit.position.z = -0.1;
+  b.root.add(orbit);
+  b.lamp(0, -0.1, 0.1, 4);
+  return { orbit };
+}
+
+function badge(b: Build): Parts {
+  // A chat badge: a hexagon, and in it a neon chevron pair (a rank).
+  b.root.add(b.ink(frame(polygon(new Shape(), polygonPoints(1.5, 6)), polygon(new Path(), polygonPoints(1.06, 6)), DEPTH)));
+  const chevron = (y: number): Pt[] => [[-0.42, y - 0.2], [0, y + 0.2], [0.42, y - 0.2]];
+  b.root.add(b.neon(line(chevron(0.26), 0.062, false, 0, true)));
+  b.root.add(b.neon(line(chevron(-0.2), 0.062, false, 0, true)));
+  b.lamp(0, 0, 0.1, 3.8);
+  return {};
+}
+
+function paint(b: Build): Parts {
+  // A name plate with a stroke of paint running through it, from behind on the left to in front on
+  // the right, in a paint's colours.
+  b.root.add(b.ink(frame(roundRect(new Shape(), 2.9, 1.3, 0.65), roundRect(new Path(), 2.36, 0.76, 0.38), DEPTH)));
+  const pts = Array.from({ length: 13 }, (_, i) => {
+    const x = -1.8 + (i * 3.6) / 12;
+    return new Vector3(x, Math.sin(x * 2.3) * 0.2, Math.sin((x / 1.8) * (Math.PI / 2)) * 0.62);
+  });
+  const g = new TubeGeometry(new CatmullRomCurve3(pts), 96, 0.085, 14, false);
+  // Along its length: the accent, then violet, then pink.
+  const stops = [new Color(css('--accent') || '#145aff'), new Color('#9b5cff'), new Color('#ff5cae')];
+  const uv = g.getAttribute('uv');
+  const colors: number[] = [];
+  const c = new Color();
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i) * (stops.length - 1);
+    const k = Math.min(stops.length - 2, Math.floor(u));
+    c.copy(stops[k]).lerp(stops[k + 1], u - k);
+    colors.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  b.root.add(b.neon(g, true));
+  // Round ends, in the colour the stroke has there.
+  const cap = new SphereGeometry(0.085, 14, 10);
+  [pts[0], pts[pts.length - 1]].forEach((at, i) => {
+    const end = cap.clone();
+    const k = stops[i ? stops.length - 1 : 0];
+    end.setAttribute('color', new Float32BufferAttribute(Array.from({ length: end.getAttribute('position').count }, () => [k.r, k.g, k.b]).flat(), 3));
+    const m = b.neon(end, true);
+    m.position.copy(at);
+    b.root.add(m);
+  });
+  cap.dispose();
+  b.lamp(0, 0, 0.2, 4);
+  return {};
+}
+
+const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint };
+/** How large each piece is drawn, so all of them fill their box alike. */
+const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.1, badge: 1.2, paint: 1.16 };
+
+export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = false, onReady, onFail }: Options = {}): Art {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    onFail?.();
+    return { dispose() {} };
+  }
+  const s = open();
+  const scene = new Scene();
+  scene.environment = s.env;
+  const camera = new PerspectiveCamera(FOV, 1, 1, 40);
+  camera.position.set(0, 0, CAM_Z);
+
+  const geos: BufferGeometry[] = [];
+  const mats: Material[] = [];
+  const own = <T extends Material>(m: T) => (mats.push(m), m);
+  const keep = <T extends BufferGeometry>(g: T) => (geos.includes(g) || geos.push(g), g);
+
+  // The logo's polymer: caps and sides share one material here (the pieces are small).
+  const ink = own(new MeshPhysicalMaterial({ metalness: 0, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.14, specularIntensity: 0.5 }));
+  ink.envMap = s.env;
+  // Not tone mapped: AgX would pull the accent toward cyan.
+  const glow = own(new MeshBasicMaterial({ toneMapped: false }));
+  const glowOwn = own(new MeshBasicMaterial({ toneMapped: false, vertexColors: true }));
+  const hazeMat = own(new SpriteMaterial({ map: s.haze, transparent: true, depthWrite: false, toneMapped: false }));
+
+  const ambient = new AmbientLight(0xffffff, 0.05);
+  const key = new DirectionalLight(0xfff6ec, 1.6);
+  key.position.set(-14, 26, 18);
+  const fill = new DirectionalLight(0xe8eeff, 0.35);
+  fill.position.set(16, -10, 12);
+  const rim = new DirectionalLight(0xffffff, 1.5);
+  rim.position.set(12, 6, -14);
+  scene.add(ambient, key, fill, rim);
+
+  const root = new Group();
+  root.scale.setScalar(FIT[kind]);
+  scene.add(root);
+  const lamps: PointLight[] = [];
+  const parts = PIECES[kind]({
+    root,
+    ink: (g) => new Mesh(keep(g), ink),
+    neon: (g, mine = false) => new Mesh(keep(g), mine ? glowOwn : glow),
+    lamp: (x, y, z, size) => {
+      const lamp = new PointLight(0xffffff, 0, 0, 2);
+      lamp.position.set(x, y, z + 0.25);
+      lamps.push(lamp);
+      const halo = new Sprite(hazeMat);
+      halo.position.set(x, y, z - 0.6);
+      halo.scale.set(size, size, 1);
+      halo.renderOrder = -1;
+      root.add(lamp, halo);
+    },
+  });
+
+  const view: View = {
+    canvas,
+    ctx,
+    scene,
+    camera,
+    root,
+    still,
+    seen: false,
+    dirty: true,
+    ready: false,
+    onReady,
+    onFail,
+    geos,
+    mats,
+    stop: () => {},
+    paint() {
+      const light = isLight();
+      const accent = new Color(css('--accent') || (light ? '#14e6ff' : '#145aff'));
+      const markInk = new Color(css('--mark-ink') || (light ? '#1b1c20' : '#e8e8ea'));
+      // A dark polymer in both themes (graphite on dark, near-black on light): its shape is in its clear
+      // coat's reflections, so the neon's light shows on it.
+      ink.color.copy(markInk).multiplyScalar(light ? 1 : 0.035);
+      ink.roughness = light ? 0.42 : 0.26;
+      ink.clearcoat = light ? 0.85 : 0.9;
+      ink.envMapIntensity = light ? 0.8 : 1.1;
+      scene.environmentIntensity = light ? 0.8 : 0.45;
+      key.intensity = light ? 2.2 : 1;
+      rim.intensity = light ? 1.5 : 2.2;
+      ambient.intensity = light ? 0.15 : 0.05;
+      // The line itself is the accent lifted toward white, as a lit tube reads.
+      glow.color.copy(accent).lerp(new Color(0xffffff), light ? 0.1 : 0.3);
+      hazeMat.color.copy(accent);
+      hazeMat.opacity = light ? 0.2 : 0.42;
+      for (const l of lamps) {
+        l.color.copy(accent);
+        l.intensity = light ? 1.4 : 7;
+      }
+    },
+    pose(t) {
+      // From above and to the side; a slow sway and float around that.
+      root.rotation.set(0.3 + Math.sin(t * 0.5) * 0.05, -0.52 + Math.sin(t * 0.36) * 0.26, Math.sin(t * 0.27) * 0.03);
+      root.position.y = Math.sin(t * 0.7) * 0.07;
+      if (parts.orbit) parts.orbit.rotation.z = kind === 'picture' ? -t * 0.5 : Math.sin(t * 0.22) * 0.2;
+      parts.turn?.forEach((m, i) => (m.rotation.z = (i ? -0.4 : 0.3) + Math.sin(t * 0.4 + i * 2) * 0.25));
+    },
+  };
+  view.paint();
+
+  // Only what is on screen is drawn.
+  const io = new IntersectionObserver(([e]) => {
+    view.seen = e.isIntersecting;
+    if (view.seen) {
+      view.dirty = true;
+      kick();
+    }
+  }, { rootMargin: '240px' });
+  io.observe(canvas);
+  const ro = new ResizeObserver(() => {
+    view.dirty = true;
+    kick();
+  });
+  ro.observe(canvas);
+  view.stop = () => {
+    io.disconnect();
+    ro.disconnect();
+  };
+  s.views.add(view);
+  kick();
+
+  return {
+    dispose() {
+      view.stop();
+      s.views.delete(view);
+      for (const g of geos) g.dispose();
+      for (const m of mats) m.dispose();
+      close();
+    },
+  };
+}

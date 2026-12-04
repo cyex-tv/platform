@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
-import { daysText, giftDays, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, hubOf, ladder, money, offerOf, offerPrice, planName, stepProgress, yearlyDeal } from './hub';
+import { daysText, giftDays, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, offerOf, offerPrice, planName, stepProgress, untilText, yearlyDeal } from './hub';
 
 const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
@@ -149,5 +149,40 @@ describe('error sentences', () => {
     for (const s of ['EXPIRED', 'MISMATCH', 'UNDELIVERABLE', 'REFUNDED']) expect(giftEndText(s)).toBeTruthy();
     expect(giftEndText('PAID')).toBeNull();
     expect(giftEndText('PENDING')).toBeNull();
+  });
+});
+
+describe('the page headline', () => {
+  const NOW = Date.parse('2026-12-04T12:00:00Z');
+  const b = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, offers: [{ plan: 'MONTHLY', priceCents: 399, currency: 'USD' }], giftOffers: [], ...over });
+
+  it('counts down in the largest unit that fits', () => {
+    expect(untilText('2027-01-04T12:00:00Z', NOW)).toBe('31 days');
+    expect(untilText('2026-12-06T12:00:00Z', NOW)).toBe('2 days');
+    expect(untilText('2026-12-05T17:00:00Z', NOW)).toBe('29 hours');
+    expect(untilText('2026-12-04T13:00:00Z', NOW)).toBe('1 hour');
+    expect(untilText('2026-12-04T12:20:00Z', NOW)).toBe('under an hour');
+    expect(untilText('2026-12-04T11:00:00Z', NOW)).toBeNull();
+    expect(untilText(null, NOW)).toBeNull();
+  });
+
+  it('says where the subscription stands', () => {
+    const active = b({ state: 'ACTIVE', plan: 'YEARLY', renewsAt: '2027-01-04T12:00:00Z', paidUntil: '2027-01-04T12:00:00Z' });
+    expect(headline(hubOf(active, null, []), active, NOW)).toMatchObject({ title: 'Renews in 31 days' });
+    expect(headline(hubOf(active, null, []), active, NOW).line).toMatch(/^Yearly plan, next payment 2027\/01\/04/);
+    const ending = b({ state: 'CANCELING', plan: 'MONTHLY', paidUntil: '2026-12-06T12:00:00Z' });
+    expect(headline(hubOf(ending, null, []), ending, NOW).title).toBe('Ends in 2 days');
+    const failed = b({ state: 'PAST_DUE', plan: 'MONTHLY', paidUntil: '2026-12-06T12:00:00Z' });
+    expect(headline(hubOf(failed, null, []), failed, NOW).title).toBe('Payment failed');
+    expect(headline(hubOf(b(), null, []), b(), NOW).title).toBe('Subscribe to cyex.tv');
+    const ended = b({ state: 'ENDED' });
+    expect(headline(hubOf(ended, null, []), ended, NOW).title).toBe('Your subscription has ended');
+    const off = b({ available: false, offers: [] });
+    expect(headline(hubOf(off, null, []), off, NOW).title).toBe('Not available right now');
+  });
+
+  it('a renewal time that has passed still reads as renewing', () => {
+    const late = b({ state: 'ACTIVE', plan: 'MONTHLY', renewsAt: '2026-12-04T11:00:00Z', paidUntil: '2026-12-04T11:00:00Z' });
+    expect(headline(hubOf(late, null, []), late, NOW).title).toBe('Renewing');
   });
 });
