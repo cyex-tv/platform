@@ -23,7 +23,7 @@
   const deal = $derived(yearlyDeal(offers));
   const every = $derived(plan === 'YEARLY' ? 'a year' : 'a month');
 
-  const BENEFITS = ['A larger personal emote set', 'A profile picture', 'Subscriber cosmetics: a badge and paint each month, more as the months add up'];
+  const BENEFITS = ['Larger personal emote set', 'Animated profile pictures', 'Subscriber badges', 'Subscriber namepaints'];
 </script>
 
 <div class="offer">
