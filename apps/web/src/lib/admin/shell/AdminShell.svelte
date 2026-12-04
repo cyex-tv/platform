@@ -169,7 +169,7 @@
     .row[aria-current='page']:hover :global(svg) { color: var(--accent-text); }
     .foot:hover { color: var(--text); }
   }
-  @media (hover: none) and (pointer: coarse) { .row { min-height: 44px; } }
+  :global(html[data-input='touch']) .row { min-height: 44px; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev { transition: none; } }
   @media (forced-colors: active) { .row[aria-current='page'] { outline: 2px solid Highlight; outline-offset: -2px; } }
 </style>

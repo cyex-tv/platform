@@ -157,7 +157,7 @@
   .modes { flex: none; }
   /* The same height as the mode switch beside it (32px; 44px for fingers, like the switch). */
   .close { flex: none; width: 32px; height: 32px; margin: 0 -4px 0 0; }
-  @media (hover: none) and (pointer: coarse) { .close { width: 44px; height: 44px; } }
+  :global(html[data-input='touch']) .close { width: 44px; height: 44px; }
   /* The form and the editor scroll their own columns. */
   /* clip: focus or scrollIntoView inside can't scroll the whole mode out of place. */
   .scroll { min-height: 0; overflow: clip; }

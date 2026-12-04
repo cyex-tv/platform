@@ -142,7 +142,8 @@
 
   /* Menus: one density for every menu, picker and dropdown (the emote menu and the account menu
      are the reference). Rows are a minimum height with `0 var(--menu-row-pad)` padding and
-     --menu-text; the touch height only applies behind (hover: none) and (pointer: coarse). */
+     --menu-text; the touch height only applies while a finger is the pointer in use
+     (html[data-input='touch'], lib/shell/input.ts), not by what the device says it has. */
   --menu-row: 28px;        /* a row of text, with or without a 14-16px icon or a checkbox */
   --menu-row-nav: 30px;    /* the account menu's links (14px text) */
   --menu-row-art: 36px;    /* a row with a picture or two lines (search results, people) */

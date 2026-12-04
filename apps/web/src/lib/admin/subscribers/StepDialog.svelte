@@ -238,7 +238,8 @@
   .x::after { content: ''; position: absolute; inset: -4px; } /* a 32px hit area around the 24px button */
   .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   @media (hover: hover) { .x:hover { background: var(--surface-hover); color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .x { width: 32px; height: 32px; } .x::after { inset: -6px; } }
+  :global(html[data-input='touch']) .x { width: 32px; height: 32px; }
+  :global(html[data-input='touch']) .x::after { inset: -6px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .live { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .ui-hint { margin: 0; }

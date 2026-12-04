@@ -219,5 +219,5 @@
   .row[aria-disabled='true'] .hint { color: var(--dim); }
   .line { margin: 0; padding: 6px var(--menu-row-pad) 8px; color: var(--muted); font-size: var(--t-fine); overflow-wrap: anywhere; }
   @media (hover: hover) { .row:not([aria-disabled='true']):hover .label { font-weight: 700; } }
-  @media (hover: none) and (pointer: coarse) { .row { min-height: 48px; } }
+  :global(html[data-input='touch']) .row { min-height: 48px; }
 </style>

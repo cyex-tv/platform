@@ -374,5 +374,6 @@
     .item:hover .th { box-shadow: 0 0 0 1px var(--border-strong); }
     .item.cur:hover .th { box-shadow: 0 0 0 2px var(--primary); }
   }
-  @media (hover: none) and (pointer: coarse) { .tb { width: 40px; height: 40px; } .num { height: 40px; font-size: 16px; } }
+  :global(html[data-input='touch']) .tb { width: 40px; height: 40px; }
+  :global(html[data-input='touch']) .num { height: 40px; font-size: 16px; }
 </style>

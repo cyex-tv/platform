@@ -93,5 +93,5 @@
   .danger, .danger :global(svg) { color: var(--red); }
   hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }
   @media (hover: hover) { .item:hover { background: var(--surface-hover); } }
-  @media (hover: none) and (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-nav); } }
+  :global(html[data-input='touch']) .item { min-height: 44px; font-size: var(--t-nav); }
 </style>

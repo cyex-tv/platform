@@ -89,5 +89,5 @@
   .ph { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; column-gap: 10px; height: 40px; padding: 0 32px 0 var(--menu-row-pad); }
   .ic { width: 16px; height: 16px; border-radius: var(--radius); }
   .ln { height: 10px; border-radius: var(--radius-sm); }
-  @media (hover: none) and (pointer: coarse) { .ph { height: 48px; } }
+  :global(html[data-input='touch']) .ph { height: 48px; }
 </style>

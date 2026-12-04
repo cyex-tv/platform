@@ -1,12 +1,12 @@
 <script lang="ts">
-  // Your profile → Profile picture (?s=avatar, owner only; ADR 0051). The picture you show, large
+  // Settings → Profile picture (/me/settings/picture, owner only; ADR 0051). The picture you show, large
   // (with its still first frame beside it when it moves), Upload, and the switches: your Twitch or
   // Kick picture instead (the custom ones are kept), and the animated version or the still. Then
   // your last pictures to switch back to with one click, each with Delete. No editor: the server
   // crops a picture that isn't square to its centre. Custom pictures are for subscribers: without a
-  // subscription the tab says so and the history waits, greyed, for a resubscribe. Staff can stop
-  // you uploading for a while or for good; the tab says until when. The quick button on your
-  // profile's picture shares this tab's store, so an upload started there shows here too.
+  // subscription the page says so and the history waits, greyed, for a resubscribe. Staff can stop
+  // you uploading for a while or for good; the page says until when. The quick button on your
+  // profile's picture shares this page's store, so an upload started there shows here too.
   import Avatar from '$lib/components/Avatar.svelte';
   import { limitsLine } from '$lib/components/avatar';
   import Icon from '$lib/components/Icon.svelte';
@@ -68,7 +68,7 @@
   }
 </script>
 
-<PageHead title="Profile picture" line="The picture people see on cyex.tv and in the extension. Only you see this tab.">
+<PageHead title="Profile picture" line="The picture people see on cyex.tv and in the extension. Only you see this page.">
   {#snippet actions()}
     {#if mine && mayUpload}
       {#if up && !up.processing}
@@ -151,8 +151,8 @@
     </div>
 
     <div class="col">
-      <Section title="Recent pictures" count="{mine.pictures.length}/{mine.limits.history}"
-        lead={!mine.pictures.length ? undefined : mine.subscribed ? `Click a picture to use it again. Uploading a ${mine.limits.history + 1}th replaces the oldest.` : 'Kept for when you subscribe again.'}>
+      <Section title="Recent pictures"
+        lead={!mine.pictures.length ? undefined : mine.subscribed ? `Click a picture to use it again. Your last ${mine.limits.history} are kept.` : 'Kept for when you subscribe again.'}>
         {#if !mine.pictures.length}
           <div class="empty" data-testid="avatar-empty">
             <p>No pictures yet.{mayUpload ? ' Upload one and it shows everywhere at once.' : ''}</p>

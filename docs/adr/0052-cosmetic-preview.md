@@ -26,3 +26,11 @@ A badge or a paint was only ever seen drawn on a name. Nobody could look at one 
 ## Not decided here
 
 Previewing something an account owns but does not wear, from outside the picker. The API hides it, and it stays hidden.
+
+## Update 2026/12/04: a smaller preview
+
+The owner found the preview showed too much and the eye button on each tile was not needed. Changes:
+
+- The preview is a compact card (300px): the large render, the cosmetic's name, and the two chat samples. The title row, the kind line and the Worn / From / Access facts are gone. A locked cosmetic keeps one short line ("Needs a running subscription."). The shop link shows only when the cosmetic is on sale; there is no "not in the shop" note and no empty space reserved for it.
+- The picker has no eye button. Whoever can change the cosmetics (the owner or an editor) opens the preview with a press and hold, or Shift+Enter on the focused tile. A locked tile has nothing else to do, so a click opens its preview, and the tile is a focusable button (Enter or Space) because its radio is disabled.
+- On the Cosmetics tab for everyone else, a click anywhere on the tile opens the preview, with no "Preview" cue on it.

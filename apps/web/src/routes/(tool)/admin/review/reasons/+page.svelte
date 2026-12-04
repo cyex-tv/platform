@@ -211,7 +211,7 @@
   .drag .grip { cursor: grabbing; color: var(--text); }
   .grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   @media (hover: hover) { .grip:hover { color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .grip { width: 44px; } }
+  :global(html[data-input='touch']) .grip { width: 44px; }
   .no { color: var(--dim); font-size: var(--t-fine); text-align: center; }
   .field input { width: 100%; height: var(--ctl-h); border: 0; border-radius: 0; background: transparent; padding-inline: 4px; }
   .field input:focus-visible { outline-offset: -2px; }
@@ -226,7 +226,7 @@
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .item:active { opacity: .6; transition: none; }
   @media (hover: hover) { .item:not(:disabled):hover { background: var(--row-hover); } }
-  @media (hover: none) and (pointer: coarse) { .item { min-height: var(--menu-row-touch); } }
+  :global(html[data-input='touch']) .item { min-height: var(--menu-row-touch); }
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .ro { margin: 0; }
   @media (max-width: 639.98px) { .rows li { grid-template-columns: auto 0 minmax(0, 1fr) auto; } .no { display: none; } }

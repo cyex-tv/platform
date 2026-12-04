@@ -33,7 +33,7 @@
    height is the tool's (40px, the web floor; 32px small with a 40px hit area) where .btn is the
    48px landing button. */
 .ui-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: var(--ctl-h); padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius-btn);
+  height: var(--ctl-h); padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-btn);
   font: inherit; font-size: var(--t-nav); font-weight: 500; letter-spacing: -.005em; line-height: 1.1; white-space: nowrap; cursor: pointer;
   text-decoration: none; color: var(--text);
   transition: background-color var(--fast), border-color var(--fast), color var(--fast), filter var(--fast), transform var(--dur-press) ease-out; }
@@ -56,7 +56,7 @@
 a.ui-btn { box-sizing: border-box; }
 .ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
-.ui-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; flex: none;
+.ui-icon { display: inline-grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0; flex: none;
   border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); cursor: pointer;
   transition: background-color var(--fast), color var(--fast); }
 @media (hover: hover) { .ui-icon:hover { background: var(--surface-hover); color: var(--text); } }
@@ -67,7 +67,7 @@ a.ui-btn { box-sizing: border-box; }
 .ui-field { display: grid; gap: 7px; }
 .ui-field > .ui-label { margin: 0; }
 /* Same field as the site's .input (the 3:1 field edge, 3px, accent focus ring); 40px, like .ui-btn. */
-.ui-input { width: 100%; min-width: 0; min-height: 40px; padding: 8px 12px; font: inherit; font-size: 16px; color: var(--text);
+.ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 6px 10px; font: inherit; font-size: var(--t-small); color: var(--text);
   background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius-btn); outline: none;
   transition: border-color var(--fast), background-color var(--fast); }
 @media (hover: hover) { .ui-input:hover:not(:focus-visible) { border-color: var(--muted); } }
@@ -81,7 +81,7 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
 .ui-form { display: grid; gap: 16px; }
 
 /* Checkbox and switch. */
-.ui-check { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; cursor: pointer; }
+.ui-check { display: inline-flex; align-items: center; gap: 7px; min-height: var(--ctl-h); cursor: pointer; }
 .ui-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 /* The switch is a 40px square to hit; ::before draws the 36x20 track (with an "on" bar when
    checked, so on never depends on colour), ::after the knob. */
@@ -102,7 +102,7 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
 /* One height with .ui-btn (40px), whatever the line height: a Find button beside it lines up. */
 /* The one control height: fields, selects, buttons and date and person pickers in a row all read --ctl-h, so a row
    mixing them is level. 40px by default, 44px on touch; a compact row (.adm-toolbar) sets its own below that. */
-:root { --ctl-h: 40px; --ctl-s: 32px; }
+:root { --ctl-h: 36px; --ctl-s: 32px; }
 /* The two sizes of the whole site: 40px (default) and 32px (small). A compact row of filters (the admin toolbars,
    the activity filter bar) is the small size, so a button, a field and a segmented control in it are level; 44px on touch. */
 .adm-toolbar, .ui-compact { --ctl-h: var(--ctl-s); }
@@ -112,16 +112,14 @@ input.ui-input, select.ui-input { height: var(--ctl-h); }
    A compact row already reads 32px for both. Small buttons that stand alone stay 32px. */
 .ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .ui-row .ui-btn.small, .ui-input ~ .ui-btn.small, .ui-input ~ * .ui-btn.small, .adm-lv > .v .ui-btn.small { height: var(--ctl-h); }
-@media (hover: none) and (pointer: coarse) {
-  :root, .adm-toolbar, .ui-compact { --ctl-h: 44px; --ctl-s: 32px; }
-  .ui-icon { width: 44px; height: 44px; }
-  .ui-btn { min-height: 44px; }
-  .ui-btn.small::after { inset: -6px 0; }
-  .ui-check { min-height: 44px; }
-  .ui-switch { width: 44px; height: 44px; }
-  .ui-switch::before { top: 12px; left: 4px; }
-  .ui-switch::after { top: 15px; left: 7px; }
-}
+html[data-input='touch'], html[data-input='touch'] .adm-toolbar, html[data-input='touch'] .ui-compact { --ctl-h: 44px; --ctl-s: 32px; }
+html[data-input='touch'] .ui-icon { width: 44px; height: 44px; }
+html[data-input='touch'] .ui-btn { min-height: 44px; }
+html[data-input='touch'] .ui-btn.small::after { inset: -6px 0; }
+html[data-input='touch'] .ui-check { min-height: 44px; }
+html[data-input='touch'] .ui-switch { width: 44px; height: 44px; }
+html[data-input='touch'] .ui-switch::before { top: 12px; left: 4px; }
+html[data-input='touch'] .ui-switch::after { top: 15px; left: 7px; }
 /* Forced colours drop backgrounds, so the selected option gets a system outline instead. */
 @media (forced-colors: active) {
   .ui-switch::before { forced-color-adjust: none; background-color: Canvas; box-shadow: inset 0 0 0 1px CanvasText; }

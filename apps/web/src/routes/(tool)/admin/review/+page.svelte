@@ -733,5 +733,5 @@
   .kh.all { margin-left: auto; cursor: pointer; }
   .kh.all:active { opacity: .6; }
   @media (hover: hover) { .kh.all:hover { color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .keys { display: none; } }
+  :global(html[data-input='touch']) .keys { display: none; }
 </style>

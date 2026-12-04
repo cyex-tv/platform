@@ -1,5 +1,5 @@
 // Settings (opened from the account menu, like 7TV's): the profile's head and tab row, with the
-// tabs Overview / Appearance / Notifications / Hidden / Billing. Account and Editors moved to your profile (owner rule, 2026/11/22: owner-only
+// tabs Overview / Appearance / Profile picture / Notifications / Hidden / Billing. Account and Editors moved to your profile (owner rule, 2026/11/22: owner-only
 // tabs ?s=account and ?s=editors); their old addresses (/me/settings/account, /me/account,
 // /me/editors) open those tabs (movedToProfile), and so does /me/notifications (?s=notifications). Pure, so it is tested.
 import type { IconName } from '$lib/components/Icon.svelte';
@@ -7,6 +7,8 @@ import { markCurrent, type RailItem } from '$lib/shell/rail';
 import { sectionHref } from '$lib/profile/rows';
 
 export const SETTINGS = '/me/settings';
+/** Settings → Profile picture (owner rule 2026/12/04: in Settings, not a tab on the profile). */
+export const PICTURE = `${SETTINGS}/picture`;
 
 /** Where /me/settings itself opens: its Overview tab. */
 export const SETTINGS_HOME = SETTINGS;
@@ -14,6 +16,7 @@ export const SETTINGS_HOME = SETTINGS;
 const ROWS = [
   { href: SETTINGS, label: 'Overview', icon: 'gauge' },
   { href: `${SETTINGS}/appearance`, label: 'Appearance', icon: 'sun' },
+  { href: PICTURE, label: 'Profile picture', icon: 'image' },
   { href: `${SETTINGS}/notifications`, label: 'Notifications', icon: 'bell' },
   { href: `${SETTINGS}/hidden`, label: 'Hidden', icon: 'eye-off' },
   { href: `${SETTINGS}/billing`, label: 'Billing', icon: 'shopping-bag' },

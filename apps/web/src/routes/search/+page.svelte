@@ -466,7 +466,7 @@
   /* Signed out after all (the hint was stale): back to one column. */
   .ws:not(.signed) .rail-col:empty, .ws:not(.signed) .tray-col:empty { display: none; }
   .hold { display: grid; gap: 8px; }
-  .hold span { display: block; height: 40px; border-radius: var(--radius-btn); }
+  .hold span { display: block; height: var(--ctl-h); border-radius: var(--radius-btn); }
   .invite { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .invite a { color: var(--accent-text); font-weight: 600; }
   .invite-hold { visibility: hidden; pointer-events: none; }
@@ -491,7 +491,7 @@
   .find { flex: 1 1 120px; min-width: 120px; max-width: 420px; }
   .find :global(.search input) { height: var(--tb-h); }
   /* Touch: inputs are 44px tall (app.css), so the buttons beside the field are too. */
-  @media (hover: none) and (pointer: coarse) { .toolbar { --tb-h: 44px; } }
+  :global(html[data-input='touch']) .toolbar { --tb-h: 44px; }
   .vr { width: 1px; height: 18px; margin: 0 4px; background: var(--border-strong); }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; min-width: 0; }
   .filt { height: var(--tb-h); }
@@ -500,7 +500,7 @@
     background: var(--accent-dim); color: var(--accent-text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
   /* Select: the cyex-app switch. Accent track when on, with a tick on it so on reads as on. */
-  .switch { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 2px;
+  .switch { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding: 0 2px;
     font-size: var(--t-nav); font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; }
   .switch.on { color: var(--text); font-weight: 700; }
   .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }

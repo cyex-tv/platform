@@ -146,7 +146,7 @@
   .n { margin-left: 8px; font-family: var(--font-mono); color: var(--dim); }
   .miss { color: var(--red); }
   .logins { resize: vertical; min-height: 140px; width: 100%; font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; }
-  @media (hover: none) and (pointer: coarse) { .logins { font-size: 16px; } }
+  :global(html[data-input='touch']) .logins { font-size: 16px; }
   .adm-lv.top { align-items: start; }
   .adm-lv .v .ui-input { flex: 1 1 200px; min-width: 0; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }

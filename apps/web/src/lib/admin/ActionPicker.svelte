@@ -61,9 +61,7 @@
   .none-found { margin: 0; padding: 6px var(--menu-row-pad); }
   .clear { justify-self: start; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border: 0; background: none; font: inherit; font-size: var(--t-small); color: var(--accent-text); cursor: pointer; }
   .clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  @media (hover: none) and (pointer: coarse) {
-    .find { height: var(--menu-row-touch); min-height: var(--menu-row-touch); font-size: 16px; }
-    .opt, .clear { min-height: var(--menu-row-touch); font-size: var(--t-small); }
-    .opt input { width: 16px; height: 16px; }
-  }
+  :global(html[data-input='touch']) .find { height: var(--menu-row-touch); min-height: var(--menu-row-touch); font-size: 16px; }
+  :global(html[data-input='touch']) .opt, :global(html[data-input='touch']) .clear { min-height: var(--menu-row-touch); font-size: var(--t-small); }
+  :global(html[data-input='touch']) .opt input { width: 16px; height: 16px; }
 </style>

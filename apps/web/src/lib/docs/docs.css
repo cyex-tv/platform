@@ -322,14 +322,12 @@ html:has(.docs) { scroll-behavior: smooth; }
 }
 
 /* Addition: touch. Targets reach 40px, the filter stops iOS zooming into the page. */
-@media (hover: none) and (pointer: coarse) {
-  .docs .nav-item { min-height: 44px; }
-  .docs .lang-tab, .docs .group-toggle { min-height: 40px; }
-  .docs .group-all { min-height: 40px; }
-  .docs .nav-search input { font-size: 16px; padding-block: 11px; }
-  .docs .code-copy { padding: 9px; min-width: 44px; min-height: 44px; justify-content: center; align-items: center; }
-  .docs .to-top { min-height: 44px; }
-}
+html[data-input='touch'] .docs .nav-item { min-height: 44px; }
+html[data-input='touch'] .docs .lang-tab, html[data-input='touch'] .docs .group-toggle { min-height: 40px; }
+html[data-input='touch'] .docs .group-all { min-height: 40px; }
+html[data-input='touch'] .docs .nav-search input { font-size: 16px; padding-block: 11px; }
+html[data-input='touch'] .docs .code-copy { padding: 9px; min-width: 44px; min-height: 44px; justify-content: center; align-items: center; }
+html[data-input='touch'] .docs .to-top { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .docs .nav-toc > summary::after, .docs .chev { transition: none; } }
 .docs-body:focus { outline: none; }
 
@@ -372,5 +370,5 @@ html:has(.docs) { scroll-behavior: smooth; }
   .docs .dp-panel { position: static; height: auto; overflow: visible; margin: 0 0 40px; border-left: 0; border-top: 1px solid var(--border); background: none; box-shadow: none; clip-path: none; }
   .docs .dp-label, .docs .dp-row, .docs .dp-fact { padding-inline: 0; }
 }
-@media (hover: none) and (pointer: coarse) { .docs .dp-row, .docs .dp-fact { min-height: 44px; } }
+html[data-input='touch'] .docs .dp-row, html[data-input='touch'] .docs .dp-fact { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .docs a.dp-row { transition: none; } }

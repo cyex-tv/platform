@@ -262,7 +262,7 @@
 <style>
   form { display: grid; }
   .logins { resize: vertical; min-height: 140px; width: 100%; font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; }
-  @media (hover: none) and (pointer: coarse) { .logins { font-size: 16px; } }
+  :global(html[data-input='touch']) .logins { font-size: 16px; }
   code { font-size: 12px; }
   .adm-lv .v .ui-input { flex: 1 1 200px; min-width: 0; }
   .adm-lv.top { align-items: start; }

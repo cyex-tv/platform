@@ -50,7 +50,8 @@
   .item.on { color: var(--text); font-weight: 700; }
   .item:focus-visible { outline-offset: -2px; }
   .item:active { opacity: .6; transition: none; }
-  @media (hover: none) and (pointer: coarse) { .win { min-height: 44px; } .item { min-height: 48px; } }
+  :global(html[data-input='touch']) .win { min-height: 44px; }
+  :global(html[data-input='touch']) .item { min-height: 48px; }
   @media (hover: hover) { .item:hover { background: var(--row-hover); color: var(--text); } }
   @media (forced-colors: active) { .item.on { outline: 1px solid Highlight; outline-offset: -2px; } }
 </style>

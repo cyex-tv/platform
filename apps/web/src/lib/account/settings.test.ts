@@ -5,9 +5,9 @@ const one = [{ platform: 'TWITCH' }];
 const two = [{ platform: 'TWITCH' }, { platform: 'KICK' }];
 
 describe('settings', () => {
-  it('lists Overview, Appearance, Notifications, Hidden and Billing (Account and Editors are on the profile), the current one marked', () => {
+  it('lists Overview, Appearance, Profile picture, Notifications, Hidden and Billing (Account and Editors are on the profile), the current one marked', () => {
     const rows = settingsTabs('/me/settings/hidden');
-    expect(rows.map((r) => r.label)).toEqual(['Overview', 'Appearance', 'Notifications', 'Hidden', 'Billing']);
+    expect(rows.map((r) => r.label)).toEqual(['Overview', 'Appearance', 'Profile picture', 'Notifications', 'Hidden', 'Billing']);
     expect(rows.filter((r) => r.current).map((r) => r.label)).toEqual(['Hidden']);
   });
   it('opens /me/settings on Overview, and no other tab matches it', () => {

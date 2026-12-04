@@ -187,7 +187,10 @@
     .on .box { border-color: Highlight; }
   }
 
-  @media (hover: none) and (pointer: coarse) { .opt { min-height: 44px; } .tag { height: 36px; } .tags { row-gap: 8px; } summary { min-height: 44px; } }
+  :global(html[data-input='touch']) .opt { min-height: 44px; }
+  :global(html[data-input='touch']) .tag { height: 36px; }
+  :global(html[data-input='touch']) .tags { row-gap: 8px; }
+  :global(html[data-input='touch']) summary { min-height: 44px; }
   @media (hover: hover) {
     summary:hover { color: var(--text); }
     .opt:hover { color: var(--text); }

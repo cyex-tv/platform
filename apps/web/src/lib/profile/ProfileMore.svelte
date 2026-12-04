@@ -47,7 +47,7 @@
   .item :global(.icon) { color: var(--muted); }
   .item:active { transform: scale(var(--press)); }
   .item:focus-visible { outline-offset: -2px; }
-  @media (hover: none) and (pointer: coarse) { .item { min-height: 44px; font-size: var(--t-ui); } }
+  :global(html[data-input='touch']) .item { min-height: 44px; font-size: var(--t-ui); }
   @media (hover: hover) { .item:hover { background: var(--surface-2); } }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .item { transition: background-color var(--dur-color); } }
 </style>

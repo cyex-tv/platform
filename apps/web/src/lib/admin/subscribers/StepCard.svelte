@@ -87,6 +87,6 @@
   @media (hover: hover) { .chip:hover { border-color: var(--border-strong); background: var(--surface-hover); } }
   .empty, .note { margin: 0; font-size: var(--t-fine); color: var(--dim); }
   .note { color: var(--muted); }
-  @media (hover: none) and (pointer: coarse) { .chip { min-height: 36px; } }
+  :global(html[data-input='touch']) .chip { min-height: 36px; }
   @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
 </style>

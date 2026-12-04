@@ -422,7 +422,7 @@
   .accept a { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
   .note { margin: 0; }
   .actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
-  .actions .ui-btn { min-height: 40px; }
+  .actions .ui-btn { min-height: var(--ctl-h); }
 
   /* The drop zone: a dashed hairline area, no card; it fills the column. */
   .drop { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 320px; padding: 24px;

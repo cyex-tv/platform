@@ -45,6 +45,6 @@
   .n { color: var(--muted); font-variant-numeric: tabular-nums; }
   .fact:active { opacity: .6; transition: none; }
   @media (hover: hover) { .fact:hover { border-color: var(--border-strong); background: var(--row-hover); } }
-  @media (hover: none) and (pointer: coarse) { .fact { height: 36px; } }
+  :global(html[data-input='touch']) .fact { height: 36px; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .fact > :global(svg:last-child) { transition: none; } }
 </style>

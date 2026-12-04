@@ -5,12 +5,13 @@
   //   - another account you edit with PROFILE: a small bubble asks first, naming whose paint or
   //     badge changes ("Set lumen_fox’s paint to Aurora?"), so nobody changes it by accident;
   //   - a locked one (it can't be worn until the subscription runs): the preview, never a change.
-  // A press and hold (450 ms, see hold.ts), the eye button on the tile (visible on every device,
-  // so preview never depends on knowing about the hold) and Shift+Enter on the focused tile open
-  // the preview instead, for everyone. With the question open or not, the arrow keys never change
-  // someone else's cosmetics: they only move between the tiles there.
+  // This picker is only shown to whoever can change the cosmetics (the owner or an editor), so
+  // there is no preview button: a press and hold (450 ms, see hold.ts) opens the preview, and so
+  // does Shift+Enter on the focused tile. A locked tile has nothing else to do, so a plain click
+  // opens it there, and the tile itself is a focusable button (Enter or Space) since its radio is
+  // disabled. With the question open or not, the arrow keys never change someone else's
+  // cosmetics: they only move between the tiles there.
   import Icon from '$lib/components/Icon.svelte';
-  import IconButton from '$lib/components/IconButton.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import { holdToPreview } from '$lib/cosmetics/hold';
@@ -31,7 +32,6 @@
     /** Worn now. */
     on: boolean;
     locked: boolean;
-    reward: boolean;
     /** A pick is being saved: the tiles ignore input, and keep their focus. */
     busy: boolean;
     /** The name a paint tile is drawn on (a paint's own name, or the account's). */
@@ -40,7 +40,7 @@
     why: string;
     onchoose: (id: string | null) => void;
   };
-  let { kind, item, owner, mine, on, locked, reward, busy, sample, why, onchoose }: Props = $props();
+  let { kind, item, owner, mine, on, locked, busy, sample, why, onchoose }: Props = $props();
 
   const group = $derived(kind);
   const intent = $derived(clickIntent({ mine, editor: !mine, locked }));
@@ -78,6 +78,12 @@
     }
     onchoose(item?.id ?? null);
   }
+  /** A locked tile's own keys: its radio is disabled, so the tile is the button. */
+  function lockedKey(e: KeyboardEvent) {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    if (!busy) preview();
+  }
   function keydown(e: KeyboardEvent) {
     if (busy && !asks && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
       // The tiles wait, but focus stays where it is (a disabled radio would drop it to the page).
@@ -102,7 +108,21 @@
 </script>
 
 {#snippet tile(pp: Record<string | symbol, unknown> | null, cp: Record<string | symbol, unknown> | null)}
-  <div class="opt" class:on class:locked {@attach item ? holdToPreview(preview) : undefined}>
+  <!-- A locked tile is a button (role set only then); its radio is disabled. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="opt"
+    class:on
+    class:locked
+    {@attach item ? holdToPreview(preview) : undefined}
+    role={locked ? 'button' : undefined}
+    tabindex={locked ? 0 : undefined}
+    aria-label={locked ? `${label}, ${why.toLowerCase()}. Opens a preview.` : undefined}
+    aria-haspopup={locked ? 'dialog' : undefined}
+    aria-expanded={locked ? pv : undefined}
+    onkeydown={locked ? lockedKey : undefined}
+    {...locked ? anchor(pp) : {}}
+  >
     <!-- The keys are the radio's (keydown below); this catches the pointer, including on a locked tile whose radio is disabled. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <label class="main" onclick={click} title={locked ? `${why}: ${mine ? 'you own it, and can show it again once you subscribe.' : 'they keep it, and it shows again once they subscribe.'}` : undefined}>
@@ -134,19 +154,6 @@
         </span>
       {/if}
     </label>
-    {#if item}
-      <IconButton
-        class="peek"
-        icon="eye"
-        size="s"
-        label="Preview {label}"
-        tabindex={locked ? 0 : -1}
-        aria-haspopup="dialog"
-        aria-expanded={pv}
-        onclick={preview}
-        {...locked ? anchor(pp) : {}}
-      />
-    {/if}
   </div>
 {/snippet}
 
@@ -173,8 +180,8 @@
 
 <div class="cell">
   {#if item}
-    <CosmeticPreview {kind} paint={kind === 'paint' ? (item as Paint) : null} badge={kind === 'badge' ? (item as Badge) : null} name={owner} {mine}
-      how={on ? 'worn' : 'owned'} {locked} {reward} bind:open={pv} align="end">
+    <CosmeticPreview {kind} paint={kind === 'paint' ? (item as Paint) : null} badge={kind === 'badge' ? (item as Badge) : null} name={owner}
+      {locked} bind:open={pv} align="end">
       {#snippet trigger(pp)}{@render asked(pp)}{/snippet}
     </CosmeticPreview>
   {:else}
@@ -208,9 +215,7 @@
   .locked .paint { opacity: .7; }
   .why { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-fine); font-weight: 500; color: var(--dim); }
   .why :global(svg) { flex: none; }
-  /* The eye: always there (so preview never depends on knowing about the hold), quiet until hovered. */
-  .opt :global(.peek) { flex: none; margin-right: 4px; color: var(--dim); position: relative; z-index: 1; }
-  @media (hover: hover) { .opt:hover { color: var(--text); } .opt:hover :global(.peek) { color: var(--text); } }
-  .opt:has(:global(.peek):focus-visible) { outline: none; }
+  @media (hover: hover) { .opt:hover { color: var(--text); } }
+  .opt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   @media (forced-colors: active) { .on .dot::after { background: Highlight; } .on .dot { border-color: Highlight; } }
 </style>

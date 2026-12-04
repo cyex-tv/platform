@@ -52,7 +52,7 @@
 .adm-shell .adm-toolbar .ui-input, .adm-shell .adm-toolbar select.ui-input { height: var(--ctl-h); min-height: var(--ctl-h); font-size: var(--t-small); }
 .adm-shell .adm-toolbar > .ui-btn, .adm-shell .adm-toolbar > form > .ui-btn { height: var(--ctl-h); min-height: var(--ctl-h); }
 .adm-shell .adm-toolbar .adm-find { flex: 1 1 200px; max-width: 420px; }
-@media (hover: none) and (pointer: coarse) { .adm-shell .adm-toolbar .ui-input, .adm-shell .adm-toolbar select.ui-input { font-size: 16px; } }
+html[data-input='touch'] .adm-shell .adm-toolbar .ui-input, html[data-input='touch'] .adm-shell .adm-toolbar select.ui-input { font-size: 16px; }
 .adm-toolbar .grow { flex: 1 1 220px; min-width: 0; }
 .adm-find { position: relative; display: flex; align-items: center; min-width: 0; }
 .adm-find > svg { position: absolute; left: 11px; color: var(--dim); pointer-events: none; }
@@ -105,7 +105,7 @@
 /* A count after a page title ("Badges  12"), as the browse page's "Emotes 285 emotes". */
 .adm-count { margin-left: 10px; font-size: var(--t-nav); font-weight: 500; letter-spacing: 0; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-@media (hover: none) and (pointer: coarse) { .adm-table td { height: 48px; } }
+html[data-input='touch'] .adm-table td { height: 48px; }
 
 /* ======== Round 2: the Workspace / Inspector language on every admin page ========
    .adm-num      mono, tabular numbers: counts, prices, dates, ids

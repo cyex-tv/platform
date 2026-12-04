@@ -397,7 +397,7 @@
   .tl { display: inline-grid; }
   .tl::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; }
   @media (hover: hover) { .tabs a:hover { color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .tabs a { height: 44px; } }
+  :global(html[data-input='touch']) .tabs a { height: 44px; }
   /* A phone: words only, so more tabs show before the row has to scroll. */
   @media (max-width: 479.98px) { .tabs { gap: 0; } .tabs a :global(svg) { display: none; } }
 
@@ -406,7 +406,7 @@
   .parts a { display: inline-flex; align-items: center; min-height: var(--ctl-s); color: var(--muted); font-weight: 600; text-decoration: none; }
   @media (hover: hover) { .parts a:hover { color: var(--text); } }
   .parts a:active { opacity: .6; }
-  @media (hover: none) and (pointer: coarse) { .parts a { min-height: 44px; } }
+  :global(html[data-input='touch']) .parts a { min-height: 44px; }
   .part { display: grid; gap: 8px; min-width: 0; scroll-margin-top: calc(var(--adm-top, var(--top-h)) + 100px); }
   @media (max-width: 899.98px), (max-height: 599.98px) { .part { scroll-margin-top: calc(var(--adm-top, var(--top-h)) + 56px); } }
   .part:empty { display: none; }

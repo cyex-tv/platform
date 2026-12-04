@@ -67,7 +67,7 @@
     <LinkRows
       items={[
         { href: '/me/sets', label: 'Larger personal emote set', hint: 'More room for your own emotes', icon: 'layers' },
-        { href: session.me ? sectionHref(session.me.id, 'avatar') : '/me/cosmetics', label: 'Animated profile pictures', hint: 'Pick one on your profile', icon: 'circle-user' },
+        { href: '/me/settings/picture', label: 'Animated profile pictures', hint: 'Pick one in your settings', icon: 'circle-user' },
         { href: session.me ? sectionHref(session.me.id, 'cosmetics') : '/me/cosmetics', label: 'Subscriber badges', hint: 'More as your months add up', icon: 'badge' },
         { href: session.me ? sectionHref(session.me.id, 'cosmetics') : '/me/cosmetics', label: 'Subscriber namepaints', hint: 'More as your months add up', icon: 'brush' },
       ]}

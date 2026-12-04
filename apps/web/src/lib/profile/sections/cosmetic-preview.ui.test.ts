@@ -57,7 +57,7 @@ describe('the picker on your own profile', () => {
     expect(panel.textContent).toMatch(/Winter pack/);
     expect(selects()).toBe(0);
   });
-  it('opens the preview on Shift+Enter and from the eye button', async () => {
+  it('opens the preview on Shift+Enter, and has no preview button on any tile', async () => {
     fresh();
     const user = userEvent.setup();
     render(CosmeticsPicker, { accountId: 'own3', mine: true, name: 'lumen_fox' });
@@ -67,8 +67,7 @@ describe('the picker on your own profile', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(await radio(/Sunset/));
-    await user.click(screen.getByRole('button', { name: 'Preview Early' }));
-    await screen.findByRole('dialog', { name: 'Badge preview' });
+    expect(screen.queryAllByRole('button', { name: /^Preview/ })).toHaveLength(0);
     expect(selects()).toBe(0);
   });
   it('keeps focus on the tile that is now current after an arrow key, also while it saves', async () => {
@@ -106,7 +105,18 @@ describe('the picker on your own profile', () => {
     expect(aurora.disabled).toBe(true);
     await user.click(aurora.closest('label')!);
     const panel = await screen.findByRole('dialog', { name: 'Paint preview' });
-    expect(panel.textContent).toMatch(/Locked/);
+    expect(panel.textContent).toMatch(/Needs a running subscription/);
+    expect(selects()).toBe(0);
+  });
+  it('previews a locked one from the keyboard: the tile is a button that Enter opens', async () => {
+    fresh();
+    const user = userEvent.setup();
+    render(CosmeticsPicker, { accountId: 'own6', mine: true, name: 'lumen_fox' });
+    await radio(/Aurora/);
+    const tile = screen.getByRole('button', { name: /^Aurora, .*Opens a preview\.$/ });
+    tile.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('dialog', { name: 'Paint preview' });
     expect(selects()).toBe(0);
   });
 });
@@ -177,8 +187,9 @@ describe('the Cosmetics tab as seen by someone who is not an editor', () => {
     render(ShownCosmetics, { accountId: 'pub1', name: 'quietoak', seed: { paint: paint('P1', 'Sunset'), badge: badge('B1', 'Early'), nameColor: null } as any });
     await user.click(await screen.findByRole('button', { name: 'Preview paint: Sunset' }));
     const panel = await screen.findByRole('dialog', { name: 'Paint preview' });
-    expect(panel.textContent).toMatch(/wears it in chat/);
-    expect(panel.textContent).not.toMatch(/Owned/);
+    expect(panel.textContent).not.toMatch(/Worn|wears it in chat|Owned/);
+    expect(panel.textContent).not.toMatch(/Not in the shop/);
+    expect(panel.textContent).toMatch(/Winter pack/);
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Preview badge: Early' }));
     await screen.findByRole('dialog', { name: 'Badge preview' });

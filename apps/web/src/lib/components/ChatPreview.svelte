@@ -186,5 +186,5 @@
   .pause { margin-left: auto; min-height: 40px; padding: 0 8px; border: 0; background: none; font: inherit; font-size: var(--t-small);
     color: var(--muted); border-radius: var(--radius-btn); cursor: pointer; }
   @media (hover: hover) { .pause:hover { color: var(--text); } }
-  @media (hover: none) and (pointer: coarse) { .pause { min-height: 44px; padding: 0 12px; } }
+  :global(html[data-input='touch']) .pause { min-height: 44px; padding: 0 12px; }
 </style>
