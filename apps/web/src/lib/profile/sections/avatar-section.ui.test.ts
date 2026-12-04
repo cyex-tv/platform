@@ -105,4 +105,12 @@ describe('the Profile picture tab', () => {
     render(AvatarSection);
     expect((await screen.findByTestId('avatar-blocked')).textContent).toMatch("You can't upload profile pictures anymore.");
   });
+
+  it('labels a failed picture short, with the reason on the label', async () => {
+    gql.mockResolvedValue({ myAvatars: mine({ pictures: [pic(1), { ...pic(2), state: 'FAILED', error: 'The file is damaged.' }] }) });
+    render(AvatarSection);
+    const label = await screen.findByText('Failed');
+    expect(label.getAttribute('title')).toBe('The file is damaged.');
+    expect(screen.queryByText("Couldn't process")).toBeNull();
+  });
 });

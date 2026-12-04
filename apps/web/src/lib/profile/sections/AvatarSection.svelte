@@ -63,7 +63,7 @@
 
   function stateLine(p: Picture): string {
     if (p.state === 'PROCESSING') return 'Processing';
-    if (p.state === 'FAILED') return "Couldn't process";
+    if (p.state === 'FAILED') return 'Failed';
     return date(p.createdAt);
   }
 </script>
@@ -164,7 +164,7 @@
               {@const on = p.id === mine.currentId}
               <li class="tile" class:on>
                 <button class="pic" type="button" aria-pressed={on}
-                  aria-label={on ? `Picture from ${date(p.createdAt)}, in use` : `Use picture from ${date(p.createdAt)}`}
+                  aria-label={on ? `Picture from ${date(p.createdAt)}, in use` : p.state === 'FAILED' ? `Picture from ${date(p.createdAt)}, ${p.error ?? "couldn't be processed"}` : `Use picture from ${date(p.createdAt)}`}
                   disabled={!mine.subscribed || p.state !== 'READY' || avatars.busy !== null}
                   title={p.state === 'FAILED' ? (p.error ?? "Couldn't process this picture.") : undefined}
                   onclick={() => !on && pick(p.id)}>
@@ -176,7 +176,7 @@
                   {#if on}<span class="tick" aria-hidden="true"><Icon name="check" size={12} /></span>{/if}
                 </button>
                 <span class="foot">
-                  <span class="when" class:bad={p.state === 'FAILED'}>{on ? (mine.subscribed ? 'In use' : 'Chosen') : stateLine(p)}</span>
+                  <span class="when" class:bad={p.state === 'FAILED'} title={p.state === 'FAILED' ? (p.error ?? "Couldn't process this picture.") : undefined}>{on ? (mine.subscribed ? 'In use' : 'Chosen') : stateLine(p)}</span>
                   <Confirm small label="Delete" confirm={on ? `Click again: your ${platform} picture shows instead` : 'Click again to delete'} busy={avatars.busy !== null} onconfirm={() => del(p)}>
                     {#snippet trigger(props)}
                       <button class="ui-btn ghost small del" type="button" {...props} aria-label="Delete picture from {date(p.createdAt)}" title="Delete" disabled={avatars.busy !== null}><Icon name="trash" size={14} /></button>
