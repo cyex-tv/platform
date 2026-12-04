@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
-use crate::catalog::{db_error, holds, not_found, parse_id, require_any};
+use crate::catalog::{db_error, holds, holds_any, not_found, parse_id, require_any};
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::paddle::{self, PaddleError, SignatureError};
@@ -576,7 +576,7 @@ pub async fn items(
                 "Sign in to use this.",
             )
         })?;
-        require_any(&mut conn, caller, &[permissions::SHOP_MANAGE]).await?;
+        require_any(&mut conn, caller, ITEM_STAFF).await?;
     }
     let manager = all || is_manager(&mut conn, caller).await?;
     let rows = db::items(&mut conn, (!all).then(Utc::now))
@@ -592,9 +592,18 @@ pub async fn items(
     .await
 }
 
+/// Who sees every shop item as staff: `shop.manage`, `shop.items_view`, and the finer write
+/// permissions, which pass the read check of their own area.
+const ITEM_STAFF: &[&str] = &[
+    permissions::SHOP_MANAGE,
+    permissions::SHOP_ITEMS_VIEW,
+    permissions::SHOP_ITEMS_EDIT,
+    permissions::SHOP_ITEMS_DELETE,
+];
+
 async fn is_manager(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<bool> {
     match caller {
-        Some(c) => holds(conn, c, permissions::SHOP_MANAGE).await,
+        Some(c) => holds_any(conn, c, ITEM_STAFF).await,
         None => Ok(false),
     }
 }
@@ -637,7 +646,12 @@ async fn item_write(
 ) -> ApiResult<ShopItem> {
     let checked = item_input(input)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_MANAGE]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::SHOP_MANAGE, permissions::SHOP_ITEMS_EDIT],
+    )
+    .await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     check_exist(&mut tx, &checked.bundle).await?;
@@ -725,7 +739,12 @@ pub async fn update_item(
 pub async fn delete_item(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::SHOP_MANAGE]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::SHOP_MANAGE, permissions::SHOP_ITEMS_DELETE],
+    )
+    .await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     if !db::delete_item(&mut tx, id).await.map_err(db_error)? {

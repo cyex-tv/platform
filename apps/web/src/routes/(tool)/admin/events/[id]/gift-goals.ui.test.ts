@@ -161,10 +161,17 @@ describe('the Gift goals tab', () => {
     await waitFor(() => expect(screen.getByRole('list', { name: 'Gift goals' }).querySelectorAll(':scope > li')).toHaveLength(1));
   });
 
-  it('says it needs events.manage instead of failing', async () => {
+  it('events.gift_goals alone is enough to set goals up', async () => {
+    perms.has.add('events.gift_goals');
+    render(GiftGoalsTab, { event: EVENT as never });
+    await waitFor(() => expect(calls.some((c) => c.op === 'EventGiftGoals')).toBe(true));
+    expect(screen.queryByText(/need the events.gift_goals permission/)).toBeNull();
+  });
+
+  it('says it needs events.gift_goals instead of failing', async () => {
     perms.has.add('events.grant');
     render(GiftGoalsTab, { event: EVENT as never });
-    expect(await screen.findByText(/need the events.manage permission/)).toBeTruthy();
+    expect(await screen.findByText(/need the events.gift_goals permission/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Add/ })).toBeNull();
     expect(calls.some((c) => c.op === 'EventGiftGoals')).toBe(false);
   });

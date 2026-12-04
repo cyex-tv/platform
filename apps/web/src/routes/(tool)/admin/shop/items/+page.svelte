@@ -1,6 +1,6 @@
 <script lang="ts">
   import Dialog from '$lib/components/Dialog.svelte';
-  // Admin: every shop item, hidden and scheduled ones too (shop.manage), as a contact sheet: the
+  // Admin: every shop item, hidden and scheduled ones too (shop.manage or a finer item permission), as a contact sheet: the
   // picture, the name, the price and the state as a flag word (on sale, hidden, scheduled, ended,
   // sold out). The picked
   // item (?item=<id>) opens in the inspector with its facts and Edit, View, Delete. New item and
@@ -26,6 +26,8 @@
     centsFrom, centsText, fromLocalInput, ITEM_STATE_TEXT, itemState, price, staffMessage, toLocalInput,
   } from '$lib/shop/shop';
   import Gate from '$lib/shop/Gate.svelte';
+  import { ITEM_PERMISSIONS } from '$lib/admin/permissions';
+  import { canAny } from '$lib/tool/can-any';
   import Confirm from '$lib/tool/Confirm.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -147,6 +149,9 @@
     }
   }
 
+  const mayEdit = $derived(canAny('shop.manage', 'shop.items_edit'));
+  const mayDelete = $derived(canAny('shop.manage', 'shop.items_delete'));
+
   async function remove(item: ShopItemFieldsFragment) {
     busy = true;
     try {
@@ -192,11 +197,11 @@
 
 <svelte:window {onkeydown} />
 
-<Gate permission="shop.manage">
+<Gate permission="shop.manage" any={ITEM_PERMISSIONS.slice(1)}>
 <Split label="Shop item" open={!!picked} onclose={() => pick(null)}>
   <Bar title="Shop items" count={L.data ? plural(L.data.items.length, 'item', 'items') : null}>
     {#snippet actions()}
-      <button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => L.data && edit(null, L.data.catalog)}><Icon name="plus" size={15} />New item</button>
+      {#if mayEdit}<button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => L.data && edit(null, L.data.catalog)}><Icon name="plus" size={15} />New item</button>{/if}
     {/snippet}
     {#snippet tools()}
       <label class="adm-find grow">
@@ -214,7 +219,7 @@
       {#if !d.items.length}
         <State title="No shop items yet.">
           Create your first item by selecting cosmetics, setting a price, and adding its Polar product ID or Paddle price ID.
-          {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => edit(null, d.catalog)}>New item</button>{/snippet}
+          {#snippet actions()}{#if mayEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null, d.catalog)}>New item</button>{/if}{/snippet}
         </State>
       {:else if !rows.length}
         <State title="Nothing matches.">No items match that name.</State>
@@ -286,11 +291,11 @@
         </section>
         <section class="adm-sec">
           <div class="adm-acts row">
-            {#if st !== 'deleted'}
+            {#if st !== 'deleted' && mayEdit}
               <button class="ui-btn secondary small" type="button" onclick={() => edit(i, L.data!.catalog)}><Icon name="pencil" size={14} />Edit</button>
             {/if}
             <a class="ui-btn ghost small" href="/shop?item={encodeURIComponent(i.id)}">View in shop</a>
-            {#if st !== 'deleted'}
+            {#if st !== 'deleted' && mayDelete}
               <Confirm small label="Delete" confirm="Click again to delete" {busy} onconfirm={() => remove(i)} />
             {/if}
           </div>

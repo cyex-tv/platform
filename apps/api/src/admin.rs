@@ -89,6 +89,23 @@ async fn require(conn: &mut PgConnection, caller: &Caller, permission: &str) -> 
     Ok(actor)
 }
 
+/// The actor, if they hold one of `any`: `roles.manage` and the finer permission of the area.
+async fn require_one_of(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    any: &[&str],
+) -> ApiResult<Actor> {
+    let actor = actor(conn, caller).await?;
+    if !any.iter().any(|p| actor.holds(p)) {
+        return Err(forbidden(&match any {
+            [one] => format!("Requires {one}."),
+            [init @ .., last] => format!("Requires {} or {last}.", init.join(", ")),
+            [] => "Missing a required permission.".to_owned(),
+        }));
+    }
+    Ok(actor)
+}
+
 /// The actor, if they may give and take roles: `roles.manage` or `roles.assign`.
 async fn assigner(conn: &mut PgConnection, caller: &Caller) -> ApiResult<Actor> {
     let actor = actor(conn, caller).await?;
@@ -340,11 +357,21 @@ async fn load(conn: &mut PgConnection, id: Uuid) -> ApiResult<roles::Role> {
 
 // Reads
 
-/// Every role, most senior first. Needs `roles.manage` or `roles.assign`. The top role is listed
-/// to its holders (the owners) only.
+/// Every role, most senior first. Needs `roles.manage`, `roles.assign` or `roles.limits` (whose
+/// holders pick the role to set limits on). The top role is listed to its holders (the owners)
+/// only.
 pub async fn list(state: &AppState, caller: &Caller) -> ApiResult<Vec<Role>> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let actor = assigner(&mut conn, caller).await?;
+    let actor = require_one_of(
+        &mut conn,
+        caller,
+        &[
+            permissions::ROLES_MANAGE,
+            permissions::ROLES_ASSIGN,
+            permissions::ROLES_LIMITS,
+        ],
+    )
+    .await?;
     let mut out = Vec::new();
     for role in roles::list(&mut conn).await.map_err(db_error)? {
         if role.is(roles::SYSTEM_ROOT) && !caller.owner {
@@ -1033,10 +1060,13 @@ pub fn parse_limits(input: &[RoleLimitInput]) -> ApiResult<RoleOverrides> {
     Ok(out)
 }
 
+/// Who may see and set role limits: `roles.manage` and `roles.limits`.
+const LIMITS: &[&str] = &[permissions::ROLES_MANAGE, permissions::ROLES_LIMITS];
+
 /// The defaults every account gets without a role that sets otherwise. Needs `roles.manage`.
 pub async fn limit_defaults(state: &AppState, caller: &Caller) -> ApiResult<Vec<RoleLimit>> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    require(&mut conn, caller, permissions::ROLES_MANAGE).await?;
+    require_one_of(&mut conn, caller, LIMITS).await?;
     Ok(limit_view(&state.limits.rates, &RoleOverrides::new()))
 }
 
@@ -1044,7 +1074,7 @@ pub async fn limit_defaults(state: &AppState, caller: &Caller) -> ApiResult<Vec<
 pub async fn role_limits(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Vec<RoleLimit>> {
     let id = parse_id(id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    require(&mut conn, caller, permissions::ROLES_MANAGE).await?;
+    require_one_of(&mut conn, caller, LIMITS).await?;
     load_visible(&mut conn, caller, id).await?;
     let stored = roles::limits(&mut conn, id).await.map_err(db_error)?;
     Ok(limit_view(
@@ -1067,7 +1097,7 @@ pub async fn set_limits(
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     lock(&mut tx).await?;
-    let actor = require(&mut tx, caller, permissions::ROLES_MANAGE).await?;
+    let actor = require_one_of(&mut tx, caller, LIMITS).await?;
     let role = load_visible(&mut tx, caller, id).await?;
     not_root(&role)?;
     actor.may_edit(role.id, role.position).map_err(rule)?;
@@ -1108,7 +1138,12 @@ pub async fn set_limits(
 /// `emotes.avif_backfill_started`; the worker audits each batch. Returns the first batch's job ID.
 pub async fn start_avif_backfill(state: &AppState, caller: &Caller) -> ApiResult<String> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    crate::catalog::require_any(&mut conn, caller, &[permissions::ROLES_MANAGE]).await?;
+    crate::catalog::require_any(
+        &mut conn,
+        caller,
+        &[permissions::ROLES_MANAGE, permissions::SITE_BACKFILL],
+    )
+    .await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     // Two starts at once: the second waits here and then sees the first's job.
     sqlx::query("SELECT pg_advisory_xact_lock($1)")

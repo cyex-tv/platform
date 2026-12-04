@@ -212,6 +212,37 @@ describe('the Details tab: banner and claim window', () => {
   });
 });
 
+describe('the finer event permissions on the Details tab', () => {
+  it('events.edit saves and publishes but cannot delete', async () => {
+    perms.has.add('events.edit');
+    state.url = new URL('http://localhost/admin/events/E1');
+    EVENT.holderCount = 0;
+    render(Page);
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    EVENT.holderCount = 2;
+  });
+
+  it('events.delete deletes but cannot edit', async () => {
+    perms.has.add('events.delete');
+    state.url = new URL('http://localhost/admin/events/E1');
+    EVENT.holderCount = 0;
+    render(Page);
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    EVENT.holderCount = 2;
+  });
+
+  it('events.view reads the event with no buttons', async () => {
+    perms.has.add('events.view');
+    state.url = new URL('http://localhost/admin/events/E1');
+    render(Page);
+    await screen.findByRole('textbox', { name: /Title/ });
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+});
+
 describe('the Set tab', () => {
   it('warns that holders see changes, and links to the set editor', async () => {
     state.url = new URL('http://localhost/admin/events/E1?s=set');

@@ -82,7 +82,17 @@ pub async fn notes(
 ) -> ApiResult<Vec<StaffNote>> {
     let account_id = parse_id(account_id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    require_any(&mut conn, caller, &[permissions::USERS_NOTES]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[
+            permissions::USERS_NOTES,
+            permissions::USERS_NOTES_VIEW,
+            permissions::USERS_NOTES_ADD,
+            permissions::USERS_NOTES_DELETE,
+        ],
+    )
+    .await?;
     Ok(staff::notes(&mut conn, account_id, LIMIT)
         .await
         .map_err(db_error)?
@@ -101,7 +111,12 @@ pub async fn add_note(
     let body = note_body(body)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    require_any(&mut tx, caller, &[permissions::USERS_NOTES]).await?;
+    require_any(
+        &mut tx,
+        caller,
+        &[permissions::USERS_NOTES, permissions::USERS_NOTES_ADD],
+    )
+    .await?;
     live_account(&mut tx, account_id).await?;
     let note = staff::add_note(&mut tx, account_id, caller.account_id, &body)
         .await
@@ -124,7 +139,12 @@ pub async fn delete_note(state: &AppState, caller: &Caller, id: &str) -> ApiResu
     let id = parse_id(id)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
-    require_any(&mut tx, caller, &[permissions::USERS_NOTES]).await?;
+    require_any(
+        &mut tx,
+        caller,
+        &[permissions::USERS_NOTES, permissions::USERS_NOTES_DELETE],
+    )
+    .await?;
     let Some(note) = staff::note(&mut tx, id).await.map_err(db_error)? else {
         return Ok(false);
     };

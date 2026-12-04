@@ -11,6 +11,7 @@
   import { ADMIN_ORDERS, AUDIT, REPORT_QUEUE, REVIEW_QUEUE, START_AVIF_BACKFILL } from '$lib/queries';
   import { pictureFor, ready, size } from '$lib/emote';
   import { display } from '$lib/dpr.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can } from '$lib/tool/session.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import { ApiError } from '$lib/api';
@@ -27,7 +28,7 @@
   const reports = review || can('emotes.takedown') || can('reports.manage');
   const auditOk = can('audit.view');
   const ordersOk = can('shop.orders');
-  const maintenance = can('roles.manage');
+  const maintenance = canAny('roles.manage', 'site.backfill');
 
   // The open-ticket counts come from the admin layout, which already asks for them for the rail.
   const shared = adminCounts();

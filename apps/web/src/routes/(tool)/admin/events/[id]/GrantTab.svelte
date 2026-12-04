@@ -9,6 +9,7 @@
   import type { AdminEventFieldsFragment, GrantEventSetListMutation, Platform } from '$lib/gql/graphql';
   import { GRANT_EVENT_SET, GRANT_EVENT_SET_LIST } from '$lib/queries';
   import { notify } from '$lib/tool/notices.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can } from '$lib/tool/session.svelte';
 
   let { event, ongranted }: { event: AdminEventFieldsFragment; ongranted: () => void } = $props();
@@ -132,7 +133,7 @@
   <section class="adm-flat" aria-labelledby="g-code">
     <h2 class="adm-label" id="g-code">Redeem codes</h2>
     <p class="ui-hint">A code batch can give this set too, with the event’s badges and paints.</p>
-    {#if can('codes.manage')}
+    {#if canAny('codes.manage', 'codes.create')}
       <p><a class="ui-btn secondary small" href="/admin/shop/codes?event={encodeURIComponent(event.id)}">Make a code batch</a></p>
     {/if}
     {#if !live}<p class="ui-hint">The event has ended; holders keep their set, and staff can still grant it.</p>{/if}

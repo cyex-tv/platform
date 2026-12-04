@@ -7,6 +7,7 @@ import { session } from '$lib/tool/session.svelte';
 
 /** A permission of the signed-in account (an account read without its permissions has none). */
 const can = (p: string) => (session.me?.permissions ?? []).includes(p);
+const canAny = (...p: string[]) => p.some(can);
 import type { CardEmote } from '../EmoteTile.svelte';
 
 export type MenuExtras = {
@@ -45,5 +46,5 @@ export function deleteRule(): (e: Pick<CardEmote, 'owner'>) => boolean {
 
 /** Staff who may change this kind of set's emotes (the set editor's rule). */
 export function staffEditsSet(kind: string | null | undefined): boolean {
-  return can('sets.edit_any') || (kind === 'GLOBAL' && can('global_set.edit')) || (kind === 'EVENT' && can('events.manage'));
+  return canAny('sets.edit_any', 'sets.edit_entries') || (kind === 'GLOBAL' && can('global_set.edit')) || (kind === 'EVENT' && canAny('events.manage', 'events.edit'));
 }

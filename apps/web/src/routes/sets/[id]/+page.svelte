@@ -31,7 +31,8 @@
   import { filterMembers, fillPercent } from '$lib/sets/public';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
-  import { can, session } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
+  import { session } from '$lib/tool/session.svelte';
   import type { PublicSetQuery, SetEditorsQuery } from '$lib/gql/graphql';
   import CloneDialog from './CloneDialog.svelte';
   import InlineRename from '$lib/sets/InlineRename.svelte';
@@ -110,7 +111,7 @@
   $effect(() => {
     const id = s?.id;
     if (!id || !session.me) return;
-    if (!mine && !can('sets.edit_any')) return;
+    if (!mine && !canAny('sets.edit_any', 'sets.edit_entries')) return;
     let gone = false;
     gql(SET_EDITORS, { id })
       .then((r) => {

@@ -33,7 +33,7 @@ use crate::views::time;
 /// Longest staff note.
 pub const NOTE_MAX: usize = 200;
 
-const MANAGE: &[&str] = &[permissions::EVENTS_MANAGE];
+const MANAGE: &[&str] = &[permissions::EVENTS_MANAGE, permissions::EVENTS_GIFT_GOALS];
 
 // Checks (pure)
 

@@ -1834,3 +1834,43 @@ async fn badges_made_before_the_ladder_are_made_again() {
     assert_eq!(w.transcode_jobs().await, before + 2);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn cosmetics_delete_only_deletes() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let maker = w.staff("1401", &["cosmetics.manage"]).await;
+    let deleter = w.staff("1402", &["cosmetics.delete"]).await;
+    let paint = w.paint(&maker, "To delete").await;
+
+    // Only cosmetics.delete: can't make or change a paint ...
+    assert_eq!(
+        code(
+            &w.gql(
+                Some(&deleter),
+                CREATE_PAINT,
+                json!({ "p": gradient("Nope") })
+            )
+            .await
+        ),
+        "forbidden"
+    );
+    assert_eq!(
+        code(
+            &w.gql(
+                Some(&deleter),
+                UPDATE_PAINT,
+                json!({ "id": paint, "p": gradient("Nope") })
+            )
+            .await
+        ),
+        "forbidden"
+    );
+    // ... but deletes one.
+    let r = w
+        .gql(Some(&deleter), DELETE_PAINT, json!({ "id": paint }))
+        .await;
+    assert_eq!(r["data"]["deletePaint"], true, "{r}");
+    w.db.close().await;
+}

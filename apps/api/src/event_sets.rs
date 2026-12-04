@@ -40,10 +40,14 @@ pub const EVENTS_MAX: i64 = 200;
 /// The most logins or IDs one list grant takes.
 pub const LIST_GRANT_MAX: usize = 1000;
 
-const MANAGE: &[&str] = &[permissions::EVENTS_MANAGE];
+const EDIT: &[&str] = &[permissions::EVENTS_MANAGE, permissions::EVENTS_EDIT];
+const DELETE: &[&str] = &[permissions::EVENTS_MANAGE, permissions::EVENTS_DELETE];
 const GRANT: &[&str] = &[permissions::EVENTS_GRANT];
 const STAFF: &[&str] = &[
     permissions::EVENTS_MANAGE,
+    permissions::EVENTS_VIEW,
+    permissions::EVENTS_EDIT,
+    permissions::EVENTS_DELETE,
     permissions::EVENTS_GRANT,
     permissions::EVENTS_REVOKE,
 ];
@@ -455,7 +459,7 @@ pub async fn create_event(
     }
     let gives = bundle(&input.badge_ids, &input.paint_ids, true)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, MANAGE).await?;
+    require_any(&mut conn, caller, EDIT).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     check_exist(&mut tx, &gives).await?;
@@ -520,7 +524,7 @@ pub async fn update_event(
         )?),
     };
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, MANAGE).await?;
+    require_any(&mut conn, caller, EDIT).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = load(&mut tx, id).await?;
@@ -616,7 +620,7 @@ fn audit_view(r: &EventRow) -> serde_json::Value {
 pub async fn delete_event(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, MANAGE).await?;
+    require_any(&mut conn, caller, DELETE).await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let Some(row) = db::get(&mut tx, id).await.map_err(db_error)? else {

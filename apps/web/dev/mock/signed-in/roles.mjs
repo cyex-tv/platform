@@ -49,15 +49,15 @@ export function signedInRoles(op, body, v, ADMIN) {
       return { data: { updateRole: roleOut(r) } };
     }
     case 'LimitDefaults':
-      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires roles.limits.', 'forbidden');
       return { data: { limitDefaults: limitsOut() } };
     case 'RoleLimits': {
-      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires roles.limits.', 'forbidden');
       if (!ROLES.some((x) => x.id === v.id)) return err('Not found.', 'not_found');
       return { data: { roleLimits: limitsOut(ROLE_LIMITS[v.id]) } };
     }
     case 'SetRoleLimits': {
-      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires roles.limits.', 'forbidden');
       const r = ROLES.find((x) => x.id === v.id);
       if (!r) return err('Not found.', 'not_found');
       if (r.builtIn === 'ROOT') return err('This is a built-in role; it can’t be changed this way.', 'built_in_role');

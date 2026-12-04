@@ -21,8 +21,11 @@
     limit?: number;
     /** Reports the count, for a tab label. */
     oncount?: (n: number) => void;
+    /** Without these the add field or the Delete buttons are left out (default: both shown). */
+    mayAdd?: boolean;
+    mayDelete?: boolean;
   };
-  let { key, load, add, remove, placeholder, limit = 5, oncount }: Props = $props();
+  let { key, load, add, remove, placeholder, limit = 5, oncount, mayAdd = true, mayDelete = true }: Props = $props();
   const MAX = 2000;
   const uid = $props.id();
 
@@ -91,6 +94,7 @@
   }
 </script>
 
+{#if mayAdd}
 <form class="add" onsubmit={submit}>
   <label class="sr-only" for="{uid}-body">Staff note</label>
   <textarea id="{uid}-body" class="ui-input" rows="2" maxlength={MAX} bind:value={body} bind:this={field} {placeholder}></textarea>
@@ -99,6 +103,7 @@
     <button class="ui-btn secondary small" type="submit" disabled={busy || !body.trim()}>{busy ? 'Saving…' : 'Add note'}</button>
   </div>
 </form>
+{/if}
 {#if problem || !notes}
   <PanelState problem={problem} what="notes" onretry={fetchNotes} />
 {:else if notes.length === 0}
@@ -111,7 +116,7 @@
           <p class="body">{n.body}</p>
           <span class="ui-hint"><AccountLink id={n.authorId} /> · <span class="ui-num">{dateTime(n.createdAt)}</span></span>
         </div>
-        {#if n.authorId === session.me?.id}<Confirm small label="Delete" confirm="Click again" onconfirm={() => drop(n)} />{/if}
+        {#if mayDelete && n.authorId === session.me?.id}<Confirm small label="Delete" confirm="Click again" onconfirm={() => drop(n)} />{/if}
       </li>
     {/each}
   </ul>

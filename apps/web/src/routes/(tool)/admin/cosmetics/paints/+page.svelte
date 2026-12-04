@@ -29,9 +29,11 @@
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can, session } from '$lib/tool/session.svelte';
 
   const manage = $derived(can('cosmetics.manage'));
+  const mayDelete = $derived(canAny('cosmetics.manage', 'cosmetics.delete'));
   const grant = $derived(can('cosmetics.grant'));
 
   // Given to subscribers by a reward step (ADR 0050): one read-only line, for staff who see the Subscribers page.
@@ -229,20 +231,26 @@
             <dt>ID</dt><dd class="mono">{p.id}</dd>
           </dl>
         </section>
-        {#if manage}
+        {#if manage || mayDelete}
           <section class="adm-sec">
-            <label class="ui-check sub-only">
-              <input type="checkbox" checked={p.requiresSubscription} disabled={flagging} onchange={(e) => setSubOnly(p, e.currentTarget.checked)} />
-              <span>Subscribers only<small>Anyone can own it; only accounts with a subscription can show it in chat.</small></span>
-            </label>
+            {#if manage}
+              <label class="ui-check sub-only">
+                <input type="checkbox" checked={p.requiresSubscription} disabled={flagging} onchange={(e) => setSubOnly(p, e.currentTarget.checked)} />
+                <span>Subscribers only<small>Anyone can own it; only accounts with a subscription can show it in chat.</small></span>
+              </label>
+            {/if}
             <div class="adm-acts row">
-              <a class="ui-btn secondary small" href="/admin/cosmetics/paints/{encodeURIComponent(p.id)}/studio"><Icon name="pencil" size={14} />Edit</a>
-              {#if lacks(p)}
-                <button class="ui-btn secondary small" type="button" disabled={remaking[p.id]} title="Created before the 512 px size existed; generate it from the stored original." onclick={() => remake(p)}>
-                  {#if remaking[p.id]}<span class="ui-spinner" aria-hidden="true"></span>Generating sizes…{:else}<Icon name="refresh" size={14} />Generate larger sizes{/if}
-                </button>
+              {#if manage}
+                <a class="ui-btn secondary small" href="/admin/cosmetics/paints/{encodeURIComponent(p.id)}/studio"><Icon name="pencil" size={14} />Edit</a>
+                {#if lacks(p)}
+                  <button class="ui-btn secondary small" type="button" disabled={remaking[p.id]} title="Created before the 512 px size existed; generate it from the stored original." onclick={() => remake(p)}>
+                    {#if remaking[p.id]}<span class="ui-spinner" aria-hidden="true"></span>Generating sizes…{:else}<Icon name="refresh" size={14} />Generate larger sizes{/if}
+                  </button>
+                {/if}
               {/if}
-              <Confirm small label="Delete" confirm={owners[p.id] ? `Click again: ${count(owners[p.id])} ${owners[p.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete for everyone'} {busy} onconfirm={() => remove(p)} />
+              {#if mayDelete}
+                <Confirm small label="Delete" confirm={owners[p.id] ? `Click again: ${count(owners[p.id])} ${owners[p.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete for everyone'} {busy} onconfirm={() => remove(p)} />
+              {/if}
             </div>
           </section>
         {/if}

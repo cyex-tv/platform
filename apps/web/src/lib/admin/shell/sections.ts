@@ -4,7 +4,7 @@
 import type { IconName } from '$lib/components/Icon.svelte';
 import type { RailGroup } from '$lib/shell/rail';
 import { markCurrent } from '$lib/shell/rail';
-import { USER_PAGE_PERMISSIONS } from '../permissions';
+import { CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
 
 export type CountKey = 'review' | 'reports' | 'items' | 'orders' | 'codes';
 export type Counts = Partial<Record<CountKey, number>>;
@@ -24,7 +24,7 @@ export type SectionGroup = { label: string; icon: IconName; items: Section[] };
 
 const TICKETS = ['emotes.review', 'emotes.takedown', 'reports.manage'];
 const SUBSCRIBER = ['cosmetics.subscriber_rewards', 'cosmetics.subscriber_run'];
-const COSMETICS = ['cosmetics.manage', 'cosmetics.grant'];
+const COSMETICS = ['cosmetics.manage', 'cosmetics.delete', 'cosmetics.grant'];
 
 export const SECTIONS: SectionGroup[] = [
   {
@@ -49,7 +49,7 @@ export const SECTIONS: SectionGroup[] = [
     label: 'Events',
     icon: 'sparkles',
     items: [
-      { href: '/admin/events', label: 'Events', icon: 'sparkles', text: 'Make events, fill their emote sets, and give or take back earned sets.', any: ['events.manage', 'events.grant', 'events.revoke'] },
+      { href: '/admin/events', label: 'Events', icon: 'sparkles', text: 'Make events, fill their emote sets, and give or take back earned sets.', any: EVENT_PERMISSIONS },
       { href: '/admin/global-sets', label: 'Global sets', icon: 'layers', text: 'Choose and schedule which global emote set is active.', any: ['global_set.edit', 'global_set.switch'] },
     ],
   },
@@ -57,9 +57,9 @@ export const SECTIONS: SectionGroup[] = [
     label: 'Shop',
     icon: 'shopping-bag',
     items: [
-      { href: '/admin/shop/items', label: 'Items', icon: 'tag', text: 'Manage prices, sale schedules, and stock.', any: ['shop.manage'], count: 'items' },
+      { href: '/admin/shop/items', label: 'Items', icon: 'tag', text: 'Manage prices, sale schedules, and stock.', any: ITEM_PERMISSIONS, count: 'items' },
       { href: '/admin/shop/orders', label: 'Orders', icon: 'list', text: 'View purchases and gifts, and issue refunds (with Refund orders).', any: ['shop.orders'], count: 'orders' },
-      { href: '/admin/shop/codes', label: 'Codes', icon: 'key', text: 'Create, distribute, and disable redeem code batches.', any: ['codes.manage'], count: 'codes' },
+      { href: '/admin/shop/codes', label: 'Codes', icon: 'key', text: 'Create, distribute, and disable redeem code batches.', any: CODE_PERMISSIONS, count: 'codes' },
     ],
   },
   {
@@ -67,7 +67,7 @@ export const SECTIONS: SectionGroup[] = [
     icon: 'users',
     items: [
       { href: '/admin/users', label: 'Users', icon: 'users', text: 'Look up an account: restrictions, roles, billing, and staff notes.', any: USER_PAGE_PERMISSIONS },
-      { href: '/admin/roles', label: 'Roles', icon: 'key', text: 'Manage permissions and limits by role.', any: ['roles.manage', 'roles.assign'] },
+      { href: '/admin/roles', label: 'Roles', icon: 'key', text: 'Manage permissions and limits by role.', any: ['roles.manage', 'roles.limits', 'roles.assign'] },
       { href: '/admin/grants', label: 'Bulk grant', icon: 'user-plus', text: 'Grant a badge, paint, or role to multiple accounts at once.', any: ['cosmetics.grant', 'roles.assign', 'roles.manage'] },
       { href: '/admin/entitlements', label: 'Entitlement graph', icon: 'network', text: 'Trace how and by whom badges, paints, and roles were granted.', any: ['entitlements.view', 'cosmetics.grant'] },
     ],

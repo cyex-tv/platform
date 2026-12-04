@@ -478,3 +478,77 @@ async fn migrations_make_old_sets_public_and_keep_channel_settings_for_sets_gran
     drop(conn);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn finer_set_permissions_each_do_one_thing() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("3401").await;
+    let looker = w.user("3402").await;
+    let entries = w.user("3403").await;
+    let sizer = w.user("3404").await;
+    let hider = w.user("3405").await;
+    w.role(&looker, "Finer 3402", &["sets.view_hidden"], json!({}))
+        .await;
+    w.role(&entries, "Finer 3403", &["sets.edit_entries"], json!({}))
+        .await;
+    w.role(&sizer, "Finer 3404", &["sets.capacity"], json!({}))
+        .await;
+    w.role(&hider, "Finer 3405", &["sets.visibility"], json!({}))
+        .await;
+    let set = w.set_id(&alice, "Finer").await;
+    let emote = w.emote(&alice, "finerPog").await;
+    let visibility = "mutation($id: String!, $v: SetVisibility!) {
+        updateSet(id: $id, input: { visibility: $v }) { visibility } }";
+    let open = "query($id: String!) { set(id: $id) { id } }";
+
+    // Only sets.visibility: hides the set (and so finds it), can't rename it or change slots.
+    let r = w
+        .gql(&hider, visibility, json!({ "id": set, "v": "PRIVATE" }))
+        .await;
+    assert_eq!(r["data"]["updateSet"]["visibility"], "PRIVATE", "{r}");
+    let r = w
+        .gql(&hider, RENAME, json!({ "id": set, "n": "Mine" }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    assert_eq!(code(&w.capacity(&hider, &set, 5000).await), "forbidden");
+
+    // Only sets.view_hidden: opens the private set, can't change it.
+    let r = w.gql(&looker, open, json!({ "id": set })).await;
+    assert_eq!(r["data"]["set"]["id"], set.as_str(), "{r}");
+    let r = w
+        .gql(&looker, RENAME, json!({ "id": set, "n": "Mine" }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(&looker, visibility, json!({ "id": set, "v": "LISTED" }))
+        .await;
+    assert_ne!(code(&r), "", "{r}");
+
+    // Only sets.edit_entries: renames the set and adds emotes, can't change slots or visibility.
+    let r = w
+        .gql(&entries, ADD_EMOTE, json!({ "s": set, "e": emote }))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w
+        .gql(&entries, RENAME, json!({ "id": set, "n": "Renamed" }))
+        .await;
+    assert_eq!(r["data"]["updateSet"]["name"], "Renamed", "{r}");
+    assert_eq!(code(&w.capacity(&entries, &set, 5000).await), "forbidden");
+    let r = w
+        .gql(&entries, visibility, json!({ "id": set, "v": "LISTED" }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    assert_eq!(
+        code(&w.gql(&entries, DELETE_SET, json!({ "id": set })).await),
+        "forbidden"
+    );
+
+    // Only sets.capacity: raises the slots, can't add an emote.
+    let r = w.capacity(&sizer, &set, 5000).await;
+    assert_eq!(r["data"]["updateSet"]["capacity"], 5000, "{r}");
+    let r = w
+        .gql(&sizer, ADD_EMOTE, json!({ "s": set, "e": emote }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    w.db.close().await;
+}

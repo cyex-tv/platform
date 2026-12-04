@@ -31,9 +31,11 @@
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can } from '$lib/tool/session.svelte';
 
   const manage = $derived(can('cosmetics.manage'));
+  const mayDelete = $derived(canAny('cosmetics.manage', 'cosmetics.delete'));
   const grant = $derived(can('cosmetics.grant'));
 
   // Given to subscribers by a reward step (ADR 0050): one read-only line, for staff who see the Subscribers page.
@@ -283,16 +285,20 @@
             <dt>ID</dt><dd class="mono">{b.id}</dd>
           </dl>
         </section>
-        {#if manage}
+        {#if manage || mayDelete}
           <section class="adm-sec">
             <div class="adm-acts row">
-              <button class="ui-btn secondary small" type="button" onclick={() => edit(b)}><Icon name="pencil" size={14} />Edit</button>
-              {#if lacks(b)}
-                <button class="ui-btn secondary small" type="button" disabled={remaking[b.id]} title="Created before larger sizes or the original were stored; generate them from the stored picture." onclick={() => remake(b)}>
-                  {#if remaking[b.id]}<span class="ui-spinner" aria-hidden="true"></span>Generating sizes…{:else}<Icon name="refresh" size={14} />Generate larger sizes{/if}
-                </button>
+              {#if manage}
+                <button class="ui-btn secondary small" type="button" onclick={() => edit(b)}><Icon name="pencil" size={14} />Edit</button>
+                {#if lacks(b)}
+                  <button class="ui-btn secondary small" type="button" disabled={remaking[b.id]} title="Created before larger sizes or the original were stored; generate them from the stored picture." onclick={() => remake(b)}>
+                    {#if remaking[b.id]}<span class="ui-spinner" aria-hidden="true"></span>Generating sizes…{:else}<Icon name="refresh" size={14} />Generate larger sizes{/if}
+                  </button>
+                {/if}
               {/if}
-              <Confirm small label="Delete" confirm={owners[b.id] ? `Click again: ${count(owners[b.id])} ${owners[b.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete for everyone'} {busy} onconfirm={() => remove(b)} />
+              {#if mayDelete}
+                <Confirm small label="Delete" confirm={owners[b.id] ? `Click again: ${count(owners[b.id])} ${owners[b.id] === 1 ? 'owner' : 'owners'}` : 'Click again to delete for everyone'} {busy} onconfirm={() => remove(b)} />
+              {/if}
             </div>
           </section>
         {/if}

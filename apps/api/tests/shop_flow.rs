@@ -5529,3 +5529,53 @@ async fn staff_with_the_grant_permission_give_days_without_a_checkout() {
     assert_eq!(w.audit_count("subscription.granted").await, 1);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn finer_item_permissions_each_do_one_thing() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let manager = w.staff("1501", &["shop.manage"]).await;
+    let badge = w.badge("Finer").await;
+    let item = w
+        .item(&manager, bundle_input("Finer", &[&badge], &[]))
+        .await;
+    let id = item["id"].as_str().unwrap().to_owned();
+    let input = || json!({ "input": bundle_input("Made", &[&badge], &[]) });
+
+    // Only shop.items_view: sees every item, changes none.
+    let viewer = w.staff("1502", &["shop.items_view"]).await;
+    let r = w.gql(Some(&viewer), ITEMS, json!({ "all": true })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        code(&w.gql(Some(&viewer), CREATE_ITEM, input()).await),
+        "forbidden"
+    );
+    assert_eq!(
+        code(&w.gql(Some(&viewer), DELETE_ITEM, json!({ "id": id })).await),
+        "forbidden"
+    );
+
+    // Only shop.items_edit: makes and changes items and sees them, can't delete.
+    let editor = w.staff("1503", &["shop.items_edit"]).await;
+    let r = w.gql(Some(&editor), CREATE_ITEM, input()).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(Some(&editor), ITEMS, json!({ "all": true })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        code(&w.gql(Some(&editor), DELETE_ITEM, json!({ "id": id })).await),
+        "forbidden"
+    );
+
+    // Only shop.items_delete: deletes, can't make an item.
+    let remover = w.staff("1504", &["shop.items_delete"]).await;
+    assert_eq!(
+        code(&w.gql(Some(&remover), CREATE_ITEM, input()).await),
+        "forbidden"
+    );
+    let r = w
+        .gql(Some(&remover), DELETE_ITEM, json!({ "id": id }))
+        .await;
+    assert_eq!(r["data"]["deleteShopItem"], true, "{r}");
+    w.db.close().await;
+}

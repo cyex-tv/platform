@@ -55,4 +55,26 @@ describe('the role editor’s three-way permission control', () => {
     expect(within(screen.getByRole('radiogroup', { name: 'Upload emotes' })).queryByRole('radio', { name: 'Deny' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Deny all/ })).toBeNull();
   });
+
+  it('searches by label, hint, key and group, and its group buttons set only what is listed', async () => {
+    const user = userEvent.setup();
+    render(PermissionPicker, { props: props() });
+    const box = screen.getByRole('searchbox', { name: 'Search permissions' });
+    await user.type(box, 'block');
+    expect(screen.queryByRole('radiogroup', { name: 'Upload emotes' })).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Block accounts' })).toBeTruthy();
+    expect(screen.getByText('2 of 4')).toBeTruthy(); // "All restrictions" names blocking in its hint
+    await user.clear(box);
+    await user.type(box, 'users.block');
+    expect(screen.getByText('1 of 4')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Allow all in Moderation' }));
+    await user.clear(box);
+    expect(radio('Block accounts', 'Allow').getAttribute('aria-checked')).toBe('true');
+    expect(radio('All restrictions', 'Inherit').getAttribute('aria-checked')).toBe('true');
+    await user.type(box, 'zzz');
+    expect(screen.getByText('No permission matches “zzz”.')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect((box as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('radiogroup', { name: 'Upload emotes' })).toBeTruthy();
+  });
 });

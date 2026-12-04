@@ -179,7 +179,7 @@ export function shopAnswer(q, v, session, admin) {
     for (const f of fields) {
       if (f === 'shopItems') {
         if (v.all) {
-          const denied = staff('shop.manage');
+          const denied = staff('shop.items_view');
           if (denied) return denied;
         }
         const rows = SHOP_ITEMS.filter((i) => (v.all ? true : i.visible && !i.deleted)).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -212,12 +212,12 @@ export function shopAnswer(q, v, session, admin) {
         data.orders = pageOf(rows, v, orderOut);
       }
       if (f === 'codeBatches') {
-        const denied = staff('codes.manage');
+        const denied = staff('codes.view');
         if (denied) return denied;
         data.codeBatches = pageOf([...CODE_BATCHES].reverse(), v, batchOut);
       }
       if (f === 'codeBatch' || f === 'redeemCodes' || f === 'codeRedemptions') {
-        const denied = staff('codes.manage');
+        const denied = staff('codes.view');
         if (denied) return denied;
         const b = CODE_BATCHES.find((x) => x.id === (f === 'codeBatch' ? v.id : v.batchId));
         if (f === 'codeBatch') data.codeBatch = b ? batchOut(b) : null;
@@ -230,9 +230,9 @@ export function shopAnswer(q, v, session, admin) {
     }
     return { data };
   }
-  for (const [field, perm] of [['createShopItem', 'shop.manage'], ['updateShopItem', 'shop.manage'], ['deleteShopItem', 'shop.manage'],
-    ['refundOrder', 'shop.refund'], ['createCodeBatch', 'codes.manage'], ['disableCodeBatch', 'codes.manage'], ['enableCodeBatch', 'codes.manage'],
-    ['setRedeemCodeDisabled', 'codes.manage']]) {
+  for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'],
+    ['refundOrder', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
+    ['setRedeemCodeDisabled', 'codes.disable']]) {
     if (!has(field)) continue;
     const denied = staff(perm);
     if (denied) return denied;

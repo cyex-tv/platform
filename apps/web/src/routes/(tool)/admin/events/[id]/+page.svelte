@@ -14,6 +14,7 @@
   import { ADMIN_EVENT } from '$lib/queries';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can } from '$lib/tool/session.svelte';
   import DetailsTab from './DetailsTab.svelte';
   import GiftGoalsTab from './GiftGoalsTab.svelte';
@@ -34,7 +35,7 @@
       { id: 'details', label: 'Details', show: true },
       { id: 'set', label: 'Set', show: true },
       { id: 'grant', label: 'Grant', show: can('events.grant') },
-      { id: 'goals', label: 'Gift goals', show: can('events.manage') || can('events.grant') },
+      { id: 'goals', label: 'Gift goals', show: canAny('events.manage', 'events.gift_goals', 'events.grant') },
       { id: 'holders', label: 'Holders', show: can('events.grant') || can('events.revoke') },
     ].filter((t) => t.show),
   );

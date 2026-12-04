@@ -144,3 +144,41 @@ Owner rule: every payment-related staff ability is adjustable one by one in the 
 | `subscriptions.manage` | Reads the same subscription data as `billing.view`; changes nothing today. |
 | `subscriptions.grant` (new, 2026/12/04, ADR 0055) | Give subscription time without Polar's checkout: days straight to an account (`grantSubscription`) and code batches with `skipCheckout`. No role gets it by a migration; the owners add it. |
 | `subscriptions.refund` (new) | Refund a subscription payment (`refundSubscriptionPayment`, ADR 0049). Finding it needs `billing.view`, `subscriptions.manage` or `shop.orders`: a refund permission alone reads nothing. |
+
+## Amendment 2026/12/04: seven broad staff permissions get finer ones
+
+Owner rule, as before: staff abilities are adjustable one by one in the role editor. Seven permissions that bundled several abilities each get finer ones, in the pattern of the 2026/11/19 amendment: the broad permission keeps working and still allows everything it allowed, and each call site accepts the broad one or the matching finer one. A finer write permission also passes the read check of its own area (someone who may create code batches sees them). No behaviour, error code or API shape changes. Migration `finer_permissions` gives each finer permission to every role that names its broad one, with the same Allow or Deny, so nobody gains or loses anything. Running it again adds nothing.
+
+| Permission | Allows |
+|---|---|
+| `codes.manage` | Everything about redeem codes, as before. |
+| `codes.view` (new) | See batches, their codes and who redeemed them. |
+| `codes.create` (new) | Make a batch (also sees batches). Codes that skip the checkout still need `subscriptions.grant`. |
+| `codes.disable` (new) | Disable and enable a batch or a single code (also sees batches). |
+| `shop.manage` | Everything about shop items, as before. |
+| `shop.items_view` (new) | See every shop item as staff, deleted and hidden ones included. |
+| `shop.items_edit` (new) | Create and change shop items (also sees them). |
+| `shop.items_delete` (new) | Delete shop items (also sees them). |
+| `cosmetics.manage` | Create and change badges and paints and their images; still deletes them too. |
+| `cosmetics.delete` (new) | Delete badges and paints. |
+| `users.notes` | Read, add and delete staff notes, as before (deleting someone else's note stays the author's or the owners'). |
+| `users.notes_view` (new) | Read the notes on an account. |
+| `users.notes_add` (new) | Add a note (also reads them). |
+| `users.notes_delete` (new) | Delete a note, under the same author rule (also reads them). |
+| `events.manage` | Everything about events, as before. `events.edit_held` stays a separate permission needed on top to change an event set people hold. |
+| `events.view` (new) | See events, drafts included, and their orders. |
+| `events.edit` (new) | Make and change events, and edit their event sets (also sees events). |
+| `events.delete` (new) | Delete events (also sees events). |
+| `events.gift_goals` (new) | See and change an event's gift goals. |
+| `sets.edit_any` | Everything staff do to anyone's sets, as before. |
+| `sets.view_hidden` (new) | See other people's unlisted and private sets, and the sets of an account pending deletion. |
+| `sets.edit_entries` (new) | Add, remove and rename emotes in any set, and rename it. Never deletes a set, changes its capacity or its visibility. |
+| `sets.visibility` (new) | List, unlist or hide any set, and make a set unlisted or private. |
+| `sets.capacity` (new) | Override any set's capacity, personal sets' slots included. |
+| `roles.manage` | Create, edit and delete roles, as before; still allows the two below. |
+| `roles.limits` (new) | See the default API limits and a role's limits, and change them (`role.limits_changed`). |
+| `site.backfill` (new) | Start the AVIF backfill. |
+
+The three set permissions that change something (`sets.edit_entries`, `sets.visibility`, `sets.capacity`) each also pass the check for seeing hidden sets, so the set is found. A request that changes several things at once (`updateSet` with a name and a capacity) needs the finer permission for each, or `sets.edit_any`. Event sets still need `events.manage` or `events.edit` to be edited, as they needed `events.manage` before.
+
+Left on the broad permission: deleting a set, its editors list and the other `sets.edit_any` checks that are not about entries, visibility, capacity or seeing sets; `roles.manage` for roles themselves and for finding accounts by login (`review.rs`).

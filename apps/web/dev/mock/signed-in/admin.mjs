@@ -66,7 +66,7 @@ let avifBackfillStarted = false;
 export function signedInAdmin(op, body, v, ADMIN) {
   switch (op) {
     case 'StartAvifBackfill':
-      if (!ADMIN) return err('Requires roles.manage.', 'forbidden');
+      if (!ADMIN) return err('Requires site.backfill.', 'forbidden');
       if (avifBackfillStarted) return err('The AVIF backfill is already queued or running.', 'avif_backfill_running');
       avifBackfillStarted = true;
       return { data: { startAvifBackfill: '1' } };

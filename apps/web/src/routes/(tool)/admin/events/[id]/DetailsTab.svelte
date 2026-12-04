@@ -1,7 +1,7 @@
 <script lang="ts">
   // The event's details: title, address, description, claim window (to the minute, in your time zone), banner, claim role and the
   // badges and paints it gives; Publish (draft to live), End (live to ended, holders keep their
-  // set) and Delete (only while nobody holds the set). Without events.manage it only reads.
+  // set) and Delete (only while nobody holds the set). Without events.edit it only reads; Delete needs events.delete.
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { gql } from '$lib/api';
@@ -15,12 +15,13 @@
   import Confirm from '$lib/tool/Confirm.svelte';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
-  import { can } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
 
   type Props = { event: AdminEventFieldsFragment; onchange: (e: AdminEventFieldsFragment) => void };
   let { event, onchange }: Props = $props();
 
-  const canManage = can('events.manage');
+  const canManage = canAny('events.manage', 'events.edit');
+  const canDelete = canAny('events.manage', 'events.delete');
   // The form starts from the event as loaded; the page remounts it (a key) when the event changes.
   const first = untrack(() => event);
   let title = $state(first.title);
@@ -168,19 +169,23 @@
 
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 
-  {#if canManage}
+  {#if canManage || canDelete}
     <div class="adm-acts row">
-      <button class="ui-btn primary" type="submit" disabled={busy || bannerBusy}>Save</button>
-      {#if event.state === 'DRAFT'}
-        <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => setState('LIVE', 'Event is live.')}>Publish</button>
+      {#if canManage}
+        <button class="ui-btn primary" type="submit" disabled={busy || bannerBusy}>Save</button>
+        {#if event.state === 'DRAFT'}
+          <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => setState('LIVE', 'Event is live.')}>Publish</button>
+        {/if}
+        {#if event.state === 'LIVE'}
+          <Confirm label="End event" confirm="Click again to end the event" {busy} onconfirm={() => setState('ENDED', 'Event ended.')} />
+        {/if}
       {/if}
-      {#if event.state === 'LIVE'}
-        <Confirm label="End event" confirm="Click again to end the event" {busy} onconfirm={() => setState('ENDED', 'Event ended.')} />
-      {/if}
-      {#if event.holderCount === 0}
-        <Confirm label="Delete" confirm="Click again to delete the event and its set" {busy} onconfirm={remove} />
-      {:else}
-        <span class="ui-hint">Can’t be deleted while people hold its set.</span>
+      {#if canDelete}
+        {#if event.holderCount === 0}
+          <Confirm label="Delete" confirm="Click again to delete the event and its set" {busy} onconfirm={remove} />
+        {:else}
+          <span class="ui-hint">Can’t be deleted while people hold its set.</span>
+        {/if}
       {/if}
     </div>
   {/if}

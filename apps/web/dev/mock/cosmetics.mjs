@@ -301,8 +301,8 @@ export function cosmeticsAnswer(q, v, session, admin) {
       setTimeout(() => Object.assign(img, { files: paintFiles(img.animated, img.files[0]?.size ?? 3000) }), Number(process.env.MOCK_IMAGE_DELAY ?? 2000));
     return { data: { remakeCosmeticImage: img } };
   }
-  for (const [field, perm] of [['createBadge', 'manage'], ['updateBadge', 'manage'], ['deleteBadge', 'manage'], ['createPaint', 'manage'],
-    ['updatePaint', 'manage'], ['deletePaint', 'manage'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant_all']]) {
+  for (const [field, perm] of [['createBadge', 'manage'], ['updateBadge', 'manage'], ['deleteBadge', 'delete'], ['createPaint', 'manage'],
+    ['updatePaint', 'manage'], ['deletePaint', 'delete'], ['grantCosmetic', 'grant'], ['revokeCosmetic', 'grant'], ['setAllCosmetics', 'grant_all']]) {
     if (!has(field)) continue;
     const denied = staff(`cosmetics.${perm}`);
     if (denied) return denied;

@@ -182,3 +182,20 @@ async fn only_role_managers_start_it_and_only_one_run_at_a_time() {
     drop(conn);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn site_backfill_starts_it_and_roles_limits_does_not() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let limiter = w.user("21", &["roles.limits"]).await;
+    let r = w.start(&limiter).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    assert_eq!(w.jobs("'queued', 'running', 'done'").await, 0);
+
+    let backfiller = w.user("22", &["site.backfill"]).await;
+    let r = w.start(&backfiller).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(w.jobs("'queued'").await, 1);
+    w.db.close().await;
+}
