@@ -5,6 +5,7 @@ import { SHOP_ITEMS } from './shop.mjs';
 import { publicAccount } from './directory.mjs';
 import { dropEventCosmetic } from './admin-events.mjs';
 import { err } from './sets.mjs';
+import { subscribedNow, subscriptionEndsAt } from './subscription.mjs';
 
 // ---- Chat cosmetics (ADR 0015) ----------------------------------------------------------
 // SAMPLE DATA ONLY: two made-up badges (simple SVG drawn here) and three sample paints, so the
@@ -95,10 +96,17 @@ export const C_SELECTED = {
 // subscriber-only Aurora are subscribers; the signed-in account isn't until it redeems a code with days.
 const IN_30_DAYS = new Date(Date.now() + 30 * 86400_000).toISOString();
 export const SUBSCRIPTIONS = new Map([[CHANNEL_ACC(6), IN_30_DAYS], [OTHERS[4].id, IN_30_DAYS]]);
-export const isSubscriber = (id) => SUBSCRIPTIONS.has(id) && Date.parse(SUBSCRIPTIONS.get(id)) > Date.now();
+// The signed-in account is also a subscriber while the subscription mock (MOCK_SUBSCRIPTION, gifts) says so.
+const heldByCode = (id) => SUBSCRIPTIONS.has(id) && Date.parse(SUBSCRIPTIONS.get(id)) > Date.now();
+export const isSubscriber = (id) => heldByCode(id) || (id === ME_ID && subscribedNow());
+/** When the subscription shown for an account runs out (the later of a redeemed code and the mock subscription). */
+export const subscriptionEnd = (id) => {
+  const ends = [heldByCode(id) ? SUBSCRIPTIONS.get(id) : null, id === ME_ID && subscribedNow() ? subscriptionEndsAt() : null].filter(Boolean);
+  return ends.sort().pop() ?? null;
+};
 /** Adds days after a running subscription; returns when it now ends. */
 export function addSubscription(id, days) {
-  const from = isSubscriber(id) ? Date.parse(SUBSCRIPTIONS.get(id)) : Date.now();
+  const from = heldByCode(id) ? Date.parse(SUBSCRIPTIONS.get(id)) : Date.now();
   const ends = new Date(from + days * 86400_000).toISOString();
   SUBSCRIPTIONS.set(id, ends);
   return ends;
@@ -154,7 +162,7 @@ const ownedOut = (accountId) => {
     lockedPaintIds: isSubscriber(accountId) ? [] : owned.PAINT.filter((id) => locked('PAINT', id, accountId)),
     rewardBadgeIds: owned.BADGE.filter((id) => rewardLocked('BADGE', id, accountId)),
     rewardPaintIds: owned.PAINT.filter((id) => rewardLocked('PAINT', id, accountId)),
-    subscribed: isSubscriber(accountId), subscriptionEndsAt: isSubscriber(accountId) ? SUBSCRIPTIONS.get(accountId) : null };
+    subscribed: isSubscriber(accountId), subscriptionEndsAt: isSubscriber(accountId) ? subscriptionEnd(accountId) : null };
 };
 export const userCosmeticsOut = (platform, ids = []) => {
   if (ids.length > 100) return null;

@@ -64,6 +64,11 @@ export const billingOut = () => ({
 });
 /** `me.subscribed`: a period is running now. */
 export const subscribedNow = () => paid() || giftRunning();
+/** When the running period ends: the later of the paid period and a running gift (an ISO time), or null. */
+export const subscriptionEndsAt = () => {
+  const ends = [paid() ? iso(SUB.paidUntil) : null, ...RECEIVED.filter((g) => g.state === 'RUNNING').map((g) => g.endsAt)].filter(Boolean);
+  return ends.sort().pop() ?? null;
+};
 /** What HubProgress needs: whole months, days and whether something runs. */
 export const progressFacts = () => ({ subscribed: subscribedNow(), totalDays: SUB.days, months: Math.floor(SUB.days / 30) });
 

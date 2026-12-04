@@ -103,3 +103,19 @@ describe('mock subscribing, cancelling and resuming', () => {
     expect((await ask('startSubscriptionCheckout', { plan: 'MONTHLY' })).errors[0].extensions.code).toBe('already_subscribed');
   });
 });
+
+describe('the cosmetics mock follows the subscription mock', () => {
+  it.each([
+    ['none', false],
+    ['active', true],
+    ['canceling', true],
+    ['ended', false],
+    ['gifted', true],
+  ])('%s: the signed-in account is a subscriber: %s', async (mode, subscribed) => {
+    const { ME_ID } = await mock({ MOCK_SUBSCRIPTION: mode });
+    await import('./mock/shop.mjs'); // the server's load order (shop and cosmetics import each other)
+    const cos = await import('./mock/cosmetics.mjs');
+    expect(cos.isSubscriber(ME_ID)).toBe(subscribed);
+    expect(Boolean(cos.subscriptionEnd(ME_ID))).toBe(subscribed);
+  });
+});
