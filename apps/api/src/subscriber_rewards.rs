@@ -681,6 +681,61 @@ pub async fn give_now(conn: &mut PgConnection, account: Uuid) -> ApiResult<usize
     Ok(given.iter().filter(|g| g.new).count())
 }
 
+/// Shown with each cosmetic a refunded gift takes back.
+const TAKEN_BACK_REASON: &str = "The gifted subscription that earned it was refunded.";
+
+/// After a gift's period was revoked (a refund or a chargeback), in the same transaction: takes
+/// back the subscriber rewards `account` no longer earns ([`db::take_back_unearned`]), publishes
+/// a changed selection and tells the account of each cosmetic it lost. Returns what was taken,
+/// for the refund's audit row.
+pub async fn take_back_unearned(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> ApiResult<serde_json::Value> {
+    let before = cyex_tv_db::cosmetics::selection(&mut *conn, account)
+        .await
+        .map_err(db_error)?;
+    let taken = db::take_back_unearned(conn, account)
+        .await
+        .map_err(db_error)?;
+    if taken.is_empty() {
+        return Ok(json!([]));
+    }
+    let after = cyex_tv_db::cosmetics::selection(&mut *conn, account)
+        .await
+        .map_err(db_error)?;
+    if after != before {
+        crate::cosmetics::publish_selection(conn, account).await?;
+    }
+    let mut out = Vec::with_capacity(taken.len());
+    for t in &taken {
+        out.push(json!({
+            "kind": t.kind.as_str(),
+            "cosmetic_id": ids::to_text(t.cosmetic_id),
+            "reward_id": ids::to_text(t.reward_id),
+            "min_months": t.min_months,
+            "entitlement_removed": t.removed,
+        }));
+        if !t.removed {
+            continue;
+        }
+        let name = crate::cosmetics::cosmetic_display_name(conn, t.kind, t.cosmetic_id).await?;
+        crate::account::notify(
+            conn,
+            account,
+            "cosmetic.revoked",
+            &json!({
+                "kind": t.kind.as_str(),
+                "cosmetic_id": ids::to_text(t.cosmetic_id),
+                "name": name,
+                "reason": TAKEN_BACK_REASON,
+            }),
+        )
+        .await?;
+    }
+    Ok(json!(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

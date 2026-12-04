@@ -824,3 +824,158 @@ async fn a_run_waiting_for_the_lock_stays_queued_and_keeps_its_attempts() {
     drop(c);
     db.close().await;
 }
+
+/// The live period of an account running now.
+async fn running_period(conn: &mut PgConnection, account: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "SELECT id FROM account_subscriptions
+          WHERE account_id = $1 AND revoked_at IS NULL AND starts_at <= now() AND ends_at > now()",
+    )
+    .bind(account)
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+async fn records(conn: &mut PgConnection, account: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM subscriber_reward_grants WHERE account_id = $1")
+        .bind(account)
+        .fetch_one(conn)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let staff = account(&mut c, "9900").await;
+    let alt = account(&mut c, "9901").await; // only gifted time
+    let loyal = account(&mut c, "9902").await; // honest time, one reward revoked by staff
+    let mixed = account(&mut c, "9903").await; // 10 honest days, then gifted time
+    let b0 = badge(&mut c, "every").await;
+    let b1 = badge(&mut c, "month").await;
+    let p1 = paint(&mut c, "monthpaint").await;
+    let shared = badge(&mut c, "shared").await; // in a reward, but held through a grant
+    let other = badge(&mut c, "other").await; // in no reward
+    reward(&mut c, staff, 0, true, None, &[(CosmeticKind::Badge, b0)]).await;
+    reward(
+        &mut c,
+        staff,
+        1,
+        true,
+        None,
+        &[
+            (CosmeticKind::Badge, b1),
+            (CosmeticKind::Paint, p1),
+            (CosmeticKind::Badge, shared),
+        ],
+    )
+    .await;
+    for (id, who) in [(shared, alt), (other, alt)] {
+        assert!(
+            cosmetics::grant(
+                &mut c,
+                CosmeticKind::Badge,
+                who,
+                id,
+                "grant",
+                None,
+                Some(staff)
+            )
+            .await
+            .unwrap()
+        );
+    }
+    // The alt: a gifted period running for 31 days, so the one-month step too.
+    period(&mut c, alt, 31, 10, false).await;
+    period(&mut c, loyal, 100, 10, false).await;
+    period(&mut c, mixed, 50, -40, false).await;
+    period(&mut c, mixed, 22, 10, false).await;
+    for a in [alt, loyal, mixed] {
+        rewards::give_account(&mut c, a).await.unwrap();
+    }
+    assert_eq!(records(&mut c, alt).await, 4);
+    assert!(owns(&mut c, CosmeticKind::Badge, mixed, b1).await);
+    cosmetics::select(&mut c, alt, Some(b1), Some(p1))
+        .await
+        .unwrap();
+    // Staff take the loyal account's month badge away: kept on record, never given again.
+    let gone = cosmetics::revoke(&mut c, CosmeticKind::Badge, loyal, b1)
+        .await
+        .unwrap()
+        .expect("it was held");
+    assert_eq!(gone.source, "subscriber");
+
+    // The alt's gift is charged back: its period is revoked, then the rewards are worked out.
+    let mut tx = sqlx::Connection::begin(&mut *c).await.unwrap();
+    let id = running_period(&mut tx, alt).await;
+    subscriptions::revoke_period(&mut tx, id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut taken = rewards::take_back_unearned(&mut tx, alt).await.unwrap();
+    tx.commit().await.unwrap();
+    taken.sort_by_key(|t| t.cosmetic_id);
+    let mut want = vec![(b0, true), (b1, true), (p1, true), (shared, false)];
+    want.sort();
+    assert_eq!(
+        taken
+            .iter()
+            .map(|t| (t.cosmetic_id, t.removed))
+            .collect::<Vec<_>>(),
+        want
+    );
+    assert!(!owns(&mut c, CosmeticKind::Badge, alt, b0).await);
+    assert!(!owns(&mut c, CosmeticKind::Badge, alt, b1).await);
+    assert!(!owns(&mut c, CosmeticKind::Paint, alt, p1).await);
+    // Other sources stay: the granted reward badge and the badge in no reward.
+    assert!(owns(&mut c, CosmeticKind::Badge, alt, shared).await);
+    assert!(owns(&mut c, CosmeticKind::Badge, alt, other).await);
+    assert_eq!(
+        cosmetics::selection(&mut c, alt).await.unwrap(),
+        (None, None)
+    );
+    assert_eq!(records(&mut c, alt).await, 0);
+    // A webhook delivered again: nothing more.
+    assert!(
+        rewards::take_back_unearned(&mut c, alt)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Ten honest days left: the "every subscriber" badge stays, the month step goes.
+    let id = running_period(&mut c, mixed).await;
+    subscriptions::revoke_period(&mut c, id)
+        .await
+        .unwrap()
+        .unwrap();
+    let taken = rewards::take_back_unearned(&mut c, mixed).await.unwrap();
+    assert_eq!(taken.len(), 3, "{taken:?}");
+    assert!(taken.iter().all(|t| t.min_months == 1));
+    assert!(owns(&mut c, CosmeticKind::Badge, mixed, b0).await);
+    assert!(!owns(&mut c, CosmeticKind::Badge, mixed, b1).await);
+    // Someone who still earns everything loses nothing.
+    assert!(
+        rewards::take_back_unearned(&mut c, loyal)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // The alt subscribes honestly for a month: the run gives the rewards again; the staff revoke
+    // stays.
+    period(&mut c, alt, 35, 5, false).await;
+    drop(c);
+    run(&db).await;
+    let mut c = db.conn().await;
+    assert!(owns(&mut c, CosmeticKind::Badge, alt, b0).await);
+    assert!(owns(&mut c, CosmeticKind::Badge, alt, b1).await);
+    assert!(owns(&mut c, CosmeticKind::Paint, alt, p1).await);
+    assert_eq!(records(&mut c, alt).await, 4);
+    assert!(!owns(&mut c, CosmeticKind::Badge, loyal, b1).await);
+    assert!(owns(&mut c, CosmeticKind::Badge, loyal, b0).await);
+    drop(c);
+    db.close().await;
+}

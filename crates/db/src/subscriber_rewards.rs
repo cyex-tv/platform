@@ -8,6 +8,9 @@
 //! - Giving is one set-based insert per reward ([`give`]): a record in `subscriber_reward_grants`
 //!   where there is none, and an entitlement with source `subscriber` where the account doesn't
 //!   own the cosmetic otherwise. Idempotent; each new entitlement notifies its account once.
+//! - A refunded or charged-back gift takes back the rewards its time earned
+//!   ([`take_back_unearned`]); they come back when the months are earned again. A lapse takes
+//!   nothing back.
 //! - Whether a held reward cosmetic is locked (no running subscription) is never stored; the
 //!   selection reads in `cosmetics` work it out.
 
@@ -736,6 +739,93 @@ pub async fn give_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Ve
     Ok(out)
 }
 
+// Taking back (ADR 0050, changed 2026/12/04)
+
+/// Whether an account still has earned a reward of `min_months`: its months reach the step,
+/// and it has real subscribed time at all (time so far, or a running period). Without either,
+/// not even the "every subscriber" step (0) is earned.
+pub fn still_earned(min_months: i32, months: i32, seconds: i64, running: bool) -> bool {
+    months >= min_months && (seconds > 0 || running)
+}
+
+/// One cosmetic [`take_back_unearned`] took back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TakenBack {
+    pub kind: CosmeticKind,
+    pub cosmetic_id: Uuid,
+    pub reward_id: Uuid,
+    pub min_months: i32,
+    /// The account's entitlement was the reward's own (source `subscriber`) and was removed;
+    /// `false` when another source (a grant, a purchase, an event, a code) holds it, which stays.
+    pub removed: bool,
+}
+
+/// After a gifted subscription was refunded or charged back: the subscriber rewards the account
+/// no longer earns with the periods it has left ([`still_earned`], months as the runs count
+/// them) are taken back. Their record in `subscriber_reward_grants` is deleted, so the runs give
+/// the reward again once the account earns the months honestly (a staff revoke keeps the record
+/// and the reward never comes back). The entitlement goes only when it is the reward's own
+/// (source `subscriber`); a selection of a removed cosmetic is cleared. Rewards whose reward row
+/// is gone (no step to compare) are left alone. Call it in the transaction that revoked the
+/// period, after the revoke. Idempotent.
+pub async fn take_back_unearned(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<Vec<TakenBack>> {
+    let (months, seconds, running): (i32, i64, bool) = sqlx::query_as(
+        "SELECT account_subscribed_months($1), account_subscribed_seconds($1, now()),
+                EXISTS (SELECT 1 FROM account_subscriptions s
+                         WHERE s.account_id = $1 AND s.revoked_at IS NULL
+                           AND s.starts_at <= now() AND s.ends_at > now())",
+    )
+    .bind(account)
+    .fetch_one(&mut *conn)
+    .await?;
+    let has_time = seconds > 0 || running;
+    // The same rule as `still_earned`, in SQL.
+    let rows: Vec<(Option<Uuid>, Option<Uuid>, Uuid, i32)> = sqlx::query_as(
+        "DELETE FROM subscriber_reward_grants g
+          USING subscriber_rewards r
+          WHERE g.account_id = $1 AND g.reward_id = r.id
+            AND (r.min_months > $2 OR NOT $3)
+          RETURNING g.badge_id, g.paint_id, r.id, r.min_months",
+    )
+    .bind(account)
+    .bind(months)
+    .bind(has_time)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for (badge, paint, reward_id, min_months) in rows {
+        let (kind, cosmetic_id, table, column) = match (badge, paint) {
+            (Some(id), _) => (CosmeticKind::Badge, id, "badge_entitlements", "badge_id"),
+            (None, Some(id)) => (CosmeticKind::Paint, id, "paint_entitlements", "paint_id"),
+            _ => continue,
+        };
+        let removed = sqlx::query(&format!(
+            "DELETE FROM {table}
+              WHERE account_id = $1 AND {column} = $2 AND source = 'subscriber'"
+        ))
+        .bind(account)
+        .bind(cosmetic_id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+            > 0;
+        if removed {
+            crate::cosmetics::clear_selection_if_unowned(conn, kind, account, cosmetic_id).await?;
+        }
+        out.push(TakenBack {
+            kind,
+            cosmetic_id,
+            reward_id,
+            min_months,
+            removed,
+        });
+    }
+    Ok(out)
+}
+
 // Runs
 
 #[derive(Clone, Debug, PartialEq, Eq, FromRow)]
@@ -1090,6 +1180,19 @@ mod tests {
         assert!(!qualifies(true, true, 5, 6));
         assert!(!qualifies(false, true, 12, 6), "not launched");
         assert!(!qualifies(true, false, 12, 6), "no running subscription");
+    }
+
+    #[test]
+    fn a_reward_stays_earned_only_with_the_months_and_real_time() {
+        // The step's months are there.
+        assert!(still_earned(3, 3, 3 * MONTH_SECONDS, false));
+        assert!(still_earned(0, 0, 86_400, false), "some real time, lapsed");
+        assert!(still_earned(0, 0, 0, true), "a period just started");
+        // Not enough months left.
+        assert!(!still_earned(3, 2, 2 * MONTH_SECONDS, true));
+        assert!(!still_earned(1, 0, 86_400, true));
+        // No real time at all: not even the "every subscriber" step.
+        assert!(!still_earned(0, 0, 0, false));
     }
 
     #[test]
