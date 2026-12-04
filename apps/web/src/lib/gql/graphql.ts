@@ -772,11 +772,22 @@ export type RecipientInput = {
 /** What a moderator does with a report. */
 export type ReportAction =
   | 'DISMISS'
+  /**
+   * Remove the reported profile picture and block its file from being uploaded again (needs
+   * `avatars.remove`). Only for picture reports.
+   */
+  | 'REMOVE_PICTURE'
   /** Take the emote down (needs `emotes.takedown`). */
   | 'TAKE_DOWN';
 
+/** What a report is about. */
+export type ReportKind =
+  | 'EMOTE'
+  /** A custom profile picture (ADR 0054). */
+  | 'PICTURE';
+
 export type ReportState =
-  /** The emote was taken down. */
+  /** The emote was taken down, or the profile picture removed. */
   | 'ACTIONED'
   | 'DISMISSED'
   | 'OPEN';
@@ -1577,6 +1588,18 @@ export type LiftAvatarRestrictionMutationVariables = Exact<{
 
 export type LiftAvatarRestrictionMutation = { liftAvatarRestriction: { shown: boolean, pictures: number, current: { id: string, state: AvatarState, error: string | null, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } | null, restriction: { id: string, until: string | null, reason: string, createdAt: string, createdBy: { id: string, displayName: string } | null } | null } };
 
+export type BlockedPicturesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type BlockedPicturesQuery = { blockedPictures: { total: number, items: Array<{ sha256: string, createdAt: string, createdBy: { id: string, displayName: string } | null }> } };
+
+export type LiftPictureBlockMutationVariables = Exact<{
+  sha256: string;
+}>;
+
+
+export type LiftPictureBlockMutation = { liftPictureBlock: boolean };
+
 export type ChannelQueryVariables = Exact<{
   platform: Platform;
   login: string;
@@ -1624,7 +1647,7 @@ export type AccountProfileQueryVariables = Exact<{
 }>;
 
 
-export type AccountProfileQuery = { accountProfile: { roleColor: string | null, createdAt: string, account: { id: string, displayName: string, avatar: string | null }, identities: Array<{ platform: Platform, login: string, displayName: string }>, roles: Array<{ id: string, name: string, color: string | null }>, activeSets: Array<{ platform: Platform, login: string, setId: string, setName: string }>, editors: Array<{ id: string, displayName: string, avatar: string | null }> } | null };
+export type AccountProfileQuery = { accountProfile: { roleColor: string | null, createdAt: string, account: { id: string, displayName: string, avatar: string | null, avatarCustom: { animated: boolean } | null }, identities: Array<{ platform: Platform, login: string, displayName: string }>, roles: Array<{ id: string, name: string, color: string | null }>, activeSets: Array<{ platform: Platform, login: string, setId: string, setName: string }>, editors: Array<{ id: string, displayName: string, avatar: string | null }> } | null };
 
 export type MyCosmeticsQueryVariables = Exact<{
   accountId?: string | null | undefined;
@@ -1897,7 +1920,7 @@ export type AccountReportsQueryVariables = Exact<{
 }>;
 
 
-export type AccountReportsQuery = { accountReports: { about: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }>, by: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }> } };
+export type AccountReportsQuery = { accountReports: { about: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null }>, by: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null }> } };
 
 export type PublicAccountQueryVariables = Exact<{
   id: string;
@@ -2224,7 +2247,9 @@ export type ProfileEditedQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type ProfileEditedQuery = { editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }> };
 
-export type ReportFieldsFragment = { id: string, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null };
+export type ReportedPictureFieldsFragment = { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } };
+
+export type ReportFieldsFragment = { id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, resolution: string | null, createdAt: string, resolvedAt: string | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null };
 
 export type ReportQueueQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -2232,7 +2257,7 @@ export type ReportQueueQueryVariables = Exact<{
 }>;
 
 
-export type ReportQueueQuery = { reportQueue: { total: number, items: Array<{ id: string, reason: string, reporterId: string | null, state: ReportState, createdAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null }> } };
+export type ReportQueueQuery = { reportQueue: { total: number, items: Array<{ id: string, kind: ReportKind, reason: string, reporterId: string | null, state: ReportState, createdAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, picture: { sha256: string, current: boolean, blocked: boolean, account: { id: string, displayName: string, avatar: string | null } | null, picture: { id: string, state: AvatarState, animated: boolean, width: number, height: number, createdAt: string, files: { animated: boolean, animatedPreferred: boolean, staticUrl: string, animatedUrl: string | null, sizes: Array<{ size: number, staticUrl: string, animatedUrl: string | null }> } } } | null }> } };
 
 export type ResolveReportMutationVariables = Exact<{
   id: string;
@@ -2242,6 +2267,14 @@ export type ResolveReportMutationVariables = Exact<{
 
 
 export type ResolveReportMutation = { resolveReport: { id: string, state: ReportState } };
+
+export type ReportPictureMutationVariables = Exact<{
+  accountId: string;
+  reason: string;
+}>;
+
+
+export type ReportPictureMutation = { reportPicture: { id: string } };
 
 export type ReviewEmotesMutationVariables = Exact<{
   ids: Array<string> | string;
@@ -3620,9 +3653,43 @@ export const EmoteFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"EmoteFields"}) as unknown as TypedDocumentString<EmoteFieldsFragment, unknown>;
+export const ReportedPictureFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ReportedPictureFields on ReportedPicture {
+  sha256
+  current
+  blocked
+  account {
+    id
+    displayName
+    avatar
+  }
+  picture {
+    id
+    state
+    animated
+    width
+    height
+    createdAt
+    files {
+      ...AvatarFiles
+    }
+  }
+}
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}`, {"fragmentName":"ReportedPictureFields"}) as unknown as TypedDocumentString<ReportedPictureFieldsFragment, unknown>;
 export const ReportFieldsFragmentDoc = new TypedDocumentString(`
     fragment ReportFields on Report {
   id
+  kind
   reason
   reporterId
   state
@@ -3632,8 +3699,22 @@ export const ReportFieldsFragmentDoc = new TypedDocumentString(`
   emote {
     ...EmoteFields
   }
+  picture {
+    ...ReportedPictureFields
+  }
 }
-    fragment EmoteFields on Emote {
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment EmoteFields on Emote {
   id
   name
   state
@@ -3670,6 +3751,27 @@ export const ReportFieldsFragmentDoc = new TypedDocumentString(`
     height
     size
     isStatic
+  }
+}
+fragment ReportedPictureFields on ReportedPicture {
+  sha256
+  current
+  blocked
+  account {
+    id
+    displayName
+    avatar
+  }
+  picture {
+    id
+    state
+    animated
+    width
+    height
+    createdAt
+    files {
+      ...AvatarFiles
+    }
   }
 }`, {"fragmentName":"ReportFields"}) as unknown as TypedDocumentString<ReportFieldsFragment, unknown>;
 export const KarmaHistoryFieldsFragmentDoc = new TypedDocumentString(`
@@ -5606,6 +5708,26 @@ fragment AdminAvatarFields on AdminAvatar {
     }
   }
 }`) as unknown as TypedDocumentString<LiftAvatarRestrictionMutation, LiftAvatarRestrictionMutationVariables>;
+export const BlockedPicturesDocument = new TypedDocumentString(`
+    query BlockedPictures {
+  blockedPictures {
+    total
+    items {
+      sha256
+      createdAt
+      createdBy {
+        id
+        displayName
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<BlockedPicturesQuery, BlockedPicturesQueryVariables>;
+export const LiftPictureBlockDocument = new TypedDocumentString(`
+    mutation LiftPictureBlock($sha256: String!) {
+  liftPictureBlock(sha256: $sha256)
+}
+    `) as unknown as TypedDocumentString<LiftPictureBlockMutation, LiftPictureBlockMutationVariables>;
 export const ChannelDocument = new TypedDocumentString(`
     query Channel($platform: Platform!, $login: String!) {
   channelByLogin(platform: $platform, login: $login) {
@@ -5774,6 +5896,9 @@ export const AccountProfileDocument = new TypedDocumentString(`
       id
       displayName
       avatar
+      avatarCustom {
+        animated
+      }
     }
     identities {
       platform
@@ -6500,7 +6625,18 @@ export const AccountReportsDocument = new TypedDocumentString(`
     }
   }
 }
-    fragment EmoteFields on Emote {
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment EmoteFields on Emote {
   id
   name
   state
@@ -6539,8 +6675,30 @@ export const AccountReportsDocument = new TypedDocumentString(`
     isStatic
   }
 }
+fragment ReportedPictureFields on ReportedPicture {
+  sha256
+  current
+  blocked
+  account {
+    id
+    displayName
+    avatar
+  }
+  picture {
+    id
+    state
+    animated
+    width
+    height
+    createdAt
+    files {
+      ...AvatarFiles
+    }
+  }
+}
 fragment ReportFields on Report {
   id
+  kind
   reason
   reporterId
   state
@@ -6549,6 +6707,9 @@ fragment ReportFields on Report {
   resolvedAt
   emote {
     ...EmoteFields
+  }
+  picture {
+    ...ReportedPictureFields
   }
 }`) as unknown as TypedDocumentString<AccountReportsQuery, AccountReportsQueryVariables>;
 export const PublicAccountDocument = new TypedDocumentString(`
@@ -7852,6 +8013,7 @@ export const ReportQueueDocument = new TypedDocumentString(`
     total
     items {
       id
+      kind
       reason
       reporterId
       state
@@ -7859,10 +8021,24 @@ export const ReportQueueDocument = new TypedDocumentString(`
       emote {
         ...EmoteFields
       }
+      picture {
+        ...ReportedPictureFields
+      }
     }
   }
 }
-    fragment EmoteFields on Emote {
+    fragment AvatarFiles on CustomAvatar {
+  animated
+  animatedPreferred
+  staticUrl
+  animatedUrl
+  sizes {
+    size
+    staticUrl
+    animatedUrl
+  }
+}
+fragment EmoteFields on Emote {
   id
   name
   state
@@ -7900,6 +8076,27 @@ export const ReportQueueDocument = new TypedDocumentString(`
     size
     isStatic
   }
+}
+fragment ReportedPictureFields on ReportedPicture {
+  sha256
+  current
+  blocked
+  account {
+    id
+    displayName
+    avatar
+  }
+  picture {
+    id
+    state
+    animated
+    width
+    height
+    createdAt
+    files {
+      ...AvatarFiles
+    }
+  }
 }`) as unknown as TypedDocumentString<ReportQueueQuery, ReportQueueQueryVariables>;
 export const ResolveReportDocument = new TypedDocumentString(`
     mutation ResolveReport($id: String!, $action: ReportAction!, $note: String) {
@@ -7909,6 +8106,13 @@ export const ResolveReportDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<ResolveReportMutation, ResolveReportMutationVariables>;
+export const ReportPictureDocument = new TypedDocumentString(`
+    mutation ReportPicture($accountId: String!, $reason: String!) {
+  reportPicture(accountId: $accountId, reason: $reason) {
+    id
+  }
+}
+    `) as unknown as TypedDocumentString<ReportPictureMutation, ReportPictureMutationVariables>;
 export const ReviewEmotesDocument = new TypedDocumentString(`
     mutation ReviewEmotes($ids: [String!]!, $verdict: ReviewVerdict!, $visibility: EmoteVisibility, $reason: String) {
   reviewEmotes(
