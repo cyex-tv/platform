@@ -38,6 +38,37 @@ export const EVENT_PAGE = graphql(`
       paints {
         ...PaintFields
       }
+      giftGoals {
+        giftsNeeded
+        countsFrom
+        countsUntil
+        cosmetics {
+          kind
+          id
+          name
+          badge {
+            ...BadgeFields
+          }
+          paint {
+            ...PaintFields
+          }
+        }
+      }
+    }
+  }
+`);
+
+// Your own gifting progress toward an event's gift goals (ADR 0053). Only yours.
+export const MY_EVENT_GIFT_PROGRESS = graphql(`
+  query MyEventGiftProgress($eventId: String!) {
+    myEventGiftProgress(eventId: $eventId) {
+      gifts
+      goals {
+        goalId
+        giftsNeeded
+        gifts
+        reached
+      }
     }
   }
 `);

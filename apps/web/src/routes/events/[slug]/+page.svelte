@@ -10,6 +10,7 @@
   import { ApiError, gql } from '$lib/api';
   import BrowseGrid from '$lib/components/browse/BrowseGrid.svelte';
   import { EMPTY } from '$lib/components/browse/selection';
+  import { goalLabel, progressText } from '$lib/admin/gift-goals';
   import FactRows from '$lib/components/FactRows.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
@@ -20,7 +21,7 @@
   import { reduced } from '$lib/cosmetics/reduced.svelte';
   import { forgetProfile } from '$lib/profile/data.svelte';
   import { clean, count, date } from '$lib/format';
-  import { CLAIM_EVENT, EVENT_PAGE } from '$lib/queries';
+  import { CLAIM_EVENT, EVENT_PAGE, MY_EVENT_GIFT_PROGRESS } from '$lib/queries';
   import type { EventPageQuery } from '$lib/gql/graphql';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
@@ -54,6 +55,28 @@
   const title = $derived(ev ? clean(ev.title) : '');
   // Signed in but the browser's read hasn't come back: `held` isn't known yet, so Claim waits.
   const knownHeld = $derived(!session.me || !!asked || claimed?.id === ev?.id);
+
+  // Your own progress toward the gift goals, once the viewer is known (never anyone else's).
+  type Mine = { eventId: string; gifts: number; goals: { goalId: string; giftsNeeded: number; gifts: number; reached: boolean }[] };
+  let mine = $state<Mine | null>(null);
+  $effect(() => {
+    const id = ev?.id;
+    if (!session.me || !id || !ev?.giftGoals.length) {
+      mine = null;
+      return;
+    }
+    let gone = false;
+    gql(MY_EVENT_GIFT_PROGRESS, { eventId: id })
+      .then((r) => {
+        if (!gone) mine = { eventId: id, ...r.myEventGiftProgress };
+      })
+      .catch(() => {
+        // Progress is a nicety: without it the goals still show.
+        if (!gone) mine = null;
+      });
+    return () => (gone = true);
+  });
+  const progressOf = (needed: number) => (mine && mine.eventId === ev?.id ? (mine.goals.find((g) => g.giftsNeeded === needed) ?? null) : null);
 
   // The widest picture file of the banner (its still frame under reduced motion).
   const banner = $derived.by(() => {
@@ -193,6 +216,40 @@
       {:else}
         <State title="No emotes yet.">Staff haven’t added any emotes to this set.</State>
       {/if}
+      {#if ev.giftGoals.length}
+        <section class="goals" aria-labelledby="goals-h" data-testid="gift-goals">
+          <h2 class="sec" id="goals-h">Gift goals</h2>
+          <p class="goals-about">
+            Gift a subscription while the event runs to unlock these. A 1-year gift counts as 12.
+            <a href="/me/subscription">Gift a subscription</a>
+          </p>
+          <ol class="goal-list">
+            {#each ev.giftGoals as g (g.giftsNeeded)}
+              {@const p = progressOf(g.giftsNeeded)}
+              <li class="goal" class:done={p?.reached}>
+                <div class="gtop">
+                  <h3 class="gifts">{goalLabel(g.giftsNeeded)}</h3>
+                  <span class="win ui-num">{date(g.countsFrom)} to {date(g.countsUntil)}</span>
+                  {#if p}
+                    <span class="mine ui-num" class:ok={p.reached}>{#if p.reached}<Icon name="check" size={14} />Unlocked{:else}{progressText(p.gifts, g.giftsNeeded)}{/if}</span>
+                  {/if}
+                </div>
+                {#if p && !p.reached}<span class="bar" role="meter" aria-label={progressText(p.gifts, g.giftsNeeded)} aria-valuemin="0" aria-valuemax={g.giftsNeeded} aria-valuenow={Math.min(p.gifts, g.giftsNeeded)}><i style:width="{Math.round((Math.min(p.gifts, g.giftsNeeded) / g.giftsNeeded) * 100)}%"></i></span>{/if}
+                <ul class="gives">
+                  {#each g.cosmetics as c (c.kind + c.id)}
+                    {#if c.kind === 'BADGE' && c.badge}
+                      <li><BadgeIcon badge={c.badge} size={28} label /><span><span class="sr-only">Badge: </span>{clean(c.name)}</span></li>
+                    {:else if c.paint}
+                      <li class="paint"><span class="sr-only">Paint: </span><PaintedName name={clean(c.name)} paint={c.paint} /></li>
+                    {/if}
+                  {/each}
+                </ul>
+              </li>
+            {/each}
+          </ol>
+          {#if !session.me && session.known}<p class="goals-about"><a href={signin}>Sign in</a> to see your own progress.</p>{/if}
+        </section>
+      {/if}
     </InspectorLayout>
   {/key}
 {:else if checking}
@@ -230,5 +287,20 @@
   .gives { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   .gives li { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--t-small); font-weight: 600; }
   .gives .paint { font-size: var(--t-body); }
+  .goals { display: grid; gap: 8px; margin-top: 24px; }
+  .goals .sec { margin: 0; }
+  .goals-about { margin: 0; font-size: var(--t-small); color: var(--muted); }
+  .goals-about a { color: var(--accent-text); }
+  .goal-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .goal { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-card, var(--radius)); background: var(--surface); min-width: 0; }
+  .goal.done { border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
+  .gtop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .gifts { margin: 0; font-size: var(--t-ui); font-weight: 600; }
+  .win { font-size: var(--t-fine); color: var(--muted); }
+  .mine { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-small); font-weight: 600; color: var(--text); }
+  .mine.ok { color: var(--green); }
+  .bar { display: block; height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--primary); }
+  .goal .gives { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   .missing { display: grid; gap: 16px; min-height: 50svh; align-content: start; padding-bottom: 40px; }
 </style>
