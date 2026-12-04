@@ -124,7 +124,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title={editing ? `Edit ${goalPhrase(editing.giftsNeeded)}` : 'New gift goal'} wide busy={saving} guard={dirty} onsubmit={save}>
+<Dialog bind:this={dialog} class="gg-dialog" title={editing ? `Edit ${goalPhrase(editing.giftsNeeded)}` : 'New gift goal'} wide busy={saving} guard={dirty} onsubmit={save}>
   <div class="form">
     <section aria-labelledby="gg-n">
       <h3 class="adm-label" id="gg-n">Gifts needed</h3>
@@ -196,6 +196,9 @@
 <CosmeticPicker bind:this={picker} {catalog} failed={catalogFailed} {taken} bind:items phrase={goalPhrase} />
 
 <style>
+  /* Pinned by its top edge: a validation line appearing grows the dialog downwards instead of
+     re-centring it, so nothing under the pointer moves. */
+  :global(.ui-dialog.gg-dialog) { --gg-top: clamp(12px, 8dvh, 72px); margin-block: var(--gg-top) auto; max-height: calc(100dvh - var(--gg-top) - 12px); }
   .form { display: grid; gap: 16px; }
   section { display: grid; gap: 8px; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }

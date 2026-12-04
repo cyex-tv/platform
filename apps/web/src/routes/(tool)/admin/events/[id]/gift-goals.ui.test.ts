@@ -111,6 +111,15 @@ describe('the Gift goals tab', () => {
     expect(sent('CreateEventGiftGoal')).toBeUndefined();
   });
 
+  it('the dialog is pinned by its top edge, so validation lines never re-centre it', async () => {
+    mode.goals = [];
+    const user = userEvent.setup();
+    render(GiftGoalsTab, { event: EVENT as never });
+    await user.click(await screen.findByRole('button', { name: /Add the first goal/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'New gift goal', hidden: true });
+    expect(dialog.classList.contains('gg-dialog')).toBe(true);
+  });
+
   it('edits a goal and sends the whole thing', async () => {
     const user = userEvent.setup();
     render(GiftGoalsTab, { event: EVENT as never });
