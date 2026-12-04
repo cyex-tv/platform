@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Open reports grouped by emote: a flush list (tick, picture, name, uploader, newest reason, how
-  // many reports, age) and a large inspector for the picked emote (?emote=<key>): the emote at its
-  // sizes on one baseline, uploader, flags, facts, every report as a row, and Dismiss (one note,
-  // closes this emote's reports) or Take down (one note, closes every report on the image).
+  // Open reports grouped by emote, or by profile picture (ADR 0054): a flush list (tick, picture, name,
+  // uploader, newest reason, how many reports, age) and a large inspector for the picked one
+  // (?emote=<key>): the emote at its sizes on one baseline (a picture large), uploader, flags, facts,
+  // every report as a row, and Dismiss (one note, closes this one's reports) or Take down (one note,
+  // closes every report on the image). A picture's actions are Remove picture (a reason the owner
+  // sees; closes every report on the file and blocks it from being uploaded again) and Stop uploads.
   // Arrows move over the rows, Enter opens one, Escape closes it; after a resolve the next row is
   // picked.
   // Many at once: tick rows (X, or Shift for a range) and Dismiss closes every report on them with
@@ -14,7 +16,8 @@
   import BulkBar from '$lib/admin/BulkBar.svelte';
   import PickBox from '$lib/admin/PickBox.svelte';
   import { BATCH_MAX, batchSummary } from '$lib/admin/bulk';
-  import { age, flagWords, groupReports, newestReport, nextKey, sizesOf, type ReportGroup } from '$lib/admin/reports';
+  import PictureStopDialog from '$lib/admin/PictureStopDialog.svelte';
+  import { age, flagWords, groupReports, isPictureGroup, newestReport, nextKey, pictureWords, sizesOf, type ReportGroup } from '$lib/admin/reports';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
@@ -42,6 +45,8 @@
   const L = loader(async ({ fetch }) => (await gql(REPORT_QUEUE, { page: 1, perPage: PER }, fetch)).reportQueue);
   const total = $derived(L.data?.total ?? 0);
   const takedown = can('emotes.takedown');
+  const removePicture = can('avatars.remove');
+  const stopUploads = can('avatars.restrict');
   const now = Date.now();
 
   const groups = $derived<Group[]>(L.data ? groupReports(L.data.items) : []);
@@ -62,12 +67,12 @@
     void tick().then(() => list?.querySelector<HTMLElement>(`[data-item="${CSS.escape(key ?? '')}"]`)?.focus());
   }
 
-  let mode = $state<'DISMISS' | 'TAKE_DOWN'>('DISMISS');
+  let mode = $state<'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE'>('DISMISS');
   let target = $state<Group | null>(null);
   let dialog: ReturnType<typeof ReasonDialog>;
   let many = $state(false);
 
-  function ask(g: Group, action: 'DISMISS' | 'TAKE_DOWN') {
+  function ask(g: Group, action: 'DISMISS' | 'TAKE_DOWN' | 'REMOVE_PICTURE') {
     many = false;
     target = g;
     mode = action;
@@ -85,6 +90,10 @@
         // A takedown closes every open report on the same image, so one call does it.
         await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null });
         notify(`${g.emote ? iso(g.emote.name) : 'The emote'} taken down everywhere.`);
+      } else if (mode === 'REMOVE_PICTURE') {
+        // Removing closes every open report on the file, so one call does it.
+        await gql(RESOLVE_REPORT, { id: g.reports[0].id, action: mode, note: note || null });
+        notify('Picture removed. The account was told, and the file can’t be uploaded again.');
       } else {
         for (const r of g.reports) await gql(RESOLVE_REPORT, { id: r.id, action: mode, note: note || null });
         notify(g.reports.length === 1 ? 'Report dismissed.' : `${count(g.reports.length)} reports dismissed.`);
@@ -99,7 +108,9 @@
     }
   }
 
-  const name = (g: Group | null) => clean(g?.emote?.name) || 'this emote';
+  const name = (g: Group | null) => clean(g?.emote?.name) || (g && isPictureGroup(g) ? 'this picture' : 'this emote');
+  const owner = (g: Group) => g.emote?.owner ?? g.picture?.account ?? null;
+  let stopper = $state<ReturnType<typeof PictureStopDialog>>();
 
   // Ticked rows (by group key) for one dismissal of all their reports.
   let sel = $state<Selection>(EMPTY);
@@ -170,31 +181,32 @@
   }
 </script>
 
-<svelte:head><title>{current ? `${name(current)} - Reports` : 'Reports'} - Admin - cyex.tv</title></svelte:head>
+<svelte:head><title>{current ? `${isPictureGroup(current) ? 'Profile picture' : name(current)} - Reports` : 'Reports'} - Admin - cyex.tv</title></svelte:head>
 
 <svelte:window {onkeydown} />
 
 <Split label="Report" size="l" open={!!current} onclose={() => open(null)}>
-  <Bar title="Reports" count={L.data ? `${count(groups.length)} ${groups.length === 1 ? 'emote' : 'emotes'} · ${count(total)} ${total === 1 ? 'report' : 'reports'}` : null} />
+  <Bar title="Reports" count={L.data ? `${count(groups.length)} ${groups.length === 1 ? 'item' : 'items'} · ${count(total)} ${total === 1 ? 'report' : 'reports'}` : null} />
 
   <LoadGate source={L} label="Loading reports…">
     {#snippet children(queue)}
       {#if queue.items.length === 0}
-        <State title="No open reports.">Viewer reports appear here.</State>
+        <State title="No open reports.">Reports on emotes and profile pictures appear here.</State>
       {:else}
-        <ul class="adm-rows sheet" bind:this={list} use:gridKeys aria-label="Reported emotes">
+        <ul class="adm-rows sheet" bind:this={list} use:gridKeys aria-label="Reported emotes and pictures">
           {#each groups as g (g.key)}
-            {@const owner = g.emote?.owner}
+            {@const own = owner(g)}
+            {@const pic = isPictureGroup(g)}
             {@const last = newestReport(g.reports)}
             <li class="row" class:ticked={ticked.has(g.key)}>
-              <PickBox checked={ticked.has(g.key)} label="Select the reports on {g.emote ? clean(g.emote.name) : 'a deleted emote'}" onpick={(ev) => tickRow(g.key, ev.shiftKey)} />
+              <PickBox checked={ticked.has(g.key)} label="Select the reports on {g.emote ? clean(g.emote.name) : pic ? 'a profile picture' : 'a deleted emote'}" onpick={(ev) => tickRow(g.key, ev.shiftKey)} />
               <button class="item" type="button" data-item={g.key} aria-current={g.key === pickedKey ? 'true' : undefined} tabindex={g.key === tabStop ? 0 : -1} onclick={() => open(g.key)}>
                 <span class="frame">
-                  {#if g.emote}<Thumb emote={g.emote} name="" box={40} />{:else}<span class="gone" aria-hidden="true"></span>{/if}
+                  {#if g.emote}<Thumb emote={g.emote} name="" box={40} />{:else if g.picture}<Avatar src={g.picture.picture.files.animatedUrl ?? g.picture.picture.files.staticUrl} animated={g.picture.picture.animated} name={g.picture.account?.displayName ?? ''} size={40} tone="tool" />{:else}<span class="gone" aria-hidden="true"></span>{/if}
                 </span>
                 <span class="who">
-                  <span class="nm"><bdi>{g.emote ? clean(g.emote.name) : 'Deleted emote'}</bdi></span>
-                  <span class="own">{#if owner}<bdi>{clean(owner.displayName)}</bdi>{/if}</span>
+                  <span class="nm"><bdi>{g.emote ? clean(g.emote.name) : pic ? 'Profile picture' : 'Deleted emote'}</bdi></span>
+                  <span class="own">{#if own}<bdi>{clean(own.displayName)}</bdi>{/if}</span>
                 </span>
                 <span class="why">{#if last}<bdi>{clean(last.reason)}</bdi>{/if}</span>
                 <span class="cnt adm-num" title="Open reports">{count(g.reports.length)}</span>
@@ -210,13 +222,15 @@
 
   {#snippet empty()}
     <div class="adm-ip-head"><span class="adm-label">Report</span></div>
-    <p class="none">Select an emote to review its reports, dismiss them, or take it down.</p>
+    <p class="none">Select an emote or a picture to review its reports and dismiss them or act on it.</p>
   {/snippet}
 
   {#snippet panel()}
     {#if current}
       {@const g = current}
       {@const e = g.emote}
+      {@const pic = isPictureGroup(g)}
+      {@const p = g.picture}
       {@const shown = more ? g.reports : g.reports.slice(0, SHOWN)}
       {@const files = e ? sizesOf(e) : []}
       <div class="adm-ip-head">
@@ -224,6 +238,37 @@
         <IconButton label="Close" icon="x" size="s" tip="bottom-end" onclick={close} />
       </div>
       <div class="adm-ip-body">
+        {#if pic}
+          <section class="adm-sec">
+            <div class="sizes one">
+              <span class="size big">
+                {#if p}
+                  <Avatar src={p.picture.files.animatedUrl ?? p.picture.files.staticUrl} animated={p.picture.animated} name={p.account?.displayName ?? ''} size={128} tone="tool" />
+                {:else}
+                  <span class="gone big" aria-hidden="true"></span>
+                {/if}
+              </span>
+            </div>
+            <h2 class="adm-name">Profile picture</h2>
+            {#if p}
+              {@const marks = pictureWords(p)}
+              <p class="by">
+                {#if p.account}<Avatar src={p.account.avatar} name={p.account.displayName} size={20} /><AccountLink id={p.account.id} name={p.account.displayName} />{:else}No owner{/if}
+              </p>
+              <ul class="adm-flags">
+                {#each marks as m (m)}<li>{m}</li>{/each}
+              </ul>
+              <dl class="adm-facts">
+                <div><dt>Open reports</dt><dd>{count(g.reports.length)}</dd></div>
+                <div><dt>Uploaded</dt><dd class="mono">{date(p.picture.createdAt)}</dd></div>
+                <div><dt>Size</dt><dd class="mono">{p.picture.width} × {p.picture.height}</dd></div>
+                {#if p.account}<div><dt>Account</dt><dd><a href="/admin/users/{encodeURIComponent(p.account.id)}">Open</a></dd></div>{/if}
+              </dl>
+            {:else}
+              <p class="gone-note">This picture is gone: its owner deleted it or it was removed. Dismiss the report.</p>
+            {/if}
+          </section>
+        {:else}
         <section class="adm-sec">
           {#if e && ready(e) && files.length}
             <div class="sizes" role="group" aria-label="Sizes">
@@ -260,6 +305,7 @@
             </dl>
           {/if}
         </section>
+        {/if}
         <section class="adm-sec">
           <h3 class="adm-label">Reports <span class="n">{count(g.reports.length)}</span></h3>
           <ul class="reports">
@@ -283,6 +329,12 @@
             {#if takedown && e}
               <button class="ui-btn danger small" type="button" onclick={() => ask(g, 'TAKE_DOWN')}>Take down</button>
             {/if}
+            {#if pic && p && removePicture}
+              <button class="ui-btn danger small" type="button" onclick={() => ask(g, 'REMOVE_PICTURE')}>Remove picture</button>
+            {/if}
+            {#if pic && p?.account && stopUploads}
+              <button class="ui-btn secondary small" type="button" onclick={() => stopper?.open()}>Stop uploads</button>
+            {/if}
           </div>
         </section>
       </div>
@@ -296,14 +348,18 @@
   </BulkBar>
 {/if}
 
+{#if current?.picture?.account}<PictureStopDialog bind:this={stopper} accountId={current.picture.account.id} name={current.picture.account.displayName} />{/if}
+
 <ReasonDialog
   bind:this={dialog}
-  title={many ? `Dismiss ${count(tickedReports.length)} ${tickedReports.length === 1 ? 'report' : 'reports'} on ${count(sel.ids.length)} ${sel.ids.length === 1 ? 'emote' : 'emotes'}` : mode === 'DISMISS' ? `Dismiss the reports on ${name(target)}` : `Take down ${name(target)}`}
+  title={many ? `Dismiss ${count(tickedReports.length)} ${tickedReports.length === 1 ? 'report' : 'reports'} on ${count(sel.ids.length)} ${sel.ids.length === 1 ? 'emote' : 'emotes'}` : mode === 'DISMISS' ? `Dismiss the reports on ${name(target)}` : mode === 'REMOVE_PICTURE' ? 'Remove this profile picture' : `Take down ${name(target)}`}
   hint={mode === 'DISMISS'
     ? 'Recorded in the audit log.'
-    : 'Removes the emote from all sets, blocks and deletes its file, and sends this note to its owners. This can’t be undone.'}
-  action={mode === 'DISMISS' ? 'Dismiss' : 'Take down'}
-  danger={mode === 'TAKE_DOWN'}
+    : mode === 'REMOVE_PICTURE'
+      ? 'The account is told, with this reason. The file is deleted for every account that uploaded it and can’t be uploaded again. Lift the block on the account page if this was a mistake.'
+      : 'Removes the emote from all sets, blocks and deletes its file, and sends this note to its owners. This can’t be undone.'}
+  action={mode === 'DISMISS' ? 'Dismiss' : mode === 'REMOVE_PICTURE' ? 'Remove picture' : 'Take down'}
+  danger={mode !== 'DISMISS'}
   optional={mode === 'DISMISS'}
   onsubmit={resolve}
 />
@@ -311,6 +367,8 @@
 <style>
   .sheet { border-top: 0; }
   .row { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; height: 60px; padding-left: 4px; }
+  /* The action bar shares the class name with a queue row: keep the list row's grid off it. */
+  .adm-acts.row { display: flex; grid-template-columns: none; height: auto; padding-left: 0; }
   .row.ticked { background: var(--row-hover); }
   .item { display: grid; grid-template-columns: 40px minmax(120px, 220px) minmax(0, 1fr) 36px 44px; align-items: center; gap: 12px; width: 100%; height: 100%;
     padding: 0 12px 0 4px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small); text-align: left; cursor: pointer; }
@@ -340,6 +398,8 @@
   .size img { display: block; max-width: 100%; width: auto; }
   .x { margin-top: 6px; font-size: var(--t-small); font-weight: 600; color: var(--text); }
   .dm { font-size: var(--t-fine); color: var(--muted); }
+  .size.big { min-height: 176px; align-content: center; }
+  .gone-note { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .by { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--t-small); color: var(--muted); }
   .tag { color: var(--muted); }
 

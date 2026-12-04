@@ -32,6 +32,7 @@
   import { ACTIVITY_READY } from '$lib/profile/activity';
   import { relationState } from '$lib/profile/data.svelte';
   import ProfileHeader from '$lib/profile/ProfileHeader.svelte';
+  import ProfileMore from '$lib/profile/ProfileMore.svelte';
   import ProfileAbout from '$lib/profile/ProfileAbout.svelte';
   import EmoteInspector from '$lib/profile/EmoteInspector.svelte';
   import { gql } from '$lib/api';
@@ -209,6 +210,8 @@
   {/if}
   {#if relation.mine}
     <a class="btn btn-s" href="/me/settings"><Icon name="settings" size={15} />Settings</a>
+  {:else if data.creator}
+    <ProfileMore accountId={data.id} {name} picture={!!data.creator.avatarCustom} mine={relation.mine} />
   {/if}
 {/snippet}
 

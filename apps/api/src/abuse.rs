@@ -1,9 +1,11 @@
 //! Reports, takedowns and account restrictions. `docs/takedown.md` describes
 //! the process for people outside cyex.tv.
 //!
-//! - **Report:** signed-in users report an emote they can see, with a reason; at most 10 an hour
-//!   and one open report per emote each. Moderators (`emotes.review` or `emotes.takedown`) see
-//!   the queue and dismiss reports; taking an emote down needs `emotes.takedown`.
+//! - **Report:** signed-in users report an emote they can see, or another account's custom
+//!   profile picture (ADR 0054), with a reason; at most 10 an hour in all and one open report per
+//!   emote or picture each. Moderators (`emotes.review`, `emotes.takedown` or `reports.manage`)
+//!   see the queue and dismiss reports; taking an emote down needs `emotes.takedown`, removing a
+//!   reported picture `avatars.remove`.
 //! - **Takedown:** the image is taken down wherever it is used, since uploads of the same file
 //!   share it: every emote made from it becomes `taken_down` and leaves every set (clients get
 //!   `emote.updated` and `set.emote_removed`), its sha256 and dHash are blocked, its owners are
@@ -23,14 +25,14 @@ use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::accounts::Hold;
 use cyex_tv_db::{
-    DbError, accounts, blocklist, emotes, files, ids, jobs, notifications, reads, reports,
-    sessions, sets,
+    DbError, accounts, avatars as avatars_db, blocklist, emotes, files, ids, jobs, notifications,
+    reads, reports, sessions, sets,
 };
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountReports, AccountStatus, AdminAccount, BatchOutcome, Emote, EmoteState, EventType,
-    Notification, Report, ReportAction, ReportQueue, ReportState, Restriction, RestrictionInput,
-    RestrictionKind, TransferRequestState,
+    AccountReports, AccountStatus, AccountSummary, AdminAccount, BatchOutcome, Emote, EmoteState,
+    EventType, Notification, Report, ReportAction, ReportKind, ReportQueue, ReportState,
+    ReportedPicture, Restriction, RestrictionInput, RestrictionKind, TransferRequestState,
 };
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
@@ -121,18 +123,66 @@ async fn emote_view(
     Ok(emote_views(state, conn, &[id]).await?.remove(&id))
 }
 
+/// The pictures reported, by report: the picture, who uploaded it, whether it is still their
+/// current one and whether its file is blocked. A picture that is gone has none.
+async fn picture_views(
+    conn: &mut PgConnection,
+    rows: &[reports::Report],
+) -> ApiResult<HashMap<Uuid, ReportedPicture>> {
+    let avatar_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.avatar_id).collect();
+    if avatar_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let found = avatars_db::get_many(conn, &avatar_ids)
+        .await
+        .map_err(db_error)?;
+    let owners: Vec<Uuid> = found.iter().map(|a| a.account_id).collect();
+    let names = reads::summaries(conn, &owners).await.map_err(db_error)?;
+    let current: HashMap<Uuid, Uuid> = avatars_db::currents(conn, &owners)
+        .await
+        .map_err(db_error)?
+        .into_iter()
+        .collect();
+    let hashes: Vec<Vec<u8>> = found.iter().map(|a| a.sha256.clone()).collect();
+    let blocked = avatars_db::blocked_among(conn, &hashes)
+        .await
+        .map_err(db_error)?;
+    Ok(found
+        .iter()
+        .map(|a| {
+            (
+                a.id,
+                ReportedPicture {
+                    picture: crate::avatars::picture(a, true),
+                    account: names.get(&a.account_id).map(AccountSummary::from),
+                    current: current.get(&a.account_id) == Some(&a.id),
+                    sha256: avatars_db::hex(&a.sha256),
+                    blocked: blocked.contains(&a.sha256),
+                },
+            )
+        })
+        .collect())
+}
+
 async fn report_views(
     state: &AppState,
     conn: &mut PgConnection,
     rows: &[reports::Report],
 ) -> ApiResult<Vec<Report>> {
-    let emote_ids: Vec<Uuid> = rows.iter().map(|r| r.emote_id).collect();
+    let emote_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.emote_id).collect();
     let emotes = emote_views(state, conn, &emote_ids).await?;
+    let pictures = picture_views(conn, rows).await?;
     Ok(rows
         .iter()
         .map(|r| Report {
             id: ids::to_text(r.id),
-            emote: emotes.get(&r.emote_id).cloned(),
+            kind: if r.kind == "avatar" {
+                ReportKind::Picture
+            } else {
+                ReportKind::Emote
+            },
+            emote: r.emote_id.and_then(|id| emotes.get(&id).cloned()),
+            picture: r.avatar_id.and_then(|id| pictures.get(&id).cloned()),
             reporter_id: r.reporter_id.map(ids::to_text),
             reason: r.reason.clone(),
             state: state_of(&r.state),
@@ -154,23 +204,11 @@ async fn report_view(
 
 // Reports
 
-pub async fn report(
-    state: &AppState,
-    caller: &Caller,
-    emote_id: &str,
-    reason: &str,
-) -> ApiResult<Report> {
-    let reason = text(reason, "reason")?;
-    // Only what the caller can see can be reported.
-    if crate::moderation::emote(state, Some(caller), emote_id)
-        .await?
-        .is_none()
-    {
-        return Err(not_found());
-    }
-    let emote_id = parse_id(emote_id)?;
-    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let me = accounts::get(&mut conn, caller.account_id)
+/// Whether the caller may file a report now: not stopped from filing reports and tickets, their
+/// roles allow `reports.file`, and under the hourly cap (emote and picture reports count
+/// together).
+async fn may_report(conn: &mut PgConnection, caller: &Caller) -> ApiResult<()> {
+    let me = accounts::get(conn, caller.account_id)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
@@ -189,7 +227,7 @@ pub async fn report(
         ));
     }
     // Everyone may report through the User role, unless a more senior role denies it.
-    if !crate::catalog::holds(&mut conn, caller, permissions::REPORTS_FILE).await? {
+    if !crate::catalog::holds(conn, caller, permissions::REPORTS_FILE).await? {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "forbidden",
@@ -197,7 +235,7 @@ pub async fn report(
         ));
     }
     let recent = reports::count_by_since(
-        &mut conn,
+        conn,
         caller.account_id,
         Utc::now() - chrono::Duration::hours(1),
     )
@@ -211,12 +249,78 @@ pub async fn report(
         )
         .retry_after(3600));
     }
+    Ok(())
+}
+
+pub async fn report(
+    state: &AppState,
+    caller: &Caller,
+    emote_id: &str,
+    reason: &str,
+) -> ApiResult<Report> {
+    let reason = text(reason, "reason")?;
+    // Only what the caller can see can be reported.
+    if crate::moderation::emote(state, Some(caller), emote_id)
+        .await?
+        .is_none()
+    {
+        return Err(not_found());
+    }
+    let emote_id = parse_id(emote_id)?;
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    may_report(&mut conn, caller).await?;
     let created = match reports::create(&mut conn, emote_id, caller.account_id, &reason).await {
         Ok(r) => r,
         Err(DbError::AlreadyInSet) => {
             return Err(conflict(
                 "already_reported",
                 "You've already reported this emote. A moderator will review it.",
+            ));
+        }
+        Err(err) => return Err(db_error(err)),
+    };
+    report_view(state, &mut conn, &created).await
+}
+
+/// Reports another account's custom profile picture, the one everyone sees now (set, ready,
+/// the account a subscriber and not blocked), as the account's picture is read for anyone. The
+/// report points at that `account_avatars` row, so it stands when the account switches pictures.
+/// Not your own; the same gates and hourly cap as emote reports; one open report per picture.
+pub async fn report_picture(
+    state: &AppState,
+    caller: &Caller,
+    account_id: &str,
+    reason: &str,
+) -> ApiResult<Report> {
+    let reason = text(reason, "reason")?;
+    let account = parse_id(account_id)?;
+    if account == caller.account_id {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "own_account",
+            "You can't report your own picture.",
+        ));
+    }
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    may_report(&mut conn, caller).await?;
+    let shown = avatars_db::shown(&mut conn, account)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    let created = match reports::create_avatar(
+        &mut conn,
+        shown.id,
+        &shown.sha256,
+        caller.account_id,
+        &reason,
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err(DbError::AlreadyInSet) => {
+            return Err(conflict(
+                "already_reported",
+                "You've already reported this picture. A moderator will review it.",
             ));
         }
         Err(err) => return Err(db_error(err)),
@@ -265,6 +369,16 @@ pub async fn resolve(
         ));
     }
     drop(conn);
+    // What each action fits: a takedown is for emote reports, removing a picture for picture ones.
+    let picture = found.kind == "avatar";
+    if (action == ReportAction::TakeDown && picture)
+        || (action == ReportAction::RemovePicture && !picture)
+    {
+        return Err(bad(
+            "bad_report_action",
+            "That action doesn't fit this kind of report.",
+        ));
+    }
     match action {
         ReportAction::Dismiss => {
             let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
@@ -281,7 +395,11 @@ pub async fn resolve(
                 caller.account_id,
                 Audit::new("report.dismissed", "report", &ids::to_text(id)).change(
                     None,
-                    Some(json!({ "emote_id": ids::to_text(found.emote_id), "note": note })),
+                    Some(json!({
+                        "emote_id": found.emote_id.map(ids::to_text),
+                        "avatar_id": found.avatar_id.map(ids::to_text),
+                        "note": note,
+                    })),
                 ),
             )
             .await?;
@@ -290,8 +408,24 @@ pub async fn resolve(
         }
         ReportAction::TakeDown => {
             let reason = note.unwrap_or_else(|| found.reason.clone());
-            takedown(state, caller, &ids::to_text(found.emote_id), &reason).await?;
+            let emote_id = found.emote_id.ok_or_else(ApiError::internal)?;
+            takedown(state, caller, &ids::to_text(emote_id), &reason).await?;
             let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+            let done = reports::get(&mut conn, id)
+                .await
+                .map_err(db_error)?
+                .ok_or_else(not_found)?;
+            report_view(state, &mut conn, &done).await
+        }
+        ReportAction::RemovePicture => {
+            // Not the reporter's words: the owner is told this reason.
+            let why = note.unwrap_or_else(|| "Removed after a report.".to_owned());
+            let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+            let mut tx = conn.begin().await.map_err(sqlx_error)?;
+            // The report is closed as actioned by the removal itself; a report the picture's
+            // owner deleted it under is closed already, so `picture_gone` says what happened.
+            crate::avatars::remove_reported(state, &mut tx, caller, found.avatar_id, &why).await?;
+            tx.commit().await.map_err(sqlx_error)?;
             let done = reports::get(&mut conn, id)
                 .await
                 .map_err(db_error)?
@@ -345,9 +479,12 @@ pub async fn dismiss_many(
             caller.account_id,
             Audit::new("report.dismissed", "report", &ids::to_text(id)).change(
                 None,
-                Some(
-                    json!({ "emote_id": ids::to_text(done.emote_id), "note": note, "batch": true }),
-                ),
+                Some(json!({
+                    "emote_id": done.emote_id.map(ids::to_text),
+                    "avatar_id": done.avatar_id.map(ids::to_text),
+                    "note": note,
+                    "batch": true,
+                })),
             ),
         )
         .await?;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { age, flagWords, groupReports, newestReport, nextKey, sizesOf } from './reports';
+import { age, flagWords, groupReports, isPictureGroup, newestReport, nextKey, pictureWords, sizesOf } from './reports';
 
-const r = (id: string, emote: string | null, createdAt = '2026-11-20T10:00:00Z') => ({ id, createdAt, emote: emote ? { id: emote } : null });
+type Row = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE'; emote: { id: string } | null; picture?: { picture: { id: string } } | null };
+const r = (id: string, emote: string | null, createdAt = '2026-11-20T10:00:00Z'): Row => ({ id, createdAt, emote: emote ? { id: emote } : null });
 
 describe('report groups', () => {
   it('groups by emote with the most reported first, and keeps a deleted emote’s reports apart', () => {
@@ -40,5 +41,22 @@ describe('the inspector helpers', () => {
   it('words the flags', () => {
     expect(flagWords({ animated: true, flags: { zeroWidth: false, private: false, wide: false } })).toEqual(['Animated']);
     expect(flagWords({ animated: false, flags: { zeroWidth: false, private: false, wide: false } })).toEqual([]);
+  });
+});
+
+describe('picture reports', () => {
+  const p = (id: string, picture: string | null): Row => ({ id, createdAt: '2026-11-20T10:00:00Z', kind: 'PICTURE' as const, emote: null, picture: picture ? { picture: { id: picture } } : null });
+
+  it('groups by the picture, so a report follows it when the account switches', () => {
+    const g = groupReports([r('1', 'a'), p('2', 'x'), p('3', 'x'), p('4', null)]);
+    expect(g.map((x) => [x.key, x.reports.length])).toEqual([['pic-x', 2], ['a', 1], ['gone-4', 1]]);
+    expect(isPictureGroup(g[0])).toBe(true);
+    expect(isPictureGroup({ reports: [{ kind: 'EMOTE' }] })).toBe(false);
+    expect(isPictureGroup({ reports: [] })).toBe(false);
+  });
+
+  it('words the flags of a picture', () => {
+    expect(pictureWords({ current: true, blocked: false, picture: { animated: true } })).toEqual(['Animated', 'Current picture']);
+    expect(pictureWords({ current: false, blocked: true, picture: { animated: false } })).toEqual(['Switched away', 'File blocked']);
   });
 });

@@ -1,21 +1,27 @@
-// The report queue as the admin reads it: reports grouped per emote, how old, and which row to
-// pick once one is resolved.
+// The report queue as the admin reads it: reports grouped per emote (or per profile picture, ADR
+// 0054), how old, and which row to pick once one is resolved.
 import { date } from '$lib/format';
 
-export type Reported = { id: string; createdAt: string; emote?: { id: string } | null };
-export type ReportGroup<R extends Reported> = { key: string; emote: R['emote']; reports: R[] };
+export type Reported = { id: string; createdAt: string; kind?: 'EMOTE' | 'PICTURE'; emote?: { id: string } | null; picture?: { picture: { id: string } } | null };
+export type ReportGroup<R extends Reported> = { key: string; emote: R['emote']; picture: R['picture']; reports: R[] };
 
-/** One group per emote (a deleted emote's reports each stand alone), the one with most reports first. */
+/**
+ * One group per emote or per picture (a deleted emote's or a gone picture's reports each stand
+ * alone), the one with most reports first. A picture's key starts `pic-`, so it never meets an emote's.
+ */
 export function groupReports<R extends Reported>(items: readonly R[]): ReportGroup<R>[] {
   const by = new Map<string, ReportGroup<R>>();
   for (const r of items) {
-    const key = r.emote?.id ?? `gone-${r.id}`;
-    const g: ReportGroup<R> = by.get(key) ?? { key, emote: r.emote, reports: [] };
+    const key = r.emote?.id ?? (r.picture ? `pic-${r.picture.picture.id}` : `gone-${r.id}`);
+    const g: ReportGroup<R> = by.get(key) ?? { key, emote: r.emote, picture: r.picture, reports: [] };
     g.reports.push(r);
     by.set(key, g);
   }
   return [...by.values()].sort((a, b) => b.reports.length - a.reports.length);
 }
+
+/** Whether a group is about a profile picture (also a picture that is gone: its reports say so). */
+export const isPictureGroup = (g: { reports: readonly { kind?: string }[] }) => g.reports[0]?.kind === 'PICTURE';
 
 /** The most recent report of a group. */
 export function newestReport<R extends Reported>(reports: readonly R[]): R | undefined {
@@ -59,5 +65,14 @@ export function flagWords(e: { animated: boolean; flags: { zeroWidth: boolean; p
   if (e.flags.zeroWidth) out.push('Zero-width');
   if (e.flags.wide) out.push('Wide');
   if (e.flags.private) out.push('Private');
+  return out;
+}
+
+/** A picture's flags as words, for the flag row of a picture report. */
+export function pictureWords(p: { current: boolean; blocked: boolean; picture: { animated: boolean } }): string[] {
+  const out: string[] = [];
+  if (p.picture.animated) out.push('Animated');
+  out.push(p.current ? 'Current picture' : 'Switched away');
+  if (p.blocked) out.push('File blocked');
   return out;
 }

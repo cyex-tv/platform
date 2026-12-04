@@ -3396,6 +3396,8 @@
           "bad_checkout",
           "subscription_required",
           "avatar_restricted",
+          "avatar_blocked",
+          "bad_hash",
           "bad_months",
           "months_taken",
           "cosmetic_in_reward",
@@ -3418,6 +3420,8 @@
           "ended",
           "required_kind",
           "already_reported",
+          "picture_gone",
+          "bad_report_action",
           "not_open",
           "tickets_blocked",
           "api_key_invalid",
@@ -4541,6 +4545,18 @@
             "when": "`POST /v1/me/avatar` while a stop placed with `restrictAvatarUploads` runs (403). The message says until when, or that it is for good."
           },
           {
+            "code": "avatar_blocked",
+            "group": "Cosmetics",
+            "meaning": "That picture was removed by staff and can't be uploaded again.",
+            "when": "`POST /v1/me/avatar` with a file staff removed earlier, whoever uploaded it first (403). A moderator with `avatars.remove` can lift the block (`liftPictureBlock`)."
+          },
+          {
+            "code": "bad_hash",
+            "group": "Cosmetics",
+            "meaning": "That isn't a picture hash.",
+            "when": "`liftPictureBlock` with something other than 64 hexadecimal digits (400)."
+          },
+          {
             "code": "bad_months",
             "group": "Cosmetics",
             "meaning": "Invalid number of months.",
@@ -4669,8 +4685,20 @@
           {
             "code": "already_reported",
             "group": "Reports",
-            "meaning": "You've already reported this emote.",
-            "when": "Filing a second report on the same emote."
+            "meaning": "You've already reported this emote or picture.",
+            "when": "Filing a second report on the same emote, or on the same profile picture while the first is open."
+          },
+          {
+            "code": "picture_gone",
+            "group": "Reports",
+            "meaning": "That picture is gone.",
+            "when": "Resolving a picture report with `REMOVE_PICTURE` when the picture was deleted or removed already (409). Dismiss the report instead."
+          },
+          {
+            "code": "bad_report_action",
+            "group": "Reports",
+            "meaning": "That action doesn't fit this report.",
+            "when": "`TAKE_DOWN` on a picture report, or `REMOVE_PICTURE` on an emote report (400)."
           },
           {
             "code": "not_open",

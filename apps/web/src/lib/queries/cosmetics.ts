@@ -109,6 +109,9 @@ export const ACCOUNT_PROFILE = graphql(`
         id
         displayName
         avatar
+        avatarCustom {
+          animated
+        }
       }
       identities {
         platform

@@ -5,7 +5,8 @@
 // processing | failed | blocked (until 2026/12/24) | banned (for good). Switch while it runs with
 // GET /mock/avatars?s=<name>. Custom pictures show only with a subscription: MOCK_SUBSCRIPTION=active.
 // Upload file names stand in for the API's refusals: broken.*, toobig.*, ratelimited.*, slow.*
-// (stays processing for 8 s), fail.* (fails while processing). A GIF, APNG or a name with "anim"
+// (stays processing for 8 s), fail.* (fails while processing), blocked.* (a file staff removed, ADR
+// 0054: avatar_blocked). A picture staff remove in the mock blocks its bytes the same way. A GIF, APNG or a name with "anim"
 // is animated.
 import { createHash } from 'node:crypto';
 import { BASE, ME_ID, ME_SUMMARY, OTHERS } from './config.mjs';
@@ -41,6 +42,8 @@ function pic(n, { animated = false, state = 'READY', at = Date.now() - n * 3 * D
 
 /** Each account's pictures: { pictures (newest first), currentId, animated, blocked }. */
 const ACCOUNTS = new Map();
+/** The files staff removed, newest first (ADR 0054): { sha256, createdAt, by }. Only the hash is kept. */
+export const BLOCKED_HASHES = [];
 
 function scenario(name) {
   seq = 0;
@@ -64,6 +67,11 @@ function scenario(name) {
   if (name === 'banned') me.blocked = { until: null, reason: 'Repeated rule-breaking pictures.', by: OTHERS[1].id, at: new Date(Date.now() - DAY).toISOString(), id: '01JD8XAVRS0000000000000002' };
   ACCOUNTS.clear();
   ACCOUNTS.set(ME_ID, me);
+  BLOCKED_HASHES.length = 0;
+  BLOCKED_HASHES.push(
+    { sha256: sha('mock-removed-picture-1'), createdAt: new Date(Date.now() - 2 * DAY).toISOString(), by: OTHERS[1].id },
+    { sha256: sha('mock-removed-picture-2'), createdAt: new Date(Date.now() - 9 * DAY).toISOString(), by: ME_ID },
+  );
   // Staff: quietoak shows an animated picture; nora_byte is stopped until a date.
   const oak = { pictures: [pic(7, { animated: true }), pic(8)], currentId: null, animated: true, blocked: null };
   oak.currentId = oak.pictures[0].id;
@@ -102,6 +110,35 @@ export function effectiveAvatar(id) {
   if (!cur || cur.state !== 'READY' || !subscriber(id)) return null;
   const f = files(cur.sha, cur.animated, a.animated);
   return a.animated && f.animatedUrl ? `${f.animatedUrl}#animated` : f.staticUrl;
+}
+
+/** The picture an account shows now as a report names it (ReportedPicture), or null: none, not ready or not subscribed. */
+export function reportedPicture(id) {
+  const a = stateOf(id);
+  const cur = a.pictures.find((p) => p.id === a.currentId);
+  if (!cur || cur.state !== 'READY' || !subscriber(id)) return null;
+  const who = [ME_SUMMARY, ...OTHERS].find((o) => o.id === id);
+  return {
+    sha256: cur.sha,
+    current: true,
+    blocked: BLOCKED_HASHES.some((b) => b.sha256 === cur.sha),
+    account: who ? { id: who.id, displayName: who.displayName, avatar: who.avatar ?? null } : null,
+    picture: { id: cur.id, state: cur.state, animated: cur.animated, width: cur.width, height: cur.height, createdAt: cur.createdAt, files: files(cur.sha, cur.animated, a.animated) },
+  };
+}
+
+/** `account.avatarCustom` on a profile: the account's custom picture while it shows, else null. */
+export function avatarCustomOf(id) {
+  const shown = reportedPicture(id);
+  return shown ? { animated: shown.picture.animated } : null;
+}
+
+/** Staff remove the picture an account shows (as content), and block its file. True when there was one. */
+export function removePictureOf(id, reason, by = ME_ID) {
+  const cur = stateOf(id).pictures.find((p) => p.id === stateOf(id).currentId);
+  if (!cur) return false;
+  removeCurrent(id, reason, by);
+  return true;
 }
 
 /** The mock account's summary follows its picture, so every page shows the new one. */
@@ -181,6 +218,20 @@ export function signedInAvatars(op, body, v, ADMIN) {
       if (v.removeCurrent) removeCurrent(v.accountId, v.reason);
       return { data: { restrictAvatarUploads: adminOut(v.accountId) } };
     }
+    case 'BlockedPictures': {
+      if (!ADMIN) return err('Requires avatars.remove.', 'forbidden');
+      const who = (id) => {
+        const o = [ME_SUMMARY, ...OTHERS].find((x) => x.id === id);
+        return o ? { id: o.id, displayName: o.displayName } : null;
+      };
+      return { data: { blockedPictures: { total: BLOCKED_HASHES.length, items: BLOCKED_HASHES.slice(0, 100).map((b) => ({ sha256: b.sha256, createdAt: b.createdAt, createdBy: who(b.by) })) } } };
+    }
+    case 'LiftPictureBlock': {
+      if (!ADMIN) return err('Requires avatars.remove.', 'forbidden');
+      const at = BLOCKED_HASHES.findIndex((b) => b.sha256 === String(v.sha256 ?? '').trim());
+      if (at >= 0) BLOCKED_HASHES.splice(at, 1);
+      return { data: { liftPictureBlock: at >= 0 } };
+    }
     case 'LiftAvatarRestriction': {
       if (!ADMIN) return err('Requires avatars.restrict.', 'forbidden');
       if (v.accountId === ME_ID) return err("You can't moderate your own account.", 'own_account');
@@ -192,10 +243,12 @@ export function signedInAvatars(op, body, v, ADMIN) {
   }
 }
 
-function removeCurrent(id, reason) {
+function removeCurrent(id, reason, by = ME_ID) {
   const a = stateOf(id);
   const cur = a.pictures.find((p) => p.id === a.currentId);
   if (!cur) return;
+  // The file can't be uploaded again until a moderator lifts the block (ADR 0054).
+  if (!BLOCKED_HASHES.some((b) => b.sha256 === cur.sha)) BLOCKED_HASHES.unshift({ sha256: cur.sha, createdAt: new Date().toISOString(), by });
   // The content goes for every account holding the same file.
   for (const [owner, b] of ACCOUNTS) {
     const had = b.pictures.some((p) => p.sha === cur.sha);
@@ -217,6 +270,9 @@ export async function uploadAvatar(file) {
   if (name.startsWith('broken')) return { status: 422, body: { error: 'invalid_image', message: 'That file isn’t a valid image. Try a PNG, GIF, WebP or JPEG that opens elsewhere.' } };
   if (name.startsWith('toobig') || file.data.length > LIMITS.maxBytes)
     return { status: 413, body: { error: 'too_large', message: 'The file is over 8 MB, the most a picture can be.', details: { limit: LIMITS.maxBytes, current: Math.max(file.data.length, LIMITS.maxBytes + 1) } } };
+  const sent = createHash('sha256').update(file.data).digest('hex');
+  if (name.startsWith('blocked') || BLOCKED_HASHES.some((b) => b.sha256 === sent))
+    return { status: 403, body: { error: 'avatar_blocked', message: "That picture was removed by staff and can't be uploaded again." } };
   if (name.startsWith('ratelimited')) return { status: 429, body: { error: 'rate_limited', message: 'That’s a lot of pictures. Try again in an hour.' } };
   await new Promise((r) => setTimeout(r, 900)); // long enough to see the progress
   const hex = createHash('sha256').update(file.data).digest('hex');

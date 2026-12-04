@@ -1,7 +1,7 @@
 //! GraphQL: custom profile pictures (ADR 0051). Uploading is `POST /v1/me/avatar` (multipart).
 
 use async_graphql::{Context, Object, Result};
-use cyex_tv_shared::model::{AdminAvatar, MyAvatars};
+use cyex_tv_shared::model::{AdminAvatar, BlockedPictures, MyAvatars};
 
 use super::{api_error, caller, state};
 use crate::avatars;
@@ -23,6 +23,15 @@ impl AvatarQuery {
     async fn account_avatar(&self, ctx: &Context<'_>, account_id: String) -> Result<AdminAvatar> {
         let caller = caller(ctx)?;
         avatars::admin(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// The picture files staff removed, which can't be uploaded again: newest 100 first and how
+    /// many there are. Needs `avatars.remove`.
+    async fn blocked_pictures(&self, ctx: &Context<'_>) -> Result<BlockedPictures> {
+        let caller = caller(ctx)?;
+        avatars::blocked_list(state(ctx), caller)
             .await
             .map_err(api_error)
     }
@@ -61,7 +70,8 @@ impl AvatarMutation {
 
     /// Remove an account's profile picture (needs `avatars.remove`): it reverts to its Twitch or
     /// Kick picture, the same picture goes from every account that has it, the files are
-    /// deleted and purged, and the owner is told. False when none was set. Audited.
+    /// deleted and purged, the file is blocked from being uploaded again (`liftPictureBlock`
+    /// undoes that), and the owner is told. False when none was set. Audited.
     async fn remove_account_avatar(
         &self,
         ctx: &Context<'_>,
@@ -107,6 +117,15 @@ impl AvatarMutation {
     ) -> Result<AdminAvatar> {
         let caller = caller(ctx)?;
         avatars::lift(state(ctx), caller, &account_id, reason.as_deref())
+            .await
+            .map_err(api_error)
+    }
+
+    /// Lift the block on a picture file by its hash (64 hex digits): it can be uploaded again.
+    /// False when it wasn't blocked. Needs `avatars.remove`. Audited.
+    async fn lift_picture_block(&self, ctx: &Context<'_>, sha256: String) -> Result<bool> {
+        let caller = caller(ctx)?;
+        avatars::lift_block(state(ctx), caller, &sha256)
             .await
             .map_err(api_error)
     }

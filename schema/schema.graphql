@@ -964,6 +964,30 @@ enum BillingState {
 }
 
 """
+A picture file staff removed, which can't be uploaded again until the block is lifted.
+Only the file's hash is kept, never who uploaded it.
+"""
+type BlockedPicture {
+	"""
+	The file's SHA-256, as hex.
+	"""
+	sha256: String!
+	createdAt: String!
+	"""
+	The moderator who removed it; null when their account is gone.
+	"""
+	createdBy: AccountSummary
+}
+
+"""
+The blocked picture files, newest first, at most 100 of them (`blockedPictures`).
+"""
+type BlockedPictures {
+	items: [BlockedPicture!]!
+	total: Int!
+}
+
+"""
 The roles cyex.tv comes with (ADR 0010).
 """
 enum BuiltInRole {
@@ -3795,8 +3819,15 @@ type Mutation {
 	"""
 	reportEmote(id: String!, reason: String!): Report!
 	"""
-	Dismiss a report, or take its emote down (`emotes.takedown`). Needs `emotes.review` or
-	`emotes.takedown`. Audited.
+	Report another account's custom profile picture (the one everyone sees now), with a
+	reason. Not your own. At most 10 reports an hour in all, one open report per picture.
+	The report stays with that picture if the account switches to another.
+	"""
+	reportPicture(accountId: String!, reason: String!): Report!
+	"""
+	Dismiss a report, take its emote down (`TAKE_DOWN`, `emotes.takedown`), or remove its
+	profile picture and block the file from being uploaded again (`REMOVE_PICTURE`,
+	`avatars.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
 	"""
 	resolveReport(id: String!, action: ReportAction!, note: String): Report!
 	"""
@@ -4073,7 +4104,8 @@ type Mutation {
 	"""
 	Remove an account's profile picture (needs `avatars.remove`): it reverts to its Twitch or
 	Kick picture, the same picture goes from every account that has it, the files are
-	deleted and purged, and the owner is told. False when none was set. Audited.
+	deleted and purged, the file is blocked from being uploaded again (`liftPictureBlock`
+	undoes that), and the owner is told. False when none was set. Audited.
 	"""
 	removeAccountAvatar(accountId: String!, reason: String!): Boolean!
 	"""
@@ -4086,6 +4118,11 @@ type Mutation {
 	Lift an account's stop on uploading profile pictures (needs `avatars.restrict`). Audited.
 	"""
 	liftAvatarRestriction(accountId: String!, reason: String): AdminAvatar!
+	"""
+	Lift the block on a picture file by its hash (64 hex digits): it can be uploaded again.
+	False when it wasn't blocked. Needs `avatars.remove`. Audited.
+	"""
+	liftPictureBlock(sha256: String!): Boolean!
 	"""
 	Start the one-off AVIF backfill: the worker removes every still AVIF that is not smaller
 	than the WebP of the same size (emote files, badges and paints), in batches of 200,
@@ -5344,7 +5381,8 @@ type Query {
 	"""
 	entitlementTopHolders(limit: Int): [PersonCount!]!
 	"""
-	Open reports, oldest first. Needs `emotes.review` or `emotes.takedown`. `perPage` is 1 to 100,
+	Open reports on emotes and profile pictures, oldest first. Needs `emotes.review`,
+	`emotes.takedown` or `reports.manage`. `perPage` is 1 to 100,
 	default 50.
 	"""
 	reportQueue(page: Int, perPage: Int): ReportQueue!
@@ -5482,6 +5520,11 @@ type Query {
 	`users.view`, `avatars.remove` or `avatars.restrict`.
 	"""
 	accountAvatar(accountId: String!): AdminAvatar!
+	"""
+	The picture files staff removed, which can't be uploaded again: newest 100 first and how
+	many there are. Needs `avatars.remove`.
+	"""
+	blockedPictures: BlockedPictures!
 }
 
 """
@@ -5611,9 +5654,19 @@ type RedeemResult {
 type Report {
 	id: String!
 	"""
-	The reported emote, as moderators see it. Empty if it was deleted since.
+	Emote or profile picture.
+	"""
+	kind: ReportKind!
+	"""
+	The reported emote, as moderators see it. Empty if it was deleted since, and for a
+	picture report.
 	"""
 	emote: Emote
+	"""
+	The reported profile picture. Empty for an emote report, and once the picture is gone
+	(deleted by its owner, or removed).
+	"""
+	picture: ReportedPicture
 	reporterId: String
 	reason: String!
 	state: ReportState!
@@ -5631,6 +5684,22 @@ enum ReportAction {
 	Take the emote down (needs `emotes.takedown`).
 	"""
 	TAKE_DOWN
+	"""
+	Remove the reported profile picture and block its file from being uploaded again (needs
+	`avatars.remove`). Only for picture reports.
+	"""
+	REMOVE_PICTURE
+}
+
+"""
+What a report is about.
+"""
+enum ReportKind {
+	EMOTE
+	"""
+	A custom profile picture (ADR 0054).
+	"""
+	PICTURE
 }
 
 type ReportQueue {
@@ -5642,9 +5711,32 @@ enum ReportState {
 	OPEN
 	DISMISSED
 	"""
-	The emote was taken down.
+	The emote was taken down, or the profile picture removed.
 	"""
 	ACTIONED
+}
+
+"""
+The profile picture a report is about, as moderators see it.
+"""
+type ReportedPicture {
+	picture: AvatarPicture!
+	"""
+	Who uploaded it.
+	"""
+	account: AccountSummary
+	"""
+	It is the account's current picture now (else it was switched away from).
+	"""
+	current: Boolean!
+	"""
+	The file's SHA-256, as hex: the hash an upload of the same file is blocked by.
+	"""
+	sha256: String!
+	"""
+	Uploads of this file are blocked already.
+	"""
+	blocked: Boolean!
 }
 
 """

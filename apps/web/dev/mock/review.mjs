@@ -315,16 +315,20 @@ export function reviewQueueAnswer(v) {
   return { data: { reviewQueue: { total: rows.length, counts, items: p.items.map(withHints), next: p.next, subscriberIds } } };
 }
 export const REPORTS = [
-  { id: 'R1', reason: 'This is a copy of my emote.', reporterId: OTHERS[1].id, state: 'OPEN', createdAt: '2026-11-16T18:00:00.000Z', emote: ALL[5] },
-  { id: 'R2', reason: 'Spam', reporterId: OTHERS[0].id, state: 'OPEN', createdAt: '2026-11-16T19:30:00.000Z', emote: ALL[8] },
-  { id: 'R3', reason: 'Looks like the one from a well-known streamer.', reporterId: OTHERS[2].id, state: 'OPEN', createdAt: '2026-11-16T20:10:00.000Z', emote: ALL[5] },
-  { id: 'R4', reason: 'Not safe for chat.', reporterId: OTHERS[3].id, state: 'OPEN', createdAt: '2026-11-16T20:40:00.000Z', emote: ALL[5] },
+  { id: 'R1', kind: 'EMOTE', reason: 'This is a copy of my emote.', reporterId: OTHERS[1].id, state: 'OPEN', createdAt: '2026-11-16T18:00:00.000Z', emote: ALL[5] },
+  { id: 'R2', kind: 'EMOTE', reason: 'Spam', reporterId: OTHERS[0].id, state: 'OPEN', createdAt: '2026-11-16T19:30:00.000Z', emote: ALL[8] },
+  { id: 'R3', kind: 'EMOTE', reason: 'Looks like the one from a well-known streamer.', reporterId: OTHERS[2].id, state: 'OPEN', createdAt: '2026-11-16T20:10:00.000Z', emote: ALL[5] },
+  { id: 'R4', kind: 'EMOTE', reason: 'Not safe for chat.', reporterId: OTHERS[3].id, state: 'OPEN', createdAt: '2026-11-16T20:40:00.000Z', emote: ALL[5] },
+  // Profile pictures (ADR 0054): `pictureOf` is the account whose current picture was reported; the picture itself is
+  // read when asked (see `reportOut`), so it follows the account's pictures in the mock.
+  { id: 'RP1', kind: 'PICTURE', reason: 'This is a photo of someone else, not them.', reporterId: OTHERS[2].id, state: 'OPEN', createdAt: '2026-11-17T08:15:00.000Z', emote: null, pictureOf: OTHERS[0].id },
+  { id: 'RP2', kind: 'PICTURE', reason: 'Impersonates a streamer.', reporterId: OTHERS[3].id, state: 'OPEN', createdAt: '2026-11-17T09:40:00.000Z', emote: null, pictureOf: OTHERS[0].id },
 ];
 // Closed reports, for the account page's lists.
 export const CLOSED_REPORTS = [
-  { id: 'R0', reason: 'Wrong tag.', reporterId: OTHERS[1].id, state: 'DISMISSED', resolution: 'Fine as is.', createdAt: '2026-11-14T10:00:00.000Z', resolvedAt: '2026-11-14T12:00:00.000Z', emote: ALL[5] },
+  { id: 'R0', kind: 'EMOTE', reason: 'Wrong tag.', reporterId: OTHERS[1].id, state: 'DISMISSED', resolution: 'Fine as is.', createdAt: '2026-11-14T10:00:00.000Z', resolvedAt: '2026-11-14T12:00:00.000Z', emote: ALL[5], picture: null },
+  { id: 'RP0', kind: 'PICTURE', reason: 'Looks like a stolen drawing.', reporterId: OTHERS[1].id, state: 'DISMISSED', resolution: 'The picture was deleted.', createdAt: '2026-11-13T10:00:00.000Z', resolvedAt: '2026-11-13T18:00:00.000Z', emote: null, picture: null, aboutAccount: OTHERS[0].id },
 ];
-
 // ---- The two approvals (ADR 0039) -------------------------------------------------------------------
 /** Every emote the mock knows, one entry per id. */
 export const knownEmote = (id) => PENDING.find((e) => e.id === id) ?? RESOLVED.find((e) => e.id === id) ?? findEmote(id);

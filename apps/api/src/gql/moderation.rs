@@ -13,7 +13,8 @@ pub struct ModerationQuery;
 
 #[Object]
 impl ModerationQuery {
-    /// Open reports, oldest first. Needs `emotes.review` or `emotes.takedown`. `perPage` is 1 to 100,
+    /// Open reports on emotes and profile pictures, oldest first. Needs `emotes.review`,
+    /// `emotes.takedown` or `reports.manage`. `perPage` is 1 to 100,
     /// default 50.
     async fn report_queue(
         &self,
@@ -82,8 +83,24 @@ impl ModerationMutation {
             .map_err(api_error)
     }
 
-    /// Dismiss a report, or take its emote down (`emotes.takedown`). Needs `emotes.review` or
-    /// `emotes.takedown`. Audited.
+    /// Report another account's custom profile picture (the one everyone sees now), with a
+    /// reason. Not your own. At most 10 reports an hour in all, one open report per picture.
+    /// The report stays with that picture if the account switches to another.
+    async fn report_picture(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+        reason: String,
+    ) -> Result<Report> {
+        let caller = caller(ctx)?;
+        abuse::report_picture(state(ctx), caller, &account_id, &reason)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Dismiss a report, take its emote down (`TAKE_DOWN`, `emotes.takedown`), or remove its
+    /// profile picture and block the file from being uploaded again (`REMOVE_PICTURE`,
+    /// `avatars.remove`). Needs `emotes.review`, `emotes.takedown` or `reports.manage`. Audited.
     async fn resolve_report(
         &self,
         ctx: &Context<'_>,

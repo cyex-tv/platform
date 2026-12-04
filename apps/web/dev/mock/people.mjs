@@ -10,6 +10,7 @@ import { cosmeticCatalog, shown } from './cosmetics.mjs';
 import { err, findSet } from './sets.mjs';
 import { COLLECTION_PUBLIC } from './site.mjs';
 import { badCursor, pageOf } from './cursor.mjs';
+import { avatarCustomOf, effectiveAvatar } from './avatars.mjs';
 
 // searchAccounts(query, page, perPage): the mock's people by login or display name, exact login
 // first, then prefixes, then anything containing the text. Blocked accounts are never listed.
@@ -59,7 +60,9 @@ export function accountProfile(id) {
   }).filter(Boolean);
   // Editors, names only (never their permissions).
   const editors = id === ME_ID ? ACCOUNT_EDITORS.map((e) => e.account) : id === OTHERS[0].id ? [ME_SUMMARY, OTHERS[3]] : [];
-  return { account, identities, roles, roleColor, activeSets, editors, createdAt: id === ME_ID ? '2026-11-10T12:00:00.000Z' : '2026-11-08T09:00:00.000Z', collectionPublic: !!COLLECTION_PUBLIC[id] };
+  // The picture the account shows now: its custom one while it subscribes (ADR 0051), else its connection's.
+  const shownAccount = { id: account.id, displayName: account.displayName, avatar: id === ME_ID ? account.avatar : (effectiveAvatar(id) ?? account.avatar ?? null), avatarCustom: avatarCustomOf(id) };
+  return { account: shownAccount, identities, roles, roleColor, activeSets, editors, createdAt: id === ME_ID ? '2026-11-10T12:00:00.000Z' : '2026-11-08T09:00:00.000Z', collectionPublic: !!COLLECTION_PUBLIC[id] };
 }
 // The colour of an account's name (accountCosmetics.nameColor): its most senior public role's, as
 // the profile ring; null for none (the default User role has no colour).

@@ -1162,6 +1162,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Cosmetics",
+        "avatar_blocked",
+        "That picture was removed by staff and can't be uploaded again.",
+        "`POST /v1/me/avatar` with a file staff removed earlier, whoever uploaded it first (403). A moderator with `avatars.remove` can lift the block (`liftPictureBlock`).",
+    ),
+    e(
+        "Cosmetics",
+        "bad_hash",
+        "That isn't a picture hash.",
+        "`liftPictureBlock` with something other than 64 hexadecimal digits (400).",
+    ),
+    e(
+        "Cosmetics",
         "bad_months",
         "Invalid number of months.",
         "A subscriber reward's `minMonths` is above 1200.",
@@ -1289,8 +1301,20 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Reports",
         "already_reported",
-        "You've already reported this emote.",
-        "Filing a second report on the same emote.",
+        "You've already reported this emote or picture.",
+        "Filing a second report on the same emote, or on the same profile picture while the first is open.",
+    ),
+    e(
+        "Reports",
+        "picture_gone",
+        "That picture is gone.",
+        "Resolving a picture report with `REMOVE_PICTURE` when the picture was deleted or removed already (409). Dismiss the report instead.",
+    ),
+    e(
+        "Reports",
+        "bad_report_action",
+        "That action doesn't fit this report.",
+        "`TAKE_DOWN` on a picture report, or `REMOVE_PICTURE` on an emote report (400).",
     ),
     e(
         "Reports",

@@ -212,6 +212,8 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "DELETE FROM avatar_upload_attempts WHERE account_id = $1",
         "UPDATE avatar_restrictions SET created_by = NULL WHERE created_by = $1",
         "UPDATE avatar_restrictions SET lifted_by = NULL WHERE lifted_by = $1",
+        // The block list keeps a hash and which moderator blocked it, never the uploader.
+        "UPDATE avatar_blocked_hashes SET created_by = NULL WHERE created_by = $1",
         "DELETE FROM identities WHERE account_id = $1",
         "UPDATE accounts SET deleted_at = coalesce(deleted_at, now()), erase_after = NULL
           WHERE id = $1",
