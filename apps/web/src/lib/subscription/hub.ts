@@ -117,6 +117,53 @@ export function giftSpan(g: ReceivedGift): string {
 /** "Subscribed for 1.234 days" with the singular. */
 export const daysText = (n: number) => `${count(n)} ${n === 1 ? 'day' : 'days'}`;
 
+/** How long until a time, in the largest unit that fits: "31 days", "1 day", "5 hours", "under an hour"; null once it has passed. */
+export function untilText(iso: string | null | undefined, now = Date.now()): string | null {
+  const left = ms(iso) - now;
+  if (!iso || left <= 0) return null;
+  const hours = Math.floor(left / 3_600_000);
+  if (hours < 1) return 'under an hour';
+  if (hours < 48) return `${count(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
+  return daysText(Math.floor(hours / 24));
+}
+
+/** The page's headline: where the subscription stands, in one line, and the fact under it. */
+export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'paidUntil'>, now = Date.now()): { title: string; line: string } {
+  const at = (iso: string | null) => (iso ? dateTime(iso) : '');
+  const inTime = (iso: string | null, lead: string, past: string) => {
+    const left = untilText(iso, now);
+    return left ? `${lead} ${left}` : past;
+  };
+  switch (hub.key) {
+    case 'monthly':
+    case 'yearly':
+      return { title: inTime(b.renewsAt, 'Renews in', 'Renewing'), line: b.renewsAt ? `${planName(hub.plan)} plan, next payment ${at(b.renewsAt)}` : `${planName(hub.plan)} plan` };
+    case 'canceling':
+      return { title: inTime(b.paidUntil, 'Ends in', 'Ending'), line: b.paidUntil ? `Cancelled. Yours until ${at(b.paidUntil)}` : 'Cancelled, still running' };
+    case 'past_due':
+      return { title: 'Payment failed', line: b.paidUntil ? `Paid until ${at(b.paidUntil)}` : 'Update your payment method to keep it' };
+    case 'gifted':
+      return { title: inTime(hub.until, 'Gifted time ends in', 'Gifted time'), line: hub.until ? `Subscribed until ${at(hub.until)}` : 'A gift is running' };
+    case 'gifted_paid':
+      return { title: inTime(hub.until, 'Subscribed for another', 'Subscribed'), line: hub.until ? `Paid and gifted time until ${at(hub.until)}` : 'Paid and gifted time' };
+    case 'lapsed':
+      return { title: 'Your subscription has ended', line: 'Subscribe again to get everything back.' };
+    case 'unavailable':
+      return { title: 'Not available right now', line: 'There is nothing to subscribe to at the moment.' };
+    default:
+      return { title: 'Subscribe to cyex.tv', line: 'More room for your emotes, a moving profile picture, and badges and namepaints that grow with your months.' };
+  }
+}
+
+/** What a subscription gives: one feature box each, with where it is used. */
+export type Benefit = { key: 'emotes' | 'picture' | 'badge' | 'paint'; title: string; text: string; icon: 'layers' | 'circle-user' | 'badge' | 'brush' };
+export const BENEFITS: Benefit[] = [
+  { key: 'emotes', title: 'Larger personal emote set', text: 'More room for the emotes that follow you into every chat.', icon: 'layers' },
+  { key: 'picture', title: 'Animated profile pictures', text: 'Upload a picture that moves, and switch back any time.', icon: 'circle-user' },
+  { key: 'badge', title: 'Subscriber badges', text: 'A badge next to your name that changes as your months add up.', icon: 'badge' },
+  { key: 'paint', title: 'Subscriber namepaints', text: 'Paints for your name in chat, with more unlocking over time.', icon: 'brush' },
+];
+
 /** One rung of the month ladder. */
 export type Rung = { months: number; label: string; reached: boolean; next: boolean };
 

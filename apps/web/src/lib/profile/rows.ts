@@ -148,14 +148,14 @@ export function profileRail(accountId: string, current: RailKey, activity: boole
 
 /**
  * The pages that have no row in the profile rail (the /me pages Upload and Channels, and the
- * off-rail section Overview), as the extra tab the phone strip shows while you are on one, so the strip always
+ * off-rail sections Overview and Notifications), as the extra tab the phone strip shows while you are on one, so the strip always
  * says where you are. Null on every other page.
  */
 export function stripExtra(path: string, section?: SectionKey | null): RailItem | null {
   const at = (base: string) => path === base || path.startsWith(`${base}/`);
   if (at('/me/upload')) return { href: '/me/upload', label: 'Upload', icon: 'upload', current: true };
   if (at('/me/channels')) return { href: '/me/channels', label: 'Channels', icon: 'tv', current: true };
-  if (path.startsWith('/users/') && section === 'overview')
+  if (path.startsWith('/users/') && (section === 'overview' || section === 'notifications'))
     return { href: `${path}?s=${section}`, label: LABEL[section], name: NAME[section], icon: ICON[section], current: true };
   return null;
 }
@@ -166,10 +166,10 @@ export function stripTabs(groups: RailGroup[], extra: RailItem | null): RailItem
   return extra ? [...flat.map((i) => ({ ...i, current: false })), extra] : flat;
 }
 
-/** The owner's tabs (Account, Editors, Notifications) on their own profile; none for anyone else. */
+/** The owner's tabs (Account, Editors) on their own profile; none for anyone else. Notifications has no tab (the bell opens it) and shows only while you are on it, via stripExtra. */
 export function ownerTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
   if (!r.mine) return [];
-  return OWNER_SECTIONS.map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], name: NAME[k], icon: ICON[k], current: current === k }));
+  return OWNER_SECTIONS.filter((k) => k !== 'notifications').map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], name: NAME[k], icon: ICON[k], current: current === k }));
 }
 
 /** Staff viewing someone else: their Editors tab (after the public ones, as it is the owner's), none for anyone else. */
@@ -180,8 +180,7 @@ export function staffTabs(accountId: string, r: Relation, current: SectionKey | 
 
 /**
  * The profile's tab row, in this order: the owner's Overview, Active emotes, Cosmetics, Uploaded
- * emotes, Upload standing (public), Emote sets, the owner's Account, Editors and
- * Notifications, then Activity last. Everyone else gets the public rows in that same order.
+ * emotes, Upload standing (public), Emote sets, the owner's Account and Editors, then Activity last. Everyone else gets the public rows in that same order.
  * Exactly one tab is current.
  */
 export function profileTabs(accountId: string, r: Relation, section: SectionKey, path: string, activity: boolean): RailItem[] {

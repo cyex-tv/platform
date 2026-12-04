@@ -1,7 +1,6 @@
 <script lang="ts">
   // Your profile's dashboard (Overview, ?s=overview; the account menu and the owner's first tab
-  // open it, never the rail, which is public). It links on to what only you open: Active
-  // emotes, Channels and Notifications. The crucial
+  // open it, never the rail, which is public). The crucial
   // things at a glance, each tile a short list that links on to the detailed tab. Channels and the
   // set each shows, notifications, your latest uploads with their state, the latest activity,
   // editors (names), cosmetics (what you show, how many you own), your sets, and your upload
@@ -11,9 +10,10 @@
   // that account's data (public sets, uploads, channels' active sets, names of editors, karma
   // through accountKarma, activity); what is only the owner's (notifications, owned cosmetics)
   // is left out.
-  // Laid out as a dashboard for the full-width site (2026/11/22): a strip of numbers on top (each a
-  // link to its tab), then the tiles in balanced columns (CSS columns: as many 360px columns as
-  // fit, at most four, hairlines between), so no tile leaves a gap beside a taller one.
+  // Laid out as a dashboard for the full-width site (2026/11/22): the tiles in balanced columns (CSS
+  // columns: as many 360px columns as fit, at most four, hairlines between), so no tile leaves a gap
+  // beside a taller one. Editors, Notifications, Activity and Sets show only when they hold
+  // something (their tabs stay); the others keep an empty hint.
   import { onMount } from 'svelte';
   import { gql } from '$lib/api';
   import FactRows from '$lib/components/FactRows.svelte';
@@ -29,7 +29,6 @@
   import type { KarmaFieldsFragment, MyEmotesQuery } from '$lib/gql/graphql';
   import { ACCOUNT_KARMA, MY_EMOTES, MY_KARMA, SEARCH_BY_OWNER } from '$lib/queries';
   import KarmaStanding from '../KarmaStanding.svelte';
-  import PageHead from '$lib/tool/PageHead.svelte';
   import { STATE_LABEL } from '$lib/tool/state';
   import { loadActivity, type ActivityItem } from '../activity';
   import ActivityRows from '../ActivityRows.svelte';
@@ -104,29 +103,7 @@
 
 {#snippet more(href: string, label: string)}<a class="more" {href}>{label}<Icon name="chevron-right" size={14} /></a>{/snippet}
 
-<PageHead title="Overview" line={mine ? 'Your channels, uploads, editors and what happened lately, at a glance. Only you see this page.' : 'Their channels, uploads, editors and what happened lately, at a glance. Only you and other staff see this page.'}>
-  {#snippet actions()}
-    {#if mine}<a class="btn btn-s" href={sectionHref(accountId, 'active')}><Icon name="zap" size={15} />Active emotes</a>{/if}
-  {/snippet}
-</PageHead>
-
-{#snippet stat(label: string, value: number | null | undefined, href: string, failed = false)}
-  <li><a {href}><span class="st-l">{label}</span><span class="st-n">{#if value != null}{count(value)}{:else if failed}–{:else}<span class="st-sk ui-skeleton" aria-hidden="true"></span><span class="sr-only">Loading</span>{/if}</span></a></li>
-{/snippet}
-
-<div class="stats-box"><ul class="stats" aria-label="Stats">
-  {@render stat('Uploads', uploads.data?.total, sectionHref(accountId, 'uploads'), uploads.failed)}
-  {@render stat('Channels', library.data?.channels.length, '/me/channels', library.failed)}
-  {@render stat('Emote sets', library.data?.sets.length, sectionHref(accountId, 'sets'), library.failed)}
-  {@render stat('Editors', editors.data?.length, sectionHref(accountId, 'editors'), editors.failed)}
-  {#if mine}
-    {@render stat('Unread', inbox.items ? inbox.count : null, notificationsHref(accountId), !!inbox.error)}
-    {@render stat('Paints owned', owned.data?.paints, sectionHref(accountId, 'cosmetics'), owned.failed)}
-  {:else}
-    {@render stat('Activity', activity.data?.length, sectionHref(accountId, 'activity'), activity.failed)}
-    {@render stat('Karma', karma.data?.points, sectionHref(accountId, 'standing'), karma.failed)}
-  {/if}
-</ul></div>
+<h2 class="sr-only">Overview</h2>
 
 <div class="tiles">
     <Section title="Channels" count={library.data ? count(library.data.channels.length) : undefined} id="ov-ch">
@@ -171,6 +148,7 @@
       {:else}{@render waiting(karma)}{/if}
     </Section>
 
+    {#if !editors.data || editors.data.length}
     <Section title="Editors" count={editors.data ? count(editors.data.length) : undefined} id="ov-ed">
       {#snippet actions()}{@render more(sectionHref(accountId, 'editors'), 'Manage')}{/snippet}
       {#if editors.data}
@@ -180,27 +158,30 @@
               <li><a class="nm" href="/users/{encodeURIComponent(ed.account.id)}"><PaintedName name={ed.account.displayName} paint={looks[ed.account.id]?.paint} badge={looks[ed.account.id]?.badge} color={looks[ed.account.id]?.nameColor} /></a></li>
             {/each}
           </ul>
-        {:else}<p class="ui-hint pad">{mine ? 'No editors yet. Editors can manage your sets and emotes for you.' : 'No editors.'}</p>{/if}
+        {/if}
       {:else}{@render waiting(editors)}{/if}
     </Section>
-    {#if mine}
+    {/if}
+    {#if mine && (!inbox.items || latestNotes.length)}
     <Section title="Notifications" count={inbox.count ? `${count(inbox.count)} unread` : undefined} id="ov-no">
       {#snippet actions()}{@render more(notificationsHref(accountId), 'All')}{/snippet}
       {#if inbox.items}
         {#if latestNotes.length}
           <ul class="notes">{#each latestNotes as n (n.id)}<li><NotificationRow note={n} /></li>{/each}</ul>
-        {:else}<p class="ui-hint pad">No new notifications. Review updates, editor changes, and cosmetics appear here.</p>{/if}
+        {/if}
       {:else}{@render waiting({ failed: !!inbox.error })}{/if}
     </Section>
     {/if}
 
+    {#if !activity.data || activity.data.length}
     <Section title="Recent activity" id="ov-ac">
       {#snippet actions()}{@render more(sectionHref(accountId, 'activity'), 'See all')}{/snippet}
       {#if activity.data}
         {#if activity.data.length}<div class="feed"><ActivityRows items={activity.data} subject={accountId} /></div>
-        {:else}<p class="ui-hint pad">No activity yet. Changes to {mine ? 'your' : 'their'} sets, emotes, cosmetics, and editors appear here.</p>{/if}
+        {/if}
       {:else}{@render waiting(activity)}{/if}
     </Section>
+    {/if}
 
     <Section title="Cosmetics" id="ov-co">
       {#snippet actions()}{@render more(sectionHref(accountId, 'cosmetics'), mine ? 'Change' : 'See')}{/snippet}
@@ -215,6 +196,7 @@
       {:else}{@render waiting(owned)}{/if}
     </Section>
 
+    {#if !library.data || library.data.sets.length}
     <Section title="Emote sets" count={library.data ? count(library.data.sets.length) : undefined} id="ov-se">
       {#snippet actions()}{@render more(sectionHref(accountId, 'sets'), 'Sets')}{/snippet}
       {#if library.data}
@@ -224,26 +206,13 @@
               <li><a class="nm" href="/sets/{encodeURIComponent(s.id)}"><bdi>{clean(s.name)}</bdi></a></li>
             {/each}
           </ul>
-        {:else}<p class="ui-hint pad">No sets yet.</p>{/if}
+        {/if}
       {:else}{@render waiting(library)}{/if}
     </Section>
+    {/if}
 </div>
 
 <style>
-  /* The numbers: one sheet of cells sharing hairlines. Six cells, so the rows always come out
-     even: six in a row when they fit at 150px each, else three, else two (never five and one). */
-  .stats-box { container-type: inline-size; margin: 0 0 24px; }
-  .stats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
-  @container (min-width: 450px) { .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @container (min-width: 900px) { .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-  .stats li { min-width: 0; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-  .stats a { display: grid; gap: 6px; padding: 12px 14px; color: var(--text); }
-  @media (hover: hover) { .stats a:hover { background: var(--surface-hover); } }
-  .stats a:focus-visible { outline-offset: -2px; }
-  .st-l { font-size: var(--t-label, 12px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .st-n { font-size: 22px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; min-height: 22px; }
-  .st-sk { display: block; width: 48px; height: 18px; border-radius: var(--radius); }
   /* The tiles: balanced columns of flat Sections, each opened by a hairline (the tops line up). */
   /* 24px of air each side of the rule, as the two columns of Account and Editors. */
   .tiles { columns: 4 360px; column-gap: 48px; column-rule: 1px solid var(--border); }

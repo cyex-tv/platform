@@ -15,13 +15,11 @@
 
   type Props = {
     groups: RailGroup[];
-    /** The signed-in account, for the "Your profile" foot. */
-    me?: string | null;
     /** The account isn't known yet (the server's first paint too): the rail shows placeholder rows. */
     loading?: boolean;
     children: Snippet;
   };
-  let { groups, me = null, loading = false, children }: Props = $props();
+  let { groups, loading = false, children }: Props = $props();
 
   // Groups the reader folded, by label; a group holding the current row stays open.
   let closed = $state<Record<string, boolean>>({});
@@ -73,16 +71,13 @@
 
 <div class="wrap adm-shell">
   <aside class="rail" aria-label="Admin sections" use:fitSticky>
-    <div class="head"><span class="label">Admin</span><span class="ui-chip">Staff</span></div>
+    <div class="head"><span class="label">Admin</span></div>
     {#if loading}
       <div class="nav" aria-hidden="true" data-testid="rail-skeleton">
         {#each SKELETON_ROWS as w, i (i)}<span class="row sk"><span class="ui-skeleton ic"></span><span class="ui-skeleton tx" style:width="{w}%"></span></span>{/each}
       </div>
     {:else}
       {@render rows()}
-    {/if}
-    {#if me}
-      <a class="foot" href="/users/{me}"><Icon name="circle-user" /><span class="lbl">Your profile</span><Icon name="chevron-right" size={14} /></a>
     {/if}
   </aside>
 
@@ -116,9 +111,8 @@
     .rail:global([data-tall]) { position: relative; top: auto; }
   }
 
-  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 0 8px; margin-bottom: 8px; }
+  .head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; margin-bottom: 8px; }
   .label { font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  .head .ui-chip { height: 20px; font-size: 11px; }
 
   .nav { display: grid; gap: 2px; }
   .group { display: grid; gap: 1px; min-width: 0; }
@@ -141,13 +135,8 @@
   /* Selected: bold text and an accent icon (owner rule), never a fill or a bar. */
   .row[aria-current='page'] { color: var(--text); font-weight: 700; }
   .row[aria-current='page'] :global(svg) { color: var(--accent-text); }
-  .row:focus-visible, .foot:focus-visible, .menu:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  .row:active, .foot:active { opacity: .6; transition: none; }
-
-  .foot { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--border);
-    border-radius: 0; font-size: var(--t-small); font-weight: 500; color: var(--muted); text-decoration: none; }
-  .rail .nav { margin-bottom: 16px; }
-  .foot :global(svg) { color: var(--dim); flex: none; }
+  .row:focus-visible, .menu:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .row:active { opacity: .6; transition: none; }
 
   /* Phones and narrow windows: one sticky bar under the header; the rows open in a sheet. */
   .bar { position: sticky; top: calc(var(--top-h) + 1px + env(safe-area-inset-top, 0px)); z-index: var(--z-panel);
@@ -167,7 +156,6 @@
     .row:not(:disabled):hover { background: var(--row-hover); color: var(--text); }
     .row:hover :global(svg) { color: var(--muted); }
     .row[aria-current='page']:hover :global(svg) { color: var(--accent-text); }
-    .foot:hover { color: var(--text); }
   }
   :global(html[data-input='touch']) .row { min-height: 44px; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .chev { transition: none; } }

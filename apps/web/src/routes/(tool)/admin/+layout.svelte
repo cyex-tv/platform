@@ -11,6 +11,7 @@
   import { ADMIN_COUNTS } from '$lib/queries';
   import { adminCountVars, asksForCounts, reviewWaiting } from '$lib/admin/review-count';
   import AdminShell from '$lib/admin/shell/AdminShell.svelte';
+  import { provideAdminCounts } from '$lib/admin/shell/counts';
   import { adminRail as adminRailFor } from '$lib/admin/shell/sections';
   import PageTitle from '$lib/components/PageTitle.svelte';
   import State from '$lib/components/State.svelte';
@@ -23,14 +24,28 @@
 
   const admin = $derived(isAdmin(session.me));
 
-  // Open tickets for the admin rail's counts.
+  // Open tickets for the admin rail's counts; the overview reads them from here too.
   let counts = $state<AdminCountsQuery | null>(null);
-  $effect(() => {
+  let countsFailed = $state(false);
+  function loadCounts() {
     if (!admin) return;
-    void session.me; // permissions come from the account
     const vars = adminCountVars(can);
     if (!asksForCounts(vars)) return;
-    void quiet(gql(ADMIN_COUNTS, vars).then((r) => (counts = r)), 'admin counts');
+    countsFailed = false;
+    void quiet(gql(ADMIN_COUNTS, vars).then((r) => (counts = r)), 'admin counts', () => (countsFailed = true));
+  }
+  $effect(() => {
+    void session.me; // permissions come from the account
+    loadCounts();
+  });
+  provideAdminCounts({
+    get data() {
+      return counts;
+    },
+    get failed() {
+      return countsFailed;
+    },
+    reload: loadCounts,
   });
 
   $effect(() => {
@@ -46,7 +61,7 @@
 
 {#if admin || !session.me}
   <!-- Before the account is known the frame is already there (the path decides), and its rows fill in. -->
-  <AdminShell groups={adminRail} me={session.me?.id} loading={!session.me}>
+  <AdminShell groups={adminRail} loading={!session.me}>
     <div class="ui-page adm-page" class:pending={!session.me}>
       {#if !session.me}
         <PageTitle title="Loading… - cyex.tv" />

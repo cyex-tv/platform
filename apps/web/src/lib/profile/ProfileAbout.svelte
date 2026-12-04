@@ -3,21 +3,20 @@
   // Everything here is public and the same for every viewer (owner rule, 2026/11/20):
   //   Connections  each channel login (a link to the channel) and the set it shows;
   //   Editors      names only (never what they may do), ten at a time;
-  //   In numbers   uploads, channels showing a set, connections, editors.
   // Connections and Editors are collapsed and opened on purpose, so an account at its 50 editors
-  // keeps the panel as short as a new one. Rows have a fixed height.
+  // keeps the panel as short as a new one; a block with nothing in it is left out. Rows have a fixed height.
   import Avatar from '$lib/components/Avatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
-  import { clean, count, date } from '$lib/format';
+  import { clean, count } from '$lib/format';
   import { platformName } from '$lib/shell/account';
   import type { PublicProfile } from './data.svelte';
   import { connectionUrl } from './public';
   import { EDITORS_STEP, moreText, shown, showing } from './scale';
 
-  type Props = { accountId: string; profile: PublicProfile | null; uploads: number };
-  let { accountId, profile, uploads }: Props = $props();
+  type Props = { accountId: string; profile: PublicProfile | null };
+  let { accountId, profile }: Props = $props();
 
   const connections = $derived(profile?.identities ?? []);
   const active = $derived(profile?.activeSets ?? []);
@@ -46,9 +45,9 @@
 </script>
 
 <div class="about">
+  {#if linked}
   <section class="block">
-    {#if linked}
-      <button class="dis" type="button" aria-expanded={openConnections} aria-controls="{ids}-conn" onclick={() => (openConnections = !openConnections)}>
+    <button class="dis" type="button" aria-expanded={openConnections} aria-controls="{ids}-conn" onclick={() => (openConnections = !openConnections)}>
         <span class="chev" class:on={openConnections} aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
         <span class="label">Connections</span><span class="n">{count(linked)}</span>
       </button>
@@ -80,14 +79,11 @@
           </li>
         {/each}
       </ul>
-    {:else}
-      <p class="head-static"><span class="label">Connections</span></p>
-      <p class="none">No channels linked.</p>
-    {/if}
   </section>
+  {/if}
 
+  {#if editors.length}
   <section class="block">
-    {#if editors.length}
       <button class="dis" type="button" aria-expanded={openEditors} aria-controls="{ids}-ed" onclick={() => (openEditors = !openEditors)}>
         <span class="chev" class:on={openEditors} aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
         <span class="label">Editors</span><span class="n">{count(editors.length)}</span>
@@ -108,31 +104,18 @@
           </div>
         {/if}
       </div>
-    {:else}
-      <p class="head-static"><span class="label">Editors</span></p>
-      <p class="none">No editors yet.</p>
-    {/if}
   </section>
+  {/if}
 
-  <section class="block">
-    <h3 class="head-static"><span class="label">Stats</span></h3>
-    <dl class="kv">
-      <dt>Public uploads</dt><dd>{count(uploads)}</dd>
-      <dt>Channels with an active set</dt><dd>{count(active.length)}</dd>
-      <dt>Connections</dt><dd>{count(linked)}</dd>
-      <dt>Editors</dt><dd>{count(editors.length)}</dd>
-      {#if profile?.createdAt}<dt>Member since</dt><dd class="mono"><time datetime={profile.createdAt}>{date(profile.createdAt)}</time></dd>{/if}
-    </dl>
-  </section>
+  {#if !linked && !editors.length}<p class="none">Nothing public here yet.</p>{/if}
 </div>
 
 <style>
-  p, h3 { margin: 0; }
+  p { margin: 0; }
   .about { display: grid; gap: 4px; }
   .block { display: grid; min-width: 0; }
   .block + .block { padding-top: 8px; border-top: 1px solid var(--border); }
   .label { font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  .head-static { display: flex; align-items: center; min-height: 36px; font-size: inherit; font-weight: inherit; }
   /* A disclosure head: chevron, the word and how many; the list opens under it. */
   .dis { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--ctl-s, 32px); margin: 0 -6px; padding: 0 6px; border: 0;
     border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -155,13 +138,6 @@
   .sub a { color: var(--muted); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   .plat { flex: none; font-size: var(--t-fine); color: var(--dim); }
   .more { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
-
-  .kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0 0 4px; }
-  .kv dt, .kv dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
-  .kv dt { color: var(--muted); padding-right: 16px; }
-  .kv dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .kv dd.mono { font-family: var(--font-mono); } /* ids and dates only */
-  .kv dt:last-of-type, .kv dd:last-of-type { border-bottom: 0; }
 
   @media (hover: hover) {
     .dis:hover { background: var(--row-hover); }

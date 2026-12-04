@@ -1,10 +1,10 @@
 <script lang="ts">
-  // An account's sets as cards (7TV's emote sets view): two rows of emotes, the name, how full it
+  // An account's sets as cards (7TV's emote sets view): two rows of five emotes, the name, how full it
   // is, and a mark on the set a channel shows. The owner and editors see all their sets, open them
   // in the editor and get "New set" (with SETS); everyone else sees the listed ones, which open
   // the public set page (/sets/<id>). Built for hundreds of sets: the first SETS_STEP cards, then
   // "Show more" with how many show of how many, and a name filter once there are more than a few.
-  // Each card has the set menu (SetActions): right-click, Shift+F10 or its ⋯ button; Rename
+  // Each card has the set menu (SetActions): right-click, Shift+F10 or the ⋯ button at the end of its name's row; Rename
   // renames the card's name in place. Earned event sets (ADR 0044) follow the personal set with a
   // yellow outline and the sparkles icon and open the event page; they are fixed and always active
   // in chat, so they have no menu, switch or order, and visitors see them too.
@@ -122,7 +122,7 @@
           <li oncontextmenu={(e) => { if (!s.event) openMenu(e, s); }} onkeydown={(e) => {
             if (!s.event && renaming !== s.id && isMenuKey(e)) { e.preventDefault(); acts?.open(menuSet(s), e.target as HTMLElement); }
           }}>
-            <svelte:element this={renaming === s.id ? 'div' : 'a'} class="card" class:personal={s.kind === 'PERSONAL'} class:event={!!s.event} class:active={!!s.chat} href={renaming === s.id ? undefined : s.event ? `/events/${encodeURIComponent(s.event.slug)}` : `${managed ? '/me/sets' : '/sets'}/${s.id}`} data-set-card={s.id}>
+            <svelte:element this={renaming === s.id ? 'div' : 'a'} class="card" class:menu={!s.event} class:personal={s.kind === 'PERSONAL'} class:event={!!s.event} class:active={!!s.chat} href={renaming === s.id ? undefined : s.event ? `/events/${encodeURIComponent(s.event.slug)}` : `${managed ? '/me/sets' : '/sets'}/${s.id}`} data-set-card={s.id}>
               <EmoteThumbs emotes={s.thumbs} capacity={s.capacity} />
               <span class="row">
                 {#if renaming === s.id}
@@ -171,12 +171,17 @@
   /* A contact sheet (redesign round 2): the sets share hairlines, no cards (app.css .contact-sheet). */
   .cards { list-style: none; margin: 0; padding: 0; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
   .cards > li { position: relative; }
-  /* The menu button sits on the card's corner: shown on hover and focus, always on touch. */
-  .menu-btn { position: absolute; top: 8px; right: 8px; color: var(--muted); background: var(--surface); opacity: 0;
-    transition: opacity var(--fast); }
-  .cards > li:hover .menu-btn, .cards > li:focus-within .menu-btn { opacity: 1; }
-  @media (hover: none), (pointer: coarse) { .menu-btn { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .menu-btn { transition: none; } }
+  /* The menu button sits at the end of the name's row, after the set's marks, where it covers
+     nothing: quiet until the pointer or focus is on it. The rows under the name have fixed heights,
+     so its place is counted from the card's bottom edge. */
+  .menu-btn { position: absolute; right: 6px; bottom: 60px; width: var(--ctl-s); height: var(--ctl-s); min-width: 0; border-color: transparent; background: none; color: var(--dim);
+    transition: color var(--fast), background-color var(--fast); }
+  .menu-btn:focus-visible { color: var(--text); }
+  @media (hover: hover) and (pointer: fine) { .menu-btn:hover { color: var(--text); background: var(--surface-2); } }
+  .card.menu .row { padding-right: 28px; }
+  /* A finger gets the larger button, centred on the same row. */
+  :global(html[data-input='touch']) .menu-btn { right: 2px; bottom: 54px; width: 44px; height: 44px; }
+  :global(html[data-input='touch']) .card.menu .row { padding-right: 36px; }
   .card { display: grid; gap: 8px; height: 100%; padding: 14px; color: var(--text); text-decoration: none;
     transition: background-color var(--fast); }
   .card:active { opacity: .7; transition: none; }
@@ -193,12 +198,12 @@
   .spark { display: inline-grid; }
   @media (forced-colors: active) { .card.personal, .card.event, .card.active { outline: 1px solid Highlight; outline-offset: -1px; } }
   .card:focus-visible { outline-offset: -2px; }
-  .row { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; }
+  .row { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; margin-top: 2px; }
   .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .vis { display: inline-grid; color: var(--dim); }
   .on { display: inline-grid; color: var(--accent-text); }
-  .meta { font-size: var(--t-fine); color: var(--dim); }
-  .cap { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .meta { height: 18px; font-size: var(--t-fine); line-height: 18px; color: var(--dim); }
+  .cap { display: flex; align-items: center; gap: 10px; height: 16px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .bar { flex: 1; min-width: 0; height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
   .fill { display: block; height: 100%; background: var(--primary); }
   .fill.full { background: var(--yellow); }
