@@ -409,11 +409,7 @@ fn owner_of(caller: &Caller, raw: Option<&str>) -> ApiResult<Uuid> {
 }
 
 fn summary_of(s: &reads::Summary) -> AccountSummary {
-    AccountSummary {
-        id: ids::to_text(s.account_id),
-        display_name: s.display_name.clone(),
-        avatar: s.avatar.clone(),
-    }
+    AccountSummary::from(s)
 }
 
 async fn editor_views(

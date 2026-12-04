@@ -1,6 +1,7 @@
 //! What every cyex.tv service shares: config, errors, logging, shutdown, permission names and the
 //! public API types.
 
+pub mod avatars;
 pub mod config;
 pub mod cosmetics;
 pub mod developers;

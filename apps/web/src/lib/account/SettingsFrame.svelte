@@ -21,7 +21,7 @@
   const me = $derived(session.me!);
   const who = $derived(me.identities[0]);
   const name = $derived(clean(who?.displayName ?? ''));
-  const account = $derived({ id: me.id, displayName: who?.displayName ?? '', avatar: who?.avatar });
+  const account = $derived({ id: me.id, displayName: who?.displayName ?? '', avatar: me.avatar ?? who?.avatar });
   const relation = { mine: true, perms: NOBODY.perms };
   const items = $derived(settingsTabs(page.url.pathname));
 

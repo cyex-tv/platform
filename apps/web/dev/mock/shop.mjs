@@ -154,6 +154,8 @@ const shopItemFrom = (id, input, before) => ({
 const MONTH = 30 * 86_400_000;
 const subState = (process.env.MOCK_SUBSCRIPTION ?? 'none').toUpperCase().replace('-', '_');
 const SUB = { state: ['ACTIVE', 'CANCELING', 'PAST_DUE', 'ENDED'].includes(subState) ? subState : 'NONE', since: 0, startedAt: 0 };
+/** A running subscription now (custom profile pictures show, ADR 0051). */
+export const subscribed = () => ['ACTIVE', 'CANCELING', 'PAST_DUE'].includes(SUB.state);
 const subOut = () => {
   const on = SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.state === 'PAST_DUE';
   const paid = on || SUB.state === 'ENDED' ? new Date(Date.now() + (SUB.state === 'ENDED' ? -86_400_000 : MONTH / 2)).toISOString() : null;

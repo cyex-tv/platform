@@ -200,6 +200,8 @@ impl AppState {
 
     pub fn with_cdn_url(mut self, url: &str) -> Self {
         self.cdn_url = url.trim_end_matches('/').into();
+        // Profile picture URLs in account summaries (ADR 0051); the first one set stays.
+        cyex_tv_shared::avatars::set_cdn_base(&self.cdn_url);
         self
     }
 }

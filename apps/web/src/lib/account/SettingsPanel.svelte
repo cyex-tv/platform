@@ -47,7 +47,7 @@
   const facts = $derived(
     me
       ? [
-          { label: 'Name', value: clean(who?.displayName ?? ''), avatar: { src: who?.avatar, name: clean(who?.displayName ?? '') } },
+          { label: 'Name', value: clean(who?.displayName ?? ''), avatar: { src: me?.avatar ?? who?.avatar, name: clean(who?.displayName ?? '') } },
           { label: 'Account ID', value: me.id, mono: true },
           ...(me.createdAt ? [{ label: 'Member since', value: date(me.createdAt), mono: true }] : []),
           { label: 'Connections', value: count(me.identities.length) },

@@ -6,6 +6,7 @@ pub mod abuse;
 pub mod account;
 pub mod activity;
 pub mod admin;
+pub mod avatars;
 pub mod catalog;
 pub mod cdn_purge;
 pub mod check_gate;
@@ -118,6 +119,7 @@ impl utoipa::Modify for ErrorCodes {
         (name = "auth", description = "Sign-in with Twitch or Kick, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."),
         (name = "emotes", description = "Emote uploads."),
         (name = "cosmetics", description = "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."),
+        (name = "avatars", description = "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."),
         (name = "shop", description = "Cosmetics shop webhook for Paddle (ADR 0016). Items, checkout, orders, and codes are handled via GraphQL."),
         (name = "reads", description = "Public, cacheable reads for chat clients. Every response includes `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` (seconds until the allowance is full again); `429` responses also include `Retry-After`. Bots can send a developer API key via `Authorization: Bearer cyex_live_...` (created on your cyex.tv profile, ADR 0033) to read the same data under a separate limit, which the headers then describe.")
     )

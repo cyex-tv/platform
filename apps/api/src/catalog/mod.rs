@@ -1371,11 +1371,7 @@ pub async fn set_editors(
     Ok(editors
         .iter()
         .filter_map(|e| summaries.get(&e.account_id))
-        .map(|s| AccountSummary {
-            id: ids::to_text(s.account_id),
-            display_name: s.display_name.clone(),
-            avatar: s.avatar.clone(),
-        })
+        .map(AccountSummary::from)
         .collect())
 }
 

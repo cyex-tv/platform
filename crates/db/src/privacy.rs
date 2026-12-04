@@ -204,6 +204,12 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         "UPDATE webhooks SET created_by = NULL WHERE created_by = $1",
         "UPDATE accounts SET all_cosmetics_by = NULL WHERE all_cosmetics_by = $1",
         "UPDATE accounts SET instant_approval_by = NULL WHERE instant_approval_by = $1",
+        // Profile pictures (ADR 0051): the pictures go in `erase_account` (their files are
+        // queued there); its restrictions go, and others' forget who placed or lifted them.
+        "DELETE FROM avatar_restrictions WHERE account_id = $1",
+        "DELETE FROM avatar_upload_attempts WHERE account_id = $1",
+        "UPDATE avatar_restrictions SET created_by = NULL WHERE created_by = $1",
+        "UPDATE avatar_restrictions SET lifted_by = NULL WHERE lifted_by = $1",
         "DELETE FROM identities WHERE account_id = $1",
         "UPDATE accounts SET deleted_at = coalesce(deleted_at, now()), erase_after = NULL
           WHERE id = $1",
@@ -488,6 +494,16 @@ pub async fn erase_account(conn: &mut PgConnection, account_id: Uuid) -> DbResul
         done.files_deleted += 1;
     }
     disown_deleted(conn, account_id).await?;
+    // Profile pictures (ADR 0051): the rows go; each hash's files go once nothing else names it.
+    for sha in crate::avatars::delete_all(conn, account_id).await? {
+        jobs::enqueue(
+            conn,
+            crate::avatars::DELETE_JOB,
+            &json!({ "sha256": crate::avatars::hex(&sha) }),
+            10,
+        )
+        .await?;
+    }
 
     // Channels stop showing a set; chat clients hear it before the channel goes.
     for ch in channels::list_for_account(conn, account_id).await? {

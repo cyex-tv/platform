@@ -89,6 +89,7 @@ suite('describe', () => {
   it('words the staff instant approval flag both ways', () => {
     expect(describe('account.instant_approval', j({ enabled: true })).text).toMatch(/^Staff gave your account instant approval\./);
     expect(describe('account.instant_approval', j({ enabled: false })).text).toMatch(/^Staff removed instant approval/);
+    expect(strip(describe('account.avatar_removed', j({ reason: 'Not allowed' })).text)).toBe('Staff removed your profile picture. Your Twitch or Kick picture shows instead. Reason: Not allowed');
   });
 
   it('an earned event set names the event and opens its page', () => {

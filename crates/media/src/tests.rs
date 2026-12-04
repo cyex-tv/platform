@@ -2189,3 +2189,71 @@ mod compositing {
         }
     }
 }
+
+#[test]
+fn an_avatar_is_cut_to_its_centred_square_at_four_sizes() {
+    // 300×100: the middle 100×100 (x 100..200) is kept, scaled up to the 256 px master.
+    let mut img = RgbaImage::from_pixel(300, 100, Rgba([255, 0, 0, 255]));
+    for y in 0..100 {
+        for x in 100..200 {
+            img.put_pixel(x, y, Rgba([0, 0, 255, 255]));
+        }
+    }
+    let encoded = encode::transcode_with(
+        &png_of(&img),
+        &AvatarRules::limits(),
+        &encode::Profile::AVATAR,
+    )
+    .unwrap();
+    let sizes: Vec<_> = encoded
+        .webp
+        .iter()
+        .map(|v| (v.name.as_str(), v.width, v.height))
+        .collect();
+    assert_eq!(
+        sizes,
+        [
+            ("1x.webp", 32, 32),
+            ("2x.webp", 64, 64),
+            ("4x.webp", 128, 128),
+            ("8x.webp", 256, 256)
+        ]
+    );
+    // Only the blue middle is left: no red at the edges.
+    let still = image::load_from_memory(&encoded.webp[3].bytes)
+        .unwrap()
+        .to_rgba8();
+    for p in [still.get_pixel(2, 128), still.get_pixel(253, 128)] {
+        assert!(p[2] > 200 && p[0] < 60, "{p:?}");
+    }
+}
+
+#[test]
+fn an_animated_avatar_animates_at_every_size_with_still_frames() {
+    let encoded = encode::transcode_with(
+        &gif(120, 80, 3),
+        &AvatarRules::limits(),
+        &encode::Profile::AVATAR,
+    )
+    .unwrap();
+    assert!(encoded.animated);
+    let names: Vec<&str> = encoded.webp.iter().map(|v| v.name.as_str()).collect();
+    for stem in ["1x", "2x", "4x", "8x"] {
+        assert!(names.contains(&format!("{stem}.webp").as_str()), "{stem}");
+        assert!(
+            names.contains(&format!("{stem}_static.webp").as_str()),
+            "{stem}"
+        );
+    }
+    assert!(encoded.webp.iter().all(|v| v.width == v.height));
+}
+
+#[test]
+fn avatar_rules_are_fixed() {
+    let l = AvatarRules::limits();
+    assert_eq!(l.max_bytes, 8 * 1024 * 1024);
+    assert_eq!((l.max_side, l.max_frames), (2048, 250));
+    assert_eq!(l.max_duration_ms, 15_000);
+    assert_eq!((l.max_aspect, l.max_tall), (None, None));
+    const { assert!(!encode::Profile::EMOTE.crop_square && encode::Profile::AVATAR.crop_square) };
+}

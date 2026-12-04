@@ -32,8 +32,8 @@ describe('a role’s effect on a permission', () => {
     const start = { allows: ['users.block'], denies: [] };
     const denied = setGroup(start, moderation, 'deny', mayChange);
     expect(denied.allows).toEqual(['users.block']);
-    expect(denied.denies).toEqual(['users.restrict_uploads', 'users.restrict_tickets', 'users.restrict']);
-    expect(groupCounts(denied, moderation)).toEqual({ allow: 1, deny: 3, of: 4 });
+    expect(denied.denies).toEqual(['users.restrict_uploads', 'users.restrict_tickets', 'users.restrict', 'avatars.remove', 'avatars.restrict']);
+    expect(groupCounts(denied, moderation)).toEqual({ allow: 1, deny: 5, of: 6 });
     expect(setGroup(denied, moderation, 'inherit', mayChange)).toEqual({ allows: ['users.block'], denies: [] });
     expect(setGroup(none, moderation, 'allow').allows).toHaveLength(moderation.items.length);
   });
@@ -41,7 +41,7 @@ describe('a role’s effect on a permission', () => {
   it('summarizes keys by group', () => {
     const out = summarize(['users.block', 'emotes.upload'], PERMISSION_GROUPS);
     expect(out.map((g) => g.label)).toEqual(['Emotes', 'Moderation']);
-    expect(out[1]).toMatchObject({ n: 1, of: 4, names: 'Block accounts' });
+    expect(out[1]).toMatchObject({ n: 1, of: 6, names: 'Block accounts' });
   });
 });
 

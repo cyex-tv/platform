@@ -29,7 +29,12 @@ pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// sha256 of their original (`emotes/{sha256}/..`, `cosmetics/badges|paints/{sha256}/..`), so one
 /// key never changes and is cached for a year. Everything else (the private `originals/`) has none.
 pub fn cache_control_for(key: &str) -> Option<&'static str> {
-    const ADDRESSED: [&str; 3] = ["emotes/", "cosmetics/badges/", "cosmetics/paints/"];
+    const ADDRESSED: [&str; 4] = [
+        "emotes/",
+        "cosmetics/badges/",
+        "cosmetics/paints/",
+        "avatars/",
+    ];
     ADDRESSED
         .iter()
         .any(|prefix| key.starts_with(prefix))
@@ -56,6 +61,17 @@ pub fn cosmetic_prefix(kind: &str, sha256_hex: &str) -> String {
 
 /// A cosmetic picture's original. Kept apart from emote originals so a takedown's deletion of
 /// `originals/{sha256}` never touches it.
+/// Where a profile picture's files go (ADR 0051): `avatars/{sha256}/{variant}`, shared by every
+/// account that uploaded the same bytes.
+pub fn avatar_key(sha256_hex: &str, variant: &str) -> String {
+    format!("avatars/{sha256_hex}/{variant}")
+}
+
+/// Where a profile picture's original is kept (not public).
+pub fn avatar_original_key(sha256_hex: &str) -> String {
+    format!("originals/avatars/{sha256_hex}")
+}
+
 pub fn cosmetic_original_key(sha256_hex: &str) -> String {
     format!("originals/cosmetics/{sha256_hex}")
 }
@@ -489,10 +505,15 @@ mod tests {
             emote_key(&sha, "1x.webp"),
             cosmetic_key("badge", &sha, "1x.webp"),
             cosmetic_key("paint", &sha, "4x.avif"),
+            avatar_key(&sha, "8x_static.webp"),
         ] {
             assert_eq!(cache_control_for(&key), Some(IMMUTABLE), "{key}");
         }
-        for key in [original_key(&sha), cosmetic_original_key(&sha)] {
+        for key in [
+            original_key(&sha),
+            cosmetic_original_key(&sha),
+            avatar_original_key(&sha),
+        ] {
             assert_eq!(cache_control_for(&key), None, "{key}");
         }
         assert_eq!(IMMUTABLE, "public, max-age=31536000, immutable");
