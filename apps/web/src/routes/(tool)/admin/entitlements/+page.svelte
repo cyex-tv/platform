@@ -379,7 +379,7 @@
   .fix { display: flex; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--muted); cursor: pointer; }
   .fix input { accent-color: var(--accent); }
   .size { display: flex; align-items: center; gap: 8px; font-size: var(--t-small); color: var(--muted); }
-  .size input { width: 64px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .size input { width: 64px; min-height: var(--ctl-h); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .zoom { display: flex; align-items: center; gap: 2px; }
   .ground { position: relative; min-height: 0; overflow: hidden; }
   .ground :global(.state) { height: 100%; }
