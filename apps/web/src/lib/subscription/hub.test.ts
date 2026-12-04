@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
-import { daysText, giftDays, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, hubOf, ladder, offerOf, offerPrice, planName, stepProgress, yearlyDeal } from './hub';
+import { daysText, giftDays, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, hubOf, ladder, money, offerOf, offerPrice, planName, stepProgress, yearlyDeal } from './hub';
 
 const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
@@ -70,11 +70,28 @@ describe('hubOf: which of the situations this is', () => {
   });
 });
 
+describe('money: USD reads $3.99, other currencies keep the site format', () => {
+  it('writes USD symbol first with a decimal point and comma thousands', () => {
+    expect(money(399, 'USD')).toBe('$3.99');
+    expect(money(3990, 'usd')).toBe('$39.90');
+    expect(money(123450, 'USD')).toBe('$1,234.50');
+    expect(money(100000000, 'USD')).toBe('$1,000,000.00');
+    expect(money(5, 'USD')).toBe('$0.05');
+  });
+  it('keeps the existing format for other currencies and says Free for zero', () => {
+    expect(money(399, 'EUR')).toBe('3,99 €');
+    expect(money(123456, 'EUR')).toBe('1.234,56 €');
+    expect(money(399, 'CHF')).toBe('3,99 CHF');
+    expect(money(0, 'USD')).toBe('Free');
+    expect(money(0, 'EUR')).toBe('Free');
+  });
+});
+
 describe('prices and wording', () => {
   it('finds the offer and writes the price, or says it is read at checkout', () => {
     expect(offerOf({ offers }, 'YEARLY')?.priceCents).toBe(3990);
     expect(offerOf({ offers: [] }, 'YEARLY')).toBeNull();
-    expect(offerPrice(offers[0])).toBe('3,99 $');
+    expect(offerPrice(offers[0])).toBe('$3.99');
     expect(offerPrice({ priceCents: 0, currency: 'USD' })).toBe('Price at checkout');
     expect(offerPrice(null)).toBe('Price at checkout');
   });

@@ -17,7 +17,7 @@
   };
   let { offers, busy = false, note = null, onsubscribe }: Props = $props();
 
-  let chosen = $state<SubscriptionPlan>('YEARLY');
+  let chosen = $state<SubscriptionPlan>('MONTHLY');
   const plan = $derived(offers.some((o) => o.plan === chosen) ? chosen : (offers[0]?.plan ?? 'MONTHLY'));
   const offer = $derived(offers.find((o) => o.plan === plan) ?? null);
   const deal = $derived(yearlyDeal(offers));

@@ -57,8 +57,8 @@ describe('the gift dialog', () => {
   it('shows both lengths with their prices, an anonymous tick box and its explanation', async () => {
     await opened();
     expect(screen.getByText('One payment, no renewal. It adds time to their subscription.')).toBeTruthy();
-    expect(screen.getByText(/1 month · 3,99 \$/)).toBeTruthy();
-    expect(screen.getByText(/1 year · 39,90 \$/)).toBeTruthy();
+    expect(screen.getByText(/1 month · \$3\.99/)).toBeTruthy();
+    expect(screen.getByText(/1 year · \$39\.90/)).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: /Gift anonymously/ })).toBeTruthy();
     expect(screen.getByText('They won’t see your name. Staff can.')).toBeTruthy();
   });
@@ -76,7 +76,7 @@ describe('the gift dialog', () => {
     await pickOne(user);
     await user.click(screen.getByRole('radio', { name: /1 year/ }));
     await user.click(screen.getByRole('checkbox', { name: /Gift anonymously/ }));
-    expect(screen.getByText(/gets 365 days for 39,90 \$/)).toBeTruthy();
+    expect(screen.getByText(/gets 365 days for \$39\.90/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Continue to payment' }));
     await waitFor(() => expect(polarOpen).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x'));
     const call = gql.mock.calls.find((c) => String(c[0]).includes('StartGiftCheckout'))!;
