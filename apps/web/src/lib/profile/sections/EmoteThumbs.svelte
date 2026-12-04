@@ -1,12 +1,13 @@
 <script lang="ts">
   // A set's first emotes on its card (animated ones playing), empty slots drawn as quiet squares. A set shows as many
-  // slots as it holds, up to two rows of 6: a personal set with 3 slots shows 3, spread across the card and centred.
+  // slots as it holds, up to two rows of 5: a personal set with 3 slots shows 3, spread across the card and centred, and
+  // with a subscription's 10 it fills both rows exactly, like every larger set.
   // The block keeps the height of two full rows either way, so every card in the sheet lines up. Decorative: the
   // card's name and count are the text.
   import EmotePicture from '$lib/components/EmotePicture.svelte';
   import { ready, type Picture } from '$lib/emote';
 
-  let { emotes, per = 6, capacity = Infinity }: { emotes: Picture[]; per?: number; capacity?: number } = $props();
+  let { emotes, per = 5, capacity = Infinity }: { emotes: Picture[]; per?: number; capacity?: number } = $props();
   const total = $derived(Math.max(0, Math.min(per * 2, Number.isFinite(capacity) ? capacity : per * 2)));
   const slots = $derived(Array.from({ length: total }, (_, i) => emotes[i] ?? null));
 </script>
