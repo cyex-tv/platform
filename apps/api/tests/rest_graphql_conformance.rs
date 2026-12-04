@@ -73,6 +73,14 @@ const DIFFERENCES: &[Difference] = &[
         reason: "`Emote.deleted` (website only, see `field:Emote.deleted`) is null for every live emote, so it is never compared with a value here.",
     },
     Difference {
+        key: "type:CustomAvatar",
+        reason: "`avatarCustom` is null until a subscriber uploads a picture, which no account here has; `avatars_flow` checks both spellings with a picture in place.",
+    },
+    Difference {
+        key: "type:AvatarSize",
+        reason: "The sizes of a custom picture, reached only through `CustomAvatar` (see `type:CustomAvatar`).",
+    },
+    Difference {
         key: "type:EffectiveLimit",
         reason: "`limits.account` lists the signed-in caller's own limits; signed out (REST always) it is empty, so no item is ever compared.",
     },
@@ -928,9 +936,19 @@ async fn rest_and_graphql_answer_the_same() {
     // empty list.
     let _ = intentional("type:EffectiveLimit");
     let _ = intentional("type:EmoteDeletion");
+    let _ = intentional("type:CustomAvatar");
+    let _ = intentional("type:AvatarSize");
     let unseen: Vec<_> = reached
         .difference(&cmp.seen)
-        .filter(|t| t.as_str() != "EffectiveLimit" && t.as_str() != "EmoteDeletion")
+        .filter(|t| {
+            ![
+                "EffectiveLimit",
+                "EmoteDeletion",
+                "CustomAvatar",
+                "AvatarSize",
+            ]
+            .contains(&t.as_str())
+        })
         .collect();
     assert!(unseen.is_empty(), "never compared with a value: {unseen:?}");
     w.db.close().await;
