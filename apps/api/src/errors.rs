@@ -131,6 +131,14 @@ pub fn db_error(err: DbError) -> ApiError {
             "cosmetic_in_reward",
             "One of those cosmetics is in another subscriber reward. Take it out there first.",
         ),
+        DbError::GoalTaken => conflict(
+            "goal_taken",
+            "This event has a gift goal for that many gifts already. Change that one instead.",
+        ),
+        DbError::CosmeticInGoal => conflict(
+            "cosmetic_in_goal",
+            "One of those cosmetics is in another gift goal. Take it out there first.",
+        ),
         err @ (DbError::IdentityTaken | DbError::PlatformAlreadyLinked | DbError::LastIdentity) => {
             AuthError::from(err).into()
         }

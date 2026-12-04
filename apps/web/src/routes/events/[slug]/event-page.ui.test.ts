@@ -15,7 +15,7 @@ const OWNER = { id: 'OWN', displayName: 'quietoak', avatar: null };
 const pic = (id: string, name: string) => ({ id, name, host: `https://cdn.example/${id}`, animated: false, files: [{ name: '1x.webp', width: 32, height: 32, isStatic: false }], owner: OWNER, flags: 0, state: 'APPROVED' });
 const EVENT = {
   id: 'EV1', slug: 'winter', title: 'Winter Games', description: 'Cheer along.', banner: null, state: 'LIVE', claimFrom: '2026-11-15T00:00:00Z', claimUntil: null,
-  claimRoleName: null, claimOpen: true, holderCount: 1204, held: null, badges: [], paints: [],
+  claimRoleName: null, claimOpen: true, holderCount: 1204, held: null, badges: [], paints: [], giftGoals: [],
   set: { id: 'S1', name: 'Winter set', capacity: 20, emotes: [{ name: 'Pog', zeroWidth: false, addedAt: '2026-11-01T00:00:00Z', emote: pic('E1', 'Pog') }] },
 };
 type PageData = import('./$types').PageData;
@@ -88,6 +88,54 @@ describe('event page', () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     await userEvent.setup().click(button);
     expect((await screen.findByRole('alert')).textContent).toContain('required role');
+  });
+
+  describe('gift goals', () => {
+    const GOALS = [
+      { giftsNeeded: 3, countsFrom: '2026-11-25T00:00:00Z', countsUntil: '2026-12-20T00:00:00Z', cosmetics: [{ kind: 'PAINT', id: 'P1', name: 'Aurora', badge: null, paint: { id: 'P1', name: 'Aurora', kind: 'LINEAR_GRADIENT', angle: 90, repeat: false, shape: 'CIRCLE', color: null, stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff' }], shadows: [], image: null, tooltip: '' } }] },
+      { giftsNeeded: 10, countsFrom: '2026-11-25T00:00:00Z', countsUntil: '2026-12-20T00:00:00Z', cosmetics: [] },
+    ];
+
+    it('lists what each goal unlocks, with a sign-in hint and no progress for a signed-out viewer', () => {
+      show({ giftGoals: GOALS });
+      const box = screen.getByTestId('gift-goals');
+      expect(box.textContent).toContain('3 gifts');
+      expect(box.textContent).toContain('10 gifts');
+      expect(box.textContent).toContain('Aurora');
+      expect(box.textContent).toContain('A 1-year gift counts as 12');
+      expect(screen.getByRole('link', { name: 'Sign in' })).toBeTruthy();
+      expect(screen.queryByText(/of 10 gifted/)).toBeNull();
+    });
+
+    it('signed in: your own progress, and a goal you reached', async () => {
+      session.me = ME;
+      gql.mockImplementation(async (doc: unknown) =>
+        String(doc).includes('query MyEventGiftProgress')
+          ? { myEventGiftProgress: { gifts: 7, goals: [{ goalId: 'G1', giftsNeeded: 3, gifts: 7, reached: true }, { goalId: 'G2', giftsNeeded: 10, gifts: 7, reached: false }] } }
+          : { event: { ...EVENT, held: false, giftGoals: GOALS } },
+      );
+      show({ giftGoals: GOALS });
+      expect(await screen.findByText('7 of 10 gifted')).toBeTruthy();
+      expect(screen.getByText('Unlocked')).toBeTruthy();
+      expect(screen.getByRole('meter', { name: '7 of 10 gifted' })).toBeTruthy();
+    });
+
+    it('keeps the goals when your progress can’t be read', async () => {
+      session.me = ME;
+      gql.mockImplementation(async (doc: unknown) => {
+        if (String(doc).includes('query MyEventGiftProgress')) throw new Error('down');
+        return { event: { ...EVENT, held: false, giftGoals: GOALS } };
+      });
+      show({ giftGoals: GOALS });
+      await waitFor(() => expect(gql).toHaveBeenCalledWith(expect.anything(), { eventId: 'EV1' }));
+      expect(screen.getByTestId('gift-goals').textContent).toContain('3 gifts');
+      expect(screen.queryByText(/of 10 gifted/)).toBeNull();
+    });
+
+    it('has no section when the event has no goals', () => {
+      show({});
+      expect(screen.queryByTestId('gift-goals')).toBeNull();
+    });
   });
 
   it('a missing event is the normal not-found state', () => {

@@ -292,6 +292,7 @@ fn source_of(raw: &str) -> GrantSource {
         "code" => GrantSource::Code,
         "event" => GrantSource::Event,
         "subscriber" => GrantSource::Subscriber,
+        "gift_goal" => GrantSource::Event,
         _ => GrantSource::Staff,
     }
 }

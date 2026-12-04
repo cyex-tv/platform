@@ -22,8 +22,10 @@
     failed?: boolean;
     taken: Taken;
     items: Item[];
+    /** What a cosmetic taken by another bundle says, by that bundle's `minMonths`: "the 6 months reward". */
+    phrase?: (minMonths: number) => string;
   };
-  let { catalog, failed = false, taken, items = $bindable() }: Props = $props();
+  let { catalog, failed = false, taken, items = $bindable(), phrase = rewardPhrase }: Props = $props();
 
   let dialog: Dialog;
   let tab = $state<'BADGE' | 'PAINT'>('BADGE');
@@ -88,13 +90,13 @@
           {@const picked = on(tab, c.id)}
           <li>
             <button class="adm-cell tile" class:on={picked} class:taken={!!by} type="button" data-item={c.id} aria-pressed={picked} aria-disabled={by || (!picked && full) ? 'true' : undefined}
-              title={by ? `In ${rewardPhrase(by.minMonths)}` : undefined} tabindex={i === 0 ? 0 : -1} onclick={() => toggle(tab, c.id)}>
+              title={by ? `In ${phrase(by.minMonths)}` : undefined} tabindex={i === 0 ? 0 : -1} onclick={() => toggle(tab, c.id)}>
               <span class="tick"><Icon name="check" size={14} /></span>
               <span class="pic">
                 {#if tab === 'BADGE'}<BadgeIcon badge={c as Badge} size={36} />{:else}<PaintedName name={sample} paint={c as Paint} />{/if}
               </span>
               <span class="nm"><bdi>{clean(c.name)}</bdi></span>
-              <span class="sub">{#if by}In {rewardPhrase(by.minMonths)}{:else if picked}Picked{:else if full}Up to {MAX_ITEMS}{:else}&nbsp;{/if}</span>
+              <span class="sub">{#if by}In {phrase(by.minMonths)}{:else if picked}Picked{:else if full}Up to {MAX_ITEMS}{:else}&nbsp;{/if}</span>
             </button>
           </li>
         {/each}

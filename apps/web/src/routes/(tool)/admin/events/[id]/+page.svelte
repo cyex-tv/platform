@@ -1,7 +1,7 @@
 <script lang="ts">
   // One event for staff, in tabs (?s=): Details (edit, publish, end, delete), Set (the event set's
-  // emotes and the set editor), Grant (one account or a pasted list, a link to make a code batch)
-  // and Holders (who holds the set, revoke). The page loads the event by ID (or slug) once; the
+  // emotes and the set editor), Grant (one account or a pasted list, a link to make a code batch),
+  // Gift goals (what gifting subscriptions during the event unlocks) and Holders (who holds the set, revoke). The page loads the event by ID (or slug) once; the
   // tabs tell it what changed.
   import { page as route } from '$app/state';
   import { gql } from '$lib/api';
@@ -16,6 +16,7 @@
   import { loader } from '$lib/tool/loader.svelte';
   import { can } from '$lib/tool/session.svelte';
   import DetailsTab from './DetailsTab.svelte';
+  import GiftGoalsTab from './GiftGoalsTab.svelte';
   import GrantTab from './GrantTab.svelte';
   import HoldersTab from './HoldersTab.svelte';
   import SetTab from './SetTab.svelte';
@@ -33,6 +34,7 @@
       { id: 'details', label: 'Details', show: true },
       { id: 'set', label: 'Set', show: true },
       { id: 'grant', label: 'Grant', show: can('events.grant') },
+      { id: 'goals', label: 'Gift goals', show: can('events.manage') || can('events.grant') },
       { id: 'holders', label: 'Holders', show: can('events.grant') || can('events.revoke') },
     ].filter((t) => t.show),
   );
@@ -63,6 +65,8 @@
         <SetTab {event} />
       {:else if section === 'grant'}
         <GrantTab {event} ongranted={() => { holdersVersion += 1; void L.reload(); }} />
+      {:else if section === 'goals'}
+        <GiftGoalsTab {event} />
       {:else}
         <HoldersTab {event}version={holdersVersion} onrevoked={() => void L.reload()} />
       {/if}

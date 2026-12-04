@@ -439,6 +439,26 @@ export type EntitlementSource =
    */
   | 'SUBSCRIBER';
 
+/** What a gift goal is to be. */
+export type EventGiftGoalInput = {
+  /** Gifts paid from this time (RFC 3339) count. */
+  countsFrom: string;
+  /** Gifts paid before this time count; after `countsFrom`. */
+  countsUntil: string;
+  /** Months of gifts to reach it, 1 to 1000 (a year counts 12). */
+  giftsNeeded: number;
+  /** Up to 20 badges and paints. Each is in one goal only. */
+  items: Array<EventGiftGoalItemInput>;
+  /** Staff's own note, up to 200 characters. */
+  note?: string | null | undefined;
+};
+
+/** A badge or paint to put in a gift goal. */
+export type EventGiftGoalItemInput = {
+  id: string;
+  kind: CosmeticKind;
+};
+
 /** `grantEventSetList`: the platform the logins or IDs are on. */
 export type EventListGrant = {
   platform: Platform;
@@ -1362,6 +1382,38 @@ export type EventHoldersQueryVariables = Exact<{
 
 export type EventHoldersQuery = { eventHolders: { total: number, items: Array<{ source: EventSetSource, reason: string | null, grantedAt: string, badgeIds: Array<string>, paintIds: Array<string>, account: { id: string, displayName: string }, grantedBy: { id: string, displayName: string } | null }> } };
 
+export type EventGiftGoalFieldsFragment = { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+
+export type EventGiftGoalsQueryVariables = Exact<{
+  eventId: string;
+}>;
+
+
+export type EventGiftGoalsQuery = { eventGiftGoals: Array<{ id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }> };
+
+export type CreateEventGiftGoalMutationVariables = Exact<{
+  eventId: string;
+  input: EventGiftGoalInput;
+}>;
+
+
+export type CreateEventGiftGoalMutation = { createEventGiftGoal: { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+
+export type UpdateEventGiftGoalMutationVariables = Exact<{
+  id: string;
+  input: EventGiftGoalInput;
+}>;
+
+
+export type UpdateEventGiftGoalMutation = { updateEventGiftGoal: { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+
+export type DeleteEventGiftGoalMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteEventGiftGoalMutation = { deleteEventGiftGoal: boolean };
+
 export type UserQueryVariables = Exact<{
   platform: Platform;
   login: string;
@@ -1895,7 +1947,14 @@ export type EventPageQueryVariables = Exact<{
 }>;
 
 
-export type EventPageQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, held: boolean | null, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, set: { id: string, name: string, capacity: number, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
+export type EventPageQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, held: boolean | null, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, set: { id: string, name: string, capacity: number, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, giftGoals: Array<{ giftsNeeded: number, countsFrom: string, countsUntil: string, cosmetics: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }> } | null };
+
+export type MyEventGiftProgressQueryVariables = Exact<{
+  eventId: string;
+}>;
+
+
+export type MyEventGiftProgressQuery = { myEventGiftProgress: { gifts: number, goals: Array<{ goalId: string, giftsNeeded: number, gifts: number, reached: boolean }> } };
 
 export type AccountEventSetsQueryVariables = Exact<{
   accountId: string;
@@ -3120,6 +3179,140 @@ export const AdminEventFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"AdminEventFields"}) as unknown as TypedDocumentString<AdminEventFieldsFragment, unknown>;
+export const BadgeFieldsFragmentDoc = new TypedDocumentString(`
+    fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}`, {"fragmentName":"BadgeFields"}) as unknown as TypedDocumentString<BadgeFieldsFragment, unknown>;
+export const PaintFieldsFragmentDoc = new TypedDocumentString(`
+    fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}`, {"fragmentName":"PaintFields"}) as unknown as TypedDocumentString<PaintFieldsFragment, unknown>;
+export const EventGiftGoalFieldsFragmentDoc = new TypedDocumentString(`
+    fragment EventGiftGoalFields on EventGiftGoal {
+  id
+  eventId
+  giftsNeeded
+  countsFrom
+  countsUntil
+  note
+  reached
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}`, {"fragmentName":"EventGiftGoalFields"}) as unknown as TypedDocumentString<EventGiftGoalFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
     fragment WebhookFields on Webhook {
   id
@@ -3414,70 +3607,6 @@ export const SetFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"SetFields"}) as unknown as TypedDocumentString<SetFieldsFragment, unknown>;
-export const BadgeFieldsFragmentDoc = new TypedDocumentString(`
-    fragment BadgeFields on Badge {
-  id
-  name
-  tooltip
-  requiresSubscription
-  image {
-    ...CosmeticImageFields
-  }
-}
-    fragment CosmeticImageFields on CosmeticImage {
-  id
-  kind
-  host
-  animated
-  ready
-  width
-  height
-  files {
-    name
-    width
-    height
-    isStatic
-  }
-}`, {"fragmentName":"BadgeFields"}) as unknown as TypedDocumentString<BadgeFieldsFragment, unknown>;
-export const PaintFieldsFragmentDoc = new TypedDocumentString(`
-    fragment PaintFields on Paint {
-  id
-  name
-  kind
-  requiresSubscription
-  angle
-  repeat
-  shape
-  color
-  stops {
-    at
-    color
-  }
-  shadows {
-    x
-    y
-    radius
-    color
-  }
-  image {
-    ...CosmeticImageFields
-  }
-}
-    fragment CosmeticImageFields on CosmeticImage {
-  id
-  kind
-  host
-  animated
-  ready
-  width
-  height
-  files {
-    name
-    width
-    height
-    isStatic
-  }
-}`, {"fragmentName":"PaintFields"}) as unknown as TypedDocumentString<PaintFieldsFragment, unknown>;
 export const ShopItemFieldsFragmentDoc = new TypedDocumentString(`
     fragment ShopItemFields on ShopItem {
   id
@@ -4549,6 +4678,236 @@ export const EventHoldersDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EventHoldersQuery, EventHoldersQueryVariables>;
+export const EventGiftGoalsDocument = new TypedDocumentString(`
+    query EventGiftGoals($eventId: String!) {
+  eventGiftGoals(eventId: $eventId) {
+    ...EventGiftGoalFields
+  }
+}
+    fragment EventGiftGoalFields on EventGiftGoal {
+  id
+  eventId
+  giftsNeeded
+  countsFrom
+  countsUntil
+  note
+  reached
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}
+fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}`) as unknown as TypedDocumentString<EventGiftGoalsQuery, EventGiftGoalsQueryVariables>;
+export const CreateEventGiftGoalDocument = new TypedDocumentString(`
+    mutation CreateEventGiftGoal($eventId: String!, $input: EventGiftGoalInput!) {
+  createEventGiftGoal(eventId: $eventId, input: $input) {
+    ...EventGiftGoalFields
+  }
+}
+    fragment EventGiftGoalFields on EventGiftGoal {
+  id
+  eventId
+  giftsNeeded
+  countsFrom
+  countsUntil
+  note
+  reached
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}
+fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}`) as unknown as TypedDocumentString<CreateEventGiftGoalMutation, CreateEventGiftGoalMutationVariables>;
+export const UpdateEventGiftGoalDocument = new TypedDocumentString(`
+    mutation UpdateEventGiftGoal($id: String!, $input: EventGiftGoalInput!) {
+  updateEventGiftGoal(id: $id, input: $input) {
+    ...EventGiftGoalFields
+  }
+}
+    fragment EventGiftGoalFields on EventGiftGoal {
+  id
+  eventId
+  giftsNeeded
+  countsFrom
+  countsUntil
+  note
+  reached
+  createdAt
+  updatedAt
+  items {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+}
+fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}`) as unknown as TypedDocumentString<UpdateEventGiftGoalMutation, UpdateEventGiftGoalMutationVariables>;
+export const DeleteEventGiftGoalDocument = new TypedDocumentString(`
+    mutation DeleteEventGiftGoal($id: String!) {
+  deleteEventGiftGoal(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteEventGiftGoalMutation, DeleteEventGiftGoalMutationVariables>;
 export const UserDocument = new TypedDocumentString(`
     query User($platform: Platform!, $login: String!) {
   channelByLogin(platform: $platform, login: $login) {
@@ -6069,6 +6428,22 @@ export const EventPageDocument = new TypedDocumentString(`
     paints {
       ...PaintFields
     }
+    giftGoals {
+      giftsNeeded
+      countsFrom
+      countsUntil
+      cosmetics {
+        kind
+        id
+        name
+        badge {
+          ...BadgeFields
+        }
+        paint {
+          ...PaintFields
+        }
+      }
+    }
   }
 }
     fragment CosmeticImageFields on CosmeticImage {
@@ -6157,6 +6532,19 @@ fragment EmoteFields on Emote {
     isStatic
   }
 }`) as unknown as TypedDocumentString<EventPageQuery, EventPageQueryVariables>;
+export const MyEventGiftProgressDocument = new TypedDocumentString(`
+    query MyEventGiftProgress($eventId: String!) {
+  myEventGiftProgress(eventId: $eventId) {
+    gifts
+    goals {
+      goalId
+      giftsNeeded
+      gifts
+      reached
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<MyEventGiftProgressQuery, MyEventGiftProgressQueryVariables>;
 export const AccountEventSetsDocument = new TypedDocumentString(`
     query AccountEventSets($accountId: String!) {
   accountEventSets(accountId: $accountId) {

@@ -193,3 +193,34 @@ async fn aliased_gift_lists_are_refused() {
         "10 aliased pairs of full gift lists are refused for complexity: {errors:?}"
     );
 }
+
+#[tokio::test]
+async fn aliased_event_pages_with_gift_goals_are_refused() {
+    let one = "e0: event(slug: \"x\") { slug giftGoals { giftsNeeded countsFrom countsUntil cosmetics { kind id name badge { id name } paint { id name } } } }";
+    let (errors, _) = check(&format!("{{ {one} }}")).await;
+    assert!(errors.is_empty(), "one event page passes: {errors:?}");
+
+    let many: String = (0..MAX_ROOT_FIELDS)
+        .map(|i| {
+            format!(
+                "e{i}: event(slug: \"x\") {{ slug giftGoals {{ giftsNeeded countsFrom countsUntil cosmetics {{ kind id name badge {{ id name }} paint {{ id name }} }} }} }} "
+            )
+        })
+        .collect();
+    let (errors, _) = check(&format!("{{ {many} }}")).await;
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.to_lowercase().contains("complex")),
+        "{MAX_ROOT_FIELDS} aliased event pages with goals are refused for complexity: {errors:?}"
+    );
+
+    // The staff list is one read of one event; the cosmetics inside are charged too.
+    let staff = "g0: eventGiftGoals(eventId: \"x\") { id giftsNeeded reached items { kind id name badge { id } paint { id } } }";
+    let (errors, cost) = check(&format!("{{ {staff} }}")).await;
+    assert!(errors.is_empty(), "one staff list passes: {errors:?}");
+    assert!(
+        cost.is_some_and(|(c, _)| c >= 10),
+        "the list is charged: {cost:?}"
+    );
+}

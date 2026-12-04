@@ -297,6 +297,8 @@ impl EntitlementSource {
             "event" => Some(Self::Event),
             "code" => Some(Self::Code),
             "subscriber" => Some(Self::Subscriber),
+            // A gift goal is an event reward: shown as an event source.
+            "gift_goal" => Some(Self::Event),
             _ => None,
         }
     }
@@ -623,4 +625,99 @@ pub struct SubscriberProgress {
     /// step reached's (launched ones only). Empty when not subscribed.
     #[serde(default)]
     pub current_cosmetics: Vec<SubscriberRewardItem>,
+}
+
+// Event gift goals (ADR 0053)
+
+/// One badge or paint of a gift goal.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EventGiftGoalItem {
+    pub kind: CosmeticKind,
+    pub id: String,
+    pub name: String,
+    /// The badge, for its picture (`kind` badge).
+    pub badge: Option<Badge>,
+    /// The paint, for its swatch (`kind` paint).
+    pub paint: Option<Paint>,
+}
+
+/// A gift goal as everyone sees it on the event page: what gifting that many months unlocks.
+/// Never how many accounts reached it, and never who.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct PublicGiftGoal {
+    /// Months of gifts needed (a year counts 12).
+    pub gifts_needed: u32,
+    /// Gifts paid from this time (RFC 3339) count.
+    pub counts_from: String,
+    /// Gifts paid before this time count.
+    pub counts_until: String,
+    pub cosmetics: Vec<EventGiftGoalItem>,
+}
+
+/// A gift goal for staff.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EventGiftGoal {
+    pub id: String,
+    pub event_id: String,
+    pub gifts_needed: u32,
+    pub counts_from: String,
+    pub counts_until: String,
+    /// Staff's own note.
+    pub note: Option<String>,
+    pub items: Vec<EventGiftGoalItem>,
+    /// Accounts that hold it now.
+    pub reached: u32,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// A badge or paint to put in a gift goal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "EventGiftGoalItemInput"))]
+pub struct EventGiftGoalItemRef {
+    pub kind: CosmeticKind,
+    pub id: String,
+}
+
+/// What a gift goal is to be.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "EventGiftGoalInput"))]
+pub struct EventGiftGoalInput {
+    /// Months of gifts to reach it, 1 to 1000 (a year counts 12).
+    pub gifts_needed: u32,
+    /// Gifts paid from this time (RFC 3339) count.
+    pub counts_from: String,
+    /// Gifts paid before this time count; after `countsFrom`.
+    pub counts_until: String,
+    /// Staff's own note, up to 200 characters.
+    pub note: Option<String>,
+    /// Up to 20 badges and paints. Each is in one goal only.
+    pub items: Vec<EventGiftGoalItemRef>,
+}
+
+/// Where the caller stands on one goal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct GiftGoalProgress {
+    pub goal_id: String,
+    pub gifts_needed: u32,
+    /// Months you gifted inside this goal's window.
+    pub gifts: u32,
+    pub reached: bool,
+}
+
+/// The caller's own gifting progress in an event.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct EventGiftProgress {
+    pub event_id: String,
+    /// The most months you gifted inside any goal's window.
+    pub gifts: u32,
+    /// By gifts needed.
+    pub goals: Vec<GiftGoalProgress>,
 }

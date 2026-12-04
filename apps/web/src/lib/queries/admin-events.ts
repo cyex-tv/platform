@@ -138,3 +138,59 @@ export const EVENT_HOLDERS = graphql(`
     }
   }
 `);
+
+// Event gift goals (ADR 0053): what gifting subscriptions during an event unlocks.
+export const EVENT_GIFT_GOAL_FIELDS = graphql(`
+  fragment EventGiftGoalFields on EventGiftGoal {
+    id
+    eventId
+    giftsNeeded
+    countsFrom
+    countsUntil
+    note
+    reached
+    createdAt
+    updatedAt
+    items {
+      kind
+      id
+      name
+      badge {
+        ...BadgeFields
+      }
+      paint {
+        ...PaintFields
+      }
+    }
+  }
+`);
+
+export const EVENT_GIFT_GOALS = graphql(`
+  query EventGiftGoals($eventId: String!) {
+    eventGiftGoals(eventId: $eventId) {
+      ...EventGiftGoalFields
+    }
+  }
+`);
+
+export const CREATE_EVENT_GIFT_GOAL = graphql(`
+  mutation CreateEventGiftGoal($eventId: String!, $input: EventGiftGoalInput!) {
+    createEventGiftGoal(eventId: $eventId, input: $input) {
+      ...EventGiftGoalFields
+    }
+  }
+`);
+
+export const UPDATE_EVENT_GIFT_GOAL = graphql(`
+  mutation UpdateEventGiftGoal($id: String!, $input: EventGiftGoalInput!) {
+    updateEventGiftGoal(id: $id, input: $input) {
+      ...EventGiftGoalFields
+    }
+  }
+`);
+
+export const DELETE_EVENT_GIFT_GOAL = graphql(`
+  mutation DeleteEventGiftGoal($id: String!) {
+    deleteEventGiftGoal(id: $id)
+  }
+`);

@@ -74,6 +74,12 @@ pub enum DbError {
     /// The cosmetic is in another subscriber reward (ADR 0050).
     #[error("the cosmetic is in another subscriber reward")]
     CosmeticInReward,
+    /// The event has a gift goal for that many gifts (ADR 0053).
+    #[error("a gift goal for these gifts exists")]
+    GoalTaken,
+    /// The cosmetic is in another gift goal (ADR 0053).
+    #[error("the cosmetic is in another gift goal")]
+    CosmeticInGoal,
 }
 
 pub type DbResult<T> = Result<T, DbError>;

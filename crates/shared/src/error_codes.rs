@@ -1173,6 +1173,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "A badge or paint can be in one reward only (409).",
     ),
     e(
+        "Sets",
+        "bad_goal",
+        "Invalid gift goal.",
+        "Gifts needed outside 1 to 1000, or a window that doesn't end after it starts (400).",
+    ),
+    e(
+        "Sets",
+        "goal_taken",
+        "The event has a gift goal for that many gifts already.",
+        "Creating or moving a gift goal to a number another goal of the event has (409).",
+    ),
+    e(
+        "Sets",
+        "cosmetic_in_goal",
+        "That cosmetic is in another gift goal.",
+        "A badge or paint can be in one gift goal only (409).",
+    ),
+    e(
         "Cosmetics",
         "reward_launched",
         "That subscriber reward is launched already.",
