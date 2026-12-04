@@ -538,3 +538,118 @@ async fn a_paid_plan_change_runs_to_polars_new_end_once() {
     drop(c);
     db.close().await;
 }
+
+#[tokio::test]
+async fn a_refunded_payment_moves_later_time_up_like_a_refunded_gift() {
+    let db = db!();
+    let mut c = db.conn().await;
+    let a = account(&mut c, "9980").await;
+    let buyer = account(&mut c, "9981").await;
+    // A paid month running now, a gifted month queued after it.
+    let paid_end = Utc::now() + Duration::days(30);
+    let month = subscriptions::grant_polar_order(
+        &mut c,
+        a,
+        "order_test_r1",
+        "sub_test_r",
+        None,
+        Some(paid_end),
+        Plan::Monthly,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let g = gift(&mut c, buyer, a, Kind::Month, 4).await;
+    let gifted = subscriptions::grant_gift(&mut c, a, g, 30)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(gifted.starts_at, month.ends_at);
+    let before = live(&mut c, a).await;
+    let left_before: i64 = before
+        .iter()
+        .map(|(s, e)| (*e - (*s).max(Utc::now())).num_seconds())
+        .sum();
+
+    // The paid month is refunded: it ends, the gift moves up to now and keeps its 30 days.
+    let (who, sub) = subscriptions::end_polar_order(&mut c, "order_test_r1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(who, a);
+    assert_eq!(sub.as_deref(), Some("sub_test_r"));
+    let after = live(&mut c, a).await;
+    assert_eq!(after.len(), 1, "{after:?}");
+    assert!(
+        (after[0].0 - Utc::now()).num_seconds().abs() < 5,
+        "{after:?}"
+    );
+    assert_eq!(after[0].1 - after[0].0, gifted.ends_at - gifted.starts_at);
+    // Nothing was extended: what is left is what was left, less the refunded month.
+    let left_after = (after[0].1 - Utc::now()).num_seconds();
+    assert!(
+        left_after <= left_before - 29 * 86_400,
+        "{left_after} {left_before}"
+    );
+    assert!(subscriptions::has_period(&mut c, a).await.unwrap());
+
+    // The same refund again (a webhook delivered twice): nothing more moves.
+    assert!(
+        subscriptions::end_polar_order(&mut c, "order_test_r1")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(live(&mut c, a).await, after);
+    assert!(
+        subscriptions::end_polar_order(&mut c, "order_test_none")
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // A refund with nothing after it: the period ends, nothing else changes.
+    let b = account(&mut c, "9982").await;
+    let only = subscriptions::grant_polar_order(
+        &mut c,
+        b,
+        "order_test_r2",
+        "sub_test_r2",
+        None,
+        None,
+        Plan::Monthly,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    // An earlier, ended period stays where it was.
+    sqlx::query(
+        "INSERT INTO account_subscriptions (id, account_id, plan, source, starts_at, ends_at)
+         VALUES ($1, $2, 'subscriber', 'staff', now() - interval '90 days', now() - interval '60 days')",
+    )
+    .bind(new_id())
+    .bind(b)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    let earlier = live(&mut c, b).await[0];
+    subscriptions::end_polar_order(&mut c, "order_test_r2")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(live(&mut c, b).await, vec![earlier]);
+    let ended = subscriptions::of_account(&mut c, b)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == only.id)
+        .unwrap();
+    assert!(ended.revoked_at.is_some());
+    assert_eq!(
+        (ended.starts_at, ended.ends_at),
+        (only.starts_at, only.ends_at)
+    );
+    assert!(!subscriptions::has_period(&mut c, b).await.unwrap());
+    drop(c);
+    db.close().await;
+}

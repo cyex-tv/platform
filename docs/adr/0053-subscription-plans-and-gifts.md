@@ -41,3 +41,9 @@ Renewal date at Polar isn't moved. A blocked recipient at payment time still get
 - Additive API: `SubscriptionPlan`, `GiftKind`, `SubscriptionOffer`, `GiftOffer`, `GiftParty`, `ReceivedGift`, `SentGift`, `StaffGift`, the fields above, error codes `plan_unavailable`, `gift_unavailable`, `self_gift`, `gift_limit_reached`, `too_many_open_gifts`, `no_gift`, notification kinds `subscription.gift_received` and `subscription.gift_revoked`.
 - Migration `20270115000101_subscription_gifts.sql` adds the new checks on existing tables `NOT VALID`; `20270115000103_subscription_gifts_validate.sql` validates them in its own transaction; `20270115000105_subscription_gift_periods.sql` builds the unique index on `account_subscriptions.gift_id` `CONCURRENTLY`. Error code `checkout_open`.
 - **Not verified against real Polar:** that one-time orders carry `subscription_id` null and the product as `product_id`; the product read's price shape; whether a gift checkout paid by someone else merges customers by email.
+
+## Changed 2026/12/04: paid refunds close the gap too (owner's decision)
+
+- A full refund of a paid subscription payment (`order.refunded` of a subscription order, whether staff asked with `refundSubscriptionPayment` or not) now ends its period through the same `subscriptions::revoke_period` as a refunded gift: the account's later live periods (renewals, gifted time) move up by the time the refunded period took away, so no unsubscribed hole is left. Their lengths stay; nothing is extended, and an ended period gives nothing back so nothing moves. `end_polar_order` finds the order's period and calls `revoke_period`; it stays idempotent (a period revoked already is `None`).
+- A refunded or charged-back gift now also takes back the subscriber rewards its time earned (ADR 0050, same date).
+- Tests: `crates/db/tests/subscription_gifts.rs` (`a_refunded_payment_moves_later_time_up_like_a_refunded_gift`).
