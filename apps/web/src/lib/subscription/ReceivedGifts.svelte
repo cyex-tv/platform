@@ -32,7 +32,7 @@
   .gifts { list-style: none; margin: 0; padding: 0; display: grid; }
   li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--border); }
   li:first-child { border-top: 0; }
-  .anon { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--muted); }
+  .anon { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); }
   .txt { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
   .by { font-size: var(--t-small); font-weight: 600; overflow-wrap: anywhere; }
   .len { margin-inline-start: 6px; font-weight: 400; color: var(--muted); }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
 
@@ -60,6 +60,13 @@ describe('the subscription page, state by state', () => {
     expect(screen.queryByText('Resume subscription')).toBeNull();
   });
 
+  it('the cancel bubble’s action reads "Cancel subscription", not a bare "Cancel"', async () => {
+    show(billing(active), progress({ subscribed: true }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    const bubble = await screen.findByRole('alertdialog');
+    expect(within(bubble).getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
+  });
+
   it('yearly: says a year', () => {
     show(billing({ ...active, plan: 'YEARLY' }), progress({ subscribed: true }));
     expect(has('Yearly · 39,90 $ a year')).toBe(true);
@@ -85,6 +92,8 @@ describe('the subscription page, state by state', () => {
     expect(has('Gifted time')).toBe(true);
     expect(document.body.textContent).toMatch(/Gifted by .?Ana/);
     expect(document.body.textContent).toContain('Anonymous gift');
+    // The anonymous row has its own round tile with the gift icon inside it, like a named row's avatar.
+    expect(document.querySelector('.gifts .anon svg')).toBeTruthy();
     expect(has('Keep it going')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
     expect(screen.getByText(/Queued gifts start when/)).toBeTruthy();
