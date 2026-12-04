@@ -115,8 +115,8 @@ async fn a_gift_to_yourself_is_refused_by_the_database() {
     let b = account(&mut c, "9901").await;
     let err = sqlx::query(
         "INSERT INTO subscription_gifts (id, buyer_id, recipient_id, kind, months, days,
-                                         product_id, checkout_id)
-         VALUES ($1, $2, $3, 'month', 1, 365, 'p', 'checkout_test_len')",
+                                         product_id, checkout_id, anonymous)
+         VALUES ($1, $2, $3, 'month', 1, 365, 'p', 'checkout_test_len', false)",
     )
     .bind(new_id())
     .bind(a)
