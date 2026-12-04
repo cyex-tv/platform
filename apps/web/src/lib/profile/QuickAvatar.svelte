@@ -64,14 +64,15 @@
   .pct { font-size: 12px; font-weight: 600; }
   .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left; transition: transform var(--fast) linear; }
   .spin { width: 16px; height: 16px; border: 2px solid var(--border-strong); border-top-color: var(--text); border-radius: 50%; animation: ui-spin .8s linear infinite; }
-  /* The camera sits on the corner, ringed in the band's ground so it reads as part of the picture. */
-  .cam { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
-    border: 2px solid var(--cam-ring, var(--surface)); border-radius: var(--radius); background: var(--elevated, var(--surface-2)); color: var(--text);
-    cursor: pointer; transition: background var(--fast), color var(--fast); }
-  /* A bigger target on touch, the drawn button unchanged. */
-  .cam::before { content: ''; position: absolute; inset: -9px; }
+  /* The camera sits on the corner, ringed in the band's ground so it reads as part of the picture.
+     The button is the hit area (32px, 44px on touch); the 26px drawn square is its ::before. */
+  .cam { --hit: 32px; --pad: 3px; position: absolute; right: calc(-6px - var(--pad)); bottom: calc(-6px - var(--pad)); isolation: isolate; display: grid; place-items: center;
+    width: var(--hit); height: var(--hit); padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; transition: color var(--fast); }
+  .cam::before { content: ''; position: absolute; inset: var(--pad); z-index: -1; border: 2px solid var(--cam-ring, var(--surface)); border-radius: var(--radius);
+    background: var(--elevated, var(--surface-2)); transition: background var(--fast); }
+  @media (pointer: coarse) { .cam { --hit: 44px; --pad: 9px; } }
   .cam:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
   .cam:disabled { cursor: progress; color: var(--muted); }
-  @media (hover: hover) { .cam:not(:disabled):hover { background: var(--text); color: var(--bg); } }
+  @media (hover: hover) { .cam:not(:disabled):hover { color: var(--bg); } .cam:not(:disabled):hover::before { background: var(--text); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .bar { transition: none; } }
 </style>
