@@ -151,7 +151,7 @@
 
     <div class="adm-lv hold">
       <span class="l">
-        <strong class:hot={!!restriction}>Picture uploads</strong>
+        <strong class:hot={!!restriction}>Block picture uploads</strong>
         <small class:hot={!!restriction}>
           {#if restriction}
             Can’t upload profile pictures {#if restriction.until}until <span class="ui-num">{dateTime(restriction.until)}</span>{:else}permanently{/if}
@@ -161,7 +161,7 @@
         </small>
       </span>
       <div class="v end">
-        <input class="ui-switch" type="checkbox" role="switch" aria-label="Picture uploads" checked={!!restriction} disabled={!mayRestrict || self || busy}
+        <input class="ui-switch" type="checkbox" role="switch" aria-label="Block picture uploads" checked={!!restriction} disabled={!mayRestrict || self || busy}
           onchange={(e) => { e.currentTarget.checked = !!restriction; if (restriction) lift(); else open('restrict'); }} />
       </div>
     </div>
@@ -187,12 +187,11 @@
       <select class="ui-input narrow-only" aria-label="Duration" bind:value={length}>
         {#each DURATIONS as d (d.value)}<option value={d.value}>{d.label}</option>{/each}
       </select>
-      {#if length === 'custom'}
-        <label class="ui-field until">
-          <span class="ui-label">Ends</span>
-          <input class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} />
-        </label>
-      {/if}
+      <!-- Always laid out, only hidden until Custom: the dialog keeps its size and place. -->
+      <label class="ui-field until" class:off={length !== 'custom'} aria-hidden={length !== 'custom'}>
+        <span class="ui-label">Ends</span>
+        <input class="ui-input" type="datetime-local" bind:value={custom} min={minLocal} tabindex={length === 'custom' ? 0 : -1} />
+      </label>
     </div>
     {#if mayRemove && current}
       <label class="ui-check also"><input type="checkbox" bind:checked={alsoRemove} /> <span>Also remove the current picture</span></label>
@@ -203,7 +202,7 @@
     <textarea class="ui-input" rows="3" maxlength="500" bind:value={reason} aria-describedby="av-reason-hint"></textarea>
     <span class="ui-hint" id="av-reason-hint">{mode === 'remove' ? 'They see this reason in their notification.' : 'Visible to staff only.'}</span>
   </label>
-  {#if error}<p class="ui-error" role="alert">{error}</p>{/if}
+  <p class="ui-error err" role="alert">{error}</p>
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
     <button class="ui-btn {mode === 'remove' ? 'danger' : 'primary'}" type="submit" disabled={busy}>{mode === 'remove' ? 'Remove picture' : 'Restrict'}</button>
@@ -224,6 +223,9 @@
   .narrow-only { display: none; }
   @media (max-width: 639.98px) { .wide-only { display: none; } .narrow-only { display: block; } }
   .until { margin-top: 8px; }
+  .until.off { visibility: hidden; }
+  /* The line is always there, so a message appearing moves nothing. */
+  .err { margin: 0; min-height: 1.4em; line-height: 1.4; }
   textarea { resize: vertical; min-height: 72px; width: 100%; }
   .len :global(.seg) { flex-wrap: wrap; overflow: visible; }
 </style>
