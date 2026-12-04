@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '$lib/api';
 
 const gql = vi.fn();
 const polarOpen = vi.fn();
@@ -85,6 +86,13 @@ describe('subscribing', () => {
     await subscribe();
     expect(subscription.phase).toBe('idle');
     expect(subscription.error).toBeTruthy();
+  });
+  it('tells a plan change apart when another checkout is open', async () => {
+    const e = Object.assign(new ApiError('x', 'checkout_open'), { code: 'checkout_open' });
+    gql.mockRejectedValueOnce(e);
+    await subscribe();
+    expect(subscription.phase).toBe('idle');
+    expect(subscription.error).toMatch(/checkout open for the other plan/);
   });
 });
 

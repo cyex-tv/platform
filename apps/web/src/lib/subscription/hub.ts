@@ -145,6 +145,7 @@ const MESSAGES: Record<string, string> = {
   gift_limit_reached: 'They already have as much subscription time queued as a gift can add. Try again when some of it has run.',
   too_many_open_gifts: 'You have three gift payments open. Finish them, or wait for them to expire, then try again.',
   checkout_busy: 'A payment is starting already. Wait a moment and try again.',
+  checkout_open: 'You already have a checkout open for the other plan. Finish it or wait for it to expire.',
   checkout_failed: 'The payment couldn’t be started. You weren’t charged. Try again in a moment.',
   no_subscription: 'There is no subscription to change.',
   already_subscribed: 'You already have a subscription.',

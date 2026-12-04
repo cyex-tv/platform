@@ -121,9 +121,10 @@ describe('the month ladder', () => {
 
 describe('error sentences', () => {
   it('maps every code the API can give to a plain sentence', () => {
-    for (const code of ['gift_unavailable', 'plan_unavailable', 'self_gift', 'recipient_not_found', 'gift_limit_reached', 'too_many_open_gifts', 'already_subscribed', 'subscription_unavailable', 'rate_limited', 'signed_out']) {
+    for (const code of ['gift_unavailable', 'plan_unavailable', 'self_gift', 'recipient_not_found', 'gift_limit_reached', 'too_many_open_gifts', 'checkout_open', 'already_subscribed', 'subscription_unavailable', 'rate_limited', 'signed_out']) {
       expect(giftMessage(code, 'FALLBACK')).not.toBe('FALLBACK');
     }
+    expect(giftMessage('checkout_open', 'FALLBACK')).toMatch(/checkout open for the other plan/);
     expect(giftMessage('mystery', 'FALLBACK')).toBe('FALLBACK');
     expect(giftMessage(null, 'FALLBACK')).toBe('FALLBACK');
   });

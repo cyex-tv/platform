@@ -23,10 +23,11 @@ import {
 import { loadMe } from '$lib/tool/session.svelte';
 import { notify } from '$lib/tool/notices.svelte';
 import { openPolar, type PolarEvent } from './polar';
+import { giftMessage } from '$lib/subscription/hub';
 import { safeCheckoutUrl, shopMessage } from './shop';
 
 /** The sentence for a failed call: the API's own, or a plain one (these calls don't charge anything). */
-const say = (e: unknown) => (e instanceof ApiError ? shopMessage(e) : 'Couldn’t reach the server. Try again in a moment.');
+const say = (e: unknown) => (e instanceof ApiError ? (e.code === 'checkout_open' ? giftMessage(e.code, shopMessage(e)) : shopMessage(e)) : 'Couldn’t reach the server. Try again in a moment.');
 
 export type Billing = HubBilling;
 export type SubPhase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow';
