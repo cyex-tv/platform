@@ -17,7 +17,7 @@ use common::TestDb;
 use cyex_tv_api::state::AppState;
 use cyex_tv_auth::{Auth, AuthConfig, tokens};
 use cyex_tv_db::accounts::{self, Profile};
-use cyex_tv_db::cosmetics::{self, NewImage, PaintFields};
+use cyex_tv_db::cosmetics::{self, NewImage};
 use cyex_tv_db::ids;
 use cyex_tv_db::roles::{self, NewRole};
 use cyex_tv_db::sessions::{self, SessionKind};
@@ -141,24 +141,6 @@ impl World {
         serde_json::from_slice(&bytes).unwrap()
     }
 
-    async fn get(&self, path: &str) -> Value {
-        let mut request = Request::get(path).body(Body::empty()).unwrap();
-        request.extensions_mut().insert(ConnectInfo(PEER));
-        let response = self.app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        serde_json::from_slice(&bytes).unwrap()
-    }
-
-    async fn sql(&self, query: &str, id: Uuid) {
-        let mut conn = self.db.conn().await;
-        sqlx::query(query)
-            .bind(id)
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-    }
-
     async fn badge(&self, name: &str) -> String {
         let mut conn = self.db.conn().await;
         let mut sha = [0u8; 32];
@@ -183,29 +165,6 @@ impl World {
             .await
             .unwrap();
         ids::to_text(badge.id)
-    }
-
-    async fn paint(&self, name: &str) -> String {
-        let mut conn = self.db.conn().await;
-        let stops = json!([{ "at": 0.0, "color": "#FF0000" }, { "at": 1.0, "color": "#0000FF" }]);
-        let paint = cosmetics::create_paint(
-            &mut conn,
-            &PaintFields {
-                name,
-                kind: "linear_gradient",
-                angle: 90,
-                repeat: false,
-                shape: "circle",
-                color: None,
-                stops: &stops,
-                shadows: &json!([]),
-                image_id: None,
-            },
-            None,
-        )
-        .await
-        .unwrap();
-        ids::to_text(paint.id)
     }
 }
 

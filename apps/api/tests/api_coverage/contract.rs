@@ -1124,6 +1124,45 @@ async fn every_site_operation_runs_against_the_real_api() {
         data["revokeEventEverything"]["set"] == json!(true),
         format!("RevokeEventEverything: {data}"),
     );
+    // Event gift goals (ADR 0053): made, changed, read in public and own progress, removed.
+    let goal_input = |needed: u32| {
+        json!({ "giftsNeeded": needed, "countsFrom": from, "countsUntil": until, "note": "contract",
+                "items": [{ "kind": "BADGE", "id": badge }] })
+    };
+    let goal = c
+        .id(
+            os,
+            "CreateEventGiftGoal",
+            json!({ "eventId": event, "input": goal_input(3) }),
+            "/createEventGiftGoal/id",
+        )
+        .await;
+    c.op(
+        os,
+        "UpdateEventGiftGoal",
+        json!({ "id": goal, "input": goal_input(4) }),
+    )
+    .await;
+    let data = c
+        .op(os, "EventGiftGoals", json!({ "eventId": event }))
+        .await;
+    c.check(
+        data["eventGiftGoals"][0]["giftsNeeded"] == 4,
+        format!("EventGiftGoals: {data}"),
+    );
+    let data = c.op(ts, "EventPage", json!({ "slug": "cov-event" })).await;
+    c.check(
+        data["event"]["giftGoals"][0]["cosmetics"][0]["kind"] == "BADGE",
+        format!("EventPage: the goal shows its cosmetics: {data}"),
+    );
+    let data = c
+        .op(ts, "MyEventGiftProgress", json!({ "eventId": event }))
+        .await;
+    c.check(
+        data["myEventGiftProgress"]["goals"][0]["reached"] == json!(false),
+        format!("MyEventGiftProgress: {data}"),
+    );
+    c.op(os, "DeleteEventGiftGoal", json!({ "id": goal })).await;
     let draft = c
         .id(
             os,
