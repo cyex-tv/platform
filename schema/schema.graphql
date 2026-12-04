@@ -210,7 +210,22 @@ type AccountSummary {
 	"""
 	id: String!
 	displayName: String!
+	"""
+	The picture the account shows (ADR 0051): its cyex.tv picture (128 px, animated or still
+	as the account prefers) while it is a subscriber, else its connection's picture. An
+	animated one ends in `#animated` (the file is the same); its still frame is the same URL
+	with `_static` before `.webp`.
+	"""
 	avatar: String
+	"""
+	Its cyex.tv picture, while it shows (a subscriber with a ready picture set); else null.
+	"""
+	avatarCustom: CustomAvatar
+	"""
+	The picture of the Twitch or Kick account it goes by, whatever `avatar` shows, so a
+	client can offer the platform picture instead.
+	"""
+	avatarPlatform: String
 }
 
 """
@@ -459,6 +474,28 @@ type AdminAccount {
 	uploadsBlockedUntil: String
 	blockedUntil: String
 	ticketsBlockedUntil: String
+}
+
+"""
+An account's profile picture, as staff see it (`accountAvatar`).
+"""
+type AdminAvatar {
+	"""
+	The picture set, whether or not it shows now.
+	"""
+	current: AvatarPicture
+	"""
+	It shows now (set, ready, subscriber).
+	"""
+	shown: Boolean!
+	"""
+	How many pictures the account keeps.
+	"""
+	pictures: Int!
+	"""
+	The running stop on uploading, if any.
+	"""
+	restriction: AvatarRestriction
 }
 
 """
@@ -755,6 +792,108 @@ enum AuditPersonRole {
 	The accounts the changes were about (target kind `account`).
 	"""
 	TARGET
+}
+
+"""
+A running stop on uploading profile pictures, as its account sees it.
+"""
+type AvatarBlock {
+	"""
+	When it ends; null for good.
+	"""
+	until: String
+}
+
+"""
+The upload rules for profile pictures, for the one hint line.
+"""
+type AvatarLimits {
+	maxBytes: Int!
+	maxSide: Int!
+	maxFrames: Int!
+	maxDurationMs: Int!
+	"""
+	How many pictures are kept to switch back to.
+	"""
+	history: Int!
+	uploadsPerHour: Int!
+	"""
+	`image/png`, `image/gif`, `image/webp`, `image/jpeg` (APNG is a PNG).
+	"""
+	formats: [String!]!
+}
+
+"""
+One of your uploaded profile pictures.
+"""
+type AvatarPicture {
+	id: String!
+	state: AvatarState!
+	"""
+	Why its files couldn't be made (`FAILED`).
+	"""
+	error: String
+	animated: Boolean!
+	"""
+	The uploaded file's size, before the centred square was cut.
+	"""
+	width: Int!
+	height: Int!
+	createdAt: String!
+	"""
+	Its files (they load once `READY`).
+	"""
+	files: CustomAvatar!
+}
+
+"""
+A stop on uploading profile pictures, as staff see it.
+"""
+type AvatarRestriction {
+	id: String!
+	"""
+	When it ends; null for good.
+	"""
+	until: String
+	reason: String!
+	createdBy: AccountSummary
+	createdAt: String!
+	liftedAt: String
+	liftedBy: AccountSummary
+	"""
+	Running now.
+	"""
+	active: Boolean!
+}
+
+"""
+One size of a profile picture.
+"""
+type AvatarSize {
+	"""
+	Width and height in px: 32, 64, 128 or 256.
+	"""
+	size: Int!
+	staticUrl: String!
+	"""
+	Null for a still picture.
+	"""
+	animatedUrl: String
+}
+
+"""
+Where a profile picture's files are.
+"""
+enum AvatarState {
+	"""
+	Uploaded; its files are being made (seconds).
+	"""
+	PROCESSING
+	READY
+	"""
+	Its files couldn't be made (`error` says why). The picture shown before stays.
+	"""
+	FAILED
 }
 
 """
@@ -1419,6 +1558,33 @@ type CreatedWebhook {
 	"""
 	secret: String!
 	webhook: Webhook!
+}
+
+"""
+A cyex.tv profile picture's files (ADR 0051): squares of 32, 64, 128 and 256 px.
+"""
+type CustomAvatar {
+	"""
+	The picture moves. Then `animated_url` and each size's `animated_url` are set.
+	"""
+	animated: Boolean!
+	"""
+	The account wants the animated version shown (`setAvatarAnimated`). A client may still
+	show the still one (reduced motion, its own setting).
+	"""
+	animatedPreferred: Boolean!
+	"""
+	The still picture (the first frame of an animated one), 128 px.
+	"""
+	staticUrl: String!
+	"""
+	The animated picture, 128 px; null for a still one.
+	"""
+	animatedUrl: String
+	"""
+	Every size, smallest first.
+	"""
+	sizes: [AvatarSize!]!
 }
 
 """
@@ -3080,6 +3246,15 @@ type Me {
 	website shows its Subscription entry (ADR 0053).
 	"""
 	subscribed: Boolean!
+	"""
+	The picture you show (ADR 0051): your cyex.tv picture while you subscribe, else the
+	picture of the connection you go by. `identities` keep their own platform pictures.
+	"""
+	avatar: String
+	"""
+	Your cyex.tv picture's files, while it shows.
+	"""
+	avatarCustom: CustomAvatar
 }
 
 """
@@ -3882,6 +4057,36 @@ type Mutation {
 	"""
 	unassignRole(accountId: String!, roleId: String!): Boolean!
 	"""
+	Show one of your uploaded pictures (needs a subscription, `subscription_required`), or
+	none with `id` null: your Twitch or Kick picture shows and the history is kept.
+	"""
+	setAvatar(id: String): MyAvatars!
+	"""
+	Whether the animated version of your picture shows (else its still first frame).
+	"""
+	setAvatarAnimated(animated: Boolean!): MyAvatars!
+	"""
+	Delete one of your pictures from the history. The one set leaves you on your Twitch or
+	Kick picture.
+	"""
+	deleteAvatar(id: String!): MyAvatars!
+	"""
+	Remove an account's profile picture (needs `avatars.remove`): it reverts to its Twitch or
+	Kick picture, the same picture goes from every account that has it, the files are
+	deleted and purged, and the owner is told. False when none was set. Audited.
+	"""
+	removeAccountAvatar(accountId: String!, reason: String!): Boolean!
+	"""
+	Stop an account uploading profile pictures (needs `avatars.restrict`), for good or
+	`until` a time (RFC 3339, at most 10 years). With `removeCurrent` its current picture is
+	removed too (needs `avatars.remove`). Replaces a running one. Audited.
+	"""
+	restrictAvatarUploads(accountId: String!, reason: String!, until: String, removeCurrent: Boolean): AdminAvatar!
+	"""
+	Lift an account's stop on uploading profile pictures (needs `avatars.restrict`). Audited.
+	"""
+	liftAvatarRestriction(accountId: String!, reason: String): AdminAvatar!
+	"""
 	Start the one-off AVIF backfill: the worker removes every still AVIF that is not smaller
 	than the WebP of the same size (emote files, badges and paints), in batches of 200,
 	newest first. Animated AVIF and WebP files are never touched; running it again changes
@@ -3889,6 +4094,39 @@ type Mutation {
 	run is queued or running. Needs `roles.manage`. Audited, and the worker audits each batch.
 	"""
 	startAvifBackfill: String!
+}
+
+"""
+Your profile pictures (`myAvatars`): what shows, the history, and what you may do.
+"""
+type MyAvatars {
+	"""
+	A subscriber now: uploads, and the picture shows. Otherwise the history is kept and
+	shows again on resubscribing.
+	"""
+	subscribed: Boolean!
+	"""
+	The picture set (null: your connection's picture). It shows only while `subscribed`.
+	"""
+	currentId: String
+	"""
+	The animated version shows (else its still first frame).
+	"""
+	animated: Boolean!
+	"""
+	Newest first, at most `limits.history`.
+	"""
+	pictures: [AvatarPicture!]!
+	"""
+	The connection whose picture shows when no custom one does.
+	"""
+	fallbackPlatform: Platform
+	fallbackAvatar: String
+	"""
+	Set while staff stop you uploading.
+	"""
+	blocked: AvatarBlock
+	limits: AvatarLimits!
 }
 
 """
@@ -5234,6 +5472,16 @@ type Query {
 	this hour. Yours, or with `ownerId` an account you may upload for.
 	"""
 	uploadQuota(ownerId: String): UploadQuota!
+	"""
+	Your profile pictures: the one set, the last 5 uploaded, whether the animated version
+	shows, whether you may upload, and the upload rules.
+	"""
+	myAvatars: MyAvatars!
+	"""
+	An account's profile picture and its running stop on uploading, for staff. Needs
+	`users.view`, `avatars.remove` or `avatars.restrict`.
+	"""
+	accountAvatar(accountId: String!): AdminAvatar!
 }
 
 """

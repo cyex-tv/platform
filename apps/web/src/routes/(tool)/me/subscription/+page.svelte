@@ -11,6 +11,7 @@
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
   import MeFrame from '$lib/profile/MeFrame.svelte';
+  import { sectionHref } from '$lib/profile/rows';
   import { loadHub, resetSubscription, subscription as sub, watchCheckout } from '$lib/shop/subscription.svelte';
   import { hubOf } from '$lib/subscription/hub';
   import GiftDialog from '$lib/subscription/GiftDialog.svelte';
@@ -66,7 +67,7 @@
     <LinkRows
       items={[
         { href: '/me/sets', label: 'Larger personal emote set', hint: 'More room for your own emotes', icon: 'layers' },
-        { href: '/me/cosmetics', label: 'Profile picture', hint: 'Pick it on your profile', icon: 'circle-user' },
+        { href: session.me ? sectionHref(session.me.id, 'avatar') : '/me/cosmetics', label: 'Profile picture', hint: 'Pick it on your profile', icon: 'circle-user' },
       ]}
     />
   </PanelBlock>

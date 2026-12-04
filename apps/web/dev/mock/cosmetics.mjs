@@ -83,7 +83,10 @@ export const C_OWNED = {
   [CHANNEL_ACC(6)]: { BADGE: [], PAINT: [PAINTS[1].id] },
   [ME_ID]: { BADGE: [BADGES[0].id, BADGES[1].id, BADGES[2].id, BADGES[3].id], PAINT: [PAINTS[0].id, PAINTS[1].id, PAINTS[3].id] },
   [OTHERS[0].id]: { BADGE: [BADGES[1].id], PAINT: [PAINTS[2].id] },
-  [OTHERS[4].id]: { BADGE: [], PAINT: [PAINTS[1].id] },
+  // The account the signed-in one edits with PROFILE: several to choose from (the cosmetic preview's editor case).
+  [OTHERS[4].id]: { BADGE: [BADGES[0].id, BADGES[2].id], PAINT: [PAINTS[1].id, PAINTS[0].id, PAINTS[2].id] },
+  // Badge only.
+  [OTHERS[1].id]: { BADGE: [BADGES[0].id], PAINT: [] },
 };
 export const C_SELECTED = {
   [CHANNEL_ACC(4)]: { badgeId: null, paintId: PAINTS[0].id },
@@ -91,6 +94,7 @@ export const C_SELECTED = {
   [ME_ID]: { badgeId: BADGES[0].id, paintId: PAINTS[3].id },
   [OTHERS[0].id]: { badgeId: BADGES[1].id, paintId: PAINTS[2].id },
   [OTHERS[4].id]: { badgeId: null, paintId: PAINTS[1].id },
+  [OTHERS[1].id]: { badgeId: BADGES[0].id, paintId: null },
 };
 // Subscriptions (ADR 0047): account id -> when its periods run out. The two accounts showing the
 // subscriber-only Aurora are subscribers; the signed-in account isn't until it redeems a code with days.

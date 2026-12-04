@@ -1,0 +1,216 @@
+<script lang="ts">
+  // One option in the cosmetics picker: None, a badge or a paint (ADR 0052). It is a radio, and
+  // what a click on it does depends on who is looking (clickIntent in $lib/cosmetics/preview):
+  //   - your own: it is worn at once, as it always was;
+  //   - another account you edit with PROFILE: a small bubble asks first, naming whose paint or
+  //     badge changes ("Set lumen_fox’s paint to Aurora?"), so nobody changes it by accident;
+  //   - a locked one (it can't be worn until the subscription runs): the preview, never a change.
+  // A press and hold (450 ms, see hold.ts), the eye button on the tile (visible on every device,
+  // so preview never depends on knowing about the hold) and Shift+Enter on the focused tile open
+  // the preview instead, for everyone. With the question open or not, the arrow keys never change
+  // someone else's cosmetics: they only move between the tiles there.
+  import Icon from '$lib/components/Icon.svelte';
+  import IconButton from '$lib/components/IconButton.svelte';
+  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
+  import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
+  import { holdToPreview } from '$lib/cosmetics/hold';
+  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
+  import { clickIntent, equipQuestion } from '$lib/cosmetics/preview';
+  import type { Badge, Paint } from '$lib/cosmetics/store.svelte';
+  import { clean } from '$lib/format';
+  import Confirm from '$lib/tool/Confirm.svelte';
+
+  type Props = {
+    kind: 'badge' | 'paint';
+    /** The badge or paint; null is the None tile. */
+    item: Badge | Paint | null;
+    /** Whose cosmetics these are (the owner's display name). */
+    owner: string;
+    /** Your own profile. */
+    mine: boolean;
+    /** Worn now. */
+    on: boolean;
+    locked: boolean;
+    reward: boolean;
+    /** A pick is being saved: the tiles ignore input, and keep their focus. */
+    busy: boolean;
+    /** The name a paint tile is drawn on (a paint's own name, or the account's). */
+    sample?: string;
+    /** The note under a locked tile's name. */
+    why: string;
+    onchoose: (id: string | null) => void;
+  };
+  let { kind, item, owner, mine, on, locked, reward, busy, sample, why, onchoose }: Props = $props();
+
+  const group = $derived(kind);
+  const intent = $derived(clickIntent({ mine, editor: !mine, locked }));
+  const asks = $derived(intent === 'confirm');
+  const label = $derived(item ? clean(item.name) : 'None');
+
+  let pv = $state(false);
+  let input = $state<HTMLInputElement>();
+  let confirmer = $state<Confirm>();
+
+  /** Only the attachment of a trigger's props: the tile anchors the panel and the bubble, the clicks stay ours. */
+  const anchor = (props: Record<string | symbol, unknown> | null) =>
+    props ? Object.fromEntries(Object.getOwnPropertySymbols(props).map((s) => [s, props[s]])) : {};
+
+  function preview() {
+    if (!item) return;
+    (locked ? undefined : input)?.focus({ preventScroll: true });
+    pv = true;
+  }
+  function click(e: MouseEvent) {
+    if (intent === 'equip') {
+      if (busy) e.preventDefault(); // the radio's own change does it; while a pick saves it waits
+      return;
+    }
+    e.preventDefault();
+    if (busy) return;
+    if (intent === 'preview') preview();
+    else confirmer?.ask();
+  }
+  /** The radio's change: ignored while a pick saves (and put back), so the pick can't be doubled. */
+  function change() {
+    if (busy) {
+      if (input) input.checked = on;
+      return;
+    }
+    onchoose(item?.id ?? null);
+  }
+  function keydown(e: KeyboardEvent) {
+    if (busy && !asks && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
+      // The tiles wait, but focus stays where it is (a disabled radio would drop it to the page).
+      e.preventDefault();
+    } else if (e.key === 'Enter' && e.shiftKey && item) {
+      e.preventDefault();
+      pv = true;
+    } else if (asks && e.key === 'Enter') {
+      e.preventDefault();
+      if (!busy) confirmer?.ask();
+    } else if (asks && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) {
+      // A radio group would pick the next one: here that would change their cosmetics unasked.
+      e.preventDefault();
+      const all = [...(input?.closest('[role="radiogroup"]')?.querySelectorAll<HTMLInputElement>('input[type="radio"]:not(:disabled)') ?? [])];
+      const at = all.indexOf(input!);
+      const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
+      all[(at + step + all.length) % all.length]?.focus();
+    }
+  }
+  const question = $derived(equipQuestion(owner, kind, item ? item.name : null));
+  const word = $derived(item ? `Set ${kind}` : `Remove ${kind}`);
+</script>
+
+{#snippet tile(pp: Record<string | symbol, unknown> | null, cp: Record<string | symbol, unknown> | null)}
+  <div class="opt" class:on class:locked {@attach item ? holdToPreview(preview) : undefined}>
+    <!-- The keys are the radio's (keydown below); this catches the pointer, including on a locked tile whose radio is disabled. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <label class="main" onclick={click} title={locked ? `${why}: ${mine ? 'you own it, and can show it again once you subscribe.' : 'they keep it, and it shows again once they subscribe.'}` : undefined}>
+      <input
+        bind:this={input}
+        type="radio"
+        name={group}
+        disabled={locked}
+        aria-disabled={busy || undefined}
+        checked={on}
+        onchange={change}
+        onkeydown={keydown}
+        aria-label={locked ? `${label}, ${why.toLowerCase()}` : item ? label : undefined}
+        aria-describedby={locked ? 'cos-locked' : undefined}
+        aria-keyshortcuts={item ? 'Shift+Enter' : undefined}
+        {...locked ? {} : anchor(pp)}
+        {...anchor(cp)}
+      />
+      <span class="dot" aria-hidden="true"></span>
+      {#if !item}
+        <Icon name="ban" size={18} /><span class="lb">None</span>
+      {:else if kind === 'badge'}
+        <BadgeIcon badge={item as Badge} size={28} />
+        <span class="lb"><bdi>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
+      {:else}
+        <span class="lb paint" aria-hidden="true">
+          <PaintedName name={sample ?? item.name} paint={item as Paint} />
+          {#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}
+        </span>
+      {/if}
+    </label>
+    {#if item}
+      <IconButton
+        class="peek"
+        icon="eye"
+        size="s"
+        label="Preview {label}"
+        tabindex={locked ? 0 : -1}
+        aria-haspopup="dialog"
+        aria-expanded={pv}
+        onclick={preview}
+        {...locked ? anchor(pp) : {}}
+      />
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet asked(pp: Record<string | symbol, unknown> | null)}
+  {#if asks}
+    <Confirm
+      bind:this={confirmer}
+      small
+      wide
+      tone="plain"
+      label={word}
+      confirm="Click again: {question}"
+      onconfirm={() => {
+        onchoose(item?.id ?? null);
+        input?.focus({ preventScroll: true });
+      }}
+    >
+      {#snippet trigger(cp)}{@render tile(pp, cp)}{/snippet}
+    </Confirm>
+  {:else}
+    {@render tile(pp, null)}
+  {/if}
+{/snippet}
+
+<div class="cell">
+  {#if item}
+    <CosmeticPreview {kind} paint={kind === 'paint' ? (item as Paint) : null} badge={kind === 'badge' ? (item as Badge) : null} name={owner} {mine}
+      how={on ? 'worn' : 'owned'} {locked} {reward} bind:open={pv} align="end">
+      {#snippet trigger(pp)}{@render asked(pp)}{/snippet}
+    </CosmeticPreview>
+  {:else}
+    {@render asked(null)}
+  {/if}
+</div>
+
+<style>
+  .cell { display: flex; min-width: 0; }
+  .cell :global(.pop-root), .cell :global(.cf) { display: flex; flex: 1; min-width: 0; }
+  .opt { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; border-radius: var(--radius); color: var(--muted); font-size: var(--t-small); font-weight: 500;
+    transition: background-color var(--fast), color var(--fast);
+    /* The hold is ours on touch: no callout, no text selection, no tap flash. Only on the tile's controls, never on text elsewhere. */
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .main { position: relative; flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 4px 10px; cursor: pointer; border-radius: var(--radius); }
+  /* The radio covers the whole tile, invisible: it is what the panel and the question point at, and where focus is. */
+  .main input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+  .main > :global(svg) { flex: none; color: var(--dim); }
+  .dot { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--field-border); display: grid; place-items: center; }
+  .on { color: var(--text); font-weight: 700; }
+  .on .dot { border-color: var(--accent-text); }
+  .on .dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); }
+  .opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .lb { display: grid; min-width: 0; line-height: 1.3; }
+  .lb > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .paint { font-size: var(--t-ui); }
+  .locked .main { cursor: not-allowed; }
+  /* A disabled radio swallows its clicks in some browsers: let a click on a locked tile reach the label, which opens the preview. */
+  .locked .main input { pointer-events: none; }
+  .locked :global(.badge) { opacity: .55; }
+  .locked .paint { opacity: .7; }
+  .why { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-fine); font-weight: 500; color: var(--dim); }
+  .why :global(svg) { flex: none; }
+  /* The eye: always there (so preview never depends on knowing about the hold), quiet until hovered. */
+  .opt :global(.peek) { flex: none; margin-right: 4px; color: var(--dim); position: relative; z-index: 1; }
+  @media (hover: hover) { .opt:hover { color: var(--text); } .opt:hover :global(.peek) { color: var(--text); } }
+  .opt:has(:global(.peek):focus-visible) { outline: none; }
+  @media (forced-colors: active) { .on .dot::after { background: Highlight; } .on .dot { border-color: Highlight; } }
+</style>
