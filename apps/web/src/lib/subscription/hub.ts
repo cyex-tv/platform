@@ -78,8 +78,15 @@ export function hubOf(b: HubBilling, p: HubProgress | null, gifts: ReceivedGift[
 export const offerOf = (b: Pick<HubBilling, 'offers'>, plan: SubscriptionPlan): PlanOffer | null => b.offers.find((o) => o.plan === plan) ?? null;
 export const giftOffer = (b: Pick<HubBilling, 'giftOffers'>, kind: GiftKind): GiftOffer | null => b.giftOffers.find((o) => o.kind === kind) ?? null;
 
-/** `3,99 €`, or "price at checkout" when Polar's price could not be read. */
-export const offerPrice = (o: { priceCents?: number | null; currency?: string | null } | null): string => (hasPrice(o) ? price(o.priceCents, o.currency) : 'Price at checkout');
+/** A subscription price: USD reads `$3.99` (`$1,234.50`); every other currency keeps the site's format (`3,99 €`). */
+export function money(cents: number, currency: string): string {
+  if (currency.toUpperCase() !== 'USD' || cents <= 0) return price(cents, currency);
+  const whole = Math.floor(cents / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `$${whole}.${String(cents % 100).padStart(2, '0')}`;
+}
+
+/** `$3.99` (or `3,99 €`), or "price at checkout" when Polar's price could not be read. */
+export const offerPrice = (o: { priceCents?: number | null; currency?: string | null } | null): string => (hasPrice(o) ? money(o.priceCents, o.currency) : 'Price at checkout');
 
 /** Polar's price could be read (the API sends null for both when it could not). */
 export const hasPrice = (o: { priceCents?: number | null; currency?: string | null } | null | undefined): o is { priceCents: number; currency: string } =>
