@@ -5,6 +5,7 @@
 // a tree. Pure: the canvas draws it, the tests pin its shape, the search ranks its nodes.
 import { date } from '$lib/format';
 import type { Grant } from './graph';
+import { rewardNote } from './subscriber-rewards';
 
 export type NodeKind = 'account' | 'staff' | 'product' | 'order' | 'code' | 'event' | 'builtin' | 'role' | 'badge' | 'paint' | 'event_set';
 
@@ -77,6 +78,8 @@ function chainOf(g: Grant, ordersOf: Map<string, Set<string>>, holders: boolean)
       return [{ id: `code:${g.codeBatchId ?? '-'}`, kind: 'code', name: g.codeBatchName ?? 'Redeem code', codeBatchId: g.codeBatchId ?? undefined }];
     case 'EVENT':
       return [{ id: `event:${g.reason ?? '-'}`, kind: 'event', name: g.reason || 'Event' }];
+    case 'SUBSCRIBER':
+      return [{ id: `reward:${g.rewardId ?? '-'}`, kind: 'builtin', name: rewardNote(g) ?? 'Subscriber reward' }];
     case 'DEFAULT':
       return [{ id: 'builtin:default', kind: 'builtin', name: 'All accounts' }];
     case 'OWNER':

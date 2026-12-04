@@ -2784,6 +2784,8 @@ pub enum GrantSource {
     Owner,
     /// The account's "all cosmetics" flag: every badge and paint, computed, not stored per item.
     AllCosmetics,
+    /// A subscriber reward (ADR 0050, `rewardId`): given for subscribed months, kept forever.
+    Subscriber,
 }
 
 /// One badge, paint or role an account holds or held, and where it came from: one edge of the
@@ -2816,6 +2818,15 @@ pub struct EntitlementGrant {
     pub revoke_reason: Option<String>,
     /// Held now.
     pub active: bool,
+    /// The subscriber reward that gave it (ADR 0050), also when another source covers it now.
+    #[serde(default)]
+    pub reward_id: Option<String>,
+    /// That reward's month step (0: every subscriber).
+    #[serde(default)]
+    pub reward_months: Option<u32>,
+    /// The account's subscribed months when the reward gave it.
+    #[serde(default)]
+    pub months: Option<u32>,
 }
 
 /// An account's "all cosmetics" flag (staff-set): while on, it is entitled to every badge and

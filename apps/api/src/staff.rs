@@ -290,6 +290,7 @@ fn source_of(raw: &str) -> GrantSource {
         "purchase" => GrantSource::Purchase,
         "code" => GrantSource::Code,
         "event" => GrantSource::Event,
+        "subscriber" => GrantSource::Subscriber,
         _ => GrantSource::Staff,
     }
 }
@@ -356,6 +357,9 @@ async fn all_cosmetics_grants(
                 revoked_by: None,
                 revoke_reason: None,
                 active: true,
+                reward_id: None,
+                reward_months: None,
+                months: None,
             });
         }
     }
@@ -417,6 +421,9 @@ async fn grants(
                 revoked_by: None,
                 revoke_reason: None,
                 active: true,
+                reward_id: g.reward_id.map(ids::to_text),
+                reward_months: g.reward_months.and_then(|m| u32::try_from(m).ok()),
+                months: g.months.and_then(|m| u32::try_from(m).ok()),
             });
         }
         // What the "all cosmetics" flag adds, for items held through no row.
@@ -454,6 +461,9 @@ async fn grants(
                 revoked_by: None,
                 revoke_reason: Some("Order refunded".to_owned()),
                 active: false,
+                reward_id: None,
+                reward_months: None,
+                months: None,
             });
         }
     }
@@ -487,6 +497,9 @@ async fn grants(
                 revoked_by: None,
                 revoke_reason: None,
                 active: true,
+                reward_id: None,
+                reward_months: None,
+                months: None,
             });
         }
         // The built-in ones nobody assigns: User for everyone, the top role for the owners.
@@ -548,6 +561,9 @@ async fn grants(
                 revoked_by: None,
                 revoke_reason: None,
                 active: true,
+                reward_id: None,
+                reward_months: None,
+                months: None,
             });
         }
     }
@@ -603,6 +619,9 @@ async fn grants(
                     revoked_by: actor,
                     revoke_reason: s(&e.after_json, "reason"),
                     active: false,
+                    reward_id: None,
+                    reward_months: None,
+                    months: None,
                 });
             }
             "role.unassigned" => {
@@ -631,6 +650,9 @@ async fn grants(
                     revoked_by: actor,
                     revoke_reason: None,
                     active: false,
+                    reward_id: None,
+                    reward_months: None,
+                    months: None,
                 });
             }
             "role.deleted" => {
@@ -672,6 +694,9 @@ async fn grants(
                         revoked_by: actor.clone(),
                         revoke_reason: Some("Role deleted".to_owned()),
                         active: false,
+                        reward_id: None,
+                        reward_months: None,
+                        months: None,
                     });
                 }
             }
@@ -720,6 +745,9 @@ fn implicit(role: &roles::Role, account: Uuid, source: GrantSource) -> Entitleme
         revoked_by: None,
         revoke_reason: None,
         active: true,
+        reward_id: None,
+        reward_months: None,
+        months: None,
     }
 }
 

@@ -37,6 +37,7 @@ mod search;
 mod sets;
 mod shop;
 mod site;
+mod subscriber_rewards;
 mod subscription;
 
 use extensions::{AppScopes, RootFieldCap, SocketRunsSubscriptionsOnly};
@@ -62,6 +63,7 @@ pub struct Query(
     imports::ImportQuery,
     editors::EditorQuery,
     cosmetics::CosmeticQuery,
+    subscriber_rewards::SubscriberRewardQuery,
     developers::DeveloperQuery,
     site::SiteQuery,
     shop::ShopQuery,
@@ -84,6 +86,7 @@ pub struct Mutation(
     sets::SetMutation,
     editors::EditorMutation,
     cosmetics::CosmeticMutation,
+    subscriber_rewards::SubscriberRewardMutation,
     shop::ShopMutation,
     emotes::EmoteMutation,
     review::ReviewMutation,

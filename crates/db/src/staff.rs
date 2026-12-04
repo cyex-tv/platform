@@ -162,6 +162,10 @@ pub struct CosmeticGrant {
     pub order_status: Option<String>,
     pub batch_id: Option<Uuid>,
     pub batch_name: Option<String>,
+    /// The subscriber reward that gave it (ADR 0050), its step, and the account's months then.
+    pub reward_id: Option<Uuid>,
+    pub reward_months: Option<i32>,
+    pub months: Option<i32>,
 }
 
 /// The badges and paints held now, by an account and/or of one cosmetic (newest first, at most
@@ -178,9 +182,12 @@ pub async fn cosmetic_grants(
             "SELECT '{kind}' AS kind, e.{col} AS item_id, x.name AS item_name, e.account_id,
                     e.source, e.reason, e.granted_by, e.granted_at,
                     e.order_id, o.item_name AS order_name, o.status AS order_status,
-                    cb.id AS batch_id, cb.name AS batch_name
+                    cb.id AS batch_id, cb.name AS batch_name,
+                    g.reward_id, sr.min_months AS reward_months, g.months
              FROM {table} e
              JOIN {items} x ON x.id = e.{col}
+             LEFT JOIN subscriber_reward_grants g ON g.account_id = e.account_id AND g.{col} = e.{col}
+             LEFT JOIN subscriber_rewards sr ON sr.id = g.reward_id
              LEFT JOIN shop_orders o ON o.id = e.order_id
              LEFT JOIN redeem_codes rc ON rc.id = e.code_id
              LEFT JOIN code_batches cb ON cb.id = rc.batch_id

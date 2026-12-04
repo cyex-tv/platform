@@ -103,6 +103,9 @@ export const GRANT_FIELDS = graphql(`
     orderStatus
     codeBatchId
     codeBatchName
+    rewardId
+    rewardMonths
+    months
     revokedAt
     revokedBy
     revokeReason

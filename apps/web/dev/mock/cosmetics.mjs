@@ -103,14 +103,18 @@ export function addSubscription(id, days) {
   SUBSCRIPTIONS.set(id, ends);
   return ends;
 }
-const locked = (kind, id) => Boolean((kind === 'BADGE' ? BADGES : PAINTS).find((c) => c.id === id)?.requiresSubscription);
+// Held through a subscriber reward (ADR 0050) by the signed-in account, so it shows the locked
+// picker while it isn't subscribed: the Helper badge (1 month step) and the Aurora paint (every subscriber step).
+export const REWARD_HELD = { BADGE: ['01JD8XBDG000000000000000002'], PAINT: ['01JD8XPNT000000000000000002'] };
+const rewardLocked = (kind, id, accountId) => accountId === ME_ID && REWARD_HELD[kind].includes(id);
+const locked = (kind, id, accountId) => rewardLocked(kind, id, accountId) || Boolean((kind === 'BADGE' ? BADGES : PAINTS).find((c) => c.id === id)?.requiresSubscription);
 /** What an account shows: a subscriber-only pick shows as none without a subscription. */
 export const shown = (accountId) => {
   const sel = C_SELECTED[accountId] ?? { badgeId: null, paintId: null };
   const sub = isSubscriber(accountId);
   return {
-    badgeId: sel.badgeId && (sub || !locked('BADGE', sel.badgeId)) ? sel.badgeId : null,
-    paintId: sel.paintId && (sub || !locked('PAINT', sel.paintId)) ? sel.paintId : null,
+    badgeId: sel.badgeId && (sub || !locked('BADGE', sel.badgeId, accountId)) ? sel.badgeId : null,
+    paintId: sel.paintId && (sub || !locked('PAINT', sel.paintId, accountId)) ? sel.paintId : null,
   };
 };
 export const C_GRANTS = Object.entries(C_OWNED).flatMap(([account, kinds]) => Object.entries(kinds).flatMap(([kind, list]) =>
@@ -145,6 +149,11 @@ const ownedOut = (accountId) => {
   return { account: publicAccount(accountId) ?? { id: accountId, displayName: '', avatar: null },
     badges: BADGES.filter((b) => owned.BADGE.includes(b.id)), paints: PAINTS.filter((p) => owned.PAINT.includes(p.id)),
     badgeId: sel.badgeId, paintId: sel.paintId,
+    // Locked: subscriber-only ones and reward ones, while there is no running subscription.
+    lockedBadgeIds: isSubscriber(accountId) ? [] : owned.BADGE.filter((id) => locked('BADGE', id, accountId)),
+    lockedPaintIds: isSubscriber(accountId) ? [] : owned.PAINT.filter((id) => locked('PAINT', id, accountId)),
+    rewardBadgeIds: owned.BADGE.filter((id) => rewardLocked('BADGE', id, accountId)),
+    rewardPaintIds: owned.PAINT.filter((id) => rewardLocked('PAINT', id, accountId)),
     subscribed: isSubscriber(accountId), subscriptionEndsAt: isSubscriber(accountId) ? SUBSCRIPTIONS.get(accountId) : null };
 };
 export const userCosmeticsOut = (platform, ids = []) => {
@@ -253,7 +262,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
     if ((next.badgeId && !owned.BADGE.includes(next.badgeId)) || (next.paintId && !owned.PAINT.includes(next.paintId)))
       return err('You can only show cosmetics the account owns.', 'not_owned');
     // A subscriber-only pick needs a subscription (ADR 0047); a field left out is never refused.
-    if (!isSubscriber(who) && ((v.badgeId && locked('BADGE', v.badgeId)) || (v.paintId && locked('PAINT', v.paintId))))
+    if (!isSubscriber(who) && ((v.badgeId && locked('BADGE', v.badgeId, who)) || (v.paintId && locked('PAINT', v.paintId, who))))
       return err('Only subscribers can show that. You keep it, and can show it once you subscribe.', 'subscription_required');
     Object.assign(sel, next);
     return { data: { selectCosmetics: ownedOut(who) } };

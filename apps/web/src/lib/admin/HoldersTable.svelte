@@ -9,6 +9,7 @@
   import { clean, count, dateTime } from '$lib/format';
   import AccountLink from './AccountLink.svelte';
   import { holderRows, holdersCsv, how, type Grant, type HolderSort } from './graph';
+  import { stepHref } from './subscriber-rewards';
   import { lookUp, who } from './names.svelte';
 
   type Props = {
@@ -99,7 +100,7 @@
         {#each shown as g (g.accountId + g.source + (g.grantedAt ?? '') + (g.revokedAt ?? ''))}
           <tr class:past={!g.active}>
             <td><span class="acc"><AccountLink id={g.accountId} /><a class="graph" href="/admin/entitlements?account={encodeURIComponent(g.accountId)}" title="Everything this account owns">Graph</a></span></td>
-            <td>{how(g)}{#if g.reason}<span class="sub" title={g.reason}><bdi>{clean(g.reason)}</bdi></span>{/if}</td>
+            <td>{#if g.rewardId}<a href={stepHref(g.rewardId)}>{how(g)}</a>{:else}{how(g)}{/if}{#if g.reason}<span class="sub" title={g.reason}><bdi>{clean(g.reason)}</bdi></span>{/if}</td>
             <td>{#if g.grantedBy}<AccountLink id={g.grantedBy} />{:else}<span class="ui-hint">-</span>{/if}</td>
             <td class="when">{g.grantedAt ? dateTime(g.grantedAt) : '-'}</td>
             <td>{#if g.revokedAt}<span class="when">{dateTime(g.revokedAt)}</span>{#if g.revokedBy}<span class="sub">by <AccountLink id={g.revokedBy} /></span>{/if}{:else}<span class="ui-hint">Active</span>{/if}</td>

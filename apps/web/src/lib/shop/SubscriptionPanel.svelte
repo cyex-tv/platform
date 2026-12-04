@@ -6,7 +6,10 @@
   // there is nothing to show.
   import Section from '$lib/components/Section.svelte';
   import FactRows from '$lib/components/FactRows.svelte';
+  import { gql } from '$lib/api';
+  import { progressLine } from '$lib/admin/subscriber-rewards';
   import { date } from '$lib/format';
+  import { MY_SUBSCRIBER_PROGRESS } from '$lib/queries';
   import Confirm from '$lib/tool/Confirm.svelte';
   import { cancel, loadBilling, openPortal, resume, resetSubscription, subscribe, subscription as sub } from './subscription.svelte';
 
@@ -14,6 +17,12 @@
     void loadBilling();
     // Back from Polar's hosted page: the payment may be confirmed by now.
     return resetSubscription;
+  });
+
+  // Months so far and the next reward (ADR 0050); nothing while no step is launched or it can't be read.
+  let progress = $state<string | null>(null);
+  $effect(() => {
+    void gql(MY_SUBSCRIBER_PROGRESS, {}).then((r) => (progress = progressLine(r.mySubscriberProgress))).catch(() => (progress = null));
   });
 
   const b = $derived(sub.billing);
@@ -45,6 +54,7 @@
       </p>
     {/if}
     {#if facts.length && !(b.state === 'NONE' && !ends)}<FactRows items={facts} label="Subscription" />{/if}
+    {#if progress}<p class="note progress">{progress}</p>{/if}
     {#if b.state === 'CANCELING'}
       <p class="note">It won’t renew. You keep your subscription until {ends ?? 'the end of the paid time'}; resume to keep it going.</p>
     {:else if b.state === 'PAST_DUE'}

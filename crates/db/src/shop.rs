@@ -309,20 +309,44 @@ pub async fn grant_from(
     code_id: Option<Uuid>,
 ) -> DbResult<bool> {
     let (table, column) = entitlement_table(kind);
-    let owned: Option<i32> = sqlx::query_scalar(&format!(
-        "SELECT 1 FROM {table} WHERE account_id = $1 AND {column} = $2 FOR UPDATE"
+    let owned: Option<String> = sqlx::query_scalar(&format!(
+        "SELECT source FROM {table} WHERE account_id = $1 AND {column} = $2 FOR UPDATE"
     ))
     .bind(account)
     .bind(cosmetic)
     .fetch_optional(&mut *conn)
     .await?;
-    if owned.is_some() {
-        return Ok(false);
+    match owned.as_deref() {
+        // Held only through a subscriber reward (ADR 0050): it takes this source, so it is no
+        // longer locked without a subscription. A refund puts it back (`take_back`).
+        Some("subscriber") => {
+            sqlx::query(&format!(
+                "UPDATE {table} SET source = $3, reason = $4, order_id = $5, code_id = $6,
+                        granted_at = now()
+                  WHERE account_id = $1 AND {column} = $2"
+            ))
+            .bind(account)
+            .bind(cosmetic)
+            .bind(source)
+            .bind(reason)
+            .bind(order_id)
+            .bind(code_id)
+            .execute(&mut *conn)
+            .await?;
+            return Ok(true);
+        }
+        Some(_) => return Ok(false),
+        None => {}
     }
+    // A run can give the same cosmetic between the check above and this insert: the purchase
+    // or the code still takes it over (ADR 0050), so it isn't left locked as `subscriber`.
     let done = sqlx::query(&format!(
         "INSERT INTO {table} (account_id, {column}, source, reason, order_id, code_id)
          VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT DO NOTHING"
+         ON CONFLICT (account_id, {column}) DO UPDATE
+            SET source = EXCLUDED.source, reason = EXCLUDED.reason,
+                order_id = EXCLUDED.order_id, code_id = EXCLUDED.code_id, granted_at = now()
+          WHERE {table}.source = 'subscriber'"
     ))
     .bind(account)
     .bind(cosmetic)
@@ -450,6 +474,27 @@ pub async fn revoke_order(
             .bind(account)
             .bind(cosmetic)
             .bind(code)
+            .execute(&mut *conn)
+            .await?;
+            continue;
+        }
+        // A subscriber reward gave it too (ADR 0050): kept forever, under that source.
+        let rewarded: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM subscriber_reward_grants
+                             WHERE account_id = $1 AND {column} = $2)"
+        ))
+        .bind(account)
+        .bind(cosmetic)
+        .fetch_one(&mut *conn)
+        .await?;
+        if rewarded {
+            sqlx::query(&format!(
+                "UPDATE {table} SET source = 'subscriber', order_id = NULL, code_id = NULL,
+                        granted_by = NULL, reason = 'Subscriber reward'
+                  WHERE account_id = $1 AND {column} = $2"
+            ))
+            .bind(account)
+            .bind(cosmetic)
             .execute(&mut *conn)
             .await?;
             continue;

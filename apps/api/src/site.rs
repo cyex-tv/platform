@@ -537,6 +537,7 @@ pub async fn set_notification_prefs(
 
 fn collection_source(raw: &str) -> GrantSource {
     match raw {
+        "subscriber" => GrantSource::Subscriber,
         "purchase" => GrantSource::Purchase,
         "code" => GrantSource::Code,
         "event" => GrantSource::Event,

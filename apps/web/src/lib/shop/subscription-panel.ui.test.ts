@@ -9,6 +9,9 @@ const { state, subscribe, cancel, resume, openPortal, loadBilling } = vi.hoisted
   openPortal: vi.fn(),
   loadBilling: vi.fn(),
 }));
+const progress = vi.hoisted(() => ({ value: { subscribed: true, months: 4, steps: [0, 6], nextStep: 6 } as unknown }));
+vi.mock('$env/dynamic/public', () => ({ env: {} }));
+vi.mock('$lib/api', () => ({ gql: vi.fn(async () => ({ mySubscriberProgress: progress.value })) }));
 vi.mock('./subscription.svelte', () => ({
   subscription: state,
   subscribe: () => subscribe(),
@@ -32,6 +35,19 @@ beforeEach(() => {
 });
 
 describe('the subscription panel', () => {
+  it('says how many months you have and when the next reward comes', async () => {
+    show(b('ACTIVE', { renewsAt: '2027-03-05T12:00:00Z', paidUntil: '2027-03-05T12:00:00Z', canManage: true }));
+    expect(await screen.findByText('Subscribed for 4 months in total · next reward at 6 months')).toBeTruthy();
+  });
+
+  it('says nothing about rewards when no step is launched', async () => {
+    progress.value = { subscribed: true, months: 4, steps: [], nextStep: null };
+    show(b('ACTIVE', { renewsAt: '2027-03-05T12:00:00Z', paidUntil: '2027-03-05T12:00:00Z', canManage: true }));
+    await screen.findByText('Active');
+    expect(screen.queryByText(/Subscribed for/)).toBeNull();
+    progress.value = { subscribed: true, months: 4, steps: [0, 6], nextStep: 6 };
+  });
+
   it('is not there when subscribing is not set up and nothing is subscribed', () => {
     show(b('NONE', { available: false }));
     expect(screen.queryByRole('heading', { name: 'Subscription' })).toBeNull();

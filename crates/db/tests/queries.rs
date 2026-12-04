@@ -2147,6 +2147,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("account_editors", "editor_id", "deleted"),
         ("badge_entitlements", "account_id", "deleted"),
         ("paint_entitlements", "account_id", "deleted"),
+        ("subscriber_reward_grants", "account_id", "deleted"),
         ("event_set_holders", "account_id", "deleted"),
         ("cosmetic_selections", "account_id", "deleted"),
         ("staff_notes", "account_id", "deleted"),
@@ -2216,6 +2217,16 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ),
         ("badges", "created_by", "who made a badge"),
         ("paints", "created_by", "who made a paint"),
+        (
+            "subscriber_rewards",
+            "created_by",
+            "who made a subscriber reward (ADR 0050)",
+        ),
+        (
+            "subscriber_reward_runs",
+            "requested_by",
+            "who started a subscriber reward run",
+        ),
         (
             "badge_entitlements",
             "granted_by",

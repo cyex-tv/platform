@@ -108,6 +108,10 @@ pub const ACCOUNTS_VIEW_PRIVATE: &str = "accounts.view_private";
 /// Turn an account's "all cosmetics" flag on or off (every badge and paint, later ones too).
 /// Audited.
 pub const COSMETICS_GRANT_ALL: &str = "cosmetics.grant_all";
+/// See the subscriber rewards (ADR 0050) and create, edit, launch and remove them.
+pub const COSMETICS_SUBSCRIBER_REWARDS: &str = "cosmetics.subscriber_rewards";
+/// Give subscriber rewards at once: "Run now" (everything pending) and "Push now" (one reward).
+pub const COSMETICS_SUBSCRIBER_RUN: &str = "cosmetics.subscriber_run";
 /// See an account's restriction history: every hold placed and lifted, by whom and why.
 pub const USERS_RESTRICTION_HISTORY: &str = "users.restriction_history";
 /// See someone else's upload standing (karma, ADR 0041) and its history.
@@ -175,6 +179,8 @@ pub const ALL: &[&str] = &[
     GLOBAL_SET_SWITCH,
     ACCOUNTS_VIEW_PRIVATE,
     COSMETICS_GRANT_ALL,
+    COSMETICS_SUBSCRIBER_REWARDS,
+    COSMETICS_SUBSCRIBER_RUN,
     USERS_RESTRICTION_HISTORY,
     USERS_KARMA,
     USERS_KARMA_RESET,

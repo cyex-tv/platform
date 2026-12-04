@@ -950,6 +950,13 @@ async fn give(
         ),
         None => None,
     };
+    // A new period gives the launched subscriber rewards the account qualifies for, at once
+    // (ADR 0050).
+    let rewards = if period.is_some() {
+        crate::subscriber_rewards::give_now(tx, account).await?
+    } else {
+        0
+    };
     db::record_redemption(tx, code.id, account)
         .await
         .map_err(db_error)?;
@@ -971,6 +978,7 @@ async fn give(
                     "starts_at": time(p.starts_at),
                     "ends_at": time(p.ends_at),
                 })),
+                "subscriber_rewards": rewards,
             })),
         ),
     )
