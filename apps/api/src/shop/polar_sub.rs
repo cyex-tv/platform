@@ -183,8 +183,9 @@ pub fn matches_subscription(
 
 /// `order.paid` of a subscription order: the first payment (`subscription_create`) and every
 /// renewal (`subscription_cycle`) add one period ending when Polar's billing period does,
-/// after a period still running. A replay adds nothing. Proration and one-off orders
-/// (`subscription_update`, `purchase`) add nothing.
+/// after a period still running. A paid plan change (`subscription_update`) adds the time up to
+/// Polar's new period end, if later. A replay adds nothing; one-off orders (`purchase`) add
+/// nothing.
 ///
 /// An order Polar refunded in full before its payment was handled here grants nothing (audited
 /// as `shop.subscription_paid_after_refund`); its subscription is revoked if it wasn't yet.
@@ -200,10 +201,9 @@ pub async fn order_paid(
         tracing::debug!("polar subscription order without a subscription; ignored");
         return Ok(());
     };
-    if matches!(
-        data["billing_reason"].as_str(),
-        Some("subscription_update" | "purchase")
-    ) {
+    let free_update = data["billing_reason"].as_str() == Some("subscription_update")
+        && data["total_amount"].as_i64().is_none_or(|t| t <= 0);
+    if data["billing_reason"].as_str() == Some("purchase") || free_update {
         tracing::debug!(subscription = %sub_id, "polar order grants no subscription time; ignored");
         return Ok(());
     }
@@ -281,18 +281,28 @@ pub async fn order_paid(
             .map_err(db_error)?;
     }
     remember_payment(conn, row.account_id, sub_id, order_id, data, true).await?;
-    let Some(period) = subscriptions::grant_polar_order(
-        conn,
-        row.account_id,
-        order_id,
-        sub_id,
-        at(&data["subscription"]["current_period_start"]),
-        seen.current_period_end,
-        plan,
-    )
-    .await
-    .map_err(db_error)?
-    else {
+    let granted = if data["billing_reason"].as_str() == Some("subscription_update") {
+        // A paid plan change: the time up to Polar's new period end (ADR 0053). Polar's
+        // proration isn't verified against the live API.
+        match seen.current_period_end {
+            Some(end) => {
+                subscriptions::extend_polar_order(conn, row.account_id, order_id, sub_id, end).await
+            }
+            None => Ok(None),
+        }
+    } else {
+        subscriptions::grant_polar_order(
+            conn,
+            row.account_id,
+            order_id,
+            sub_id,
+            at(&data["subscription"]["current_period_start"]),
+            seen.current_period_end,
+            plan,
+        )
+        .await
+    };
+    let Some(period) = granted.map_err(db_error)? else {
         tracing::info!(order = %order_id, "polar subscription order granted before; ignored");
         return Ok(());
     };

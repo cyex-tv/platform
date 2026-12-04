@@ -2979,6 +2979,7 @@
           "bad_polar_product_id",
           "subscription_unavailable",
           "plan_unavailable",
+          "checkout_open",
           "gift_unavailable",
           "self_gift",
           "gift_limit_reached",
@@ -3937,6 +3938,12 @@
             "group": "Shop",
             "meaning": "That plan isn't available.",
             "when": "Starting a subscription checkout for a plan whose Polar product isn't set up (503)."
+          },
+          {
+            "code": "checkout_open",
+            "group": "Shop",
+            "meaning": "You have a checkout for the other plan open.",
+            "when": "Starting a subscription checkout while one for the other plan can still be paid (409). Finish that one, or wait until it runs out."
           },
           {
             "code": "gift_unavailable",

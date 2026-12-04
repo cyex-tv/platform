@@ -946,6 +946,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "checkout_open",
+        "You have a checkout for the other plan open.",
+        "Starting a subscription checkout while one for the other plan can still be paid (409). Finish that one, or wait until it runs out.",
+    ),
+    e(
+        "Shop",
         "gift_unavailable",
         "Gifting isn't available.",
         "Starting a gift checkout while Polar or that gift's product isn't set up (503).",
