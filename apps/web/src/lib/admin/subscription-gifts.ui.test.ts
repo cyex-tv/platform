@@ -2,7 +2,7 @@
 // named, anonymous marked, refundable with subscriptions.refund, "Refund requested" until Polar's
 // webhook confirms it, and no empty label cells on a phone.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import SubscriptionGifts from './SubscriptionGifts.svelte';
 
@@ -34,8 +34,19 @@ beforeEach(() => {
   gql.mockReset();
   perms.clear();
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
-  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
 });
+
+afterEach(() => vi.useRealTimers());
+
+async function requestRefund(table: HTMLElement) {
+  await fireEvent.click(within(table).getByRole('button', { name: 'Refund' }));
+  await fireEvent.input(await screen.findByRole('textbox'), { target: { value: 'asked' } });
+  await fireEvent.click(screen.getAllByRole('button', { name: 'Refund' }).find((b) => !table.contains(b))!);
+}
 
 describe('subscription gifts', () => {
   it('list both directions, the buyer of an anonymous gift and what became of each', async () => {
@@ -56,7 +67,9 @@ describe('subscription gifts', () => {
     expect(within(table).getAllByText('this account')).toHaveLength(4);
 
     expect(within(table).getByText('Deleted account')).toBeTruthy();
-    expect(within(table).getByText('Not delivered: account gone')).toBeTruthy();
+    // Short status; the reason sits on a second muted line (and in the tooltip).
+    expect(within(table).getByText('Not delivered')).toBeTruthy();
+    expect(within(table).getByText('Account gone')).toBeTruthy();
     expect(within(table).getByText('Expired, not paid')).toBeTruthy();
     expect(within(table).queryByRole('button', { name: 'Refund' })).toBeNull();
   });
@@ -119,5 +132,48 @@ describe('subscription gifts', () => {
     await fireEvent.input(await screen.findByRole('textbox'), { target: { value: 'x' } });
     await fireEvent.click(screen.getAllByRole('button', { name: 'Refund' }).find((b) => !table.contains(b))!);
     await screen.findByText(/never paid/);
+  });
+
+  it('only real failures read in the danger colour; a refund or an expiry is muted', async () => {
+    perms.add('billing.view');
+    gql.mockResolvedValue({
+      accountSubscriptionGifts: [gift(1, { status: 'UNDELIVERABLE' }), gift(2, { status: 'REFUNDED', refundedAt: '2026-12-01T10:00:00Z' }), gift(3, { status: 'EXPIRED', polarOrderId: null }), gift(4, { refundRequestedAt: '2026-12-03T10:00:00Z' })],
+    });
+    render(SubscriptionGifts, { accountId: 'A' });
+    const table = await screen.findByTestId('subscription-gifts');
+    const tone = (t: string) => within(table).getByText(t).className;
+    expect(tone('Not delivered')).toContain('bad');
+    expect(tone('Refunded')).toContain('muted');
+    expect(tone('Expired, not paid')).toContain('muted');
+    expect(tone('Refund requested')).not.toContain('bad');
+  });
+
+  it('after a successful refund focus is on the row’s status cell, not the page', async () => {
+    perms.add('subscriptions.refund');
+    perms.add('billing.view');
+    gql.mockImplementation(async (doc: unknown) => (String(doc).includes('refundSubscriptionGift') ? { refundSubscriptionGift: gift(1, { refundRequestedAt: '2026-12-03T10:00:00Z' }) } : { accountSubscriptionGifts: [gift(1)] }));
+    render(SubscriptionGifts, { accountId: 'A' });
+    const table = await screen.findByTestId('subscription-gifts');
+    await requestRefund(table);
+    await waitFor(() => expect(within(table).getByText('Refund requested')).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(table.querySelector('td[data-status="gift_1"]')));
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('a requested refund is looked at again until it turns Refunded, without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    perms.add('billing.view');
+    let loads = 0;
+    gql.mockImplementation(async () => ({ accountSubscriptionGifts: [++loads > 2 ? gift(1, { status: 'REFUNDED', refundedAt: '2026-12-03T10:01:00Z', refundRequestedAt: '2026-12-03T10:00:00Z' }) : gift(1, { refundRequestedAt: '2026-12-03T10:00:00Z' })] }));
+    render(SubscriptionGifts, { accountId: 'A' });
+    const table = await screen.findByTestId('subscription-gifts');
+    expect(within(table).getByText('Refund requested')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(within(table).getByText('Refund requested')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(6000);
+    await waitFor(() => expect(within(table).getByText('Refunded')).toBeTruthy());
+    const seen = loads;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(loads).toBe(seen);
   });
 });

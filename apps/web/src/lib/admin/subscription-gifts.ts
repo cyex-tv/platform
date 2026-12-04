@@ -10,9 +10,16 @@ export const GIFT_STATUS: Record<GiftStatus, string> = {
   PAID: 'Paid',
   REFUNDED: 'Refunded',
   EXPIRED: 'Expired, not paid',
-  MISMATCH: 'Not delivered: wrong payment',
-  UNDELIVERABLE: 'Not delivered: account gone',
+  MISMATCH: 'Not delivered',
+  UNDELIVERABLE: 'Not delivered',
 };
+
+/** The reason behind a short status, for a second muted line and the tooltip. */
+export const giftStatusDetail = (g: GiftLike): string => (g.status === 'MISMATCH' ? 'Wrong payment' : g.status === 'UNDELIVERABLE' ? 'Account gone' : '');
+
+/** Only real failures read in the danger colour; a refund or an expiry is just how it ended. */
+export const giftStatusTone = (g: GiftLike): 'bad' | 'muted' | 'normal' =>
+  g.refundRequestedAt && g.status !== 'REFUNDED' ? 'normal' : g.status === 'MISMATCH' || g.status === 'UNDELIVERABLE' ? 'bad' : g.status === 'REFUNDED' || g.status === 'EXPIRED' || g.status === 'PENDING' ? 'muted' : 'normal';
 
 /** What the row says: a refund Polar hasn't confirmed yet reads "Refund requested". */
 export const giftStatusText = (g: GiftLike): string => (g.refundRequestedAt && g.status !== 'REFUNDED' ? 'Refund requested' : GIFT_STATUS[g.status]);
