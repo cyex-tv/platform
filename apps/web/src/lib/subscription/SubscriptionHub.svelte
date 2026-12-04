@@ -92,7 +92,7 @@
         <button class="ui-btn primary" type="button" disabled={sub.busy} onclick={resume}>{sub.busy ? 'Resuming…' : 'Resume subscription'}</button>
       {/if}
       {#if billing.state === 'ACTIVE' || billing.state === 'PAST_DUE'}
-        <Confirm label="Cancel subscription" confirm="Click again to cancel" busy={sub.busy} onconfirm={cancel} />
+        <Confirm label="Cancel subscription" confirm="Cancel subscription" busy={sub.busy} onconfirm={cancel} />
       {/if}
       {#if hub.paid || billing.canManage}
         <button class="ui-btn secondary" type="button" disabled={sub.busy} onclick={openPortal}>Manage billing<Icon name="arrow-up-right" size={14} /><span class="sr-only"> (opens in a new tab)</span></button>
