@@ -503,6 +503,21 @@ fn code_view(
 
 // Staff
 
+/// Seeing batches and codes: `codes.manage`, `codes.view`, or either write permission.
+async fn require_view(conn: &mut sqlx::PgConnection, caller: &Caller) -> ApiResult<()> {
+    require_any(
+        conn,
+        caller,
+        &[
+            permissions::CODES_MANAGE,
+            permissions::CODES_VIEW,
+            permissions::CODES_CREATE,
+            permissions::CODES_DISABLE,
+        ],
+    )
+    .await
+}
+
 /// Makes a batch and answers with its codes in plain text, the only time generated ones are
 /// shown.
 pub async fn create_batch(
@@ -512,7 +527,12 @@ pub async fn create_batch(
 ) -> ApiResult<CreatedCodeBatch> {
     let checked = batch_input(input, Utc::now())?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::CODES_MANAGE, permissions::CODES_CREATE],
+    )
+    .await?;
     if checked.skip_checkout {
         // Days without Polar's checkout are a permission of their own (ADR 0055).
         require_any(&mut conn, caller, &[permissions::SUBSCRIPTIONS_GRANT]).await?;
@@ -626,7 +646,12 @@ async fn set_batch_disabled(
 ) -> ApiResult<CodeBatch> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::CODES_MANAGE, permissions::CODES_DISABLE],
+    )
+    .await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     if db::get_batch(&mut tx, id)
@@ -674,7 +699,12 @@ pub async fn set_code_disabled(
 ) -> ApiResult<RedeemCodeEntry> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::CODES_MANAGE, permissions::CODES_DISABLE],
+    )
+    .await?;
     staff_rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = db::lock_code_by_id(&mut tx, id)
@@ -727,7 +757,7 @@ pub async fn batches(
 ) -> ApiResult<CodeBatchPage> {
     let (limit, offset) = paging(page, per_page);
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    require_view(&mut conn, caller).await?;
     let (rows, total) = db::batches(&mut conn, limit, offset)
         .await
         .map_err(db_error)?;
@@ -740,7 +770,7 @@ pub async fn batches(
 /// One batch, or none.
 pub async fn batch(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Option<CodeBatch>> {
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    require_view(&mut conn, caller).await?;
     let Some(id) = ids::from_text(id.trim()) else {
         return Ok(None);
     };
@@ -761,7 +791,7 @@ pub async fn codes(
     let batch_id = parse_id(batch_id)?;
     let (limit, offset) = paging(page, per_page);
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    require_view(&mut conn, caller).await?;
     let (rows, total) = db::codes_of(&mut conn, batch_id, limit, offset)
         .await
         .map_err(db_error)?;
@@ -794,7 +824,7 @@ pub async fn redemptions(
     let batch_id = parse_id(batch_id)?;
     let (limit, offset) = paging(page, per_page);
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::CODES_MANAGE]).await?;
+    require_view(&mut conn, caller).await?;
     let (rows, total) = db::batch_redemptions(&mut conn, batch_id, limit, offset)
         .await
         .map_err(db_error)?;

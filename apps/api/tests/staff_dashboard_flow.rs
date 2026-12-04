@@ -404,3 +404,49 @@ async fn the_graph_says_where_everything_came_from() {
     assert_eq!(code(&r), "not_found");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn finer_note_permissions_each_do_one_thing() {
+    let Some(w) = World::new().await else { return };
+    let target = w.user("1301", &[], 0).await;
+    let a = target.tid();
+    let viewer = w.user("1302", &["users.notes_view"], 10).await;
+    let adder = w.user("1303", &["users.notes_add"], 10).await;
+    let deleter = w.user("1304", &["users.notes_delete"], 10).await;
+    let deleter_note = {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::staff::add_note(&mut conn, target.id, deleter.id, "Mine to delete.")
+            .await
+            .unwrap()
+    };
+
+    // Only users.notes_view: reads, can't add or delete.
+    let r = w.gql(&viewer, NOTES, json!({ "a": a })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&viewer, ADD, json!({ "a": a, "b": "Nope." })).await;
+    assert_eq!(code(&r), "forbidden");
+    let id = ids::to_text(deleter_note.id);
+    assert_eq!(
+        code(&w.gql(&viewer, DELETE, json!({ "id": id })).await),
+        "forbidden"
+    );
+
+    // Only users.notes_add: adds and reads, can't delete (not even its own note).
+    let r = w
+        .gql(&adder, ADD, json!({ "a": a, "b": "A fair warning." }))
+        .await;
+    let own = r["data"]["addStaffNote"]["id"].as_str().unwrap().to_owned();
+    let r = w.gql(&adder, NOTES, json!({ "a": a })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        code(&w.gql(&adder, DELETE, json!({ "id": own })).await),
+        "forbidden"
+    );
+
+    // Only users.notes_delete: deletes a note it wrote, can't add one.
+    let r = w.gql(&deleter, ADD, json!({ "a": a, "b": "Nope." })).await;
+    assert_eq!(code(&r), "forbidden");
+    let r = w.gql(&deleter, DELETE, json!({ "id": id })).await;
+    assert_eq!(r["data"]["deleteStaffNote"], true, "{r}");
+    w.db.close().await;
+}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Admin: redeem codes (codes.manage, ADR 0016 and 0047), a dense table; the picked batch
+  // Admin: redeem codes (codes.manage or a finer code permission, ADR 0016 and 0047), a dense table; the picked batch
   // (?batch=<id>) opens in the inspector with its facts, its codes (each can be revoked on its own)
   // and who redeemed them, and Disable / Enable.
   // The generator makes one custom code, or 1 to 1.000 codes of 8 to 32 random characters from a
@@ -37,7 +37,9 @@
   } from '$lib/queries';
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import CodesDialog from '$lib/shop/CodesDialog.svelte';
+  import { CODE_PERMISSIONS, ITEM_PERMISSIONS } from '$lib/admin/permissions';
   import Gate from '$lib/shop/Gate.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { loadShopCounts } from '$lib/shop/counts.svelte';
   import { fromLocalInput, parseCount, staffMessage } from '$lib/shop/shop';
   import Confirm from '$lib/tool/Confirm.svelte';
@@ -66,12 +68,14 @@
       canItems() ? gql(SHOP_ITEMS, { all: true }, fetch) : null,
       loadCatalog(),
       // Event choices need events.manage or events.grant; without either a batch gives no event set.
-      can('events.manage') || can('events.grant') ? gql(ADMIN_EVENTS, { state: null }, fetch).then((r) => r.events.filter((e) => e.state !== 'ENDED')).catch(() => []) : [],
+      canAny('events.manage', 'events.view', 'events.edit', 'events.grant') ? gql(ADMIN_EVENTS, { state: null }, fetch).then((r) => r.events.filter((e) => e.state !== 'ENDED')).catch(() => []) : [],
     ]);
     return { ...batches.codeBatches, shopItems: items?.shopItems ?? [], catalog, events: events.map((e) => ({ id: e.id, title: e.title })) };
   });
   // Item choices need shop.manage; without it the batch just gives picked cosmetics.
-  const canItems = () => can('shop.manage');
+  const canItems = () => canAny(...ITEM_PERMISSIONS);
+  const mayCreate = $derived(canAny('codes.manage', 'codes.create'));
+  const mayDisable = $derived(canAny('codes.manage', 'codes.disable'));
 
   const pickedBatch = $derived(L.data ? appendUnique(L.data.items, more).find((b) => b.id === pickedId) ?? null : null);
 
@@ -392,11 +396,11 @@
 
 <svelte:window {onkeydown} />
 
-<Gate permission="codes.manage">
+<Gate permission="codes.manage" any={CODE_PERMISSIONS.slice(1)}>
   <Split label="Code batch" open={!!pickedBatch} onclose={() => pick(null)}>
     <Bar title="Codes" count={L.data ? `${count(L.data.total)} ${L.data.total === 1 ? 'batch' : 'batches'}` : null}>
       {#snippet actions()}
-        <button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => L.data && make(L.data)}><Icon name="plus" size={15} />New batch</button>
+        {#if mayCreate}<button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => L.data && make(L.data)}><Icon name="plus" size={15} />New batch</button>{/if}
       {/snippet}
     </Bar>
 
@@ -406,7 +410,7 @@
         {#if !rows.length}
           <State title="No batches yet.">
             Create one code or a batch for giveaways by choosing the rewards and how many codes.
-            {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => make(d)}>New batch</button>{/snippet}
+            {#snippet actions()}{#if mayCreate}<button class="ui-btn primary" type="button" onclick={() => make(d)}>New batch</button>{/if}{/snippet}
           </State>
         {:else}
           <table class="adm-table stack">
@@ -487,6 +491,7 @@
               <dt>ID</dt><dd class="mono">{b.id}</dd>
             </dl>
           </section>
+          {#if mayDisable}
           <section class="adm-sec">
             <div class="adm-acts row">
               {#if b.disabledAt}
@@ -496,6 +501,7 @@
               {/if}
             </div>
           </section>
+          {/if}
           <section class="adm-sec">
             <Segmented label="Show" size="s" options={[{ value: 'codes', label: 'Codes' }, { value: 'uses', label: 'Redemptions' }]} value={tab} onchange={(v) => (tab = v)} />
             {#if !detail || (!detail.codes && !detail.error)}
@@ -508,7 +514,9 @@
                   <li class:off={c.disabledAt}>
                     <code>{c.hint}</code>
                     <span class="dim">{count(c.uses)} of {count(b.usesPerCode)}{c.pending ? ` +${count(c.pending)}` : ''}</span>
-                    {#if c.disabledAt}
+                    {#if !mayDisable}
+                      {#if c.disabledAt}<span class="dim">Revoked</span>{/if}
+                    {:else if c.disabledAt}
                       <button class="ui-btn secondary small" type="button" disabled={codeBusy === c.id} onclick={() => revoke(c.id, false)}>Restore</button>
                     {:else}
                       <Confirm small label="Revoke" confirm="Click again to revoke" busy={codeBusy === c.id} onconfirm={() => revoke(c.id, true)} />

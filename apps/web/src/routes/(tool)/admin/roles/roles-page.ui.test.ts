@@ -29,9 +29,10 @@ vi.mock('$lib/api', async (orig) => ({
     }
   }),
 }));
+const perms = vi.hoisted(() => ({ has: [] as string[] }));
 vi.mock('$lib/tool/session.svelte', () => ({
   session: { me: { id: 'ME', permissions: ['emotes.upload', 'emotes.review', 'users.block', 'roles.manage'] } },
-  can: (k: string) => ['emotes.upload', 'emotes.review', 'users.block', 'roles.manage'].includes(k),
+  can: (k: string) => perms.has.includes(k),
 }));
 
 import Page from './+page.svelte';
@@ -39,6 +40,8 @@ import Page from './+page.svelte';
 const sent = (op: string) => calls.filter((c) => c.op === op).at(-1)?.vars;
 
 beforeEach(() => {
+  perms.has = ['emotes.upload', 'emotes.review', 'users.block', 'roles.manage'];
+  ROLES[0] = role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], color: '#3b82f6' });
   calls.length = 0;
   state.url = new URL('http://localhost/admin/roles');
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -149,5 +152,25 @@ describe('the role editor sets the colour', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent('UpdateRole')).toBeTruthy());
     expect(sent('UpdateRole').input.color).toBe('');
+  });
+});
+
+describe('roles.limits without roles.manage', () => {
+  it('opens a limits-only editor and offers no New role or role edit', async () => {
+    perms.has = ['roles.limits'];
+    ROLES[0] = role({ id: 'R1', name: 'Moderator', position: 50, permissions: ['emotes.review'], editable: false });
+    const user = userEvent.setup();
+    state.url = new URL('http://localhost/admin/roles?role=R1');
+    render(Page);
+    await screen.findByRole('list', { name: 'Roles' });
+    expect(screen.queryByRole('button', { name: /New role/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: /Edit limits/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Edit limits of .*Moderator/ });
+    expect(within(dialog).queryByLabelText('Name')).toBeNull();
+    expect(within(dialog).queryByRole('radiogroup', { name: 'Review uploads' })).toBeNull();
+    expect(within(dialog).getByText('Limits')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent('UpdateRole')).toBeUndefined());
   });
 });

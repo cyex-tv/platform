@@ -34,9 +34,10 @@ vi.mock('$lib/api', async (orig) => ({
     }
   }),
 }));
+const perms = vi.hoisted(() => ({ has: new Set<string>() }));
 vi.mock('$lib/tool/session.svelte', () => ({
   session: { me: { id: 'ME', permissions: ['events.manage'] } },
-  can: (k: string) => k === 'events.manage',
+  can: (k: string) => perms.has.has(k),
 }));
 
 import Page from './+page.svelte';
@@ -44,6 +45,7 @@ import Page from './+page.svelte';
 const sent = (op: string) => calls.filter((c) => c.op === op).at(-1)?.vars;
 
 beforeEach(() => {
+  perms.has = new Set(['events.manage']);
   calls.length = 0;
   nav.goto.mockReset();
   state.url = new URL('http://localhost/admin/events');
@@ -67,6 +69,21 @@ describe('the events list', () => {
     render(Page);
     await screen.findByText('Spring');
     expect(sent('AdminEvents').state).toBe('DRAFT');
+  });
+});
+
+describe('the finer event permissions', () => {
+  it('events.view shows the list without New event', async () => {
+    perms.has = new Set(['events.view']);
+    render(Page);
+    await screen.findAllByRole('row');
+    expect(screen.queryByRole('button', { name: /New event/ })).toBeNull();
+  });
+
+  it('events.edit makes New event available', async () => {
+    perms.has = new Set(['events.edit']);
+    render(Page);
+    expect(await screen.findByRole('button', { name: /New event/ })).toBeTruthy();
   });
 });
 

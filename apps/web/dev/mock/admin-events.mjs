@@ -83,7 +83,8 @@ const find = (key) => events().find((e) => e.id === key || e.slug === key);
 /** Whether an event ID exists (the code batch mock checks its `eventIds`). */
 export const eventExists = (id) => events().some((e) => e.id === id);
 /** The event's title, for tests and other mocks. */
-/** Taking one badge or paint back (evokeCosmetic) also drops it from that account's event holds. */
+/** Taking one badge or paint back (
+evokeCosmetic) also drops it from that account's event holds. */
 export function dropEventCosmetic(accountId, kind, cosmeticId) {
   const key = kind === 'BADGE' ? 'badgeIds' : 'paintIds';
   let dropped = false;
@@ -123,17 +124,17 @@ const person = (id) => publicAccount(id) ?? { id, displayName: id, avatar: null 
 export function signedInAdminEvents(op, body, v, ADMIN) {
   switch (op) {
     case 'AdminEvents': {
-      if (!ADMIN) return forbidden('events.manage or events.grant');
+      if (!ADMIN) return forbidden('events.view or events.grant');
       const rows = events().filter((e) => !v.state || e.state === v.state).slice().reverse();
       return { data: { events: rows.map(out) } };
     }
     case 'AdminEvent': {
-      if (!ADMIN) return forbidden('events.manage or events.grant');
+      if (!ADMIN) return forbidden('events.view or events.grant');
       const e = find(v.slug);
       return { data: { event: e ? out(e) : null } };
     }
     case 'CreateEvent': {
-      if (!ADMIN) return forbidden('events.manage');
+      if (!ADMIN) return forbidden('events.edit');
       const i = v.input ?? {};
       const title = String(i.title ?? '').trim();
       if (!title || title.length > 64) return err('Titles are 1 to 64 characters.', 'bad_name');
@@ -152,7 +153,7 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       return { data: { createEvent: out(e) } };
     }
     case 'UpdateEvent': {
-      if (!ADMIN) return forbidden('events.manage');
+      if (!ADMIN) return forbidden('events.edit');
       const e = find(v.id);
       if (!e) return err('Not found.', 'not_found');
       const i = v.input ?? {};
@@ -182,7 +183,7 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       return { data: { updateEvent: out(e) } };
     }
     case 'DeleteEvent': {
-      if (!ADMIN) return forbidden('events.manage');
+      if (!ADMIN) return forbidden('events.delete');
       const e = find(v.id);
       if (!e) return err('Not found.', 'not_found');
       if (e.holders.length) return err('People hold this event’s set.', 'event_has_holders');
@@ -236,7 +237,7 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       return { data: { revokeEventEverything: { set: true, badgeIds: h.badgeIds ?? [], paintIds: h.paintIds ?? [] } } };
     }
     case 'EventHolders': {
-      if (!ADMIN) return forbidden('events.manage or events.grant');
+      if (!ADMIN) return forbidden('events.view or events.grant');
       const e = find(v.eventId);
       if (!e) return err('Not found.', 'not_found');
       const q = String(v.search ?? '').trim().toLowerCase();
@@ -248,13 +249,13 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
         badgeIds: h.badgeIds ?? [], paintIds: h.paintIds ?? [] })) } } };
     }
     case 'EventGiftGoals': {
-      if (!ADMIN) return forbidden('events.manage');
+      if (!ADMIN) return forbidden('events.gift_goals');
       if (GOALS_MODE === 'fail') return err('The server had a problem. Try again.', 'internal');
       if (!find(v.eventId)) return { data: { eventGiftGoals: [] } };
       return { data: { eventGiftGoals: goalList().filter((g) => g.eventId === v.eventId).sort((a, b) => a.giftsNeeded - b.giftsNeeded).map(goalOut) } };
     }
     case 'CreateEventGiftGoal': {
-      if (!ADMIN) return forbidden('events.manage');
+      if (!ADMIN) return forbidden('events.gift_goals');
       if (!find(v.eventId)) return err('Not found.', 'not_found');
       const g = goalInput(v.input, v.eventId, null);
       if (g.error) return g.error;
@@ -263,7 +264,7 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       return { data: { createEventGiftGoal: goalOut(row) } };
     }
     case 'UpdateEventGiftGoal': {
-      if (!ADMIN) return forbidden('events.manage');
+      if (!ADMIN) return forbidden('events.gift_goals');
       const row = goalList().find((x) => x.id === v.id);
       if (!row) return err('Not found.', 'not_found');
       const g = goalInput(v.input, row.eventId, row.id);
@@ -272,7 +273,7 @@ export function signedInAdminEvents(op, body, v, ADMIN) {
       return { data: { updateEventGiftGoal: goalOut(row) } };
     }
     case 'DeleteEventGiftGoal': {
-      if (!ADMIN) return forbidden('events.manage');
+      if (!ADMIN) return forbidden('events.gift_goals');
       const at = goalList().findIndex((x) => x.id === v.id);
       if (at < 0) return { data: { deleteEventGiftGoal: false } };
       goalList().splice(at, 1);

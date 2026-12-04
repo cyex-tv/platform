@@ -47,6 +47,7 @@
   import { platformName } from '$lib/shell/account';
   import { loader } from '$lib/tool/loader.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can, session } from '$lib/tool/session.svelte';
 
   type Account = NonNullable<AdminAccountQuery['adminAccount']>;
@@ -130,7 +131,7 @@
   }
 
   const me = $derived(session.me?.id);
-  const canNotes = can('users.notes');
+  const canNotes = canAny('users.notes', 'users.notes_view', 'users.notes_add', 'users.notes_delete');
   const canSessions = can('users.sessions');
   const canKarma = can('users.karma');
   // The staff "Instant approval" flag (ADR 0041, amendment 2): set with uploads.grant_instant, read by karma readers too.

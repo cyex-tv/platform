@@ -914,3 +914,45 @@ async fn staff_take_back_one_reward_or_everything_the_event_gave() {
     assert_eq!(r["data"]["revokeEventEverything"]["set"], false, "{r}");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn finer_event_permissions_each_do_one_thing() {
+    let Some(w) = World::new().await else { return };
+    let viewer = w.user("8601").await;
+    let editor = w.user("8602").await;
+    let remover = w.user("8603").await;
+    w.role(&viewer, "Events 8601", &["events.view"]).await;
+    w.role(&editor, "Events 8602", &["events.edit"]).await;
+    w.role(&remover, "Events 8603", &["events.delete"]).await;
+    let delete = "mutation($id: String!) { deleteEvent(id: $id) }";
+    let list = "{ events { id } }";
+    let make = |slug: &str| json!({ "i": { "title": "Finer", "slug": slug } });
+
+    // Only events.view: sees events, changes none.
+    ok(&w.gql(Some(&viewer), list, json!({})).await);
+    let r = w.gql(Some(&viewer), CREATE, make("fine-a")).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // Only events.edit: makes and changes an event (and sees events), can't delete.
+    let r = w.gql(Some(&editor), CREATE, make("fine-b")).await;
+    ok(&r);
+    let event = r["data"]["createEvent"]["id"].as_str().unwrap().to_owned();
+    ok(&w.gql(Some(&editor), list, json!({})).await);
+    let r = w
+        .gql(
+            Some(&editor),
+            UPDATE,
+            json!({ "id": event, "i": { "title": "Renamed" } }),
+        )
+        .await;
+    ok(&r);
+    let r = w.gql(Some(&editor), delete, json!({ "id": event })).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // Only events.delete: deletes, can't make an event.
+    let r = w.gql(Some(&remover), CREATE, make("fine-c")).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(Some(&remover), delete, json!({ "id": event })).await;
+    assert_eq!(r["data"]["deleteEvent"], true, "{r}");
+    w.db.close().await;
+}

@@ -5,10 +5,10 @@
   import Icon from '$lib/components/Icon.svelte';
   import { clean, count } from '$lib/format';
   import type { AdminEventFieldsFragment } from '$lib/gql/graphql';
-  import { can } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
 
   let { event }: { event: AdminEventFieldsFragment } = $props();
-  const canManage = can('events.manage');
+  const canManage = canAny('events.manage', 'events.edit');
 </script>
 
 <section class="adm-flat" aria-labelledby="ev-s">

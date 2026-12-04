@@ -122,6 +122,56 @@ pub const USERS_KARMA: &str = "users.karma";
 /// Reset someone's upload standing to nothing. Audited.
 pub const USERS_KARMA_RESET: &str = "users.karma_reset";
 
+// Finer permissions (ADR 0010, amendment 2026/12/04). Seven broad staff permissions are split the
+// same way as before: each finer one is a narrower part of what the broad one does, and the broad
+// one keeps working. A finer write permission also passes the read check of its own area. A
+// migration gave each finer one to every role that names the broad one.
+
+/// See redeem code batches and their codes (`codes.manage` still does; so do `codes.create` and
+/// `codes.disable`).
+pub const CODES_VIEW: &str = "codes.view";
+/// Make a redeem code batch (part of `codes.manage`). Batches whose codes skip the checkout still
+/// need `subscriptions.grant`. Audited.
+pub const CODES_CREATE: &str = "codes.create";
+/// Disable a redeem code batch or a single code (part of `codes.manage`). Audited.
+pub const CODES_DISABLE: &str = "codes.disable";
+/// See shop items as staff, hidden ones included (`shop.manage` still does).
+pub const SHOP_ITEMS_VIEW: &str = "shop.items_view";
+/// Create and change shop items (part of `shop.manage`). Audited.
+pub const SHOP_ITEMS_EDIT: &str = "shop.items_edit";
+/// Delete shop items (part of `shop.manage`). Audited.
+pub const SHOP_ITEMS_DELETE: &str = "shop.items_delete";
+/// Delete chat badges and paints (part of `cosmetics.manage`, which keeps creating and changing
+/// them). Audited.
+pub const COSMETICS_DELETE: &str = "cosmetics.delete";
+/// Read the staff notes on an account (`users.notes` still does).
+pub const USERS_NOTES_VIEW: &str = "users.notes_view";
+/// Add a staff note to an account (part of `users.notes`). Audited.
+pub const USERS_NOTES_ADD: &str = "users.notes_add";
+/// Delete a staff note (part of `users.notes`). Audited.
+pub const USERS_NOTES_DELETE: &str = "users.notes_delete";
+/// See events and their event sets (`events.manage` still does).
+pub const EVENTS_VIEW: &str = "events.view";
+/// Make and change events and edit their event sets (part of `events.manage`). Audited.
+pub const EVENTS_EDIT: &str = "events.edit";
+/// Delete events (part of `events.manage`). Audited.
+pub const EVENTS_DELETE: &str = "events.delete";
+/// Set up and change an event's gift goals (part of `events.manage`). Audited.
+pub const EVENTS_GIFT_GOALS: &str = "events.gift_goals";
+/// See other people's hidden and private sets (part of `sets.edit_any`).
+pub const SETS_VIEW_HIDDEN: &str = "sets.view_hidden";
+/// Add, remove and rename emotes in any set (part of `sets.edit_any`). Audited.
+pub const SETS_EDIT_ENTRIES: &str = "sets.edit_entries";
+/// Change any set's visibility (part of `sets.edit_any`). Audited.
+pub const SETS_VISIBILITY: &str = "sets.visibility";
+/// Change any set's capacity (part of `sets.edit_any`). Audited.
+pub const SETS_CAPACITY: &str = "sets.capacity";
+/// Change the rate limits of a role (part of `roles.manage`, which keeps creating, editing and
+/// deleting roles). Audited.
+pub const ROLES_LIMITS: &str = "roles.limits";
+/// Run the AVIF backfill (part of `roles.manage`). Audited.
+pub const SITE_BACKFILL: &str = "site.backfill";
+
 // Everyday permissions (ADR 0010, amendment 2026/11/22). The built-in User role allows them, so
 // every account has them until a more senior role denies them (a "Muted" role, say).
 
@@ -192,6 +242,26 @@ pub const ALL: &[&str] = &[
     SHOP_REFUND,
     SUBSCRIPTIONS_REFUND,
     SUBSCRIPTIONS_GRANT,
+    CODES_VIEW,
+    CODES_CREATE,
+    CODES_DISABLE,
+    SHOP_ITEMS_VIEW,
+    SHOP_ITEMS_EDIT,
+    SHOP_ITEMS_DELETE,
+    COSMETICS_DELETE,
+    USERS_NOTES_VIEW,
+    USERS_NOTES_ADD,
+    USERS_NOTES_DELETE,
+    EVENTS_VIEW,
+    EVENTS_EDIT,
+    EVENTS_DELETE,
+    EVENTS_GIFT_GOALS,
+    SETS_VIEW_HIDDEN,
+    SETS_EDIT_ENTRIES,
+    SETS_VISIBILITY,
+    SETS_CAPACITY,
+    ROLES_LIMITS,
+    SITE_BACKFILL,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

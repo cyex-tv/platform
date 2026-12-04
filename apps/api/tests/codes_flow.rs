@@ -1047,3 +1047,56 @@ async fn a_running_period_counts_as_the_subscriber_role_for_every_limit() {
     assert_eq!(effective(&w, &fan).await, before);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn finer_code_permissions_each_do_one_thing() {
+    let Some(w) = World::new(false).await else {
+        return;
+    };
+    let maker = w.staff("1101", &["codes.manage"]).await;
+    let badge = w.badge("Finer").await;
+    let (id, _, _) = w
+        .batch(
+            &maker,
+            json!({ "name": "Finer", "prefix": "fp", "count": 2, "badgeIds": [badge] }),
+        )
+        .await;
+    let disable = "mutation($id: String!) { disableCodeBatch(id: $id) { status } }";
+    let create =
+        json!({ "input": { "name": "Mine", "prefix": "fp", "count": 1, "badgeIds": [badge] } });
+
+    // Only codes.view: reads, changes nothing.
+    let viewer = w.staff("1102", &["codes.view"]).await;
+    let r = w.gql(&viewer, BATCH, json!({ "id": id })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&viewer, CODES, json!({ "b": id })).await;
+    assert_eq!(r["data"]["redeemCodes"]["total"], 2, "{r}");
+    assert_eq!(
+        code(&w.gql(&viewer, CREATE, create.clone()).await),
+        "forbidden"
+    );
+    assert_eq!(
+        code(&w.gql(&viewer, disable, json!({ "id": id })).await),
+        "forbidden"
+    );
+
+    // Only codes.create: makes a batch and sees batches, can't disable.
+    let creator = w.staff("1103", &["codes.create"]).await;
+    let r = w.gql(&creator, CREATE, create).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&creator, BATCH, json!({ "id": id })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        code(&w.gql(&creator, disable, json!({ "id": id })).await),
+        "forbidden"
+    );
+
+    // Only codes.disable: disables, can't make a batch.
+    let disabler = w.staff("1104", &["codes.disable"]).await;
+    let r = w.gql(&disabler, disable, json!({ "id": id })).await;
+    assert_eq!(r["data"]["disableCodeBatch"]["status"], "DISABLED", "{r}");
+    let create =
+        json!({ "input": { "name": "Nope", "prefix": "fp", "count": 1, "badgeIds": [badge] } });
+    assert_eq!(code(&w.gql(&disabler, CREATE, create).await), "forbidden");
+    w.db.close().await;
+}

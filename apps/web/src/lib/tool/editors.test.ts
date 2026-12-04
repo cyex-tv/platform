@@ -233,6 +233,9 @@ describe('what you may do with a set', () => {
     expect(setAccess({ owner: true, setEditor: false, staff: false, held: none })).toEqual({ emotes: true, rename: true, manage: true });
     expect(setAccess({ owner: false, setEditor: false, staff: true, held: none })).toEqual({ emotes: true, rename: true, manage: true });
   });
+  it('lets staff with only sets.edit_entries change emotes and names, not manage', () => {
+    expect(setAccess({ owner: false, setEditor: false, staff: false, entries: true, held: none })).toEqual({ emotes: true, rename: true, manage: false });
+  });
   it('lets a per-set editor change the emotes and name but not who sees it', () => {
     expect(setAccess({ owner: false, setEditor: true, staff: false, held: none })).toEqual({ emotes: true, rename: true, manage: false });
   });

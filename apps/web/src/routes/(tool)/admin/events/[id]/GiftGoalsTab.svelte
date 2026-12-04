@@ -2,7 +2,7 @@
   // The event's gift goals (ADR 0053): what an account unlocks by gifting subscriptions during the
   // event (a 1-year gift counts as 12). One compact card per goal, by gifts needed: how many
   // accounts reached it, the counting window and the badges and paints it gives. Add and Edit open
-  // one dialog; Delete is a Confirm bubble and keeps what was given. Needs events.manage; without
+  // one dialog; Delete is a Confirm bubble and keeps what was given. Needs events.gift_goals; without
   // it the tab says so instead of showing an error.
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
@@ -19,12 +19,12 @@
   import Confirm from '$lib/tool/Confirm.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
-  import { can } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import GiftGoalDialog from './GiftGoalDialog.svelte';
 
   type Goal = EventGiftGoalFieldsFragment;
   let { event }: { event: AdminEventFieldsFragment } = $props();
-  const canManage = can('events.manage');
+  const canManage = canAny('events.manage', 'events.gift_goals');
 
   const L = loader(async ({ fetch }) => (canManage ? (await gql(EVENT_GIFT_GOALS, { eventId: event.id }, fetch)).eventGiftGoals : []));
   const goals = $derived(L.data ?? []);
@@ -87,7 +87,7 @@
   <p class="ui-hint">Accounts that gift subscriptions during the event unlock badges and paints. A 1-year gift counts as 12, and anonymous gifts count. If a gift is refunded, only what its goals gave is taken back.</p>
 
   {#if !canManage}
-    <State title="Gift goals need the events.manage permission.">Ask someone who has it to set them up.</State>
+    <State title="Gift goals need the events.gift_goals permission.">Ask someone who has it to set them up.</State>
   {:else if L.data === null && L.error}
     <Problem cause={L.cause ?? 'server'} home={null} onretry={() => L.reload()} />
   {:else if L.data === null}

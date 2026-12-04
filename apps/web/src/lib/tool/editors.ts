@@ -271,11 +271,12 @@ export function ownerSetsHref(ownerId: string): string {
  * `sets.edit_any` (or `global_set.edit` for the global set) everything; an account editor with
  * Sets everything on the sets their grant covers; with Emotes, the emotes; a per-set editor the
  * emotes and the name. Visibility and delete are the owner's and Sets', not a per-set editor's.
+ * `entries` is staff with only `sets.edit_entries`: the emotes and the name, not deleting.
  */
 export type SetAccess = { emotes: boolean; rename: boolean; manage: boolean };
 
-export function setAccess(a: { owner: boolean; setEditor: boolean; staff: boolean; held: ReadonlySet<EditorPermission> }): SetAccess {
+export function setAccess(a: { owner: boolean; setEditor: boolean; staff: boolean; held: ReadonlySet<EditorPermission>; entries?: boolean }): SetAccess {
   const manage = a.owner || a.staff || a.held.has('SETS');
-  const rename = manage || a.setEditor;
+  const rename = manage || a.setEditor || !!a.entries;
   return { manage, rename, emotes: rename || a.held.has('EMOTES') };
 }

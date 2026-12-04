@@ -21,12 +21,12 @@
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
-  import { can } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
 
   const STATES: EventState[] = ['DRAFT', 'LIVE', 'ENDED'];
   const asked = $derived(route.url.searchParams.get('state') ?? '');
   const filter = $derived((STATES as string[]).includes(asked) ? (asked as EventState) : null);
-  const canManage = can('events.manage');
+  const canManage = canAny('events.manage', 'events.edit');
 
   const L = loader(async ({ fetch }) => (await gql(ADMIN_EVENTS, { state: filter }, fetch)).events);
   const tabHref = (s: EventState | null) => withParam(route.url, 'state', s);

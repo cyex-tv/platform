@@ -10,7 +10,7 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import { clean } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
-  import { can } from '$lib/tool/session.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { notify } from '$lib/tool/notices.svelte';
   import { buy } from './checkout.svelte';
   import ItemPreview from './ItemPreview.svelte';
@@ -47,7 +47,7 @@
   const cleanLogin = $derived(login.trim().replace(/^@/, ''));
   const loginError = $derived(mode === 'gift' && tried && !cleanLogin ? 'Enter the recipient’s Twitch or Kick login.' : null);
   const st = $derived(itemState(item));
-  const staff = $derived(can('shop.manage'));
+  const staff = $derived(canAny('shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete'));
   const holds = $derived(contentsText(item));
   const stock = $derived(stockText(item));
   const ends = $derived(saleEndText(item));

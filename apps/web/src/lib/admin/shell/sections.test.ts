@@ -35,6 +35,16 @@ describe('admin sections', () => {
     expect(new Set(all.map((s) => s.href)).size).toBe(all.length);
     for (const s of all) expect(s.text.length).toBeGreaterThan(10);
   });
+  it('opens a page for a finer permission of its area, and not the siblings', () => {
+    expect(rows(adminRail(only('codes.create'), {}, '/admin'))).toEqual(['/admin', '/admin/shop/codes']);
+    expect(rows(adminRail(only('codes.view'), {}, '/admin'))).toEqual(['/admin', '/admin/shop/codes']);
+    expect(rows(adminRail(only('shop.items_delete'), {}, '/admin'))).toEqual(['/admin', '/admin/shop/items']);
+    expect(rows(adminRail(only('events.gift_goals'), {}, '/admin'))).toEqual(['/admin', '/admin/events']);
+    expect(rows(adminRail(only('cosmetics.delete'), {}, '/admin'))).toEqual(['/admin', '/admin/cosmetics/paints', '/admin/cosmetics/badges']);
+    expect(rows(adminRail(only('roles.limits'), {}, '/admin'))).toEqual(['/admin', '/admin/roles']);
+    for (const p of ['users.notes_view', 'users.notes_add', 'users.notes_delete'])
+      expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/users']);
+  });
   it('lists only what the permissions open', () => {
     expect(visibleSections(only('audit.view')).map((g) => g.label)).toEqual(['System']);
   });

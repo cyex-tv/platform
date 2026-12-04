@@ -1312,7 +1312,12 @@ pub async fn update_badge(
 pub async fn delete_badge(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::COSMETICS_MANAGE, permissions::COSMETICS_DELETE],
+    )
+    .await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let Ok(before) = one_badge(&mut tx, &state.cdn_url, id).await else {
@@ -1428,7 +1433,12 @@ pub async fn update_paint(
 pub async fn delete_paint(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
     let id = parse_id(id)?;
     let mut conn = errors::conn(state).await?;
-    require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::COSMETICS_MANAGE, permissions::COSMETICS_DELETE],
+    )
+    .await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let Ok(before) = one_paint(&mut tx, &state.cdn_url, id).await else {

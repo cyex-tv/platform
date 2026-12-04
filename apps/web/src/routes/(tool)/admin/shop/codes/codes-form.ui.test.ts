@@ -3,16 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from './+page.svelte';
 
-const { gql, denied } = vi.hoisted(() => ({ gql: vi.fn(), denied: new Set<string>() }));
+const { gql, denied, only } = vi.hoisted(() => ({ gql: vi.fn(), denied: new Set<string>(), only: { has: null as Set<string> | null } }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(), afterNavigate: () => {} }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/shop/codes') } }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
-vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof import('$lib/tool/session.svelte')>()), can: (p: string) => !denied.has(p) }));
+vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof import('$lib/tool/session.svelte')>()), can: (p: string) => (only.has ? only.has.has(p) : !denied.has(p)) }));
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadCatalog: async () => ({ badges: new Map(), paints: new Map() }) }));
 
 beforeEach(() => {
   denied.clear();
+  only.has = null;
   gql.mockReset().mockImplementation(async (_q: unknown, vars: Record<string, unknown>) => {
     if (vars && 'input' in vars) return { createCodeBatch: { batch: { id: 'K', name: 'x', prefix: 'X' }, codes: ['X-1'] } };
     return { codeBatches: { items: [], total: 0 }, shopItems: [] };
@@ -220,5 +221,27 @@ describe('events in a batch', () => {
     await vi.waitFor(() => expect(gql.mock.calls.some((c) => (c[1] as any)?.input)).toBe(true));
     const input = (gql.mock.calls.find((c) => (c[1] as any)?.input)![1] as any).input;
     expect(input).toMatchObject({ eventIds: ['E1'], badgeIds: [], paintIds: [], itemId: null });
+  });
+});
+
+describe('finer code permissions', () => {
+  it('codes.view shows the page but no New batch', async () => {
+    only.has = new Set(['codes.view']);
+    render(Page);
+    expect(await screen.findByText(/Create one code or a batch/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /New batch/ })).toBeNull();
+  });
+
+  it('codes.disable opens the page without New batch', async () => {
+    only.has = new Set(['codes.disable']);
+    render(Page);
+    expect(await screen.findByText(/Create one code or a batch/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /New batch/ })).toBeNull();
+  });
+
+  it('codes.create opens the page and offers New batch', async () => {
+    only.has = new Set(['codes.create']);
+    render(Page);
+    expect((await screen.findAllByRole('button', { name: /New batch/ })).length).toBeGreaterThan(0);
   });
 });

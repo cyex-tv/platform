@@ -563,3 +563,46 @@ async fn recounts_side_by_side_give_once() {
     assert_eq!(told, 1, "told once");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn events_gift_goals_is_the_only_one_that_manages_goals() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let goals = w.staff("941", &["events.gift_goals"]).await;
+    let editor = w.staff("942", &["events.edit"]).await;
+    let event = w.event("finer").await;
+    let badge = w.badge("Finer").await;
+
+    // events.edit changes events, not their gift goals.
+    let r = w
+        .gql(
+            &editor,
+            CREATE,
+            json!({ "e": event, "i": input(3, &[&badge]) }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    assert_eq!(
+        code(&w.gql(&editor, GOALS, json!({ "e": event })).await),
+        "forbidden"
+    );
+
+    let r = w
+        .gql(
+            &goals,
+            CREATE,
+            json!({ "e": event, "i": input(3, &[&badge]) }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let id = r["data"]["createEventGiftGoal"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = w.gql(&goals, GOALS, json!({ "e": event })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&goals, DELETE, json!({ "id": id })).await;
+    assert_eq!(r["data"]["deleteEventGiftGoal"], true, "{r}");
+    w.db.close().await;
+}

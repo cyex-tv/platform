@@ -107,6 +107,19 @@ pub async fn require_any(conn: &mut PgConnection, caller: &Caller, any: &[&str])
     }
 }
 
+/// Who sees hidden and private sets: `sets.edit_any`, `sets.view_hidden`, and the finer write
+/// permissions, which pass the read check of their own area.
+const HIDDEN_SETS: &[&str] = &[
+    permissions::SETS_EDIT_ANY,
+    permissions::SETS_VIEW_HIDDEN,
+    permissions::SETS_EDIT_ENTRIES,
+    permissions::SETS_VISIBILITY,
+    permissions::SETS_CAPACITY,
+];
+
+/// Who may override a set's capacity: `sets.edit_any` and `sets.capacity`.
+const CAPACITY_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_CAPACITY];
+
 /// Whose eyes an answer is built for.
 pub async fn viewer(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<Viewer> {
     let Some(caller) = caller else {
@@ -131,12 +144,40 @@ enum Grant {
 }
 
 /// May the caller change `set` in a way an account editor needs `need` for? Per-set editors may
-/// rename the set and change its members, as before.
+/// rename the set and change its members, as before. Staff need `sets.edit_any`.
 async fn edit_grant(
     conn: &mut PgConnection,
     caller: &Caller,
     set: &Set,
     need: EditorPermission,
+) -> ApiResult<Grant> {
+    edit_grant_as(conn, caller, set, need, &[permissions::SETS_EDIT_ANY]).await
+}
+
+/// Like [`edit_grant`] for changing a set's emotes: `sets.edit_entries` passes too.
+async fn edit_grant_entries(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    need: EditorPermission,
+) -> ApiResult<Grant> {
+    edit_grant_as(
+        conn,
+        caller,
+        set,
+        need,
+        &[permissions::SETS_EDIT_ANY, permissions::SETS_EDIT_ENTRIES],
+    )
+    .await
+}
+
+/// [`edit_grant`] with the permissions that let staff through named by the caller.
+async fn edit_grant_as(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    need: EditorPermission,
+    staff: &[&str],
 ) -> ApiResult<Grant> {
     let account = caller.account_id;
     // A set the caller can't open answers like one that doesn't exist, whatever the change
@@ -157,7 +198,7 @@ async fn edit_grant(
     // A set people hold already shows in their chat: changing it needs `events.edit_held` too.
     if set.kind == SetKind::Event {
         let held = permissions_of(conn, caller).await?;
-        if !has(&held, permissions::EVENTS_MANAGE) {
+        if !has(&held, permissions::EVENTS_MANAGE) && !has(&held, permissions::EVENTS_EDIT) {
             return Err(forbidden("Editing an event set requires events.manage."));
         }
         let holders = cyex_tv_db::events::holder_counts(conn, &[set.id])
@@ -186,7 +227,7 @@ async fn edit_grant(
     {
         return Ok(Grant::Editor);
     }
-    if holds(conn, caller, permissions::SETS_EDIT_ANY).await? {
+    if holds_any(conn, caller, staff).await? {
         return Ok(Grant::Permission(permissions::SETS_EDIT_ANY));
     }
     Err(forbidden("Only the set's owner and editors can edit it."))
@@ -433,7 +474,15 @@ pub async fn set_capacity_range(
     let Some(set) = sets::get(&mut conn, id).await.map_err(db_error)? else {
         return Ok(None);
     };
-    match edit_grant(&mut conn, caller, &set, EditorPermission::Sets).await {
+    match edit_grant_as(
+        &mut conn,
+        caller,
+        &set,
+        EditorPermission::Sets,
+        CAPACITY_SETS,
+    )
+    .await
+    {
         Ok(_) => {}
         Err(e) if matches!(e.status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) => {
             return Ok(None);
@@ -453,8 +502,7 @@ pub async fn set_capacity_range(
             staff: true,
         }));
     }
-    let staff =
-        set.kind == SetKind::Global || holds(&mut conn, caller, permissions::SETS_EDIT_ANY).await?;
+    let staff = set.kind == SetKind::Global || holds_any(&mut conn, caller, CAPACITY_SETS).await?;
     // A personal set's owner can't change its slots; only staff set an override (ADR 0038).
     if set.kind == SetKind::Personal && !staff {
         return Ok(None);
@@ -728,7 +776,7 @@ pub(crate) async fn visible_sets(
                 true
             } else if let Some(c) = caller {
                 if staff.is_none() {
-                    staff = Some(holds(conn, c, permissions::SETS_EDIT_ANY).await?);
+                    staff = Some(holds_any(conn, c, HIDDEN_SETS).await?);
                 }
                 staff == Some(true)
             } else {
@@ -983,7 +1031,7 @@ pub(crate) async fn may_view(
             .is_some_and(|a| a.deleted_at.is_some())
     {
         return match caller {
-            Some(c) => holds(conn, c, permissions::SETS_EDIT_ANY).await,
+            Some(c) => holds_any(conn, c, HIDDEN_SETS).await,
             None => Ok(false),
         };
     }
@@ -1017,7 +1065,7 @@ pub(crate) async fn may_view(
     {
         return Ok(true);
     }
-    holds(conn, caller, permissions::SETS_EDIT_ANY).await
+    holds_any(conn, caller, HIDDEN_SETS).await
 }
 
 /// A live account's public profile: linked logins, public roles, each channel's active set.
@@ -1465,7 +1513,13 @@ async fn staff_only_visibility(
 ) -> ApiResult<()> {
     match visibility {
         Some(v) if v != SetVisibility::Listed => {
-            if holds(conn, caller, permissions::SETS_EDIT_ANY).await? {
+            if holds_any(
+                conn,
+                caller,
+                &[permissions::SETS_EDIT_ANY, permissions::SETS_VISIBILITY],
+            )
+            .await?
+            {
                 Ok(())
             } else {
                 Err(public_only())
@@ -1639,7 +1693,29 @@ pub async fn update_set(
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, id).await?;
-    let grant = edit_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+    // Staff with only finer permissions pass when each change asked for has its own: renaming
+    // `sets.edit_entries`, capacity `sets.capacity`, visibility `sets.visibility`.
+    let wants_capacity = input.capacity.is_some() || input.reset_capacity == Some(true);
+    let wants_visibility = input.visibility.is_some_and(|v| v != set.visibility);
+    let mut staff = vec![permissions::SETS_EDIT_ANY];
+    if name.is_some() || wants_capacity || wants_visibility {
+        let held = permissions_of(&mut tx, caller).await?;
+        let covered = (name.is_none() || has(&held, permissions::SETS_EDIT_ENTRIES))
+            && (!wants_capacity || has(&held, permissions::SETS_CAPACITY))
+            && (!wants_visibility || has(&held, permissions::SETS_VISIBILITY));
+        if covered {
+            staff.extend(
+                [
+                    (name.is_some(), permissions::SETS_EDIT_ENTRIES),
+                    (wants_capacity, permissions::SETS_CAPACITY),
+                    (wants_visibility, permissions::SETS_VISIBILITY),
+                ]
+                .into_iter()
+                .filter_map(|(wanted, p)| wanted.then_some(p)),
+            );
+        }
+    }
+    let grant = edit_grant_as(&mut tx, caller, &set, EditorPermission::Sets, &staff).await?;
 
     let mut after = set.clone();
     if let Some(name) = &name {
@@ -1655,7 +1731,7 @@ pub async fn update_set(
     if input.capacity.is_some() || input.reset_capacity == Some(true) {
         // A personal set's slots come from its owner's roles; only staff override them, audited
         // (ADR 0038). Its owner and editors can't.
-        if personal && !holds(&mut tx, caller, permissions::SETS_EDIT_ANY).await? {
+        if personal && !holds_any(&mut tx, caller, CAPACITY_SETS).await? {
             return Err(forbidden(
                 "A personal set's slots come from your plan. Only staff can change them.",
             ));
@@ -1674,7 +1750,7 @@ pub async fn update_set(
                 "A personal set takes up to 1.000 slots.",
             ));
         }
-        let staff = holds(&mut tx, caller, permissions::SETS_EDIT_ANY).await?;
+        let staff = holds_any(&mut tx, caller, CAPACITY_SETS).await?;
         let mine = user_capacity_max(state, &set).await;
         let mut grant_used = grant;
         if set.kind == SetKind::Event {
@@ -1739,7 +1815,13 @@ pub async fn update_set(
         }
         // Every set is public: only staff with `sets.edit_any` change it (hiding a set, or
         // listing one they hid), audited as staff.
-        if !holds(&mut tx, caller, permissions::SETS_EDIT_ANY).await? {
+        if !holds_any(
+            &mut tx,
+            caller,
+            &[permissions::SETS_EDIT_ANY, permissions::SETS_VISIBILITY],
+        )
+        .await?
+        {
             return Err(public_only());
         }
         let grant = Grant::Permission(permissions::SETS_EDIT_ANY);
@@ -1887,7 +1969,7 @@ pub async fn add_set_emote(
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, set_id).await?;
-    let grant = edit_grant(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
 
     let emote = emotes::get(&mut tx, emote_id)
         .await
@@ -1975,7 +2057,7 @@ pub async fn update_set_emote(
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, set_id).await?;
-    let grant = edit_grant(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
     let previous = reads::member(&mut tx, set_id, emote_id)
         .await
         .map_err(db_error)?;
@@ -2022,7 +2104,7 @@ pub async fn remove_set_emote(
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, set_id).await?;
-    let grant = edit_grant(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
     let member = match sets::remove_member(&mut tx, set_id, emote_id).await {
         Ok(member) => member,
         Err(DbError::NotFound) => return Ok(false),
@@ -2433,7 +2515,7 @@ pub async fn channel_editable_sets(
     let mut editable = Vec::new();
     let mut access = Vec::new();
     for set in rows {
-        match edit_grant(&mut conn, caller, &set, EditorPermission::Emotes).await {
+        match edit_grant_entries(&mut conn, caller, &set, EditorPermission::Emotes).await {
             Ok(grant) => {
                 access.push(match grant {
                     Grant::Owner => SetAccess::Owner,

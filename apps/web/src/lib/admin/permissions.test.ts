@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { groupState, groupsFor, PERMISSION_GROUPS, permissionInfo, permissionLabel, toggleGroup } from './permissions';
+import { CODE_PERMISSIONS, EVENT_PERMISSIONS, groupState, groupsFor, ITEM_PERMISSIONS, PERMISSION_GROUPS, permissionInfo, permissionLabel, toggleGroup, USER_PAGE_PERMISSIONS } from './permissions';
 
 // The API's permission names, read from its source so a new one can't go unlabelled.
 const rust = readFileSync(new URL('../../../../../crates/shared/src/permissions.rs', import.meta.url), 'utf8');
@@ -34,6 +34,40 @@ describe('permission labels', () => {
     const groups = groupsFor(['audit.view', 'emotes.review', 'later.thing']);
     expect(groups.map((g) => g.label)).toEqual(['Emotes', 'System', 'Other']);
     expect(groups[2].items[0].label).toBe('Thing');
+  });
+});
+
+describe('finer permissions', () => {
+  const idx = (k: string) => {
+    const g = PERMISSION_GROUPS.find((x) => x.items.some((i) => i.key === k))!;
+    return { g: g.id, n: g.items.findIndex((i) => i.key === k) };
+  };
+
+  it('sit in the broad permission’s group, after it', () => {
+    const finer: Record<string, string[]> = {
+      'codes.manage': ['codes.view', 'codes.create', 'codes.disable'],
+      'shop.manage': ['shop.items_view', 'shop.items_edit', 'shop.items_delete'],
+      'cosmetics.manage': ['cosmetics.delete'],
+      'users.notes': ['users.notes_view', 'users.notes_add', 'users.notes_delete'],
+      'events.manage': ['events.view', 'events.edit', 'events.delete', 'events.gift_goals'],
+      'sets.edit_any': ['sets.view_hidden', 'sets.edit_entries', 'sets.visibility', 'sets.capacity'],
+      'roles.manage': ['roles.limits'],
+    };
+    for (const [broad, list] of Object.entries(finer))
+      for (const k of list) {
+        expect(idx(k).g, k).toBe(idx(broad).g);
+        expect(idx(k).n, k).toBeGreaterThan(idx(broad).n);
+      }
+  });
+
+  it('opens the admin user pages for each note permission', () => {
+    for (const k of ['users.notes_view', 'users.notes_add', 'users.notes_delete']) expect(USER_PAGE_PERMISSIONS).toContain(k);
+  });
+
+  it('lists each area’s broad and finer names for its page', () => {
+    expect(CODE_PERMISSIONS).toEqual(['codes.manage', 'codes.view', 'codes.create', 'codes.disable']);
+    expect(ITEM_PERMISSIONS).toEqual(['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete']);
+    expect(EVENT_PERMISSIONS).toContain('events.gift_goals');
   });
 });
 

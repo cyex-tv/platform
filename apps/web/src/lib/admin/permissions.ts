@@ -30,7 +30,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     id: 'sets',
     label: 'Sets',
     items: [
-      p('sets.edit_any', 'Edit any set', 'Add, remove, and rename emotes in any user’s emote sets.'),
+      p('sets.edit_any', 'Edit any set', 'Everything in the finer set permissions: see hidden sets, edit entries, and change visibility and capacity of any user’s emote sets.'),
+      p('sets.view_hidden', 'See hidden sets', 'Open unlisted and private emote sets and see them in lists. View only.'),
+      p('sets.edit_entries', 'Edit entries in any set', 'Add, remove, and rename emotes in any user’s emote sets. Includes seeing hidden sets.'),
+      p('sets.visibility', 'Change set visibility', 'Make any set public, unlisted, or private. Includes seeing hidden sets.'),
+      p('sets.capacity', 'Change set capacity', 'Change how many emotes any set can hold, up to the staff limit. Includes seeing hidden sets.'),
       p('global_set.edit', 'Edit global sets', 'Manage the global emotes available in every channel, and make seasonal global sets.'),
       p('global_set.switch', 'Switch the global set', 'Pick which global set every channel shows, now or on a schedule.'),
       p('channels.manage_any', 'Pick channels’ active sets', 'Make any of a channel owner’s channel sets the active set of their channel, as the owner can. Never another account’s set.'),
@@ -42,7 +46,10 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       p('users.view', 'View users', 'Open user pages: linked accounts, restrictions, uploads, and roles.'),
       p('users.sessions', 'View sign-in sessions', 'View a user’s active sessions and last-used times. Session tokens are never shown.'),
-      p('users.notes', 'Staff notes', 'Read and add staff-only notes on user accounts.'),
+      p('users.notes', 'Staff notes', 'Read, add, and delete staff-only notes on user accounts. Includes the three finer note permissions.'),
+      p('users.notes_view', 'View staff notes', 'Read staff-only notes on user accounts.'),
+      p('users.notes_add', 'Add staff notes', 'Write staff-only notes on user accounts. Includes reading them.'),
+      p('users.notes_delete', 'Delete staff notes', 'Delete staff notes you wrote yourself. Includes reading them.'),
       p('accounts.view_private', 'View private profile tabs', 'Open another user’s Overview and Editors tabs, including each editor’s permissions. View only.'),
       p('users.restriction_history', 'View restriction history', 'View every restriction placed on and lifted from an account, with who did it and why.'),
       p('users.karma', 'View upload standing', 'View another user’s upload standing (karma) and its history.'),
@@ -75,7 +82,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     id: 'cosmetics',
     label: 'Cosmetics',
     items: [
-      p('cosmetics.manage', 'Manage cosmetics', 'Upload pictures and create, edit, or delete badges and paints.'),
+      p('cosmetics.manage', 'Manage cosmetics', 'Upload pictures and create, edit, or delete badges and paints. Includes Delete cosmetics.'),
+      p('cosmetics.delete', 'Delete cosmetics', 'Delete badges and paints. Creating and editing them needs Manage cosmetics.'),
       p('cosmetics.grant', 'Grant cosmetics', 'Grant and revoke badges and paints, and view cosmetic ownership.'),
       p('cosmetics.grant_all', 'Grant all cosmetics', 'Turn “All cosmetics” on or off for an account, giving it every badge and paint, including future ones.'),
       p('cosmetics.subscriber_rewards', 'Subscriber rewards', 'See the Subscribers page, and make, change, launch, and remove rewards of badges and paints for subscribed months.'),
@@ -87,7 +95,11 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     id: 'events',
     label: 'Events',
     items: [
-      p('events.manage', 'Manage events', 'Make, change, and end events and edit their emote sets.'),
+      p('events.manage', 'Manage events', 'Everything in the finer event permissions: see, make, change, delete, and set gift goals for events and edit their emote sets.'),
+      p('events.view', 'View events', 'See every event and its emote set. View only.'),
+      p('events.edit', 'Edit events', 'Make and change events and edit their emote sets. Includes seeing events.'),
+      p('events.delete', 'Delete events', 'Delete events nobody holds the set of. Includes seeing events.'),
+      p('events.gift_goals', 'Edit gift goals', 'Set up, change, and delete an event’s gift goals. Includes seeing events.'),
       p('events.edit_held', 'Edit held event sets', 'Change an event set people already hold. Every holder sees the change in chat.'),
       p('events.grant', 'Grant event sets', 'Give event sets to people, and see who holds them.'),
       p('events.revoke', 'Revoke event sets', 'Take an event set back from someone.'),
@@ -97,14 +109,20 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     id: 'shop',
     label: 'Shop and billing',
     items: [
-      p('shop.manage', 'Manage shop items', 'Create, edit, schedule, and hide shop items.'),
+      p('shop.manage', 'Manage shop items', 'Create, edit, schedule, hide, and delete shop items. Includes the three finer item permissions.'),
+      p('shop.items_view', 'View shop items', 'See every shop item, hidden and scheduled ones too. View only.'),
+      p('shop.items_edit', 'Edit shop items', 'Create, edit, schedule, and hide shop items. Includes seeing them.'),
+      p('shop.items_delete', 'Delete shop items', 'Delete shop items. Includes seeing them.'),
       p('shop.orders', 'View orders', 'View all orders, purchases and gifts. Refunding one needs Refund orders.'),
       p('shop.refund', 'Refund orders', 'Refund a paid shop order in full through the payment provider that took it. Its cosmetics are taken back.'),
       p('billing.view', 'View billing', "View a user’s orders and payments without issuing refunds."),
       p('subscriptions.manage', 'View subscriptions', "View users’ subscriptions, their payments and subscription gifts. Giving time needs Give subscription time; refunding needs Refund subscription payments."),
       p('subscriptions.refund', 'Refund subscription payments', 'Refund a subscription payment in full through Polar. The subscription ends at once and doesn’t renew. Needs a permission that shows billing to find the payment.'),
       p('subscriptions.grant', 'Give subscription time', 'Give subscription time without the payment step: days straight to an account, and code batches that skip the checkout.'),
-      p('codes.manage', 'Manage redeem codes', 'Create and disable redeem code batches.'),
+      p('codes.manage', 'Manage redeem codes', 'Create and disable redeem code batches. Includes the three finer code permissions.'),
+      p('codes.view', 'View redeem codes', 'See redeem code batches and their codes. View only.'),
+      p('codes.create', 'Create code batches', 'Create redeem code batches. Includes seeing batches and codes.'),
+      p('codes.disable', 'Disable codes', 'Disable redeem code batches and single codes. Includes seeing batches and codes.'),
     ],
   },
   {
@@ -112,7 +130,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'Roles',
     items: [
       p('roles.assign', 'Assign roles', 'Assign and remove roles ranked below your own without editing them.'),
-      p('roles.manage', 'Manage roles', 'Create, edit, delete, assign, and remove roles ranked below your own.'),
+      p('roles.manage', 'Manage roles', 'Create, edit, delete, assign, and remove roles ranked below your own. Includes Edit role limits and Run the AVIF backfill.'),
+      p('roles.limits', 'Edit role limits', 'Change the rate limits of each role.'),
     ],
   },
   {
@@ -120,6 +139,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: 'System',
     items: [
       p('audit.view', 'View audit log', 'View all logged staff actions, including actor, target, and timestamp.'),
+      p('site.backfill', 'Run the AVIF backfill', 'Start the job that makes AVIF copies of existing emotes.'),
       p('site.announce', 'Site announcements', 'Create, schedule, edit, and end site-wide announcement banners.'),
     ],
   },
@@ -204,6 +224,9 @@ export const USER_PAGE_PERMISSIONS = [
   'users.block',
   'users.sessions',
   'users.notes',
+  'users.notes_view',
+  'users.notes_add',
+  'users.notes_delete',
   'users.restriction_history',
   'users.karma',
   'users.karma_reset',
@@ -223,3 +246,8 @@ export const USER_PAGE_PERMISSIONS = [
   'avatars.remove',
   'avatars.restrict',
 ];
+
+/** Each broad permission with its finer ones: any one opens the page (each action checks its own). */
+export const EVENT_PERMISSIONS = ['events.manage', 'events.view', 'events.edit', 'events.delete', 'events.gift_goals', 'events.grant', 'events.revoke'];
+export const ITEM_PERMISSIONS = ['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete'];
+export const CODE_PERMISSIONS = ['codes.manage', 'codes.view', 'codes.create', 'codes.disable'];

@@ -32,6 +32,7 @@
   import Confirm from '$lib/tool/Confirm.svelte';
   import SetEmotes from '$lib/tool/SetEmotes.svelte';
   import AddEmotes from '$lib/tool/AddEmotes.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can, session } from '$lib/tool/session.svelte';
   import { covers, grantOn, permissionLabels, scopeOf, setAccess } from '$lib/tool/editors';
   import { fail, notify } from '$lib/tool/notices.svelte';
@@ -57,9 +58,13 @@
   const held = $derived(owner || !covered ? new Set<EditorPermission>() : grantOn(grants, set?.owner?.id, session.me?.id));
   const setEditor = $derived(editors.some((e) => e.id === session.me?.id));
   // Staff may edit any set, and the global set with its own permission.
-  const staff = $derived(can('sets.edit_any') || (set?.kind === 'GLOBAL' && can('global_set.edit')) || (set?.kind === 'EVENT' && can('events.manage')));
-  const access = $derived(setAccess({ owner, setEditor, staff, held }));
+  const staff = $derived(can('sets.edit_any') || (set?.kind === 'GLOBAL' && can('global_set.edit')) || (set?.kind === 'EVENT' && canAny('events.manage', 'events.edit')));
+  // Staff with the finer permissions: sets.edit_entries edits entries and names, sets.capacity the capacity.
+  const staffEntries = $derived(can('sets.edit_entries'));
+  const staffCapacity = $derived(can('sets.capacity'));
+  const access = $derived(setAccess({ owner, setEditor, staff, held, entries: staffEntries }));
   const canRename = $derived(access.rename);
+  const canCapacity = $derived(access.rename || staffCapacity);
   // The default set and the personal set can't be deleted (the API refuses them too).
   const canDelete = $derived(access.manage && set?.kind !== 'PERSONAL' && !set?.isDefault);
   // Channels (yours or the ones you change) that show this set right now: it can't be deleted then.
@@ -161,7 +166,7 @@
   $effect(() => {
     const sid = set?.id;
     void set?.slotsUsed;
-    if (!sid || !canRename) return;
+    if (!sid || !canCapacity) return;
     let gone = false;
     gql(SET_CAPACITY_RANGE, { id: sid })
       .then((r) => {
@@ -283,7 +288,7 @@
         <p class="slots" data-testid="personal-slots">{slotsLine(set.slotsUsed, set.capacity)}</p>
         {@const note = slotsNote({ used: set.slotsUsed, capacity: set.capacity, override: set.capacityOverride ?? null })}
         {#if note}<p class="pb-hint">{note}</p>{/if}
-        {#if canRename && capRange}
+        {#if canCapacity && capRange}
           <p class="pb-hint staff">Staff override</p>
           <CapacityForm setId={set.id} capacity={set.capacity} range={capRange} onsaved={capacitySaved} />
           {#if set.capacityOverride != null}
@@ -291,7 +296,7 @@
           {/if}
         {/if}
       </PanelBlock>
-    {:else if canRename && capRange}
+    {:else if canCapacity && capRange}
       <PanelBlock title="Capacity">
         <CapacityForm setId={set.id} capacity={set.capacity} range={capRange} onsaved={capacitySaved} />
       </PanelBlock>

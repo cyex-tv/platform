@@ -21,6 +21,7 @@
   import State from '$lib/components/State.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
+  import { canAny } from '$lib/tool/can-any';
   import { can, session } from '$lib/tool/session.svelte';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import PermissionPicker from '$lib/admin/PermissionPicker.svelte';
@@ -41,6 +42,10 @@
   const permissions = $derived(L.data?.permissions ?? []);
   const held = $derived(L.data?.held ?? new Set<string>());
   const manager = $derived(can('roles.manage'));
+  // Per-role rate limits: roles.manage, or just roles.limits (which edits the limits and nothing else).
+  const mayLimits = $derived(canAny('roles.manage', 'roles.limits'));
+  let limitsOnly = $state(false);
+  const limitsOnlyFor = (r: RoleFieldsFragment) => !r.editable && !manager && can('roles.limits') && r.builtIn !== 'ROOT' && r.builtIn !== 'USER' && !held.has(r.id);
   let dialog: Dialog;
   let editing = $state<RoleFieldsFragment | null>(null);
   let name = $state('');
@@ -101,8 +106,9 @@
   let opened = $state('');
   const dirty = $derived(opened !== '' && snapshot() !== opened);
 
-  function open(role: RoleFieldsFragment | null) {
+  function open(role: RoleFieldsFragment | null, only = false) {
     editing = role;
+    limitsOnly = only;
     tried = false;
     name = role?.name ?? '';
     description = role?.description ?? '';
@@ -117,7 +123,7 @@
     limitValues = {};
     limitsBefore = {};
     opened = snapshot();
-    if (manager && role?.builtIn !== 'USER') void loadLimits(role);
+    if (mayLimits && role?.builtIn !== 'USER') void loadLimits(role);
     dialog.open();
   }
 
@@ -141,6 +147,21 @@
     e.preventDefault();
     if (saving) return;
     tried = true;
+    if (limitsOnly && editing) {
+      if (!limitsOk) return;
+      saving = true;
+      try {
+        if (limits && changed(limitsBefore, limitValues, limits)) await gql(SET_ROLE_LIMITS, { id: editing.id, limits: toInput(limitValues, limits) });
+        notify(`${editing.name} saved.`);
+        dialog.close();
+        await load();
+      } catch (err) {
+        fail(err);
+      } finally {
+        saving = false;
+      }
+      return;
+    }
     if (!name.trim() || !posOk || !limitsOk || colorError) return;
     saving = true;
     try {
@@ -212,7 +233,7 @@
     panelLimitsFailed = false;
     holders = null;
     if (!r || kind === 'USER') return;
-    if (manager)
+    if (mayLimits)
       gql(ROLE_LIMITS, { id: r })
         .then((x) => n === panelFor && (panelLimits = x.roleLimits))
         .catch(() => n === panelFor && (panelLimitsFailed = true));
@@ -354,7 +375,7 @@
             <h3 class="adm-label">Limits</h3>
             <p class="desc">Default limits apply to everyone.</p>
           </section>
-        {:else if manager}
+        {:else if mayLimits}
           <section class="adm-sec">
             <h3 class="adm-label">Limits{#if panelLimits && set.length}<span class="n">{count(set.length)} set</span>{/if}</h3>
             {#if panelLimitsFailed}
@@ -389,7 +410,13 @@
               {#if !r.builtIn}<Confirm small label="Delete" confirm="Click again to delete" onconfirm={() => remove(r)} />{/if}
             </div>
           {:else}
-            <p class="locked"><Icon name="lock" size={14} />{why(r)}</p>
+            {#if limitsOnlyFor(r)}
+              <div class="adm-acts row">
+                <button class="ui-btn secondary small" type="button" onclick={() => open(r, true)}><Icon name="pencil" size={14} />Edit limits</button>
+              </div>
+            {:else}
+              <p class="locked"><Icon name="lock" size={14} />{why(r)}</p>
+            {/if}
           {/if}
         </section>
       </div>
@@ -397,8 +424,9 @@
   {/snippet}
 </Split>
 
-<Dialog bind:this={dialog} wide class="role-dialog" title={editing ? `Edit ${iso(editing.name)}` : 'New role'} titleId="role-title" busy={saving} guard={dirty} onsubmit={save}>
+<Dialog bind:this={dialog} wide class="role-dialog" title={editing ? (limitsOnly ? `Edit limits of ${iso(editing.name)}` : `Edit ${iso(editing.name)}`) : 'New role'} titleId="role-title" busy={saving} guard={dirty} onsubmit={save}>
   {#if userRole}<p class="ui-hint">Every account holds this role, so permissions set here apply to everyone. Its position is fixed at 0.</p>{/if}
+  {#if !limitsOnly}
   <section class="grp">
     <h3 class="adm-label">Basics</h3>
     <div class="two">
@@ -453,7 +481,8 @@
     <span class="ui-hint">Allow or Deny sets a permission for this role; Inherit defers to lower roles. A user’s highest role with Allow or Deny wins, so Deny overrides Allow from lower roles. Hover or focus a permission for details.</span>
     {#if userRole}<span class="ui-hint">Deny isn’t available here because the User role is lowest and can’t override higher roles.</span>{/if}
   </section>
-  {#if manager}
+  {/if}
+  {#if mayLimits}
     <section class="grp">
       <h3 class="adm-label" id="limits-label">Limits</h3>
       {#if userRole}

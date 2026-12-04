@@ -1161,3 +1161,47 @@ async fn the_quota_and_limits_report_the_fixed_emote_numbers_and_the_role_media_
     assert_eq!(r["data"]["limits"]["emote"]["maxFps"], 50, "{r}");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn roles_limits_sets_limits_and_nothing_else_about_roles() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user("900").await;
+    let limiter = w.user("8120").await;
+    let limiters = w
+        .create_role(&owner, "Limiters", 50, &["roles.limits"])
+        .await;
+    let below = w.create_role(&owner, "Helpers", 20, &[]).await;
+    w.assign(&owner, &limiter, &limiters).await;
+
+    // Reads the defaults and a role's limits, and changes them on a role below.
+    let r = w
+        .gql(&limiter, "{ limitDefaults { key } }", json!({}))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&limiter, ROLE_LIMITS, json!({ "id": below })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let raise = json!([{ "key": "uploads_per_hour", "value": 500 }]);
+    let r = w.set_limits(&limiter, &below, raise).await;
+    assert!(r["errors"].is_null(), "{r}");
+
+    // But not make, change or delete roles.
+    let r = w
+        .gql(
+            &limiter,
+            "mutation { createRole(input: { name: \"Nope\", position: 10, permissions: [] }) { id } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(
+            &limiter,
+            "mutation($id: String!) { deleteRole(id: $id) }",
+            json!({ "id": below }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    w.db.close().await;
+}
