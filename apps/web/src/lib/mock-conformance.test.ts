@@ -266,6 +266,8 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   UnassignRole: (c) => ({ accountId: c.otherAccount, roleId: c.roleId }),
   Audit: () => ({ limit: 5 }),
   ReportEmote: (c) => ({ id: c.emoteId, reason: 'A mock reason' }),
+  // An account that shows a custom picture and that no other operation here removes it from.
+  ReportPicture: () => ({ accountId: '01JD8X0000000000000000NORA', reason: 'A mock reason' }),
   SearchByOwner: (c) => ({ owner: c.otherAccount, page: 1, perPage: 5, sort: 'NEW' }),
   EmoteMergePreview: (c) => ({ id: c.mergeSourceId, intoId: c.emoteId }),
   MergeEmote: (c) => ({ id: c.mergeSourceId, intoId: c.emoteId }),
