@@ -122,7 +122,12 @@ async fn finds_accounts_by_login_and_name() {
         return;
     };
     let fox = w
-        .account(Platform::Twitch, "3001", "lumen_fox", "Lumen_Fox")
+        .account(
+            Platform::Twitch,
+            "300100000000001",
+            "lumen_fox",
+            "Lumen_Fox",
+        )
         .await;
     // The same person on Kick: one hit, both logins.
     {
@@ -132,7 +137,7 @@ async fn finds_accounts_by_login_and_name() {
             fox,
             Profile {
                 platform: Platform::Kick,
-                platform_user_id: "9001",
+                platform_user_id: "900100000000001",
                 login: "lumenkick",
                 display_name: "LumenKick",
                 avatar: None,
@@ -174,7 +179,11 @@ async fn finds_accounts_by_login_and_name() {
         ])
     );
     let text = r.to_string();
-    assert!(!text.contains("3001") && !text.contains("9001"), "{text}");
+    // Long IDs, so a random public account id cannot contain one by chance.
+    assert!(
+        !text.contains("300100000000001") && !text.contains("900100000000001"),
+        "{text}"
+    );
 
     // Paging.
     let r = w
