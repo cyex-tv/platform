@@ -360,6 +360,15 @@ impl World {
         .unwrap()
     }
 
+    /// The ID the API shows for an account (its Snowflake).
+    async fn public(&self, account: Uuid) -> String {
+        let mut conn = self.db.conn().await;
+        cyex_tv_db::public_ids::public_text(&mut conn, account)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
     async fn notes(&self, account: Uuid) -> Vec<(String, Value)> {
         let mut conn = self.db.conn().await;
         sqlx::query_as("SELECT kind, payload FROM notifications WHERE account_id = $1 ORDER BY id")
@@ -621,7 +630,7 @@ async fn a_paid_gift_grants_once_to_the_stored_recipient_only() {
     assert_eq!(received[0].1["days"], 30);
     let r = w.gql(Some(&to), RECEIVED, json!({})).await;
     let g = &r["data"]["myReceivedGifts"][0];
-    assert_eq!(g["from"]["id"], buyer.tid().as_str(), "{r}");
+    assert_eq!(g["from"]["id"], w.public(buyer.id).await.as_str(), "{r}");
     assert_eq!(g["state"], "QUEUED");
     let r = w.gql(Some(&buyer), SENT, json!({})).await;
     assert_eq!(r["data"]["mySentGifts"][0]["status"], "PAID", "{r}");
@@ -686,7 +695,7 @@ async fn an_anonymous_buyer_appears_nowhere_the_recipient_looks() {
         .await;
     assert_eq!(
         r["data"]["accountSubscriptionGifts"][0]["buyer"]["id"],
-        buyer.tid().as_str(),
+        w.public(buyer.id).await.as_str(),
         "{r}"
     );
     // Without a staff permission, no.
@@ -933,7 +942,7 @@ async fn staff_refund_a_gift_through_polar_once() {
     assert_eq!(list.len(), 2, "{r}");
     assert_eq!(list[0]["status"], "REFUNDED");
     assert_eq!(list[1]["anonymous"], true);
-    assert_eq!(list[1]["buyer"]["id"], buyer.tid().as_str());
+    assert_eq!(list[1]["buyer"]["id"], w.public(buyer.id).await.as_str());
     w.close().await;
 }
 

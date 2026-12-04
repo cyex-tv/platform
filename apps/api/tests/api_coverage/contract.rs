@@ -1007,7 +1007,8 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.check(
         data["accountSubscriptionGifts"][0]["id"] == gift.as_str()
             && data["accountSubscriptionGifts"][0]["anonymous"] == true
-            && data["accountSubscriptionGifts"][0]["buyer"]["id"] == f.tid().as_str(),
+            && data["accountSubscriptionGifts"][0]["buyer"]["id"]
+                == c.w.db.public(f.id).await.as_str(),
         format!("AccountSubscriptionGifts: staff see the buyer of an anonymous gift: {data}"),
     );
     c.op(
