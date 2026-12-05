@@ -883,6 +883,27 @@ async fn the_prompt_shows_once_and_erasure_forgets_imports() {
     };
     let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
     let seen = "query { me { importPromptSeen } }";
+    // The prompt belongs to signing up: an account older than a day that never got it isn't
+    // asked later (another device, cleared cookies), and counts as seen.
+    let old = w.user(Platform::Twitch, "801", "dora", &[]).await;
+    assert_eq!(
+        w.ok(&old, seen, json!({})).await["me"]["importPromptSeen"],
+        false
+    );
+    {
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        sqlx::query(
+            "UPDATE accounts SET created_at = now() - interval '25 hours'
+             WHERE id = (SELECT account_id FROM identities WHERE login = 'dora')",
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        w.ok(&old, seen, json!({})).await["me"]["importPromptSeen"],
+        true
+    );
     assert_eq!(
         w.ok(&alice, seen, json!({})).await["me"]["importPromptSeen"],
         false

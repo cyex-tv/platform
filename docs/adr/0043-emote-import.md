@@ -67,3 +67,10 @@ People arriving from 7TV, BTTV and FFZ have uploaded emotes there already. The o
   - BTTV: `3x` with no extension is the upload in its own type; `3x.<type>` (BTTV's re-encode) is the fallback.
   - FFZ: `animated["4"]`, `"2"`, `"1"`, then the still `urls`.
 - Emote files keep soft alpha edges (all uploads, not only imports): frames are resized with premultiplied alpha (straight-RGBA resizing mixed the black of see-through pixels into the rim: dark, ragged outlines), and lossy WebP uses libwebp's drawing tuning, sharp RGB to YUV and a lossless alpha plane.
+
+## Amendment 2026/12/05: the prompt is asked once per account, at sign-up
+
+Owner rule: the import prompt shows only on an account's first sign-in ever and only when there is something to import, never again on another device or after cookies were cleared. The state was already kept on the account (`account_prefs.import_prompt_seen`), but three paths left it open: an account with nothing to import stayed unsettled (so emotes uploaded elsewhere later brought the prompt up on some later sign-in), the prompt was settled when it closed rather than when it opened, and accounts made before the import existed had never been settled.
+
+- The website settles it (`dismissImportPrompt`) as the dialog opens, and also without showing it when no platform has anything to import and none was unreachable.
+- `Me.importPromptSeen` is also true for any account older than 24 hours (`imports::PROMPT_WINDOW_HOURS`), whatever the stored flag says. No migration: older accounts are covered by the rule.
