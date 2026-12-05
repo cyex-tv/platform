@@ -1,7 +1,6 @@
 // The subscription's 3D artwork: one piece per benefit and a star for the subscription itself, in
-// the material language of the hero's logo (lib/home/logo-scene.ts). Each piece is an open frame of
-// the same dense polymer with a clear coat (pale on dark, near-black on light, reflecting a studio
-// room) around a neon line in the accent, which lights the frame's inner faces and has a faint
+// polished metal (gunmetal on dark, black chrome on light, mirroring a dark studio ringed with strip
+// lights). Each piece is an open frame around a neon line in the accent, which lights the frame's inner faces and has a faint
 // haze. Seen from above and to the side so tops and sides show; it sways and floats slowly, and
 // stands still under reduced motion. It never follows the pointer.
 //
@@ -12,10 +11,13 @@
 import {
   AgXToneMapping,
   AmbientLight,
+  BackSide,
+  BoxGeometry,
   CatmullRomCurve3,
   Color,
   DataTexture,
   DirectionalLight,
+  DoubleSide,
   ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
@@ -24,6 +26,7 @@ import {
   MeshPhysicalMaterial,
   Path,
   PerspectiveCamera,
+  PlaneGeometry,
   PMREMGenerator,
   PointLight,
   Scene,
@@ -40,7 +43,6 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint';
 export type Art = { dispose(): void };
@@ -104,9 +106,9 @@ function roundRect<T extends Path>(p: T, w: number, h: number, r: number): T {
 }
 
 /** An open frame: the outline with its opening cut out, as deep as `depth`, its edges rounded. */
-function frame(outline: Shape, opening: Path, depth: number, bevel = 0.045): ExtrudeGeometry {
+function frame(outline: Shape, opening: Path, depth: number, bevel = 0.07): ExtrudeGeometry {
   outline.holes.push(opening);
-  const g = new ExtrudeGeometry(outline, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 5, curveSegments: 20 });
+  const g = new ExtrudeGeometry(outline, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 8, curveSegments: 20 });
   g.translate(0, 0, -depth / 2);
   return g;
 }
@@ -136,6 +138,39 @@ function hazeTexture(n = 64): DataTexture {
   const t = new DataTexture(data, n, n);
   t.needsUpdate = true;
   return t;
+}
+
+/**
+ * What the metal reflects: a dark photo studio with a few soft boxes (2026/12/05). A bright room
+ * makes metal an even grey; it reads as metal when most of what it mirrors is dark and the lights
+ * are few, large and bright. Returns the scene and the way to free it.
+ */
+function studio(): { scene: Scene; dispose: () => void } {
+  const scene = new Scene();
+  const made: (BufferGeometry | Material)[] = [];
+  const add = (g: BufferGeometry, light: number, at: [number, number, number], tint = 0xffffff) => {
+    const m = new MeshBasicMaterial({ color: new Color(tint).multiplyScalar(light), side: DoubleSide });
+    const mesh = new Mesh(g, m);
+    mesh.position.set(...at);
+    mesh.lookAt(0, 0, 0);
+    made.push(g, m);
+    scene.add(mesh);
+  };
+  const walls = new BoxGeometry(40, 40, 40);
+  const dark = new MeshBasicMaterial({ color: 0x3b3f4a, side: BackSide });
+  made.push(walls, dark);
+  scene.add(new Mesh(walls, dark));
+  add(new PlaneGeometry(14, 5), 9, [0, 12, 3], 0xfff4e8); // the key, overhead
+  // Tall strips all the way round, unevenly bright: a flat face mirrors only a small patch of the
+  // room, so there has to be an edge of light in every patch for it to read as polished, and the
+  // edges sweep across the faces as the piece sways.
+  const STRIPS = [6, 1.2, 3.2, 0.7, 5, 1.6, 2.6, 0.9, 4.2, 1.1, 3.6, 0.8];
+  STRIPS.forEach((light, i) => {
+    const a = ((i * 30 + 12) * Math.PI) / 180;
+    add(new PlaneGeometry(i % 2 ? 3.4 : 2, 15), light, [Math.sin(a) * 14, i % 3 ? 1 : 3, Math.cos(a) * 14], i % 4 === 2 ? 0xe6eeff : 0xffffff);
+  });
+  add(new PlaneGeometry(24, 24), 0.12, [0, -12, 0]); // the floor's bounce
+  return { scene, dispose: () => made.forEach((x) => x.dispose()) };
 }
 
 // --- The shared context ----------------------------------------------------------------------------
@@ -174,8 +209,8 @@ function open(): Shared {
   renderer.setClearColor(0x000000, 0);
   renderer.setScissorTest(true);
   const pmrem = new PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const env = pmrem.fromScene(room, 0.04).texture;
+  const room = studio();
+  const env = pmrem.fromScene(room.scene, 0.01).texture;
   room.dispose();
   pmrem.dispose();
   // The theme changed: every piece takes its new colours and is drawn again.
@@ -276,7 +311,7 @@ type Build = {
 type Parts = { orbit?: Group; turn?: Mesh[] };
 
 function star(b: Build): Parts {
-  b.root.add(b.ink(frame(polygon(new Shape(), starPoints(1.62, 0.72)), polygon(new Path(), starPoints(1.08, 0.48)), DEPTH + 0.1)));
+  b.root.add(b.ink(frame(polygon(new Shape(), starPoints(1.62, 0.72)), polygon(new Path(), starPoints(1.08, 0.48)), DEPTH + 0.1, 0.085)));
   b.root.add(b.neon(line(starPoints(0.62, 0.275), 0.07, true, 0, true)));
   b.lamp(0, 0, 0.1, 4.6);
   // Two small frames drift around it, like the pieces around the hero's logo.
@@ -326,8 +361,8 @@ function picture(b: Build): Parts {
   b.root.add(b.ink(frame(roundRect(new Shape(), 2.5, 2.5, 0.66), roundRect(new Path(), 1.86, 1.86, 0.36), DEPTH)));
   b.root.add(b.neon(line(arcPoints(0, 0.3, 0.3, 0, 360, 28).slice(0, -1), 0.055, true)));
   b.root.add(b.neon(line(arcPoints(0, -0.86, 0.66, 28, 152, 20), 0.055, false)));
-  const ring = b.neon(line(arcPoints(0, 0, 1.92, 40, 110, 20), 0.035, false));
-  const ring2 = b.neon(line(arcPoints(0, 0, 1.92, 220, 290, 20), 0.035, false));
+  const ring = b.neon(line(arcPoints(0, 0, 1.68, 40, 110, 20), 0.035, false));
+  const ring2 = b.neon(line(arcPoints(0, 0, 1.68, 220, 290, 20), 0.035, false));
   const orbit = new Group();
   orbit.add(ring, ring2);
   orbit.position.z = -0.1;
@@ -385,7 +420,7 @@ function paint(b: Build): Parts {
 
 const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint };
 /** How large each piece is drawn, so all of them fill their box alike. */
-const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.1, badge: 1.2, paint: 1.16 };
+const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16 };
 
 export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = false, onReady, onFail }: Options = {}): Art {
   const ctx = canvas.getContext('2d');
@@ -404,8 +439,9 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   const own = <T extends Material>(m: T) => (mats.push(m), m);
   const keep = <T extends BufferGeometry>(g: T) => (geos.includes(g) || geos.push(g), g);
 
-  // The logo's polymer: caps and sides share one material here (the pieces are small).
-  const ink = own(new MeshPhysicalMaterial({ metalness: 0, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.14, specularIntensity: 0.5 }));
+  // Polished metal under a clear coat (2026/12/05, shinier than the logo's polymer): the studio room
+  // shows in it as crisp highlights along the rounded edges. Caps and sides share one material.
+  const ink = own(new MeshPhysicalMaterial({ metalness: 1, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 }));
   ink.envMap = s.env;
   // Not tone mapped: AgX would pull the accent toward cyan.
   const glow = own(new MeshBasicMaterial({ toneMapped: false }));
@@ -460,15 +496,14 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       const light = isLight();
       const accent = new Color(css('--accent') || (light ? '#14e6ff' : '#145aff'));
       const markInk = new Color(css('--mark-ink') || (light ? '#1b1c20' : '#e8e8ea'));
-      // A dark polymer in both themes (graphite on dark, near-black on light): its shape is in its clear
-      // coat's reflections, so the neon's light shows on it.
-      ink.color.copy(markInk).multiplyScalar(light ? 1 : 0.035);
-      ink.roughness = light ? 0.42 : 0.26;
-      ink.clearcoat = light ? 0.85 : 0.9;
-      ink.envMapIntensity = light ? 0.8 : 1.1;
-      scene.environmentIntensity = light ? 0.8 : 0.45;
-      key.intensity = light ? 2.2 : 1;
-      rim.intensity = light ? 1.5 : 2.2;
+      // Gunmetal on dark, black chrome on light: the shape is in what it reflects, and the neon's
+      // light shows on it.
+      ink.color.copy(markInk).multiplyScalar(light ? 2.4 : 0.82);
+      ink.roughness = light ? 0.2 : 0.16;
+      ink.envMapIntensity = 1;
+      scene.environmentIntensity = light ? 1.25 : 1;
+      key.intensity = light ? 1.2 : 0.6;
+      rim.intensity = light ? 1 : 1.2;
       ambient.intensity = light ? 0.15 : 0.05;
       // The line itself is the accent lifted toward white, as a lit tube reads.
       glow.color.copy(accent).lerp(new Color(0xffffff), light ? 0.1 : 0.3);
