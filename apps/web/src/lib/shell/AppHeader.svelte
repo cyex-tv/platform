@@ -123,7 +123,7 @@
       <IconButton icon="search" label="Search" tip="none" onclick={openPhoneSearch} />
       {#if me}<NotificationBell phone />{:else if !session.known}<span class="bell-hold" aria-hidden="true"></span>{/if}
       <button class="menu-btn" type="button" aria-label={me && whatsNew.unseen ? 'Menu, new updates' : 'Menu'} aria-expanded={menu} aria-haspopup="dialog" onclick={() => (menu = true)}>
-        {#if me}<Avatar src={me?.avatar ?? who?.avatar} name={clean(who?.displayName)} size={28} eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}{:else}<Icon name="menu" size={18} />{/if}
+        {#if me}<Avatar src={me?.avatar ?? who?.avatar} name={clean(who?.displayName)} size={36} fill eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}{:else}<Icon name="menu" size={18} />{/if}
       </button>
     </div>
 
@@ -189,7 +189,7 @@
   .menu-btn { display: inline-grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0; border: 0; border-radius: var(--radius-btn);
     background: none; color: var(--muted); cursor: pointer; transition: transform var(--dur-press) ease-out; }
   .menu-btn { position: relative; }
-  .menu-btn .dot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+  .menu-btn .dot { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
   @media (forced-colors: active) { .menu-btn .dot { background: Highlight; } }
   .menu-btn:active { transform: scale(var(--press)); }
   :global(html[data-input='touch']) .menu-btn, :global(html[data-input='touch']) .bell-hold { width: 44px; height: 44px; }
