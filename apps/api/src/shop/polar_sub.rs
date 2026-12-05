@@ -12,7 +12,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use cyex_tv_db::polar_subscriptions::{self as db, PolarSubscriptionRow, Seen};
+use cyex_tv_db::polar_subscriptions::{self as db, PendingSeen, PolarSubscriptionRow, Seen};
 use cyex_tv_db::subscriptions::Plan;
 use cyex_tv_db::{ids, subscriptions};
 use cyex_tv_shared::error::ApiResult;
@@ -119,7 +119,33 @@ fn seen(row: &PolarSubscriptionRow, id: &str, sub: &Value, fallback: &Value) -> 
             .as_bool()
             .unwrap_or(row.cancel_at_period_end),
         modified_at: at(&sub["modified_at"]),
+        pending: None,
     }
+}
+
+/// The scheduled plan change a subscription object reports (`pending_update`). `None` when the
+/// object has no such key (the row keeps what it has); `null` or an update with no known
+/// product clears it. A product that isn't one of the configured plans is logged and read as
+/// no change.
+fn pending_of(sub: &Value, products: Products<'_>) -> Option<PendingSeen> {
+    let update = sub.get("pending_update")?;
+    if update.is_null() {
+        return Some(PendingSeen::default());
+    }
+    let plan = update["product_id"].as_str().and_then(|product| {
+        let plan = products.plan_of(product);
+        if plan.is_none() {
+            tracing::warn!(
+                product,
+                "polar pending update names a product that isn't a plan; ignored"
+            );
+        }
+        plan
+    });
+    Some(PendingSeen {
+        applies_at: plan.and_then(|_| at(&update["applies_at"])),
+        plan: plan.map(|p| p.as_str().to_owned()),
+    })
 }
 
 /// Whether a subscription payload is older than the state the row already holds (Polar may
@@ -586,6 +612,7 @@ pub async fn subscription_event(
     conn: &mut PgConnection,
     event_type: &str,
     data: &Value,
+    products: Products<'_>,
     after: &mut Vec<Revoke>,
 ) -> ApiResult<()> {
     let Some(sub_id) = data["id"].as_str() else {
@@ -627,7 +654,21 @@ pub async fn subscription_event(
     if row.status == db::DUPLICATE {
         db::DUPLICATE.clone_into(&mut seen.status);
     }
-    db::record(conn, row.id, &seen).await.map_err(db_error)
+    // The scheduled plan change as Polar holds it (a cancel leaves it as reported).
+    seen.pending = pending_of(data, products);
+    db::record(conn, row.id, &seen).await.map_err(db_error)?;
+    // A switch that applied: Polar's subscription now names the other plan's product. The row
+    // follows it here, not only with the next paid order, so the page and the next renewal's
+    // period agree on the plan.
+    if let Some(product) = data["product_id"].as_str()
+        && row.product_id.as_deref() != Some(product)
+        && let Some(plan) = products.plan_of(product)
+    {
+        db::set_plan(conn, row.id, plan, product)
+            .await
+            .map_err(db_error)?;
+    }
+    Ok(())
 }
 
 /// A subscription to revoke at Polar once the webhook's transaction is committed: no call to
@@ -904,10 +945,37 @@ mod tests {
             plan: "monthly".into(),
             product_id: None,
             trial_code_id: None,
+            pending_plan: None,
+            pending_applies_at: None,
         }
     }
 
     const YEARLY: &str = "0d4e2c8b-6f1a-4b3d-9e5c-2a7f8b1c3d90";
+
+    #[test]
+    fn a_pending_update_is_read_as_a_plan_and_a_date() {
+        let both = Products {
+            monthly: Some(PRODUCT),
+            yearly: Some(YEARLY),
+        };
+        // No key: the row keeps what it has.
+        assert_eq!(pending_of(&json!({ "id": "s" }), both), None);
+        // Null: cleared.
+        assert_eq!(
+            pending_of(&json!({ "pending_update": null }), both),
+            Some(PendingSeen::default())
+        );
+        let sub = json!({ "pending_update": {
+            "product_id": YEARLY, "applies_at": "2027-01-05T10:00:00Z" } });
+        let seen = pending_of(&sub, both).unwrap();
+        assert_eq!(seen.plan.as_deref(), Some("yearly"));
+        assert_eq!(seen.applies_at, at(&json!("2027-01-05T10:00:00Z")));
+        // A product that isn't a plan, or a seats-only update: nothing scheduled.
+        let other = json!({ "pending_update": { "product_id": "elsewhere", "applies_at": "2027-01-05T10:00:00Z" } });
+        assert_eq!(pending_of(&other, both), Some(PendingSeen::default()));
+        let seats = json!({ "pending_update": { "product_id": null, "seats": 2 } });
+        assert_eq!(pending_of(&seats, both), Some(PendingSeen::default()));
+    }
 
     fn monthly() -> Products<'static> {
         Products {

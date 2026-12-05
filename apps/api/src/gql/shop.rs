@@ -374,6 +374,30 @@ impl ShopMutation {
             .map_err(api_error)
     }
 
+    /// Switch between the monthly and the yearly plan at the next renewal: nothing is charged
+    /// or credited now and the paid time stays whole. Choosing the plan you have takes a
+    /// scheduled switch back. `no_subscription` when none renews; `subscription_canceling`
+    /// (resume first); `subscription_past_due`; `plan_unavailable` when that plan isn't set up.
+    async fn change_subscription_plan(
+        &self,
+        ctx: &Context<'_>,
+        plan: SubscriptionPlan,
+    ) -> Result<SubscriptionBilling> {
+        let caller = caller(ctx)?;
+        subscription::change_plan(state(ctx), caller, plan)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Take a scheduled plan switch back, so the plan stays as it is. Nothing happens when none
+    /// is scheduled. Same errors as `changeSubscriptionPlan`.
+    async fn keep_subscription_plan(&self, ctx: &Context<'_>) -> Result<SubscriptionBilling> {
+        let caller = caller(ctx)?;
+        subscription::keep_plan(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
     /// A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
     /// `no_subscription` before the first payment.
     async fn subscription_portal(&self, ctx: &Context<'_>) -> Result<String> {

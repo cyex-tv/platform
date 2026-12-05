@@ -212,6 +212,14 @@ pub async fn billing_of(
         .map_err(db_error)?;
     let billing_state = state_of(row.as_ref());
     let live = !matches!(billing_state, BillingState::None | BillingState::Ended);
+    // A scheduled switch shows only while the subscription renews, and only to the other plan.
+    let pending = row
+        .as_ref()
+        .filter(|_| billing_state == BillingState::Active)
+        .and_then(|r| {
+            let next = Plan::from_db(r.pending_plan.as_deref()?);
+            (next != Plan::from_db(&r.plan)).then_some((next, r.pending_applies_at))
+        });
     Ok(SubscriptionBilling {
         available: prices.available,
         state: billing_state,
@@ -227,6 +235,8 @@ pub async fn billing_of(
             .as_ref()
             .filter(|_| live)
             .map(|r| plan_view(Plan::from_db(&r.plan))),
+        next_plan: pending.map(|(plan, _)| plan_view(plan)),
+        next_plan_at: pending.and_then(|(_, at)| at).map(time),
         offers: prices.offers,
         gift_offers: prices.gift_offers,
     })
@@ -459,6 +469,104 @@ pub async fn set_cancel(
             .map_err(|e| provider_error(&e))?;
         // Polar's `subscription.updated` says the same; this makes the page right at once.
         db::set_cancel_flag(&mut conn, row.id, cancel)
+            .await
+            .map_err(db_error)?;
+    }
+    billing_of(&mut conn, caller.account_id, prices).await
+}
+
+/// The live subscription a plan change works on, with its Polar ID. A cancelling one is
+/// refused (Polar takes no change then: resume first), and so is one past due.
+async fn changeable(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> ApiResult<(PolarSubscriptionRow, String)> {
+    let row = db::live_of_account(conn, account)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(none)?;
+    let id = row.polar_subscription_id.clone().ok_or_else(none)?;
+    match state_of(Some(&row)) {
+        BillingState::Canceling => Err(conflict(
+            "subscription_canceling",
+            "Resume your subscription first, then change the plan.",
+        )),
+        BillingState::PastDue => Err(conflict(
+            "subscription_past_due",
+            "Your last payment didn't go through. Fix it first, then change the plan.",
+        )),
+        _ => Ok((row, id)),
+    }
+}
+
+/// `changeSubscriptionPlan`: switch between monthly and yearly at the next renewal. Nothing is
+/// charged or credited now and the paid time stays whole; Polar applies it when the period
+/// ends. The plan the subscription already has clears a scheduled switch (or changes nothing),
+/// and a scheduled switch to the other plan is cleared at Polar before the new one is
+/// scheduled, as Polar may refuse a second pending update.
+pub async fn change_plan(
+    state: &AppState,
+    caller: &Caller,
+    plan: SubscriptionPlan,
+) -> ApiResult<SubscriptionBilling> {
+    let target = plan_of(plan);
+    let (polar, product) = setup(state, target)?;
+    limited(state, AccountLimit::Checkout, caller)?;
+    let prices = prices(state).await;
+    let mut conn = errors::conn(state).await?;
+    let (row, id) = changeable(&mut conn, caller.account_id).await?;
+    let current = Plan::from_db(&row.plan);
+    let pending = row.pending_plan.as_deref().map(Plan::from_db);
+    if target == current {
+        if pending.is_some() {
+            polar
+                .clear_pending_update(&id)
+                .await
+                .map_err(|e| provider_error(&e))?;
+            db::set_pending(&mut conn, row.id, None)
+                .await
+                .map_err(db_error)?;
+        }
+        return billing_of(&mut conn, caller.account_id, prices).await;
+    }
+    if pending == Some(target) {
+        return billing_of(&mut conn, caller.account_id, prices).await;
+    }
+    if pending.is_some() {
+        polar
+            .clear_pending_update(&id)
+            .await
+            .map_err(|e| provider_error(&e))?;
+    }
+    polar
+        .schedule_product_change(&id, &product)
+        .await
+        .map_err(|e| provider_error(&e))?;
+    // Polar applies it when the period ends; its `subscription.updated` says the same, this
+    // makes the page right at once.
+    db::set_pending(&mut conn, row.id, Some((target, row.current_period_end)))
+        .await
+        .map_err(db_error)?;
+    billing_of(&mut conn, caller.account_id, prices).await
+}
+
+/// `keepSubscriptionPlan`: take a scheduled switch back, so the plan stays as it is.
+pub async fn keep_plan(state: &AppState, caller: &Caller) -> ApiResult<SubscriptionBilling> {
+    let polar = state
+        .polar
+        .clone()
+        .filter(|p| p.checkout_ready())
+        .ok_or_else(unavailable)?;
+    limited(state, AccountLimit::Checkout, caller)?;
+    let prices = prices(state).await;
+    let mut conn = errors::conn(state).await?;
+    let (row, id) = changeable(&mut conn, caller.account_id).await?;
+    if row.pending_plan.is_some() {
+        polar
+            .clear_pending_update(&id)
+            .await
+            .map_err(|e| provider_error(&e))?;
+        db::set_pending(&mut conn, row.id, None)
             .await
             .map_err(db_error)?;
     }

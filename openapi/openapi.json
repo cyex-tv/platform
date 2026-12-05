@@ -3361,6 +3361,8 @@
           "subscription_unavailable",
           "plan_unavailable",
           "checkout_open",
+          "subscription_canceling",
+          "subscription_past_due",
           "gift_unavailable",
           "self_gift",
           "gift_limit_reached",
@@ -4337,6 +4339,18 @@
             "group": "Shop",
             "meaning": "You have a checkout for the other plan open.",
             "when": "Starting a subscription checkout while one for the other plan can still be paid (409). Finish that one, or wait until it runs out."
+          },
+          {
+            "code": "subscription_canceling",
+            "group": "Shop",
+            "meaning": "Resume your subscription first, then change the plan.",
+            "when": "Changing the plan of a subscription that is cancelled and runs out (409). Polar refuses changes then; `resumeSubscription` first."
+          },
+          {
+            "code": "subscription_past_due",
+            "group": "Shop",
+            "meaning": "Your last payment didn't go through. Fix it first, then change the plan.",
+            "when": "Changing the plan of a subscription whose last renewal failed (409). Update the payment method in the portal first."
           },
           {
             "code": "gift_unavailable",

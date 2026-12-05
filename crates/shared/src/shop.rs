@@ -368,6 +368,13 @@ pub struct SubscriptionBilling {
     /// The plan of the renewing subscription; null when there is none.
     #[serde(default)]
     pub plan: Option<SubscriptionPlan>,
+    /// The plan the subscription switches to at its next renewal, while it renews and one is
+    /// scheduled (`changeSubscriptionPlan`); null otherwise.
+    #[serde(default)]
+    pub next_plan: Option<SubscriptionPlan>,
+    /// When that switch happens: the renewal.
+    #[serde(default)]
+    pub next_plan_at: Option<String>,
     /// The plans set up, with their prices.
     #[serde(default)]
     pub offers: Vec<SubscriptionOffer>,

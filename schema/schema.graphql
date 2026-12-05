@@ -3663,6 +3663,18 @@ type Mutation {
 	"""
 	resumeSubscription: SubscriptionBilling!
 	"""
+	Switch between the monthly and the yearly plan at the next renewal: nothing is charged
+	or credited now and the paid time stays whole. Choosing the plan you have takes a
+	scheduled switch back. `no_subscription` when none renews; `subscription_canceling`
+	(resume first); `subscription_past_due`; `plan_unavailable` when that plan isn't set up.
+	"""
+	changeSubscriptionPlan(plan: SubscriptionPlan!): SubscriptionBilling!
+	"""
+	Take a scheduled plan switch back, so the plan stays as it is. Nothing happens when none
+	is scheduled. Same errors as `changeSubscriptionPlan`.
+	"""
+	keepSubscriptionPlan: SubscriptionBilling!
+	"""
 	A link to Polar's customer portal: payment method and invoices. Open it in a new tab.
 	`no_subscription` before the first payment.
 	"""
@@ -6807,6 +6819,15 @@ type SubscriptionBilling {
 	The plan of the renewing subscription; null when there is none.
 	"""
 	plan: SubscriptionPlan
+	"""
+	The plan the subscription switches to at its next renewal, while it renews and one is
+	scheduled (`changeSubscriptionPlan`); null otherwise.
+	"""
+	nextPlan: SubscriptionPlan
+	"""
+	When that switch happens: the renewal.
+	"""
+	nextPlanAt: String
 	"""
 	The plans set up, with their prices.
 	"""

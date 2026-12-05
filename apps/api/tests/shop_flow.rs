@@ -5090,6 +5090,165 @@ async fn polar_yearly_plan_buys_a_year_and_its_renewal_stays_a_year_behind_gifte
     assert_eq!((periods[3].1 - periods[3].0).num_days(), 365, "{periods:?}");
 }
 
+const CHANGE_PLAN: &str = "mutation($plan: SubscriptionPlan!) { changeSubscriptionPlan(plan: $plan) { state plan nextPlan nextPlanAt renewsAt } }";
+const KEEP_PLAN: &str =
+    "mutation { keepSubscriptionPlan { state plan nextPlan nextPlanAt renewsAt } }";
+
+#[tokio::test]
+async fn polar_plan_switch_waits_for_the_renewal_and_can_be_taken_back() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let buyer = w.user("692").await;
+    // Nothing to switch before a payment.
+    let r = w
+        .gql(Some(&buyer), CHANGE_PLAN, json!({ "plan": "YEARLY" }))
+        .await;
+    assert_eq!(code(&r), "no_subscription", "{r}");
+    let checkout = w.subscribe(&buyer).await;
+    let end = Utc::now() + Duration::days(30);
+    let paid = sub_order(
+        Some(&checkout),
+        "sub_p",
+        "order_p1",
+        "subscription_create",
+        end,
+    );
+    assert_eq!(w.polar_hook("p1", "order.paid", paid).await, StatusCode::OK);
+    let before = w.periods(buyer.id).await;
+
+    // Monthly to yearly: Polar is told to wait for the next period, and the page shows it.
+    let r = w
+        .gql(Some(&buyer), CHANGE_PLAN, json!({ "plan": "YEARLY" }))
+        .await;
+    let b = &r["data"]["changeSubscriptionPlan"];
+    assert_eq!(b["plan"], "MONTHLY", "{r}");
+    assert_eq!(b["nextPlan"], "YEARLY", "{r}");
+    assert!(b["nextPlanAt"].is_string(), "{r}");
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_p").await,
+        vec![json!({ "product_id": SUB_YEARLY_PRODUCT, "proration_behavior": "next_period" })]
+    );
+    // Nothing is cut or added now.
+    assert_eq!(w.periods(buyer.id).await, before);
+
+    // Asking for the same switch again changes nothing at Polar.
+    let r = w
+        .gql(Some(&buyer), CHANGE_PLAN, json!({ "plan": "YEARLY" }))
+        .await;
+    assert_eq!(r["data"]["changeSubscriptionPlan"]["nextPlan"], "YEARLY");
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_p").await.len(),
+        1
+    );
+
+    // Back to the plan it has: the scheduled change is cleared at Polar.
+    let r = w
+        .gql(Some(&buyer), CHANGE_PLAN, json!({ "plan": "MONTHLY" }))
+        .await;
+    assert!(
+        r["data"]["changeSubscriptionPlan"]["nextPlan"].is_null(),
+        "{r}"
+    );
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_p").await.last(),
+        Some(&json!({ "pending_update": null }))
+    );
+    // The same plan with nothing scheduled changes nothing.
+    let calls = w.polar_calls("PATCH /v1/subscriptions/sub_p").await.len();
+    let r = w
+        .gql(Some(&buyer), CHANGE_PLAN, json!({ "plan": "MONTHLY" }))
+        .await;
+    assert!(
+        r["data"]["changeSubscriptionPlan"]["nextPlan"].is_null(),
+        "{r}"
+    );
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_p").await.len(),
+        calls
+    );
+
+    // Scheduled again, then taken back with keepSubscriptionPlan.
+    let r = w
+        .gql(Some(&buyer), CHANGE_PLAN, json!({ "plan": "YEARLY" }))
+        .await;
+    assert_eq!(r["data"]["changeSubscriptionPlan"]["nextPlan"], "YEARLY");
+    let r = w.gql(Some(&buyer), KEEP_PLAN, json!({})).await;
+    assert!(
+        r["data"]["keepSubscriptionPlan"]["nextPlan"].is_null(),
+        "{r}"
+    );
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_p").await.last(),
+        Some(&json!({ "pending_update": null }))
+    );
+
+    // Polar's event with the scheduled change sets it; the same event without it clears it.
+    let applies = end.to_rfc3339();
+    let data = json!({ "id": "sub_p", "status": "active", "cancel_at_period_end": false,
+        "product_id": SUB_PRODUCT, "current_period_end": end.to_rfc3339(),
+        "pending_update": { "id": "pu_1", "applies_at": applies,
+            "product_id": SUB_YEARLY_PRODUCT } });
+    assert_eq!(
+        w.polar_hook("p2", "subscription.updated", data).await,
+        StatusCode::OK
+    );
+    let b = w.gql(Some(&buyer), MY_NEXT, json!({})).await["data"]["mySubscription"].clone();
+    assert_eq!(b["nextPlan"], "YEARLY", "{b}");
+    assert!(b["nextPlanAt"].is_string(), "{b}");
+
+    // Cancelling keeps it as Polar reports it, but the page offers no switch while it runs out,
+    // and a change is refused until it is resumed.
+    let r = w.gql(Some(&buyer), CANCEL_SUBSCRIPTION, json!({})).await;
+    assert_eq!(r["data"]["cancelSubscription"]["state"], "CANCELING", "{r}");
+    let b = w.gql(Some(&buyer), MY_NEXT, json!({})).await["data"]["mySubscription"].clone();
+    assert!(b["nextPlan"].is_null(), "{b}");
+    let calls = w.polar_calls("PATCH /v1/subscriptions/sub_p").await.len();
+    for r in [
+        w.gql(Some(&buyer), CHANGE_PLAN, json!({ "plan": "MONTHLY" }))
+            .await,
+        w.gql(Some(&buyer), KEEP_PLAN, json!({})).await,
+    ] {
+        assert_eq!(code(&r), "subscription_canceling", "{r}");
+    }
+    assert_eq!(
+        w.polar_calls("PATCH /v1/subscriptions/sub_p").await.len(),
+        calls
+    );
+    let r = w.gql(Some(&buyer), RESUME_SUBSCRIPTION, json!({})).await;
+    assert_eq!(r["data"]["resumeSubscription"]["state"], "ACTIVE", "{r}");
+    let b = w.gql(Some(&buyer), MY_NEXT, json!({})).await["data"]["mySubscription"].clone();
+    assert_eq!(b["nextPlan"], "YEARLY", "{b}");
+
+    // The period turns over: Polar's event names the yearly product and no pending update.
+    let data = json!({ "id": "sub_p", "status": "active", "cancel_at_period_end": false,
+        "product_id": SUB_YEARLY_PRODUCT, "pending_update": null,
+        "current_period_end": (end + Duration::days(365)).to_rfc3339() });
+    assert_eq!(
+        w.polar_hook("p3", "subscription.updated", data).await,
+        StatusCode::OK
+    );
+    let b = w.gql(Some(&buyer), MY_NEXT, json!({})).await["data"]["mySubscription"].clone();
+    assert_eq!(b["plan"], "YEARLY", "{b}");
+    assert!(b["nextPlan"].is_null() && b["nextPlanAt"].is_null(), "{b}");
+
+    // And the renewal's order is booked as a year.
+    let renew_end = end + Duration::days(365);
+    let mut cycle = sub_order(None, "sub_p", "order_p2", "subscription_cycle", renew_end);
+    cycle["product_id"] = json!(SUB_YEARLY_PRODUCT);
+    cycle["subscription"]["current_period_start"] = json!(end.to_rfc3339());
+    assert_eq!(
+        w.polar_hook("p4", "order.paid", cycle).await,
+        StatusCode::OK
+    );
+    let periods = w.periods(buyer.id).await;
+    assert_eq!(periods.len(), 2, "{periods:?}");
+    assert_eq!((periods[1].1 - periods[1].0).num_days(), 365, "{periods:?}");
+    w.db.close().await;
+}
+
+const MY_NEXT: &str = "{ mySubscription { state plan nextPlan nextPlanAt } }";
+
 #[tokio::test]
 async fn a_paid_switch_to_the_yearly_plan_extends_to_polars_new_period_end() {
     let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
