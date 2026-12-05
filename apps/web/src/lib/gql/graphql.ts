@@ -1406,14 +1406,14 @@ export type EventHoldersQueryVariables = Exact<{
 
 export type EventHoldersQuery = { eventHolders: { total: number, items: Array<{ source: EventSetSource, reason: string | null, grantedAt: string, badgeIds: Array<string>, paintIds: Array<string>, account: { id: string, displayName: string }, grantedBy: { id: string, displayName: string } | null }> } };
 
-export type EventGiftGoalFieldsFragment = { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+export type EventGiftGoalFieldsFragment = { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
 export type EventGiftGoalsQueryVariables = Exact<{
   eventId: string;
 }>;
 
 
-export type EventGiftGoalsQuery = { eventGiftGoals: Array<{ id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }> };
+export type EventGiftGoalsQuery = { eventGiftGoals: Array<{ id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }> };
 
 export type CreateEventGiftGoalMutationVariables = Exact<{
   eventId: string;
@@ -1421,7 +1421,7 @@ export type CreateEventGiftGoalMutationVariables = Exact<{
 }>;
 
 
-export type CreateEventGiftGoalMutation = { createEventGiftGoal: { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+export type CreateEventGiftGoalMutation = { createEventGiftGoal: { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
 
 export type UpdateEventGiftGoalMutationVariables = Exact<{
   id: string;
@@ -1429,7 +1429,7 @@ export type UpdateEventGiftGoalMutationVariables = Exact<{
 }>;
 
 
-export type UpdateEventGiftGoalMutation = { updateEventGiftGoal: { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+export type UpdateEventGiftGoalMutation = { updateEventGiftGoal: { id: string, eventId: string, giftsNeeded: number, countsFrom: string, countsUntil: string, note: string | null, reached: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
 
 export type DeleteEventGiftGoalMutationVariables = Exact<{
   id: string;
@@ -1623,14 +1623,14 @@ export type ChannelActivatableSetsQuery = { channelActivatableSets: Array<{ acco
 
 export type CosmeticImageFieldsFragment = { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> };
 
-export type BadgeFieldsFragment = { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } };
+export type BadgeFieldsFragment = { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } };
 
-export type PaintFieldsFragment = { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
+export type PaintFieldsFragment = { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null };
 
 export type CosmeticsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type CosmeticsQuery = { cosmetics: { badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type CosmeticsQuery = { cosmetics: { badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type UserCosmeticsQueryVariables = Exact<{
   platform: Platform;
@@ -1645,7 +1645,7 @@ export type AccountCosmeticsQueryVariables = Exact<{
 }>;
 
 
-export type AccountCosmeticsQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+export type AccountCosmeticsQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
 export type AccountProfileQueryVariables = Exact<{
   accountId: string;
@@ -1659,7 +1659,7 @@ export type MyCosmeticsQueryVariables = Exact<{
 }>;
 
 
-export type MyCosmeticsQuery = { myCosmetics: { badgeId: string | null, paintId: string | null, subscribed: boolean, subscriptionEndsAt: string | null, lockedBadgeIds: Array<string>, lockedPaintIds: Array<string>, rewardBadgeIds: Array<string>, rewardPaintIds: Array<string>, account: { id: string, displayName: string, avatar: string | null }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type MyCosmeticsQuery = { myCosmetics: { badgeId: string | null, paintId: string | null, subscribed: boolean, subscriptionEndsAt: string | null, lockedBadgeIds: Array<string>, lockedPaintIds: Array<string>, rewardBadgeIds: Array<string>, rewardPaintIds: Array<string>, account: { id: string, displayName: string, avatar: string | null }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type SelectCosmeticsMutationVariables = Exact<{
   badgeId?: string | null | undefined;
@@ -1693,7 +1693,7 @@ export type CreateBadgeMutationVariables = Exact<{
 }>;
 
 
-export type CreateBadgeMutation = { createBadge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } };
+export type CreateBadgeMutation = { createBadge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } };
 
 export type UpdateBadgeMutationVariables = Exact<{
   id: string;
@@ -1701,7 +1701,7 @@ export type UpdateBadgeMutationVariables = Exact<{
 }>;
 
 
-export type UpdateBadgeMutation = { updateBadge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } };
+export type UpdateBadgeMutation = { updateBadge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } };
 
 export type RemakeCosmeticImageMutationVariables = Exact<{
   id: string;
@@ -2049,7 +2049,7 @@ export type EventPageQueryVariables = Exact<{
 }>;
 
 
-export type EventPageQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, held: boolean | null, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, set: { id: string, name: string, capacity: number, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, giftGoals: Array<{ giftsNeeded: number, countsFrom: string, countsUntil: string, cosmetics: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }> } | null };
+export type EventPageQuery = { event: { id: string, slug: string, title: string, description: string, state: EventState, claimFrom: string | null, claimUntil: string | null, claimRoleName: string | null, claimOpen: boolean, holderCount: number, held: boolean | null, banner: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null, set: { id: string, name: string, capacity: number, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, giftGoals: Array<{ giftsNeeded: number, countsFrom: string, countsUntil: string, cosmetics: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }> } | null };
 
 export type MyEventGiftProgressQueryVariables = Exact<{
   eventId: string;
@@ -2424,7 +2424,7 @@ export type ReviewUploaderNamesQueryVariables = Exact<{
 }>;
 
 
-export type ReviewUploaderNamesQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+export type ReviewUploaderNamesQuery = { accountCosmetics: Array<{ accountId: string, nameColor: string | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
 export type RejectMutationVariables = Exact<{
   id: string;
@@ -2691,21 +2691,21 @@ export type CloneSetMutationVariables = Exact<{
 
 export type CloneSetMutation = { cloneSet: { copied: number, skipped: number, set: { id: string, name: string } } };
 
-export type ShopItemFieldsFragment = { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
+export type ShopItemFieldsFragment = { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> };
 
 export type ShopItemsQueryVariables = Exact<{
   all?: boolean | null | undefined;
 }>;
 
 
-export type ShopItemsQuery = { shopItems: Array<{ id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> }> };
+export type ShopItemsQuery = { shopItems: Array<{ id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> }> };
 
 export type ShopItemQueryVariables = Exact<{
   id: string;
 }>;
 
 
-export type ShopItemQuery = { shopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
+export type ShopItemQuery = { shopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
 
 export type OrderFieldsFragment = { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null };
 
@@ -2739,14 +2739,14 @@ export type RedeemCodeMutationVariables = Exact<{
 }>;
 
 
-export type RedeemCodeMutation = { redeemCode: { name: string, subscriptionDays: number | null, subscriptionEndsAt: string | null, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, checkout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, heldUntil: string, provider: string } | null } };
+export type RedeemCodeMutation = { redeemCode: { name: string, subscriptionDays: number | null, subscriptionEndsAt: string | null, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }>, checkout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, heldUntil: string, provider: string } | null } };
 
 export type CreateShopItemMutationVariables = Exact<{
   input: ShopItemInput;
 }>;
 
 
-export type CreateShopItemMutation = { createShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type CreateShopItemMutation = { createShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type UpdateShopItemMutationVariables = Exact<{
   id: string;
@@ -2754,7 +2754,7 @@ export type UpdateShopItemMutationVariables = Exact<{
 }>;
 
 
-export type UpdateShopItemMutation = { updateShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
+export type UpdateShopItemMutation = { updateShopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type DeleteShopItemMutationVariables = Exact<{
   id: string;
@@ -3011,14 +3011,14 @@ export type EntitlementHoldersQueryVariables = Exact<{
 
 export type EntitlementHoldersQuery = { entitlementHolders: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
 
-export type SubscriberRewardFieldsFragment = { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
+export type SubscriberRewardFieldsFragment = { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
 export type SubscriberRewardRunFieldsFragment = { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null };
 
 export type SubscriberRewardsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type SubscriberRewardsQuery = { subscriberRewards: { subscribers: number, waiting: number, nextRunAt: string, rewards: Array<{ id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }>, openRun: { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null } | null, runs: Array<{ id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null }> } };
+export type SubscriberRewardsQuery = { subscriberRewards: { subscribers: number, waiting: number, nextRunAt: string, rewards: Array<{ id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> }>, openRun: { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null } | null, runs: Array<{ id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null }> } };
 
 export type SubscriberRewardPreviewQueryVariables = Exact<{
   minMonths: number;
@@ -3038,7 +3038,7 @@ export type CreateSubscriberRewardMutationVariables = Exact<{
 }>;
 
 
-export type CreateSubscriberRewardMutation = { createSubscriberReward: { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+export type CreateSubscriberRewardMutation = { createSubscriberReward: { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
 
 export type UpdateSubscriberRewardMutationVariables = Exact<{
   id: string;
@@ -3046,7 +3046,7 @@ export type UpdateSubscriberRewardMutationVariables = Exact<{
 }>;
 
 
-export type UpdateSubscriberRewardMutation = { updateSubscriberReward: { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+export type UpdateSubscriberRewardMutation = { updateSubscriberReward: { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
 
 export type DeleteSubscriberRewardMutationVariables = Exact<{
   id: string;
@@ -3096,7 +3096,7 @@ export type ResumeSubscriptionMutation = { resumeSubscription: { available: bool
 export type HubProgressQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type HubProgressQuery = { mySubscriberProgress: { subscribed: boolean, months: number, steps: Array<number>, nextStep: number | null, totalDays: number, currentCosmetics: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
+export type HubProgressQuery = { mySubscriberProgress: { subscribed: boolean, months: number, steps: Array<number>, nextStep: number | null, totalDays: number, currentCosmetics: Array<{ kind: CosmeticKind, id: string, name: string, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> } };
 
 export type MyReceivedGiftsQueryVariables = Exact<{
   limit?: number | null | undefined;
@@ -3306,6 +3306,7 @@ export const BadgeFieldsFragmentDoc = new TypedDocumentString(`
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -3331,6 +3332,7 @@ export const PaintFieldsFragmentDoc = new TypedDocumentString(`
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -3407,6 +3409,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -3416,6 +3419,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -3965,6 +3969,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -3974,6 +3979,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -4213,6 +4219,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -4222,6 +4229,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -5043,6 +5051,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -5052,6 +5061,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -5118,6 +5128,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -5127,6 +5138,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -5193,6 +5205,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -5202,6 +5215,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -5810,6 +5824,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -5819,6 +5834,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -5879,6 +5895,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -5888,6 +5905,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -5987,6 +6005,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -5996,6 +6015,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -6098,6 +6118,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -6128,6 +6149,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -7190,6 +7212,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -7199,6 +7222,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -8483,6 +8507,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -9315,6 +9340,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -9324,6 +9350,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -9392,6 +9419,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -9401,6 +9429,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -9595,6 +9624,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -9604,6 +9634,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -9648,6 +9679,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -9657,6 +9689,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -9725,6 +9758,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -9734,6 +9768,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -10581,6 +10616,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -10590,6 +10626,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -10692,6 +10729,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -10701,6 +10739,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -10768,6 +10807,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -10777,6 +10817,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape
@@ -11001,6 +11042,7 @@ fragment BadgeFields on Badge {
   name
   tooltip
   requiresSubscription
+  createdAt
   image {
     ...CosmeticImageFields
   }
@@ -11010,6 +11052,7 @@ fragment PaintFields on Paint {
   name
   kind
   requiresSubscription
+  createdAt
   angle
   repeat
   shape

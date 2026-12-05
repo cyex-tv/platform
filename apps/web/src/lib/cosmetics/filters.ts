@@ -1,6 +1,7 @@
-// The filters of the cosmetics picker: what each badge or paint is (its colours, how it is drawn,
-// whether it moves, how the account got it), and which of those the picker offers for a list.
-// Options in one group widen the result (red or blue); groups narrow each other (blue and animated).
+// The filters of the cosmetics picker's menu (owner rule, 2026/12/05): a paint's colours, when a
+// badge or paint was released (one month, or a timeframe when that is switched on) and whether it
+// moves. Colours widen the result (red or blue); the three kinds narrow each other.
+import { dayOf, type DayRange } from '$lib/profile/range';
 
 export type Hue = 'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'purple' | 'pink' | 'white' | 'grey' | 'black';
 
@@ -51,93 +52,73 @@ type PaintLike = {
   kind: string;
   color?: string | null;
   stops: readonly { color: string }[];
-  shadows: readonly unknown[];
   image?: { animated?: boolean | null } | null;
-  requiresSubscription?: boolean | null;
+  createdAt: string;
 };
-type BadgeLike = { image?: { animated?: boolean | null } | null; requiresSubscription?: boolean | null };
+type BadgeLike = { image?: { animated?: boolean | null } | null; createdAt: string };
 
 /** A paint's colour families: its gradient's stops, or the one colour of a plain or image paint. */
-export function paintHues(p: PaintLike): Hue[] {
+export function paintHues(p: Pick<PaintLike, 'kind' | 'color' | 'stops'>): Hue[] {
   const raw = p.kind !== 'IMAGE' && p.stops.length ? p.stops.map((s) => s.color) : [p.color];
   const have = new Set(raw.map(hueOf).filter((h): h is Hue => h !== null));
   return HUES.map((h) => h.id).filter((id) => have.has(id));
 }
 
-export type Group = 'color' | 'style' | 'effect' | 'access';
-export type Option = { group: Group; id: string; label: string; swatch?: string };
-/** What one badge or paint is: the ids of the options it matches. */
-export type Facts = ReadonlySet<string>;
-/** How the account holds it. */
-export type Held = { locked: boolean; reward: boolean };
+/** What the menu is set to. `month` is `YYYY-MM` or empty; it rests while `timeframe` is on. */
+export type Filter = { hues: ReadonlySet<Hue>; month: string; timeframe: boolean; range: DayRange; animated: boolean };
 
-const STYLE: Option[] = [
-  { group: 'style', id: 'solid', label: 'Solid' },
-  { group: 'style', id: 'gradient', label: 'Gradient' },
-  { group: 'style', id: 'image', label: 'Image' },
-];
-const SHADOW: Option = { group: 'effect', id: 'shadow', label: 'Shadow' };
-const ANIMATED: Option = { group: 'effect', id: 'animated', label: 'Animated' };
-const STILL: Option = { group: 'effect', id: 'still', label: 'Still' };
-const ACCESS: Option[] = [
-  { group: 'access', id: 'usable', label: 'Can wear' },
-  { group: 'access', id: 'locked', label: 'Locked' },
-  { group: 'access', id: 'subscriber', label: 'Subscriber' },
-  { group: 'access', id: 'reward', label: 'Reward' },
-];
+export const NO_FILTER: Filter = { hues: new Set(), month: '', timeframe: false, range: { from: null, to: null }, animated: false };
 
-/** Every option a paint list can offer, in order. */
-export const PAINT_OPTIONS: Option[] = [
-  ...HUES.map((h): Option => ({ group: 'color', id: h.id, label: h.label, swatch: h.swatch })),
-  ...STYLE,
-  ANIMATED,
-  SHADOW,
-  ...ACCESS,
-];
-/** Every option a badge list can offer: a badge is a picture, so it has no colours or style. */
-export const BADGE_OPTIONS: Option[] = [ANIMATED, STILL, ...ACCESS];
+/** What one badge or paint is, as far as the filters go. `day` is its release day in the reader's calendar. */
+export type Facts = { hues: readonly Hue[]; day: string; animated: boolean };
 
-const access = (c: { requiresSubscription?: boolean | null }, held: Held) => [
-  held.locked ? 'locked' : 'usable',
-  ...(c.requiresSubscription ? ['subscriber'] : []),
-  ...(held.reward ? ['reward'] : []),
-];
+const dayOfIso = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : dayOf(d);
+};
 
-export function paintFacts(p: PaintLike, held: Held): Facts {
-  const colours = new Set(p.stops.map((s) => s.color.toLowerCase()));
-  const style = p.kind === 'IMAGE' ? 'image' : colours.size > 1 ? 'gradient' : 'solid';
-  return new Set([...paintHues(p), style, ...(p.image?.animated && p.kind === 'IMAGE' ? ['animated'] : []), ...(p.shadows.length ? ['shadow'] : []), ...access(p, held)]);
+export function paintFacts(p: PaintLike): Facts {
+  return { hues: paintHues(p), day: dayOfIso(p.createdAt), animated: p.kind === 'IMAGE' && Boolean(p.image?.animated) };
 }
 
-export function badgeFacts(b: BadgeLike, held: Held): Facts {
-  return new Set([b.image?.animated ? 'animated' : 'still', ...access(b, held)]);
+export function badgeFacts(b: BadgeLike): Facts {
+  return { hues: [], day: dayOfIso(b.createdAt), animated: Boolean(b.image?.animated) };
 }
 
-/**
- * The options worth offering for a list: those that some of it matches and some of it doesn't
- * (one that every item matches, or none, would change nothing), plus whatever is picked already.
- */
-export function offered(options: Option[], facts: readonly Facts[], picked: ReadonlySet<string>): Option[] {
-  return options.filter((o) => {
-    if (picked.has(o.id)) return true;
-    const n = facts.filter((f) => f.has(o.id)).length;
-    return n > 0 && n < facts.length;
-  });
+/** The colour families a list has, in the order they are offered. */
+export function huesOf(facts: readonly Facts[]): Hue[] {
+  const have = new Set(facts.flatMap((f) => f.hues));
+  return HUES.map((h) => h.id).filter((id) => have.has(id));
 }
 
-/** Whether an item passes: in every group with a pick, it matches at least one of the picks. */
-export function passes(options: Option[], facts: Facts, picked: ReadonlySet<string>): boolean {
-  if (!picked.size) return true;
-  const groups = new Map<Group, boolean>();
-  for (const o of options) {
-    if (!picked.has(o.id)) continue;
-    groups.set(o.group, (groups.get(o.group) ?? false) || facts.has(o.id));
-  }
-  return [...groups.values()].every(Boolean);
+/** The months (`YYYY-MM`) a list was released in, newest first. */
+export function monthsOf(facts: readonly Facts[]): string[] {
+  return [...new Set(facts.map((f) => f.day.slice(0, 7)).filter(Boolean))].sort().reverse();
 }
 
-/** Clicking an option: on if it was off, off if it was on. */
-export function toggled(picked: ReadonlySet<string>, id: string): Set<string> {
+/** `2026/11` from `2026-11`. */
+export const monthLabel = (month: string) => month.replace('-', '/');
+
+/** Whether the release filter narrows anything: a month, or a timeframe with at least one end. */
+const dated = (f: Filter) => (f.timeframe ? Boolean(f.range.from || f.range.to) : Boolean(f.month));
+
+/** How many of the three filters are set (colour, release, animated), for the button's count. */
+export function countOf(f: Filter): number {
+  return Number(f.hues.size > 0) + Number(dated(f)) + Number(f.animated);
+}
+
+/** Whether an item passes: one of the picked colours, released in the month or timeframe, and moving if asked. */
+export function passes(facts: Facts, f: Filter): boolean {
+  if (f.hues.size && !facts.hues.some((h) => f.hues.has(h))) return false;
+  if (f.animated && !facts.animated) return false;
+  if (!dated(f)) return true;
+  if (!facts.day) return false;
+  if (!f.timeframe) return facts.day.startsWith(f.month);
+  return (!f.range.from || facts.day >= f.range.from) && (!f.range.to || facts.day <= f.range.to);
+}
+
+/** Clicking a colour: on if it was off, off if it was on. */
+export function toggled(picked: ReadonlySet<Hue>, id: Hue): Set<Hue> {
   const next = new Set(picked);
   if (!next.delete(id)) next.add(id);
   return next;

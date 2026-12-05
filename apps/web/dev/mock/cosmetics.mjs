@@ -54,7 +54,7 @@ const pImage = (key, full = true) => ({
 export const UPLOADED = new Map(); // SHA-256 of an uploaded file -> its picture
 export const C_IMAGES = [cImage('sample-star', 'BADGE', false), cImage('sample-shield'), pImage('sample-mosaic'), pImage('sample-mosaic-old', false), cImage('sample-ring'), cImage('sample-crest')];
 export const BADGES = [
-  { id: '01JD8XBDG000000000000000001', name: 'Sample: Early', tooltip: 'Sample badge (mock data)', image: C_IMAGES[0], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false },
+  { id: '01JD8XBDG000000000000000001', name: 'Sample: Early', tooltip: 'Sample badge (mock data)', image: C_IMAGES[0], createdAt: '2026-09-02T12:00:00.000Z', updatedAt: C_TIME, requiresSubscription: false },
   { id: '01JD8XBDG000000000000000002', name: 'Sample: Helper', tooltip: 'Sample badge (mock data)', image: C_IMAGES[1], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false },
   { id: '01JD8XBDG000000000000000003', name: 'Sample: Ring', tooltip: 'Sample badge, 256 px original (mock data)', image: C_IMAGES[4], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false },
   // Subscriber-only (ADR 0047): the signed-in account owns it but isn't a subscriber, so it shows locked.
@@ -66,14 +66,15 @@ export const PAINTS = [
     stops: [{ at: 0, color: '#FF7A45' }, { at: 0.5, color: '#FF3D7F' }, { at: 1, color: '#8F5BFF' }] }),
   paintOf('01JD8XPNT000000000000000002', 'Sample Aurora', 'RADIAL_GRADIENT', { shape: 'ELLIPSE', color: '#3DDC97', requiresSubscription: true,
     stops: [{ at: 0, color: '#3DDC97' }, { at: 0.6, color: '#3BA7FF' }, { at: 1, color: '#7B61FF' }] }),
-  paintOf('01JD8XPNT000000000000000003', 'Sample Ember', 'LINEAR_GRADIENT', { angle: 45, repeat: true, color: '#FFB020',
+  // Ember and the old mosaic are older than the rest, so the release filter has months to offer.
+  paintOf('01JD8XPNT000000000000000003', 'Sample Ember', 'LINEAR_GRADIENT', { angle: 45, createdAt: '2026-10-03T12:00:00.000Z', repeat: true, color: '#FFB020',
     stops: [{ at: 0, color: '#FFB020' }, { at: 0.25, color: '#FF5A1F' }, { at: 0.5, color: '#FFB020' }],
     shadows: [{ x: 0, y: 1, radius: 2, color: '#00000099' }] }),
   // Picture paints: the mock draws their pictures as PNGs of the file's own height with detail that
   // scales with it, so a file too small for where it is drawn looks soft. The second is made
   // before the 512 px size (Make larger sizes).
   paintOf('01JD8XPNT000000000000000004', 'Sample Mosaic', 'IMAGE', { color: '#FF7A45', image: C_IMAGES[2] }),
-  paintOf('01JD8XPNT000000000000000005', 'Sample Mosaic (old)', 'IMAGE', { color: '#3BA7FF', image: C_IMAGES[3] }),
+  paintOf('01JD8XPNT000000000000000005', 'Sample Mosaic (old)', 'IMAGE', { color: '#3BA7FF', createdAt: '2026-09-20T12:00:00.000Z', image: C_IMAGES[3] }),
 ];
 // Who owns what (entitlements) and what each account shows. Two of the made-up channel accounts
 // (emoteChannels, k = 4 and 6) wear paints too, so an emote's channel list shows several.
