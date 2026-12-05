@@ -23,7 +23,7 @@
   <Popover label="Your account" kind="menu" align="end" width="260px" hover bind:open>
     {#snippet trigger(props)}
       <button class="who" type="button" {...props}>
-        <span class="pic"><Avatar src={me?.avatar ?? who?.avatar} {name} size={24} eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}</span>
+        <span class="pic"><Avatar src={me?.avatar ?? who?.avatar} {name} size={36} fill eager />{#if whatsNew.unseen}<span class="dot" aria-hidden="true"></span>{/if}</span>
         <span class="sr-only">Your account: <bdi>{name}</bdi>{#if whatsNew.unseen}, something new in What’s new{/if}</span>
       </button>
     {/snippet}
@@ -36,23 +36,22 @@
 {/if}
 
 <style>
-  /* Flat in the bar: your avatar alone, a 40px square with a fill on hover. The header's tools share
-     the width of the right-hand panel (300px), which leaves no room for the name (owner, 2026/11/29). */
-  .who { position: relative; display: flex; align-items: center; justify-content: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0;
-    border: 1px solid transparent; border-radius: var(--radius-btn); background: transparent; color: var(--text);
-    font: inherit; font-size: var(--t-nav); font-weight: 500; cursor: pointer;
-    transition: background-color var(--fast), border-color var(--fast), transform var(--dur-press) ease-out; }
+  /* All picture: the button is your avatar at the control's size, no frame around it (owner,
+     2026/12/05). Hover and open show as a ring outside it; the header's tools share the width of the
+     right-hand panel (300px), which leaves no room for the name. */
+  .who { position: relative; display: flex; width: var(--ctl-h); height: var(--ctl-h); padding: 0;
+    border: 0; border-radius: var(--radius-btn); background: transparent; color: var(--text);
+    font: inherit; cursor: pointer;
+    transition: box-shadow var(--fast), transform var(--dur-press) ease-out; }
   .who:active { transform: scale(var(--press)); }
-  .who[aria-expanded='true'] { background: var(--surface-hover); border-color: var(--border-strong); }
+  .who[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--border-strong); }
   /* Something new in the changelog: a small accent dot on the avatar's corner, ringed in the bar's ground. */
-  .pic { position: relative; display: inline-flex; flex: none; }
+  .pic { position: relative; display: flex; width: 100%; height: 100%; }
   .dot { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
     box-shadow: 0 0 0 2px var(--bg); }
   @media (forced-colors: active) { .dot { background: Highlight; } }
   .hold { cursor: default; pointer-events: none; }
-  .ghost { flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: var(--neutral-chip, var(--surface-2)); }
-  .who :global(svg) { color: var(--muted); }
-  @media (hover: hover) { .who:hover { background: var(--surface-hover); border-color: var(--border-strong); } }
-  @media (pointer: coarse) { .who::after { content: ''; position: absolute; inset: -2px 0; } }
-  @media (forced-colors: active) { .who[aria-expanded='true'] { outline: 2px solid Highlight; outline-offset: 1px; } }
+  .ghost { width: 100%; height: 100%; border-radius: var(--radius); background: var(--neutral-chip, var(--surface-2)); }
+  @media (hover: hover) { .who:hover { box-shadow: 0 0 0 2px var(--border-strong); } }
+    @media (forced-colors: active) { .who[aria-expanded='true'] { outline: 2px solid Highlight; outline-offset: 1px; } }
 </style>
