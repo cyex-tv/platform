@@ -1,6 +1,8 @@
 <script lang="ts">
-  // A creator's uploads in numbered pages of 50 (2026/11/30, instead of Load more): the page in
-  // the address (?page=) renders with the load; another page, or New, is fetched here. The page
+  // A creator's uploads in numbered pages of UPLOAD_ROWS whole rows (2026/11/30, instead of Load more; rows
+  // 2026/12/05, as browse): the page size is the grid's measured columns x rows. The page in the address
+  // (?page=) renders with the load, which asks for the widest layout's worth on page 1 and is cut to whole
+  // rows here; another page, New, or a change of columns is fetched here. The page
   // keys this on the creator, so a new creator starts from scratch (no reset effect). The tiles
   // get the tile menu: add to your sets, and Delete emote for who may delete it.
   import { goto } from '$app/navigation';
@@ -10,7 +12,8 @@
   import { ApiError, gql } from '$lib/api';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import Pagination from '$lib/components/Pagination.svelte';
-  import { pageCount, readPage, UPLOADS_PER_PAGE as PER_PAGE } from '$lib/components/pagination';
+  import { pageCount, readPage } from '$lib/components/pagination';
+  import { columnsFor, DEFAULT_COLUMNS, pageHolding, perPageFor, shownPerPage, tileSpec, UPLOAD_ROWS, uploadColumns } from '$lib/components/browse/params';
   import { deleteRule, type MenuExtras } from '$lib/components/browse/menu-extras.svelte';
   import State from '$lib/components/State.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -21,7 +24,14 @@
   import { SEARCH_BY_OWNER } from '$lib/queries';
 
   type Sort = 'top' | 'new';
-  let { id, name, first, total: firstTotal, firstPage = 1 }: { id: string; name: string; first: CardEmote[]; total: number; firstPage?: number } = $props();
+  let {
+    id,
+    name,
+    first,
+    total: firstTotal,
+    firstPage = 1,
+    firstPerPage,
+  }: { id: string; name: string; first: CardEmote[]; total: number; firstPage?: number; firstPerPage: number } = $props();
 
   let sort = $state<Sort>('top');
   // What is shown: the sort and page it is for, its emotes and the total the API counted.
@@ -29,30 +39,44 @@
   let shownFor = $state({ sort: 'top' as Sort, page: firstPage });
   let items = $state.raw<CardEmote[]>(untrack(() => first));
   let total = $state(untrack(() => firstTotal));
+  // How many emotes `items` was asked for (the load's page size, or the grid's after a fetch here).
+  let loadedPer = $state(untrack(() => firstPerPage));
+  // Whether a page was fetched here: until then `items` is the load's, read at a guessed page size.
+  let fetched = false;
+  // The columns the grid makes now (null until measured).
+  let cols = $state<number | null>(null);
   let loading = $state(false);
   let failed = $state('');
   const gone = new SvelteSet<string>();
 
-  const last = $derived(pageCount(total, PER_PAGE));
+  // What the page shows of `items`: a first page loaded for more columns than the grid makes is cut to whole rows
+  // here, not asked for again. Until the grid is measured a typical width stands in.
+  const shownPer = $derived(shownPerPage(shownFor.page, loadedPer, perPageFor(cols ?? DEFAULT_COLUMNS, UPLOAD_ROWS)));
+  // The page size to be at: the measured columns x rows (what is shown until they are known).
+  const want = $derived(cols == null ? shownPer : perPageFor(cols, UPLOAD_ROWS));
+  const last = $derived(pageCount(total, want));
   // The page the address asks for (clamped once the total is known).
   const wanted = $derived(readPage(page.url.searchParams.get('page'), last));
 
   // The in-page filter looks through this page.
   let filter = $state('');
   const needle = $derived(filter.trim().toLowerCase());
-  const visible = $derived(items.filter((e) => !gone.has(e.id)));
+  const visible = $derived(items.filter((e) => !gone.has(e.id)).slice(0, shownPer));
   const shown = $derived(needle ? visible.filter((e) => e.name.toLowerCase().includes(needle)) : visible);
 
   const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Couldn’t load uploads. Try again.');
 
   async function load(s: Sort, p: number, quiet = false) {
+    const per = want;
     if (!quiet) loading = true;
     failed = '';
     try {
-      const got = (await gql(SEARCH_BY_OWNER, { owner: id, page: p, perPage: PER_PAGE, sort: s === 'new' ? 'NEW' : 'TOP' })).searchEmotes;
-      if (s !== sort || p !== wanted) return; // moved on while this loaded
+      const got = (await gql(SEARCH_BY_OWNER, { owner: id, page: p, perPage: per, sort: s === 'new' ? 'NEW' : 'TOP' })).searchEmotes;
+      if (s !== sort || p !== wanted || per !== want) return; // moved on (or resized) while this loaded
       items = got.items.filter((e) => !gone.has(e.id));
       total = got.total;
+      loadedPer = per;
+      fetched = true;
       shownFor = { sort: s, page: p };
     } catch (e) {
       failed = message(e);
@@ -61,12 +85,49 @@
     }
   }
 
-  // The address or the order changed: fetch that page.
+  // The address, the order or the page size changed: fetch that page. When only the size changed, the address
+  // moves first to the page holding the emote that was first (a replace, so Back skips it); a first page
+  // loaded for more than the grid needs is just cut, no fetch.
   $effect(() => {
     const s = sort;
     const p = wanted;
-    if (s === shownFor.sort && p === shownFor.page) return;
-    void untrack(() => load(s, p));
+    const per = want;
+    const sameSize = loadedPer === per || (shownFor.page === 1 && loadedPer > per);
+    if (s === shownFor.sort && p === shownFor.page && sameSize) return;
+    untrack(() => {
+      // The load's page was numbered by whoever made the link, at their size: it keeps its number.
+      if (fetched && s === shownFor.sort && p === shownFor.page) {
+        const holding = Math.min(pageHolding((p - 1) * shownPer, per), pageCount(total, per));
+        if (holding !== p) {
+          void goto(hrefFor(holding), { noScroll: true, keepFocus: true, replaceState: true });
+          return;
+        }
+      }
+      void load(s, p);
+    });
+  });
+
+  // Measure the columns the grid makes: its own track count when it is drawn, else from the width.
+  $effect(() => {
+    const el = top;
+    if (!el) return;
+    const measure = () => {
+      const grid = el.querySelector('ul.grid');
+      const tracks = grid ? getComputedStyle(grid).gridTemplateColumns : '';
+      let n = tracks && tracks !== 'none' ? tracks.trim().split(/\s+/).length : 0;
+      if (!n && el.clientWidth) {
+        const tile = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--emote-tile')) || undefined;
+        const { min, gap } = tileSpec(window.innerWidth, tile);
+        n = columnsFor(el.clientWidth, min, gap);
+      }
+      if (!n) return;
+      cols = n;
+      uploadColumns.set(n);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   });
 
   let top = $state<HTMLElement>();
@@ -144,7 +205,7 @@
       <EmoteGrid items={shown} creator={false} eager={12} label="Emotes by {name}" menu={extras} />
     </div>
   {/if}
-  <div class="foot"><Pagination page={shownFor.page} {last} href={hrefFor} onpage={toPage} busy={loading} {total} perPage={PER_PAGE} label="Upload pages" /></div>
+  <div class="foot"><Pagination page={shownFor.page} last={pageCount(total, shownPer)} href={hrefFor} onpage={toPage} busy={loading} {total} perPage={shownPer} label="Upload pages" /></div>
 </section>
 
 <style>

@@ -55,10 +55,13 @@ export function columnsFor(width: number, tileMin: number, gap: number): number 
   return Math.max(1, Math.floor((width + gap) / (tileMin + gap)));
 }
 
-/** Emotes a page holds for `columns` columns: ROWS whole rows, never more than the API's page. */
-export function perPageFor(columns: number): number {
+/** Rows of tiles on every page of a creator's uploads (the profile grid; same whole-row rule as the browse page). */
+export const UPLOAD_ROWS = 5;
+
+/** Emotes a page holds for `columns` columns: `rows` whole rows (ROWS unless said), never more than the API's page. */
+export function perPageFor(columns: number, rows = ROWS): number {
   const c = Number.isFinite(columns) ? Math.floor(columns) : 1;
-  return Math.min(MAX_COLUMNS, Math.max(1, c)) * ROWS;
+  return Math.min(Math.floor(MAX_PER_PAGE / rows), Math.max(1, c)) * rows;
 }
 
 /** What the layout puts beside the grid, as the CSS has it (routes/search +page.svelte): the page padding, and from 900px the set rail (248 + 24 gap) and from 1100px the tray (--aside-w 300 + 24 gap). Only a signed-in viewer has the rail and the tray; a folded tray is 44px. */
@@ -111,14 +114,19 @@ export function pageHolding(index: number, perPage: number): number {
   return Math.min(MAX_PAGES, Math.floor(Math.max(0, index) / Math.max(1, perPage)) + 1);
 }
 
-/** What the grid measured: the load asks for `perPageFor` this many columns. Set in the browser only. */
-let measured: number | null = null;
-export const gridColumns = {
-  get: () => measured,
-  set: (n: number | null) => {
-    measured = n;
-  },
-};
+/** What a grid measured: the load asks for `perPageFor` this many columns. Set in the browser only. */
+function columnStore() {
+  let measured: number | null = null;
+  return {
+    get: () => measured,
+    set: (n: number | null) => {
+      measured = n;
+    },
+  };
+}
+/** The browse grid's columns, and the columns of a creator's uploads grid (it sits in a narrower layout). */
+export const gridColumns = columnStore();
+export const uploadColumns = columnStore();
 /** The deepest numbered page the API serves (`paging::MAX_PAGE`). */
 export const MAX_PAGES = 1000;
 /** The API looks at ten tags at most. */

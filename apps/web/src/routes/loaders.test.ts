@@ -13,7 +13,7 @@ vi.mock('$lib/components/emote/data', () => ({
 
 const { ApiError } = await import('$lib/api');
 const { SEARCH, SEARCH_BY_OWNER, ACCOUNT_PROFILE, ACCOUNT_COSMETICS, EMOTE, PUBLIC_SET, SHOP_ITEMS } = await import('$lib/queries');
-const { ROWS, gridColumns, perPageFor } = await import('$lib/components/browse/params');
+const { ROWS, UPLOAD_ROWS, MAX_COLUMNS, gridColumns, uploadColumns, perPageFor } = await import('$lib/components/browse/params');
 const PER_PAGE = perPageFor(6);
 
 const fetch = vi.fn() as unknown as typeof globalThis.fetch;
@@ -144,6 +144,28 @@ describe('/users/[id]', () => {
       expect(e).toMatchObject({ status: 308, location: '/users/U%201?s=cosmetics' });
     }
     expect(gql).not.toHaveBeenCalled();
+  });
+
+  it('asks for five rows: the widest first page, then the measured columns', async () => {
+    gql.mockImplementation(async (doc: unknown) =>
+      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } } : doc === ACCOUNT_PROFILE ? { accountProfile: null } : { accountCosmetics: [] },
+    );
+    const load = await page();
+    const asked = () => gql.mock.calls.find(([d]) => d === SEARCH_BY_OWNER)?.[1];
+    const first = await call(load, { params: { id: 'U1' } });
+    expect(asked()).toMatchObject({ page: 1, perPage: perPageFor(MAX_COLUMNS, UPLOAD_ROWS) });
+    expect(first.uploadsPerPage).toBe(MAX_COLUMNS * UPLOAD_ROWS);
+    gql.mockClear();
+    await call(load, { params: { id: 'U1' }, url: at('/users/U1?page=3') });
+    expect(asked()).toMatchObject({ page: 3, perPage: 8 * UPLOAD_ROWS });
+    gql.mockClear();
+    uploadColumns.set(6);
+    await call(load, { params: { id: 'U1' }, url: at('/users/U1?page=3') });
+    expect(asked()).toMatchObject({ page: 3, perPage: 6 * UPLOAD_ROWS });
+    gql.mockClear();
+    await call(load, { params: { id: 'U1' } });
+    expect(asked()).toMatchObject({ page: 1, perPage: 6 * UPLOAD_ROWS });
+    uploadColumns.set(null);
   });
 
   it('asks for the person’s emotes, profile and look by the id in the address', async () => {

@@ -285,7 +285,7 @@
         {#key data.id}<Lazy accountId={data.id} name={data.creator.displayName} canUpload={relation.perms.has('EMOTE_UPLOAD')} />{/key}
       {:else}
         {#key data.id}
-          <Uploads id={data.id} {name} first={data.items} total={data.total} firstPage={data.uploadsPage} />
+          <Uploads id={data.id} {name} first={data.items} total={data.total} firstPage={data.uploadsPage} firstPerPage={data.uploadsPerPage} />
         {/key}
       {/if}
       <AdminLink accountId={data.id} />
