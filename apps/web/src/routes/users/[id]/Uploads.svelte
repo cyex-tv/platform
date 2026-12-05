@@ -41,6 +41,8 @@
   let total = $state(untrack(() => firstTotal));
   // How many emotes `items` was asked for (the load's page size, or the grid's after a fetch here).
   let loadedPer = $state(untrack(() => firstPerPage));
+  // Whether a page was fetched here: until then `items` is the load's, read at a guessed page size.
+  let fetched = false;
   // The columns the grid makes now (null until measured).
   let cols = $state<number | null>(null);
   let loading = $state(false);
@@ -74,6 +76,7 @@
       items = got.items.filter((e) => !gone.has(e.id));
       total = got.total;
       loadedPer = per;
+      fetched = true;
       shownFor = { sort: s, page: p };
     } catch (e) {
       failed = message(e);
@@ -92,7 +95,8 @@
     const sameSize = loadedPer === per || (shownFor.page === 1 && loadedPer > per);
     if (s === shownFor.sort && p === shownFor.page && sameSize) return;
     untrack(() => {
-      if (s === shownFor.sort && p === shownFor.page) {
+      // The load's page was numbered by whoever made the link, at their size: it keeps its number.
+      if (fetched && s === shownFor.sort && p === shownFor.page) {
         const holding = Math.min(pageHolding((p - 1) * shownPer, per), pageCount(total, per));
         if (holding !== p) {
           void goto(hrefFor(holding), { noScroll: true, keepFocus: true, replaceState: true });

@@ -3,13 +3,15 @@
   // note in the tile's corner), each tile opening its edit page. Others see the public Uploads.
   // An editor with Manage on the account (ADR 0014) gets the same list of the owner's emotes
   // (`accountId`, through accountEmotes), and Upload links to "Upload as" them when they may.
-  // Numbered pages of 50 (?page=, 2026/11/30), and the tile menu with Delete emote (asked first).
+  // Numbered pages (?page=, 2026/11/30) of UPLOAD_ROWS whole rows of the columns the grid makes
+  // (2026/12/05, as browse), and the tile menu with Delete emote (asked first).
   import { onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page as here } from '$app/state';
   import { gql } from '$lib/api';
   import Pagination from '$lib/components/Pagination.svelte';
-  import { pageCount, readPage, UPLOADS_PER_PAGE as PER_PAGE } from '$lib/components/pagination';
+  import { pageCount, readPage } from '$lib/components/pagination';
+  import { columnsFor, DEFAULT_COLUMNS, pageHolding, perPageFor, tileSpec, UPLOAD_ROWS, uploadColumns } from '$lib/components/browse/params';
   import { deleteRule, type MenuExtras } from '$lib/components/browse/menu-extras.svelte';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import type { CardEmote } from '$lib/components/EmoteTile.svelte';
@@ -44,7 +46,13 @@
 
   // The page shown, and the one the address asks for (clamped once the total is known).
   let shownPage = $state(0);
-  const last = $derived(pageCount(total, PER_PAGE));
+  // The columns the grid makes (measured below; what it measured last time until then), the page
+  // size that gives, the size the shown page was read at, and what was last asked for.
+  let cols = $state<number | null>(uploadColumns.get());
+  const per = $derived(perPageFor(cols ?? DEFAULT_COLUMNS, UPLOAD_ROWS));
+  let loadedPer = $state(0);
+  let asked = { page: 0, per: 0 };
+  const last = $derived(pageCount(total, per));
   const wanted = $derived(readPage(here.url.searchParams.get('page'), first ? undefined : last));
 
   // Deleted here: kept out of any page that loads afterwards, in case it was read before the
@@ -52,15 +60,18 @@
   const gone = new Set<string>();
 
   async function load(p: number, quiet = false) {
+    const size = per;
+    asked = { page: p, per: size };
     if (!quiet) busy = true;
     problem = '';
     try {
       const r = accountId
-        ? (await gql(ACCOUNT_EMOTES, { accountId, page: p, perPage: PER_PAGE })).accountEmotes
-        : (await gql(MY_EMOTES, { page: p, perPage: PER_PAGE })).myEmotes;
+        ? (await gql(ACCOUNT_EMOTES, { accountId, page: p, perPage: size })).accountEmotes
+        : (await gql(MY_EMOTES, { page: p, perPage: size })).myEmotes;
       items = r.items.filter((e) => !gone.has(e.id));
       total = r.total;
       shownPage = p;
+      loadedPer = size;
     } catch (e) {
       problem = e instanceof Error ? e.message : 'Couldn’t load uploads. Try again.';
     } finally {
@@ -69,12 +80,39 @@
     }
   }
   const more = () => load(wanted);
-  // Back and forward (or a page link) change the address: read that page.
+  // Back and forward (or a page link) change the address: read that page. So does a change of
+  // columns: the address first moves to the page holding the emote that was first (a replace, so
+  // Back skips it).
   $effect(() => {
     const p = wanted;
-    if (untrack(() => first || busy) || p === untrack(() => shownPage)) return;
-    void untrack(() => load(p));
+    const size = per;
+    if (first || busy) return;
+    untrack(() => {
+      if (p === asked.page && size === asked.per) return;
+      if (p === shownPage && size !== loadedPer) {
+        const holding = Math.min(pageHolding((p - 1) * loadedPer, size), pageCount(total, size));
+        if (holding !== p) return void goto(hrefFor(holding), { noScroll: true, keepFocus: true, replaceState: true });
+      }
+      void load(p);
+    });
   });
+
+  // The columns the grid makes: its own track count when it is drawn, else from the width.
+  let box = $state<HTMLElement>();
+  function measure() {
+    if (!box) return;
+    const grid = box.querySelector('ul.grid');
+    const tracks = grid ? getComputedStyle(grid).gridTemplateColumns : '';
+    let n = tracks && tracks !== 'none' ? tracks.trim().split(/\s+/).length : 0;
+    if (!n && box.clientWidth) {
+      const tile = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--emote-tile')) || undefined;
+      const { min, gap } = tileSpec(window.innerWidth, tile);
+      n = columnsFor(box.clientWidth, min, gap);
+    }
+    if (!n) return;
+    cols = n;
+    uploadColumns.set(n);
+  }
 
   let top = $state<HTMLElement>();
   const hrefFor = (p: number) => {
@@ -118,10 +156,16 @@
   const canImport = $derived(!!sources?.some((s) => s.available));
   const importWhy = $derived(sources && sources.length && !canImport ? sources.map((s) => `${s.name}: ${whyNot(s)}`).join(' ') : '');
   onMount(() => {
-    if (accountId) return void more();
-    first = true;
-    const asked = gql(IMPORT_SOURCES, {}).then((r) => (sources = r.importSources)).catch(() => (sources = []));
-    void Promise.all([asked, more()]);
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (box) ro.observe(box);
+    if (accountId) void more();
+    else {
+      first = true;
+      const sourcesAsked = gql(IMPORT_SOURCES, {}).then((r) => (sources = r.importSources)).catch(() => (sources = []));
+      void Promise.all([sourcesAsked, more()]);
+    }
+    return () => ro.disconnect();
   });
 
   // Only what needs attention gets a note; approved emotes are the normal case.
@@ -141,8 +185,9 @@
 </PageHead>
 {#if importWhy && !first}<p class="why">Importing from other platforms isn’t possible right now. {importWhy}</p>{/if}
 
+<div bind:this={box}>
 {#if first}
-  <EmoteGrid items={[]} loading skeletons={12} creator={false} />
+  <EmoteGrid items={[]} loading skeletons={per} creator={false} />
 {:else if problem && !items.length}
   <Problem cause="server" onretry={more} />
 {:else if !items.length}
@@ -155,8 +200,9 @@
     <EmoteGrid {items} creator={false} eager={12} label={accountId ? `${clean(name)}’s emotes` : 'Your emotes'} href={(e) => `/me/emotes/${e.id}`} {note} menu={extras} />
   </div>
   {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
-  <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} {total} perPage={PER_PAGE} label="Upload pages" /></div>
+  <div class="foot"><Pagination page={shownPage || wanted} {last} href={hrefFor} onpage={toPage} {busy} {total} perPage={per} label="Upload pages" /></div>
 {/if}
+</div>
 
 <style>
   /* Upload stays where it is when Import appears: the row grows away from it (left on wide screens). */
