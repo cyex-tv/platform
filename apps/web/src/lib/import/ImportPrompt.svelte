@@ -1,9 +1,11 @@
 <script lang="ts">
-  // The sign-up prompt (ADR 0043): once signed in, when the import prompt wasn't dismissed yet and
-  // some platform has emotes of yours to bring in, a small dialog offers to import them. Import
-  // opens the import dialog; Not now, Esc or a click outside only close it. Either way it is
-  // dismissed for good (`dismissImportPrompt`): the profile's "Import from other platforms" stays.
-  // Nothing to import: it never shows (and isn't dismissed, so it can show once there is).
+  // The sign-up prompt (ADR 0043): on an account's first sign-in ever, when some platform has
+  // emotes of theirs to bring in, a small dialog offers to import them. It is asked once per
+  // account, not per browser (owner rule, 2026/12/05): the account keeps that it was settled
+  // (`dismissImportPrompt`) from the moment the dialog opens, and also when every platform
+  // answered and there is nothing to import, so another device, cleared cookies or emotes
+  // uploaded elsewhere later never bring it up. The API also counts it as seen for any account
+  // older than a day. The profile's "Import from other platforms" stays.
   import { onMount, tick } from 'svelte';
   import { gql } from '$lib/api';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -29,7 +31,12 @@
       const seen = session.me?.importPromptSeen ?? true;
       if (seen || gone) return;
       const sources = (await gql(IMPORT_SOURCES, {})).importSources;
-      if (gone || !shouldPrompt(seen, sources)) return;
+      if (gone) return;
+      if (!shouldPrompt(seen, sources)) {
+        // Every platform answered and has nothing: settled. One that couldn't be reached may still have some.
+        if (!sources.some((s) => s.reason === 'PROVIDER_UNAVAILABLE')) dismiss();
+        return;
+      }
       text = promptText(sources);
       wanted = true;
     })().catch(() => {});
@@ -43,6 +50,8 @@
       // Another pop-up is open (the upload dialog, sign-in): not now; it asks again on the next page.
       if (stale || shown || document.querySelector('dialog[open]')) return;
       shown = true;
+      // Settled as it opens: closing the tab on it doesn't bring it back on the next sign-in.
+      dismiss();
       dlg?.open();
     });
     return () => (stale = true);
@@ -62,7 +71,7 @@
   }
 </script>
 
-<Dialog bind:this={dlg} title="Import your emotes" describedby="import-prompt-text" onclose={dismiss}>
+<Dialog bind:this={dlg} title="Import your emotes" describedby="import-prompt-text">
   <p id="import-prompt-text" class="text">{text} Bring them over?</p>
   <p class="fine">You pick what comes. Their statuses on those platforms carry over where they can.</p>
   {#snippet footer()}

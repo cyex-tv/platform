@@ -91,6 +91,17 @@ describe('the sign-up prompt', () => {
     render(ImportPrompt);
     expect(await screen.findByText('We found 4 emotes you uploaded on 7TV and 2 on FFZ. Bring them over?')).toBeTruthy();
     expect(dialogOpen()).toBeTruthy();
+    // Settled as it opens, not when it is closed: closing the tab on it doesn't bring it back.
+    expect(calls('DismissImportPrompt').length).toBe(1);
+    expect(session.me!.importPromptSeen).toBe(true);
+  });
+
+  it('is settled without showing when every platform answered and there is nothing to import', async () => {
+    sources = [src('SEVEN_TV', '7TV', { importable: 0, alreadyImported: 3 }), src('BTTV', 'BTTV', { available: false, reason: 'NOT_LINKED' }), src('FFZ', 'FFZ', { available: false, reason: 'NO_ACCOUNT' })];
+    render(ImportPrompt);
+    await waitFor(() => expect(calls('DismissImportPrompt').length).toBe(1));
+    expect(dialogOpen()).toBeNull();
+    expect(session.me!.importPromptSeen).toBe(true);
   });
 
   it('never shows once dismissed', async () => {
@@ -102,8 +113,8 @@ describe('the sign-up prompt', () => {
     expect(calls('ImportSources').length).toBe(0);
   });
 
-  it('never shows with nothing to import, and isn’t dismissed then', async () => {
-    sources = [src('SEVEN_TV', '7TV', { importable: 0, alreadyImported: 3 }), src('FFZ', 'FFZ', { available: false, message: 'Down.' })];
+  it('never shows with nothing to import, and isn’t settled while a platform didn’t answer', async () => {
+    sources = [src('SEVEN_TV', '7TV', { importable: 0, alreadyImported: 3 }), src('FFZ', 'FFZ', { available: false, reason: 'PROVIDER_UNAVAILABLE', message: 'Down.' })];
     render(ImportPrompt);
     await waitFor(() => expect(calls('ImportSources').length).toBe(1));
     await new Promise((r) => setTimeout(r, 0));

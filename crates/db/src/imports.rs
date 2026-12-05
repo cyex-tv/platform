@@ -260,15 +260,27 @@ pub async fn set_carried_status(
     Ok(())
 }
 
-/// Whether the account has dismissed the website's import prompt.
+/// How long after sign-up the website may still offer the import (`prompt_seen`).
+pub const PROMPT_WINDOW_HOURS: i32 = 24;
+
+/// Whether the website's import prompt is over for the account: it was shown or settled once, or
+/// the account is older than [`PROMPT_WINDOW_HOURS`]. The prompt belongs to signing up, so an
+/// account that never got it (made before the import existed, or its first visit never reached a
+/// page that shows it) isn't asked on some later sign-in, on another device or after its cookies
+/// were cleared.
 pub async fn prompt_seen(conn: &mut PgConnection, account_id: Uuid) -> DbResult<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT import_prompt_seen FROM account_prefs WHERE account_id = $1")
-            .bind(account_id)
-            .fetch_optional(conn)
-            .await?
-            .unwrap_or(false),
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(p.import_prompt_seen, false)
+                OR a.created_at < now() - make_interval(hours => $2)
+         FROM accounts a
+         LEFT JOIN account_prefs p ON p.account_id = a.id
+         WHERE a.id = $1",
     )
+    .bind(account_id)
+    .bind(PROMPT_WINDOW_HOURS)
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(true))
 }
 
 pub async fn set_prompt_seen(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
