@@ -25,12 +25,16 @@
     /** Whether the editor's paint was changed by hand (opening a result would replace that work). */
     edited: boolean;
     onopen: (g: Generated) => void;
+    /** The generated paint on show changed (null while there is none): the studio's Save saves it. */
+    onshown?: (g: Generated | null) => void;
   };
-  let { PL, active, reduced, name, onname, edited, onopen }: Props = $props();
+  let { PL, active, reduced, name, onname, edited, onopen, onshown }: Props = $props();
 
   const QUICK = ['#E5484D', '#F76B15', '#FFC53D', '#2FBF71', '#12A594', '#2F6BFF', '#8E4EC6', '#D6409F', '#FFFFFF', '#1C1C1F'];
   const STYLE_LABEL: Record<string, string> = { any: 'Any', linear: 'Linear', radial: 'Radial', conic: 'Conic', stripes: 'Stripes', mesh: 'Mesh', clouds: 'Clouds', waves: 'Waves', plasma: 'Plasma' };
-  const HISTORY_MAX = 12;
+  // The history keeps the 50 most recent results and shows 10 of them until it is opened up.
+  const HISTORY_MAX = 50;
+  const HISTORY_SHOWN = 10;
 
   let settings = $state<GenSettings>(defaultSettings());
   type Entry = { key: number; g: Generated; thumb: string; locked: boolean };
@@ -41,7 +45,10 @@
   let playing = $state(true);
   let confirmOpen = $state(false);
   let status = $state<string | null>(null);
+  let allHistory = $state(false);
   let key = 0;
+  // Folded, the strip holds the newest ones, the locked ones and the one on show.
+  const shownHistory = $derived(allHistory ? history : history.filter((e, i) => i < HISTORY_SHOWN || e.locked || e.key === current?.key));
 
   const pct = $derived(percentages(settings.colours.map((c) => c.weight)));
   const styles = $derived(settings.type === 'static' ? STATIC_STYLES : ANIM_STYLES);
@@ -131,13 +138,14 @@
     history = trim([entry, ...history]);
     show(entry);
   }
-  // At most 12 unlocked results; locked ones always stay.
+  // At most 50 unlocked results; locked ones always stay.
   function trim(list: Entry[]): Entry[] {
     let unlocked = 0;
     return list.filter((e) => e.locked || ++unlocked <= HISTORY_MAX);
   }
   function show(e: Entry) {
     current = e;
+    onshown?.(e.g);
     confirmOpen = false;
     if (e.g.type === 'animated') void renderAnim(e.g.doc);
   }
@@ -287,7 +295,7 @@
           <p class="ps-hint">Generated paints appear here. Lock one to keep it while you try more.</p>
         {:else}
           <ul class="ps-gen-hist" aria-label="Generated paints">
-            {#each history as e (e.key)}
+            {#each shownHistory as e (e.key)}
               <li>
                 <button type="button" class="ps-gen-thumb" aria-current={current?.key === e.key ? 'true' : undefined} aria-label="{e.g.type === 'animated' ? 'Animated' : 'Static'} paint, seed {e.g.seed}{e.locked ? ', locked' : ''}" title="Seed {e.g.seed}" onclick={() => restore(e)}>
                   <span class="ps-gen-sw" style={e.thumb}></span>
@@ -297,6 +305,13 @@
               </li>
             {/each}
           </ul>
+          {#if history.length > shownHistory.length || allHistory}
+            <div>
+              <button type="button" class="ui-btn ghost small" aria-expanded={allHistory} onclick={() => (allHistory = !allHistory)}>
+                {allHistory ? `Show the last ${HISTORY_SHOWN}` : `Show all ${history.length}`}
+              </button>
+            </div>
+          {/if}
         {/if}
       </div>
     </section>
