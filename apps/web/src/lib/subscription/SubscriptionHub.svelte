@@ -10,9 +10,9 @@
   import State from '$lib/components/State.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { clean, dateTime } from '$lib/format';
+  import { clean, date, dateTime } from '$lib/format';
   import Confirm from '$lib/tool/Confirm.svelte';
-  import { cancel, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
+  import { cancel, changePlan, keepPlan, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
   import { daysText, hasPrice, hubOf, offerOf, offerPrice, planName } from './hub';
   import LadderProgress from './LadderProgress.svelte';
@@ -64,6 +64,16 @@
     return null;
   });
 
+  // A switch between the plans at the next renewal: offered while the subscription renews on its
+  // own plan, with the other plan on offer; not during a free trial, a cancel or a failed payment.
+  const other = $derived(billing.plan === 'YEARLY' ? 'MONTHLY' : 'YEARLY');
+  const otherOffer = $derived(offerOf(billing, other));
+  const switchDate = $derived(billing.nextPlanAt ?? billing.renewsAt);
+  const canSwitch = $derived(billing.state === 'ACTIVE' && !!billing.plan && !billing.trial && !billing.nextPlan && !!otherOffer);
+  const switchNote = $derived(
+    `${hasPrice(otherOffer) ? `${planName(other)} is ${offerPrice(otherOffer)} ${other === 'YEARLY' ? 'a year' : 'a month'}. ` : ''}It starts at your next renewal${billing.renewsAt ? ` on ${date(billing.renewsAt)}` : ''}. Nothing is charged now.`,
+  );
+
   const showOffer = $derived(hub.canSubscribe && hub.key !== 'unavailable');
   // The second column: this month's cosmetics and the gifts, when there are any.
   const aside = $derived((hub.running && !!p?.currentCosmetics.length) || !!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
@@ -94,9 +104,19 @@
         <Section title="Your subscription" id="subscription-h">
           <FactRows items={facts} label="Subscription" />
           {#if note}<p class="note">{note}</p>{/if}
+          {#if billing.state === 'ACTIVE' && billing.nextPlan}
+            <p class="note">Switches to {planName(billing.nextPlan).toLowerCase()}{switchDate ? ` on ${date(switchDate)}` : ' at your next renewal'}.</p>
+          {/if}
           <div class="acts">
             {#if billing.state === 'CANCELING'}
               <button class="ui-btn primary" type="button" disabled={sub.busy} onclick={resume}>{sub.busy ? 'Resuming…' : 'Resume subscription'}</button>
+            {/if}
+            {#if billing.state === 'ACTIVE' && billing.nextPlan}
+              <button class="ui-btn secondary" type="button" disabled={sub.busy} onclick={keepPlan}>Keep {planName(billing.plan).toLowerCase()}</button>
+            {:else if canSwitch}
+              <Confirm tone="plain" wide label="Switch to {other.toLowerCase()}" confirm="Click again: {switchNote}" busy={sub.busy} onconfirm={() => changePlan(other)}>
+                {#snippet trigger(props)}<button class="ui-btn secondary" type="button" disabled={sub.busy} {...props}>Switch to {other.toLowerCase()}</button>{/snippet}
+              </Confirm>
             {/if}
             {#if hub.paid || billing.canManage}
               <button class="ui-btn secondary" type="button" disabled={sub.busy} onclick={openPortal}>Manage billing<Icon name="arrow-up-right" size={14} /><span class="sr-only"> (opens in a new tab)</span></button>

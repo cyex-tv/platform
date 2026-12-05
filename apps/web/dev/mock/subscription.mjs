@@ -7,7 +7,8 @@
 // MOCK_OFFERS=monthly (no yearly plan) | nogifts (gifts not set up) | noprices (Polar's prices unreadable)
 // MOCK_GIFT_FAIL=<error code> makes startGiftCheckout answer with it; MOCK_GIFT_END=expired|undeliverable|mismatch
 // ends a paid-for gift that way instead of paying it. Subscribing and gifting pay PADDLE_DELAY ms
-// after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag.
+// after the checkout is asked for, as the webhook would; cancel and resume flip the cancel flag; a plan switch is
+// kept as nextPlan until the renewal (changeSubscriptionPlan, keepSubscriptionPlan).
 import { ME_ID, OWNERS, OTHERS, PADDLE_DELAY, PAYMENT_PROVIDER } from './config.mjs';
 import { err } from './sets.mjs';
 
@@ -24,6 +25,7 @@ const SUB = {
   days: { trial: 14, active: 128, yearly: 400, canceling: 95, past_due: 70, gifted_paid: 128, ended: 190, lapsed: 190, gifted: 20 }[MODE] ?? 0,
   since: 0,
   pendingPlan: 'MONTHLY',
+  nextPlan: null, // a switch scheduled for the next renewal (changeSubscriptionPlan)
   trial: MODE === 'trial',
   trialDays: 0, // days of a free trial waiting for Polar to confirm it
 };
@@ -64,6 +66,7 @@ const paid = () => SUB.state === 'ACTIVE' || SUB.state === 'CANCELING' || SUB.st
 /** The subscription as the API's SubscriptionBilling. */
 export const billingOut = () => ({
   available: AVAILABLE, state: SUB.state, plan: paid() ? SUB.plan : null,
+  nextPlan: SUB.state === 'ACTIVE' ? SUB.nextPlan : null, nextPlanAt: SUB.state === 'ACTIVE' && SUB.nextPlan ? iso(SUB.paidUntil) : null,
   paidUntil: paid() ? iso(SUB.paidUntil) : null, renewsAt: SUB.state === 'ACTIVE' ? iso(SUB.paidUntil) : null,
   canManage: SUB.state !== 'NONE', trial: SUB.trial && paid(), offers: offers(), giftOffers: giftOffers(),
 });
@@ -103,6 +106,7 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.since = 0;
     SUB.state = 'ACTIVE';
     SUB.plan = SUB.pendingPlan;
+    SUB.nextPlan = null;
     SUB.trial = SUB.trialDays > 0;
     // A free trial's days run first; the first payment comes when they end.
     SUB.paidUntil = Date.now() + (SUB.trial ? SUB.trialDays : SUB.plan === 'YEARLY' ? 365 : 30) * DAY;
@@ -129,6 +133,19 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.state = has('cancelSubscription') ? 'CANCELING' : 'ACTIVE';
     return { data: has('cancelSubscription') ? { cancelSubscription: billingOut() } : { resumeSubscription: billingOut() } };
   }
+  if (has('changeSubscriptionPlan') || has('keepSubscriptionPlan')) {
+    if (!paid()) return err('There is no subscription to change.', 'no_subscription');
+    if (SUB.state === 'CANCELING') return err('Resume your subscription first, then change the plan.', 'subscription_canceling');
+    if (SUB.state === 'PAST_DUE') return err('Your last payment didn’t go through. Fix it first, then change the plan.', 'subscription_past_due');
+    if (has('changeSubscriptionPlan')) {
+      const plan = v.plan ?? 'MONTHLY';
+      if (!offers().some((o) => o.plan === plan)) return err('That plan isn’t available. Pick another one.', 'plan_unavailable');
+      SUB.nextPlan = plan === SUB.plan ? null : plan;
+      return { data: { changeSubscriptionPlan: billingOut() } };
+    }
+    SUB.nextPlan = null;
+    return { data: { keepSubscriptionPlan: billingOut() } };
+  }
   if (has('subscriptionPortal')) return SUB.state === 'NONE' ? err('There is no subscription to change.', 'no_subscription') : { data: { subscriptionPortal: 'https://polar.sh/mock/portal' } };
   if (has('myReceivedGifts')) return { data: { myReceivedGifts: RECEIVED.slice(0, Math.min(50, v.limit ?? 20)) } };
   if (has('mySentGifts')) {
@@ -149,5 +166,5 @@ const subAnswer = (q, v, session, has, signedOut) => {
   return null;
 };
 
-export const SUBSCRIPTION_FIELDS = /\b(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|subscriptionPortal|myReceivedGifts|mySentGifts|startGiftCheckout)\b/;
+export const SUBSCRIPTION_FIELDS = /\b(mySubscription|startSubscriptionCheckout|cancelSubscription|resumeSubscription|changeSubscriptionPlan|keepSubscriptionPlan|subscriptionPortal|myReceivedGifts|mySentGifts|startGiftCheckout)\b/;
 export { subAnswer };

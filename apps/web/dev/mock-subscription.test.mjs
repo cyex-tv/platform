@@ -105,6 +105,21 @@ describe('mock subscribing, cancelling and resuming', () => {
   });
 });
 
+describe('mock plan switch at the renewal', () => {
+  it('schedules, takes back, and is refused while cancelling', async () => {
+    const { ask } = await mock({ MOCK_SUBSCRIPTION: 'active' });
+    const next = async () => (await ask('mySubscription')).data.mySubscription;
+    expect((await ask('changeSubscriptionPlan', { plan: 'YEARLY' })).data.changeSubscriptionPlan).toMatchObject({ plan: 'MONTHLY', nextPlan: 'YEARLY' });
+    expect((await next()).nextPlanAt).toBeTruthy();
+    expect((await ask('keepSubscriptionPlan')).data.keepSubscriptionPlan.nextPlan).toBeNull();
+    await ask('changeSubscriptionPlan', { plan: 'YEARLY' });
+    // The plan it has already: the scheduled switch is cleared.
+    expect((await ask('changeSubscriptionPlan', { plan: 'MONTHLY' })).data.changeSubscriptionPlan.nextPlan).toBeNull();
+    await ask('cancelSubscription');
+    expect((await ask('changeSubscriptionPlan', { plan: 'YEARLY' })).errors[0].extensions.code).toBe('subscription_canceling');
+  });
+});
+
 describe('the cosmetics mock follows the subscription mock', () => {
   it.each([
     ['none', false],
