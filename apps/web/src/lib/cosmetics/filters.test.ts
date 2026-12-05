@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BADGE_OPTIONS, PAINT_OPTIONS, badgeFacts, hueOf, offered, paintFacts, paintHues, passes, toggled } from './filters';
+import { NO_FILTER, badgeFacts, countOf, hueOf, huesOf, monthLabel, monthsOf, paintFacts, paintHues, passes, toggled, type Filter } from './filters';
 
-const held = { locked: false, reward: false };
-const paint = (over: Record<string, unknown> = {}) => ({ kind: 'LINEAR_GRADIENT', color: null, stops: [], shadows: [], image: null, requiresSubscription: false, ...over });
+// Noon, so the day is the same in every time zone the tests run in.
+const at = (day: string) => `${day}T12:00:00.000Z`;
+const paint = (over: Record<string, unknown> = {}) => ({ kind: 'LINEAR_GRADIENT', color: null, stops: [], image: null, createdAt: at('2026-11-17'), ...over });
 const stops = (...c: string[]) => c.map((color) => ({ color }));
 
 describe('colour families', () => {
@@ -26,43 +27,59 @@ describe('colour families', () => {
 });
 
 describe('what a cosmetic is', () => {
-  it('a paint is solid, a gradient or an image, with its effects and how it is held', () => {
-    expect([...paintFacts(paint({ color: '#FF0000', stops: stops('#FF0000') }), held)]).toEqual(['red', 'solid', 'usable']);
-    const g = paintFacts(paint({ stops: stops('#FF0000', '#3BA7FF'), shadows: [{}], requiresSubscription: true }), { locked: true, reward: true });
-    expect([...g]).toEqual(['red', 'blue', 'gradient', 'shadow', 'locked', 'subscriber', 'reward']);
-    expect(paintFacts(paint({ kind: 'IMAGE', color: '#FF7A45', image: { animated: true } }), held).has('animated')).toBe(true);
-    expect(paintFacts(paint({ kind: 'IMAGE', image: { animated: false } }), held).has('image')).toBe(true);
+  it('a paint has its colours, its release day and whether its picture moves', () => {
+    expect(paintFacts(paint({ stops: stops('#FF0000', '#3BA7FF'), createdAt: at('2026-10-03') }))).toEqual({ hues: ['red', 'blue'], day: '2026-10-03', animated: false });
+    expect(paintFacts(paint({ kind: 'IMAGE', color: '#FF7A45', image: { animated: true } })).animated).toBe(true);
+    // Only a picture paint moves: a gradient with a leftover picture doesn't.
+    expect(paintFacts(paint({ image: { animated: true } })).animated).toBe(false);
   });
 
-  it('a badge moves or stands still', () => {
-    expect([...badgeFacts({ image: { animated: true } }, held)]).toEqual(['animated', 'usable']);
-    expect([...badgeFacts({ image: null }, { locked: true, reward: false })]).toEqual(['still', 'locked']);
+  it('a badge has no colours', () => {
+    expect(badgeFacts({ image: { animated: true }, createdAt: at('2026-09-02') })).toEqual({ hues: [], day: '2026-09-02', animated: true });
+    expect(badgeFacts({ image: null, createdAt: 'not a date' })).toEqual({ hues: [], day: '', animated: false });
   });
 });
 
 describe('filtering', () => {
-  const red = paintFacts(paint({ stops: stops('#FF0000') }), held);
-  const blue = paintFacts(paint({ stops: stops('#3BA7FF', '#7B61FF'), shadows: [{}] }), held);
-  const both = paintFacts(paint({ stops: stops('#FF0000', '#3BA7FF') }), { locked: true, reward: false });
-  const all = [red, blue, both];
+  const red = paintFacts(paint({ stops: stops('#FF0000'), createdAt: at('2026-11-17') }));
+  const blue = paintFacts(paint({ stops: stops('#3BA7FF', '#7B61FF'), createdAt: at('2026-10-03') }));
+  const moving = paintFacts(paint({ kind: 'IMAGE', color: '#FF0000', image: { animated: true }, createdAt: at('2026-09-20') }));
+  const all = [red, blue, moving];
+  const pass = (f: Partial<Filter>) => all.map((x) => passes(x, { ...NO_FILTER, ...f }));
 
-  it('offers only what would change the list, and keeps what is picked', () => {
-    expect(offered(PAINT_OPTIONS, all, new Set()).map((o) => o.id)).toEqual(['red', 'blue', 'solid', 'gradient', 'shadow', 'usable', 'locked']);
-    expect(offered(PAINT_OPTIONS, [red], new Set())).toEqual([]);
-    expect(offered(PAINT_OPTIONS, [red], new Set(['pink'])).map((o) => o.id)).toEqual(['pink']);
-    expect(offered(BADGE_OPTIONS, [badgeFacts({}, held), badgeFacts({ image: { animated: true } }, held)], new Set()).map((o) => o.id)).toEqual(['animated', 'still']);
+  it('offers the colours and months the list has', () => {
+    expect(huesOf(all)).toEqual(['red', 'blue']);
+    expect(monthsOf(all)).toEqual(['2026-11', '2026-10', '2026-09']);
+    expect(monthLabel('2026-11')).toBe('2026/11');
   });
 
-  it('widens inside a group and narrows across groups', () => {
-    const pass = (...ids: string[]) => all.map((f) => passes(PAINT_OPTIONS, f, new Set(ids)));
-    expect(pass()).toEqual([true, true, true]);
-    expect(pass('red')).toEqual([true, false, true]);
-    expect(pass('red', 'blue')).toEqual([true, true, true]);
-    expect(pass('red', 'gradient')).toEqual([false, false, true]);
-    expect(pass('blue', 'shadow', 'usable')).toEqual([false, true, false]);
+  it('widens with more colours and narrows with the other filters', () => {
+    expect(pass({})).toEqual([true, true, true]);
+    expect(pass({ hues: new Set(['red']) })).toEqual([true, false, true]);
+    expect(pass({ hues: new Set(['red', 'blue']) })).toEqual([true, true, true]);
+    expect(pass({ hues: new Set(['red']), animated: true })).toEqual([false, false, true]);
+    expect(pass({ animated: true, month: '2026-11' })).toEqual([false, false, false]);
   });
 
-  it('toggles a pick', () => {
+  it('takes one month, or the timeframe once that is on', () => {
+    expect(pass({ month: '2026-10' })).toEqual([false, true, false]);
+    const range = { from: '2026-09-20', to: '2026-10-03' };
+    // Off: the range rests. On: the month rests, and both ends count.
+    expect(pass({ range })).toEqual([true, true, true]);
+    expect(pass({ timeframe: true, month: '2026-11', range })).toEqual([false, true, true]);
+    expect(pass({ timeframe: true, range: { from: '2026-10-04', to: null } })).toEqual([true, false, false]);
+    expect(pass({ timeframe: true, range: { from: null, to: '2026-09-30' } })).toEqual([false, false, true]);
+    expect(pass({ timeframe: true })).toEqual([true, true, true]);
+  });
+
+  it('counts the filters that are set', () => {
+    expect(countOf(NO_FILTER)).toBe(0);
+    expect(countOf({ ...NO_FILTER, timeframe: true })).toBe(0);
+    expect(countOf({ ...NO_FILTER, hues: new Set(['red', 'blue']), month: '2026-11', animated: true })).toBe(3);
+    expect(countOf({ ...NO_FILTER, timeframe: true, month: '2026-11' })).toBe(0);
+  });
+
+  it('toggles a colour', () => {
     expect([...toggled(new Set(['red']), 'blue')]).toEqual(['red', 'blue']);
     expect([...toggled(new Set(['red']), 'red')]).toEqual([]);
   });

@@ -28,6 +28,7 @@ export const BADGE_FIELDS = graphql(`
     name
     tooltip
     requiresSubscription
+    createdAt
     image {
       ...CosmeticImageFields
     }
@@ -40,6 +41,7 @@ export const PAINT_FIELDS = graphql(`
     name
     kind
     requiresSubscription
+    createdAt
     angle
     repeat
     shape

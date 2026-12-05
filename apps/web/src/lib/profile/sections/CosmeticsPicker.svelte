@@ -12,7 +12,7 @@
   import State from '$lib/components/State.svelte';
   import PickTile from './PickTile.svelte';
   import CosmeticFilters from '$lib/cosmetics/CosmeticFilters.svelte';
-  import { BADGE_OPTIONS, PAINT_OPTIONS, badgeFacts, offered, paintFacts, passes } from '$lib/cosmetics/filters';
+  import { NO_FILTER, badgeFacts, countOf, huesOf, monthsOf, paintFacts, passes, type Filter } from '$lib/cosmetics/filters';
   import { loadOwned, picked, type Owned } from '$lib/cosmetics/store.svelte';
   import { clean, iso } from '$lib/format';
   import { SELECT_COSMETICS } from '$lib/queries';
@@ -29,9 +29,9 @@
 
   let badgeFind = $state('');
   let paintFind = $state('');
-  // Filters (lib/cosmetics/filters): the picked options of each list.
-  let badgePick = $state<ReadonlySet<string>>(new Set());
-  let paintPick = $state<ReadonlySet<string>>(new Set());
+  // Each list's filter menu (lib/cosmetics/filters), beside its search.
+  let badgePick = $state<Filter>(NO_FILTER);
+  let paintPick = $state<Filter>(NO_FILTER);
   let preview = $state<'paint' | 'name'>('paint');
   let saving = $state(false);
   // Picks go one after the other, and a failure puts back only its own field, and only while no
@@ -92,35 +92,37 @@
   {#snippet children(owned)}
     <p class="hint">
       {mine ? 'Click one to wear it.' : `Click one to change what ${iso(owner)} wears; you’re asked first.`}
-      Press and hold it, or use its eye button, to preview<span class="kb">{' '}(Shift+Enter on a keyboard)</span>.
+      Press and hold it to preview<span class="kb">{' '}(Shift+Enter on a keyboard)</span>.
     </p>
-    {@const badgeIs = new Map(owned.badges.map((b) => [b.id, badgeFacts(b, { locked: isLocked(owned, 'badge', b), reward: owned.rewardBadgeIds?.includes(b.id) ?? false })]))}
-    {@const paintIs = new Map(owned.paints.map((p) => [p.id, paintFacts(p, { locked: isLocked(owned, 'paint', p), reward: owned.rewardPaintIds?.includes(p.id) ?? false })]))}
-    {@const badges = owned.badges.filter((b) => match(badgeFind)(b.name) && passes(BADGE_OPTIONS, badgeIs.get(b.id)!, badgePick))}
-    {@const paints = owned.paints.filter((p) => match(paintFind)(p.name) && passes(PAINT_OPTIONS, paintIs.get(p.id)!, paintPick))}
+    {@const badgeIs = new Map(owned.badges.map((b) => [b.id, badgeFacts(b)]))}
+    {@const paintIs = new Map(owned.paints.map((p) => [p.id, paintFacts(p)]))}
+    {@const badges = owned.badges.filter((b) => match(badgeFind)(b.name) && passes(badgeIs.get(b.id)!, badgePick))}
+    {@const paints = owned.paints.filter((p) => match(paintFind)(p.name) && passes(paintIs.get(p.id)!, paintPick))}
     <section class="panel" aria-labelledby="badge-h">
       <header class="bar">
         <h2 id="badge-h">Badge</h2>
         {#if owned.badges.length}
           <div class="tools">
-            {@render find('badges', badgeFind, (v) => (badgeFind = v))}
+            <div class="seek">
+              {@render find('badges', badgeFind, (v) => (badgeFind = v))}
+              <CosmeticFilters what="badges" filter={badgePick} onchange={(v) => (badgePick = v)} hues={[]} months={monthsOf([...badgeIs.values()])}
+                shown={badges.length} total={owned.badges.length} />
+            </div>
           </div>
         {/if}
       </header>
       {#if !owned.badges.length}
         <State bare title="No badges yet.">{#if mine}Get badges in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Badges are currently granted by the cyex.tv team.{/if}</State>
       {:else}
-        <CosmeticFilters what="badges" options={offered(BADGE_OPTIONS, [...badgeIs.values()], badgePick)} picked={badgePick} onchange={(v) => (badgePick = v)}
-          shown={badges.length} total={owned.badges.length} />
         <div class="opts" role="radiogroup" aria-labelledby="badge-h" aria-busy={saving}>
-          {#if !badgeFind.trim() && !badgePick.size}
+          {#if !badgeFind.trim() && !countOf(badgePick)}
             <PickTile kind="badge" item={null} {owner} {mine} on={!owned.badgeId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {/if}
           {#each badges as b (b.id)}
             {@const locked = isLocked(owned, 'badge', b)}
             <PickTile kind="badge" item={b} {owner} {mine} on={owned.badgeId === b.id} {locked} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'badge', id)} />
           {:else}
-            <p class="none">{badgeFind.trim() ? `No badge matches “${badgeFind.trim()}”${badgePick.size ? ' with these filters' : ''}.` : 'No badge matches these filters.'}</p>
+            <p class="none">{badgeFind.trim() ? `No badge matches “${badgeFind.trim()}”${countOf(badgePick) ? ' with these filters' : ''}.` : 'No badge matches these filters.'}</p>
           {/each}
         </div>
       {/if}
@@ -133,17 +135,19 @@
           <div class="tools">
             <Segmented label="Preview" size="s" options={[{ value: 'paint', label: 'Paint name', icon: 'brush' }, { value: 'name', label: mine ? 'Your name' : 'Their name', icon: 'user' }]}
               value={preview} onchange={(v) => (preview = v)} />
-            {@render find('paints', paintFind, (v) => (paintFind = v))}
+            <div class="seek">
+              {@render find('paints', paintFind, (v) => (paintFind = v))}
+              <CosmeticFilters what="paints" filter={paintPick} onchange={(v) => (paintPick = v)} hues={huesOf([...paintIs.values()])} months={monthsOf([...paintIs.values()])}
+                shown={paints.length} total={owned.paints.length} />
+            </div>
           </div>
         {/if}
       </header>
       {#if !owned.paints.length}
         <State bare title="No paints yet.">{#if mine}Get paints in <a href="/shop">the shop</a> or redeem a <a href="/redeem">code</a>.{:else}Paints are currently granted by the cyex.tv team.{/if}</State>
       {:else}
-        <CosmeticFilters what="paints" options={offered(PAINT_OPTIONS, [...paintIs.values()], paintPick)} picked={paintPick} onchange={(v) => (paintPick = v)}
-          shown={paints.length} total={owned.paints.length} />
         <div class="opts" role="radiogroup" aria-labelledby="paint-h" aria-busy={saving}>
-          {#if !paintFind.trim() && !paintPick.size}
+          {#if !paintFind.trim() && !countOf(paintPick)}
             <PickTile kind="paint" item={null} {owner} {mine} on={!owned.paintId} locked={false} busy={saving} why={LOCKED} onchoose={(id) => choose(owned, 'paint', id)} />
           {/if}
           {#each paints as p (p.id)}
@@ -151,7 +155,7 @@
             <PickTile kind="paint" item={p} {owner} {mine} on={owned.paintId === p.id} {locked} busy={saving} why={LOCKED}
               sample={preview === 'paint' ? p.name : name} onchoose={(id) => choose(owned, 'paint', id)} />
           {:else}
-            <p class="none">{paintFind.trim() ? `No paint matches “${paintFind.trim()}”${paintPick.size ? ' with these filters' : ''}.` : 'No paint matches these filters.'}</p>
+            <p class="none">{paintFind.trim() ? `No paint matches “${paintFind.trim()}”${countOf(paintPick) ? ' with these filters' : ''}.` : 'No paint matches these filters.'}</p>
           {/each}
         </div>
       {/if}
@@ -167,6 +171,8 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
   .bar h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* The search and its filter button: one unit, on a row of its own on phones. */
+  .seek { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .find { position: relative; display: block; width: 200px; }
   .find :global(svg) { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
   .find .input { width: 100%; height: var(--ctl-s, 32px); padding-left: 32px; font-size: var(--t-small); }
@@ -179,6 +185,7 @@
   .lock-note :global(svg) { flex: none; color: var(--dim); }
   @media (max-width: 639.98px) {
     .tools { width: 100%; }
-    .find { order: 3; flex: 1 1 100%; width: auto; }
+    .seek { flex: 1 1 100%; }
+    .find { flex: 1; width: auto; }
   }
 </style>
