@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { active, COLS_COOKIE, colsCookie, parseCols, readCols, shownPerPage, apiSort, apiVars, change, cleanTags, CLEARED, columnsFor, estimateColumns, MAX_COLUMNS, pageHolding, parse, perPageFor, ROWS, tileSpec, toSearch, without } from './params';
+import { active, COLS_COOKIE, colsCookie, parseCols, readCols, shownPerPage, apiSort, apiVars, change, cleanTags, CLEARED, columnsFor, estimateColumns, MAX_COLUMNS, pageHolding, parse, perPageFor, ROWS, tileSpec, toSearch, UPLOAD_ROWS, without } from './params';
 
 const u = (s: string) => parse(new URLSearchParams(s));
 
@@ -189,6 +189,16 @@ describe('full rows', () => {
     expect(perPageFor(0)).toBe(15);
     expect(perPageFor(Number.NaN)).toBe(15);
     for (let c = 1; c < 60; c++) expect(perPageFor(c) % ROWS).toBe(0);
+  });
+  it('an uploads page is UPLOAD_ROWS whole rows, up to the API page of 300', () => {
+    expect(UPLOAD_ROWS).toBe(5);
+    expect(perPageFor(1, UPLOAD_ROWS)).toBe(5);
+    expect(perPageFor(8, UPLOAD_ROWS)).toBe(40);
+    expect(perPageFor(MAX_COLUMNS, UPLOAD_ROWS)).toBe(100);
+    expect(perPageFor(60, UPLOAD_ROWS)).toBe(300);
+    expect(perPageFor(90, UPLOAD_ROWS)).toBe(300);
+    expect(perPageFor(Number.NaN, UPLOAD_ROWS)).toBe(5);
+    for (let c = 1; c < 90; c++) expect(perPageFor(c, UPLOAD_ROWS) % UPLOAD_ROWS).toBe(0);
   });
   it('guesses the columns from the window alone', () => {
     expect(estimateColumns()).toBe(8);
