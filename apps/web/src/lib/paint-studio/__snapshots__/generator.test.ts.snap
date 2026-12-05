@@ -1,0 +1,247 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`seeds > keeps giving the same paint for a seed from release to release > animated colours 838292 1`] = `
+{
+  "duration": 3,
+  "effects": [],
+  "fps": 25,
+  "groups": [],
+  "height": 64,
+  "layers": [
+    {
+      "blend": "normal",
+      "clip": false,
+      "group": undefined,
+      "id": "",
+      "keys": undefined,
+      "name": "Conic gradient",
+      "opacity": 1,
+      "params": {
+        "count": 1,
+        "cx": 0.5,
+        "cy": 0.5,
+        "mirror": true,
+        "speed": 1,
+        "stops": [
+          {
+            "a": 1,
+            "at": 0,
+            "color": "#2cb36b",
+          },
+          {
+            "a": 1,
+            "at": 0.34,
+            "color": "#32cb76",
+          },
+          {
+            "a": 1,
+            "at": 0.46,
+            "color": "#3d75ff",
+          },
+          {
+            "a": 1,
+            "at": 0.54,
+            "color": "#2161ff",
+          },
+          {
+            "a": 1,
+            "at": 0.66,
+            "color": "#2cb169",
+          },
+          {
+            "a": 1,
+            "at": 1,
+            "color": "#33cd79",
+          },
+        ],
+      },
+      "tweak": {
+        "bright": 0,
+        "contrast": 1,
+        "hue": 0,
+        "sat": 1,
+        "tint": "#ffffff",
+        "tintAmt": 0,
+      },
+      "type": "conic",
+      "visible": true,
+      "xf": {
+        "ox": 0,
+        "oy": 0,
+        "rotate": 0,
+        "scale": 1,
+        "spin": 0,
+        "sx": 0,
+        "sy": 0,
+        "tile": true,
+      },
+    },
+  ],
+  "name": "Generated paint",
+  "shadows": [],
+  "tweak": {
+    "bright": 0,
+    "contrast": 1,
+    "hue": 0,
+    "sat": 1,
+    "tint": "#ffffff",
+    "tintAmt": 0,
+  },
+  "width": 256,
+}
+`;
+
+exports[`seeds > keeps giving the same paint for a seed from release to release > animated random 838292 1`] = `
+{
+  "duration": 2,
+  "effects": [],
+  "fps": 25,
+  "groups": [],
+  "height": 64,
+  "layers": [
+    {
+      "blend": "normal",
+      "clip": false,
+      "group": undefined,
+      "id": "",
+      "keys": undefined,
+      "name": "Linear gradient",
+      "opacity": 1,
+      "params": {
+        "angle": 90,
+        "count": 1,
+        "mirror": false,
+        "speed": 1,
+        "stops": [
+          {
+            "a": 1,
+            "at": 0,
+            "color": "#7fea19",
+          },
+          {
+            "a": 1,
+            "at": 0.25,
+            "color": "#5fe74b",
+          },
+          {
+            "a": 1,
+            "at": 0.5,
+            "color": "#6cf18b",
+          },
+          {
+            "a": 1,
+            "at": 0.75,
+            "color": "#e4f489",
+          },
+          {
+            "a": 1,
+            "at": 1,
+            "color": "#7fea19",
+          },
+        ],
+      },
+      "tweak": {
+        "bright": 0,
+        "contrast": 1,
+        "hue": 0,
+        "sat": 1,
+        "tint": "#ffffff",
+        "tintAmt": 0,
+      },
+      "type": "linear",
+      "visible": true,
+      "xf": {
+        "ox": 0,
+        "oy": 0,
+        "rotate": 0,
+        "scale": 1,
+        "spin": 0,
+        "sx": 0,
+        "sy": 0,
+        "tile": true,
+      },
+    },
+  ],
+  "name": "Coral Ember",
+  "shadows": [],
+  "tweak": {
+    "bright": 0,
+    "contrast": 1,
+    "hue": 0,
+    "sat": 1,
+    "tint": "#ffffff",
+    "tintAmt": 0,
+  },
+  "width": 256,
+}
+`;
+
+exports[`seeds > keeps giving the same paint for a seed from release to release > static colours 838292 1`] = `
+{
+  "angle": 0,
+  "color": "#2FBF71",
+  "kind": "LINEAR_GRADIENT",
+  "repeat": false,
+  "shadows": [],
+  "shape": "CIRCLE",
+  "stops": [
+    {
+      "at": 0,
+      "color": "#2CB36B",
+    },
+    {
+      "at": 0.34,
+      "color": "#32CB76",
+    },
+    {
+      "at": 0.46,
+      "color": "#3D75FF",
+    },
+    {
+      "at": 0.54,
+      "color": "#2161FF",
+    },
+    {
+      "at": 0.66,
+      "color": "#2CB169",
+    },
+    {
+      "at": 1,
+      "color": "#33CD79",
+    },
+  ],
+}
+`;
+
+exports[`seeds > keeps giving the same paint for a seed from release to release > static random 838292 1`] = `
+{
+  "angle": 270,
+  "color": "#A3002E",
+  "kind": "LINEAR_GRADIENT",
+  "repeat": false,
+  "shadows": [],
+  "shape": "CIRCLE",
+  "stops": [
+    {
+      "at": 0,
+      "color": "#A3002E",
+    },
+    {
+      "at": 0.192,
+      "color": "#B80B2D",
+    },
+    {
+      "at": 0.52,
+      "color": "#FFA3B1",
+    },
+    {
+      "at": 0.753,
+      "color": "#D4173A",
+    },
+    {
+      "at": 1,
+      "color": "#A3002B",
+    },
+  ],
+}
+`;

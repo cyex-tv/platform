@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StudioBackend } from './backend';
+import { blankPaint, type StudioPaint } from './format';
 import PaintStudio from './PaintStudio.svelte';
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -44,5 +46,67 @@ describe('opening a generated paint', { timeout: 30000 }, () => {
     await fireEvent.click(replace);
     await vi.waitFor(() => expect(checked()).toBe('Static'), wait);
     expect((screen.getByRole('textbox', { name: 'Stop 1 color: hex code' }) as HTMLInputElement).value).not.toBe('#123456');
+  });
+});
+
+describe('saving from the generator', { timeout: 30000 }, () => {
+  const fakeBackend = () => {
+    const calls: { paint: StudioPaint; id: string | null }[] = [];
+    const backend: StudioBackend = {
+      listPaints: async () => [],
+      save: async (paint, id) => (calls.push({ paint, id }), { id: `p${calls.length}`, paint, updatedAt: '2026-12-05T00:00:00Z', still: null }),
+      uploadPicture: async () => ({ id: 'img', url: null, still: null }),
+    };
+    return { backend, calls };
+  };
+  const nameBox = () => screen.getByRole('textbox', { name: /Paint name/ }) as HTMLInputElement;
+
+  it('saves the generated paint on show, not the editor’s, and then starts a new paint', async () => {
+    const { backend, calls } = fakeBackend();
+    render(PaintStudio, { backend });
+    await fireEvent.input(nameBox(), { target: { value: 'Gift Ribbon' } });
+    await fireEvent.click(tabs().getByRole('radio', { name: 'Paint generator' }));
+    await screen.findByRole('button', { name: 'Open in static editor' }, wait);
+    await fireEvent.click(screen.getByRole('button', { name: 'Save to cyex.tv' }));
+    await vi.waitFor(() => expect(calls).toHaveLength(1), wait);
+    expect(calls[0].id).toBeNull();
+    expect(calls[0].paint.name).toBe('Gift Ribbon');
+    expect(calls[0].paint.stops).not.toEqual(blankPaint().stops);
+    // The tab stays; the next save is another new paint under its own name.
+    expect(checked()).toBe('Paint generator');
+    await vi.waitFor(() => expect(nameBox().value).toBe(''), wait);
+    await fireEvent.input(nameBox(), { target: { value: 'Second' } });
+    await fireEvent.click(screen.getByRole('button', { name: /Generate/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save to cyex.tv' }));
+    await vi.waitFor(() => expect(calls).toHaveLength(2), wait);
+    expect(calls[1].id).toBeNull();
+    expect(calls[1].paint.stops).not.toEqual(calls[0].paint.stops);
+  });
+
+  it('asks once more before a generated paint replaces work done in an editor', async () => {
+    const { backend, calls } = fakeBackend();
+    render(PaintStudio, { backend });
+    await fireEvent.input(nameBox(), { target: { value: 'Mine' } });
+    await fireEvent.input(await screen.findByRole('textbox', { name: 'Stop 1 color: hex code' }, wait), { target: { value: '#123456' } });
+    await fireEvent.click(tabs().getByRole('radio', { name: 'Paint generator' }));
+    await screen.findByRole('button', { name: 'Open in static editor' }, wait);
+    await fireEvent.click(screen.getByRole('button', { name: 'Save to cyex.tv' }));
+    await screen.findByText(/press Save again/);
+    expect(calls).toHaveLength(0);
+    await fireEvent.click(screen.getByRole('button', { name: 'Save to cyex.tv' }));
+    await vi.waitFor(() => expect(calls).toHaveLength(1), wait);
+  });
+
+  it('shows the last 10 results and opens up to all of them', async () => {
+    render(PaintStudio, { backend: null });
+    await fireEvent.click(tabs().getByRole('radio', { name: 'Paint generator' }));
+    await screen.findByRole('button', { name: 'Open in static editor' }, wait);
+    for (let i = 0; i < 12; i++) await fireEvent.click(screen.getByRole('button', { name: /Generate/ }));
+    const strip = () => within(screen.getByRole('list', { name: 'Generated paints' })).getAllByRole('button');
+    expect(strip()).toHaveLength(10);
+    await fireEvent.click(screen.getByRole('button', { name: 'Show all 13' }));
+    expect(strip()).toHaveLength(13);
+    await fireEvent.click(screen.getByRole('button', { name: 'Show the last 10' }));
+    expect(strip()).toHaveLength(10);
   });
 });

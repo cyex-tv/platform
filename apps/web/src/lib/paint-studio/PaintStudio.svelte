@@ -37,7 +37,12 @@
   type Source = 'build' | 'file' | 'existing';
 
   let paint = $state<StudioPaint>(blankPaint());
+  // The saved paint a save updates: only one that was opened (from the paints list or Open). A paint
+  // made here is saved as new, and what is done after that is the next new paint.
   let savedId = $state<string | null>(null);
+  // The generated paint on show in the generator; saving from that tab saves it.
+  let shownGenerated = $state<Generated | null>(null);
+  let confirmSave = $state(false);
   let mode = $state<Mode>('static');
   let tab = $state<Tab>('static');
   // the generator stays mounted once opened, so its history survives a trip to an editor
@@ -80,12 +85,14 @@
   // Edited: changed by hand since the editor's paint was started, opened, saved or handed over by
   // the generator. Switching between the static and animated editor on an untouched paint isn't
   // an edit. Only an edited paint makes "Open in editor" ask before replacing it.
+  // The name isn't part of that: naming a paint before generating one isn't work to lose.
+  const look = $derived(JSON.stringify([{ ...paint, name: '' }, mode, source, mode === 'animated' ? doc : null, picked?.file.name ?? null]));
   let base = $state<string | null>(null);
-  const edited = $derived(base !== null && signature !== base);
-  const markBase = () => (base = signature);
+  const edited = $derived(base !== null && look !== base);
+  const markBase = () => (base = look);
   const markClean = () => {
     clean = signature;
-    base = signature;
+    base = look;
   };
 
   const preview = createRenderer();
@@ -305,6 +312,18 @@
 
   async function saveToCyex() {
     if (!backend || busy) return;
+    // In the generator, Save means the paint on show there, not what an editor holds. Work done by
+    // hand in an editor would be replaced by it, so that takes a second press.
+    if (tab === 'generator' && shownGenerated) {
+      if (edited && !confirmSave) {
+        confirmSave = true;
+        status = { text: 'The editor has changes you made. Saving the generated paint replaces them: press Save again to go on.', bad: true };
+        return;
+      }
+      confirmSave = false;
+      await adoptGenerated(shownGenerated);
+      await tick();
+    }
     if (issues.length) {
       triedSave = true;
       status = { text: 'Fix the highlighted fields first.', bad: true };
@@ -327,15 +346,21 @@
         existingStill = pic.still;
       }
       status = { text: 'Saving…' };
+      const updated = savedId !== null;
       const saved = await backend.save(p, savedId);
-      savedId = saved.id;
       if (mode === 'animated' && source === 'build' && doc) rememberProject(saved.id, $state.snapshot(doc) as AnimDoc);
       paint.image = saved.paint.image;
       if (mode === 'animated') {
         // the uploaded picture is now the paint's; further edits upload a new one
         if (source === 'file') source = 'existing';
       }
-      status = { text: `Saved “${saved.paint.name}” to cyex.tv.` };
+      if (updated) status = { text: `Saved “${saved.paint.name}” to cyex.tv.` };
+      else {
+        // A new paint is done once saved: what follows is the next one, under a name of its own.
+        paint.name = '';
+        triedSave = false;
+        status = { text: `Saved “${saved.paint.name}” to cyex.tv. What you do now is a new paint.` };
+      }
       markClean();
       onsaved?.(saved);
     } catch (e) {
@@ -482,6 +507,15 @@
 
   async function openGenerated(g: Generated) {
     status = null;
+    await adoptGenerated(g);
+    tab = mode;
+    await tick();
+    markBase();
+    status = { text: `Opened the generated paint (seed ${g.seed}) in the ${mode} editor.` };
+  }
+
+  /** Makes the generated paint the studio's paint (its name stays), without leaving the tab on show. */
+  async function adoptGenerated(g: Generated) {
     warnings = [];
     if (g.type === 'static') {
       const { kind, angle, repeat, shape, stops, shadows, color } = g.look;
@@ -500,10 +534,6 @@
       mode = 'animated';
       pane = 'lib';
     }
-    tab = mode;
-    await tick();
-    markBase();
-    status = { text: `Opened the generated paint (seed ${g.seed}) in the ${mode} editor.` };
   }
 
   function onkey(e: KeyboardEvent) {
@@ -530,7 +560,7 @@
         <button type="button" class="ui-btn primary small" disabled={busy} onclick={saveToCyex} aria-describedby="ps-status">{savedId ? 'Save' : 'Save to cyex.tv'}</button>
       {/if}
     </div>
-    <p id="ps-name-m" class="ps-sub {nameShown ? 'ps-msg' : 'ps-hint'}">{nameShown ? nameIssue : savedId ? 'Editing a saved paint. Saving updates it.' : 'New paint. Paint names must be unique on cyex.tv.'}</p>
+    <p id="ps-name-m" class="ps-sub {nameShown ? 'ps-msg' : 'ps-hint'}">{nameShown ? nameIssue : savedId ? 'Editing a saved paint. Saving updates it.' : tab === 'generator' ? 'New paint. Saving here saves the generated paint shown below.' : 'New paint. Paint names must be unique on cyex.tv.'}</p>
     <div class="ps-status" class:bad={status?.bad} id="ps-status" role="status" aria-live="polite">
       {#if status}
         <span>{status.text}</span>
@@ -564,7 +594,7 @@
 
   {#if genOpened}
     <div hidden={tab !== 'generator'}>
-      <Generator {PL} active={tab === 'generator'} {reduced} name={previewName} onname={(n) => (previewName = n)} edited={edited} onopen={openGenerated} />
+      <Generator {PL} active={tab === 'generator'} {reduced} name={previewName} onname={(n) => (previewName = n)} edited={edited} onopen={openGenerated} onshown={(g) => ((shownGenerated = g), (confirmSave = false))} />
     </div>
   {/if}
 

@@ -86,6 +86,14 @@ describe('seeds', () => {
       }
     }
   });
+  // A seed someone wrote down has to give the same paint after any release. These are kept in a
+  // snapshot file: a change to the generator that moves them fails here and has to be meant.
+  it('keeps giving the same paint for a seed from release to release', () => {
+    const strip = (g: Generated) => (g.type === 'static' ? g.look : { ...g.doc, layers: g.doc.layers.map((l) => ({ ...l, id: '' })), effects: g.doc.effects.map((e) => ({ ...e, id: '' })) });
+    for (const type of ['static', 'animated'] as const) {
+      for (const mode of ['colours', 'random'] as const) expect(strip(generate(settings({ type, mode, seed: 838292 }), E))).toMatchSnapshot(`${type} ${mode} 838292`);
+    }
+  });
 });
 
 describe('from colours', () => {

@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The paint studio inside the admin pages: needs cosmetics.manage, saves to the live API, and
-  // after the first save of a new paint its address becomes that paint's own, so a reload opens it.
-  import { replaceState } from '$app/navigation';
+  // The paint studio inside the admin pages: needs cosmetics.manage and saves to the live API. A
+  // paint opened from the list is edited (saving updates it); a paint made here is saved as new,
+  // and the studio goes on to the next new one, so the address stays "new paint".
   import State from '$lib/components/State.svelte';
   import { forgetCatalog } from '$lib/cosmetics/store.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -12,16 +12,11 @@
 
   let { paintId = null }: { paintId?: string | null } = $props();
   const backend = apiBackend();
-  let savedId = $state<string | null>(null);
-  const editing = $derived(Boolean(savedId ?? paintId));
+  const editing = $derived(Boolean(paintId));
 
   function saved(s: SavedPaint) {
     forgetCatalog();
     notify(`${s.paint.name} saved.`);
-    // the address follows the paint without reloading the studio (shallow routing)
-    const was = savedId ?? paintId;
-    savedId = s.id;
-    if (s.id !== was) replaceState(`/admin/cosmetics/paints/${encodeURIComponent(s.id)}/studio`, {});
   }
 </script>
 
@@ -34,6 +29,5 @@
   </State>
 {:else}
   <Bar title={editing ? 'Edit paint' : 'New paint'} back={{ href: '/admin/cosmetics/paints', label: 'Paints' }} />
-  <!-- read once on mount: after the first save the address changes, the open paint stays -->
   <PaintStudio {backend} {paintId} onsaved={saved} />
 {/if}
