@@ -106,6 +106,7 @@ pub async fn webhook(state: &AppState, headers: WebhookHeaders<'_>, body: &[u8])
                 &mut tx,
                 &event.event_type,
                 &event.data,
+                products,
                 &mut after,
             )
             .await?

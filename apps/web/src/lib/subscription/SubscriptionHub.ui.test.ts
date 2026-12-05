@@ -4,7 +4,7 @@ import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscri
 
 const { state, actions } = vi.hoisted(() => ({
   state: { billing: null as unknown, progress: null as unknown, gifts: null as unknown, hubFailed: false, phase: 'idle', error: null as string | null, busy: false },
-  actions: { subscribe: vi.fn(), cancel: vi.fn(), resume: vi.fn(), openPortal: vi.fn(), loadHub: vi.fn() },
+  actions: { subscribe: vi.fn(), cancel: vi.fn(), resume: vi.fn(), changePlan: vi.fn(), keepPlan: vi.fn(), openPortal: vi.fn(), loadHub: vi.fn() },
 }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/shop/subscription.svelte', () => ({ subscription: state, ...actions }));
@@ -15,7 +15,7 @@ const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
   { plan: 'YEARLY' as const, priceCents: 3990, currency: 'USD' },
 ];
-const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, trial: false, offers, giftOffers: [], ...over });
+const billing = (over: Partial<HubBilling> = {}): HubBilling => ({ available: true, state: 'NONE', plan: null, paidUntil: null, renewsAt: null, canManage: false, trial: false, nextPlan: null, nextPlanAt: null, offers, giftOffers: [], ...over });
 const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], ...over });
 const ana = { id: 'u1', displayName: 'Ana', login: 'ana', platform: 'TWITCH' as const, avatar: null };
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({ id: 'g' + Math.random(), kind: 'MONTH', from: ana, anonymous: false, startsAt: '2026-12-01T10:00:00Z', endsAt: '2026-12-31T10:00:00Z', state, ...over });

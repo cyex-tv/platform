@@ -12,6 +12,8 @@ import {
   CANCEL_SUBSCRIPTION,
   HUB_PROGRESS,
   RESUME_SUBSCRIPTION,
+  CHANGE_SUBSCRIPTION_PLAN,
+  KEEP_SUBSCRIPTION_PLAN,
   START_SUBSCRIPTION,
   MY_RECEIVED_GIFTS,
   SUBSCRIPTION_PORTAL,
@@ -167,6 +169,10 @@ async function change(run: () => Promise<Billing>): Promise<void> {
 
 export const cancel = () => change(async () => (await gql(CANCEL_SUBSCRIPTION, {})).cancelSubscription);
 export const resume = () => change(async () => (await gql(RESUME_SUBSCRIPTION, {})).resumeSubscription);
+/** Switches between monthly and yearly at the next renewal (nothing is charged now), or, with the plan it has, takes a scheduled switch back. */
+export const changePlan = (plan: SubscriptionPlan) => change(async () => (await gql(CHANGE_SUBSCRIPTION_PLAN, { plan })).changeSubscriptionPlan);
+/** Takes a scheduled plan switch back. */
+export const keepPlan = () => change(async () => (await gql(KEEP_SUBSCRIPTION_PLAN, {})).keepSubscriptionPlan);
 
 /** Polar's customer portal, in a new tab (payment method, invoices). */
 export async function openPortal(): Promise<void> {

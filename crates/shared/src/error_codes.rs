@@ -952,6 +952,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "subscription_canceling",
+        "Resume your subscription first, then change the plan.",
+        "Changing the plan of a subscription that is cancelled and runs out (409). Polar refuses changes then; `resumeSubscription` first.",
+    ),
+    e(
+        "Shop",
+        "subscription_past_due",
+        "Your last payment didn't go through. Fix it first, then change the plan.",
+        "Changing the plan of a subscription whose last renewal failed (409). Update the payment method in the portal first.",
+    ),
+    e(
+        "Shop",
         "gift_unavailable",
         "Gifting isn't available.",
         "Starting a gift checkout while Polar or that gift's product isn't set up (503).",

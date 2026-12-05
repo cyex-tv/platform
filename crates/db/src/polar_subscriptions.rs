@@ -37,11 +37,15 @@ pub struct PolarSubscriptionRow {
     pub product_id: Option<String>,
     /// The redeem code whose free trial this checkout is (ADR 0055), if it is one.
     pub trial_code_id: Option<Uuid>,
+    /// The plan Polar will switch to at the next renewal (same words as `plan`), and when.
+    pub pending_plan: Option<String>,
+    pub pending_applies_at: Option<DateTime<Utc>>,
 }
 
 const ROW: &str = "id, account_id, checkout_id, polar_subscription_id, polar_customer_id, status,
     current_period_end, cancel_at_period_end, created_at, updated_at, currency,
-    checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id";
+    checkout_url, checkout_expires_at, polar_modified_at, plan, product_id, trial_code_id,
+    pending_plan, pending_applies_at";
 
 /// Statuses of Polar's that mean it may still renew or be paid for. At most one row of an
 /// account has one of them (`polar_subscriptions_one_live`).
@@ -138,7 +142,9 @@ pub async fn insert_pending(
     .await?)
 }
 
-/// The plan and product of the latest paid order (Polar's portal can switch between them).
+/// The plan and product the subscription now has: the latest paid order's, or the one Polar's
+/// event names (a switch applied, in Polar's portal or scheduled by us). A scheduled change
+/// to that same plan is over, so it is cleared with it.
 pub async fn set_plan(
     conn: &mut PgConnection,
     id: Uuid,
@@ -146,7 +152,12 @@ pub async fn set_plan(
     product_id: &str,
 ) -> DbResult<()> {
     sqlx::query(
-        "UPDATE polar_subscriptions SET plan = $2, product_id = $3, updated_at = now() WHERE id = $1",
+        "UPDATE polar_subscriptions
+            SET plan = $2, product_id = $3,
+                pending_plan = CASE WHEN pending_plan = $2 THEN NULL ELSE pending_plan END,
+                pending_applies_at = CASE WHEN pending_plan = $2 THEN NULL ELSE pending_applies_at END,
+                updated_at = now()
+          WHERE id = $1",
     )
     .bind(id)
     .bind(plan.as_str())
@@ -301,6 +312,16 @@ pub struct Seen {
     pub cancel_at_period_end: bool,
     /// Polar's `modified_at` of the subscription, when the payload has it.
     pub modified_at: Option<DateTime<Utc>>,
+    /// The scheduled plan change the payload reports; `None` when the payload doesn't say
+    /// (the row keeps what it has).
+    pub pending: Option<PendingSeen>,
+}
+
+/// A scheduled plan change as Polar's `pending_update` says; both `None` when it is cleared.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PendingSeen {
+    pub plan: Option<String>,
+    pub applies_at: Option<DateTime<Utc>>,
 }
 
 /// Writes what Polar says into the row (the first paid order names the subscription too).
@@ -313,6 +334,8 @@ pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<
                 current_period_end = coalesce($5, current_period_end),
                 cancel_at_period_end = $6,
                 polar_modified_at = greatest(polar_modified_at, $7),
+                pending_plan = CASE WHEN $8 THEN $9 ELSE pending_plan END,
+                pending_applies_at = CASE WHEN $8 THEN $10 ELSE pending_applies_at END,
                 updated_at = now()
           WHERE id = $1",
     )
@@ -323,6 +346,29 @@ pub async fn record(conn: &mut PgConnection, id: Uuid, seen: &Seen) -> DbResult<
     .bind(seen.current_period_end)
     .bind(seen.cancel_at_period_end)
     .bind(seen.modified_at)
+    .bind(seen.pending.is_some())
+    .bind(seen.pending.as_ref().and_then(|p| p.plan.as_deref()))
+    .bind(seen.pending.as_ref().and_then(|p| p.applies_at))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Sets just the scheduled plan change (after our own switch or keep call), so the page is
+/// right before Polar's event arrives. `None` clears it.
+pub async fn set_pending(
+    conn: &mut PgConnection,
+    id: Uuid,
+    pending: Option<(crate::subscriptions::Plan, Option<DateTime<Utc>>)>,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE polar_subscriptions
+            SET pending_plan = $2, pending_applies_at = $3, updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(pending.map(|(plan, _)| plan.as_str()))
+    .bind(pending.and_then(|(_, at)| at))
     .execute(conn)
     .await?;
     Ok(())

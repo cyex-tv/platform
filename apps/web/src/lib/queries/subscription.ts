@@ -32,6 +32,8 @@ export const HUB_BILLING_FIELDS = graphql(`
     available
     state
     plan
+    nextPlan
+    nextPlanAt
     paidUntil
     renewsAt
     canManage
@@ -91,6 +93,22 @@ export const CANCEL_SUBSCRIPTION = graphql(`
 export const RESUME_SUBSCRIPTION = graphql(`
   mutation ResumeSubscription {
     resumeSubscription {
+      ...HubBillingFields
+    }
+  }
+`);
+
+export const CHANGE_SUBSCRIPTION_PLAN = graphql(`
+  mutation ChangeSubscriptionPlan($plan: SubscriptionPlan!) {
+    changeSubscriptionPlan(plan: $plan) {
+      ...HubBillingFields
+    }
+  }
+`);
+
+export const KEEP_SUBSCRIPTION_PLAN = graphql(`
+  mutation KeepSubscriptionPlan {
+    keepSubscriptionPlan {
       ...HubBillingFields
     }
   }

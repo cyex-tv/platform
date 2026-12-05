@@ -489,6 +489,37 @@ impl Polar {
         .map(|_| ())
     }
 
+    /// `PATCH /v1/subscriptions/{id}`: switch to another product (monthly or yearly) at the
+    /// start of the next billing period. Nothing is charged or credited now and the paid time
+    /// stays whole; Polar keeps the change as the subscription's `pending_update`.
+    pub async fn schedule_product_change(
+        &self,
+        subscription_id: &str,
+        product_id: &str,
+    ) -> Result<(), PolarError> {
+        let path = subscription_path(subscription_id)?;
+        self.send(
+            reqwest::Method::PATCH,
+            &path,
+            Some(product_change_body(product_id)),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `PATCH /v1/subscriptions/{id}`: drop a scheduled change (`pending_update`), so the
+    /// subscription stays as it is.
+    pub async fn clear_pending_update(&self, subscription_id: &str) -> Result<(), PolarError> {
+        let path = subscription_path(subscription_id)?;
+        self.send(
+            reqwest::Method::PATCH,
+            &path,
+            Some(json!({ "pending_update": null })),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `DELETE /v1/subscriptions/{id}`: end it at once (after a refund), so it doesn't renew.
     pub async fn revoke_subscription(&self, subscription_id: &str) -> Result<(), PolarError> {
         let path = subscription_path(subscription_id)?;
@@ -575,6 +606,11 @@ fn checkout_of(value: &Value) -> Result<Checkout, PolarError> {
             || value["active_trial_interval_count"].as_i64().is_some()
             || value["trial_interval_count"].as_i64().is_some(),
     })
+}
+
+/// The request that schedules a change of product for the next period (no proration now).
+fn product_change_body(product_id: &str) -> Value {
+    json!({ "product_id": product_id, "proration_behavior": "next_period" })
 }
 
 /// A subscription's path, only for an ID that is safe in one (what Polar's IDs are made of).
@@ -1053,6 +1089,33 @@ mod tests {
         ] {
             assert_eq!(portal_url(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_plan_switch_waits_for_the_next_period() {
+        assert_eq!(
+            product_change_body("prod-year"),
+            json!({ "product_id": "prod-year", "proration_behavior": "next_period" })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_plan_switch_needs_a_safe_subscription_id() {
+        let polar = Polar::new(load(&[]).unwrap()).unwrap();
+        // Refused before any request: the ID would not be safe in a path.
+        assert!(matches!(
+            polar.schedule_product_change("../x", "prod-year").await,
+            Err(PolarError::Shape)
+        ));
+        assert!(matches!(
+            polar.clear_pending_update("../x").await,
+            Err(PolarError::Shape)
+        ));
+        // A safe ID gets as far as the missing token.
+        assert!(matches!(
+            polar.clear_pending_update("sub-1").await,
+            Err(PolarError::NotConfigured)
+        ));
     }
 
     #[test]
