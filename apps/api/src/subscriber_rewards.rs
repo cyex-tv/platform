@@ -6,6 +6,9 @@
 //!   also launches it, which needs `cosmetics.subscriber_rewards` too).
 //! - A new subscriber gets what they qualify for in the transaction that gave the period
 //!   ([`give_now`]), through the same give the runs use.
+//! - A reward may have an end (ADR 0056): "end of this month", a time, or none. After it the
+//!   reward gives nothing more and reads `ENDED`; what it gave is kept. A new step can replace a
+//!   running one: the old one ends when the new one starts.
 
 use std::collections::HashMap;
 
@@ -15,7 +18,7 @@ use cyex_tv_db::subscriber_rewards::{self as db, RewardFields, RewardRow, RunRow
 use cyex_tv_db::{ids, reads, subscriptions};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    CosmeticKind, SubscriberProgress, SubscriberReward, SubscriberRewardBoard,
+    CosmeticKind, SubscriberProgress, SubscriberReward, SubscriberRewardBoard, SubscriberRewardEnd,
     SubscriberRewardInput, SubscriberRewardItem, SubscriberRewardItemRef, SubscriberRewardLaunch,
     SubscriberRewardPreview, SubscriberRewardRun, SubscriberRewardState, SubscriberRunState,
     SubscriberRunTrigger,
@@ -113,8 +116,43 @@ pub fn launch(
     }
 }
 
+/// When a reward ends (ADR 0056): `None` on a change keeps `current`; on create (`current`
+/// `None`) it means no end. `start` is when the reward starts giving (its launch time, or now).
+pub fn end(
+    choice: Option<SubscriberRewardEnd>,
+    at: Option<&str>,
+    start: DateTime<Utc>,
+    current: Option<Option<DateTime<Utc>>>,
+    now: DateTime<Utc>,
+) -> ApiResult<Option<DateTime<Utc>>> {
+    match choice {
+        None => Ok(current.flatten()),
+        Some(SubscriberRewardEnd::None) => Ok(None),
+        Some(SubscriberRewardEnd::Now) => Ok(Some(now)),
+        Some(SubscriberRewardEnd::At) => at
+            .and_then(|a| DateTime::parse_from_rfc3339(a.trim()).ok())
+            .map(|a| a.with_timezone(&Utc))
+            .filter(|a| *a > now && *a > start)
+            .map(Some)
+            .ok_or_else(|| {
+                bad(
+                    "bad_end_time",
+                    "Pick an end in the future, after the start.",
+                )
+            }),
+    }
+}
+
+fn ended() -> ApiError {
+    conflict(
+        "reward_ended",
+        "This step has ended. Give it a new end first, or add a new step.",
+    )
+}
+
 fn state_of(row: &RewardRow) -> SubscriberRewardState {
-    match db::state_of(row.launch_at, row.launched_at) {
+    match db::state_at(row.launch_at, row.launched_at, row.ends_at, Utc::now()) {
+        "ended" => SubscriberRewardState::Ended,
         "live" => SubscriberRewardState::Live,
         "scheduled" => SubscriberRewardState::Scheduled,
         _ => SubscriberRewardState::Draft,
@@ -190,6 +228,7 @@ async fn reward_views(
                 state: state_of(&r),
                 launch_at: r.launch_at.map(time),
                 launched_at: r.launched_at.map(time),
+                ends_at: r.ends_at.map(time),
                 items,
                 holders: count(holders.get(&r.id)),
                 waiting: count(waiting.get(&r.id)),
@@ -345,16 +384,18 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
     })
 }
 
-/// The launched rewards "this month" is about: the every-subscriber one (0 months) and the
-/// highest step reached at `months`.
-pub fn current_steps(launched: &[RewardRow], months: u32) -> Vec<Uuid> {
-    let live = || launched.iter().filter(|r| r.launched_at.is_some());
-    let base = live().find(|r| r.min_months == 0).map(|r| r.id);
+/// The launched rewards "this month" is about, among those still giving at `now`: the
+/// every-subscriber ones (0 months) and the ones of the highest step reached at `months`.
+pub fn current_steps(launched: &[RewardRow], months: u32, now: DateTime<Utc>) -> Vec<Uuid> {
+    let live = || launched.iter().filter(|r| r.open_at(now));
+    let base = live().filter(|r| r.min_months == 0).map(|r| r.id);
+    let reached =
+        |r: &&RewardRow| r.min_months > 0 && u32::try_from(r.min_months).is_ok_and(|m| m <= months);
+    let top_step = live().filter(reached).map(|r| r.min_months).max();
     let top = live()
-        .filter(|r| r.min_months > 0 && u32::try_from(r.min_months).is_ok_and(|m| m <= months))
-        .max_by_key(|r| r.min_months)
+        .filter(move |r| Some(r.min_months) == top_step)
         .map(|r| r.id);
-    base.into_iter().chain(top).collect()
+    base.chain(top).collect()
 }
 
 /// The cosmetics of [`current_steps`], as the rewards list them.
@@ -364,7 +405,7 @@ async fn current_cosmetics(
     months: u32,
 ) -> ApiResult<Vec<SubscriberRewardItem>> {
     let rows = db::list(conn).await.map_err(db_error)?;
-    let wanted = current_steps(&rows, months);
+    let wanted = current_steps(&rows, months, Utc::now());
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
@@ -426,6 +467,7 @@ fn audit_after(row: &RewardRow, wanted: &[(CosmeticKind, Uuid)]) -> serde_json::
         "note": row.note,
         "launch_at": row.launch_at.map(time),
         "launched_at": row.launched_at.map(time),
+        "ends_at": row.ends_at.map(time),
         "items": wanted
             .iter()
             .map(|(k, id)| json!({ "kind": k.as_str(), "cosmetic_id": ids::to_text(*id) }))
@@ -449,14 +491,46 @@ pub async fn create(
     let min = months(input.min_months)?;
     let note = note(input.note.as_deref())?;
     let wanted = items(&input.items)?;
+    let now = Utc::now();
     let (launch_at, launch_now) = launch(
         Some(input.launch.unwrap_or(SubscriberRewardLaunch::Draft)),
         input.launch_at.as_deref(),
         None,
-        Utc::now(),
+        now,
     )?;
+    let start = launch_at.unwrap_or(now);
+    let ends_at = end(input.end, input.ends_at.as_deref(), start, None, now)?;
+    let replaces = input
+        .replaces_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(parse_id)
+        .transpose()?;
+    if replaces.is_some() && launch_at.is_none() && !launch_now {
+        return Err(bad(
+            "bad_replaces",
+            "A step that replaces another needs to launch now or at a time.",
+        ));
+    }
     crate::cosmetics::rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    // The step it replaces ends when this one starts (first, so a step with no end can take
+    // over the month count of one with no end).
+    let replaced = match replaces {
+        Some(old) => {
+            let before = db::get(&mut tx, old)
+                .await
+                .map_err(db_error)?
+                .ok_or_else(not_found)?;
+            let after = db::end_at(&mut tx, old, start)
+                .await
+                .map_err(db_error)?
+                .ok_or_else(not_found)?;
+            Some((before, after))
+        }
+        None => None,
+    };
     let row = db::create(
         &mut tx,
         &RewardFields {
@@ -464,11 +538,31 @@ pub async fn create(
             note: note.as_deref(),
             launch_at,
             launch_now,
+            ends_at,
         },
         caller.account_id,
     )
     .await
     .map_err(db_error)?;
+    if let Some((before, after)) = &replaced {
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new(
+                "subscriber_reward.ended",
+                "subscriber_reward",
+                &ids::to_text(after.id),
+            )
+            .change(
+                Some(json!({ "ends_at": before.ends_at.map(time) })),
+                Some(json!({
+                    "ends_at": after.ends_at.map(time),
+                    "replaced_by": ids::to_text(row.id),
+                })),
+            ),
+        )
+        .await?;
+    }
     db::set_items(&mut tx, row.id, &wanted)
         .await
         .map_err(db_error)?;
@@ -518,11 +612,24 @@ pub async fn update(
         .into_iter()
         .map(|i| (i.kind, i.cosmetic_id))
         .collect();
+    let now = Utc::now();
     let (launch_at, launch_now) = launch(
         input.launch,
         input.launch_at.as_deref(),
         Some((before.launch_at, before.launched_at.is_some())),
-        Utc::now(),
+        now,
+    )?;
+    let start = if before.launched_at.is_some() || launch_now {
+        now
+    } else {
+        launch_at.unwrap_or(now)
+    };
+    let ends_at = end(
+        input.end,
+        input.ends_at.as_deref(),
+        start,
+        Some(before.ends_at),
+        now,
     )?;
     let row = db::update(
         &mut tx,
@@ -532,6 +639,7 @@ pub async fn update(
             note: note.as_deref(),
             launch_at,
             launch_now,
+            ends_at,
         },
     )
     .await
@@ -596,6 +704,47 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
     Ok(true)
 }
 
+/// Ends a reward now: it gives nothing more and reads `ENDED`; what it gave is kept. A reward
+/// that ended already keeps its end. Needs `cosmetics.subscriber_rewards`. Audited.
+pub async fn end_now(state: &AppState, caller: &Caller, id: &str) -> ApiResult<SubscriberReward> {
+    let id = parse_id(id)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::COSMETICS_SUBSCRIBER_REWARDS],
+    )
+    .await?;
+    crate::cosmetics::rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let before = db::get(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    let after = db::end_at(&mut tx, id, Utc::now())
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    if after.ends_at != before.ends_at {
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new(
+                "subscriber_reward.ended",
+                "subscriber_reward",
+                &ids::to_text(id),
+            )
+            .change(
+                Some(json!({ "ends_at": before.ends_at.map(time) })),
+                Some(json!({ "ends_at": after.ends_at.map(time) })),
+            ),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    reward_view(state, &mut conn, id).await
+}
+
 fn busy() -> ApiError {
     conflict(
         "reward_run_busy",
@@ -640,6 +789,9 @@ pub async fn push(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Subs
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)?;
+    if reward.ends_at.is_some_and(|e| e <= Utc::now()) {
+        return Err(ended());
+    }
     if reward.launched_at.is_none() {
         require_any(
             &mut tx,
@@ -753,6 +905,7 @@ mod tests {
                 created_by: None,
                 created_at: now,
                 updated_at: now,
+                ends_at: None,
             };
         let rows = [
             reward(1, 0, true),
@@ -762,12 +915,92 @@ mod tests {
             reward(5, 12, true),
         ];
         let ids = |v: &[u128]| v.iter().map(|n| Uuid::from_u128(*n)).collect::<Vec<_>>();
-        assert_eq!(current_steps(&rows, 0), ids(&[1]));
-        assert_eq!(current_steps(&rows, 2), ids(&[1, 2]));
+        assert_eq!(current_steps(&rows, 0, now), ids(&[1]));
+        assert_eq!(current_steps(&rows, 2, now), ids(&[1, 2]));
         // A step not launched yet doesn't count; the highest launched one reached does.
-        assert_eq!(current_steps(&rows, 7), ids(&[1, 3]));
-        assert_eq!(current_steps(&rows, 40), ids(&[1, 5]));
-        assert_eq!(current_steps(&rows[1..], 4), ids(&[3]));
+        assert_eq!(current_steps(&rows, 7, now), ids(&[1, 3]));
+        assert_eq!(current_steps(&rows, 40, now), ids(&[1, 5]));
+        assert_eq!(current_steps(&rows[1..], 4, now), ids(&[3]));
+        // An ended step doesn't count; two running sets of one step both do.
+        let mut timed = rows.to_vec();
+        timed[4].ends_at = Some(now - chrono::Duration::hours(1));
+        assert_eq!(current_steps(&timed, 40, now), ids(&[1, 3]));
+        let mut twin = reward(6, 3, true);
+        twin.ends_at = Some(now + chrono::Duration::days(3));
+        timed.push(twin);
+        assert_eq!(current_steps(&timed, 40, now), ids(&[1, 3, 6]));
+    }
+
+    #[test]
+    fn end_choices() {
+        let now = Utc::now();
+        let later = now + chrono::Duration::days(3);
+        let at = |t: DateTime<Utc>| t.to_rfc3339();
+        // Create: left out is no end; a time must be ahead and after the start.
+        assert_eq!(end(None, None, now, None, now).unwrap(), None);
+        assert_eq!(
+            end(
+                Some(SubscriberRewardEnd::At),
+                Some(&at(later)),
+                now,
+                None,
+                now
+            )
+            .unwrap(),
+            Some(later)
+        );
+        assert_eq!(
+            end(
+                Some(SubscriberRewardEnd::At),
+                Some(&at(now - chrono::Duration::hours(1))),
+                now,
+                None,
+                now
+            )
+            .unwrap_err()
+            .code,
+            "bad_end_time"
+        );
+        let start = now + chrono::Duration::days(5);
+        assert_eq!(
+            end(
+                Some(SubscriberRewardEnd::At),
+                Some(&at(later)),
+                start,
+                None,
+                now
+            )
+            .unwrap_err()
+            .code,
+            "bad_end_time",
+            "before a scheduled start"
+        );
+        assert_eq!(
+            end(Some(SubscriberRewardEnd::At), None, now, None, now)
+                .unwrap_err()
+                .code,
+            "bad_end_time"
+        );
+        // Change: left out keeps the end; none clears it; now ends it.
+        assert_eq!(
+            end(None, None, now, Some(Some(later)), now).unwrap(),
+            Some(later)
+        );
+        assert_eq!(
+            end(
+                Some(SubscriberRewardEnd::None),
+                None,
+                now,
+                Some(Some(later)),
+                now
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(
+            end(Some(SubscriberRewardEnd::Now), None, now, Some(None), now).unwrap(),
+            Some(now)
+        );
     }
 
     #[test]

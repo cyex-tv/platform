@@ -18,6 +18,7 @@ mod activity;
 mod admin;
 mod audit;
 mod avatars;
+mod campaigns;
 mod channels;
 mod cosmetics;
 mod developers;
@@ -66,6 +67,7 @@ pub struct Query(
     editors::EditorQuery,
     cosmetics::CosmeticQuery,
     subscriber_rewards::SubscriberRewardQuery,
+    campaigns::CampaignQuery,
     developers::DeveloperQuery,
     site::SiteQuery,
     shop::ShopQuery,
@@ -89,6 +91,7 @@ pub struct Mutation(
     editors::EditorMutation,
     cosmetics::CosmeticMutation,
     subscriber_rewards::SubscriberRewardMutation,
+    campaigns::CampaignMutation,
     shop::ShopMutation,
     emotes::EmoteMutation,
     review::ReviewMutation,

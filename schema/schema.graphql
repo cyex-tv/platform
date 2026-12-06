@@ -1005,6 +1005,175 @@ enum BuiltInRole {
 	ROOT
 }
 
+"""
+A campaign, as staff see it.
+"""
+type Campaign {
+	id: String!
+	"""
+	Staff's name for it.
+	"""
+	name: String!
+	"""
+	The headline eligible people see.
+	"""
+	title: String!
+	"""
+	The line under it; null: the site's own.
+	"""
+	body: String
+	trigger: CampaignTrigger!
+	reward: CampaignReward!
+	"""
+	The free trial's length.
+	"""
+	trialDays: Int!
+	"""
+	Whether the subscription renews after the trial. Off: it ends with the trial unless the
+	person turns renewal on.
+	"""
+	autoRenew: Boolean!
+	"""
+	Switched on by staff.
+	"""
+	enabled: Boolean!
+	startsAt: String!
+	"""
+	Null: no end.
+	"""
+	endsAt: String
+	note: String
+	"""
+	On and inside its window now.
+	"""
+	active: Boolean!
+	"""
+	Accounts that did the trigger (whether they may claim or not).
+	"""
+	triggered: Int!
+	"""
+	Accounts that started a checkout for it.
+	"""
+	started: Int!
+	"""
+	Accounts whose trial started.
+	"""
+	claimed: Int!
+	createdAt: String!
+	updatedAt: String!
+}
+
+"""
+A campaign to create or change.
+"""
+input CampaignInput {
+	"""
+	1 to 80 characters.
+	"""
+	name: String!
+	"""
+	1 to 80 characters.
+	"""
+	title: String!
+	"""
+	Up to 300 characters; blank: the site's own line.
+	"""
+	body: String
+	trigger: CampaignTrigger!
+	"""
+	1 to 1000 days (Polar's longest trial).
+	"""
+	trialDays: Int!
+	"""
+	Default false: the trial ends without renewing unless the person turns renewal on.
+	"""
+	autoRenew: Boolean
+	"""
+	Default false.
+	"""
+	enabled: Boolean
+	"""
+	RFC 3339; left out: now.
+	"""
+	startsAt: String
+	"""
+	RFC 3339, after the start; left out: no end.
+	"""
+	endsAt: String
+	"""
+	Up to 200 characters.
+	"""
+	note: String
+}
+
+"""
+A campaign the signed-in account did the trigger of, while it runs.
+"""
+type CampaignOffer {
+	campaignId: String!
+	title: String!
+	body: String
+	trigger: CampaignTrigger!
+	reward: CampaignReward!
+	trialDays: Int!
+	autoRenew: Boolean!
+	"""
+	When the offer ends; null: no end.
+	"""
+	endsAt: String
+	state: CampaignOfferState!
+	"""
+	The account put the pop-up away; the offer stays on the subscription page.
+	"""
+	dismissed: Boolean!
+	"""
+	Why it can't be claimed (`NOT_ELIGIBLE`).
+	"""
+	reason: String
+}
+
+"""
+Where the signed-in account stands with a campaign.
+"""
+enum CampaignOfferState {
+	"""
+	May claim it.
+	"""
+	ELIGIBLE
+	"""
+	Started a checkout and hasn't finished it: `claimCampaignOffer` resumes or restarts it.
+	"""
+	PENDING
+	"""
+	The trial started.
+	"""
+	CLAIMED
+	"""
+	Did the trigger but can't claim it (`reason` says why).
+	"""
+	NOT_ELIGIBLE
+}
+
+"""
+What a campaign gives.
+"""
+enum CampaignReward {
+	"""
+	A free trial of the monthly subscription, through Polar's checkout (a card on file).
+	"""
+	SUBSCRIPTION_TRIAL
+}
+
+"""
+What an account has to have done.
+"""
+enum CampaignTrigger {
+	"""
+	Imported at least one of its own emotes from 7TV, BTTV or FFZ.
+	"""
+	EMOTE_IMPORT
+}
+
 type Channel {
 	platform: Platform!
 	"""
@@ -1197,6 +1366,11 @@ type CodeBatch {
 	"""
 	skipCheckout: Boolean!
 	"""
+	Whether the subscription a trial code starts renews after the trial (ADR 0056). True for
+	batches made before this could be chosen.
+	"""
+	autoRenew: Boolean!
+	"""
 	Uses held by checkouts that are open now (each for up to an hour).
 	"""
 	pending: Int!
@@ -1273,6 +1447,11 @@ input CodeBatchInput {
 	(ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
 	"""
 	skipCheckout: Boolean
+	"""
+	For codes that start a free trial: whether the subscription renews after it (ADR 0056).
+	Default true. False needs `subscriptionDays` and no `skipCheckout` (`bad_auto_renew`).
+	"""
+	autoRenew: Boolean
 	"""
 	A shop item whose cosmetics a code gives.
 	"""
@@ -3550,6 +3729,11 @@ type Mutation {
 	"""
 	updateSubscriberReward(id: String!, input: SubscriberRewardInput!): SubscriberReward!
 	"""
+	Ends a reward now: it gives nothing more and is listed as ended. Whoever got its
+	cosmetics keeps them. Needs `cosmetics.subscriber_rewards`.
+	"""
+	endSubscriberReward(id: String!): SubscriberReward!
+	"""
 	Removes a reward; whoever got its cosmetics keeps them. Needs
 	`cosmetics.subscriber_rewards`.
 	"""
@@ -3564,6 +3748,30 @@ type Mutation {
 	`cosmetics.subscriber_run`.
 	"""
 	runSubscriberRewards: SubscriberRewardRun!
+	"""
+	Makes a campaign (off until `enabled`). Needs `campaigns.manage`.
+	"""
+	createCampaign(input: CampaignInput!): Campaign!
+	"""
+	Changes a campaign; claims already made keep what they got. Needs `campaigns.manage`.
+	"""
+	updateCampaign(id: String!, input: CampaignInput!): Campaign!
+	"""
+	Removes a campaign nobody started claiming (`campaign_in_use`: turn it off instead).
+	Needs `campaigns.manage`.
+	"""
+	deleteCampaign(id: String!): Boolean!
+	"""
+	Claims a campaign's free trial: open `checkoutUrl` in Polar's overlay (payment details
+	are taken, nothing is charged). A checkout you started and didn't finish is handed out
+	again while it can be paid, else a new one is made. The trial starts when Polar's webhook
+	says so; poll `myCampaignOffers` until the state is `CLAIMED`.
+	"""
+	claimCampaignOffer(campaignId: String!): SubscriptionCheckout!
+	"""
+	Hides a campaign's pop-up for you. The offer stays on your subscription page.
+	"""
+	dismissCampaignOffer(campaignId: String!): Boolean!
 	"""
 	Make a shop item: a bundle of 1 to 10 badges and paints. Needs `shop.manage`. Audited.
 	"""
@@ -5192,6 +5400,17 @@ type Query {
 	"""
 	mySubscriberProgress: SubscriberProgress!
 	"""
+	Every campaign, newest first, with how many accounts did its trigger, started a checkout
+	and claimed it. Needs `campaigns.manage`.
+	"""
+	campaigns: [Campaign!]!
+	"""
+	The running campaigns you did the trigger of (for now: you imported emotes), with where
+	you stand: free to claim, a checkout started and not finished, claimed, or not eligible
+	(with the reason).
+	"""
+	myCampaignOffers: [CampaignOffer!]!
+	"""
 	Your developer API keys, oldest first, each with its requests per day for the last 30
 	days. Never the keys themselves.
 	"""
@@ -6576,6 +6795,10 @@ type SubscriberReward {
 	When it was launched; null until then.
 	"""
 	launchedAt: String
+	"""
+	When it stops giving (RFC 3339, ADR 0056); null: no end.
+	"""
+	endsAt: String
 	items: [SubscriberRewardItem!]!
 	"""
 	Accounts it gave at least one cosmetic to.
@@ -6620,6 +6843,24 @@ type SubscriberRewardBoard {
 }
 
 """
+When a reward stops giving (ADR 0056).
+"""
+enum SubscriberRewardEnd {
+	"""
+	No end.
+	"""
+	NONE
+	"""
+	At `endsAt`.
+	"""
+	AT
+	"""
+	Now.
+	"""
+	NOW
+}
+
+"""
 A reward to create or change.
 """
 input SubscriberRewardInput {
@@ -6643,6 +6884,19 @@ input SubscriberRewardInput {
 	With `launch: AT`: when (RFC 3339, in the future).
 	"""
 	launchAt: String
+	"""
+	When it stops giving (ADR 0056). Left out on a change: unchanged. On create: no end.
+	"""
+	end: SubscriberRewardEnd
+	"""
+	With `end: AT`: when (RFC 3339, in the future and after the start).
+	"""
+	endsAt: String
+	"""
+	On create: a running step this one replaces. Its end is set to this step's start, so
+	one set follows the other without a gap or an overlap.
+	"""
+	replacesId: String
 }
 
 """
@@ -6751,6 +7005,10 @@ enum SubscriberRewardState {
 	Launched: every run gives it to whoever qualifies.
 	"""
 	LIVE
+	"""
+	Its end (`endsAt`) has passed: it gives nothing more; what it gave is kept (ADR 0056).
+	"""
+	ENDED
 }
 
 """

@@ -182,6 +182,8 @@ pub struct CheckedBatch {
     pub requires_checkout: bool,
     pub checkout_price_id: Option<String>,
     pub skip_checkout: bool,
+    /// Whether a trial code's subscription renews after the trial (ADR 0056).
+    pub auto_renew: bool,
     pub item_id: Option<Uuid>,
     pub bundle: Vec<(CosmeticKind, Uuid)>,
 }
@@ -295,6 +297,13 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
             "A code that starts a free trial gives 1 to 1.000 days.",
         ));
     }
+    let auto_renew = input.auto_renew.unwrap_or(true);
+    if !auto_renew && (subscription_days.is_none() || skip_checkout || requires_checkout) {
+        return Err(bad(
+            "bad_auto_renew",
+            "Turning renewal off is for codes that start a free trial of the subscription.",
+        ));
+    }
     let item_id = input
         .item_id
         .as_deref()
@@ -323,6 +332,7 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
         requires_checkout,
         checkout_price_id,
         skip_checkout,
+        auto_renew,
         item_id,
         bundle,
     })
@@ -455,6 +465,7 @@ async fn batch_views(conn: &mut PgConnection, rows: &[BatchRow]) -> ApiResult<Ve
             requires_checkout: r.requires_checkout,
             checkout_price_id: r.checkout_price_id.clone(),
             skip_checkout: r.skip_checkout,
+            auto_renew: r.auto_renew,
             pending: u64::try_from(r.pending).unwrap_or(0),
             disabled_codes: u64::try_from(r.disabled_codes).unwrap_or(0),
             status: status(r, now),
@@ -603,6 +614,7 @@ pub async fn create_batch(
             requires_checkout: checked.requires_checkout,
             checkout_price_id: checked.checkout_price_id.as_deref(),
             skip_checkout: checked.skip_checkout,
+            no_auto_renew: !checked.auto_renew,
         },
         &checked.bundle,
         &new_codes,
@@ -1552,6 +1564,7 @@ async fn start_trial(
             &origin,
             &success,
             u32::try_from(days).unwrap_or(1),
+            "code",
         )
         .await;
     let mut conn = errors::conn(state).await?;
@@ -1596,6 +1609,7 @@ async fn start_trial(
             plan: subs::Plan::Monthly,
             product_id: &product,
             trial_code_id: Some(code.id),
+            campaign_id: None,
         },
     )
     .await;
@@ -1700,6 +1714,7 @@ mod tests {
             requires_checkout: None,
             checkout_price_id: None,
             skip_checkout: None,
+            auto_renew: None,
         }
     }
 
@@ -1726,6 +1741,7 @@ mod tests {
             requires_checkout: false,
             checkout_price_id: None,
             skip_checkout: false,
+            auto_renew: true,
             redemptions: 0,
             pending: 0,
             disabled_codes: 0,
@@ -1821,6 +1837,39 @@ mod tests {
         batch.skip_checkout = false;
         batch.requires_checkout = true;
         assert!(!starts_trial(&batch));
+    }
+
+    #[test]
+    fn renewal_can_be_turned_off_only_for_trial_codes() {
+        let now = Utc::now();
+        // Left out: renews, as every code did before.
+        let trial = CodeBatchInput {
+            subscription_days: Some(30),
+            ..input()
+        };
+        assert!(batch_input(&trial, now).unwrap().auto_renew);
+        let off = CodeBatchInput {
+            auto_renew: Some(false),
+            ..trial.clone()
+        };
+        assert!(!batch_input(&off, now).unwrap().auto_renew);
+        // Not for codes without days, nor for days given at once.
+        let no_days = CodeBatchInput {
+            auto_renew: Some(false),
+            ..input()
+        };
+        assert_eq!(
+            batch_input(&no_days, now).unwrap_err().code,
+            "bad_auto_renew"
+        );
+        let direct = CodeBatchInput {
+            skip_checkout: Some(true),
+            ..off
+        };
+        assert_eq!(
+            batch_input(&direct, now).unwrap_err().code,
+            "bad_auto_renew"
+        );
     }
 
     #[test]

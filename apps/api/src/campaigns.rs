@@ -1,0 +1,729 @@
+//! Campaigns (ADR 0056): staff reward accounts that did something (for now: imported emotes)
+//! with a free trial of the subscription through Polar.
+//!
+//! - Staff (`campaigns.manage`) make, change, switch on and off and remove campaigns.
+//! - An account sees the campaigns whose trigger it did while they run (`myCampaignOffers`),
+//!   claims one with a Polar trial checkout (a card on file, nothing charged), and can come back
+//!   to a checkout it didn't finish: the same call hands the open one out again or makes a new
+//!   one. Dismissing only hides the pop-up.
+//! - Polar's webhook decides: when the trial starts (`shop::polar_sub`), [`trial_started`]
+//!   marks the claim, gives the trial's days and the subscriber rewards they earn, and, when
+//!   the campaign doesn't renew, queues the worker job that sets the subscription to end with
+//!   the trial.
+//! - Anti-abuse: one claim per account and campaign, and none for an account that has or had
+//!   any subscription time or Polar subscription ([`db::had_subscription`]).
+
+use axum::http::StatusCode;
+use chrono::{DateTime, Duration, Utc};
+use cyex_tv_auth::Caller;
+use cyex_tv_db::campaigns::{self as db, CampaignFields, CampaignRow, Deleted};
+use cyex_tv_db::ids;
+use cyex_tv_db::polar_subscriptions as polar_db;
+use cyex_tv_db::subscriptions as subs;
+use cyex_tv_shared::error::{ApiError, ApiResult};
+use cyex_tv_shared::model::{
+    Campaign, CampaignInput, CampaignOffer, CampaignOfferState, CampaignReward, CampaignTrigger,
+    SubscriptionCheckout,
+};
+use cyex_tv_shared::{permissions, text};
+use serde_json::json;
+use sqlx::{Connection, PgConnection};
+use uuid::Uuid;
+
+use crate::catalog::{db_error, not_found, parse_id, require_any};
+use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
+use crate::limits::AccountLimit;
+use crate::shop::{limited, provider_error, staff_rate_limited};
+use crate::state::AppState;
+use crate::views::time;
+
+/// The longest trial Polar gives.
+pub const TRIAL_DAYS_MAX: u32 = crate::polar::TRIAL_DAYS_MAX;
+const NAME_MAX: usize = 80;
+const BODY_MAX: usize = 300;
+const NOTE_MAX: usize = 200;
+
+/// Shown when the account can't claim (the anti-abuse rule).
+pub const HAD_SUBSCRIPTION: &str =
+    "This offer is for accounts that haven't had a subscription yet.";
+
+// Checks (pure)
+
+fn line(raw: &str, max: usize, code: &'static str, what: &str) -> ApiResult<String> {
+    let t = raw.trim();
+    if t.is_empty() || t.chars().count() > max || text::has_unsafe(t, false) {
+        return Err(bad(code, format!("{what} takes 1 to {max} characters.")));
+    }
+    Ok(t.to_owned())
+}
+
+fn optional(
+    raw: Option<&str>,
+    max: usize,
+    code: &'static str,
+    what: &str,
+) -> ApiResult<Option<String>> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(None),
+        Some(t) => line(t, max, code, what).map(Some),
+    }
+}
+
+fn instant(raw: Option<&str>) -> ApiResult<Option<DateTime<Utc>>> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            DateTime::parse_from_rfc3339(s)
+                .map(|t| t.with_timezone(&Utc))
+                .map_err(|_| bad("bad_time", "Times are RFC 3339, like 2027-02-01T00:00:00Z."))
+        })
+        .transpose()
+}
+
+/// A campaign's fields, checked: (name, title, body, trial days, start, end, note).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checked {
+    pub name: String,
+    pub title: String,
+    pub body: Option<String>,
+    pub trigger: CampaignTrigger,
+    pub trial_days: i32,
+    pub auto_renew: bool,
+    pub enabled: bool,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: Option<DateTime<Utc>>,
+    pub note: Option<String>,
+}
+
+/// Checks a campaign input. `now` is the start when none is given.
+pub fn checked(input: &CampaignInput, now: DateTime<Utc>) -> ApiResult<Checked> {
+    let name = line(&input.name, NAME_MAX, "bad_name", "The name")?;
+    let title = line(&input.title, NAME_MAX, "bad_title", "The headline")?;
+    let body = optional(input.body.as_deref(), BODY_MAX, "bad_body", "The text")?;
+    let note = optional(input.note.as_deref(), NOTE_MAX, "bad_note", "The note")?;
+    if input.trial_days == 0 || input.trial_days > TRIAL_DAYS_MAX {
+        return Err(bad("bad_days", "A free trial is 1 to 1.000 days."));
+    }
+    let starts_at = instant(input.starts_at.as_deref())?.unwrap_or(now);
+    let ends_at = instant(input.ends_at.as_deref())?;
+    if ends_at.is_some_and(|e| e <= starts_at) {
+        return Err(bad("bad_end_time", "Pick an end after the start."));
+    }
+    Ok(Checked {
+        name,
+        title,
+        body,
+        trigger: input.trigger,
+        trial_days: i32::try_from(input.trial_days).unwrap_or(1),
+        auto_renew: input.auto_renew.unwrap_or(false),
+        enabled: input.enabled.unwrap_or(false),
+        starts_at,
+        ends_at,
+        note,
+    })
+}
+
+/// Where an account stands with a campaign it did the trigger of: claimed first, then the
+/// anti-abuse rule, then a checkout it started, else free to claim.
+pub fn offer_state(claimed: bool, had_subscription: bool, started: bool) -> CampaignOfferState {
+    if claimed {
+        CampaignOfferState::Claimed
+    } else if had_subscription {
+        CampaignOfferState::NotEligible
+    } else if started {
+        CampaignOfferState::Pending
+    } else {
+        CampaignOfferState::Eligible
+    }
+}
+
+fn trigger_of(raw: &str) -> CampaignTrigger {
+    CampaignTrigger::parse(raw).unwrap_or(CampaignTrigger::EmoteImport)
+}
+
+fn count(n: i64) -> u32 {
+    u32::try_from(n).unwrap_or(0)
+}
+
+fn view(row: &CampaignRow, triggered: i64, started: i64, claimed: i64) -> Campaign {
+    Campaign {
+        id: ids::to_text(row.id),
+        name: row.name.clone(),
+        title: row.title.clone(),
+        body: row.body.clone(),
+        trigger: trigger_of(&row.trigger),
+        reward: CampaignReward::SubscriptionTrial,
+        trial_days: u32::try_from(row.trial_days).unwrap_or(1),
+        auto_renew: row.auto_renew,
+        enabled: row.enabled,
+        starts_at: time(row.starts_at),
+        ends_at: row.ends_at.map(time),
+        note: row.note.clone(),
+        active: row.active_at(Utc::now()),
+        triggered: count(triggered),
+        started: count(started),
+        claimed: count(claimed),
+        created_at: time(row.created_at),
+        updated_at: time(row.updated_at),
+    }
+}
+
+fn audit_of(row: &CampaignRow) -> serde_json::Value {
+    json!({
+        "name": row.name,
+        "title": row.title,
+        "body": row.body,
+        "trigger": row.trigger,
+        "trial_days": row.trial_days,
+        "auto_renew": row.auto_renew,
+        "enabled": row.enabled,
+        "starts_at": time(row.starts_at),
+        "ends_at": row.ends_at.map(time),
+        "note": row.note,
+    })
+}
+
+// Staff
+
+async fn views(conn: &mut PgConnection, rows: &[CampaignRow]) -> ApiResult<Vec<Campaign>> {
+    let triggered = db::triggered_counts(conn).await.map_err(db_error)?;
+    let claims = db::claim_counts(conn).await.map_err(db_error)?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let (s, c) = claims.get(&r.id).copied().unwrap_or_default();
+            view(r, triggered.get(&r.trigger).copied().unwrap_or(0), s, c)
+        })
+        .collect())
+}
+
+/// Every campaign with its counts, newest first. Needs `campaigns.manage`.
+pub async fn list(state: &AppState, caller: &Caller) -> ApiResult<Vec<Campaign>> {
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    let rows = db::list(&mut conn).await.map_err(db_error)?;
+    views(&mut conn, &rows).await
+}
+
+async fn one(conn: &mut PgConnection, row: CampaignRow) -> ApiResult<Campaign> {
+    views(conn, &[row])
+        .await?
+        .pop()
+        .ok_or_else(ApiError::internal)
+}
+
+fn fields(c: &Checked) -> CampaignFields<'_> {
+    CampaignFields {
+        name: &c.name,
+        title: &c.title,
+        body: c.body.as_deref(),
+        trigger: c.trigger.as_str(),
+        trial_days: c.trial_days,
+        auto_renew: c.auto_renew,
+        enabled: c.enabled,
+        starts_at: c.starts_at,
+        ends_at: c.ends_at,
+        note: c.note.as_deref(),
+    }
+}
+
+/// Makes a campaign. Needs `campaigns.manage`. Audited.
+pub async fn create(
+    state: &AppState,
+    caller: &Caller,
+    input: &CampaignInput,
+) -> ApiResult<Campaign> {
+    let c = checked(input, Utc::now())?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let row = db::create(&mut tx, &fields(&c), caller.account_id)
+        .await
+        .map_err(db_error)?;
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new("campaign.created", "campaign", &ids::to_text(row.id))
+            .change(None, Some(audit_of(&row))),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    one(&mut conn, row).await
+}
+
+/// Changes a campaign. Claims made keep what they got; a change to the trial's length or to
+/// renewal counts for trials that start from now on. Needs `campaigns.manage`. Audited.
+pub async fn update(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    input: &CampaignInput,
+) -> ApiResult<Campaign> {
+    let id = parse_id(id)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    staff_rate_limited(state, caller)?;
+    let before = db::get(&mut conn, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    // Left out, the start stays as it was (not "now").
+    let c = checked(input, before.starts_at)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let row = db::update(&mut tx, id, &fields(&c))
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new("campaign.updated", "campaign", &ids::to_text(id))
+            .change(Some(audit_of(&before)), Some(audit_of(&row))),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    one(&mut conn, row).await
+}
+
+/// Removes a campaign nobody started a checkout for (`campaign_in_use` otherwise: turn it off
+/// instead). False when it didn't exist. Needs `campaigns.manage`. Audited.
+pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
+    let id = parse_id(id)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let Some(before) = db::get(&mut tx, id).await.map_err(db_error)? else {
+        return Ok(false);
+    };
+    match db::delete(&mut tx, id).await.map_err(db_error)? {
+        Deleted::NotFound => return Ok(false),
+        Deleted::InUse => {
+            return Err(conflict(
+                "campaign_in_use",
+                "People have started claiming this campaign. Turn it off instead.",
+            ));
+        }
+        Deleted::Gone => {}
+    }
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new("campaign.deleted", "campaign", &ids::to_text(id))
+            .change(Some(audit_of(&before)), None),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(true)
+}
+
+// The signed-in account
+
+async fn offer_of(
+    conn: &mut PgConnection,
+    account: Uuid,
+    row: &CampaignRow,
+    claim: Option<&db::ClaimRow>,
+) -> ApiResult<Option<CampaignOffer>> {
+    let claimed = claim.is_some_and(|c| c.claimed_at.is_some());
+    if !claimed
+        && !db::triggered(conn, account, &row.trigger)
+            .await
+            .map_err(db_error)?
+    {
+        return Ok(None);
+    }
+    let had = !claimed
+        && db::had_subscription(conn, account, row.id)
+            .await
+            .map_err(db_error)?;
+    let started = claim.is_some_and(|c| c.checkout_started_at.is_some());
+    let state = offer_state(claimed, had, started);
+    Ok(Some(CampaignOffer {
+        campaign_id: ids::to_text(row.id),
+        title: row.title.clone(),
+        body: row.body.clone(),
+        trigger: trigger_of(&row.trigger),
+        reward: CampaignReward::SubscriptionTrial,
+        trial_days: u32::try_from(row.trial_days).unwrap_or(1),
+        auto_renew: row.auto_renew,
+        ends_at: row.ends_at.map(time),
+        state,
+        dismissed: claim.is_some_and(|c| c.dismissed_at.is_some()),
+        reason: (state == CampaignOfferState::NotEligible).then(|| HAD_SUBSCRIPTION.to_owned()),
+    }))
+}
+
+/// The running campaigns the caller did the trigger of, with where it stands.
+pub async fn offers(state: &AppState, caller: &Caller) -> ApiResult<Vec<CampaignOffer>> {
+    let mut conn = errors::conn(state).await?;
+    let rows = db::active(&mut conn).await.map_err(db_error)?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let claims = db::claims_of_account(&mut conn, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    let mut out = Vec::new();
+    for row in &rows {
+        if let Some(offer) =
+            offer_of(&mut conn, caller.account_id, row, claims.get(&row.id)).await?
+        {
+            out.push(offer);
+        }
+    }
+    Ok(out)
+}
+
+async fn running(conn: &mut PgConnection, id: Uuid) -> ApiResult<CampaignRow> {
+    let row = db::get(conn, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    if !row.active_at(Utc::now()) {
+        return Err(conflict("campaign_ended", "This offer has ended."));
+    }
+    Ok(row)
+}
+
+/// Hides the pop-up of a campaign for the caller; the offer stays on the subscription page.
+pub async fn dismiss(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
+    let id = parse_id(id)?;
+    let mut conn = errors::conn(state).await?;
+    if db::get(&mut conn, id).await.map_err(db_error)?.is_none() {
+        return Err(not_found());
+    }
+    db::dismiss(&mut conn, id, caller.account_id)
+        .await
+        .map_err(db_error)?;
+    Ok(true)
+}
+
+fn unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "trial_unavailable",
+        "The free trial isn't available right now. Try again later.",
+    )
+}
+
+fn answer(id: String, url: String) -> SubscriptionCheckout {
+    SubscriptionCheckout {
+        transaction_id: id,
+        checkout_url: url,
+        provider: "polar".to_owned(),
+        gift_id: None,
+    }
+}
+
+/// Claims a campaign's free trial: checks the caller may (running campaign, trigger done,
+/// never subscribed, not claimed, no other subscription or checkout), then hands out the open
+/// checkout of this claim while Polar can still take it, or makes a new Polar trial checkout
+/// (payment details taken, nothing charged). Nothing is given until the webhook says the trial
+/// started.
+pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<SubscriptionCheckout> {
+    let id = parse_id(id)?;
+    let polar = crate::subscription::polar_ready(state).ok_or_else(unavailable)?;
+    let product = crate::subscription::product_of(&polar.cfg, subs::Plan::Monthly)
+        .ok_or_else(unavailable)?
+        .to_owned();
+    limited(state, AccountLimit::Checkout, caller)?;
+    let mut conn = errors::conn(state).await?;
+    let row = running(&mut conn, id).await?;
+    let account = caller.account_id;
+    let claims = db::claims_of_account(&mut conn, account)
+        .await
+        .map_err(db_error)?;
+    if claims.get(&id).is_some_and(|c| c.claimed_at.is_some()) {
+        return Err(conflict(
+            "campaign_claimed",
+            "You've claimed this offer already.",
+        ));
+    }
+    if !db::triggered(&mut conn, account, &row.trigger)
+        .await
+        .map_err(db_error)?
+    {
+        return Err(conflict(
+            "campaign_not_eligible",
+            "This offer is for people who imported their emotes. Import yours first.",
+        ));
+    }
+    if db::had_subscription(&mut conn, account, id)
+        .await
+        .map_err(db_error)?
+    {
+        return Err(conflict("campaign_not_eligible", HAD_SUBSCRIPTION));
+    }
+    if polar_db::live_of_account(&mut conn, account)
+        .await
+        .map_err(db_error)?
+        .is_some()
+    {
+        return Err(conflict(
+            "already_subscribed",
+            "You already have a subscription.",
+        ));
+    }
+    // This claim's own checkout is handed out again while it stays payable; any other has to be
+    // finished or run out first (one payable subscription checkout per account).
+    let now = Utc::now();
+    if let Some(open) = polar_db::payable_checkout_of_account(&mut conn, account)
+        .await
+        .map_err(db_error)?
+    {
+        if open.campaign_id != Some(id) {
+            return Err(conflict(
+                "checkout_open",
+                "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
+            ));
+        }
+        let fresh = open
+            .checkout_expires_at
+            .is_some_and(|at| at > now + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES));
+        if let Some(url) = open.checkout_url.filter(|_| fresh) {
+            return Ok(answer(open.checkout_id, url));
+        }
+    }
+    // No connection is held while Polar answers.
+    drop(conn);
+    let origin = state.auth.config().site_origin();
+    let success = format!("{origin}/me/subscription?campaign={{CHECKOUT_ID}}");
+    let made = polar
+        .create_trial_checkout(
+            &product,
+            &ids::to_text(account),
+            &origin,
+            &success,
+            u32::try_from(row.trial_days).unwrap_or(1),
+            "campaign",
+        )
+        .await;
+    let checkout = match made {
+        // Without a trial it would charge the full price at once: never handed out.
+        Ok(c) if c.trial && c.url.is_some() => c,
+        Ok(c) if c.url.is_some() => {
+            return Err(conflict(
+                "trial_used",
+                "This account can't start a free trial (it may have had one before). Subscribe on the subscription page instead.",
+            ));
+        }
+        Ok(_) => return Err(provider_error(&"no usable checkout link")),
+        Err(err) => return Err(provider_error(&err)),
+    };
+    let url = checkout.url.clone().unwrap_or_default();
+    let currency = checkout
+        .currency
+        .as_deref()
+        .filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
+    let expires_at = checkout
+        .expires_at
+        .as_deref()
+        .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+        .map(|at| at.with_timezone(&Utc));
+    let mut conn = errors::conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let claim = db::lock_claim(&mut tx, id, account)
+        .await
+        .map_err(db_error)?;
+    if claim.claimed_at.is_some() {
+        // Claimed meanwhile (an older checkout finished): this one is never handed out.
+        return Err(conflict(
+            "campaign_claimed",
+            "You've claimed this offer already.",
+        ));
+    }
+    // The account and the campaign are found by this ID when the trial starts. A checkout that
+    // isn't saved is never handed out.
+    polar_db::insert_pending(
+        &mut tx,
+        account,
+        polar_db::NewCheckout {
+            checkout_id: &checkout.id,
+            currency,
+            url: Some(&url),
+            expires_at,
+            plan: subs::Plan::Monthly,
+            product_id: &product,
+            trial_code_id: None,
+            campaign_id: Some(id),
+        },
+    )
+    .await
+    .map_err(db_error)?;
+    db::set_checkout(&mut tx, id, account, &checkout.id)
+        .await
+        .map_err(db_error)?;
+    if claim.checkout_started_at.is_none() {
+        record_audit(
+            &mut tx,
+            Some(account),
+            Audit::new("campaign.claim_started", "campaign", &ids::to_text(id)).change(
+                None,
+                Some(json!({ "checkout_id": checkout.id, "trial_days": row.trial_days })),
+            ),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(answer(checkout.id, url))
+}
+
+// The webhook (called from `shop::polar_sub`, in its transaction)
+
+/// Polar says the subscription of a campaign's trial checkout started its trial: marks the
+/// claim, gives a period of the trial's days (`days` as Polar set them, else the campaign's),
+/// gives the subscriber rewards the account now qualifies for, and, when the campaign doesn't
+/// renew, queues the worker job that sets the subscription to end with the trial. Once per
+/// claim. A campaign that ended or was turned off meanwhile is still honoured: the person
+/// finished the checkout.
+pub async fn trial_started(
+    _state: &AppState,
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: Uuid,
+    subscription: &str,
+    days: Option<i32>,
+) -> ApiResult<()> {
+    let row = db::get(conn, campaign).await.map_err(db_error)?;
+    let first = db::mark_claimed(conn, campaign, account, "trial", subscription)
+        .await
+        .map_err(db_error)?;
+    if !first {
+        return Ok(());
+    }
+    let days = days
+        .or(row.as_ref().map(|r| r.trial_days))
+        .unwrap_or(1)
+        .clamp(1, i32::try_from(TRIAL_DAYS_MAX).unwrap_or(1000));
+    let period = subs::grant_campaign(conn, account, campaign, days)
+        .await
+        .map_err(db_error)?;
+    let given = crate::subscriber_rewards::give_now(conn, account).await?;
+    let renews = row.as_ref().is_some_and(|r| r.auto_renew);
+    if !renews {
+        polar_db::queue_revoke(
+            conn,
+            account,
+            subscription,
+            "campaign_trial",
+            "cancel",
+            None,
+        )
+        .await
+        .map_err(db_error)?;
+    }
+    record_audit(
+        conn,
+        Some(account),
+        Audit::new("campaign.claimed", "campaign", &ids::to_text(campaign)).change(
+            None,
+            Some(json!({
+                "account_id": ids::to_text(account),
+                "polar_subscription_id": subscription,
+                "via": "trial",
+                "days": days,
+                "period_ends_at": time(period.ends_at),
+                "auto_renew": renews,
+                "cosmetics_given": given,
+            })),
+        ),
+    )
+    .await
+}
+
+/// A campaign's trial checkout whose first month was paid (Polar gave no trial): the claim is
+/// marked claimed by payment so the offer goes away; the payment's own period is added by the
+/// order as for any subscription, and nothing more is given or cancelled.
+pub async fn paid_instead(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: Uuid,
+    subscription: &str,
+) -> ApiResult<()> {
+    if db::mark_claimed(conn, campaign, account, "paid", subscription)
+        .await
+        .map_err(db_error)?
+    {
+        record_audit(
+            conn,
+            Some(account),
+            Audit::new("campaign.claimed", "campaign", &ids::to_text(campaign)).change(
+                None,
+                Some(json!({
+                    "account_id": ids::to_text(account),
+                    "polar_subscription_id": subscription,
+                    "via": "paid",
+                })),
+            ),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input() -> CampaignInput {
+        CampaignInput {
+            name: "Import trial".into(),
+            title: "Your first month is on us".into(),
+            body: None,
+            trigger: CampaignTrigger::EmoteImport,
+            trial_days: 30,
+            auto_renew: None,
+            enabled: None,
+            starts_at: None,
+            ends_at: None,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn a_campaign_is_checked() {
+        let now = Utc::now();
+        let c = checked(&input(), now).unwrap();
+        assert_eq!(c.starts_at, now);
+        assert!(!c.auto_renew, "renewal is off unless asked for");
+        assert!(!c.enabled, "a new campaign starts off");
+        assert_eq!(c.trial_days, 30);
+        let bad_days = CampaignInput {
+            trial_days: 1001,
+            ..input()
+        };
+        assert_eq!(checked(&bad_days, now).unwrap_err().code, "bad_days");
+        let zero = CampaignInput {
+            trial_days: 0,
+            ..input()
+        };
+        assert_eq!(checked(&zero, now).unwrap_err().code, "bad_days");
+        let blank = CampaignInput {
+            name: "  ".into(),
+            ..input()
+        };
+        assert_eq!(checked(&blank, now).unwrap_err().code, "bad_name");
+        let early = CampaignInput {
+            starts_at: Some("2027-02-01T00:00:00Z".into()),
+            ends_at: Some("2027-01-01T00:00:00Z".into()),
+            ..input()
+        };
+        assert_eq!(checked(&early, now).unwrap_err().code, "bad_end_time");
+        let odd = CampaignInput {
+            ends_at: Some("tomorrow".into()),
+            ..input()
+        };
+        assert_eq!(checked(&odd, now).unwrap_err().code, "bad_time");
+    }
+
+    #[test]
+    fn claimed_wins_then_the_anti_abuse_rule_then_a_started_checkout() {
+        use CampaignOfferState::*;
+        assert_eq!(offer_state(true, true, true), Claimed);
+        assert_eq!(offer_state(false, true, true), NotEligible);
+        assert_eq!(offer_state(false, false, true), Pending);
+        assert_eq!(offer_state(false, false, false), Eligible);
+    }
+}

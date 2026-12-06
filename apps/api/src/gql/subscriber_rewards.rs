@@ -78,6 +78,19 @@ impl SubscriberRewardMutation {
             .map_err(api_error)
     }
 
+    /// Ends a reward now: it gives nothing more and is listed as ended. Whoever got its
+    /// cosmetics keeps them. Needs `cosmetics.subscriber_rewards`.
+    async fn end_subscriber_reward(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+    ) -> Result<SubscriberReward> {
+        let caller = caller(ctx)?;
+        subscriber_rewards::end_now(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
     /// Removes a reward; whoever got its cosmetics keeps them. Needs
     /// `cosmetics.subscriber_rewards`.
     async fn delete_subscriber_reward(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
