@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { campaignMessage, campaignState, canDelete, parseDays, problems, trialText, windowText, type Form } from './campaigns';
+
+const NOW = Date.parse('2026-12-06T12:00:00Z');
+const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
+
+describe('campaignState', () => {
+  it('is active inside the window when on', () => {
+    expect(campaignState({ enabled: true, startsAt: at(-1), endsAt: at(1) }, NOW)).toBe('Active');
+    expect(campaignState({ enabled: true, startsAt: at(-1), endsAt: null }, NOW)).toBe('Active');
+  });
+  it('is a draft when off, scheduled before the start, ended after the end', () => {
+    expect(campaignState({ enabled: false, startsAt: at(-1) }, NOW)).toBe('Draft');
+    expect(campaignState({ enabled: true, startsAt: at(2) }, NOW)).toBe('Scheduled');
+    expect(campaignState({ enabled: true, startsAt: at(-5), endsAt: at(-1) }, NOW)).toBe('Ended');
+    expect(campaignState({ enabled: false, startsAt: at(-5), endsAt: at(-1) }, NOW)).toBe('Ended');
+  });
+});
+
+describe('words', () => {
+  it('shows the window in Berlin time', () => {
+    expect(windowText({ startsAt: '2026-12-01T09:00:00Z', endsAt: '2026-12-31T22:30:00Z' })).toBe('2026/12/01 10:00 → 2026/12/31 23:30');
+    expect(windowText({ startsAt: '2026-12-01T09:00:00Z', endsAt: null })).toBe('2026/12/01 10:00 → no end');
+  });
+  it('counts trial days', () => {
+    expect(trialText(1)).toBe('1 day');
+    expect(trialText(30)).toBe('30 days');
+    expect(trialText(1000)).toBe('1.000 days');
+  });
+  it('lets only an unstarted campaign be removed', () => {
+    expect(canDelete({ started: 0 })).toBe(true);
+    expect(canDelete({ started: 3 })).toBe(false);
+  });
+  it('says what the server answered', () => {
+    const e = Object.assign(new Error('raw'), { code: 'campaign_in_use' });
+    expect(campaignMessage(e)).toMatch(/turn it off/i);
+    expect(campaignMessage(Object.assign(new Error('Server words.'), { code: 'other' }))).toBe('Server words.');
+    expect(campaignMessage('boom')).toMatch(/Nothing was changed/);
+  });
+});
+
+describe('the form', () => {
+  const ok: Form = { name: 'Import trial', title: 'Your first month is on us', body: '', trigger: 'EMOTE_IMPORT', days: '30', autoRenew: false, enabled: false, starts: '2026-12-06T12:00', ends: '', note: '' };
+  it('has no mistakes when filled in', () => {
+    expect(problems(ok)).toEqual({});
+  });
+  it('checks the lengths', () => {
+    expect(Object.keys(problems({ ...ok, name: ' ', title: '' }))).toEqual(['name', 'title']);
+    expect(problems({ ...ok, name: 'x'.repeat(81) }).name).toBeDefined();
+    expect(problems({ ...ok, body: 'x'.repeat(300) }).body).toBeUndefined();
+    expect(problems({ ...ok, body: 'x'.repeat(301) }).body).toBeDefined();
+    expect(problems({ ...ok, note: 'x'.repeat(201) }).note).toBeDefined();
+  });
+  it('takes 1 to 1.000 trial days', () => {
+    for (const d of ['0', '1001', '', 'abc', '1,5']) expect(problems({ ...ok, days: d }).days, d).toBeDefined();
+    for (const d of ['1', '1000', '1.000']) expect(problems({ ...ok, days: d }).days, d).toBeUndefined();
+    expect(parseDays('1.000')).toBe(1000);
+    expect(parseDays('')).toBeNull();
+  });
+  it('wants the end after the start', () => {
+    expect(problems({ ...ok, ends: '2026-12-06T12:00' }).ends).toBeDefined();
+    expect(problems({ ...ok, ends: '2026-12-07T12:00' }).ends).toBeUndefined();
+    expect(problems({ ...ok, starts: '', ends: '2026-12-07T12:00' }).ends).toBeUndefined();
+  });
+});

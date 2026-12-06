@@ -1,0 +1,258 @@
+<script lang="ts">
+  // Admin: campaigns (campaigns.manage, ADR 0056). A campaign gives people who did something (for now:
+  // imported emotes) a free subscription trial through Polar. The list shows each campaign's state,
+  // window (Berlin time), trial and how many people were triggered, started a checkout and claimed;
+  // create and edit open a dialog; the switch turns one on or off; one nobody started claiming can be removed.
+  import { gql } from '$lib/api';
+  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowText, type Form } from '$lib/admin/campaigns';
+  import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
+  import Bar from '$lib/admin/ui/Bar.svelte';
+  import Dialog from '$lib/components/Dialog.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import State from '$lib/components/State.svelte';
+  import { clean, count } from '$lib/format';
+  import type { CampaignFieldsFragment, CampaignTrigger } from '$lib/gql/graphql';
+  import { CAMPAIGNS, CREATE_CAMPAIGN, DELETE_CAMPAIGN, UPDATE_CAMPAIGN } from '$lib/queries';
+  import Gate from '$lib/shop/Gate.svelte';
+  import Confirm from '$lib/tool/Confirm.svelte';
+  import LoadGate from '$lib/tool/LoadGate.svelte';
+  import { loader } from '$lib/tool/loader.svelte';
+  import { notify } from '$lib/tool/notices.svelte';
+
+  type Campaign = CampaignFieldsFragment;
+
+  const L = loader(async ({ fetch }) => (await gql(CAMPAIGNS, {}, fetch)).campaigns);
+
+  let dialog = $state<Dialog>();
+  let editing = $state<Campaign | null>(null);
+  let f = $state<Form>(blank());
+  let tried = $state(false);
+  let saving = $state(false);
+  let problem = $state<string | null>(null);
+  let busy = $state<string | null>(null);
+
+  function blank(): Form {
+    return { name: '', title: '', body: '', trigger: TRIGGERS[0].value, days: String(DEFAULT_DAYS), autoRenew: false, enabled: false, starts: toBerlinInput(new Date().toISOString()), ends: '', note: '' };
+  }
+  const found = $derived(formProblems(f));
+  const errors = $derived(tried ? found : {});
+  let start = $state<Form>(blank());
+  const dirty = $derived(JSON.stringify(f) !== JSON.stringify(start));
+
+  function formOf(c: Campaign): Form {
+    return {
+      name: c.name, title: c.title, body: c.body ?? '', trigger: c.trigger, days: String(c.trialDays), autoRenew: c.autoRenew, enabled: c.enabled,
+      starts: toBerlinInput(c.startsAt), ends: toBerlinInput(c.endsAt), note: c.note ?? '',
+    };
+  }
+  function open(c: Campaign | null) {
+    editing = c;
+    f = c ? formOf(c) : blank();
+    start = { ...f };
+    tried = false;
+    problem = null;
+    dialog?.open();
+  }
+
+  const inputOf = (x: Form) => ({
+    name: x.name.trim(),
+    title: x.title.trim(),
+    body: x.body.trim() || null,
+    trigger: x.trigger as CampaignTrigger,
+    trialDays: parseDays(x.days) ?? DEFAULT_DAYS,
+    autoRenew: x.autoRenew,
+    enabled: x.enabled,
+    startsAt: fromBerlinInput(x.starts),
+    endsAt: fromBerlinInput(x.ends),
+    note: x.note.trim() || null,
+  });
+
+  function put(r: Campaign) {
+    const list = L.data ?? [];
+    L.set(list.some((x) => x.id === r.id) ? list.map((x) => (x.id === r.id ? r : x)) : [r, ...list]);
+  }
+
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    if (saving) return;
+    tried = true;
+    if (Object.keys(found).length) {
+      await Promise.resolve();
+      dialog?.element()?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
+    saving = true;
+    problem = null;
+    try {
+      const input = inputOf(f);
+      const made = !editing;
+      const r = editing ? (await gql(UPDATE_CAMPAIGN, { id: editing.id, input })).updateCampaign : (await gql(CREATE_CAMPAIGN, { input })).createCampaign;
+      put(r);
+      dialog?.close();
+      notify(`${clean(r.name)} ${made ? 'created' : 'saved'}.`);
+    } catch (err) {
+      problem = campaignMessage(err);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function toggle(c: Campaign, on: boolean) {
+    busy = c.id;
+    try {
+      const r = (await gql(UPDATE_CAMPAIGN, { id: c.id, input: inputOf({ ...formOf(c), enabled: on }) })).updateCampaign;
+      put(r);
+      notify(`${clean(c.name)} ${on ? 'on' : 'off'}.`);
+    } catch (err) {
+      notify(campaignMessage(err), true);
+    } finally {
+      busy = null;
+    }
+  }
+
+  async function remove(c: Campaign) {
+    busy = c.id;
+    try {
+      await gql(DELETE_CAMPAIGN, { id: c.id });
+      L.set((L.data ?? []).filter((x) => x.id !== c.id));
+      notify(`${clean(c.name)} removed.`);
+    } catch (err) {
+      notify(campaignMessage(err), true);
+    } finally {
+      busy = null;
+    }
+  }
+</script>
+
+<svelte:head><title>Campaigns - Admin - cyex.tv</title></svelte:head>
+
+<Gate permission="campaigns.manage">
+  <Bar title="Campaigns" count={L.data ? `${count(L.data.length)} ${L.data.length === 1 ? 'campaign' : 'campaigns'}` : null}>
+    {#snippet actions()}
+      <button class="ui-btn primary small" type="button" disabled={!L.data} onclick={() => open(null)}><Icon name="plus" size={15} />New campaign</button>
+    {/snippet}
+  </Bar>
+
+  <LoadGate source={L} label="Loading campaigns…">
+    {#snippet children(rows)}
+      {#if !rows.length}
+        <State title="No campaigns yet">
+          A campaign gives people a free subscription trial for something they did, like importing their emotes.
+          {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => open(null)}>New campaign</button>{/snippet}
+        </State>
+      {:else}
+        <table class="adm-table stack">
+          <thead>
+            <tr>
+              <th>Campaign</th>
+              <th style="width:96px">State</th>
+              <th style="width:300px">Window (Berlin time)</th>
+              <th style="width:88px">Trial</th>
+              <th style="width:110px">Renewal</th>
+              <th class="num" style="width:84px">Triggered</th>
+              <th class="num" style="width:76px">Started</th>
+              <th class="num" style="width:76px">Claimed</th>
+              <th style="width:220px"><span class="sr">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each rows as c (c.id)}
+              {@const st = campaignState(c)}
+              <tr data-row data-item={c.id}>
+                <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(c.name)}</bdi></span><span class="sub"><bdi>{clean(c.title)}</bdi> · {triggerLabel(c.trigger)}</span></span></td>
+                <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
+                <td class="dim mono" data-l="Window">{windowText(c)}</td>
+                <td data-l="Trial">{trialText(c.trialDays)}</td>
+                <td data-l="Renewal">{c.autoRenew ? 'Auto-renews' : 'No auto-renew'}</td>
+                <td class="num" data-l="Triggered">{count(c.triggered)}</td>
+                <td class="num" data-l="Started">{count(c.started)}</td>
+                <td class="num" data-l="Claimed">{count(c.claimed)}</td>
+                <td class="acts">
+                  <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(c.name)} on`} checked={c.enabled} disabled={busy === c.id}
+                    onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = c.enabled; void toggle(c, on); }} />
+                  <button class="ui-btn secondary small" type="button" onclick={() => open(c)}>Edit</button>
+                  {#if canDelete(c)}<Confirm small label="Delete" confirm="Click again to delete" busy={busy === c.id} onconfirm={() => remove(c)} />{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+    {/snippet}
+  </LoadGate>
+
+  <Dialog bind:this={dialog} title={editing ? 'Edit campaign' : 'New campaign'} wide class="campaign-dialog" busy={saving} guard={dirty} onsubmit={save}>
+    <label class="adm-lv">
+      <span class="l">Name<small>For staff</small></span>
+      <span class="v"><input class="ui-input" bind:value={f.name} maxlength={NAME_MAX} aria-invalid={errors.name ? 'true' : undefined} />{#if errors.name}<span class="ui-error" role="alert">{errors.name}</span>{/if}</span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">Headline<small>People see this</small></span>
+      <span class="v"><input class="ui-input" bind:value={f.title} maxlength={TITLE_MAX} aria-invalid={errors.title ? 'true' : undefined} />{#if errors.title}<span class="ui-error" role="alert">{errors.title}</span>{/if}</span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">Text<small>People see this · {count(f.body.trim().length)} / {BODY_MAX}</small></span>
+      <span class="v"><textarea class="ui-input" rows="3" bind:value={f.body} maxlength={BODY_MAX} aria-invalid={errors.body ? 'true' : undefined}></textarea>{#if errors.body}<span class="ui-error" role="alert">{errors.body}</span>{/if}</span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">Trigger</span>
+      <span class="v"><select class="ui-input" bind:value={f.trigger}>{#each TRIGGERS as t (t.value)}<option value={t.value}>{t.label}</option>{/each}</select></span>
+    </label>
+    <div class="adm-lv">
+      <span class="l" id="cp-reward">Reward</span>
+      <span class="v"><span class="ui-input static" aria-labelledby="cp-reward">Subscription trial</span></span>
+    </div>
+    <label class="adm-lv">
+      <span class="l">Trial days<small>1 to {count(DAYS_MAX)}</small></span>
+      <span class="v"><input class="ui-input adm-num" inputmode="numeric" bind:value={f.days} aria-invalid={errors.days ? 'true' : undefined} />{#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}</span>
+    </label>
+    <div class="adm-lv">
+      <span class="l">Renewal</span>
+      <span class="v">
+        <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={f.autoRenew} aria-describedby="cp-renew-hint" />Renew after the trial</label>
+        <span class="ui-hint" id="cp-renew-hint">Off: the trial ends without a charge. People can turn renewal on themselves.</span>
+      </span>
+    </div>
+    <div class="adm-lv">
+      <span class="l">Status</span>
+      <span class="v"><label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={f.enabled} />On</label></span>
+    </div>
+    <label class="adm-lv">
+      <span class="l">Starts<small>Berlin time</small></span>
+      <span class="v"><input class="ui-input" type="datetime-local" bind:value={f.starts} aria-invalid={errors.starts ? 'true' : undefined} />{#if errors.starts}<span class="ui-error" role="alert">{errors.starts}</span>{/if}</span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">Ends<small>Berlin time · empty: no end</small></span>
+      <span class="v"><input class="ui-input" type="datetime-local" bind:value={f.ends} aria-invalid={errors.ends ? 'true' : undefined} />{#if errors.ends}<span class="ui-error" role="alert">{errors.ends}</span>{/if}</span>
+    </label>
+    <label class="adm-lv">
+      <span class="l">Note<small>Staff only · {count(f.note.trim().length)} / {NOTE_MAX}</small></span>
+      <span class="v"><textarea class="ui-input" rows="2" bind:value={f.note} maxlength={NOTE_MAX} aria-invalid={errors.note ? 'true' : undefined}></textarea>{#if errors.note}<span class="ui-error" role="alert">{errors.note}</span>{/if}</span>
+    </label>
+    {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    {#snippet footer()}
+      <button class="ui-btn secondary" type="button" onclick={() => dialog?.close()}>Cancel</button>
+      <button class="ui-btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Create campaign'}</button>
+    {/snippet}
+  </Dialog>
+</Gate>
+
+<style>
+  .stack { table-layout: fixed; }
+  .txt { display: grid; line-height: 1.25; min-width: 0; }
+  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); font-weight: 400; color: var(--dim); }
+  .pk { font-weight: 600; }
+  .dim { color: var(--dim); }
+  .mono { font-family: var(--font-mono); font-size: var(--t-fine); }
+  .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
+  .ui-check { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--t-small); }
+  .adm-lv .v .ui-input { flex: 1 1 180px; min-width: 0; }
+  .adm-lv .v .ui-input.adm-num { flex: 0 1 96px; }
+  .adm-lv .v .ui-error, .adm-lv .v .ui-hint { flex-basis: 100%; }
+  .static { display: flex; align-items: center; color: var(--muted); }
+  textarea.ui-input { resize: vertical; min-height: 56px; }
+  :global(.campaign-dialog.ui-dialog) { width: min(640px, calc(100vw - 24px)); }
+</style>
