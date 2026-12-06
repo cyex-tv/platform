@@ -82,6 +82,13 @@ export function daysKind(b: { subscriptionDays?: number | null; requiresCheckout
   return b.skipCheckout ? 'No checkout' : 'Free trial';
 }
 
+/** Whether "Auto-renew after the trial" applies: only a free trial (days, payment step not skipped, no Paddle checkout). */
+export const renewalApplies = (hasDays: boolean, skipCheckout: boolean, requiresCheckout: boolean): boolean => hasDays && !skipCheckout && !requiresCheckout;
+
+/** A batch whose trial won't renew: the API says `autoRenew: false`, which only trial codes can have. */
+export const noRenew = (b: { autoRenew?: boolean | null; subscriptionDays?: number | null; requiresCheckout?: boolean; skipCheckout?: boolean }): boolean =>
+  b.autoRenew === false && renewalApplies(!!b.subscriptionDays, !!b.skipCheckout, !!b.requiresCheckout);
+
 type Gives = { itemName?: string | null; eventIds?: readonly unknown[] | null; badgeIds?: readonly unknown[] | null; paintIds?: readonly unknown[] | null; subscriptionDays?: number | null };
 
 /** What a code gives, in a few words: "Item + 2 badges + 30 days of subscription". */

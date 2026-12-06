@@ -52,7 +52,7 @@ const codeRow = (shown, custom = false) => {
   return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint: custom ? shown : `\u2026${alnum.slice(-4)}`, disabledAt: null, createdAt: C_TIME };
 };
 const mkBatch = (n, rest) => ({ id: shopId('01JD8XCBT', n), itemId: null, expiresAt: null, disabledAt: null, createdBy: ME_SUMMARY, createdAt: C_TIME,
-  custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false, skipCheckout: false,
+  custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false, skipCheckout: false, autoRenew: true,
   checkoutPriceId: null, eventIds: [], ...rest });
 const CODE_BATCHES = [
   mkBatch(1, { name: 'Sample giveaway', prefix: 'SAMPLE', usesPerCode: 100, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id], codes: [codeRow('SAMPLE-CODE-0001')],
@@ -114,7 +114,7 @@ const batchOut = (b) => ({ id: b.id, name: b.name, prefix: b.prefix, itemId: b.i
   badgeIds: b.badgeIds, paintIds: b.paintIds, eventIds: b.eventIds ?? [], codeCount: b.codes.length, usesPerCode: b.usesPerCode,
   redemptions: usedOf(b), expiresAt: b.expiresAt, disabledAt: b.disabledAt, createdBy: b.createdBy, createdAt: b.createdAt,
   custom: b.custom, customCode: b.custom ? b.codes[0]?.hint ?? null : null, codeLength: b.codeLength, maxUses: b.maxUses, perAccountLimit: b.perAccountLimit,
-  startsAt: b.startsAt, note: b.note, subscriptionDays: b.subscriptionDays, requiresCheckout: b.requiresCheckout, skipCheckout: b.skipCheckout, checkoutPriceId: b.checkoutPriceId,
+  startsAt: b.startsAt, note: b.note, subscriptionDays: b.subscriptionDays, requiresCheckout: b.requiresCheckout, skipCheckout: b.skipCheckout, autoRenew: b.autoRenew, checkoutPriceId: b.checkoutPriceId,
   pending: REDEMPTIONS.filter((r) => r.batchId === b.id && r.status === 'PENDING').length, disabledCodes: b.codes.filter((c) => c.disabledAt).length,
   status: batchStatus(b) });
 const codeOut = (b, c) => ({ id: c.id, hint: c.hint, uses: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'DONE').length,
@@ -304,6 +304,8 @@ export function shopAnswer(q, v, session, admin) {
         if (input.requiresCheckout && !/^pri_[a-z0-9]{1,64}$/.test(input.checkoutPriceId ?? '')) return err('Checkout codes need a Paddle price, like pri_01h...', 'bad_checkout');
         if (input.skipCheckout && (input.subscriptionDays == null || input.requiresCheckout)) return err('Skipping the checkout needs days of subscription and no Paddle checkout.', 'bad_skip_checkout');
         if (!input.skipCheckout && !input.requiresCheckout && input.subscriptionDays > 1000) return err('A free trial gives 1 to 1.000 days.', 'bad_days');
+        const autoRenew = input.autoRenew ?? true;
+        if (!autoRenew && (input.subscriptionDays == null || input.skipCheckout || input.requiresCheckout)) return err('Turning renewal off is only for trial codes.', 'bad_auto_renew');
         const badgeIds = input.badgeIds ?? [];
         const paintIds = input.paintIds ?? [];
         const eventIds = input.eventIds ?? [];
@@ -325,7 +327,7 @@ export function shopAnswer(q, v, session, admin) {
         const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: uses, itemId: input.itemId ?? null,
           expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom))), createdAt: new Date().toISOString(),
           custom: Boolean(custom), codeLength: length, maxUses: input.maxUses ?? null, perAccountLimit: input.perAccountLimit ?? null, startsAt: input.startsAt ?? null,
-          note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout), skipCheckout: Boolean(input.skipCheckout),
+          note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout), skipCheckout: Boolean(input.skipCheckout), autoRenew,
           checkoutPriceId: input.requiresCheckout ? input.checkoutPriceId : null });
         CODE_BATCHES.push(batch);
         return { data: { createCodeBatch: { batch: batchOut(batch), codes: shown } } };
@@ -446,7 +448,7 @@ function redeemCode(v) {
         beginTrial(days, () => {
           grantAll(ME_ID, badgeIds, paintIds, 'CODE', `Code from ${batch.name} (mock data)`);
           Object.assign(pending, { status: 'DONE', completedAt: new Date().toISOString(), heldUntil: null });
-        });
+        }, batch.autoRenew !== false);
       }
       return { data: { redeemCode: { name: batch.name, badges: [], paints: [], subscriptionDays: days, subscriptionEndsAt: null, checkout } } };
     }

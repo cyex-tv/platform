@@ -179,6 +179,56 @@ describe('days and the payment step', () => {
   });
 });
 
+describe('renewal after the trial', () => {
+  const sent = () => (gql.mock.calls.find((c) => (c[1] as { input?: unknown })?.input)?.[1] as { input: Record<string, unknown> } | undefined)?.input;
+  const renew = (d: HTMLElement) => within(d).queryByRole('switch', { name: 'Auto-renew after the trial', hidden: true }) as HTMLInputElement | null;
+  const create = async (d: HTMLElement) => {
+    await fireEvent.input(field(d, 'Name'), { target: { value: 'Prize' } });
+    await next(d);
+    await within(d).findByRole('button', { name: 'Create codes', hidden: true });
+    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
+    await vi.waitFor(() => expect(sent()).toBeTruthy());
+  };
+
+  it('shows the switch, on, only for a free trial', async () => {
+    const d = await open();
+    expect(renew(d)).toBeNull();
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    expect(renew(d)!.checked).toBe(true);
+    await fireEvent.click(within(d).getByRole('checkbox', { name: 'Skip the payment step', hidden: true }));
+    expect(renew(d)).toBeNull();
+    await fireEvent.click(within(d).getByRole('checkbox', { name: 'Skip the payment step', hidden: true }));
+    await fireEvent.click(within(d).getByRole('checkbox', { name: /Paddle checkout/, hidden: true }));
+    expect(renew(d)).toBeNull();
+  });
+
+  it('sends autoRenew only for a trial, and false once switched off', async () => {
+    const d = await open();
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    await fireEvent.click(renew(d)!);
+    await create(d);
+    expect(sent()).toMatchObject({ subscriptionDays: 30, autoRenew: false });
+  });
+
+  it('leaves autoRenew out when there is no trial', async () => {
+    const d = await open();
+    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    await fireEvent.click(renew(d)!);
+    await fireEvent.click(within(d).getByRole('checkbox', { name: 'Skip the payment step', hidden: true }));
+    await create(d);
+    expect(sent()).not.toHaveProperty('autoRenew');
+  });
+
+  it('marks a batch that does not renew', async () => {
+    const b = (id: string, over: Record<string, unknown>) => ({ id, name: `Batch ${id}`, prefix: 'B', codeCount: 1, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 12, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [],
+      subscriptionDays: 30, requiresCheckout: false, skipCheckout: false, autoRenew: true, createdAt: '2026-12-01T10:00:00Z', ...over });
+    gql.mockImplementation(async () => ({ shopItems: [], codeBatches: { total: 2, items: [b('Y', {}), b('N', { autoRenew: false })] } }));
+    render(Page);
+    expect((await screen.findByText('Batch N')).closest('tr')!.textContent).toContain('No auto-renew');
+    expect(screen.getByText('Batch Y').closest('tr')!.textContent).not.toContain('No auto-renew');
+  });
+});
+
 describe('batches with subscription days', () => {
   const batch = (id: string, over: Record<string, unknown>) => ({ id, name: `Batch ${id}`, prefix: 'B', codeCount: 1, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 12, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [],
     subscriptionDays: 30, requiresCheckout: false, skipCheckout: false, createdAt: '2026-12-01T10:00:00Z', ...over });
