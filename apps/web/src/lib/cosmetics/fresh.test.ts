@@ -56,3 +56,25 @@ describe('the catalog request', () => {
     expect(asked[1].fetcher).not.toBe(fetch);
   });
 });
+
+describe('the admin pages’ catalog', () => {
+  it('is asked for signed in, so staff see paints nobody holds yet, and is dropped with the public one', async () => {
+    const api = await import('$lib/api');
+    const signedIn = vi.mocked(api.gql);
+    signedIn.mockClear();
+    asked.length = 0;
+    store.forgetCatalog();
+    answer = { badges: [], paints: [{ id: 'NEW', name: 'just made' }] };
+    const c = await store.loadCatalog({ unreleased: true });
+    expect(c.paints.get('NEW')?.name).toBe('just made');
+    expect(signedIn).toHaveBeenCalledTimes(1);
+    expect(asked).toHaveLength(0);
+    // Kept for the visit, like the public one...
+    await store.loadCatalog({ unreleased: true });
+    expect(signedIn).toHaveBeenCalledTimes(1);
+    // ...until staff change something.
+    store.forgetCatalog();
+    await store.loadCatalog({ unreleased: true });
+    expect(signedIn).toHaveBeenCalledTimes(2);
+  });
+});

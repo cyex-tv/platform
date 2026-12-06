@@ -47,7 +47,7 @@
   const dirty = $derived(canManage && !gone && sign() !== started);
 
   $effect(() => {
-    void loadCatalog().then((c) => (catalog = c)).catch(() => {});
+    void loadCatalog({ unreleased: true }).then((c) => (catalog = c)).catch(() => {});
     if (canManage) void gql(ALL_ROLES, {}).then((r) => (roles = r.roles.map((x) => ({ id: x.id, name: x.name })))).catch(() => {});
   });
 

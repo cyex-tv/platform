@@ -38,7 +38,7 @@
 
   const L = loader(async ({ fetch }) => {
     const [catalog, roles] = await Promise.all([
-      mayCosmetics ? loadCatalog() : null,
+      mayCosmetics ? loadCatalog({ unreleased: true }) : null,
       mayRoles ? gql(ALL_ROLES, {}, fetch).then((r) => r.roles.filter((x) => x.assignable)) : [],
     ]);
     return { badges: catalog ? [...catalog.badges.values()] : [], paints: catalog ? [...catalog.paints.values()] : [], roles };

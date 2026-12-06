@@ -43,7 +43,7 @@
 
   // Everything that can be held: the catalog, and the roles when you may see them.
   const C = loader(async () => {
-    const [cat, roles] = await Promise.all([loadCatalog(), rolesToo ? gql(ALL_ROLES, {}).then((r) => r.roles).catch(() => []) : Promise.resolve([])]);
+    const [cat, roles] = await Promise.all([loadCatalog({ unreleased: true }), rolesToo ? gql(ALL_ROLES, {}).then((r) => r.roles).catch(() => []) : Promise.resolve([])]);
     return { cat, roles: roles.filter((r) => !r.builtIn || r.builtIn === 'ADMIN') };
   });
   let filter = $state('');

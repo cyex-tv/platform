@@ -76,7 +76,7 @@
     dialog.open();
     // The pickers load when the form opens; the form works without them.
     try {
-      const [c, r] = await Promise.all([loadCatalog(), gql(ALL_ROLES, {}).then((x) => x.roles).catch(() => [])]);
+      const [c, r] = await Promise.all([loadCatalog({ unreleased: true }), gql(ALL_ROLES, {}).then((x) => x.roles).catch(() => [])]);
       catalog = c;
       roles = r.map((x) => ({ id: x.id, name: x.name }));
     } catch {

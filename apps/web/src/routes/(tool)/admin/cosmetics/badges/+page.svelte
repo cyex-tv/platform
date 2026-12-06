@@ -47,7 +47,7 @@
 
   const L = loader(async () => {
     forgetCatalog();
-    return [...(await loadCatalog()).badges.values()];
+    return [...(await loadCatalog({ unreleased: true })).badges.values()];
   });
 
   let owners = $state<Record<string, number>>({});

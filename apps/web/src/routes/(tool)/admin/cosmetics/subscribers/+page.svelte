@@ -67,7 +67,7 @@
     catalogFailed = false;
     try {
       forgetCatalog();
-      catalog = await loadCatalog();
+      catalog = await loadCatalog({ unreleased: true });
     } catch {
       catalogFailed = true;
     }
