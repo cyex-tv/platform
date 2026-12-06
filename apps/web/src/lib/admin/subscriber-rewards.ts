@@ -3,7 +3,7 @@
 import { count, pad } from '$lib/format';
 
 export type Kind = 'BADGE' | 'PAINT';
-export type RewardState = 'DRAFT' | 'SCHEDULED' | 'LIVE';
+export type RewardState = 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ENDED';
 export type Launch = 'DRAFT' | 'NOW' | 'AT';
 
 /** The quick picks in the step dialog. */
@@ -48,6 +48,9 @@ const MESSAGES: Record<string, string> = {
   reward_run_busy: 'A run is going right now. Wait until it ends, then try again.',
   bad_months: 'Enter a number of months from 1 to 1.200, or pick every subscriber.',
   bad_time: 'Pick a time in the future.',
+  bad_end_time: 'Pick an end in the future, after the start.',
+  reward_ended: 'This step has ended. Give it a new end first, or add a new step.',
+  bad_replaces: 'The step to end isn’t there, or this step is a draft. Launch it now or schedule it.',
   bad_note: 'The note is up to 200 characters.',
   too_many: 'A step holds up to 20 cosmetics. Take some out.',
   not_found: 'That step is gone. Reload the page to see what is there now.',
@@ -130,6 +133,7 @@ type PillReward = { state: RewardState; launchAt: string | null; launchedAt: str
 
 /** The state pill's words: Draft, Launches 2026/12/24 12:00, Live since 2026/12/03. */
 export function pillText(r: PillReward): string {
+  if (r.state === 'ENDED') return 'Ended';
   if (r.state === 'LIVE') return r.launchedAt ? `Live since ${berlinDate(r.launchedAt)}` : 'Live';
   if (r.state === 'SCHEDULED' && r.launchAt) return `Launches ${berlinDateTime(r.launchAt)}`;
   return 'Draft';
@@ -180,3 +184,60 @@ export function progressLine(p: { months: number; steps: number[]; nextStep: num
   const next = p.nextStep == null ? '' : ` · next reward at ${p.nextStep === 1 ? '1 month' : `${count(p.nextStep)} months`}`;
   return `Subscribed for ${total} in total${next}`;
 }
+
+// ---- Drop windows (ADR 0056) -----------------------------------------------------------------
+
+/** The first instant of the month after the one `ms` falls in, in Berlin time, as an RFC 3339 instant. */
+export function monthEndBerlin(ms: number): string {
+  const w = wall(ms);
+  const y = w.mo === 12 ? w.y + 1 : w.y;
+  const mo = w.mo === 12 ? 1 : w.mo + 1;
+  return fromBerlinInput(`${y}-${pad(mo)}-01T00:00`)!;
+}
+
+/** "Ends in 3 d", "Ends in 5 h", "Ends in 12 min"; "Ended" once `iso` has passed. */
+export function endsInText(iso: string, now: number): string {
+  const left = Date.parse(iso) - now;
+  if (!(left > 0)) return 'Ended';
+  const min = Math.ceil(left / 60000);
+  if (min < 60) return `Ends in ${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 48 ? `Ends in ${h} h` : `Ends in ${Math.floor(h / 24)} d`;
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayMonth = (ms: number, year: boolean) => {
+  const w = wall(ms);
+  return `${w.d} ${MONTH_NAMES[w.mo - 1]}${year ? ` ${w.y}` : ''}`;
+};
+
+/** The window of a step in Berlin days: "1 Dec → 1 Jan". Null without an end. A start that isn't known yet reads "→ 1 Jan". The year shows only when the window is nearly a year or longer. */
+export function windowLabel(start: string | null | undefined, end: string | null | undefined): string | null {
+  const e = end ? Date.parse(end) : NaN;
+  if (Number.isNaN(e)) return null;
+  const s = start ? Date.parse(start) : NaN;
+  if (Number.isNaN(s)) return `→ ${dayMonth(e, false)}`;
+  const long = e - s > 330 * 86_400_000;
+  return `${dayMonth(s, long)} → ${dayMonth(e, long)}`;
+}
+
+type Running = { id: string; minMonths: number; state: RewardState | string; endsAt?: string | null };
+
+/**
+ * The step a new one of the same months would replace: live or scheduled, not ended, and ending after the
+ * new start (or never). Of several, the one that runs longest; null when none.
+ */
+export function replaceCandidate<R extends Running>(rewards: R[], minMonths: number, start: number, except: string | null = null): R | null {
+  let best: R | null = null;
+  for (const r of rewards) {
+    if (r.id === except || r.minMonths !== minMonths) continue;
+    if (r.state !== 'LIVE' && r.state !== 'SCHEDULED') continue;
+    const end = r.endsAt ? Date.parse(r.endsAt) : Infinity;
+    if (!(end > start)) continue;
+    if (!best || end > (best.endsAt ? Date.parse(best.endsAt) : Infinity)) best = r;
+  }
+  return best;
+}
+
+/** What a step is called in a sentence: its note, else its months. */
+export const rewardName = (r: { note?: string | null; minMonths: number }): string => r.note?.trim() || stepLabel(r.minMonths);

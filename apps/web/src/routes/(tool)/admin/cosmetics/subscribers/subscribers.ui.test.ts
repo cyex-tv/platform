@@ -196,6 +196,9 @@ describe('the step dialog', () => {
     await user.click((await screen.findAllByRole('button', { name: /New step/ }))[0]);
     const dialog = await screen.findByRole('dialog', { name: 'New step' });
     const picks = within(dialog).getByRole('group', { name: 'Quick picks' });
+    // A new step ends at the end of the month by default, so every number is free; with no end the existing ones are taken.
+    expect((within(picks).getByRole('button', { name: '1' }) as HTMLButtonElement).disabled).toBe(false);
+    await user.click(within(dialog).getByRole('radio', { name: 'No end' }));
     expect((within(picks).getByRole('button', { name: /^1\s*exists/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(picks).getByRole('button', { name: /^6\s*exists/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(picks).getByRole('button', { name: /^12\s*exists/ }) as HTMLButtonElement).disabled).toBe(true);
