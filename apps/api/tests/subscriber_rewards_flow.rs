@@ -469,3 +469,130 @@ async fn a_lapsed_pick_never_reaches_the_event_or_the_public_audit() {
     drop(conn);
     w.db.close().await;
 }
+
+const TIMED: &str = "mutation($input: SubscriberRewardInput!) {
+    createSubscriberReward(input: $input) { id minMonths state endsAt } }";
+const END: &str = "mutation($id: String!) { endSubscriberReward(id: $id) { id state endsAt } }";
+
+#[tokio::test]
+async fn a_step_gives_only_inside_its_window_and_can_be_replaced() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .staff(
+            "951",
+            &[
+                "cosmetics.subscriber_rewards",
+                "cosmetics.subscriber_run",
+                "codes.manage",
+                "subscriptions.grant",
+            ],
+        )
+        .await;
+    let fan = w.user("952").await;
+    let november = w.badge("November").await;
+    let december = w.badge("December").await;
+    let january = w.badge("January").await;
+    let soon = (chrono::Utc::now() + Duration::days(20)).to_rfc3339();
+
+    // An end in the past, or a draft replacing a step, is refused.
+    let past = json!({ "minMonths": 0, "items": [], "launch": "NOW",
+        "end": "AT", "endsAt": "2020-01-01T00:00:00Z" });
+    assert_eq!(
+        code(&w.gql(&staff, TIMED, json!({ "input": past })).await),
+        "bad_end_time"
+    );
+
+    // A timed step, ended now: listed as ended, never pushed, gives nothing.
+    let r = w
+        .gql(
+            &staff,
+            TIMED,
+            json!({ "input": { "minMonths": 0, "items": [{ "kind": "BADGE", "id": november }],
+                "launch": "NOW", "end": "AT", "endsAt": soon } }),
+        )
+        .await;
+    assert_eq!(r["data"]["createSubscriberReward"]["state"], "LIVE", "{r}");
+    assert!(r["data"]["createSubscriberReward"]["endsAt"].is_string());
+    let old = r["data"]["createSubscriberReward"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = w.gql(&staff, END, json!({ "id": old })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&staff, BOARD, json!({})).await;
+    let rewards = r["data"]["subscriberRewards"]["rewards"]
+        .as_array()
+        .unwrap();
+    assert!(
+        rewards
+            .iter()
+            .any(|s| s["id"] == old.as_str() && s["state"] == "ENDED"),
+        "{r}"
+    );
+    assert_eq!(
+        code(&w.gql(&staff, PUSH, json!({ "id": old })).await),
+        "reward_ended"
+    );
+
+    // An open step, then one that replaces it from now on.
+    let r = w
+        .gql(
+            &staff,
+            TIMED,
+            json!({ "input": { "minMonths": 0, "items": [{ "kind": "BADGE", "id": december }],
+                "launch": "NOW" } }),
+        )
+        .await;
+    let running = r["data"]["createSubscriberReward"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let draft = json!({ "minMonths": 0, "items": [], "launch": "DRAFT", "replacesId": running });
+    assert_eq!(
+        code(&w.gql(&staff, TIMED, json!({ "input": draft })).await),
+        "bad_replaces"
+    );
+    let r = w
+        .gql(
+            &staff,
+            TIMED,
+            json!({ "input": { "minMonths": 0, "items": [{ "kind": "BADGE", "id": january }],
+                "launch": "NOW", "replacesId": running } }),
+        )
+        .await;
+    assert_eq!(r["data"]["createSubscriberReward"]["state"], "LIVE", "{r}");
+    let r = w.gql(&staff, BOARD, json!({})).await;
+    let rewards = r["data"]["subscriberRewards"]["rewards"]
+        .as_array()
+        .unwrap();
+    assert!(
+        rewards
+            .iter()
+            .any(|s| s["id"] == running.as_str() && s["state"] == "ENDED"),
+        "{r}"
+    );
+
+    // Days from a code: only the step still giving gives.
+    let r = w
+        .gql(
+            &staff,
+            "mutation($input: CodeBatchInput!) { createCodeBatch(input: $input) { codes } }",
+            json!({ "input": { "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 30, "skipCheckout": true } }),
+        )
+        .await;
+    let c = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = w.gql(&fan, REDEEM, json!({ "code": c })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let mine = w.gql(&fan, MINE, json!({})).await;
+    assert_eq!(
+        mine["data"]["myCosmetics"]["rewardBadgeIds"],
+        json!([january]),
+        "{mine}"
+    );
+    w.db.close().await;
+}
