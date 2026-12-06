@@ -137,18 +137,19 @@
             {/snippet}
           </CosmeticPreview>
         {/if}
-        <svelte:element this={heading ? 'h1' : 'p'} class="nm">
-          {#if look.paint}
-            {@const pt = look.paint}
-            <CosmeticPreview kind="paint" paint={pt} {name}>
-              {#snippet trigger(p)}
+        <!-- The preview's pop-up is the heading's sibling, never inside it (its text would join the name). -->
+        {#if look.paint}
+          {@const pt = look.paint}
+          <CosmeticPreview kind="paint" paint={pt} {name}>
+            {#snippet trigger(p)}
+              <svelte:element this={heading ? 'h1' : 'p'} class="nm">
                 <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} color={look.nameColor} /></button>
-              {/snippet}
-            </CosmeticPreview>
-          {:else}
-            <PaintedName {name} color={look.nameColor} />
-          {/if}
-        </svelte:element>
+              </svelte:element>
+            {/snippet}
+          </CosmeticPreview>
+        {:else}
+          <svelte:element this={heading ? 'h1' : 'p'} class="nm"><PaintedName {name} color={look.nameColor} /></svelte:element>
+        {/if}
         {#if look.paint}<span class="sr-only" id="{hint}-paint">Opens a preview of the paint {clean(look.paint.name)}.</span>{/if}
       </div>
       {#if roles.length}

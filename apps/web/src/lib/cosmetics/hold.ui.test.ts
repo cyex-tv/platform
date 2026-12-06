@@ -49,6 +49,20 @@ describe('holdToPreview', () => {
     // The next, ordinary click goes through.
     expect(fire(target(), 'click').defaultPrevented).toBe(false);
   });
+  it('still swallows the click after a long look at the preview, and forgets a release elsewhere', () => {
+    fire(target(), 'pointerdown');
+    vi.advanceTimersByTime(HOLD_MS);
+    // Held for a long while with the preview open, then let go on the tile: no pick.
+    vi.advanceTimersByTime(20_000);
+    fire(target(), 'pointerup');
+    expect(fire(target(), 'click').defaultPrevented).toBe(true);
+    // Held, then let go elsewhere (no click on the tile follows): the next click is a plain one.
+    fire(target(), 'pointerdown');
+    vi.advanceTimersByTime(HOLD_MS);
+    fire(document.body, 'pointerup');
+    vi.advanceTimersByTime(1);
+    expect(fire(target(), 'click').defaultPrevented).toBe(false);
+  });
   it('is cancelled by a quick release, by moving more than 10 px and by a scroll', () => {
     fire(target(), 'pointerdown', { clientX: 5, clientY: 5 });
     vi.advanceTimersByTime(200);
