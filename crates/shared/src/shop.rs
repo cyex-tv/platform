@@ -695,6 +695,11 @@ pub struct RedeemResult {
     pub checkout: Option<CodeCheckout>,
 }
 
+/// Serde default for flags that are on unless sent.
+fn yes() -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -710,8 +715,4 @@ mod tests {
         }
         assert_eq!(OrderStatus::parse("PAID"), None);
     }
-}
-
-fn yes() -> bool {
-    true
 }
