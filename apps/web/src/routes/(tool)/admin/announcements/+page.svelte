@@ -33,7 +33,7 @@
   type Row = AnnouncementFieldsFragment;
 
   const L = loader(async ({ fetch }) => {
-    const [list, active, catalog] = await Promise.all([gql(ANNOUNCEMENTS, {}, fetch), gql(ACTIVE_ANNOUNCEMENT, {}, fetch), loadCatalog().catch(() => null)]);
+    const [list, active, catalog] = await Promise.all([gql(ANNOUNCEMENTS, {}, fetch), gql(ACTIVE_ANNOUNCEMENT, {}, fetch), loadCatalog({ unreleased: true }).catch(() => null)]);
     return { rows: list.announcements, showing: active.activeAnnouncement?.id ?? null, catalog };
   });
 
