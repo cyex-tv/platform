@@ -106,7 +106,7 @@
   .shop-link > :global(svg) { flex: none; color: var(--dim); }
   .shop-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   @media (hover: hover) { .shop-link:hover { background: var(--surface-hover); } }
-  @media (max-width: 480px) {
+  @media (max-width: 479.98px) {
     .stage { height: 160px; }
     .big { font-size: 36px; }
     .grounds { grid-template-columns: minmax(0, 1fr); }
