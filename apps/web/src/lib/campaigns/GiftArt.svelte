@@ -1,0 +1,110 @@
+<script lang="ts">
+  // The campaign's gift box (gift-art.ts) in a box its parent sizes. Decoration only: hidden from
+  // screen readers and never in the way of a click. Until its first frame is drawn, and on devices
+  // that don't get 3D (lib/home/capable: little memory or few cores, Save-Data, no WebGL), the box
+  // is a line drawing of the same gift, so it reads the same without it. Under reduced motion the
+  // 3D box is drawn once and stands still. Each start gets a fresh canvas: a WebGL context that was
+  // given back can't be had again from the same element.
+  import { onMount } from 'svelte';
+  import { capable, motionReduced, readEnv } from '$lib/home/capable';
+  import { settled } from '$lib/home/settle';
+  import type { GiftArt } from './gift-art';
+
+  let { compact = false }: { compact?: boolean } = $props();
+
+  let host: HTMLDivElement;
+  let live = $state(false);
+
+  onMount(() => {
+    let art: GiftArt | null = null;
+    let canvas: HTMLCanvasElement | null = null;
+    let gone = false;
+    let failed = false;
+    let starting = false;
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+
+    const stop = () => {
+      live = false;
+      art?.dispose();
+      art = null;
+      canvas?.remove();
+      canvas = null;
+    };
+
+    async function start() {
+      if (art || failed || gone || starting) return;
+      starting = true;
+      try {
+        await settled();
+        // Reduced motion doesn't rule it out (it stands still instead); the rest of capable() does.
+        if (gone || art || !capable({ ...readEnv(), reducedMotion: false })) return;
+        const { mountGift } = await import('./gift-art');
+        if (gone) return;
+        canvas = document.createElement('canvas');
+        host.append(canvas);
+        art = mountGift(canvas, {
+          still: motionReduced(),
+          onReady: () => (live = true),
+          onFail: () => {
+            failed = true;
+            stop();
+          },
+        });
+      } catch {
+        failed = true;
+        stop();
+      } finally {
+        starting = false;
+      }
+    }
+
+    // The motion setting changed (the system's or the site's own): start again, moving or still.
+    const onMotion = () => {
+      stop();
+      void start();
+    };
+    motion.addEventListener('change', onMotion);
+    const site = new MutationObserver(onMotion);
+    site.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+    void start();
+    return () => {
+      gone = true;
+      motion.removeEventListener('change', onMotion);
+      site.disconnect();
+      stop();
+    };
+  });
+</script>
+
+<div class="art" class:live class:compact aria-hidden="true" bind:this={host} data-testid="gift-art">
+  <svg class="fb" viewBox="0 0 120 120" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g class="metal">
+      <!-- The lid, floating. -->
+      <path d="M28 32 60 16 92 32 60 48Z" />
+      <path d="M28 32v8l32 16 32-16v-8M60 48v8" />
+      <!-- The open box. -->
+      <path d="M30 62 60 47 90 62" />
+      <path d="M30 62 60 77 90 62M30 62v30l30 15 30-15V62M60 77v30" />
+    </g>
+    <g class="ribbon">
+      <path d="M44 24 76 40M76 24 44 40M44 40v8M76 40v8M45 69.5v30M75 69.5v30" />
+      <path d="M60 31c-5-9-17-10-15-3 1 4 9 4 15 3ZM60 31c5-9 17-10 15-3-1 4-9 4-15 3Z" />
+    </g>
+    <g class="rays">
+      <path d="M60 58v-4M48 60l-2-3M72 60l2-3" />
+    </g>
+  </svg>
+</div>
+
+<style>
+  .art { position: relative; width: 100%; height: 100%; pointer-events: none; contain: strict; }
+  .fb { position: absolute; inset: 0; margin: auto; width: min(100%, 220px); height: min(100%, 220px); transition: opacity .4s var(--ease); }
+  .compact .fb { width: min(100%, 120px); height: min(100%, 120px); }
+  .metal { stroke: var(--muted); stroke-width: 1.6; }
+  .ribbon { stroke: var(--accent); stroke-width: 2.2; }
+  .rays { stroke: var(--accent); stroke-width: 1.6; opacity: .7; }
+  .art :global(canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .6s var(--ease); }
+  .live :global(canvas) { opacity: 1; }
+  .live .fb { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { .fb, .art :global(canvas) { transition: none; } }
+</style>

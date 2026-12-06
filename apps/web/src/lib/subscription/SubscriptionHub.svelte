@@ -3,6 +3,7 @@
   // it (cancel, resume, manage billing), this month's cosmetics, the month ladder, the gifts you
   // were given, and, without a paid subscription, the offer. It reads and changes the store in
   // lib/shop/subscription.svelte.ts; paying happens in Polar's window and is confirmed by asking.
+  // A campaign's free trial (ADR 0056), when the account has one to claim, comes first.
   import FactRows from '$lib/components/FactRows.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import RetryNote from '$lib/components/RetryNote.svelte';
@@ -12,6 +13,7 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { clean, date, dateTime } from '$lib/format';
   import Confirm from '$lib/tool/Confirm.svelte';
+  import CampaignOffer from '$lib/campaigns/CampaignOffer.svelte';
   import { cancel, changePlan, keepPlan, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
   import { daysText, hasPrice, hubOf, offerOf, offerPrice, planName } from './hub';
@@ -19,7 +21,8 @@
   import PlanOffer from './PlanOffer.svelte';
   import ReceivedGifts from './ReceivedGifts.svelte';
 
-  let { billing }: { billing: HubBilling } = $props();
+  // `campaignVia`: back from a campaign's checkout (?campaign=), so an offer the account can't take says why.
+  let { billing, campaignVia = false }: { billing: HubBilling; campaignVia?: boolean } = $props();
 
   const hub = $derived(hubOf(billing, sub.progress, sub.gifts ?? []));
   const p = $derived(sub.progress);
@@ -87,6 +90,7 @@
   </p>
 {/if}
 {#if sub.error}<p class="err" role="alert">{sub.error}</p>{/if}
+<CampaignOffer via={campaignVia} ondone={loadHub} />
 
 <div class="cols" class:one={!aside}>
   <div class="col">

@@ -143,6 +143,11 @@
   $effect(() => {
     if (prompting && !ImportPrompt) void import('$lib/import/ImportPrompt.svelte').then((m) => (ImportPrompt = m.default));
   });
+  // A campaign's free-trial pop-up (ADR 0056): built for signed-in pages, it reads the offers once per page load.
+  let CampaignPopup = $state.raw<Component | null>(null);
+  $effect(() => {
+    if (prompting && !CampaignPopup) void import('$lib/campaigns/CampaignPopup.svelte').then((m) => (CampaignPopup = m.default));
+  });
   $effect(() => {
     if (session.me && importFlow.open && !ImportDialog) void import('$lib/import/ImportDialog.svelte').then((m) => (ImportDialog = m.default));
   });
@@ -204,6 +209,7 @@
 {#if session.me && UploadDialog}<UploadDialog />{/if}
 {#if session.me && ImportDialog}<ImportDialog />{/if}
 {#if ImportPrompt}<ImportPrompt path={page.url.pathname} />{/if}
+{#if CampaignPopup && session.me}<CampaignPopup path={page.url.pathname} />{/if}
 <SignInDialog />
 
 <style>

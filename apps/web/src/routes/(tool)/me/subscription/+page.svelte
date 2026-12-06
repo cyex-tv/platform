@@ -4,8 +4,10 @@
   // artwork's star; under it the plan and what you can do with it, the month ladder, this month's
   // cosmetics and your gifts (lib/subscription/SubscriptionHub); then what a subscription gives, one
   // feature box each. This page loads the data, handles coming back from Polar's hosted page
-  // (?checkout= for a subscription, ?gift= for a gift) and opens the gift dialog for ?give.
+  // (?checkout= for a subscription, ?gift= for a gift, ?campaign= for a campaign's free trial, ADR
+  // 0056) and opens the gift dialog for ?give. A campaign offer the account can claim shows first.
   import { untrack } from 'svelte';
+  import { loadOffers, stopWatching, watchClaim } from '$lib/campaigns/campaigns.svelte';
   import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import Problem from '$lib/components/Problem.svelte';
@@ -20,13 +22,18 @@
   import { session } from '$lib/tool/session.svelte';
 
   let giftDialog = $state<GiftDialog>();
+  let campaignVia = $state(false);
 
   $effect(() => {
     // Read once, when the page opens: a change of the address later must not reload it.
-    const { checkout, giftId, give } = untrack(() => {
+    const { checkout, giftId, give, campaign } = untrack(() => {
       const q = page.url.searchParams;
-      return { checkout: q.get('checkout'), giftId: q.get('gift'), give: q.has('give') };
+      return { checkout: q.get('checkout'), giftId: q.get('gift'), give: q.has('give'), campaign: q.has('campaign') };
     });
+    campaignVia = campaign;
+    // Back from a campaign's checkout: the trial starts when the webhook says so; ask until then.
+    if (campaign) watchClaim(null, () => void loadHub());
+    else void loadOffers(true);
     void loadHub().then(() => {
       // Back from Polar's hosted page: the payment may not be confirmed yet.
       if (checkout) watchCheckout();
@@ -39,6 +46,7 @@
       }
     });
     return () => {
+      stopWatching();
       resetSubscription();
       resetGift();
     };
@@ -73,7 +81,7 @@
     </header>
 
     {#if billing}
-      <SubscriptionHub {billing} />
+      <SubscriptionHub {billing} {campaignVia} />
     {:else if sub.error}
       <Problem cause="server" level={2} onretry={() => loadHub()} />
     {:else}

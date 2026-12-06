@@ -8,8 +8,13 @@ const { state, actions } = vi.hoisted(() => ({
 }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/shop/subscription.svelte', () => ({ subscription: state, ...actions }));
+// The campaign offer (ADR 0056): its store is the real one, its calls are counted; no 3D in jsdom.
+const { claimOffer } = vi.hoisted(() => ({ claimOffer: vi.fn() }));
+vi.mock('$lib/campaigns/campaigns.svelte', async (real) => ({ ...(await real<object>()), claimOffer }));
+vi.mock('$lib/home/capable', () => ({ capable: () => false, readEnv: () => ({}), motionReduced: () => true }));
 
 import SubscriptionHub from './SubscriptionHub.svelte';
+import { campaigns, resetCampaigns } from '$lib/campaigns/campaigns.svelte';
 
 const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
@@ -29,6 +34,8 @@ const has = (t: string | RegExp) => screen.queryAllByText(t).length > 0;
 
 beforeEach(() => {
   for (const f of Object.values(actions)) f.mockReset();
+  claimOffer.mockReset();
+  resetCampaigns();
 });
 afterEach(() => cleanup());
 
@@ -157,5 +164,68 @@ describe('the subscription page, state by state', () => {
     expect(screen.getByRole('alert').textContent).toContain('Couldn’t reach the server');
     await fireEvent.click(screen.getByRole('button', { name: /Try again|Retry/ }));
     expect(actions.loadHub).toHaveBeenCalled();
+  });
+});
+
+describe('the campaign offer on the subscription page', () => {
+  const offer = (over: object = {}) => ({
+    campaignId: 'c1', title: 'Your first month is on us', body: 'You brought your emotes over.', trialDays: 30, autoRenew: false,
+    endsAt: '2026-12-31T12:00:00Z', state: 'ELIGIBLE' as const, dismissed: false, reason: null, ...over,
+  });
+  const withOffers = (list: object[], over: Partial<typeof campaigns> = {}, via = false) => {
+    Object.assign(campaigns, { offers: list, ...over });
+    Object.assign(state, { billing: billing(), progress: progress(), gifts: [], hubFailed: false, phase: 'idle', error: null, busy: false });
+    return render(SubscriptionHub, { props: { billing: billing(), campaignVia: via } });
+  };
+
+  it('eligible: the offer first, with the trial, renewal and end, and the claim button', async () => {
+    withOffers([offer()]);
+    expect(screen.getByRole('heading', { name: 'Your first month is on us' })).toBeTruthy();
+    expect(has('30-day free trial')).toBe(true);
+    expect(has('Doesn’t renew unless you turn it on')).toBe(true);
+    expect(has('Offer ends 2026/12/31')).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Claim your free month' }));
+    expect(claimOffer).toHaveBeenCalledWith('c1', expect.objectContaining({ ondone: actions.loadHub }));
+    // The plans are still there below it.
+    expect(screen.getByRole('button', { name: 'Subscribe monthly' })).toBeTruthy();
+  });
+
+  it('put away in the pop-up: still here', () => {
+    withOffers([offer({ dismissed: true })]);
+    expect(screen.getByRole('button', { name: 'Claim your free month' })).toBeTruthy();
+  });
+
+  it('pending: "Finish claiming your 30-day trial"', () => {
+    withOffers([offer({ state: 'PENDING' })]);
+    expect(screen.getByRole('heading', { name: 'Finish claiming your 30-day trial' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finish claiming' })).toBeTruthy();
+  });
+
+  it('claimed: nothing more', () => {
+    withOffers([offer({ state: 'CLAIMED' })]);
+    expect(screen.queryByText(/free month|Finish claiming/)).toBeNull();
+  });
+
+  it('not eligible: nothing, unless the person came back from the checkout, then the reason', () => {
+    const reason = 'This offer is for accounts that haven’t had a subscription yet.';
+    withOffers([offer({ state: 'NOT_ELIGIBLE', reason })]);
+    expect(screen.queryByText(reason)).toBeNull();
+    cleanup();
+    withOffers([offer({ state: 'NOT_ELIGIBLE', reason })], {}, true);
+    expect(screen.getByText(reason)).toBeTruthy();
+  });
+
+  it('starting the trial, then slow: a calm status line in place of the offer', () => {
+    withOffers([offer({ state: 'PENDING' })], { phase: 'confirming' });
+    expect(screen.getByRole('status').textContent).toContain('Starting your trial…');
+    expect(screen.queryByRole('button', { name: 'Finish claiming' })).toBeNull();
+    cleanup();
+    withOffers([offer({ state: 'PENDING' })], { phase: 'slow' });
+    expect(screen.getByRole('status').textContent).toContain('confirming it can take a minute');
+  });
+
+  it('a claim error shows with the offer', () => {
+    withOffers([offer()], { error: 'This offer has ended.', claiming: 'c1' });
+    expect(screen.getByRole('alert').textContent).toBe('This offer has ended.');
   });
 });
