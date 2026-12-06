@@ -210,6 +210,7 @@ export const CODE_BATCH_FIELDS = graphql(`
     subscriptionDays
     requiresCheckout
     skipCheckout
+    autoRenew
     checkoutPriceId
     pending
     disabledCodes

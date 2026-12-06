@@ -2,6 +2,8 @@
 // paints, a few finished runs and one failed, 1.234 running subscribers and 57 waiting. "Run now" and
 // "Push now" open a run that finishes after about 5 seconds (MOCK_RUN_MS). Operations are answered by
 // name (signed-in/index.mjs); everything here needs the mock's admin account.
+// Drop windows (ADR 0056): the 1-month step ends at the end of this month (Europe/Berlin), and one
+// earlier monthly set has ended already.
 import { ME_SUMMARY } from './config.mjs';
 import { BADGES, PAINTS } from './cosmetics.mjs';
 import { err } from './sets.mjs';
@@ -14,11 +16,30 @@ const runId = (n) => `01JD8XSRN${String(n).padStart(17, '0')}`;
 let seq = 10;
 
 const item = (kind, c) => ({ kind, id: c.id, name: c.name });
+
+// Europe/Berlin wall clock (the scheduler's zone); the offset is read from Intl.
+const wallParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const offsetAt = (ms) => {
+  const o = {};
+  for (const p of wallParts.formatToParts(new Date(ms))) if (p.type !== 'literal') o[p.type] = Number(p.value);
+  return Date.UTC(o.year, o.month - 1, o.day, o.hour, o.minute, o.second) - Math.floor(ms / 1000) * 1000;
+};
+const berlinToUtc = (wallMs) => {
+  const t = wallMs - offsetAt(wallMs);
+  return wallMs - offsetAt(t);
+};
+/** The first instant of the month after the one `ms` falls in, Berlin time. */
+const monthEnd = (ms) => {
+  const day = new Date(ms + offsetAt(ms));
+  return new Date(berlinToUtc(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 1))).toISOString();
+};
+
 const rewards = [
-  { id: rid(1), minMonths: 0, note: 'Welcome gift', launchAt: null, launchedAt: '2026-12-03T10:00:00.000Z', holders: 1234, waiting: 40, items: [item('BADGE', BADGES[0]), item('PAINT', PAINTS[1])] },
-  { id: rid(2), minMonths: 1, note: null, launchAt: null, launchedAt: '2026-12-03T10:00:00.000Z', holders: 900, waiting: 17, items: [item('BADGE', BADGES[1])] },
-  { id: rid(3), minMonths: 6, note: 'Half year', launchAt: '2026-12-24T11:00:00.000Z', launchedAt: null, holders: 0, waiting: 0, items: [item('BADGE', BADGES[2]), item('PAINT', PAINTS[2])] },
-  { id: rid(4), minMonths: 12, note: null, launchAt: null, launchedAt: null, holders: 0, waiting: 0, items: [item('PAINT', PAINTS[3])] },
+  { id: rid(1), minMonths: 0, note: 'Welcome gift', launchAt: null, launchedAt: '2026-12-03T10:00:00.000Z', endsAt: null, holders: 1234, waiting: 40, items: [item('BADGE', BADGES[0]), item('PAINT', PAINTS[1])] },
+  { id: rid(2), minMonths: 1, note: 'December set', launchAt: null, launchedAt: '2026-12-01T00:00:00.000Z', endsAt: monthEnd(Date.now()), holders: 900, waiting: 17, items: [item('BADGE', BADGES[1])] },
+  { id: rid(3), minMonths: 6, note: 'Half year', launchAt: '2026-12-24T11:00:00.000Z', launchedAt: null, endsAt: null, holders: 0, waiting: 0, items: [item('BADGE', BADGES[2]), item('PAINT', PAINTS[2])] },
+  { id: rid(4), minMonths: 12, note: null, launchAt: null, launchedAt: null, endsAt: null, holders: 0, waiting: 0, items: [item('PAINT', PAINTS[3])] },
+  { id: rid(5), minMonths: 1, note: 'November set', launchAt: null, launchedAt: '2026-11-01T00:00:00.000Z', endsAt: '2026-11-30T23:00:00.000Z', holders: 812, waiting: 0, items: BADGES[3] ? [item('BADGE', BADGES[3])] : [] },
 ];
 const run = (n, o) => ({ id: runId(n), trigger: 'SCHEDULE', state: 'DONE', rewardId: null, requestedBy: null, launched: 0, given: 0, accounts: 0, error: null, createdAt: '2026-12-03T10:00:00.000Z', startedAt: '2026-12-03T10:00:01.000Z', finishedAt: '2026-12-03T10:00:06.000Z', ...o });
 const runs = [
@@ -40,19 +61,14 @@ const find = (list, id) => list.find((c) => c.id === id);
 const badgeOf = (id) => find(BADGES, id);
 const paintOf = (id) => find(PAINTS, id);
 const itemOut = (i) => ({ ...i, badge: i.kind === 'BADGE' ? badgeOf(i.id) ?? null : null, paint: i.kind === 'PAINT' ? paintOf(i.id) ?? null : null });
-const stateOf = (r) => (r.launchedAt ? 'LIVE' : r.launchAt ? 'SCHEDULED' : 'DRAFT');
-const rewardOut = (r) => ({ id: r.id, minMonths: r.minMonths, note: r.note, state: stateOf(r), launchAt: r.launchAt, launchedAt: r.launchedAt,
+const ended = (r) => !!r.endsAt && Date.parse(r.endsAt) <= Date.now();
+const giving = (r) => !!r.launchedAt && !ended(r);
+const stateOf = (r) => (ended(r) && (r.launchedAt || Date.parse(r.endsAt) <= Date.now()) ? 'ENDED' : r.launchedAt ? 'LIVE' : r.launchAt ? 'SCHEDULED' : 'DRAFT');
+const rewardOut = (r) => ({ id: r.id, minMonths: r.minMonths, note: r.note, state: stateOf(r), launchAt: r.launchAt, launchedAt: r.launchedAt, endsAt: r.endsAt,
   holders: r.holders, waiting: r.waiting, createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-03T09:00:00.000Z', items: r.items.map(itemOut) });
 const runOut = (r) => ({ ...r });
 
-// The next 00:00 or 12:00 Europe/Berlin after now (the EU clock rule is not needed here: the
-// offset is read from Intl).
-const wallParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const offsetAt = (ms) => {
-  const o = {};
-  for (const p of wallParts.formatToParts(new Date(ms))) if (p.type !== 'literal') o[p.type] = Number(p.value);
-  return Date.UTC(o.year, o.month - 1, o.day, o.hour, o.minute, o.second) - Math.floor(ms / 1000) * 1000;
-};
+// The next 00:00 or 12:00 Europe/Berlin after now.
 const nextRunAt = () => {
   const now = Date.now();
   const day = new Date(now + offsetAt(now));
@@ -64,10 +80,10 @@ const nextRunAt = () => {
   }
   return new Date(now + 43200_000).toISOString();
 };
-const totalWaiting = () => rewards.reduce((n, r) => n + (r.launchedAt ? r.waiting : 0), 0);
+const totalWaiting = () => rewards.reduce((n, r) => n + (giving(r) ? r.waiting : 0), 0);
 
 function finish(r) {
-  const live = rewards.filter((x) => x.launchedAt && (!r.rewardId || x.id === r.rewardId));
+  const live = rewards.filter((x) => giving(x) && (!r.rewardId || x.id === r.rewardId));
   const given = live.reduce((n, x) => n + x.waiting * x.items.length, 0);
   const accounts = live.reduce((n, x) => Math.max(n, x.waiting), 0);
   for (const x of live) { x.holders += x.waiting; x.waiting = 0; }
@@ -85,10 +101,30 @@ function start(trigger, rewardId) {
   return { run: r };
 }
 
+// When a step starts giving: now for a launch now, its launch time when scheduled, else now.
+const startOf = (input, before) => (input.launch === 'AT' ? Date.parse(input.launchAt) : before?.launchedAt && input.launch !== 'NOW' ? Date.parse(before.launchedAt) : Date.now());
+// The end a step gets from the input: undefined keeps `before`'s, or an error.
+function endOf(input, before) {
+  const start = startOf(input, before);
+  if (!input.end) return before?.endsAt ?? null;
+  if (input.end === 'NONE') return null;
+  if (input.end === 'NOW') return new Date().toISOString();
+  const at = Date.parse(input.endsAt);
+  if (!(at > Date.now()) || !(at > start)) return err('Pick an end in the future, after the start.', 'bad_end_time');
+  return new Date(at).toISOString();
+}
+
 function check(input, before) {
   const months = input.minMonths;
   if (!Number.isInteger(months) || months < 0 || months > 1200) return err('Months are 0 to 1.200.', 'bad_months');
-  if (rewards.some((r) => r !== before && r.minMonths === months)) return err('There is a step for that already.', 'months_taken');
+  const end = endOf(input, before);
+  if (end?.errors) return end;
+  // Only steps with no end are one per month count.
+  if (end === null && rewards.some((r) => r !== before && r.minMonths === months && !r.endsAt)) return err('There is a step for that already.', 'months_taken');
+  if (input.replacesId) {
+    if (input.launch !== 'NOW' && input.launch !== 'AT') return err('A draft can’t replace a step. Launch it now or schedule it.', 'bad_replaces');
+    if (!find(rewards, input.replacesId) || input.replacesId === before?.id) return err('Not found.', 'bad_replaces');
+  }
   if ((input.note ?? '').trim().length > 200) return err('The note is up to 200 characters.', 'bad_note');
   const items = input.items ?? [];
   if (items.length > 20) return err('A step holds up to 20 cosmetics.', 'too_many');
@@ -101,6 +137,12 @@ function check(input, before) {
 }
 const nameOf = (i) => (i.kind === 'BADGE' ? badgeOf(i.id) : paintOf(i.id)).name;
 const apply = (r, input) => {
+  const start = startOf(input, r.launchedAt ? r : null);
+  r.endsAt = endOf(input, r);
+  if (input.replacesId) {
+    const old = find(rewards, input.replacesId);
+    if (old && (!old.endsAt || Date.parse(old.endsAt) > start)) old.endsAt = new Date(start).toISOString();
+  }
   r.minMonths = input.minMonths;
   r.note = (input.note ?? '').trim() || null;
   r.items = (input.items ?? []).map((i) => ({ kind: i.kind, id: i.id, name: nameOf(i) }));
@@ -125,7 +167,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       return { data: { subscriberRewardPreview: { accounts: n ? Math.round(SUBSCRIBERS / (1 + v.minMonths)) : 0, cosmetics: n ? n : 0 } } };
     }
     case 'MySubscriberProgress': {
-      const live = rewards.filter((r) => r.launchedAt).map((r) => r.minMonths).sort((a, b) => a - b);
+      const live = [...new Set(rewards.filter(giving).map((r) => r.minMonths))].sort((a, b) => a - b);
       const months = 4;
       return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null } } };
     }
@@ -134,8 +176,8 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       // step (launched or not, so the ladder has somewhere to go), and this month's cosmetics: the
       // every-subscriber step and the highest step reached.
       const f = progressFacts();
-      const steps = [...new Set(rewards.map((r) => r.minMonths))].sort((a, b) => a - b);
-      const reached = rewards.filter((r) => r.minMonths <= f.months);
+      const steps = [...new Set(rewards.filter((r) => !ended(r)).map((r) => r.minMonths))].sort((a, b) => a - b);
+      const reached = rewards.filter((r) => giving(r) && r.minMonths <= f.months);
       const top = reached.filter((r) => r.minMonths > 0).sort((a, b) => b.minMonths - a.minMonths)[0];
       const mine = f.subscribed ? [...reached.filter((r) => r.minMonths === 0), ...(top ? [top] : [])].flatMap((r) => r.items.map(itemOut)) : [];
       return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep: steps.find((s) => s > f.months) ?? null, totalDays: f.totalDays, currentCosmetics: mine } } };
@@ -143,7 +185,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
     case 'CreateSubscriberReward': {
       const denied = need() ?? check(v.input);
       if (denied) return denied;
-      const r = { id: rid(seq++), minMonths: 0, note: null, launchAt: null, launchedAt: null, holders: 0, waiting: 0, items: [] };
+      const r = { id: rid(seq++), minMonths: 0, note: null, launchAt: null, launchedAt: null, endsAt: null, holders: 0, waiting: 0, items: [] };
       apply(r, v.input);
       rewards.push(r);
       return { data: { createSubscriberReward: rewardOut(r) } };
@@ -171,10 +213,19 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       if (denied) return denied;
       const r = find(rewards, v.id);
       if (!r) return err('Not found.', 'not_found');
+      if (ended(r)) return err('This step has ended. Give it a new end first, or add a new step.', 'reward_ended');
       const started = start('PUSH', r.id);
       if (started.errors) return started;
       if (!r.launchedAt) Object.assign(r, { launchedAt: new Date().toISOString(), launchAt: null, waiting: Math.round(SUBSCRIBERS / (2 + r.minMonths)) });
       return { data: { pushSubscriberReward: runOut(started.run) } };
+    }
+    case 'EndSubscriberReward': {
+      const denied = need();
+      if (denied) return denied;
+      const r = find(rewards, v.id);
+      if (!r) return err('Not found.', 'not_found');
+      if (!ended(r)) r.endsAt = new Date().toISOString();
+      return { data: { endSubscriberReward: rewardOut(r) } };
     }
     case 'RunSubscriberRewards': {
       const denied = needRun();
