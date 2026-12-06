@@ -10,6 +10,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
+pub use crate::campaigns::*;
 pub use crate::cosmetics::*;
 pub use crate::developers::*;
 pub use crate::public_limits::*;

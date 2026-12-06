@@ -2,6 +2,7 @@
 //! public API types.
 
 pub mod avatars;
+pub mod campaigns;
 pub mod config;
 pub mod cosmetics;
 pub mod developers;

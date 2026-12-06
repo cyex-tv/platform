@@ -121,6 +121,7 @@ async fn reward(
             note: None,
             launch_at,
             launch_now,
+            ends_at: None,
         },
         by,
     )
@@ -221,7 +222,8 @@ async fn a_run_gives_by_months_once_and_only_launched_rewards() {
                 min_months: 6,
                 note: None,
                 launch_at: None,
-                launch_now: false
+                launch_now: false,
+                ends_at: None,
             },
             staff
         )
