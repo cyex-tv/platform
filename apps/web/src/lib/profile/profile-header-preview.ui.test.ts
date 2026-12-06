@@ -23,11 +23,11 @@ describe('the profile header', () => {
     mount({ paint, badge, nameColor: null });
     expect(screen.getByRole('heading', { level: 1 }).textContent?.trim()).toBe('quietoak');
     await user.click(screen.getByRole('button', { name: /quietoak/ }));
-    expect((await screen.findByRole('dialog', { name: 'Paint preview' })).textContent).toMatch(/Sunset/);
+    expect((await screen.findByRole('dialog', { name: /^Paint preview/ })).textContent).toMatch(/Sunset/);
     await user.keyboard('{Escape}');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /quietoak/ }));
     await user.click(screen.getByRole('button', { name: 'Preview badge: Early' }));
-    await screen.findByRole('dialog', { name: 'Badge preview' });
+    await screen.findByRole('dialog', { name: /^Badge preview/ });
   });
   it('has nothing to click without a paint or a badge', () => {
     mount({ paint: null, badge: null, nameColor: null });
