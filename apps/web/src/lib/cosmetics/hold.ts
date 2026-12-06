@@ -1,8 +1,9 @@
 // Press and hold, for the cosmetic tiles (ADR 0052): 450 ms with the pointer down, cancelled by
 // moving more than 10 px, by a scroll, by letting go early or by the pointer being taken over (a
 // touch that turns into a scroll). Once it fires, the click that follows the release is swallowed
-// so the hold never also equips, and the context menu (long touch, right click) is not shown on
-// the tile, which is what the hold replaces there. Mouse, touch and pen all count.
+// so the hold never also equips, however long the press is held before letting go, and the context
+// menu (long touch, right click) is not shown on the tile, which is what the hold replaces there.
+// Mouse, touch and pen all count.
 import type { Attachment } from 'svelte/attachments';
 
 export const HOLD_MS = 450;
@@ -19,7 +20,6 @@ export function holdToPreview(onhold: (ev: PointerEvent) => void, ms = HOLD_MS, 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let from: { x: number; y: number } | null = null;
     let fired = false;
-    let swallow: ReturnType<typeof setTimeout> | undefined;
 
     const stop = () => {
       clearTimeout(timer);
@@ -36,19 +36,21 @@ export function holdToPreview(onhold: (ev: PointerEvent) => void, ms = HOLD_MS, 
       timer = setTimeout(() => {
         timer = undefined;
         fired = true;
-        // The click that ends this press comes right after the release; if none does, forget it.
-        clearTimeout(swallow);
-        swallow = setTimeout(() => (fired = false), 5000);
         onhold(ev);
       }, ms);
     };
     const move = (ev: PointerEvent) => {
       if (from && movedAway(from, { x: ev.clientX, y: ev.clientY }, slop)) stop();
     };
+    // The click that ends a held press comes right after its release, before any timer: past that
+    // (it was let go somewhere else, so no click came), the hold is forgotten. Never on a clock
+    // while still held, so looking at the preview for a while never turns into a pick.
+    const released = () => {
+      if (fired) setTimeout(() => (fired = false), 0);
+    };
     const click = (ev: MouseEvent) => {
       if (!fired) return;
       fired = false;
-      clearTimeout(swallow);
       ev.preventDefault();
       ev.stopPropagation();
     };
@@ -63,9 +65,11 @@ export function holdToPreview(onhold: (ev: PointerEvent) => void, ms = HOLD_MS, 
     node.addEventListener('contextmenu', menu);
     // A scroll anywhere (the page or a list) cancels it.
     addEventListener('scroll', stop, { passive: true, capture: true });
+    // Let go anywhere: the preview may have opened over the tile.
+    addEventListener('pointerup', released, true);
+    addEventListener('pointercancel', released, true);
     return () => {
       stop();
-      clearTimeout(swallow);
       node.removeEventListener('pointerdown', down);
       node.removeEventListener('pointermove', move);
       node.removeEventListener('pointerup', stop);
@@ -74,6 +78,8 @@ export function holdToPreview(onhold: (ev: PointerEvent) => void, ms = HOLD_MS, 
       node.removeEventListener('click', click, true);
       node.removeEventListener('contextmenu', menu);
       removeEventListener('scroll', stop, { capture: true });
+      removeEventListener('pointerup', released, true);
+      removeEventListener('pointercancel', released, true);
     };
   };
 }

@@ -52,7 +52,7 @@ describe('the picker on your own profile', () => {
     fresh();
     render(CosmeticsPicker, { accountId: 'own2', mine: true, name: 'lumen_fox' });
     await hold(await radio(/Sunset/));
-    const panel = await screen.findByRole('dialog', { name: 'Paint preview' });
+    const panel = await screen.findByRole('dialog', { name: /^Paint preview/ });
     expect(panel.textContent).toMatch(/Sunset/);
     expect(panel.textContent).toMatch(/Winter pack/);
     expect(selects()).toBe(0);
@@ -63,7 +63,7 @@ describe('the picker on your own profile', () => {
     render(CosmeticsPicker, { accountId: 'own3', mine: true, name: 'lumen_fox' });
     (await radio(/Sunset/)).focus();
     await user.keyboard('{Shift>}{Enter}{/Shift}');
-    await screen.findByRole('dialog', { name: 'Paint preview' });
+    await screen.findByRole('dialog', { name: /^Paint preview/ });
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(await radio(/Sunset/));
@@ -104,7 +104,7 @@ describe('the picker on your own profile', () => {
     const aurora = await radio(/Aurora/);
     expect(aurora.disabled).toBe(true);
     await user.click(aurora.closest('label')!);
-    const panel = await screen.findByRole('dialog', { name: 'Paint preview' });
+    const panel = await screen.findByRole('dialog', { name: /^Paint preview/ });
     expect(panel.textContent).toMatch(/Needs a running subscription/);
     expect(selects()).toBe(0);
   });
@@ -116,7 +116,7 @@ describe('the picker on your own profile', () => {
     const tile = screen.getByRole('button', { name: /^Aurora, .*Opens a preview\.$/ });
     tile.focus();
     await user.keyboard('{Enter}');
-    await screen.findByRole('dialog', { name: 'Paint preview' });
+    await screen.findByRole('dialog', { name: /^Paint preview/ });
     expect(selects()).toBe(0);
   });
 });
@@ -171,7 +171,7 @@ describe('the picker on an account you edit', () => {
     const user = userEvent.setup();
     render(CosmeticsPicker, { accountId: 'oth3', mine: false, name: 'quietoak' });
     await hold(await radio(/Sunset/));
-    await screen.findByRole('dialog', { name: 'Paint preview' });
+    await screen.findByRole('dialog', { name: /^Paint preview/ });
     expect(screen.queryByRole('alertdialog')).toBeNull();
     await user.keyboard('{Escape}');
     (await screen.findAllByRole('radio', { name: /None/ }))[1].focus();
@@ -186,12 +186,12 @@ describe('the Cosmetics tab as seen by someone who is not an editor', () => {
     const user = userEvent.setup();
     render(ShownCosmetics, { accountId: 'pub1', name: 'quietoak', seed: { paint: paint('P1', 'Sunset'), badge: badge('B1', 'Early'), nameColor: null } as any });
     await user.click(await screen.findByRole('button', { name: 'Preview paint: Sunset' }));
-    const panel = await screen.findByRole('dialog', { name: 'Paint preview' });
+    const panel = await screen.findByRole('dialog', { name: /^Paint preview/ });
     expect(panel.textContent).not.toMatch(/Worn|wears it in chat|Owned/);
     expect(panel.textContent).not.toMatch(/Not in the shop/);
     expect(panel.textContent).toMatch(/Winter pack/);
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Preview badge: Early' }));
-    await screen.findByRole('dialog', { name: 'Badge preview' });
+    await screen.findByRole('dialog', { name: /^Badge preview/ });
   });
 });
