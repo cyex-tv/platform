@@ -34,7 +34,7 @@
     problem = '';
     try {
       const [cat, b, p] = await Promise.all([
-        loadCatalog(),
+        loadCatalog({ unreleased: true }),
         gql(ENTITLEMENTS, { kind: 'BADGE', accountId: account.id, page: 1, perPage: 100 }),
         gql(ENTITLEMENTS, { kind: 'PAINT', accountId: account.id, page: 1, perPage: 100 }),
       ]);

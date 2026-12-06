@@ -35,7 +35,7 @@
   import { fail, notify } from '$lib/tool/notices.svelte';
 
   const L = loader(async ({ fetch }) => {
-    const [items, catalog] = await Promise.all([gql(SHOP_ITEMS, { all: true }, fetch), loadCatalog()]);
+    const [items, catalog] = await Promise.all([gql(SHOP_ITEMS, { all: true }, fetch), loadCatalog({ unreleased: true })]);
     return { items: items.shopItems, catalog };
   });
 

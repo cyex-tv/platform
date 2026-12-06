@@ -66,7 +66,7 @@
     const [batches, items, catalog, events] = await Promise.all([
       gql(CODE_BATCHES, { page: 1, perPage: PER }, fetch),
       canItems() ? gql(SHOP_ITEMS, { all: true }, fetch) : null,
-      loadCatalog(),
+      loadCatalog({ unreleased: true }),
       // Event choices need events.manage or events.grant; without either a batch gives no event set.
       canAny('events.manage', 'events.view', 'events.edit', 'events.grant') ? gql(ADMIN_EVENTS, { state: null }, fetch).then((r) => r.events.filter((e) => e.state !== 'ENDED')).catch(() => []) : [],
     ]);

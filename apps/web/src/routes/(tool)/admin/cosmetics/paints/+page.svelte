@@ -46,7 +46,7 @@
 
   const L = loader(async () => {
     forgetCatalog();
-    return [...(await loadCatalog()).paints.values()];
+    return [...(await loadCatalog({ unreleased: true })).paints.values()];
   });
 
   // How many own each paint: one small request per paint, together.

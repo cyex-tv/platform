@@ -1,5 +1,7 @@
 // Who shows which badge and paint, loaded once and shared by every name on the page.
-//   - The catalog (`cosmetics`, public) is asked for once per visit.
+//   - The catalog (`cosmetics`, public) is asked for once per visit. The admin pages ask for it
+//     signed in (`loadCatalog({ unreleased: true })`): the API gives cosmetics staff the badges and
+//     paints nobody holds or can buy yet too, which the anonymous, shared answer leaves out.
 //   - Chatters by platform id (`userCosmetics`) are batched: every lookup made in the same tick
 //     goes out as one request of up to 100 ids, and each id is asked for once (no N+1).
 //   - Anyone's account by id (`accountCosmetics`, public): `wantLooks(ids)` batches like chatters
@@ -27,19 +29,35 @@ export type Catalog = { badges: Map<string, Badge>; paints: Map<string, Paint> }
 export const NO_LOOK: Look = { badge: null, paint: null };
 
 let catalogAsk: Promise<Catalog> | null = null;
+let staffAsk: Promise<Catalog> | null = null;
 // Set once the catalog is dropped (staff edited it, or a refresh): the next ask checks with the API
 // instead of taking the browser's 30 s copy of the last answer.
 let recheck = false;
 const revalidate: typeof fetch = (input, init) => fetch(input, { ...init, cache: 'no-cache' });
 
-/** Every badge and paint, by id. A failed request isn't kept, so the next call tries again. */
-export function loadCatalog(): Promise<Catalog> {
+const toCatalog = ({ cosmetics }: { cosmetics: { badges: Badge[]; paints: Paint[] } }): Catalog => ({
+  badges: new Map(cosmetics.badges.map((b) => [b.id, b])),
+  paints: new Map(cosmetics.paints.map((p) => [p.id, p])),
+});
+
+/**
+ * Every badge and paint, by id. A failed request isn't kept, so the next call tries again.
+ * `unreleased`: for the admin pages, also the ones nobody holds or can buy yet, which the API
+ * only gives a signed-in caller with a `cosmetics.*` permission (anyone else gets the public list).
+ */
+export function loadCatalog(opts: { unreleased?: boolean } = {}): Promise<Catalog> {
+  if (opts.unreleased) {
+    if (staffAsk) return staffAsk;
+    const mine = gql(COSMETICS, {}, fetch).then(toCatalog);
+    staffAsk = mine;
+    mine.catch(() => {
+      if (staffAsk === mine) staffAsk = null;
+    });
+    return mine;
+  }
   if (catalogAsk) return catalogAsk;
   // The same for everyone, so it goes as a cacheable GET.
-  const mine = gqlPublic(COSMETICS, {}, recheck ? revalidate : fetch).then(({ cosmetics }) => ({
-    badges: new Map(cosmetics.badges.map((b) => [b.id, b])),
-    paints: new Map(cosmetics.paints.map((p) => [p.id, p])),
-  }));
+  const mine = gqlPublic(COSMETICS, {}, recheck ? revalidate : fetch).then(toCatalog);
   catalogAsk = mine;
   recheck = false;
   mine.catch(() => {
@@ -51,6 +69,7 @@ export function loadCatalog(): Promise<Catalog> {
 /** Forget the catalog (after staff change a badge or paint). */
 export function forgetCatalog() {
   catalogAsk = null;
+  staffAsk = null;
   recheck = true;
 }
 
