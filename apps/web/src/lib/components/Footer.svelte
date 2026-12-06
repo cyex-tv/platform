@@ -6,6 +6,7 @@
   // session or the route. `slim` (the docs at /developers, from the page's load) also drops the
   // gap above it, so a long page ends where its content does instead of running into the footer.
   import Mark from './Mark.svelte';
+  import Wordmark from './Wordmark.svelte';
 
   let { slim = false }: { slim?: boolean } = $props();
   const year = new Date().getFullYear();
@@ -30,7 +31,7 @@
 <footer class="footer" class:slim>
   <div class="wrap">
     <div class="row">
-      <a class="brand" href="/"><Mark size={16} /><span>cyex.tv</span></a>
+      <a class="brand" href="/"><Mark size={16} /><Wordmark /></a>
       <nav class="places" aria-label="Footer">
         {#each places as l (l.href)}<a href={l.href}>{l.label}</a>{/each}
       </nav>

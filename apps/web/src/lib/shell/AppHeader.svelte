@@ -19,6 +19,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import Mark from '$lib/components/Mark.svelte';
+  import Wordmark from '$lib/components/Wordmark.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import { clean } from '$lib/format';
   import { isAdmin, session } from '$lib/tool/session.svelte';
@@ -93,7 +94,7 @@
 <header class="app-header">
   <div class="wrap bar" class:searching={headerSearch.phoneOpen}>
     <div class="start">
-      <a class="brand" href="/" aria-label="cyex.tv home"><Mark size={24} /><span>cyex.tv</span></a>
+      <a class="brand" href="/" aria-label="cyex.tv home"><Mark size={24} /><Wordmark /></a>
       <nav class="links" class:many={links.length > 1} aria-label="Main">
         {#each links as l (l.href)}
           <a href={l.href} aria-current={l.match(path) ? 'page' : undefined}><span class="lb" data-t={l.label}>{l.label}</span></a>
