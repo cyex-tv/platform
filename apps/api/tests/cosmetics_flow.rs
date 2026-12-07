@@ -1651,8 +1651,9 @@ async fn badge_pictures_follow_the_badge_upload_rules() {
         "bad_dimensions"
     );
 
-    // Animated: at most 500 frames and 10 seconds.
-    let r = w.upload(&owner, "badge", &gif(72, 500, 20)).await;
+    // Animated: at most 500 frames and 10 seconds (500 exactly is tested in the media crate; a
+    // short animation keeps this quick, and the 501st frame is refused before any work).
+    let r = w.upload(&owner, "badge", &gif(72, 30, 20)).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     assert_eq!(r.body["animated"], true);
     let r = w.upload(&owner, "badge", &gif(72, 501, 20)).await;
@@ -1728,7 +1729,7 @@ async fn paint_pictures_follow_the_badge_upload_rules_and_their_own_shape() {
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
 
     // Animated: at most 500 frames, 10 seconds, as for badges.
-    let r = w.upload(&owner, "paint", &gif(72, 500, 20)).await;
+    let r = w.upload(&owner, "paint", &gif(72, 30, 20)).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     assert_eq!(r.body["animated"], true);
     let r = w.upload(&owner, "paint", &gif(72, 501, 20)).await;
