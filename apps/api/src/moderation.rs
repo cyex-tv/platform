@@ -1394,6 +1394,7 @@ pub async fn history(
             since: None,
             until: None,
             before_id: None,
+            hide: &[],
         },
         HISTORY_LIMIT,
     )

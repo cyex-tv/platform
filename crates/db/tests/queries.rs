@@ -1565,6 +1565,51 @@ async fn audit_entries_page_newest_first() {
     assert_eq!(entry.actor_account_id, None);
     assert_eq!(entry.after_json, Some(json!({ "state": "approved" })));
 
+    // Billing actions are left out for staff without billing access; look-alikes stay.
+    for action in [
+        "shop.order_paid",
+        "subscription.granted",
+        "campaign.claimed",
+        "campaign.claim_refused",
+        "shop_item.deleted",
+        "campaign.created",
+    ] {
+        audit::write(
+            &mut c,
+            &audit::NewEntry {
+                actor: Some(actor),
+                action,
+                target_kind: "billing_test",
+                target_id: "b1",
+                before: None,
+                after: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let billing = audit::Filter {
+        target_kind: Some("billing_test"),
+        ..audit::Filter::default()
+    };
+    assert_eq!(audit::list(&mut c, &billing, 100).await.unwrap().len(), 6);
+    let hidden = audit::Filter {
+        hide: &audit::BILLING_ACTIONS,
+        ..billing.clone()
+    };
+    let mut kept: Vec<String> = audit::list(&mut c, &hidden, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .collect();
+    kept.sort();
+    assert_eq!(kept, ["campaign.created", "shop_item.deleted"]);
+    let top = audit::top_people(&mut c, &hidden, audit::AuditSide::Actor, 10)
+        .await
+        .unwrap();
+    assert_eq!(top[0].count, 2, "top people count only what is shown");
+
     drop(c);
     db.close().await;
 }

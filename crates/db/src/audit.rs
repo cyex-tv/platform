@@ -50,7 +50,15 @@ pub struct Filter<'a> {
     pub until: Option<DateTime<Utc>>,
     /// Paging: only entries older than this one.
     pub before_id: Option<Uuid>,
+    /// Leaves out entries whose action is `LIKE` any of these (for example [`BILLING_ACTIONS`]
+    /// for staff without billing access); empty hides nothing.
+    pub hide: &'a [&'a str],
 }
+
+/// The actions about money: orders, refunds, gifts, subscription payments and periods, and
+/// campaign trial claims (Polar checkouts). As `LIKE` patterns, for [`Filter::hide`]; only staff
+/// with billing access see them (`billing.view`, `subscriptions.manage` or `shop.orders`).
+pub const BILLING_ACTIONS: [&str; 3] = ["shop.%", "subscription.%", "campaign.claim%"];
 
 const ENTRY: &str = "id, actor_account_id, action, target_kind, target_id, before_json, \
                      after_json, created_at";
@@ -101,6 +109,7 @@ pub async fn list(
            AND ($7::timestamptz IS NULL OR created_at >= $7)
            AND ($8::timestamptz IS NULL OR created_at < $8)
            AND (cardinality($9::text[]) = 0 OR action = ANY($9))
+           AND NOT (action LIKE ANY($10::text[]))
          ORDER BY id DESC
          LIMIT $5"
     ))
@@ -113,6 +122,7 @@ pub async fn list(
     .bind(filter.since)
     .bind(filter.until)
     .bind(filter.actions)
+    .bind(filter.hide)
     .fetch_all(conn)
     .await?)
 }
@@ -450,6 +460,7 @@ pub async fn top_people(
                AND ($5::timestamptz IS NULL OR created_at >= $5)
                AND ($6::timestamptz IS NULL OR created_at < $6)
                AND (cardinality($9::text[]) = 0 OR action = ANY($9))
+               AND NOT (action LIKE ANY($10::text[]))
              ORDER BY id DESC
              LIMIT $7) r
          JOIN accounts x ON x.id = r.who AND x.deleted_at IS NULL
@@ -464,6 +475,7 @@ pub async fn top_people(
     .bind(TOP_WINDOW)
     .bind(limit)
     .bind(filter.actions)
+    .bind(filter.hide)
     .fetch_all(conn)
     .await?)
 }

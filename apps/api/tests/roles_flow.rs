@@ -504,3 +504,61 @@ async fn every_role_change_is_audited() {
     assert_eq!(code(&other), "forbidden");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn billing_in_the_audit_log_needs_billing_access() {
+    let Some(w) = World::new().await else { return };
+    let owner = w.user("900").await;
+    let auditor = w.user("950").await;
+    let auditors = w
+        .create_role(&owner, "Auditors", 10, &["audit.view"])
+        .await
+        .unwrap();
+    w.assign(&owner, &auditor, &auditors).await;
+    {
+        let mut conn = w.db.conn().await;
+        for action in [
+            "shop.subscription_refund_requested",
+            "subscription.granted",
+            "campaign.claimed",
+            "shop_item.deleted",
+        ] {
+            cyex_tv_db::audit::write(
+                &mut conn,
+                &cyex_tv_db::audit::NewEntry {
+                    actor: Some(owner.id),
+                    action,
+                    target_kind: "billing_test",
+                    target_id: "b1",
+                    before: None,
+                    after: None,
+                },
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let query = "query($k: String) { auditLog(targetKind: $k) { action } }";
+    let actions = |r: &Value| {
+        let mut a: Vec<String> = r["data"]["auditLog"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .map(|e| e["action"].as_str().unwrap().to_owned())
+            .collect();
+        a.sort();
+        a
+    };
+    // audit.view alone: the money entries are left out.
+    let r = w.gql(&auditor, query, json!({ "k": "billing_test" })).await;
+    assert_eq!(actions(&r), ["shop_item.deleted"]);
+    // With billing access they show.
+    let billing = w
+        .create_role(&owner, "Billing", 11, &[permissions::BILLING_VIEW])
+        .await
+        .unwrap();
+    w.assign(&owner, &auditor, &billing).await;
+    let r = w.gql(&auditor, query, json!({ "k": "billing_test" })).await;
+    assert_eq!(actions(&r).len(), 4, "{r}");
+    w.db.close().await;
+}
