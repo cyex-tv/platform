@@ -313,7 +313,7 @@
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <h1 class="page-title" id="set-h" oncontextmenu={menuAt}><bdi>{name}</bdi></h1>
             {/if}
-            <button class="ui-icon more" type="button" bind:this={menuButton} aria-label="Set actions for {name}" aria-haspopup="menu"
+            <button class="ui-icon set-more" type="button" bind:this={menuButton} aria-label="Set actions for {name}" aria-haspopup="menu"
               onclick={(e) => menuSet && acts?.open(menuSet, e.currentTarget)} oncontextmenu={menuAt}><Icon name="more" size={18} /></button>
           </div>
           <p class="meta">
@@ -411,7 +411,7 @@
   .title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .title-row h1 { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .title-row h1.editing { flex: 1 1 auto; overflow: visible; }
-  .more { flex: none; color: var(--muted); }
+  .set-more { flex: none; color: var(--muted); }
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0; font-size: var(--t-small); color: var(--muted); }
   .owner { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 32px; color: var(--text); font-weight: 500; }
   .owner span, .owner bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
