@@ -236,6 +236,7 @@
   {#snippet head()}
     <!-- One stage across the column: the copy, and the ticket that is the form, with the pieces a code
          can give floating round it at different depths. -->
+    <div class="stage-room">
     <section class="stage" class:won aria-labelledby="redeem-title">
       <span class="ring r1" aria-hidden="true"></span><span class="ring r2" aria-hidden="true"></span>
       <div class="float f-badge" aria-hidden="true"><SubArt kind="badge" icon="badge" iconSize={22} level={art} burst={won} /></div>
@@ -277,6 +278,7 @@
         {/if}
       </div>
     </section>
+    </div>
   {/snippet}
 
   {#if me && trial}
@@ -427,7 +429,9 @@
     rotate: -6deg; animation: stamp .5s var(--ease) both; }
   @keyframes stamp { from { opacity: 0; scale: 1.6; } to { opacity: 1; scale: 1; } }
 
-  @media (max-width: 1299.98px) {
+  /* The stage stacks by its own width, so it reads the same with the rail beside it or below. */
+  .stage-room { container-type: inline-size; }
+  @container (max-width: 899.98px) {
     .stage { grid-template-columns: minmax(0, 1fr); padding: 40px; }
     .ring { left: 50%; top: 62%; }
     .f-badge { left: auto; right: 34%; top: 4%; }
