@@ -1610,6 +1610,8 @@ async fn start_trial(
             product_id: &product,
             trial_code_id: Some(code.id),
             campaign_id: None,
+            // Promised now: a later change to the batch doesn't change this trial.
+            auto_renew: Some(batch.auto_renew),
         },
     )
     .await;

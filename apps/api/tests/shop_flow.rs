@@ -5994,3 +5994,294 @@ async fn a_trial_code_can_be_made_not_to_renew() {
     assert_eq!(jobs[0]["reason"], "trial_no_renew");
     w.db.close().await;
 }
+
+const UPDATE_CAMPAIGN: &str = "mutation($id: String!, $input: CampaignInput!) {
+    updateCampaign(id: $id, input: $input) { id autoRenew } }";
+
+/// `campaign_input` with renewal set.
+fn renewing(name: &str, renews: bool) -> Value {
+    let mut input = campaign_input(name);
+    input["input"]["autoRenew"] = json!(renews);
+    input
+}
+
+#[tokio::test]
+async fn a_campaign_trial_keeps_the_renewal_promised_at_checkout() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("891", &["campaigns.manage"]).await;
+    let fan = w.user("892").await;
+    let other = w.user("893").await;
+    w.imported(fan.id).await;
+    w.imported(other.id).await;
+
+    // Off at checkout, switched on before the trial starts: still cancelled.
+    let r = w
+        .gql(
+            Some(&staff),
+            CREATE_CAMPAIGN,
+            renewing("Off then on", false),
+        )
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    let checkout = r["data"]["claimCampaignOffer"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let mut input = renewing("Off then on", true);
+    input["id"] = json!(id);
+    let r = w.gql(Some(&staff), UPDATE_CAMPAIGN, input).await;
+    assert_eq!(r["data"]["updateCampaign"]["autoRenew"], true, "{r}");
+    assert_eq!(
+        w.polar_hook(
+            "p1",
+            "subscription.created",
+            trialing(&checkout, "sub_p1", 30)
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert!(w.subscribed(fan.id).await);
+    let jobs = w.revoke_jobs().await;
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["polar_subscription_id"], "sub_p1");
+    assert_eq!(jobs[0]["action"], "cancel");
+    assert_eq!(jobs[0]["reason"], "campaign_trial");
+
+    // On at checkout, switched off before the trial starts: it renews as promised.
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, renewing("On then off", true))
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w.gql(Some(&other), CLAIM, json!({ "c": id })).await;
+    let checkout = r["data"]["claimCampaignOffer"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let mut input = renewing("On then off", false);
+    input["id"] = json!(id);
+    let r = w.gql(Some(&staff), UPDATE_CAMPAIGN, input).await;
+    assert_eq!(r["data"]["updateCampaign"]["autoRenew"], false, "{r}");
+    assert_eq!(
+        w.polar_hook(
+            "p2",
+            "subscription.created",
+            trialing(&checkout, "sub_p2", 30)
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert!(w.subscribed(other.id).await);
+    assert_eq!(w.revoke_jobs().await.len(), 1, "no cancel for sub_p2");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_campaign_trial_is_refused_when_the_account_got_time_meanwhile() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w
+        .staff("894", &["campaigns.manage", "subscriptions.grant"])
+        .await;
+    let fan = w.user("895").await;
+    w.imported(fan.id).await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    let checkout = r["data"]["claimCampaignOffer"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+
+    // Staff give days while the checkout is open: the trial that starts after is not honoured.
+    let r = w
+        .gql(
+            Some(&staff),
+            GRANT,
+            json!({ "a": fan.tid(), "d": 3, "r": "a thank you" }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        w.polar_hook(
+            "q1",
+            "subscription.created",
+            trialing(&checkout, "sub_q1", 30)
+        )
+        .await,
+        StatusCode::OK
+    );
+    let periods = w.periods(fan.id).await;
+    assert_eq!(periods.len(), 1, "only the staff grant: {periods:?}");
+    let jobs = w.revoke_jobs().await;
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["polar_subscription_id"], "sub_q1");
+    assert_eq!(jobs[0]["action"], "revoke");
+    assert_eq!(jobs[0]["reason"], "campaign_not_eligible");
+    assert!(w.audits("campaign.claimed").await.is_empty());
+    assert_eq!(w.audits("campaign.claim_refused").await.len(), 1);
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    assert_eq!(
+        r["data"]["myCampaignOffers"][0]["state"], "NOT_ELIGIBLE",
+        "{r}"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_second_checkout_of_a_claimed_campaign_is_revoked() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("896", &["campaigns.manage"]).await;
+    let fan = w.user("897").await;
+    w.imported(fan.id).await;
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    let first = r["data"]["claimCampaignOffer"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    // An older checkout of the same claim, still open in another tab.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO polar_subscriptions
+                    (id, account_id, checkout_id, plan, product_id, campaign_id, auto_renew)
+             VALUES ($1, $2, 'chk_second', 'monthly', $3, $4, false)",
+        )
+        .bind(ids::new_id())
+        .bind(fan.id)
+        .bind(SUB_PRODUCT)
+        .bind(ids::from_text(&id).unwrap())
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+
+    // The first trial starts and is claimed, then ends at Polar.
+    let event = trialing(&first, "sub_r1", 30);
+    assert_eq!(
+        w.polar_hook("r1", "subscription.created", event.clone())
+            .await,
+        StatusCode::OK
+    );
+    assert_eq!(w.audits("campaign.claimed").await.len(), 1);
+    let mut ended = event;
+    ended["status"] = json!("revoked");
+    ended["modified_at"] = json!((Utc::now() + Duration::seconds(5)).to_rfc3339());
+    assert_eq!(
+        w.polar_hook("r2", "subscription.revoked", ended).await,
+        StatusCode::OK
+    );
+
+    // The other checkout finishes later: nothing more is given and its subscription is revoked.
+    assert_eq!(
+        w.polar_hook(
+            "r3",
+            "subscription.created",
+            trialing("chk_second", "sub_r2", 30)
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(w.periods(fan.id).await.len(), 1);
+    assert_eq!(w.audits("campaign.claimed").await.len(), 1);
+    assert_eq!(w.audits("campaign.claim_refused").await.len(), 1);
+    let jobs = w.revoke_jobs().await;
+    let second: Vec<&Value> = jobs
+        .iter()
+        .filter(|j| j["polar_subscription_id"] == "sub_r2")
+        .collect();
+    assert_eq!(second.len(), 1, "{jobs:?}");
+    assert_eq!(second[0]["action"], "revoke");
+    assert_eq!(second[0]["reason"], "campaign_claimed");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_no_renew_code_trial_is_cancelled_even_when_the_code_gave_nothing() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("898", &["codes.manage"]).await;
+    let fan = w.user("899").await;
+    let r = w
+        .gql(
+            Some(&staff),
+            TRIAL_BATCH,
+            json!({ "input": { "name": "No renew", "prefix": "", "count": 1,
+                "subscriptionDays": 14, "autoRenew": false } }),
+        )
+        .await;
+    let key = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    let r = w
+        .gql(Some(&fan), TRIAL_REDEEM, json!({ "code": key }))
+        .await;
+    let checkout = r["data"]["redeemCode"]["checkout"]["transactionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    {
+        let mut conn = w.db.conn().await;
+        let promised: Option<bool> =
+            sqlx::query_scalar("SELECT auto_renew FROM polar_subscriptions WHERE checkout_id = $1")
+                .bind(&checkout)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        assert_eq!(
+            promised,
+            Some(false),
+            "the renewal is kept with the checkout"
+        );
+        // The batch changes and the use was counted already: neither changes the promise.
+        sqlx::query("UPDATE code_batches SET auto_renew = true")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE code_redemptions SET status = 'done' WHERE account_id = $1")
+            .bind(fan.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        w.polar_hook(
+            "s1",
+            "subscription.created",
+            trialing(&checkout, "sub_s1", 14)
+        )
+        .await,
+        StatusCode::OK
+    );
+    let jobs = w.revoke_jobs().await;
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["polar_subscription_id"], "sub_s1");
+    assert_eq!(jobs[0]["action"], "cancel");
+    assert_eq!(jobs[0]["reason"], "trial_no_renew");
+    w.db.close().await;
+}

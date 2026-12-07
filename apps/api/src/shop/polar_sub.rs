@@ -765,6 +765,7 @@ async fn trial_started(
             campaign,
             sub_id,
             days,
+            row.auto_renew,
         )
         .await;
     }
@@ -774,12 +775,18 @@ async fn trial_started(
     let given =
         crate::codes::trial_completed(state, conn, row.account_id, code, days.or(Some(1))).await?;
     // A batch made with renewal off (ADR 0056): Polar is asked to end the subscription with the
-    // trial. The person can turn renewal on again from their subscription page.
-    let renews = cyex_tv_db::codes::auto_renew_of_code(conn, code)
-        .await
-        .map_err(db_error)?
-        .unwrap_or(true);
-    if given && !renews {
+    // trial, whether or not the code still gave anything. The renewal promised at checkout
+    // decides (a later change to the batch doesn't); rows from before it was stored follow the
+    // batch, and an unknown one doesn't renew. The person can turn renewal on again from their
+    // subscription page.
+    let renews = match row.auto_renew {
+        Some(renews) => renews,
+        None => cyex_tv_db::codes::auto_renew_of_code(conn, code)
+            .await
+            .map_err(db_error)?
+            .unwrap_or(false),
+    };
+    if !renews {
         db::queue_revoke(
             conn,
             row.account_id,
@@ -999,6 +1006,7 @@ mod tests {
             pending_plan: None,
             pending_applies_at: None,
             campaign_id: None,
+            auto_renew: None,
         }
     }
 

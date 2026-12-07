@@ -424,6 +424,7 @@ pub async fn start(
         product_id: &product,
         trial_code_id: None,
         campaign_id: None,
+        auto_renew: None,
     };
     let mut conn = errors::conn(state).await?;
     db::insert_pending(&mut conn, caller.account_id, new)

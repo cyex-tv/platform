@@ -252,8 +252,10 @@ pub async fn create(
     one(&mut conn, row).await
 }
 
-/// Changes a campaign. Claims made keep what they got; a change to the trial's length or to
-/// renewal counts for trials that start from now on. Needs `campaigns.manage`. Audited.
+/// Changes a campaign. Claims made keep what they got. A change to the trial's length counts
+/// for checkouts made from now on (Polar fixed the days of one already made); a change to
+/// renewal counts for checkouts made from now on too: each checkout keeps the renewal promised
+/// when it was made. Needs `campaigns.manage`. Audited.
 pub async fn update(
     state: &AppState,
     caller: &Caller,
@@ -408,6 +410,29 @@ fn unavailable() -> ApiError {
     )
 }
 
+/// A payable checkout of the account found while claiming campaign `id`: this claim's own is
+/// handed out again while Polar can take it a while longer; any other blocks the claim
+/// (`checkout_open`, one payable subscription checkout per account). `None`: this claim's, but
+/// it runs out too soon, so a new one is made.
+fn reuse(
+    open: polar_db::PolarSubscriptionRow,
+    id: Uuid,
+) -> ApiResult<Option<SubscriptionCheckout>> {
+    if open.campaign_id != Some(id) {
+        return Err(conflict(
+            "checkout_open",
+            "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
+        ));
+    }
+    let fresh = open
+        .checkout_expires_at
+        .is_some_and(|at| at > Utc::now() + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES));
+    Ok(open
+        .checkout_url
+        .filter(|_| fresh)
+        .map(|url| answer(open.checkout_id, url)))
+}
+
 fn answer(id: String, url: String) -> SubscriptionCheckout {
     SubscriptionCheckout {
         transaction_id: id,
@@ -468,23 +493,14 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
     }
     // This claim's own checkout is handed out again while it stays payable; any other has to be
     // finished or run out first (one payable subscription checkout per account).
-    let now = Utc::now();
-    if let Some(open) = polar_db::payable_checkout_of_account(&mut conn, account)
+    let seen = polar_db::payable_checkout_of_account(&mut conn, account)
         .await
-        .map_err(db_error)?
+        .map_err(db_error)?;
+    let seen_id = seen.as_ref().map(|o| o.checkout_id.clone());
+    if let Some(open) = seen
+        && let Some(again) = reuse(open, id)?
     {
-        if open.campaign_id != Some(id) {
-            return Err(conflict(
-                "checkout_open",
-                "You have another subscription checkout open. Finish it, or wait until it runs out (at most a day).",
-            ));
-        }
-        let fresh = open
-            .checkout_expires_at
-            .is_some_and(|at| at > now + Duration::minutes(polar_db::REUSE_MARGIN_MINUTES));
-        if let Some(url) = open.checkout_url.filter(|_| fresh) {
-            return Ok(answer(open.checkout_id, url));
-        }
+        return Ok(again);
     }
     // No connection is held while Polar answers.
     drop(conn);
@@ -534,6 +550,16 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
             "You've claimed this offer already.",
         ));
     }
+    // Another call made a checkout while Polar answered this one (the claim's lock serialises
+    // them from here on): that one is handed out and this one never is, or it blocks the claim.
+    if let Some(open) = polar_db::payable_checkout_of_account(&mut tx, account)
+        .await
+        .map_err(db_error)?
+        .filter(|o| Some(&o.checkout_id) != seen_id.as_ref())
+        && let Some(again) = reuse(open, id)?
+    {
+        return Ok(again);
+    }
     // The account and the campaign are found by this ID when the trial starts. A checkout that
     // isn't saved is never handed out.
     polar_db::insert_pending(
@@ -548,6 +574,8 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
             product_id: &product,
             trial_code_id: None,
             campaign_id: Some(id),
+            // The renewal promised now; a later change to the campaign doesn't change it.
+            auto_renew: Some(row.auto_renew),
         },
     )
     .await
@@ -574,10 +602,13 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
 
 /// Polar says the subscription of a campaign's trial checkout started its trial: marks the
 /// claim, gives a period of the trial's days (`days` as Polar set them, else the campaign's),
-/// gives the subscriber rewards the account now qualifies for, and, when the campaign doesn't
-/// renew, queues the worker job that sets the subscription to end with the trial. Once per
-/// claim. A campaign that ended or was turned off meanwhile is still honoured: the person
-/// finished the checkout.
+/// gives the subscriber rewards the account now qualifies for, and, unless the checkout was
+/// made with renewal on (`auto_renew`, the campaign's setting when the checkout was made; `None`
+/// does not renew), queues the worker job that sets the subscription to end with the trial.
+/// Once per claim. A campaign that ended or was turned off meanwhile is still honoured: the
+/// person finished the checkout. A claim already claimed (an older checkout of it finished
+/// first) or an account that got other subscription time meanwhile gets nothing, and the new
+/// subscription is revoked at Polar.
 pub async fn trial_started(
     _state: &AppState,
     conn: &mut PgConnection,
@@ -585,14 +616,28 @@ pub async fn trial_started(
     campaign: Uuid,
     subscription: &str,
     days: Option<i32>,
+    auto_renew: Option<bool>,
 ) -> ApiResult<()> {
     let row = db::get(conn, campaign).await.map_err(db_error)?;
-    let first = db::mark_claimed(conn, campaign, account, "trial", subscription)
+    let claim = db::lock_claim(conn, campaign, account)
         .await
         .map_err(db_error)?;
-    if !first {
-        return Ok(());
+    let refused = if claim.claimed_at.is_some() {
+        Some("campaign_claimed")
+    } else if db::had_subscription(conn, account, campaign)
+        .await
+        .map_err(db_error)?
+    {
+        Some("campaign_not_eligible")
+    } else {
+        None
+    };
+    if let Some(reason) = refused {
+        return refuse(conn, account, campaign, subscription, reason).await;
     }
+    db::mark_claimed(conn, campaign, account, "trial", subscription)
+        .await
+        .map_err(db_error)?;
     let days = days
         .or(row.as_ref().map(|r| r.trial_days))
         .unwrap_or(1)
@@ -601,7 +646,7 @@ pub async fn trial_started(
         .await
         .map_err(db_error)?;
     let given = crate::subscriber_rewards::give_now(conn, account).await?;
-    let renews = row.as_ref().is_some_and(|r| r.auto_renew);
+    let renews = auto_renew.unwrap_or(false);
     if !renews {
         polar_db::queue_revoke(
             conn,
@@ -627,6 +672,40 @@ pub async fn trial_started(
                 "period_ends_at": time(period.ends_at),
                 "auto_renew": renews,
                 "cosmetics_given": given,
+            })),
+        ),
+    )
+    .await
+}
+
+/// A campaign trial the webhook won't honour (`reason`: `campaign_claimed` or
+/// `campaign_not_eligible`): nothing is given, the subscription is revoked at Polar by the
+/// worker job (a trial, so nothing was charged), and `campaign.claim_refused` is audited.
+async fn refuse(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: Uuid,
+    subscription: &str,
+    reason: &str,
+) -> ApiResult<()> {
+    polar_db::queue_revoke(conn, account, subscription, reason, "revoke", None)
+        .await
+        .map_err(db_error)?;
+    record_audit(
+        conn,
+        Some(account),
+        Audit::new(
+            "campaign.claim_refused",
+            "campaign",
+            &ids::to_text(campaign),
+        )
+        .change(
+            None,
+            Some(json!({
+                "account_id": ids::to_text(account),
+                "polar_subscription_id": subscription,
+                "reason": reason,
+                "revoke": "queued",
             })),
         ),
     )

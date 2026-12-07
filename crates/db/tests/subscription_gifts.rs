@@ -360,6 +360,7 @@ async fn a_polar_checkout_keeps_its_plan_and_product() {
             product_id: "prod_test_yearly",
             trial_code_id: None,
             campaign_id: None,
+            auto_renew: None,
         },
     )
     .await
