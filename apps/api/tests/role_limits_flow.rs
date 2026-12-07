@@ -693,7 +693,7 @@ async fn limits_lists_every_limit_and_the_callers_role_overrides() {
     assert_eq!(l["emote"]["maxFrames"], 1000, "{r}");
     assert_eq!(l["emote"]["maxFps"], 50, "{r}");
     assert_eq!(l["emote"]["maxAspect"], 4, "{r}");
-    assert_eq!(l["emote"]["maxTall"], 3, "{r}");
+    assert_eq!(l["emote"]["maxTall"], 8, "{r}");
     assert!(l["emote"]["maxDurationMs"].is_null(), "{r}");
     assert_eq!(l["emote"]["maxServedSide"], 128, "{r}");
     assert_eq!(l["badge"]["maxSide"], 2048, "{r}");
@@ -1100,7 +1100,7 @@ async fn the_quota_and_limits_report_the_fixed_emote_numbers_and_the_role_media_
         assert_eq!(quota["maxFrames"], 1000, "{q}");
         assert_eq!(quota["maxFps"], 50, "{q}");
         assert_eq!(quota["maxAspect"], 4, "{q}");
-        assert_eq!(quota["maxTall"], 3, "{q}");
+        assert_eq!(quota["maxTall"], 8, "{q}");
     };
     let q = w.gql(&alice, MEDIA_QUOTA, json!({})).await;
     check_emote(&q);
