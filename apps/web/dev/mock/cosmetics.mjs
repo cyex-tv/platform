@@ -60,6 +60,15 @@ export const BADGES = [
   // Subscriber-only (ADR 0047): the signed-in account owns it but isn't a subscriber, so it shows locked.
   { id: '01JD8XBDG000000000000000004', name: 'Sample: Crest', tooltip: 'Sample badge, 512 px original (mock data)', image: C_IMAGES[5], createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: true },
 ];
+// MOCK_ANIMATED_COSMETICS=n adds n animated badges (spin-1 to spin-n), to watch a page full of
+// animations load: stills first, at most a few animations at a time (ADR 0058).
+for (let i = 1; i <= Number(process.env.MOCK_ANIMATED_COSMETICS ?? 0); i++) {
+  const key = `spin-${i}`;
+  const image = { ...cImage(key), id: `01JD8XIMGANIM${String(i).padStart(14, '0')}`, animated: true, files: ladderFiles(true, 300, BADGE_LADDER, [512, 512]) };
+  C_IMAGES.push(image);
+  BADGES.push({ id: `01JD8XBDGANIM${String(i).padStart(14, '0')}`, name: `Animated ${i}`, tooltip: 'Animated sample badge (mock data)', image, createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false });
+}
+
 const paintOf = (id, name, kind, rest) => ({ id, name, kind, angle: 90, repeat: false, shape: 'CIRCLE', color: null, stops: [], shadows: [], image: null, createdAt: C_TIME, updatedAt: C_TIME, requiresSubscription: false, ...rest });
 export const PAINTS = [
   paintOf('01JD8XPNT000000000000000001', 'Sample Sunset', 'LINEAR_GRADIENT', { angle: 90, color: '#FF7A45',

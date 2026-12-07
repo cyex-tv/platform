@@ -633,7 +633,7 @@
                 <input id="ps-file" type="file" accept="image/gif,image/png,image/apng,image/webp" onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; pickFile(f); }} />
                 {#if picked}<p class="ps-hint">{picked.width} × {picked.height} px, {fmtBytes(picked.file.size)}</p>{/if}
                 {#each pickError as m (m)}<p class="ps-msg" role="alert">{m}</p>{/each}
-                <p class="ps-hint">At least 64 px tall, up to 8:1 and 4.096 px per side. GIF, PNG, APNG, or WebP up to 8 MB; animations up to 120 frames and 10 seconds. Generated at 64, 128, 256, and 512 px tall.</p>
+                <p class="ps-hint">At least 64 px tall, up to 8:1 and 4.096 px per side. GIF, PNG, APNG, or WebP up to 8 MB; animations up to 500 frames and 10 seconds. Generated at 64, 128, 256, and 512 px tall.</p>
               </div>
             {:else if source === 'existing'}
               {#if paint.image?.url}<div class="ps-imgbox"><img src={previewImage ?? paint.image.url} alt="Saved with this paint" /></div>{/if}

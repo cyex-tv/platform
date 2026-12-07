@@ -28,6 +28,7 @@ export const LIMIT_INFO: Record<string, LimitInfo> = {
   badge_max_frames: { label: 'Badge frames', hint: 'Maximum frames in an animated badge.', unit: 'frames' },
   paint_max_bytes: { label: 'Paint file size', hint: 'Maximum paint file size an account can upload (staff with cosmetic permissions).', unit: 'MB' },
   paint_max_side: { label: 'Paint dimensions', hint: 'Maximum width or height of a paint picture, up to the hard cap.', unit: 'px' },
+  paint_max_frames: { label: 'Paint frames', hint: 'Maximum frames in an animated paint.', unit: 'frames' },
   personal_set_slots: { label: 'Personal set slots', hint: 'Emotes an account’s personal set can hold (3 by default, 10 for subscribers). Staff can manually override individual sets up to 1.000.', unit: 'slots' },
   set_capacity_max: { label: 'Set capacity', hint: 'Maximum emotes a channel set can hold, chosen by its owner (subscriber roles can raise this). Staff can set any set up to 1.000.000.', unit: 'slots per set' },
 };

@@ -32,7 +32,7 @@ export const LIMITS = {
   angleMax: 360,
   /**
    * Paint pictures (the same rules as `PICTURE_RULES.paint` in $lib/cosmetics/upload): at least 64
-   * px tall, at most 4.096 px a side, 8:1 at most, 8 MB, 120 frames, 10 seconds.
+   * px tall, at most 4.096 px a side, 8:1 at most, 8 MB, 500 frames, 10 seconds.
    */
   imageMinHeight: PICTURE_RULES.paint.minHeight,
   imageMaxSide: PICTURE_RULES.paint.maxSide,

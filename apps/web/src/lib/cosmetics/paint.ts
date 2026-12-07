@@ -78,6 +78,11 @@ function savedImageUrl(img: PaintImage | null | undefined, still: boolean, fit?:
   return name ? safeUrl(`${img.host.replace(/\/+$/, '')}/${name}`) : null;
 }
 
+/** The saved picture file of an image paint (its first frame when `still`), else null. */
+export function paintFileUrl(p: PaintLike, still: boolean, fit?: PaintFit): string | null {
+  return p.kind === 'IMAGE' ? savedImageUrl(p.image, still, fit, p.repeat) : null;
+}
+
 /**
  * An address a preview may draw from: http(s) as for saved paints, or a `blob:` URL the page made
  * itself (the paint studio's render or picked file, not on the CDN yet). Null for anything else.

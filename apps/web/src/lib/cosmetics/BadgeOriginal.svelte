@@ -3,17 +3,19 @@
   // 512): the `original` file, not a ladder size. Small pixel art stays crisp where a dense
   // screen or a zoom enlarges it, a bigger picture scales smoothly. A picture made before
   // originals existed shows its largest ladder size instead (never enlarged past its own size).
-  // Animated badges show their first frame under reduced motion.
+  // An animated badge draws its first frame at once and moves once its animation has loaded and
+  // while it is on screen; under reduced motion it stays on the first frame (see ./anim.svelte).
   import type { Badge } from './store.svelte';
   import { reduced } from './reduced.svelte';
   import { safeUrl } from './paint';
   import { badgeFiles, badgeOriginal, enlarge } from './badgeFile';
+  import { playback } from './anim.svelte';
 
   type Props = { badge: Pick<Badge, 'name' | 'tooltip' | 'image'> };
   let { badge }: Props = $props();
 
-  const still = $derived(reduced.on && badge.image.animated);
-  const file = $derived.by(() => {
+  const animated = $derived(badge.image.animated);
+  const fileFor = (still: boolean) => {
     const files = badge.image.files;
     const original = badgeOriginal(files, still);
     if (original) return original;
@@ -21,13 +23,23 @@
     const last = badgeFiles(files.map((f) => f.name), still).at(-1);
     const entry = files.find((f) => f.name === last?.name);
     return last ? { name: last.name, width: entry?.width || last.px, height: entry?.height || last.px } : null;
+  };
+  const file = $derived(fileFor(animated));
+  const address = (name: string | undefined) => (name ? safeUrl(`${badge.image.host.replace(/\/+$/, '')}/${name}`) : null);
+  const still = $derived(address(file?.name));
+  const moving = $derived.by(() => {
+    if (!animated || reduced.on) return null;
+    const name = fileFor(false)?.name;
+    return name !== file?.name ? address(name) : null;
   });
-  const src = $derived(file ? safeUrl(`${badge.image.host.replace(/\/+$/, '')}/${file.name}`) : null);
+  let pic = $state<HTMLImageElement>();
+  const play = playback(() => pic, () => moving);
+  const src = $derived(still && (play.url ?? still));
   const side = $derived(file ? Math.max(file.width, file.height) : 0);
 </script>
 
 {#if file && src}
-  <img class="orig" src={src} width={file.width} height={file.height} style:image-rendering={enlarge(side)} alt="" title={badge.tooltip || badge.name} decoding="async" data-original={file.name} />
+  <img bind:this={pic} class="orig" src={src} width={file.width} height={file.height} style:image-rendering={enlarge(side)} alt="" title={badge.tooltip || badge.name} decoding="async" data-original={file.name} />
 {/if}
 
 <style>

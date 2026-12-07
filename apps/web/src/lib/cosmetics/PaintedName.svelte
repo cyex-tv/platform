@@ -2,9 +2,10 @@
   // A user's name drawn in their paint, with their badge before it, wherever a name appears
   // (profile, account menu, editors, admin, channel pages). The name stays real text: copyable,
   // read by screen readers as the name, isolated in <bdi>. Without a paint it is plain text in the
-  // surrounding colour. Image paints show their still frame under reduced motion, and draw the
-  // smallest picture file that is sharp at the size the name is drawn (its font size, its length and
-  // the screen's pixel ratio; measured once after mount and again when the window settles).
+  // surrounding colour. Image paints draw the smallest picture file that is sharp at the size the
+  // name is drawn (its font size, its length and the screen's pixel ratio; measured once after
+  // mount and again when the window settles): the still frame first, the animation once it has
+  // loaded and while the name is on screen; under reduced motion the still only.
   // A name without a paint (platform rule) is drawn in the account's role colour (`color`, the
   // API's `nameColor`), nudged per theme to stay readable, or in the text colour for a plain user:
   // never in the colour of what surrounds it (a link, a muted line).
@@ -14,7 +15,8 @@
   //   <PaintedName accountId={owner.id} name={owner.displayName} />
   import { clean } from '$lib/format';
   import BadgeIcon from './BadgeIcon.svelte';
-  import { paintFloor, paintStyle, type PaintLike } from './paint';
+  import { paintFileUrl, paintFloor, paintStyle, type PaintLike } from './paint';
+  import { playback } from './anim.svelte';
   import { reduced } from './reduced.svelte';
   import { fitOfText } from './paintFile';
   import { display } from '$lib/dpr.svelte';
@@ -57,7 +59,15 @@
     fontPx = picture && root ? Number.parseFloat(getComputedStyle(root).fontSize) || 0 : 0;
   });
   const fit = $derived(picture ? fitOfText(size ?? fontPx, [...name].length, display.dpr) : undefined);
-  const style = $derived(paintStyle(paint, reduced.on, undefined, fit));
+  // An animated picture draws its still frame first; its animation takes over once loaded and
+  // while the name is on screen (see ./anim.svelte).
+  const moving = $derived.by(() => {
+    if (!paint || !picture || !paint.image?.animated || reduced.on) return null;
+    const full = paintFileUrl(paint, false, fit);
+    return full && full !== paintFileUrl(paint, true, fit) ? full : null;
+  });
+  const play = playback(() => root, () => moving);
+  const style = $derived(paintStyle(paint, reduced.on || !play.url, undefined, fit));
   // Where the paint is too close to the ground to read (pale on light, dark on dark): a hairline
   // outline in that theme only (see the styles). The paint itself is untouched.
   const floor = $derived(style ? paintFloor(paint) : null);

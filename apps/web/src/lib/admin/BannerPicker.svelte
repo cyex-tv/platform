@@ -4,6 +4,7 @@
   // picture's ID, '' for no banner. `busy` is bound too, so the form waits while a picture is made.
   import ImageUpload from '$lib/admin/ImageUpload.svelte';
   import { safeUrl } from '$lib/cosmetics/paint';
+  import AnimatedImg from '$lib/cosmetics/AnimatedImg.svelte';
   import { pickPaintFile } from '$lib/cosmetics/paintFile';
   import type { Catalog } from '$lib/cosmetics/store.svelte';
   import { display } from '$lib/dpr.svelte';
@@ -44,8 +45,8 @@
     reset += 1;
   }
 
-  const src = (img: CosmeticImageFieldsFragment) => {
-    const name = img.ready ? pickPaintFile(img, false, { height: 40, width: 120, dpr: display.dpr }) : null;
+  const src = (img: CosmeticImageFieldsFragment, still: boolean) => {
+    const name = img.ready ? pickPaintFile(img, still, { height: 40, width: 120, dpr: display.dpr }) : null;
     return name ? safeUrl(`${img.host.replace(/\/+$/, '')}/${name}`) : null;
   };
 </script>
@@ -66,11 +67,11 @@
         </label>
       </li>
       {#each choices as c (c.image.id)}
-        {@const url = src(c.image)}
+        {@const url = src(c.image, true)}
         <li>
           <label class="opt" class:on={bannerId === c.image.id}>
             <input type="radio" name="banner" checked={bannerId === c.image.id} {disabled} onchange={() => pick(c.image.id)} />
-            <span class="thumb" aria-hidden="true">{#if url}<img src={url} alt="" />{/if}</span><span class="lb"><bdi>{clean(c.label)}</bdi></span>
+            <span class="thumb" aria-hidden="true">{#if url}<AnimatedImg still={url} animated={c.image.animated ? src(c.image, false) : null} />{/if}</span><span class="lb"><bdi>{clean(c.label)}</bdi></span>
           </label>
         </li>
       {/each}
@@ -89,7 +90,7 @@
   .opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .opt:has(input:disabled) { cursor: default; }
   .thumb, .none-box { flex: none; width: 90px; height: 30px; border-radius: var(--radius); background: var(--elevated-2); overflow: hidden; }
-  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb :global(img) { width: 100%; height: 100%; object-fit: cover; display: block; }
   .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (hover: hover) { .opt:hover { background: var(--row-hover); color: var(--text); } }
 </style>
