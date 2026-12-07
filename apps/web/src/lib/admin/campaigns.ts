@@ -11,8 +11,11 @@ export const DAYS_MIN = 1;
 export const DAYS_MAX = 1000;
 export const DEFAULT_DAYS = 30;
 
-/** The triggers a campaign can have; more can be added here when the API gets them. */
-export const TRIGGERS = [{ value: 'EMOTE_IMPORT', label: 'Imported emotes' }] as const;
+/** The triggers a campaign can have. `RULES`: only the trigger rules that name it by id (ADR 0060). */
+export const TRIGGERS = [
+  { value: 'EMOTE_IMPORT', label: 'Imported emotes' },
+  { value: 'RULES', label: 'Trigger rules naming it' },
+] as const;
 export const triggerLabel = (t: string) => TRIGGERS.find((x) => x.value === t)?.label ?? t;
 
 export type CampaignState = 'Active' | 'Draft' | 'Scheduled' | 'Ended';

@@ -89,6 +89,13 @@ type Documents = {
     "\n  query MyCampaignOffers {\n    myCampaignOffers {\n      ...CampaignOfferFields\n    }\n  }\n": typeof types.MyCampaignOffersDocument,
     "\n  mutation ClaimCampaignOffer($campaignId: String!) {\n    claimCampaignOffer(campaignId: $campaignId) {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n": typeof types.ClaimCampaignOfferDocument,
     "\n  mutation DismissCampaignOffer($campaignId: String!) {\n    dismissCampaignOffer(campaignId: $campaignId)\n  }\n": typeof types.DismissCampaignOfferDocument,
+    "\n  fragment CampaignRuleFields on CampaignRule {\n    id\n    name\n    event\n    enabled\n    oncePerAccount\n    startsAt\n    endsAt\n    givesCampaignId\n    givesTrigger\n    json\n    fired\n    lastFiredAt\n    createdAt\n    updatedAt\n  }\n": typeof types.CampaignRuleFieldsFragmentDoc,
+    "\n  query CampaignRules {\n    campaignRules {\n      ...CampaignRuleFields\n    }\n  }\n": typeof types.CampaignRulesDocument,
+    "\n  query CampaignRuleCatalog {\n    campaignRuleCatalog {\n      version\n      events {\n        name\n        description\n        template\n        fields {\n          name\n          kind\n          description\n          ops\n          values\n        }\n      }\n    }\n  }\n": typeof types.CampaignRuleCatalogDocument,
+    "\n  query ValidateCampaignRule($json: String!) {\n    validateCampaignRule(json: $json) {\n      ok\n      problems {\n        path\n        message\n      }\n      json\n      notes\n    }\n  }\n": typeof types.ValidateCampaignRuleDocument,
+    "\n  mutation ImportCampaignRule($json: String!) {\n    importCampaignRule(json: $json) {\n      ...CampaignRuleFields\n    }\n  }\n": typeof types.ImportCampaignRuleDocument,
+    "\n  mutation SetCampaignRuleEnabled($id: String!, $enabled: Boolean!) {\n    setCampaignRuleEnabled(id: $id, enabled: $enabled) {\n      ...CampaignRuleFields\n    }\n  }\n": typeof types.SetCampaignRuleEnabledDocument,
+    "\n  mutation DeleteCampaignRule($id: String!) {\n    deleteCampaignRule(id: $id)\n  }\n": typeof types.DeleteCampaignRuleDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.ChannelDocument,
     "\n  query ChannelActivatableSets($platform: Platform!, $id: String!) {\n    channelActivatableSets(platform: $platform, id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      sets {\n        id\n        name\n        visibility\n        capacity\n        slotsUsed\n      }\n    }\n  }\n": typeof types.ChannelActivatableSetsDocument,
     "\n  fragment CosmeticImageFields on CosmeticImage {\n    id\n    kind\n    host\n    animated\n    ready\n    width\n    height\n    files {\n      name\n      width\n      height\n      isStatic\n    }\n  }\n": typeof types.CosmeticImageFieldsFragmentDoc,
@@ -404,6 +411,13 @@ const documents: Documents = {
     "\n  query MyCampaignOffers {\n    myCampaignOffers {\n      ...CampaignOfferFields\n    }\n  }\n": types.MyCampaignOffersDocument,
     "\n  mutation ClaimCampaignOffer($campaignId: String!) {\n    claimCampaignOffer(campaignId: $campaignId) {\n      transactionId\n      checkoutUrl\n      provider\n    }\n  }\n": types.ClaimCampaignOfferDocument,
     "\n  mutation DismissCampaignOffer($campaignId: String!) {\n    dismissCampaignOffer(campaignId: $campaignId)\n  }\n": types.DismissCampaignOfferDocument,
+    "\n  fragment CampaignRuleFields on CampaignRule {\n    id\n    name\n    event\n    enabled\n    oncePerAccount\n    startsAt\n    endsAt\n    givesCampaignId\n    givesTrigger\n    json\n    fired\n    lastFiredAt\n    createdAt\n    updatedAt\n  }\n": types.CampaignRuleFieldsFragmentDoc,
+    "\n  query CampaignRules {\n    campaignRules {\n      ...CampaignRuleFields\n    }\n  }\n": types.CampaignRulesDocument,
+    "\n  query CampaignRuleCatalog {\n    campaignRuleCatalog {\n      version\n      events {\n        name\n        description\n        template\n        fields {\n          name\n          kind\n          description\n          ops\n          values\n        }\n      }\n    }\n  }\n": types.CampaignRuleCatalogDocument,
+    "\n  query ValidateCampaignRule($json: String!) {\n    validateCampaignRule(json: $json) {\n      ok\n      problems {\n        path\n        message\n      }\n      json\n      notes\n    }\n  }\n": types.ValidateCampaignRuleDocument,
+    "\n  mutation ImportCampaignRule($json: String!) {\n    importCampaignRule(json: $json) {\n      ...CampaignRuleFields\n    }\n  }\n": types.ImportCampaignRuleDocument,
+    "\n  mutation SetCampaignRuleEnabled($id: String!, $enabled: Boolean!) {\n    setCampaignRuleEnabled(id: $id, enabled: $enabled) {\n      ...CampaignRuleFields\n    }\n  }\n": types.SetCampaignRuleEnabledDocument,
+    "\n  mutation DeleteCampaignRule($id: String!) {\n    deleteCampaignRule(id: $id)\n  }\n": types.DeleteCampaignRuleDocument,
     "\n  query Channel($platform: Platform!, $login: String!) {\n    channelByLogin(platform: $platform, login: $login) {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      allowPersonalEmotes\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.ChannelDocument,
     "\n  query ChannelActivatableSets($platform: Platform!, $id: String!) {\n    channelActivatableSets(platform: $platform, id: $id) {\n      account {\n        id\n        displayName\n        avatar\n      }\n      sets {\n        id\n        name\n        visibility\n        capacity\n        slotsUsed\n      }\n    }\n  }\n": types.ChannelActivatableSetsDocument,
     "\n  fragment CosmeticImageFields on CosmeticImage {\n    id\n    kind\n    host\n    animated\n    ready\n    width\n    height\n    files {\n      name\n      width\n      height\n      isStatic\n    }\n  }\n": types.CosmeticImageFieldsFragmentDoc,
@@ -941,6 +955,34 @@ export function graphql(source: "\n  mutation ClaimCampaignOffer($campaignId: St
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DismissCampaignOffer($campaignId: String!) {\n    dismissCampaignOffer(campaignId: $campaignId)\n  }\n"): typeof import('./graphql').DismissCampaignOfferDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment CampaignRuleFields on CampaignRule {\n    id\n    name\n    event\n    enabled\n    oncePerAccount\n    startsAt\n    endsAt\n    givesCampaignId\n    givesTrigger\n    json\n    fired\n    lastFiredAt\n    createdAt\n    updatedAt\n  }\n"): typeof import('./graphql').CampaignRuleFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query CampaignRules {\n    campaignRules {\n      ...CampaignRuleFields\n    }\n  }\n"): typeof import('./graphql').CampaignRulesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query CampaignRuleCatalog {\n    campaignRuleCatalog {\n      version\n      events {\n        name\n        description\n        template\n        fields {\n          name\n          kind\n          description\n          ops\n          values\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').CampaignRuleCatalogDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ValidateCampaignRule($json: String!) {\n    validateCampaignRule(json: $json) {\n      ok\n      problems {\n        path\n        message\n      }\n      json\n      notes\n    }\n  }\n"): typeof import('./graphql').ValidateCampaignRuleDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ImportCampaignRule($json: String!) {\n    importCampaignRule(json: $json) {\n      ...CampaignRuleFields\n    }\n  }\n"): typeof import('./graphql').ImportCampaignRuleDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetCampaignRuleEnabled($id: String!, $enabled: Boolean!) {\n    setCampaignRuleEnabled(id: $id, enabled: $enabled) {\n      ...CampaignRuleFields\n    }\n  }\n"): typeof import('./graphql').SetCampaignRuleEnabledDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteCampaignRule($id: String!) {\n    deleteCampaignRule(id: $id)\n  }\n"): typeof import('./graphql').DeleteCampaignRuleDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

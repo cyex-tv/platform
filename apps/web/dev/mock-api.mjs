@@ -44,7 +44,7 @@ import { extensionRead, linkedNote } from './mock/extension.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
 import { DELETED, deletedHits, emoteChannelUses, lifecycleAnswer, deletedEmote } from './mock/emote-page.mjs';
-const SUBSCRIBER_OPS = /\b(subscriberRewards|subscriberRewardPreview|mySubscriberProgress|createSubscriberReward|updateSubscriberReward|deleteSubscriberReward|pushSubscriberReward|runSubscriberRewards|endSubscriberReward|setSubscriberRewardItemHidden|campaigns|createCampaign|updateCampaign|deleteCampaign|myCampaignOffers|claimCampaignOffer|dismissCampaignOffer)\b/;
+const SUBSCRIBER_OPS = /\b(subscriberRewards|subscriberRewardPreview|mySubscriberProgress|createSubscriberReward|updateSubscriberReward|deleteSubscriberReward|pushSubscriberReward|runSubscriberRewards|endSubscriberReward|setSubscriberRewardItemHidden|campaigns|createCampaign|updateCampaign|deleteCampaign|myCampaignOffers|claimCampaignOffer|dismissCampaignOffer|campaignRules|campaignRuleCatalog|validateCampaignRule|importCampaignRule|setCampaignRuleEnabled|deleteCampaignRule)\b/;
 function newFields(q, v, session, admin = false) {
   if (SUBSCRIBER_OPS.test(q)) return null;
   if (/\b(mySessions|myConsoleToken|createConsoleToken|unreadNotificationCount|revokeSession|revokeOtherSessions|signOutEverywhere|exportMyData|deleteAccount|markNotificationsRead)\b/.test(q))
