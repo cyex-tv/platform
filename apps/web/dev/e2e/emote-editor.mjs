@@ -259,10 +259,13 @@ async function run(width, height, theme, tag, full) {
     check(`${tag} the stage says it can't upload`, await until(`/can’t upload/.test(document.querySelector('.stage .readout')?.textContent ?? '')`));
     await shot(`${tag}-6-stretch-too-wide`);
     await typeInto(`[...document.querySelectorAll('.wh input')][0]`, String(before[0]));
-    await typeInto(`[...document.querySelectorAll('.wh input')][1]`, String(before[0] * 3 + 5));
-    check(`${tag} taller than 1:3 fails too`, await until(`/too tall/.test(document.querySelector('.rule[data-rule=aspect]')?.textContent ?? '')`));
-    await typeInto(`[...document.querySelectorAll('.wh input')][1]`, String(before[0] * 3));
-    check(`${tag} exactly 1:3 passes`, await until(`document.querySelector('.rule[data-rule=aspect]')?.classList.contains('pass')`));
+    // 100 px wide keeps 1:8 under the 1000 px side cap.
+    await typeInto(`[...document.querySelectorAll('.wh input')][0]`, '100');
+    await typeInto(`[...document.querySelectorAll('.wh input')][1]`, '805');
+    check(`${tag} taller than 1:8 fails too`, await until(`/too tall/.test(document.querySelector('.rule[data-rule=aspect]')?.textContent ?? '')`));
+    await typeInto(`[...document.querySelectorAll('.wh input')][1]`, '800');
+    check(`${tag} exactly 1:8 passes`, await until(`document.querySelector('.rule[data-rule=aspect]')?.classList.contains('pass')`));
+    await typeInto(`[...document.querySelectorAll('.wh input')][0]`, String(before[0]));
     await typeInto(`[...document.querySelectorAll('.wh input')][1]`, String(before[1]));
     await ev(`document.querySelector('.stage')?.scrollIntoView({ block: 'nearest' }), 0`);
     await wait(150);

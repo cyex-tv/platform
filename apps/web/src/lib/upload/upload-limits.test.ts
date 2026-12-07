@@ -7,7 +7,7 @@ describe('the limits list under the drop zone', () => {
     expect(uploadLimits()).toContain('Up to 8 MB');
     expect(uploadLimits()).toContain('Up to 1000 × 1000 px and 1000 frames');
     expect(uploadLimits()).toContain('Up to 50 fps');
-    expect(uploadLimits()).toContain('Between 1:3 tall and 4:1 wide');
+    expect(uploadLimits()).toContain('Between 1:8 tall and 4:1 wide');
     expect([...UPLOAD_LIMITS]).toEqual(uploadLimits());
   });
 

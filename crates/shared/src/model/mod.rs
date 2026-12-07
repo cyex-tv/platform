@@ -2575,7 +2575,7 @@ pub struct UploadQuota {
     pub max_fps: i32,
     /// How many times as wide as tall an emote may be (4, so 4:1). Fixed.
     pub max_aspect: i32,
-    /// How many times as tall as wide an emote may be (3, so 1:3). Fixed; checked for new
+    /// How many times as tall as wide an emote may be (8, so 1:8). Fixed; checked for new
     /// uploads only.
     pub max_tall: i32,
     /// Its uploads are approved instantly (ADR 0041): at the karma threshold, or the staff flag.

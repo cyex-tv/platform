@@ -24,6 +24,7 @@ export const ENTRIES: Entry[] = [
       'The Subscription, Shop and Redeem pages have a new look, and the subscriber ladder shows the step you have and the next one.',
       'Your Subscriber role and name colour show as soon as a subscription or trial starts.',
       'Long badge names wrap to a second line instead of being cut off.',
+      'Emotes can now be up to 8 times as tall as they are wide (it was 3), and tall emotes stay inside their tiles when importing.',
     ],
     staff: [
       'Staff who can grant cosmetics can change what any account wears from its profile, and Open in admin moved into the profile header.',
