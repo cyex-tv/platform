@@ -11,8 +11,12 @@
   // and the page first says what it is (days free, nothing charged now, renews unless cancelled). The button
   // opens it (overlay, else the hosted page); back from the overlay, or from Polar's page at `?trial=<id>`,
   // the page asks `mySubscription` until the days run, and a minute without that is not an error.
+  // A code can be shared as a link, /redeem?code=XXXX (ADR 0059): the field is filled with it, nothing is
+  // redeemed until Redeem is pressed, signing in comes back to the same link, and a redeem that worked takes
+  // the code out of the address so a reload doesn't try it again.
   import { onDestroy } from 'svelte';
   import { page } from '$app/state';
+  import { replaceState } from '$app/navigation';
   import { ApiError, gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
@@ -52,6 +56,24 @@
   let trialFailed = $state(false);
   let trialUntil = $state<string | null>(null);
   let stopWatch: (() => void) | undefined;
+
+  // A shared link's code fills the field once; it is never sent on its own.
+  const shared = page.url.searchParams.get('code');
+  if (shared) code = tidyCode(shared.trim().slice(0, 80));
+  // Signing in comes back here with the code still in the address.
+  const signInBack = $derived(`/redeem${shared ? `?code=${encodeURIComponent(shared)}` : ''}`);
+
+  /** Takes `?code=` out of the address after a redeem that worked, so a reload doesn't try it again. */
+  function forgetSharedCode() {
+    if (!page.url.searchParams.has('code')) return;
+    const url = new URL(page.url);
+    url.searchParams.delete('code');
+    try {
+      replaceState(url, page.state);
+    } catch {
+      history.replaceState(history.state, '', url);
+    }
+  }
 
   const me = $derived(session.me);
   const known = $derived(session.known);
@@ -94,6 +116,7 @@
       result = (await gql(REDEEM_CODE, { code: normalised, idempotencyKey: keys.key(normalised) })).redeemCode;
       keys.done();
       code = '';
+      forgetSharedCode();
       pay = 'idle';
       if (result.checkout?.provider === 'polar') {
         trialClosed = false;
@@ -227,14 +250,14 @@
     {:else if !me}
       <div class="row signin">
         <p class="sub">Sign in to redeem a code to your account.</p>
-        <a class="btn btn-s btn-primary" href="/signin?back={encodeURIComponent('/redeem')}">Sign in</a>
+        <a class="btn btn-s btn-primary" href="/signin?back={encodeURIComponent(signInBack)}">Sign in</a>
       </div>
     {:else}
       <form class="form" onsubmit={submit} novalidate>
         <div class="row field">
           <label class="rl" for="redeem-code">Code</label>
           <input id="redeem-code" class="ui-input mono" bind:this={input} value={code} oninput={(e) => (code = tidyCode(e.currentTarget.value))} autocomplete="off" autocapitalize="characters"
-            spellcheck="false" maxlength="80" placeholder="ABCD-1234-EFGH" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
+            spellcheck="false" maxlength="80" placeholder="K7PX2QMWRT" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
           <button class="btn btn-s btn-primary" type="submit" disabled={busy || locked}>{busy ? 'Checking…' : 'Redeem'}</button>
         </div>
         {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">Items will be added to {clean(me.identities[0]?.displayName) || 'your account'} immediately.</p>{/if}
