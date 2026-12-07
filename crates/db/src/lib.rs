@@ -45,6 +45,7 @@ pub mod review;
 pub mod roles;
 pub mod search;
 pub mod sessions;
+pub mod set_slots;
 pub mod sets;
 pub mod shop;
 pub mod staff;

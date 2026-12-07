@@ -91,6 +91,12 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
             .map_err(internal)?,
         avatar: shown.as_ref().and_then(|s| s.avatar.clone()),
         avatar_custom: shown.and_then(|s| s.avatar_custom),
+        set_slots: account::set_slots(
+            cyex_tv_db::set_slots::standing(&mut conn, account.id)
+                .await
+                .map_err(internal)?,
+            chrono::Utc::now(),
+        ),
     })
 }
 

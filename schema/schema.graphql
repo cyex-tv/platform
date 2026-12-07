@@ -3474,6 +3474,10 @@ type Me {
 	Your cyex.tv picture's files, while it shows.
 	"""
 	avatarCustom: CustomAvatar
+	"""
+	The slots your channel sets may have, unlocked by subscribed time (ADR 0057).
+	"""
+	setSlots: SetSlots!
 }
 
 """
@@ -6414,7 +6418,8 @@ type SetCapacityRange {
 	max: Int!
 	"""
 	The most without a staff permission: the owner's `set_capacity_max` role limit (1.000 by
-	default) for a channel set, or the set's capacity if it is higher. A personal set's owner
+	default) or the slots the owner's subscribed time unlocked (ADR 0057) for a channel set,
+	or the set's capacity if it is higher. A personal set's owner
 	can't change it: there `setCapacityRange` is null without `sets.edit_any`.
 	"""
 	ownerMax: Int!
@@ -6427,6 +6432,11 @@ type SetCapacityRange {
 	set): up to 1.000.000.
 	"""
 	staff: Boolean!
+	"""
+	Your own channel set: the slots your subscribed time unlocked (ADR 0057, `me.setSlots`).
+	Null on anyone else's set and on other kinds.
+	"""
+	unlocked: Int
 }
 
 """
@@ -6518,6 +6528,33 @@ enum SetKind {
 	it.
 	"""
 	EVENT
+}
+
+"""
+Emote slots unlocked by subscribed time (ADR 0057): 1.000 for everyone, 50 more the moment
+you subscribe and for every month of subscribed time, up to 2.500. Kept for good.
+"""
+type SetSlots {
+	"""
+	What your channel sets may have now (and what a new one starts with).
+	"""
+	unlocked: Int!
+	"""
+	The most subscribed time unlocks: 2.500.
+	"""
+	max: Int!
+	"""
+	What each step adds: 50.
+	"""
+	step: Int!
+	"""
+	The number after the next step; null at `max`.
+	"""
+	next: Int
+	"""
+	When the next step is reached, while a subscription runs (ISO 8601); else null.
+	"""
+	nextAt: String
 }
 
 """

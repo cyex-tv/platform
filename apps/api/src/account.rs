@@ -783,9 +783,84 @@ pub async fn restore_account(state: &AppState, pending: &Caller) -> ApiResult<()
     Ok(())
 }
 
+/// `me.setSlots` (ADR 0057) from the account's standing at `now`: what is unlocked, the next
+/// step, and when it is reached while a subscription runs (subscribed time grows only then).
+pub fn set_slots(
+    standing: cyex_tv_db::set_slots::Standing,
+    now: DateTime<Utc>,
+) -> cyex_tv_shared::model::SetSlots {
+    use cyex_tv_db::set_slots as slots;
+    let unlocked = standing.unlocked();
+    let next = slots::next_after(unlocked);
+    let next_at = next.filter(|_| standing.running).map(|n| {
+        let left = (slots::seconds_for(n) - standing.seconds).max(0);
+        views::time(now + chrono::Duration::seconds(left))
+    });
+    cyex_tv_shared::model::SetSlots {
+        unlocked: u32::try_from(unlocked).unwrap_or(0),
+        max: u32::try_from(slots::SET_SLOTS_MAX).unwrap_or(0),
+        step: u32::try_from(slots::SET_SLOTS_STEP).unwrap_or(0),
+        next: next.and_then(|n| u32::try_from(n).ok()),
+        next_at,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn set_slots_name_the_next_step_while_subscribed() {
+        use cyex_tv_db::set_slots::Standing;
+        let now = Utc::now();
+        let never = set_slots(
+            Standing {
+                stored: 1000,
+                started: false,
+                seconds: 0,
+                running: false,
+            },
+            now,
+        );
+        assert_eq!((never.unlocked, never.next), (1000, Some(1050)));
+        assert_eq!(never.next_at, None);
+        let ten_days = 10 * 86_400;
+        let running = set_slots(
+            Standing {
+                stored: 1050,
+                started: true,
+                seconds: ten_days,
+                running: true,
+            },
+            now,
+        );
+        assert_eq!((running.unlocked, running.next), (1050, Some(1100)));
+        assert_eq!(
+            running.next_at,
+            Some(views::time(now + chrono::Duration::days(20)))
+        );
+        let lapsed = set_slots(
+            Standing {
+                stored: 1100,
+                started: true,
+                seconds: 40 * 86_400,
+                running: false,
+            },
+            now,
+        );
+        assert_eq!((lapsed.unlocked, lapsed.next_at), (1100, None));
+        let top = set_slots(
+            Standing {
+                stored: 2500,
+                started: true,
+                seconds: 0,
+                running: true,
+            },
+            now,
+        );
+        assert_eq!((top.unlocked, top.next, top.next_at), (2500, None, None));
+        assert_eq!((top.max, top.step), (2500, 50));
+    }
 
     #[test]
     fn devices_are_named_without_versions() {

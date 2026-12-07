@@ -1162,6 +1162,13 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
             break;
         }
     }
+    // Emote slots grow with subscribed months (ADR 0057): every run but a push raises whoever's
+    // time unlocked more since, a running subscription or not.
+    let set_slots_raised = if run.reward_id.is_none() {
+        crate::set_slots::raise_due(&mut conn, BATCH).await?
+    } else {
+        0
+    };
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     let ended = sqlx::query(
         "UPDATE subscriber_reward_runs
@@ -1186,6 +1193,7 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
         "launched_ids": launched.iter().map(|id| crate::ids::to_text(*id)).collect::<Vec<_>>(),
         "given": outcome.given,
         "accounts": outcome.accounts,
+        "set_slots_raised": set_slots_raised,
     });
     audit::write(
         &mut tx,

@@ -116,6 +116,39 @@ pub struct Me {
     #[serde(default)]
     #[schema(required = false)]
     pub avatar_custom: Option<CustomAvatar>,
+    /// The slots your channel sets may have, unlocked by subscribed time (ADR 0057).
+    #[serde(default)]
+    #[schema(required = false)]
+    pub set_slots: SetSlots,
+}
+
+/// Emote slots unlocked by subscribed time (ADR 0057): 1.000 for everyone, 50 more the moment
+/// you subscribe and for every month of subscribed time, up to 2.500. Kept for good.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct SetSlots {
+    /// What your channel sets may have now (and what a new one starts with).
+    pub unlocked: u32,
+    /// The most subscribed time unlocks: 2.500.
+    pub max: u32,
+    /// What each step adds: 50.
+    pub step: u32,
+    /// The number after the next step; null at `max`.
+    pub next: Option<u32>,
+    /// When the next step is reached, while a subscription runs (ISO 8601); else null.
+    pub next_at: Option<String>,
+}
+
+impl Default for SetSlots {
+    fn default() -> Self {
+        Self {
+            unlocked: 1000,
+            max: 2500,
+            step: 50,
+            next: Some(1050),
+            next_at: None,
+        }
+    }
 }
 
 /// A deleted account that can still be restored (ADR 0019), for the page signing in to it opens.
@@ -1222,7 +1255,8 @@ pub struct SetCapacityRange {
     /// The most slots you may pick.
     pub max: u32,
     /// The most without a staff permission: the owner's `set_capacity_max` role limit (1.000 by
-    /// default) for a channel set, or the set's capacity if it is higher. A personal set's owner
+    /// default) or the slots the owner's subscribed time unlocked (ADR 0057) for a channel set,
+    /// or the set's capacity if it is higher. A personal set's owner
     /// can't change it: there `setCapacityRange` is null without `sets.edit_any`.
     pub owner_max: u32,
     /// Emotes in the set now, pending ones included.
@@ -1230,6 +1264,10 @@ pub struct SetCapacityRange {
     /// `max` comes from a staff permission (`sets.edit_any`, or `global_set.edit` for the global
     /// set): up to 1.000.000.
     pub staff: bool,
+    /// Your own channel set: the slots your subscribed time unlocked (ADR 0057, `me.setSlots`).
+    /// Null on anyone else's set and on other kinds.
+    #[serde(default)]
+    pub unlocked: Option<u32>,
 }
 /// A page of a set's members and how many match, in all (`setEmotes`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
