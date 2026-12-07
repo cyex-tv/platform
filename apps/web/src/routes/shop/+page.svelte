@@ -4,7 +4,10 @@
   // items on the left; on the right a panel that shows how buying works until an item is open,
   // then that item in full (ItemBuy: on your own name, what it holds, buy it or give it). Each item
   // is drawn on your own name (or a made-up one signed out) in a contact sheet, under a one-line
-  // toolbar (kinds, order). Public, signed out too.
+  // toolbar (kinds, order). Public, signed out too. The head is a band: the title and the way to a
+  // code on the left, and on the right a stage where a gift box, a badge and a paint float in 3D at
+  // different depths (SubArt: lazy, capable wide screens only, a lit plate otherwise) over a chat
+  // line drawn with a real item from the shop on your name.
   // The address holds the state: ?item=<id> is the open item (to share, and to come back to after
   // signing in), ?kind= the filter. Under 1100px there is no panel: the item opens in a dialog and
   // the "how it works" panel follows the grid. Paying happens in the payment provider's window; CheckoutStatus
@@ -33,7 +36,9 @@
   import ItemCard from '$lib/shop/ItemCard.svelte';
   import ItemDialog from '$lib/shop/ItemDialog.svelte';
   import { ofKind, SHOP_KINDS, shopKind, shopSort, sortItems, type ShopKind, type ShopSort } from '$lib/shop/shop';
+  import SubArt from '$lib/subscription/SubArt.svelte';
   import SubscribeBanner from '$lib/subscription/SubscribeBanner.svelte';
+  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { session } from '$lib/tool/session.svelte';
   import type { PageProps } from './$types';
 
@@ -150,6 +155,8 @@
   }
 
   const failed = $derived(data.error && !items.length);
+  // The head's chat line: the first item with a paint (else a badge), drawn on your name.
+  const featured = $derived(items.find((i) => i.paints.length && i.stockLeft !== 0) ?? items.find((i) => i.badges.length) ?? null);
   const panelItem = $derived(wide ? open : null);
 </script>
 
@@ -187,12 +194,20 @@
 
 <div class="wrap shop">
   <div class="main">
-    <header class="page-head head">
-      <div>
-        <h1 class="page-title">Shop</h1>
+    <header class="head">
+      <div class="hcopy">
+        <h1 class="title">Shop</h1>
         <p class="line">Chat badges and name paints for Twitch and Kick. Buy for yourself or send as a gift.</p>
+        <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
       </div>
-      <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
+      <div class="stage" aria-hidden="true">
+        <div class="piece p-gift"><SubArt kind="gift" icon="gift" iconSize={30} /></div>
+        <div class="piece p-badge"><SubArt kind="badge" icon="badge" iconSize={20} /></div>
+        <div class="piece p-paint"><SubArt kind="paint" icon="brush" iconSize={20} /></div>
+        {#if featured}
+          <p class="preview"><PaintedName {name} paint={featured.paints[0] ?? null} badge={featured.badges[0] ?? null} /><span class="msg">: hi chat</span></p>
+        {/if}
+      </div>
     </header>
 
     <CheckoutStatus />
@@ -276,12 +291,34 @@
      flush, its own ground, sticky). */
   .shop { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 24px; align-items: start; }
   .main { min-width: 0; padding-bottom: 48px; }
-  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-  .head > div { min-width: 0; }
-  .head .btn { flex: none; }
-  @media (max-width: 639.98px) { .head { flex-direction: column; gap: 12px; } }
-  .line { margin-top: 6px; max-width: 62ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); }
-  .head .btn :global(svg) { color: var(--muted); }
+  /* The head band: the copy, and a stage of floating cosmetics on a pool of the accent's light that
+     runs out to the band's right edge. Fixed heights, so nothing moves when the 3D arrives. */
+  .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 46%); align-items: stretch; min-height: 268px; margin: var(--rail-gap) 0 20px;
+    border-bottom: 1px solid var(--border); }
+  .hcopy { display: grid; align-content: center; justify-items: start; gap: 10px; min-width: 0; padding: 12px 24px 28px 0; }
+  .title { margin: 0; font-size: var(--t-h2-band); font-weight: 600; line-height: 1.05; letter-spacing: -.035em; }
+  .line { max-width: 46ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+  .hcopy .btn { margin-top: 6px; }
+  .hcopy .btn :global(svg) { color: var(--muted); }
+  .stage { position: relative; min-height: 268px; overflow: hidden;
+    background: radial-gradient(46% 60% at 52% 46%, var(--accent-wash), transparent 72%); }
+  .piece { position: absolute; }
+  .p-gift { left: 50%; top: 40%; width: 180px; height: 180px; translate: -50% -50%; }
+  .p-badge { left: 12%; top: 10%; width: 96px; height: 96px; opacity: .85; }
+  .p-paint { right: 8%; top: 18%; width: 124px; height: 96px; opacity: .9; }
+  /* A real item on your name, as chat shows it: a mount at the stage's foot. */
+  .preview { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: inline-flex; align-items: center; max-width: calc(100% - 32px); padding: 8px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); box-shadow: var(--shadow); font-size: var(--t-small); font-weight: 700; white-space: nowrap; overflow: hidden; }
+  .preview .msg { font-weight: 400; color: var(--text); }
+  @media (max-width: 719.98px) {
+    .head { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .stage { order: -1; min-height: 168px; border-bottom: 1px solid var(--border); }
+    .hcopy { padding: 16px 0 20px; }
+    .p-gift { width: 120px; height: 120px; top: 40%; }
+    .p-badge { width: 64px; height: 64px; left: 8%; }
+    .p-paint { width: 84px; height: 64px; right: 6%; }
+    .preview { bottom: 10px; }
+  }
 
   /* The toolbar: one line, a hairline under it, flush with the sheet. */
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border-top: 1px solid var(--border); }

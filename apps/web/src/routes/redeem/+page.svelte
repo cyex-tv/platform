@@ -11,6 +11,10 @@
   // and the page first says what it is (days free, nothing charged now, renews unless cancelled). The button
   // opens it (overlay, else the hosted page); back from the overlay, or from Polar's page at `?trial=<id>`,
   // the page asks `mySubscription` until the days run, and a minute without that is not an error.
+  // The head is a band with a ticket in 3D on a pool of light (SubArt: lazy, capable wide screens
+  // only, a lit plate otherwise): its neon burns brighter once the field holds a whole code, it
+  // gives a short shake at a wrong one, and it turns once and flashes when a code gives something;
+  // the answer's tick and rows settle in with it. Under reduced motion only the light changes.
   import { onDestroy } from 'svelte';
   import { page } from '$app/state';
   import { ApiError, gql } from '$lib/api';
@@ -33,6 +37,8 @@
   import { daysText } from '$lib/subscription/hub';
   import { dateTime } from '$lib/format';
   import { session } from '$lib/tool/session.svelte';
+  import SubArt from '$lib/subscription/SubArt.svelte';
+  import { still } from '$lib/motion';
 
   let code = $state('');
   let busy = $state(false);
@@ -181,6 +187,20 @@
   });
 
   const gave = $derived(result ? result.badges.length + result.paints.length : 0);
+
+  const GIVES = [
+    { kind: 'badge', icon: 'badge', title: 'Badges', text: 'A badge beside your name in chat.' },
+    { kind: 'paint', icon: 'brush', title: 'Name paints', text: 'Colour for your name, seen by everyone with the extension.' },
+    { kind: 'coin', icon: 'star', title: 'Subscription days', text: 'Free days of subscription on your account.' },
+  ] as const;
+
+  // The ticket's answers (look only): a success to celebrate, and a shake for each wrong code.
+  const won = $derived(trial === 'done' ? 'trial' : result && !result.checkout && (gave || result.subscriptionDays) ? result : null);
+  let stage = $state<HTMLElement>();
+  $effect(() => {
+    if (!problem || !stage || still()) return;
+    stage.animate([{ translate: '0' }, { translate: '-7px' }, { translate: '6px' }, { translate: '-4px' }, { translate: '2px' }, { translate: '0' }], { duration: 420, easing: 'ease-out' });
+  });
 </script>
 
 <svelte:head>
@@ -211,12 +231,16 @@
 
 <InspectorLayout title="Redeem" label="About codes" panel={facts} narrow="after">
   {#snippet head()}
-    <header class="page-head head">
-      <div>
-        <h1 class="page-title">Redeem a code</h1>
+    <header class="head">
+      <div class="hcopy">
+        <h1 class="title">Redeem a code</h1>
         <p class="line">Enter a code from a stream, giveaway, or friend. Case, spaces, and dashes don’t matter.</p>
+        <a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Shop</a>
       </div>
-      <a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Shop</a>
+      <div class="stage" class:won aria-hidden="true">
+        <span class="ring"></span>
+        <div class="piece" bind:this={stage}><SubArt kind="ticket" icon="ticket" iconSize={30} level={locked ? 0.5 : problem ? 0.75 : ready ? 1.5 : 1} burst={won} /></div>
+      </div>
     </header>
   {/snippet}
 
@@ -243,7 +267,7 @@
   </section>
 
   {#if me && trial}
-    <section class="sec result" aria-labelledby="trial-h" role="status">
+    <section class="sec result" class:won={trial === 'done'} aria-labelledby="trial-h" role="status">
       {#if trial === 'done'}
         <h2 class="label" id="trial-h"><Icon name="check" size={13} stroke={2.4} />Added to your account</h2>
         <p class="sub">Subscription: your free trial has started{result?.subscriptionDays ? `, ${daysText(result.subscriptionDays)} free` : ''}{trialUntil ? `, running until ${dateTime(trialUntil)}` : ''}.</p>
@@ -274,7 +298,7 @@
   {/if}
 
   {#if me && result && !trial}
-    <section class="sec result" aria-labelledby="gave-h" role="status">
+    <section class="sec result" class:won={!result.checkout && (gave || result.subscriptionDays)} aria-labelledby="gave-h" role="status">
       {#if result.checkout}
         {@const c = result.checkout}
         <h2 class="label" id="gave-h"><Icon name="ticket" size={13} />One more step</h2>
@@ -314,16 +338,46 @@
       {/if}
     </section>
   {/if}
+  {#if !result && !trial}
+    <!-- What a code can give, each with its piece of the artwork: decoration and a short guide. -->
+    <section class="sec gives" aria-labelledby="gives-h">
+      <h2 class="label" id="gives-h">What a code can give</h2>
+      <ul class="cards">
+        {#each GIVES as g (g.kind)}
+          <li class="card">
+            <span class="mini" aria-hidden="true"><SubArt kind={g.kind} icon={g.icon} iconSize={20} /></span>
+            <span class="ct"><span class="t">{g.title}</span><span class="d">{g.text}</span></span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 </InspectorLayout>
 
 <style>
   p, h2 { margin: 0; }
-  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 20px; }
-  .head > div { min-width: 0; }
-  .head .btn { flex: none; }
-  @media (max-width: 639.98px) { .head { flex-direction: column; gap: 12px; } }
-  .line { margin-top: 6px; max-width: 56ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); }
-  .head .btn :global(svg) { color: var(--muted); }
+  /* The head band: the copy, and the ticket floating on a pool of the accent's light. Fixed heights,
+     so nothing moves when the 3D arrives. */
+  .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 44%); align-items: stretch; min-height: 236px; margin: var(--rail-gap) 0 24px;
+    border-bottom: 1px solid var(--border); }
+  .hcopy { display: grid; align-content: center; justify-items: start; gap: 10px; min-width: 0; padding: 8px 24px 28px 0; }
+  .title { margin: 0; font-size: var(--t-h2-band); font-weight: 600; line-height: 1.05; letter-spacing: -.035em; text-wrap: balance; }
+  .line { max-width: 46ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+  .hcopy .btn { margin-top: 6px; }
+  .hcopy .btn :global(svg) { color: var(--muted); }
+  .stage { position: relative; min-height: 236px; overflow: hidden; background: radial-gradient(44% 58% at 50% 48%, var(--accent-wash), transparent 72%);
+    transition: background-color var(--slow) var(--ease); }
+  .ring { position: absolute; left: 50%; top: 48%; width: 260px; height: 260px; border: 1px dashed var(--border); border-radius: 50%; translate: -50% -50%;
+    transition: border-color var(--slow) var(--ease), scale .6s var(--ease); }
+  .stage.won .ring { border-color: var(--accent-border); scale: 1.08; }
+  .piece { position: absolute; left: 50%; top: 48%; width: 360px; height: 240px; margin: -120px 0 0 -180px; }
+  @media (max-width: 719.98px) {
+    .head { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .stage { order: -1; min-height: 160px; border-bottom: 1px solid var(--border); }
+    .hcopy { padding: 16px 0 20px; }
+    .piece { width: 200px; height: 150px; margin: -75px 0 0 -100px; }
+    .ring { width: 160px; height: 160px; }
+  }
   /* Flat sections: an uppercase label on a hairline, label/value rows, no boxes. */
   .sec { display: grid; gap: 10px; max-width: 720px; }
   .sec + .sec { margin-top: 32px; }
@@ -353,6 +407,38 @@
   .bar { display: block; height: 40px; border-radius: var(--radius); background: var(--surface-2); }
   .bar.s { width: 48px; height: 12px; }
   .bar.b { width: 96px; }
+  .gives { margin-top: 40px; max-width: none; }
+  .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .card { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card);
+    background: var(--surface); overflow: hidden; }
+  .mini { display: block; height: 96px; border-right: 1px solid var(--border); background: radial-gradient(60% 60% at 50% 50%, var(--accent-wash), transparent 75%), var(--bg); }
+  .ct { display: grid; gap: 2px; padding: 12px 14px; min-width: 0; }
+  .ct .t { font-size: var(--t-ui); font-weight: 600; }
+  .ct .d { font-size: var(--t-small); line-height: 1.45; color: var(--muted); }
+  @media (max-width: 1299.98px) { .cards { grid-template-columns: minmax(0, 1fr); max-width: 720px; } }
+  /* The field reads like the code on a ticket: mono, spaced, a little larger. */
+  .field .ui-input { height: 44px; font-size: 17px; letter-spacing: .12em; }
+  /* A success: the tick pops in, the rows follow one after another. */
+  .won .label :global(svg) { animation: pop .45s var(--ease) both; }
+  /* The answer to a code that gave something: its own lit card, a larger heading, the tick on the accent. */
+  .result.won { padding: 4px 18px 18px; border: 1px solid var(--accent-border); border-radius: var(--radius-card);
+    background: radial-gradient(90% 140% at 0% 0%, var(--accent-wash), transparent 62%), var(--surface); box-shadow: 0 24px 60px -36px var(--accent-glow); }
+  .won .label { gap: 10px; min-height: 56px; font-size: var(--t-h3); font-weight: 600; letter-spacing: -.015em; text-transform: none; color: var(--text); }
+  .won .label :global(svg) { box-sizing: content-box; padding: 5px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
+  .won .rows { border-top: 0; }
+  .won .rows li, .won > .sub, .won .actions { animation: rise .5s var(--ease) both; }
+  .won .rows li:nth-child(2) { animation-delay: 70ms; }
+  .won .rows li:nth-child(3) { animation-delay: 140ms; }
+  .won .rows li:nth-child(n + 4) { animation-delay: 210ms; }
+  .won .actions { animation-delay: 240ms; }
+  @keyframes pop { from { opacity: 0; scale: .6; } 60% { scale: 1.15; } to { opacity: 1; scale: 1; } }
+  @keyframes rise { from { opacity: 0; translate: 0 10px; } }
+  @media (prefers-reduced-motion: reduce) {
+    .won .label :global(svg), .won .rows li, .won > .sub, .won .actions { animation: fade .3s linear both; }
+    @keyframes fade { from { opacity: 0; } }
+  }
+  :global(html[data-motion='reduce']) .won :is(.label :global(svg), .rows li, .sub, .actions) { animation: none; }
+  :global(html[data-motion='reduce']) .ring { transition: none; }
   @media (max-width: 639.98px) {
     .row { grid-template-columns: minmax(0, 1fr) auto; }
     .rl { grid-column: 1 / -1; }
