@@ -1910,12 +1910,8 @@ async fn anyone_sees_what_an_account_owns_and_grant_staff_pick_for_it() {
         want.sort_unstable();
         assert_eq!(badges, want, "{r}");
         assert_eq!(c["paints"][0]["id"], paint.as_str(), "{r}");
-        // Asked with the legacy ULID, answered with the account's numeric ID.
-        let id = c["accountId"].as_str().unwrap_or_else(|| panic!("{r}"));
-        assert!(
-            !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
-            "{r}"
-        );
+        // Asked with the legacy ULID, answered with the account's public ID.
+        assert_eq!(c["accountId"], w.db.public(fan.id).await.as_str(), "{r}");
     }
 
     // A stranger can't read the private view or pick; staff with cosmetics.grant can do both.
@@ -1934,7 +1930,7 @@ async fn anyone_sees_what_an_account_owns_and_grant_staff_pick_for_it() {
     let r = w.gql(Some(&granter), MINE, json!({ "a": fan.tid() })).await;
     assert_eq!(
         r["data"]["myCosmetics"]["account"]["id"],
-        fan.tid().as_str(),
+        w.db.public(fan.id).await.as_str(),
         "{r}"
     );
     let r = w
