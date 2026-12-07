@@ -9,7 +9,11 @@ import { SUB_PERMS } from '../subscriber-rewards.mjs';
 import { subscribedNow } from '../subscription.mjs';
 
 // MOCK_SUB_PERMS (see subscriber-rewards.mjs) takes one of the two subscriber permissions away.
-const DROP = { rewards: ['cosmetics.subscriber_run'], run: ['cosmetics.subscriber_rewards'], none: ['cosmetics.subscriber_run', 'cosmetics.subscriber_rewards'] }[SUB_PERMS] ?? [];
+// MOCK_DROP_PERMS=billing.view,shop.orders takes those away too (to look at a page as staff without them).
+const DROP = [
+  ...({ rewards: ['cosmetics.subscriber_run'], run: ['cosmetics.subscriber_rewards'], none: ['cosmetics.subscriber_run', 'cosmetics.subscriber_rewards'] }[SUB_PERMS] ?? []),
+  ...(process.env.MOCK_DROP_PERMS ?? '').split(',').map((p) => p.trim()).filter(Boolean),
+];
 const MINE = PERMISSIONS.filter((p) => !DROP.includes(p));
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.

@@ -3,9 +3,9 @@
   // at the top while the page scrolls (avatar, name, standing, then the tabs), the person's details in
   // the panel on the right (after the content under 1100px). The tabs (?s=): overview (the default, the
   // account at a glance), moderation (restrictions, staff notes, sessions), access (roles, cosmetics:
-  // grants, "all cosmetics" and how each item is attached, and billing: orders, subscriptions; the old
-  // ?s=roles, ?s=cosmetics and ?s=billing open it at that part), content (uploads, sets, reports about
-  // and by them) and activity (the audit log). Each part
+  // grants, "all cosmetics" and how each item is attached; the old ?s=roles and ?s=cosmetics open it
+  // at that part), billing (orders, subscriptions, payments and gifts; only with billing.view or
+  // shop.orders), content (uploads, sets, reports about and by them) and activity (the audit log). Each part
   // shows only what your permissions allow, and a failure in one part never takes the others down.
   import { tick } from 'svelte';
   import { page } from '$app/state';
@@ -146,8 +146,9 @@
   // Sessions end when the account is blocked: ask again after a change.
   const sessionKey = $derived(status ? `${status.blocked}` : '');
 
-  // The tabs this viewer has something in (?s=), the first one when none is asked for. Roles,
-  // cosmetics and billing are parts of one tab, Access; their old addresses still open it there.
+  // The tabs this viewer has something in (?s=), the first one when none is asked for. Roles and
+  // cosmetics are parts of one tab, Access; their old addresses still open it there. Billing is its
+  // own tab, there only with billing.view or shop.orders (the API checks the same).
   const parts = $derived<UserParts>({
     moderation: !!status || canNotes || canSessions || canInstant || canAvatar,
     roles: canRoles,
@@ -163,7 +164,7 @@
   const tabHref = (id: string) => withParam(page.url, 's', id === groups[0]?.id ? null : id);
   const partHref = (id: string) => `${withParam(page.url, 's', 'access')}#${id}`;
 
-  // An old part address (?s=billing) or a part link: bring that part under the head. The parts above
+  // An old part address (?s=roles) or a part link: bring that part under the head. The parts above
   // it load on their own and grow, so it is brought back until the page settles or the person scrolls.
   let stack = $state<HTMLElement>();
   $effect(() => {
@@ -293,7 +294,7 @@
       {:else if section === 'access'}
         {#if access.length > 1}
           <nav class="parts" aria-label="Access">
-            {#each access as p (p)}<a href={partHref(p)} data-sveltekit-noscroll>{p === 'roles' ? 'Roles' : p === 'cosmetics' ? 'Cosmetics' : 'Billing'}</a>{/each}
+            {#each access as p (p)}<a href={partHref(p)} data-sveltekit-noscroll>{p === 'roles' ? 'Roles' : 'Cosmetics'}</a>{/each}
           </nav>
         {/if}
         <div class="part" id="roles">
@@ -331,7 +332,8 @@
           </Box>
         {/if}
         </div>
-        {#if canBilling}<div class="part" id="billing"><AccountBilling accountId={account.id} /></div>{/if}
+      {:else if section === 'billing' && canBilling}
+        <AccountBilling accountId={account.id} />
       {:else if section === 'content'}
         <div class="cols">
           {#if canUploads}<AccountUploads accountId={account.id} />{/if}
