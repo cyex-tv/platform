@@ -152,6 +152,11 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "no payment provider keys in tests; subscription_gifts_flow covers gift refunds against stubs",
     ),
     (
+        "ClaimCampaignOffer",
+        "campaign_not_eligible",
+        "the account imported no emotes; shop_flow covers claims against stubs",
+    ),
+    (
         "CancelSubscription",
         "subscription_unavailable",
         "no payment provider keys in tests; shop_flow covers the subscription against stubs",
@@ -882,8 +887,37 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(os, "PushSubscriberReward", json!({ "id": step }))
         .await;
     c.op(os, "MySubscriberProgress", json!({})).await;
+    c.op(os, "EndSubscriberReward", json!({ "id": step })).await;
     c.op(os, "DeleteSubscriberReward", json!({ "id": step }))
         .await;
+
+    // Campaigns (ADR 0056): made, changed, offered, claimed and dismissed, removed.
+    let campaign_input = |trial_days: i32| json!({ "name": "Contract campaign", "title": "Your first month is on us", "body": "Try a subscription free.", "trigger": "EMOTE_IMPORT", "trialDays": trial_days, "enabled": true });
+    let campaign = c
+        .id(
+            os,
+            "CreateCampaign",
+            json!({ "input": campaign_input(30) }),
+            "/createCampaign/id",
+        )
+        .await;
+    c.op(
+        os,
+        "UpdateCampaign",
+        json!({ "id": campaign, "input": campaign_input(14) }),
+    )
+    .await;
+    c.op(os, "Campaigns", json!({})).await;
+    c.op(vs, "MyCampaignOffers", json!({})).await;
+    c.op(vs, "ClaimCampaignOffer", json!({ "campaignId": campaign }))
+        .await;
+    c.op(
+        vs,
+        "DismissCampaignOffer",
+        json!({ "campaignId": campaign }),
+    )
+    .await;
+    c.op(os, "DeleteCampaign", json!({ "id": campaign })).await;
 
     // The shop.
     let item_input = |name: &str| json!({ "name": name, "description": "A test item", "priceCents": 500, "currency": "EUR", "badgeIds": [badge], "paintIds": [], "visible": true, "sortOrder": 1 });
