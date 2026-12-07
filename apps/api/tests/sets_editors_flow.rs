@@ -389,6 +389,74 @@ async fn an_editor_limited_to_some_sets_works_on_those_only() {
 }
 
 #[tokio::test]
+async fn a_set_names_who_added_each_emote_to_anyone() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("2101").await;
+    let bob = w.user("2102").await;
+    let set = w.set(&alice, "Main").await;
+    let own = w.emote(&alice, "byOwner").await;
+    let theirs = w.emote(&alice, "byEditor").await;
+    ok(&w.add(&alice, None, &bob, &["EMOTES"], &[]).await);
+    ok(&w
+        .gql(&alice, ADD_EMOTE, json!({ "s": set, "e": own }))
+        .await);
+    ok(&w
+        .gql(&bob, ADD_EMOTE, json!({ "s": set, "e": theirs }))
+        .await);
+
+    // REST, without a token.
+    let request = Request::get(format!("/v1/sets/{set}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = w.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let emotes = body["set"]["emotes"]
+        .as_array()
+        .or_else(|| body["emotes"].as_array())
+        .unwrap_or_else(|| panic!("{body}"));
+    let adder = |name: &str| {
+        let e = emotes
+            .iter()
+            .find(|e| e["name"] == name)
+            .unwrap_or_else(|| panic!("{body}"));
+        assert_eq!(e["added_by_user"]["id"], e["added_by"], "{body}");
+        e["added_by_user"]["display_name"].clone()
+    };
+    assert_eq!(adder("byOwner"), "user2101");
+    assert_eq!(adder("byEditor"), "user2102");
+
+    // GraphQL, without a token.
+    let r = w
+        .send(
+            None,
+            "query($id: String!) { set(id: $id) { emotes { name addedByUser { displayName } } } }",
+            json!({ "id": set }),
+        )
+        .await;
+    let mut names: Vec<(String, String)> = r["data"]["set"]["emotes"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{r}"))
+        .iter()
+        .map(|e| {
+            (
+                e["name"].as_str().unwrap().to_owned(),
+                e["addedByUser"]["displayName"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            ("byEditor".to_owned(), "user2102".to_owned()),
+            ("byOwner".to_owned(), "user2101".to_owned())
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_limited_manager_grants_within_their_sets_only() {
     let Some(w) = World::new().await else { return };
     let alice = w.user("2101").await;

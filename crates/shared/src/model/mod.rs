@@ -1173,6 +1173,11 @@ pub struct SetEmote {
     pub name: String,
     pub zero_width: bool,
     pub added_by: Option<String>,
+    /// Who added it, by name: the set's owner, one of its editors, or staff. Null when nobody
+    /// is recorded or the account is gone.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub added_by_user: Option<AccountSummary>,
     pub added_at: String,
     pub emote: Emote,
 }

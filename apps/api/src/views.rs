@@ -220,6 +220,7 @@ fn set_emote(
         name: row.name.clone(),
         zero_width: row.zero_width,
         added_by: row.added_by.map(ids::to_text),
+        added_by_user: summary(summaries, row.added_by),
         added_at: time(row.added_at),
         emote: emote(&row.emote(), tags, summaries, counts, cdn_url),
     }
@@ -274,7 +275,8 @@ async fn build_sets(
     let tags = reads::tags(conn, &emote_ids).await?;
     let accounts: Vec<Uuid> = rows
         .iter()
-        .filter_map(|r| r.emote_owner)
+        .flat_map(|r| [r.emote_owner, r.added_by])
+        .flatten()
         .chain(sets.iter().filter_map(|s| s.owner_account_id))
         .collect::<HashSet<_>>()
         .into_iter()
@@ -399,7 +401,8 @@ pub async fn set_emotes(
     let tags = reads::tags(conn, &emote_ids).await?;
     let owners: Vec<Uuid> = rows
         .iter()
-        .filter_map(|r| r.emote_owner)
+        .flat_map(|r| [r.emote_owner, r.added_by])
+        .flatten()
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -431,7 +434,8 @@ pub async fn set_members_among(
     let tags = reads::tags(conn, &ids).await?;
     let owners: Vec<Uuid> = rows
         .iter()
-        .filter_map(|r| r.emote_owner)
+        .flat_map(|r| [r.emote_owner, r.added_by])
+        .flatten()
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -454,7 +458,10 @@ pub async fn member(
         return Ok(None);
     };
     let tags = reads::tags(conn, &[emote_id]).await?;
-    let owners: Vec<Uuid> = row.emote_owner.into_iter().collect();
+    let owners: Vec<Uuid> = [row.emote_owner, row.added_by]
+        .into_iter()
+        .flatten()
+        .collect();
     let summaries = reads::summaries(conn, &owners).await?;
     let counts = reads::channel_counts(conn, &[emote_id]).await?;
     Ok(Some(set_emote(&row, &tags, &summaries, &counts, cdn_url)))
