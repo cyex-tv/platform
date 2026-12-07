@@ -147,7 +147,12 @@ pub async fn audit_top_people(
         AuditPersonRole::Actor => AuditSide::Actor,
         AuditPersonRole::Target => AuditSide::Target,
     };
-    let counts = audit::top_people(&mut conn, &parts.filter(), side, limit)
+    let hide = crate::admin::audit_hidden(&mut conn, caller).await?;
+    let filter = audit::Filter {
+        hide,
+        ..parts.filter()
+    };
+    let counts = audit::top_people(&mut conn, &filter, side, limit)
         .await
         .map_err(db_error)?;
     people(&mut conn, counts).await

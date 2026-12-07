@@ -554,8 +554,33 @@ impl AuditParts<'_> {
             since: self.since,
             until: self.until,
             before_id: None,
+            hide: &[],
         }
     }
+}
+
+/// What the audit log leaves out for `caller`: the billing actions ([`audit::BILLING_ACTIONS`])
+/// unless they may see billing (`billing.view`, `subscriptions.manage` or `shop.orders`, as the
+/// billing queries ask).
+pub(crate) async fn audit_hidden(
+    conn: &mut sqlx::PgConnection,
+    caller: &Caller,
+) -> ApiResult<&'static [&'static str]> {
+    let billing = crate::catalog::holds_any(
+        conn,
+        caller,
+        &[
+            permissions::BILLING_VIEW,
+            permissions::SUBSCRIPTIONS_MANAGE,
+            permissions::SHOP_ORDERS,
+        ],
+    )
+    .await?;
+    Ok(if billing {
+        &[]
+    } else {
+        &audit::BILLING_ACTIONS
+    })
 }
 
 /// The ID text an audit row names a target by: accounts, emotes and sets by their ULID (a
@@ -599,7 +624,8 @@ pub(crate) fn audit_filter_parts<'a>(q: &AuditQuery<'a>) -> ApiResult<AuditParts
     })
 }
 
-/// The audit log, newest first. Needs `audit.view`. `before` is an entry ID to page back from.
+/// The audit log, newest first. Needs `audit.view`; entries about money only with billing access
+/// ([`audit_hidden`]). `before` is an entry ID to page back from.
 pub async fn audit_log(
     state: &AppState,
     caller: &Caller,
@@ -610,12 +636,14 @@ pub async fn audit_log(
     let parts = audit_filter_parts(q)?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     require(&mut conn, caller, permissions::AUDIT_VIEW).await?;
+    let hide = audit_hidden(&mut conn, caller).await?;
     let before_id = before.map(parse_id).transpose()?;
     let limit = i64::from(crate::paging::Paged::Audit.params().size(limit));
     let entries = audit::list(
         &mut conn,
         &audit::Filter {
             before_id,
+            hide,
             ..parts.filter()
         },
         limit,
