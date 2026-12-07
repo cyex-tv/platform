@@ -44,7 +44,8 @@ export function rangeHint(range: CapacityRange): string {
   const span = `${count(Math.max(1, range.min))} to ${count(range.max)} slots`;
   const held = range.used ? `: it holds ${count(range.used)}` : '';
   const staff = range.staff && range.max > range.ownerMax ? ` Staff override: above the owner limit of ${count(range.ownerMax)}.` : '';
-  const unlocked = range.staff ? null : unlockedHint(range.unlocked);
+  // `unlocked` comes only for your own channel set, so it shows for staff owners too.
+  const unlocked = unlockedHint(range.unlocked);
   return `${span}${held}.${staff}${unlocked ? ` ${unlocked}` : ''}`;
 }
 
