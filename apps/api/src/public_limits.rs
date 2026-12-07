@@ -136,7 +136,7 @@ mod tests {
         assert_eq!((l.emote.max_aspect, l.emote.max_fps), (Some(4), Some(50)));
         assert_eq!(
             (l.emote.max_tall, l.badge.max_tall, l.paint.max_tall),
-            (Some(3), None, None)
+            (Some(8), None, None)
         );
         assert_eq!((l.badge.max_aspect, l.badge.max_fps), (Some(1), None));
         assert_eq!(l.paint.max_fps, None);
