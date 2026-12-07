@@ -145,14 +145,13 @@
           <thead>
             <tr>
               <th>Campaign</th>
-              <th style="width:96px">State</th>
-              <th style="width:300px">Window (Berlin time)</th>
-              <th style="width:88px">Trial</th>
-              <th style="width:110px">Renewal</th>
-              <th class="num" style="width:84px">Triggered</th>
-              <th class="num" style="width:76px">Started</th>
-              <th class="num" style="width:76px">Claimed</th>
-              <th style="width:220px"><span class="sr">Actions</span></th>
+              <th style="width:80px">State</th>
+              <th style="width:150px">Window (Berlin)</th>
+              <th style="width:120px">Trial</th>
+              <th class="num" style="width:80px">Triggered</th>
+              <th class="num" style="width:70px">Started</th>
+              <th class="num" style="width:70px">Claimed</th>
+              <th style="width:170px"><span class="sr">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -161,18 +160,17 @@
               <tr data-row data-item={c.id}>
                 <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(c.name)}</bdi></span><span class="sub"><bdi>{clean(c.title)}</bdi> · {triggerLabel(c.trigger)}</span></span></td>
                 <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
-                <td class="dim mono" data-l="Window">{windowText(c)}</td>
-                <td data-l="Trial">{trialText(c.trialDays)}</td>
-                <td data-l="Renewal">{c.autoRenew ? 'Auto-renews' : 'No auto-renew'}</td>
+                <td class="dim mono win" data-l="Window">{windowText(c)}</td>
+                <td data-l="Trial"><span class="txt"><span>{trialText(c.trialDays)}</span><span class="sub">{c.autoRenew ? 'Auto-renews' : 'No auto-renew'}</span></span></td>
                 <td class="num" data-l="Triggered">{count(c.triggered)}</td>
                 <td class="num" data-l="Started">{count(c.started)}</td>
                 <td class="num" data-l="Claimed">{count(c.claimed)}</td>
-                <td class="acts">
+                <td><span class="acts">
                   <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(c.name)} on`} checked={c.enabled} disabled={busy === c.id}
                     onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = c.enabled; void toggle(c, on); }} />
                   <button class="ui-btn secondary small" type="button" onclick={() => open(c)}>Edit</button>
                   {#if canDelete(c)}<Confirm small label="Delete" confirm="Click again to delete" busy={busy === c.id} onconfirm={() => remove(c)} />{/if}
-                </td>
+                </span></td>
               </tr>
             {/each}
           </tbody>
@@ -245,6 +243,8 @@
   .pk { font-weight: 600; }
   .dim { color: var(--dim); }
   .mono { font-family: var(--font-mono); font-size: var(--t-fine); }
+  /* The window wraps at its arrow: start on one line, end on the next. */
+  .win { white-space: normal; }
   .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
