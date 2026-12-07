@@ -1,0 +1,84 @@
+<script lang="ts">
+  // The campaign offer on the subscription page (ADR 0056): the free trial for an offer that can be
+  // claimed (ELIGIBLE, or PENDING: "Finish claiming your 30-day trial"), also after the pop-up was
+  // put away: this is where it stays reachable. Claiming opens Polar's window over the page and
+  // then waits here for the trial ("Starting your trial…"). A claimed offer shows nothing more (the
+  // subscription block says the trial runs); one the account can't take shows nothing, or its
+  // reason when the person came back from Polar (`via`).
+  import Icon from '$lib/components/Icon.svelte';
+  import { campaigns, claimOffer } from './campaigns.svelte';
+  import GiftArt from './GiftArt.svelte';
+  import { copyOf, pageOffer } from './offer';
+
+  let { via = false, ondone }: { via?: boolean; ondone?: () => void } = $props();
+
+  const offer = $derived(pageOffer(campaigns.offers));
+  const copy = $derived(offer ? copyOf(offer) : null);
+  const waiting = $derived(campaigns.phase === 'confirming' || campaigns.phase === 'slow');
+  const busy = $derived(campaigns.phase === 'starting' || campaigns.phase === 'paying');
+  const refused = $derived(via && !offer && !waiting ? (campaigns.offers?.find((o) => o.state === 'NOT_ELIGIBLE') ?? null) : null);
+
+  function claim() {
+    if (offer) void claimOffer(offer.campaignId, { ondone });
+  }
+</script>
+
+{#if waiting}
+  <p class="strip" role="status">
+    <span class="ui-spinner" aria-hidden="true"></span>
+    {campaigns.phase === 'slow'
+      ? 'Still starting your trial. The checkout went through; confirming it can take a minute. This page keeps checking.'
+      : 'Starting your trial…'}
+  </p>
+{/if}
+
+{#if offer && copy && !waiting}
+  <section class="offer" aria-labelledby="campaign-offer-h">
+    <div class="stage"><GiftArt compact /></div>
+    <div class="copy">
+      <p class="kicker">{copy.kicker}</p>
+      <h2 class="title" id="campaign-offer-h"><bdi>{copy.heading}</bdi></h2>
+      <p class="text">{copy.text}</p>
+      <ul class="facts" aria-label="About this offer">
+        {#each copy.facts as f (f.text)}<li><Icon name={f.icon} size={14} />{f.text}</li>{/each}
+      </ul>
+      <p class="fine">{copy.fine}</p>
+      {#if campaigns.error}<p class="err" role="alert">{campaigns.error}</p>{/if}
+      <div class="acts">
+        <button class="ui-btn primary" type="button" disabled={busy} aria-busy={campaigns.phase === 'starting'} onclick={claim}>
+          {#if campaigns.phase === 'starting'}<span class="ui-spinner" aria-hidden="true"></span>{copy.busyAction}{:else}{copy.action}{/if}
+        </button>
+      </div>
+    </div>
+  </section>
+{:else if campaigns.error}
+  <p class="err alone" role="alert">{campaigns.error}</p>
+{:else if refused}
+  <p class="strip" role="status"><Icon name="gift" size={15} />{refused.reason ?? 'This offer isn’t available for your account.'}</p>
+{/if}
+
+<style>
+  p { margin: 0; }
+  .strip { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-btn);
+    background: var(--surface); font-size: var(--t-small); color: var(--muted); }
+  .strip :global(svg) { flex: none; color: var(--dim); }
+  .offer { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); margin: 0 0 16px; border: 1px solid var(--border); border-radius: var(--radius-card);
+    background: var(--surface); overflow: hidden; }
+  .stage { min-height: 220px; background: var(--bg); border-right: 1px solid var(--border); }
+  .copy { display: grid; align-content: center; justify-items: start; gap: 8px; padding: 22px 24px; min-width: 0; }
+  .kicker { font-size: var(--t-label); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .title { margin: 0; font-size: clamp(20px, 2vw, 24px); font-weight: 600; line-height: 1.2; letter-spacing: -.015em; overflow-wrap: anywhere; }
+  .text { max-width: 60ch; font-size: var(--t-ui); line-height: 1.5; color: var(--muted); }
+  .facts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .facts li { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-small); font-weight: 600; }
+  .facts li :global(svg) { flex: none; color: var(--dim); }
+  .fine { font-size: var(--t-fine); line-height: 1.45; color: var(--dim); }
+  .err { font-size: var(--t-small); color: var(--red); }
+  .err.alone { margin: 0 0 12px; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  @media (max-width: 719.98px) {
+    .offer { grid-template-columns: minmax(0, 1fr); }
+    .stage { min-height: 0; height: 160px; border-right: 0; border-bottom: 1px solid var(--border); }
+    .copy { padding: 16px 14px; }
+  }
+</style>

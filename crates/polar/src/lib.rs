@@ -351,7 +351,8 @@ impl Polar {
     /// `POST /v1/checkouts/` for the renewing subscription's product with a free trial of
     /// `days` first (ADR 0055): Polar takes a payment method, charges nothing, and charges the
     /// product's price when the trial ends unless it was cancelled. Tagged like
-    /// [`Self::create_subscription_checkout`]; the caller stores the checkout ID.
+    /// [`Self::create_subscription_checkout`]; the caller stores the checkout ID. `tag` says
+    /// what the trial is for (`code` or `campaign`, ADR 0056); an audit hint only.
     pub async fn create_trial_checkout(
         &self,
         product_id: &str,
@@ -359,6 +360,7 @@ impl Polar {
         embed_origin: &str,
         success_url: &str,
         days: u32,
+        tag: &str,
     ) -> Result<Checkout, PolarError> {
         let value = self
             .post(
@@ -368,7 +370,7 @@ impl Polar {
                     "metadata": {
                         "cyex_tv_account_id": account_id,
                         "cyex_tv_kind": "subscription",
-                        "cyex_tv_trial": "code",
+                        "cyex_tv_trial": tag,
                     },
                     "external_customer_id": account_id,
                     "embed_origin": embed_origin,

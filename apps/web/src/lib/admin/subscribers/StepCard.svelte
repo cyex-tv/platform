@@ -8,7 +8,7 @@
   import { clean, count } from '$lib/format';
   import type { SubscriberRewardFieldsFragment } from '$lib/gql/graphql';
   import Confirm from '$lib/tool/Confirm.svelte';
-  import { pillText, stepLabel } from '../subscriber-rewards';
+  import { berlinDate, endsInText, lastDay, pillText, stepLabel } from '../subscriber-rewards';
 
   type Props = {
     reward: SubscriberRewardFieldsFragment;
@@ -18,31 +18,43 @@
     running: boolean;
     marked?: boolean;
     removing?: boolean;
+    /** The page clock, for "Ends in 3 d". */
+    now?: number;
+    ending?: boolean;
     onedit: () => void;
     onpush: () => void;
+    onend: () => void;
     onremove: () => void;
   };
-  let { reward: r, canEdit, canRun, running, marked = false, removing = false, onedit, onpush, onremove }: Props = $props();
+  let { reward: r, canEdit, canRun, running, marked = false, removing = false, now = Date.now(), ending = false, onedit, onpush, onend, onremove }: Props = $props();
 
   // Pushing a step that isn't live launches it first, which needs the edit permission too.
   // aria-disabled, not disabled: focus stays on the button when a run starts from its dialog.
   const blocked = $derived(running || !r.items.length);
   const mayPush = $derived(canRun && (r.state === 'LIVE' || canEdit));
   const href = (i: SubscriberRewardFieldsFragment['items'][number]) => (i.kind === 'BADGE' ? `/admin/cosmetics/badges?badge=${encodeURIComponent(i.id)}` : `/admin/cosmetics/paints?paint=${encodeURIComponent(i.id)}`);
+  const over = $derived(r.state === 'ENDED');
+  // A step with an end shows its window in the pill: "Live 2026/12/01 → 2026/12/31".
+  // An ended one says when: "Ended 2026/11/30".
+  const last = $derived(lastDay(r.endsAt));
+  const pill = $derived(!last ? pillText(r) : over ? `Ended ${last}` : r.state === 'LIVE' && r.launchedAt ? `Live ${berlinDate(r.launchedAt)} → ${last}` : `${pillText(r)} → ${last}`);
+  const left = $derived(r.endsAt && !over ? endsInText(r.endsAt, now) : null);
+  const mayEnd = $derived(canEdit && (r.state === 'LIVE' || r.state === 'SCHEDULED'));
   const pillTitle = $derived(r.state === 'SCHEDULED' ? 'Time in Europe/Berlin' : undefined);
 </script>
 
-<article class="card" class:marked aria-labelledby="h-{r.id}">
+<article class="card" class:over class:marked aria-labelledby="h-{r.id}">
   <div class="top">
     <h3 id="h-{r.id}" class="months">{stepLabel(r.minMonths)}</h3>
-    <span class="pill {r.state.toLowerCase()}" title={pillTitle}>{pillText(r)}</span>
-    {#if r.state === 'LIVE' || r.holders || r.waiting}
+    <span class="pill {r.state.toLowerCase()}" title={left ? `${pillTitle ?? 'Time in Europe/Berlin'}. ${left}` : pillTitle}>{pill}</span>
+    {#if r.state === 'LIVE' || r.state === 'ENDED' || r.holders || r.waiting}
       <span class="nums ui-num"><b>{count(r.holders)}</b> have it{#if r.waiting}&nbsp;·&nbsp;<b class="wait">{count(r.waiting)}</b> waiting{/if}</span>
     {/if}
     <span class="gap"></span>
     <div class="acts">
       {#if canEdit}<button class="ui-btn secondary small" type="button" onclick={onedit}><Icon name="pencil" size={14} />Edit</button>{/if}
-      {#if mayPush}
+      {#if mayEnd}<Confirm small tone="plain" label="End now" confirm="Click again: Stops giving it now" busy={ending} onconfirm={onend} />{/if}
+      {#if mayPush && !over}
         <button class="ui-btn secondary small" class:idle={blocked} type="button" aria-disabled={blocked} title={running ? 'A run is going' : !r.items.length ? 'Nothing to give yet' : undefined} onclick={() => !blocked && onpush()}><Icon name="zap" size={14} />Push now</button>
       {/if}
       {#if canEdit}<Confirm small label="Delete" confirm="Click again: Keeps what was given" busy={removing} onconfirm={onremove} />{/if}
@@ -72,13 +84,16 @@
   .months { margin: 0; font-size: var(--t-ui); font-weight: 600; line-height: 1.3; min-width: 8.5em; }
   .pill { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill, 999px); font-size: var(--t-fine); font-weight: 500; color: var(--muted); white-space: nowrap; }
   .pill.live { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
+  .pill.ended { color: var(--dim); }
   .pill.scheduled { color: var(--accent-text); border-color: var(--accent-border); }
   .nums { font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
   .nums b { color: var(--text); font-weight: 600; }
   .nums .wait { color: var(--accent-text); }
+  .card.over { background: transparent; }
   .gap { flex: 1 1 0; min-width: 0; }
   .ui-btn.idle { opacity: .5; cursor: not-allowed; }
-  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  /* On a narrow card the buttons wrap onto their own line, still on the right. */
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
   .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 10px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated); color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
   .chip .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

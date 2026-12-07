@@ -64,6 +64,9 @@ pub const SUBSCRIPTIONS_MANAGE: &str = "subscriptions.manage";
 /// Give subscription time without Polar's checkout (ADR 0055): days straight to an account, and
 /// code batches whose codes skip the checkout. Audited.
 pub const SUBSCRIPTIONS_GRANT: &str = "subscriptions.grant";
+/// Make, change, switch on and off and remove campaigns (ADR 0056): rewards such as a free
+/// trial for accounts that did something. Audited.
+pub const CAMPAIGNS_MANAGE: &str = "campaigns.manage";
 /// Delete any account's emote, as its owner can (`emotes.edit_any` already renames, retags and
 /// changes the flags and visibility of anyone's emotes). Audited.
 pub const EMOTES_DELETE_ANY: &str = "emotes.delete_any";
@@ -242,6 +245,7 @@ pub const ALL: &[&str] = &[
     SHOP_REFUND,
     SUBSCRIPTIONS_REFUND,
     SUBSCRIPTIONS_GRANT,
+    CAMPAIGNS_MANAGE,
     CODES_VIEW,
     CODES_CREATE,
     CODES_DISABLE,

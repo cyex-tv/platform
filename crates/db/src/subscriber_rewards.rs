@@ -11,6 +11,9 @@
 //! - A refunded or charged-back gift takes back the rewards its time earned
 //!   ([`take_back_unearned`]); they come back when the months are earned again. A lapse takes
 //!   nothing back.
+//! - A reward may end (`ends_at`, ADR 0056): from then on it gives nothing more; what it gave is
+//!   kept. A run for a scheduled slot still gives a reward whose end is at or after that slot
+//!   ([`is_open`]), so the last run of a window counts.
 //! - Whether a held reward cosmetic is locked (no running subscription) is never stored; the
 //!   selection reads in `cosmetics` work it out.
 
@@ -103,6 +106,39 @@ pub fn state_of(
     }
 }
 
+/// [`state_of`] with the reward's end (ADR 0056): `ended` once `ends_at` has passed, whatever
+/// it was before.
+pub fn state_at(
+    launch_at: Option<DateTime<Utc>>,
+    launched_at: Option<DateTime<Utc>>,
+    ends_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> &'static str {
+    if ends_at.is_some_and(|e| e <= now) {
+        return "ended";
+    }
+    state_of(launch_at, launched_at)
+}
+
+/// Whether a reward still gives at `at`: launched, and its end (if any) not before `at`. A run
+/// passes its slot as `at` (a scheduled run), or now.
+pub fn is_open(launched: bool, ends_at: Option<DateTime<Utc>>, at: DateTime<Utc>) -> bool {
+    launched && ends_at.is_none_or(|e| e >= at)
+}
+
+/// The first instant of the month after `at`'s month in Europe/Berlin: "midnight at the end of
+/// the month", the default end of a new step. In UTC.
+pub fn berlin_month_end(at: DateTime<Utc>) -> DateTime<Utc> {
+    let local = at + Duration::hours(berlin_offset_hours(at));
+    let (y, m) = if local.month() == 12 {
+        (local.year() + 1, 1)
+    } else {
+        (local.year(), local.month() + 1)
+    };
+    let first = NaiveDate::from_ymd_opt(y, m, 1).unwrap_or(NaiveDate::MAX);
+    berlin_to_utc(first, 0)
+}
+
 fn last_sunday(year: i32, month: u32) -> NaiveDate {
     let next = if month == 12 {
         NaiveDate::from_ymd_opt(year + 1, 1, 1)
@@ -193,10 +229,19 @@ pub struct RewardRow {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// When it stops giving (ADR 0056); null: no end.
+    pub ends_at: Option<DateTime<Utc>>,
+}
+
+impl RewardRow {
+    /// Whether it still gives at `at` ([`is_open`]).
+    pub fn open_at(&self, at: DateTime<Utc>) -> bool {
+        is_open(self.launched_at.is_some(), self.ends_at, at)
+    }
 }
 
 const REWARD: &str =
-    "id, min_months, note, launch_at, launched_at, created_by, created_at, updated_at";
+    "id, min_months, note, launch_at, launched_at, created_by, created_at, updated_at, ends_at";
 
 /// One badge or paint of a reward.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,7 +253,9 @@ pub struct Item {
 
 fn months_error(err: sqlx::Error) -> DbError {
     match unique_violation(&err) {
-        Some("subscriber_rewards_months") => DbError::MonthsTaken,
+        Some("subscriber_rewards_months" | "subscriber_rewards_months_open") => {
+            DbError::MonthsTaken
+        }
         Some(c) if c.starts_with("subscriber_reward_items_") => DbError::CosmeticInReward,
         _ => match err.as_database_error() {
             Some(db) if db.is_foreign_key_violation() => DbError::NotFound,
@@ -271,6 +318,8 @@ pub struct RewardFields<'a> {
     pub launch_at: Option<DateTime<Utc>>,
     /// Launch it now (sets `launched_at` when not launched yet).
     pub launch_now: bool,
+    /// When it stops giving; `None`: no end (ADR 0056).
+    pub ends_at: Option<DateTime<Utc>>,
 }
 
 /// Makes a reward. `MonthsTaken` when the step has one.
@@ -280,8 +329,9 @@ pub async fn create(
     created_by: Uuid,
 ) -> DbResult<RewardRow> {
     sqlx::query_as(&format!(
-        "INSERT INTO subscriber_rewards (id, min_months, note, launch_at, launched_at, created_by)
-         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6)
+        "INSERT INTO subscriber_rewards
+                (id, min_months, note, launch_at, launched_at, created_by, ends_at)
+         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6, $7)
          RETURNING {REWARD}"
     ))
     .bind(new_id())
@@ -290,6 +340,7 @@ pub async fn create(
     .bind(fields.launch_at)
     .bind(fields.launch_now)
     .bind(created_by)
+    .bind(fields.ends_at)
     .fetch_one(conn)
     .await
     .map_err(months_error)
@@ -305,6 +356,7 @@ pub async fn update(
         "UPDATE subscriber_rewards SET min_months = $2, note = $3,
                 launch_at = CASE WHEN launched_at IS NULL THEN $4 ELSE launch_at END,
                 launched_at = CASE WHEN launched_at IS NULL AND $5 THEN now() ELSE launched_at END,
+                ends_at = $6,
                 updated_at = now()
           WHERE id = $1
           RETURNING {REWARD}"
@@ -314,6 +366,7 @@ pub async fn update(
     .bind(fields.note)
     .bind(fields.launch_at)
     .bind(fields.launch_now)
+    .bind(fields.ends_at)
     .fetch_optional(conn)
     .await
     .map_err(months_error)
@@ -385,6 +438,26 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
         .execute(conn)
         .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// Ends a reward at `at` (now, or the start of the step that replaces it): it gives nothing
+/// after that. A reward already ending earlier keeps its end. `None` when it doesn't exist.
+pub async fn end_at(
+    conn: &mut PgConnection,
+    id: Uuid,
+    at: DateTime<Utc>,
+) -> DbResult<Option<RewardRow>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE subscriber_rewards
+            SET ends_at = CASE WHEN ends_at IS NOT NULL AND ends_at <= $2 THEN ends_at ELSE $2 END,
+                updated_at = now()
+          WHERE id = $1
+          RETURNING {REWARD}"
+    ))
+    .bind(id)
+    .bind(at)
+    .fetch_optional(conn)
+    .await?)
 }
 
 /// Launches a reward now. `None` when it doesn't exist; `Some(false)` when it was live already.
@@ -480,7 +553,7 @@ pub async fn waiting(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, i64>> {
            FROM subscriber_rewards r
            JOIN subscriber_reward_items i ON i.reward_id = r.id
            JOIN e ON e.months >= r.min_months
-          WHERE {NOT_GIVEN}
+          WHERE (r.ends_at IS NULL OR r.ends_at > now()) AND {NOT_GIVEN}
           GROUP BY r.id"
     ))
     .bind(None::<Uuid>)
@@ -497,7 +570,8 @@ pub async fn waiting_total(conn: &mut PgConnection) -> DbResult<i64> {
            FROM subscriber_rewards r
            JOIN subscriber_reward_items i ON i.reward_id = r.id
            JOIN e ON e.months >= r.min_months
-          WHERE r.launched_at IS NOT NULL AND {NOT_GIVEN}"
+          WHERE r.launched_at IS NOT NULL AND (r.ends_at IS NULL OR r.ends_at > now())
+            AND {NOT_GIVEN}"
     ))
     .bind(None::<Uuid>)
     .fetch_one(conn)
@@ -546,10 +620,12 @@ pub async fn months_of_account(conn: &mut PgConnection, account: Uuid) -> DbResu
     Ok(u32::try_from(months).unwrap_or(0))
 }
 
-/// The launched steps, ascending.
+/// The launched steps that haven't ended, ascending, each once.
 pub async fn launched_steps(conn: &mut PgConnection) -> DbResult<Vec<u32>> {
     let rows: Vec<i32> = sqlx::query_scalar(
-        "SELECT min_months FROM subscriber_rewards WHERE launched_at IS NOT NULL ORDER BY min_months",
+        "SELECT DISTINCT min_months FROM subscriber_rewards
+          WHERE launched_at IS NOT NULL AND (ends_at IS NULL OR ends_at > now())
+          ORDER BY min_months",
     )
     .fetch_all(conn)
     .await?;
@@ -600,15 +676,16 @@ pub async fn eligible_page(
         .await?)
 }
 
-/// Gives one launched reward to the accounts of `eligible` whose months reach it. Records first,
-/// then the entitlements; each new entitlement notifies its account once. Safe to run twice and
-/// side by side (`ON CONFLICT DO NOTHING`).
+/// Gives one launched reward to the accounts of `eligible` whose months reach it, when it is
+/// still open at `at` ([`is_open`]). Records first, then the entitlements; each new entitlement
+/// notifies its account once. Safe to run twice and side by side (`ON CONFLICT DO NOTHING`).
 pub async fn give(
     conn: &mut PgConnection,
     reward: &RewardRow,
     eligible: &[(Uuid, i32)],
+    at: DateTime<Utc>,
 ) -> DbResult<Vec<Given>> {
-    if reward.launched_at.is_none() || eligible.is_empty() {
+    if !reward.open_at(at) || eligible.is_empty() {
         return Ok(Vec::new());
     }
     let (accounts, months): (Vec<Uuid>, Vec<i32>) = eligible.iter().copied().unzip();
@@ -733,8 +810,9 @@ pub async fn give_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Ve
     if eligible.is_empty() {
         return Ok(out);
     }
+    let now = Utc::now();
     for reward in list(conn).await? {
-        out.extend(give(conn, &reward, &eligible).await?);
+        out.extend(give(conn, &reward, &eligible, now).await?);
     }
     Ok(out)
 }
@@ -1033,10 +1111,13 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
         return Ok(None);
     }
     let launched = launch_due(&mut conn).await?;
+    // A scheduled run gives what was open at its slot (the run at the midnight a window ends
+    // still counts); any other run what is open now.
+    let at = run.slot.map_or_else(Utc::now, |slot| slot.min(Utc::now()));
     let wanted: Vec<Uuid> = list(&mut conn)
         .await?
         .into_iter()
-        .filter(|r| r.launched_at.is_some())
+        .filter(|r| r.open_at(at))
         .filter(|r| run.reward_id.is_none() || run.reward_id == Some(r.id))
         .map(|r| r.id)
         .collect();
@@ -1070,7 +1151,7 @@ async fn execute_locked(pool: &PgPool, run_id: Uuid) -> DbResult<Option<Outcome>
         .await?;
         let mut accounts = std::collections::HashSet::new();
         for reward in &rewards {
-            for g in give(&mut tx, reward, &page).await? {
+            for g in give(&mut tx, reward, &page, at).await? {
                 outcome.given += 1;
                 accounts.insert(g.account_id);
             }
@@ -1304,5 +1385,60 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 2 * 366 + 1);
+    }
+
+    #[test]
+    fn a_step_ends_at_its_end_and_the_last_slot_still_counts() {
+        let end = at("2027-01-31T23:00:00Z");
+        assert_eq!(
+            state_at(None, Some(end), Some(end), at("2027-01-31T22:59:59Z")),
+            "live"
+        );
+        assert_eq!(state_at(None, Some(end), Some(end), end), "ended");
+        assert_eq!(
+            state_at(None, None, Some(end), at("2027-02-01T00:00:00Z")),
+            "ended"
+        );
+        assert_eq!(
+            state_at(Some(end), None, None, at("2027-02-01T00:00:00Z")),
+            "scheduled"
+        );
+        // A run for the slot at the end still gives; one after it doesn't; no end gives always.
+        assert!(is_open(true, Some(end), end));
+        assert!(!is_open(true, Some(end), end + Duration::seconds(1)));
+        assert!(is_open(true, None, at("2099-01-01T00:00:00Z")));
+        assert!(!is_open(false, None, end), "not launched");
+    }
+
+    #[test]
+    fn the_end_of_the_month_is_midnight_in_berlin() {
+        // Winter: 1 February 00:00 Berlin is 31 January 23:00 UTC.
+        assert_eq!(
+            berlin_month_end(at("2027-01-15T12:00:00Z")),
+            at("2027-01-31T23:00:00Z")
+        );
+        // Summer: 1 August 00:00 Berlin is 31 July 22:00 UTC.
+        assert_eq!(
+            berlin_month_end(at("2027-07-01T00:00:00Z")),
+            at("2027-07-31T22:00:00Z")
+        );
+        // Late on the last evening in UTC is already the next month in Berlin.
+        assert_eq!(
+            berlin_month_end(at("2027-01-31T23:30:00Z")),
+            at("2027-02-28T23:00:00Z")
+        );
+        // December runs into the next year; March ends after the clocks went forward.
+        assert_eq!(
+            berlin_month_end(at("2026-12-06T10:00:00Z")),
+            at("2026-12-31T23:00:00Z")
+        );
+        assert_eq!(
+            berlin_month_end(at("2027-03-10T10:00:00Z")),
+            at("2027-03-31T22:00:00Z")
+        );
+        assert_eq!(
+            berlin_month_end(at("2027-10-10T10:00:00Z")),
+            at("2027-10-31T23:00:00Z")
+        );
     }
 }

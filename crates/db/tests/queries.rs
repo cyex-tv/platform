@@ -2282,6 +2282,12 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "what an order delivered, kept with the order",
         ),
         ("code_batches", "created_by", "who made a code batch"),
+        ("campaigns", "created_by", "who made a campaign"),
+        (
+            "campaign_claims",
+            "account_id",
+            "a campaign is claimed once per account; the record stays (ADR 0056)",
+        ),
         (
             "announcements",
             "created_by",

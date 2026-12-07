@@ -379,7 +379,8 @@ pub async fn start(
         .map_err(db_error)?
         && (open.plan != plan.as_str()
             || open.product_id.as_deref() != Some(product.as_str())
-            || open.trial_code_id.is_some())
+            || open.trial_code_id.is_some()
+            || open.campaign_id.is_some())
     {
         // A redeem code's free-trial checkout counts too (ADR 0055): it would start a
         // subscription of its own.
@@ -422,6 +423,8 @@ pub async fn start(
         plan,
         product_id: &product,
         trial_code_id: None,
+        campaign_id: None,
+        auto_renew: None,
     };
     let mut conn = errors::conn(state).await?;
     db::insert_pending(&mut conn, caller.account_id, new)

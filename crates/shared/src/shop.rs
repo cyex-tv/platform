@@ -484,6 +484,10 @@ pub struct CodeBatch {
     /// renews at the regular price when the days end unless it was cancelled.
     #[serde(default)]
     pub skip_checkout: bool,
+    /// Whether the subscription a trial code starts renews after the trial (ADR 0056). True for
+    /// batches made before this could be chosen.
+    #[serde(default = "yes")]
+    pub auto_renew: bool,
     /// Uses held by checkouts that are open now (each for up to an hour).
     #[serde(default)]
     pub pending: u64,
@@ -649,6 +653,10 @@ pub struct CodeBatchInput {
     /// (ADR 0055). Needs `subscriptions.grant` as well, and `subscriptionDays`. Default false.
     #[serde(default)]
     pub skip_checkout: Option<bool>,
+    /// For codes that start a free trial: whether the subscription renews after it (ADR 0056).
+    /// Default true. False needs `subscriptionDays` and no `skipCheckout` (`bad_auto_renew`).
+    #[serde(default)]
+    pub auto_renew: Option<bool>,
     /// A shop item whose cosmetics a code gives.
     pub item_id: Option<String>,
     #[serde(default)]
@@ -685,6 +693,11 @@ pub struct RedeemResult {
     /// come when Paddle confirms it.
     #[serde(default)]
     pub checkout: Option<CodeCheckout>,
+}
+
+/// Serde default for flags that are on unless sent.
+fn yes() -> bool {
+    true
 }
 
 #[cfg(test)]

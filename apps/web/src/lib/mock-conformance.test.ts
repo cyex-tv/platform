@@ -336,6 +336,13 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   UpdateSubscriberReward: (c) => ({ id: c.newRewardId, input: { minMonths: 7, note: 'Conformance', items: [{ kind: 'BADGE', id: c.newBadgeId }] } }),
   PushSubscriberReward: (c) => ({ id: c.newRewardId }),
   DeleteSubscriberReward: (c) => ({ id: c.newRewardId }),
+  // Drop windows and campaigns (ADR 0056): end the sample welcome step; campaigns made here or seeded.
+  EndSubscriberReward: () => ({ id: '01JD8XSRW00000000000000001' }),
+  CreateCampaign: () => ({ input: { name: 'Conformance campaign', title: 'A mock title', trigger: 'EMOTE_IMPORT', trialDays: 30, autoRenew: false, enabled: false } }),
+  UpdateCampaign: (c) => ({ id: c.newCampaignId, input: { name: 'Conformance campaign 2', title: 'A mock title', trigger: 'EMOTE_IMPORT', trialDays: 14 } }),
+  DeleteCampaign: (c) => ({ id: c.newCampaignId }),
+  ClaimCampaignOffer: (c) => ({ campaignId: c.campaignId }),
+  DismissCampaignOffer: (c) => ({ campaignId: c.campaignId }),
   SetCosmeticRequiresSubscription: (c) => ({ kind: 'PAINT', id: c.paintId, required: false }),
   CreateAnnouncement: () => ({ input: { kind: 'CAMPAIGN', text: 'Conformance announcement', linkUrl: '/shop' } }),
   UpdateAnnouncement: (c) => ({ id: c.announcementId, input: { kind: 'INFO', text: 'Conformance announcement 2' } }),
@@ -398,6 +405,7 @@ const EXPECTED_ERRORS: Record<string, string> = {
   AcceptEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   DeclineEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   StartSubscriptionCheckout: 'the mock account already has a subscription (MOCK_SUBSCRIPTION=active): already_subscribed, as the API',
+  ClaimCampaignOffer: 'the mock account imported nothing and has a subscription: campaign_not_eligible, as the API',
 };
 
 // ---- Checks ---------------------------------------------------------------------------------------
@@ -583,6 +591,7 @@ const SEEDS: { op: string; take: (d: any, c: Ctx) => void }[] = [
   { op: 'CodeBatches', take: (d, c) => { const it = pick(d, 'codeBatches.items') ?? []; c.batchId = it[0]?.id; } },
   { op: 'RedeemCodes', take: (d, c) => { const it = pick(d, 'redeemCodes.items') ?? []; c.redeemCodeId = it[0]?.id; } },
   { op: 'Cosmetics', take: (d, c) => (c.imageId ??= d.cosmetics.badges[0]?.image?.id) },
+  { op: 'Campaigns', take: (d, c) => (c.campaignId = d.campaigns.find((x: any) => x.active)?.id ?? d.campaigns[0]?.id) },
 ];
 // Mutations that make something the next ones use.
 const CREATES: Record<string, (d: any, c: Ctx) => void> = {
@@ -590,6 +599,7 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
   CreateRole: (d, c) => (c.newRoleId = d.createRole.id),
   CreateBadge: (d, c) => (c.newBadgeId = d.createBadge.id),
   CreateSubscriberReward: (d, c) => (c.newRewardId = d.createSubscriberReward.id),
+  CreateCampaign: (d, c) => (c.newCampaignId = d.createCampaign.id),
   CreateEventGiftGoal: (d, c) => (c.newGoalId = d.createEventGiftGoal.id),
   StudioCreatePaint: (d, c) => (c.newPaintId = d.createPaint.id),
   CreateShopItem: (d, c) => (c.newItemId = d.createShopItem.id),
@@ -599,7 +609,7 @@ const CREATES: Record<string, (d: any, c: Ctx) => void> = {
   EmoteTransferRequests: (d, c) => (c.transferId = d.emoteTransferRequests?.[0]?.id),
 };
 // Order matters for state: the ones that make things first, the destructive ones last.
-const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches', 'GlobalSets'];
+const FIRST = ['Me', 'EditorOf', 'Search', 'MyEmotes', 'MySets', 'MyChannels', 'Cosmetics', 'ShopItems', 'Roles', 'ReviewQueue', 'ReportQueue', 'MyNotifications', 'MySessions', 'MyOrders', 'CodeBatches', 'GlobalSets', 'Campaigns'];
 const LAST = ['EndAnnouncement', 'DeleteEmote', 'DeleteSet', 'SignOutEverywhere', 'RevokeOtherSessions', 'Unlink', 'DeleteAccount', 'RestoreAccount'];
 const AFTER_CREATE = ['RunSubscriberRewards', 'RedeemCode', 'EmoteMergePreview', 'MergeEmote', 'TransferEmote', 'EmoteTransferRequests', 'DeclineEmoteTransfer', 'AcceptEmoteTransfer', 'CancelEmoteTransfer'];
 

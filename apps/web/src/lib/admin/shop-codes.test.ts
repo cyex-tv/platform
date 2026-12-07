@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { noRenew, renewalApplies } from './shop-codes';
 import { BATCH_STEPS, batchState, batchUsage, codeBits, codeShape, codesCsv, customCode, daysKind, daysProblem, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, shownProblems, stepOf } from './shop-codes';
 
 const now = Date.parse('2026-11-21T12:00:00Z');
@@ -101,5 +102,21 @@ describe('subscription days', () => {
     expect(daysKind({ subscriptionDays: 30, requiresCheckout: true })).toBeNull();
     expect(daysKind({ subscriptionDays: null })).toBeNull();
     expect(daysKind({ skipCheckout: false })).toBeNull();
+  });
+});
+
+describe('renewal after the trial', () => {
+  it('applies only to free trials', () => {
+    expect(renewalApplies(true, false, false)).toBe(true);
+    expect(renewalApplies(false, false, false)).toBe(false);
+    expect(renewalApplies(true, true, false)).toBe(false);
+    expect(renewalApplies(true, false, true)).toBe(false);
+  });
+  it('flags a batch only when renewal is off and it is a trial', () => {
+    expect(noRenew({ autoRenew: false, subscriptionDays: 30 })).toBe(true);
+    expect(noRenew({ autoRenew: true, subscriptionDays: 30 })).toBe(false);
+    expect(noRenew({ autoRenew: null, subscriptionDays: 30 })).toBe(false);
+    expect(noRenew({ autoRenew: false, subscriptionDays: 30, skipCheckout: true })).toBe(false);
+    expect(noRenew({ autoRenew: false, subscriptionDays: null })).toBe(false);
   });
 });

@@ -192,7 +192,7 @@ describe('the page headline', () => {
     expect(headline(hubOf(late, null, []), late, NOW).title).toBe('Free trial');
     const cancelled = b({ state: 'CANCELING', plan: 'MONTHLY', trial: true, paidUntil: '2026-12-18T12:00:00Z' });
     expect(headline(hubOf(cancelled, null, []), cancelled, NOW).title).toBe('Free trial ends in 14 days');
-    expect(headline(hubOf(cancelled, null, []), cancelled, NOW).line).toMatch(/^Cancelled, so nothing will be charged\. Yours until 2026\/12\/18/);
+    expect(headline(hubOf(cancelled, null, []), cancelled, NOW).line).toMatch(/^It doesn’t renew, so nothing is charged\. Yours until 2026\/12\/18/);
   });
 
   it('a renewal time that has passed still reads as renewing', () => {

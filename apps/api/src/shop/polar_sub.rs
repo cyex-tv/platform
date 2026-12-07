@@ -8,6 +8,10 @@
 //! A redeem code's free trial (ADR 0055): the checkout's row names the code. When Polar says the
 //! subscription is `trialing`, the code's rewards and the trial's days are given; the first
 //! paid order after the trial is an ordinary renewal.
+//!
+//! A campaign's free trial (ADR 0056) works the same way: the checkout's row names the
+//! campaign, and the trial's start marks the claim, gives the days and, when the campaign
+//! doesn't renew (or a code's batch says so), asks Polar to end the subscription with the trial.
 
 use std::time::Duration;
 
@@ -247,7 +251,9 @@ pub async fn order_paid(
     if db::was_refunded(conn, order_id).await.map_err(db_error)? {
         return paid_after_refund(conn, &row, sub_id, order_id, after).await;
     }
-    if row.trial_code_id.is_some() && data["total_amount"].as_i64() == Some(0) {
+    if (row.trial_code_id.is_some() || row.campaign_id.is_some())
+        && data["total_amount"].as_i64() == Some(0)
+    {
         // The order of a free trial's start, if Polar makes one: nothing was paid and nothing
         // is wrong. The `trialing` subscription event gives the days.
         tracing::debug!(order = %order_id, "polar order of a free trial's start; ignored");
@@ -317,6 +323,13 @@ pub async fn order_paid(
         // customer when its trial-abuse setting is on). The order adds the paid time below;
         // the code gives the rest and its use is counted.
         crate::codes::trial_completed(state, conn, row.account_id, code, None).await?;
+    }
+    if row.polar_subscription_id.is_none()
+        && let Some(campaign) = row.campaign_id
+    {
+        // A campaign's trial checkout whose first month was paid: Polar gave no trial. The
+        // order adds the paid time below; the claim is marked as claimed by payment.
+        crate::campaigns::paid_instead(conn, row.account_id, campaign, sub_id).await?;
     }
     // The plan follows the ordered product (a switch in Polar's portal shows here).
     let plan = plan_of_order(&row, products, data);
@@ -628,7 +641,10 @@ pub async fn subscription_event(
             && let Some(row) = db::lock_by_checkout(conn, checkout)
                 .await
                 .map_err(db_error)?
-                .filter(|r| r.polar_subscription_id.is_none() && r.trial_code_id.is_some())
+                .filter(|r| {
+                    r.polar_subscription_id.is_none()
+                        && (r.trial_code_id.is_some() || r.campaign_id.is_some())
+                })
         {
             return trial_started(state, conn, &row, sub_id, data, after).await;
         }
@@ -700,9 +716,9 @@ async fn trial_started(
         tracing::debug!(subscription = %sub_id, "polar subscription of a trial checkout isn't trialing; left to its first order");
         return Ok(());
     }
-    let Some(code) = row.trial_code_id else {
+    if row.trial_code_id.is_none() && row.campaign_id.is_none() {
         return Ok(());
-    };
+    }
     let mut seen = seen(row, sub_id, data, data);
     if let Some(live) = db::other_live(conn, row.account_id, row.id)
         .await
@@ -711,7 +727,9 @@ async fn trial_started(
         db::DUPLICATE.clone_into(&mut seen.status);
         seen.cancel_at_period_end = false;
         db::record(conn, row.id, &seen).await.map_err(db_error)?;
-        crate::codes::trial_expired(conn, &row.checkout_id).await?;
+        if row.trial_code_id.is_some() {
+            crate::codes::trial_expired(conn, &row.checkout_id).await?;
+        }
         after.push(Revoke {
             account: row.account_id,
             subscription: sub_id.to_owned(),
@@ -739,8 +757,47 @@ async fn trial_started(
     }
     db::record(conn, row.id, &seen).await.map_err(db_error)?;
     let days = trial_length(data, Utc::now());
+    if let Some(campaign) = row.campaign_id {
+        return crate::campaigns::trial_started(
+            state,
+            conn,
+            row.account_id,
+            campaign,
+            sub_id,
+            days,
+            row.auto_renew,
+        )
+        .await;
+    }
+    let Some(code) = row.trial_code_id else {
+        return Ok(());
+    };
     let given =
         crate::codes::trial_completed(state, conn, row.account_id, code, days.or(Some(1))).await?;
+    // A batch made with renewal off (ADR 0056): Polar is asked to end the subscription with the
+    // trial, whether or not the code still gave anything. The renewal promised at checkout
+    // decides (a later change to the batch doesn't); rows from before it was stored follow the
+    // batch, and an unknown one doesn't renew. The person can turn renewal on again from their
+    // subscription page.
+    let renews = match row.auto_renew {
+        Some(renews) => renews,
+        None => cyex_tv_db::codes::auto_renew_of_code(conn, code)
+            .await
+            .map_err(db_error)?
+            .unwrap_or(false),
+    };
+    if !renews {
+        db::queue_revoke(
+            conn,
+            row.account_id,
+            sub_id,
+            "trial_no_renew",
+            "cancel",
+            None,
+        )
+        .await
+        .map_err(db_error)?;
+    }
     record_audit(
         conn,
         None,
@@ -757,6 +814,7 @@ async fn trial_started(
                 "days": days,
                 "trial_end": data["trial_end"],
                 "given": given,
+                "auto_renew": renews,
             })),
         ),
     )
@@ -947,6 +1005,8 @@ mod tests {
             trial_code_id: None,
             pending_plan: None,
             pending_applies_at: None,
+            campaign_id: None,
+            auto_renew: None,
         }
     }
 

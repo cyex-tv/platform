@@ -307,6 +307,40 @@ pub async fn grant_gift(
     .await?)
 }
 
+/// Gives a campaign's free-trial days (ADR 0056): from now, or after the last period that
+/// hasn't ended, source `campaign`. The caller makes sure it happens once per claim. The account
+/// row is locked.
+pub async fn grant_campaign(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign_id: Uuid,
+    days: i32,
+) -> DbResult<SubscriptionRow> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_as(&format!(
+        "WITH start AS (
+             SELECT greatest(now(), coalesce(max(ends_at), now())) AS at
+               FROM account_subscriptions
+              WHERE account_id = $2 AND revoked_at IS NULL AND ends_at > now()
+         )
+         INSERT INTO account_subscriptions
+                (id, account_id, plan, source, starts_at, ends_at, campaign_id)
+         SELECT $1, $2, $3, 'campaign', start.at, start.at + make_interval(days => $5), $4
+           FROM start
+         RETURNING {ROW}"
+    ))
+    .bind(new_id())
+    .bind(account)
+    .bind(PLAN)
+    .bind(campaign_id)
+    .bind(days)
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The period a gift gave, if any.
 pub async fn of_gift(conn: &mut PgConnection, gift_id: Uuid) -> DbResult<Option<SubscriptionRow>> {
     Ok(sqlx::query_as(&format!(

@@ -13,6 +13,10 @@ describe('admin sections', () => {
     expect(rows(adminRail(only('emotes.takedown'), {}, '/admin'))).toEqual(['/admin', '/admin/reports']);
     expect(rows(adminRail(only('emotes.review'), {}, '/admin'))).toEqual(['/admin', '/admin/review', '/admin/reports']);
   });
+  it('lists Campaigns for campaigns.manage only', () => {
+    expect(rows(adminRail(only('campaigns.manage'), {}, '/admin'))).toEqual(['/admin', '/admin/campaigns']);
+    expect(rows(adminRail(only('codes.manage'), {}, '/admin'))).not.toContain('/admin/campaigns');
+  });
   it('keeps Overview for everyone and drops empty groups', () => {
     const g = adminRail(only(), {}, '/admin');
     expect(g).toHaveLength(1);

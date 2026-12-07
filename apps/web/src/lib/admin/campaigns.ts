@@ -1,0 +1,100 @@
+// Admin campaigns (ADR 0056), the plain parts: how a campaign reads (draft, scheduled, active, ended),
+// its window in Berlin time, the form's mistakes, and the words for the API's error codes.
+import { count } from '$lib/format';
+import { berlinDateTime } from './subscriber-rewards';
+
+export const NAME_MAX = 80;
+export const TITLE_MAX = 80;
+export const BODY_MAX = 300;
+export const NOTE_MAX = 200;
+export const DAYS_MIN = 1;
+export const DAYS_MAX = 1000;
+export const DEFAULT_DAYS = 30;
+
+/** The triggers a campaign can have; more can be added here when the API gets them. */
+export const TRIGGERS = [{ value: 'EMOTE_IMPORT', label: 'Imported emotes' }] as const;
+export const triggerLabel = (t: string) => TRIGGERS.find((x) => x.value === t)?.label ?? t;
+
+export type CampaignState = 'Active' | 'Draft' | 'Scheduled' | 'Ended';
+
+type Timed = { enabled: boolean; startsAt: string; endsAt?: string | null };
+
+/** Ended wins (the window is over), then off is a draft, then not yet started is scheduled. */
+export function campaignState(c: Timed, now = Date.now()): CampaignState {
+  if (c.endsAt && Date.parse(c.endsAt) <= now) return 'Ended';
+  if (!c.enabled) return 'Draft';
+  if (Date.parse(c.startsAt) > now) return 'Scheduled';
+  return 'Active';
+}
+
+/** "2026/12/01 10:00 → 2026/12/31 10:00" in Berlin time; "no end" without one. */
+export function windowText(c: Pick<Timed, 'startsAt' | 'endsAt'>): string {
+  return `${berlinDateTime(c.startsAt)} → ${c.endsAt ? berlinDateTime(c.endsAt) : 'no end'}`;
+}
+
+/** "1 day", "30 days". */
+export const trialText = (days: number) => `${count(days)} ${days === 1 ? 'day' : 'days'}`;
+
+/** A campaign with checkouts started can only be turned off. */
+export const canDelete = (c: { started: number }) => c.started === 0;
+
+export type Form = {
+  name: string;
+  title: string;
+  body: string;
+  trigger: string;
+  days: string;
+  autoRenew: boolean;
+  enabled: boolean;
+  starts: string;
+  ends: string;
+  note: string;
+};
+
+/** "30" or "1.000" as a whole number; NaN for anything else, null when empty. */
+export function parseDays(s: string): number | null {
+  const t = s.trim().replace(/\./g, '');
+  if (!t) return null;
+  return /^\d+$/.test(t) ? Number(t) : Number.NaN;
+}
+
+export type Problems = Partial<Record<'name' | 'title' | 'body' | 'days' | 'starts' | 'ends' | 'note', string>>;
+
+const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+/** The form's mistakes by field (empty when it can be sent). `starts` and `ends` are Berlin `datetime-local` values. */
+export function problems(f: Form): Problems {
+  const p: Problems = {};
+  const len = (s: string) => s.trim().length;
+  if (len(f.name) < 1 || len(f.name) > NAME_MAX) p.name = `Enter a name (1 to ${NAME_MAX} characters). Visible to staff only.`;
+  if (len(f.title) < 1 || len(f.title) > TITLE_MAX) p.title = `Enter a headline (1 to ${TITLE_MAX} characters).`;
+  if (len(f.body) > BODY_MAX) p.body = `Keep the text to ${BODY_MAX} characters.`;
+  const d = parseDays(f.days);
+  if (d === null || Number.isNaN(d) || d < DAYS_MIN || d > DAYS_MAX) p.days = 'Enter 1 to 1.000 days.';
+  if (len(f.note) > NOTE_MAX) p.note = `Keep the note to ${NOTE_MAX} characters.`;
+  if (f.starts && !LOCAL.test(f.starts)) p.starts = 'Enter a start time, or leave it empty to start now.';
+  if (f.ends) {
+    if (!LOCAL.test(f.ends)) p.ends = 'Enter an end time, or leave it empty for no end.';
+    else if (f.starts && f.ends <= f.starts) p.ends = 'Pick an end after the start.';
+  }
+  return p;
+}
+
+const MESSAGES: Record<string, string> = {
+  campaign_in_use: 'People have started claiming this campaign. Turn it off instead.',
+  bad_name: `The name takes 1 to ${NAME_MAX} characters.`,
+  bad_title: `The headline takes 1 to ${TITLE_MAX} characters.`,
+  bad_body: `The text takes up to ${BODY_MAX} characters.`,
+  bad_note: `The note takes up to ${NOTE_MAX} characters.`,
+  bad_days: 'A free trial is 1 to 1.000 days.',
+  bad_end_time: 'Pick an end after the start.',
+  not_found: 'That campaign is gone. Reload the page to see what is there now.',
+  forbidden: 'You don’t have the permission for this.',
+};
+
+/** What went wrong, in words: the codes of the campaign operations, then the server's own message. */
+export function campaignMessage(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (!(err instanceof Error)) return 'Something went wrong. Nothing was changed.';
+  return (typeof code === 'string' && MESSAGES[code]) || err.message || 'Something went wrong. Nothing was changed.';
+}

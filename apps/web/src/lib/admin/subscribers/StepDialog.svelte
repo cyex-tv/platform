@@ -16,9 +16,11 @@
   import { CREATE_SUBSCRIBER_REWARD, SUBSCRIBER_REWARD_PREVIEW, UPDATE_SUBSCRIBER_REWARD } from '$lib/queries';
   import CosmeticPicker from './CosmeticPicker.svelte';
   import {
-    berlinDate, BERLIN, consequence, fromBerlinInput, holders, MAX_MONTHS, NOTE_MAX, QUICK_MONTHS, rewardMessage, stepLabel, toBerlinInput,
+    berlinDate, BERLIN, consequence, lastDay, fromBerlinInput, holders, MAX_MONTHS, monthEndBerlin, NOTE_MAX, QUICK_MONTHS, replaceCandidate, rewardMessage, rewardName, stepLabel, toBerlinInput,
     type Item, type Launch,
   } from '../subscriber-rewards';
+
+  type EndMode = 'MONTH' | 'AT' | 'NONE';
 
   type Reward = SubscriberRewardFieldsFragment;
   type Props = {
@@ -43,20 +45,62 @@
   let problem = $state<string | null>(null);
   let initial = '';
 
-  const snapshot = () => JSON.stringify([mode, monthsText, items, launch, at, note]);
+  let endMode = $state<EndMode>('MONTH');
+  let endAt = $state('');
+  let replace = $state(true);
+
+  const snapshot = () => JSON.stringify([mode, monthsText, items, launch, at, note, endMode, endAt, replace]);
   const dirty = $derived(snapshot() !== initial);
+  /** A step that gave already (live, or ended after it ran): its launch is settled and can't be changed here. */
+  const launched = $derived(!!editing?.launchedAt && (editing.state === 'LIVE' || editing.state === 'ENDED'));
   const live = $derived(editing?.state === 'LIVE');
 
-  const used = $derived(new Map(rewards.filter((r) => r.id !== editing?.id).map((r) => [r.minMonths, r])));
+  // Only steps with no end are one per month count: timed steps of one audience may follow each other.
+  const noEnd = $derived(endMode === 'NONE');
+  const used = $derived(new Map(rewards.filter((r) => r.id !== editing?.id && !r.endsAt).map((r) => [r.minMonths, r])));
+  const blocked = (m: number) => noEnd && used.has(m);
   const months = $derived(mode === 'all' ? 0 : /^\d{1,4}$/.test(monthsText.trim()) ? Number(monthsText.trim()) : NaN);
   const monthsError = $derived.by(() => {
-    if (mode === 'all') return used.has(0) ? 'There is an every-subscriber step already. Edit that one.' : null;
+    if (mode === 'all') return blocked(0) ? 'There is an every-subscriber step with no end already. Edit that one, or give this one an end.' : null;
     if (!(months >= 1 && months <= MAX_MONTHS)) return monthsText.trim() || tried ? 'Enter 1 to 1.200 months.' : null;
-    return used.has(months) ? `There is a ${stepLabel(months)} step already. Edit that one.` : null;
+    return blocked(months) ? `There is a ${stepLabel(months)} step with no end already. Edit that one, or give this one an end.` : null;
   });
-  const monthsOk = $derived(mode === 'all' ? !used.has(0) : months >= 1 && months <= MAX_MONTHS && !used.has(months));
+  const monthsOk = $derived(mode === 'all' ? !blocked(0) : months >= 1 && months <= MAX_MONTHS && !blocked(months));
   const atIso = $derived(launch === 'AT' ? fromBerlinInput(at) : null);
-  const atError = $derived(launch !== 'AT' || live ? null : !atIso ? (tried || at ? 'Pick a date and a time.' : null) : Date.parse(atIso) <= Date.now() ? 'Pick a time in the future.' : null);
+  const atError = $derived(launch !== 'AT' || launched ? null : !atIso ? (tried || at ? 'Pick a date and a time.' : null) : Date.parse(atIso) <= Date.now() ? 'Pick a time in the future.' : null);
+
+  // ---- Ends ----
+  // An end at midnight reads as the last whole day it gives: "until the end of 2026/12/31".
+  const endText = $derived.by(() => {
+    const d = endIso ? lastDay(endIso) : null;
+    return !d ? '' : d.length === 10 ? `Gives until the end of ${d}` : `Gives until ${d}`;
+  });
+  // When the step starts giving, in ms, or null while that is open (a draft, or a schedule not filled in).
+  const startAt = $derived.by(() => {
+    if (launched) return Date.parse(editing!.launchedAt!);
+    if (launch === 'NOW') return Date.now();
+    if (launch === 'AT') return atIso ? Date.parse(atIso) : null;
+    return null;
+  });
+  const endIso = $derived(endMode === 'NONE' ? null : endMode === 'AT' ? fromBerlinInput(endAt) : monthEndBerlin(startAt ?? Date.now()));
+  // The end is sent only when it differs from what the step had (omitted keeps it); a new step always sends it.
+  const endChanged = $derived.by(() => {
+    if (!editing) return true;
+    const was = editing.endsAt ?? null;
+    if (endMode === 'NONE') return was !== null;
+    return !endIso || was === null || Date.parse(endIso) !== Date.parse(was);
+  });
+  const endError = $derived.by(() => {
+    if (endMode === 'NONE' || !endChanged) return null;
+    if (!endIso) return tried || endAt ? 'Pick a date and a time.' : null;
+    if (Date.parse(endIso) <= Date.now()) return 'Pick a time in the future.';
+    if (startAt !== null && Date.parse(endIso) <= startAt) return 'Pick an end after the start.';
+    return null;
+  });
+
+  // ---- Replace ----
+  // A new (or not yet launched) step that starts while another of the same months is still running can end it.
+  const candidate = $derived(!launched && launch !== 'DRAFT' && monthsOk && months >= 0 && startAt !== null ? replaceCandidate(rewards, months, startAt, editing?.id ?? null) : null);
   const itemsError = $derived(tried && !items.length ? 'Pick at least one cosmetic.' : null);
   const noteError = $derived(note.length > NOTE_MAX ? `Up to ${NOTE_MAX} characters.` : null);
   const taken = $derived(holders(rewards, editing?.id ?? null));
@@ -68,6 +112,10 @@
     items = reward ? reward.items.map((i) => ({ kind: i.kind as Item['kind'], id: i.id })) : [];
     launch = reward?.state === 'SCHEDULED' ? 'AT' : 'DRAFT';
     at = reward?.state === 'SCHEDULED' ? toBerlinInput(reward.launchAt) : '';
+    // A new step ends at the end of its month; an existing one shows the end it has (none: No end).
+    endMode = !reward ? 'MONTH' : reward.endsAt ? 'AT' : 'NONE';
+    endAt = reward?.endsAt ? toBerlinInput(reward.endsAt) : '';
+    replace = true;
     note = reward?.note ?? '';
     tried = false;
     problem = null;
@@ -99,7 +147,7 @@
     }, 300);
     return () => clearTimeout(t);
   });
-  const sentence = $derived(consequence(launch, live, preview, !items.length));
+  const sentence = $derived(consequence(launch, launched, preview, !items.length));
 
   // ---- Chips ----
   const lookup = (i: Item) => {
@@ -114,7 +162,8 @@
     e.preventDefault();
     if (saving) return;
     tried = true;
-    if (!monthsOk || monthsError || noteError || atError || !items.length || (launch === 'AT' && !live && !atIso)) return;
+    if (!monthsOk || monthsError || noteError || atError || endError || !items.length || (launch === 'AT' && !launched && !atIso)) return;
+    if (endMode === 'AT' && endChanged && !endIso) return;
     saving = true;
     problem = null;
     try {
@@ -122,7 +171,9 @@
         minMonths: months,
         note: note.trim() || null,
         items: items.map((i) => ({ kind: i.kind, id: i.id })),
-        ...(live ? {} : { launch, launchAt: launch === 'AT' ? atIso : null }),
+        ...(launched ? {} : { launch, launchAt: launch === 'AT' ? atIso : null }),
+        ...(!endChanged ? {} : endMode === 'NONE' ? { end: 'NONE' as const } : { end: 'AT' as const, endsAt: endIso }),
+        ...(candidate && replace ? { replacesId: candidate.id } : {}),
       };
       const done = editing
         ? (await gql(UPDATE_SUBSCRIBER_REWARD, { id: editing.id, input })).updateSubscriberReward
@@ -143,7 +194,7 @@
     <section aria-labelledby="sd-who">
       <h3 class="adm-label" id="sd-who">Who</h3>
       <Segmented label="Who gets it" size="m" value={mode} onchange={(v) => (mode = v)}
-        options={[{ value: 'all', label: 'Every subscriber', disabled: used.has(0) }, { value: 'from', label: 'From N months' }]} />
+        options={[{ value: 'all', label: 'Every subscriber', disabled: blocked(0) }, { value: 'from', label: 'From N months' }]} />
       {#if mode === 'from'}
         <div class="months">
           <label class="mf">
@@ -152,7 +203,7 @@
           </label>
           <div class="picks" role="group" aria-label="Quick picks">
             {#each QUICK_MONTHS as m (m)}
-              {@const taken = used.has(m)}
+              {@const taken = blocked(m)}
               <button class="ui-btn secondary pick" class:on={months === m} type="button" disabled={taken} aria-pressed={months === m} onclick={() => (monthsText = String(m))}>
                 {m}{#if taken}<small>exists</small>{/if}
               </button>
@@ -186,8 +237,12 @@
 
     <section aria-labelledby="sd-when">
       <h3 class="adm-label" id="sd-when">When</h3>
-      {#if live && editing?.launchedAt}
-        <p class="live">Live since {berlinDate(editing.launchedAt)}. A live step stays live; what you change here is given at the next run.</p>
+      {#if launched && editing?.launchedAt}
+        {#if live}
+          <p class="live">Live since {berlinDate(editing.launchedAt)}. A live step stays live; what you change here is given at the next run.</p>
+        {:else}
+          <p class="live">Live since {berlinDate(editing.launchedAt)}, now ended. Give it an end in the future to open it again.</p>
+        {/if}
       {:else}
         <Segmented label="When it launches" size="m" value={launch} onchange={(v) => (launch = v)}
           options={[{ value: 'DRAFT', label: 'Draft' }, { value: 'NOW', label: 'Launch now' }, { value: 'AT', label: 'Schedule' }]} />
@@ -201,6 +256,32 @@
           </div>
           {#if atError}<p class="ui-error" id="sd-at-err" role="alert">{atError}</p>{/if}
         {/if}
+      {/if}
+    </section>
+
+    <section aria-labelledby="sd-ends">
+      <h3 class="adm-label" id="sd-ends">Ends</h3>
+      <Segmented label="When it ends" size="m" value={endMode} onchange={(v) => (endMode = v)}
+        options={[{ value: 'MONTH', label: 'End of this month' }, { value: 'AT', label: 'Custom date and time' }, { value: 'NONE', label: 'No end' }]} />
+      {#if endMode === 'AT'}
+        <div class="at">
+          <label class="mf">
+            <span class="sr-only">End date and time</span>
+            <input class="ui-input adm-num" type="datetime-local" bind:value={endAt} aria-invalid={endError ? 'true' : undefined} aria-describedby={endError ? 'sd-end-err' : undefined} />
+          </label>
+          <span class="ui-hint">{BERLIN}</span>
+        </div>
+      {:else if endMode === 'MONTH' && endIso}
+        <p class="ui-hint ui-num">{endText}, {BERLIN} time.</p>
+      {:else if endMode === 'NONE'}
+        <p class="ui-hint">The step gives until you end it.</p>
+      {/if}
+      {#if endError}<p class="ui-error" id="sd-end-err" role="alert">{endError}</p>{/if}
+      {#if candidate}
+        <label class="ui-check replace">
+          <input type="checkbox" bind:checked={replace} />
+          <span>End “{rewardName(candidate)}” when this one starts</span>
+        </label>
       {/if}
     </section>
 
@@ -241,6 +322,7 @@
   :global(html[data-input='touch']) .x { width: 32px; height: 32px; }
   :global(html[data-input='touch']) .x::after { inset: -6px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .replace { justify-self: start; }
   .live { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .ui-hint { margin: 0; }
   /* The dialog's top stays put: a validation line or the Schedule row grows it downwards instead of re-centring it. */

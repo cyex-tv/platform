@@ -1025,6 +1025,7 @@ async fn reward_badge(w: &World, name: &str, by: Uuid, step: Option<i32>) -> Uui
                 note: None,
                 launch_at: None,
                 launch_now: true,
+                ends_at: None,
             },
             by,
         )

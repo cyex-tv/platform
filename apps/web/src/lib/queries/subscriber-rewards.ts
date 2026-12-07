@@ -10,6 +10,7 @@ export const SUBSCRIBER_REWARD_FIELDS = graphql(`
     state
     launchAt
     launchedAt
+    endsAt
     holders
     waiting
     createdAt
@@ -106,6 +107,14 @@ export const UPDATE_SUBSCRIBER_REWARD = graphql(`
 export const DELETE_SUBSCRIBER_REWARD = graphql(`
   mutation DeleteSubscriberReward($id: String!) {
     deleteSubscriberReward(id: $id)
+  }
+`);
+
+export const END_SUBSCRIBER_REWARD = graphql(`
+  mutation EndSubscriberReward($id: String!) {
+    endSubscriberReward(id: $id) {
+      ...SubscriberRewardFields
+    }
   }
 `);
 

@@ -1,0 +1,138 @@
+//! Campaigns (ADR 0056): rewards for accounts that did something. Re-exported from `model`.
+
+use serde::{Deserialize, Serialize};
+
+/// What an account has to have done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum CampaignTrigger {
+    /// Imported at least one of its own emotes from 7TV, BTTV or FFZ.
+    EmoteImport,
+}
+
+impl CampaignTrigger {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::EmoteImport => "emote_import",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "emote_import" => Some(Self::EmoteImport),
+            _ => None,
+        }
+    }
+}
+
+/// What a campaign gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum CampaignReward {
+    /// A free trial of the monthly subscription, through Polar's checkout (a card on file).
+    SubscriptionTrial,
+}
+
+/// A campaign, as staff see it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct Campaign {
+    pub id: String,
+    /// Staff's name for it.
+    pub name: String,
+    /// The headline eligible people see.
+    pub title: String,
+    /// The line under it; null: the site's own.
+    pub body: Option<String>,
+    pub trigger: CampaignTrigger,
+    pub reward: CampaignReward,
+    /// The free trial's length.
+    pub trial_days: u32,
+    /// Whether the subscription renews after the trial. Off: it ends with the trial unless the
+    /// person turns renewal on.
+    pub auto_renew: bool,
+    /// Switched on by staff.
+    pub enabled: bool,
+    pub starts_at: String,
+    /// Null: no end.
+    pub ends_at: Option<String>,
+    pub note: Option<String>,
+    /// On and inside its window now.
+    pub active: bool,
+    /// Accounts that did the trigger (whether they may claim or not).
+    pub triggered: u32,
+    /// Accounts that started a checkout for it.
+    pub started: u32,
+    /// Accounts whose trial started.
+    pub claimed: u32,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// A campaign to create or change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+pub struct CampaignInput {
+    /// 1 to 80 characters.
+    pub name: String,
+    /// 1 to 80 characters.
+    pub title: String,
+    /// Up to 300 characters; blank: the site's own line.
+    #[serde(default)]
+    pub body: Option<String>,
+    pub trigger: CampaignTrigger,
+    /// 1 to 1000 days (Polar's longest trial).
+    pub trial_days: u32,
+    /// Default false: the trial ends without renewing unless the person turns renewal on.
+    #[serde(default)]
+    pub auto_renew: Option<bool>,
+    /// Default false.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// RFC 3339; left out: now.
+    #[serde(default)]
+    pub starts_at: Option<String>,
+    /// RFC 3339, after the start; left out: no end.
+    #[serde(default)]
+    pub ends_at: Option<String>,
+    /// Up to 200 characters.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Where the signed-in account stands with a campaign.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum CampaignOfferState {
+    /// May claim it.
+    Eligible,
+    /// Started a checkout and hasn't finished it: `claimCampaignOffer` resumes or restarts it.
+    Pending,
+    /// The trial started.
+    Claimed,
+    /// Did the trigger but can't claim it (`reason` says why).
+    NotEligible,
+}
+
+/// A campaign the signed-in account did the trigger of, while it runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CampaignOffer {
+    pub campaign_id: String,
+    pub title: String,
+    pub body: Option<String>,
+    pub trigger: CampaignTrigger,
+    pub reward: CampaignReward,
+    pub trial_days: u32,
+    pub auto_renew: bool,
+    /// When the offer ends; null: no end.
+    pub ends_at: Option<String>,
+    pub state: CampaignOfferState,
+    /// The account put the pop-up away; the offer stays on the subscription page.
+    pub dismissed: bool,
+    /// Why it can't be claimed (`NOT_ELIGIBLE`).
+    pub reason: Option<String>,
+}

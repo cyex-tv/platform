@@ -19,7 +19,7 @@
   import { forgetCatalog, loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
   import type { SubscriberRewardFieldsFragment } from '$lib/gql/graphql';
-  import { DELETE_SUBSCRIBER_REWARD, PUSH_SUBSCRIBER_REWARD, RUN_SUBSCRIBER_REWARDS, SUBSCRIBER_REWARD_PREVIEW, SUBSCRIBER_REWARDS } from '$lib/queries';
+  import { DELETE_SUBSCRIBER_REWARD, END_SUBSCRIBER_REWARD, PUSH_SUBSCRIBER_REWARD, RUN_SUBSCRIBER_REWARDS, SUBSCRIBER_REWARD_PREVIEW, SUBSCRIBER_REWARDS } from '$lib/queries';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
@@ -32,6 +32,10 @@
   const board = $derived(L.data);
   const rewards = $derived(board?.rewards ?? []);
   const running = $derived(!!board?.openRun);
+  // Ended steps are listed apart, in a folded section: they stay (and can be opened to give a new end).
+  const active = $derived(rewards.filter((r) => r.state !== 'ENDED'));
+  const finished = $derived(rewards.filter((r) => r.state === 'ENDED'));
+  let finishedOpen = $state(false);
 
   // The clock for "in 3 h 12 min".
   let now = $state(Date.now());
@@ -92,7 +96,10 @@
     if (!id || !board || seen === id) return;
     const found = board.rewards.some((r) => r.id === id);
     seen = id;
-    if (found) void tick().then(() => reveal(id));
+    if (found) {
+      if (board.rewards.some((r) => r.id === id && r.state === 'ENDED')) finishedOpen = true;
+      void tick().then(() => reveal(id));
+    }
   });
 
   // ---- Add and edit ----
@@ -171,6 +178,22 @@
     const here = document.activeElement;
     if (here instanceof HTMLDialogElement) [...here.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cancel')?.focus();
   }
+  // End now: a Confirm bubble on the card; the step moves to the Ended list when the board is read again.
+  let ending = $state<string | null>(null);
+  async function endNow(r: Reward) {
+    ending = r.id;
+    try {
+      await gql(END_SUBSCRIBER_REWARD, { id: r.id });
+      await L.reload();
+      await tick();
+      document.querySelector<HTMLElement>('.ladder button, .ladder a')?.focus();
+    } catch (err) {
+      notify(rewardMessage(err), true);
+      void L.reload();
+    } finally {
+      ending = null;
+    }
+  }
   // Remove is a Confirm bubble on the card. The card going is the result; focus moves to its neighbour.
   let removing = $state<string | null>(null);
   async function remove(r: Reward) {
@@ -194,7 +217,7 @@
   const last = $derived(board ? lastRun(board.runs) : null);
   const who = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'SCHEDULE' ? 'Automatic' : r.requestedBy ? clean(r.requestedBy.displayName) : 'Staff');
   const how = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'PUSH' ? 'Push' : r.trigger === 'MANUAL' ? 'Run now' : 'Schedule');
-  const auditHref = '/admin/audit?action=' + encodeURIComponent('subscriber_rewards.run,subscriber_rewards.run_requested,subscriber_reward.created,subscriber_reward.updated,subscriber_reward.deleted,subscriber_reward.pushed');
+  const auditHref = '/admin/audit?action=' + encodeURIComponent('subscriber_rewards.run,subscriber_rewards.run_requested,subscriber_reward.created,subscriber_reward.updated,subscriber_reward.deleted,subscriber_reward.pushed,subscriber_reward.ended');
   const canAudit = $derived(can('audit.view'));
 </script>
 
@@ -233,13 +256,29 @@
       {#if canEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null)}><Icon name="plus" size={15} />New step</button>{/if}
     </section>
   {:else}
-    <ol class="ladder" aria-label="Steps">
-      {#each rewards as r (r.id)}
-        <li id="step-{r.id}" class="step" class:live={r.state === 'LIVE'}>
-          <StepCard reward={r} {canEdit} {canRun} {running} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onremove={() => remove(r)} />
-        </li>
-      {/each}
-    </ol>
+    {#if active.length}
+      <ol class="ladder" aria-label="Steps">
+        {#each active as r (r.id)}
+          <li id="step-{r.id}" class="step" class:live={r.state === 'LIVE'}>
+            <StepCard reward={r} {canEdit} {canRun} {running} {now} ending={ending === r.id} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onend={() => endNow(r)} onremove={() => remove(r)} />
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p class="none">No running steps. Everything has ended; open one below to give it a new end, or add a step.</p>
+    {/if}
+    {#if finished.length}
+      <details class="runs ended" bind:open={finishedOpen}>
+        <summary><Icon name="chevron-right" size={14} />Ended <span class="ui-hint ui-num">{count(finished.length)}</span></summary>
+        <ol class="ladder" aria-label="Ended steps">
+          {#each finished as r (r.id)}
+            <li id="step-{r.id}" class="step">
+              <StepCard reward={r} {canEdit} {canRun} {running} {now} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onend={() => endNow(r)} onremove={() => remove(r)} />
+            </li>
+          {/each}
+        </ol>
+      </details>
+    {/if}
   {/if}
 
   <details class="runs">
@@ -318,6 +357,7 @@
   .runs summary :global(svg) { transition: rotate var(--fast, .15s); color: var(--muted); }
   .runs[open] summary :global(svg) { rotate: 90deg; }
   .runs summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .ended .ladder { padding-bottom: 12px; }
   .none { margin: 0; padding: 8px 0 12px; font-size: var(--t-small); color: var(--muted); }
   .runlist { list-style: none; margin: 0; padding: 0; }
   .runlist li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 8px 0; border-top: 1px solid var(--border); font-size: var(--t-small); }

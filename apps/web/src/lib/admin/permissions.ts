@@ -123,6 +123,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('codes.view', 'View redeem codes', 'See redeem code batches and their codes. View only.'),
       p('codes.create', 'Create code batches', 'Create redeem code batches. Includes seeing batches and codes.'),
       p('codes.disable', 'Disable codes', 'Disable redeem code batches and single codes. Includes seeing batches and codes.'),
+      p('campaigns.manage', 'Manage campaigns', 'See, create, change, switch on and off, and remove campaigns that give a free subscription trial for something people did.'),
     ],
   },
   {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  berlinClock, berlinDateTime, consequence, fromBerlinInput, givenLine, holders, lastRun, pillText, progressLine, rewardMessage, rewardNote, runResult, stepLabel, toBerlinInput, untilText,
+  berlinClock, berlinDateTime, consequence, endsInText, fromBerlinInput, givenLine, holders, lastRun, monthEndBerlin, pillText, progressLine, replaceCandidate, rewardMessage, rewardName, rewardNote, runResult, stepLabel, toBerlinInput, lastDay, untilText,
 } from './subscriber-rewards';
 
 describe('step labels', () => {
@@ -91,5 +91,51 @@ describe('messages and the account line', () => {
     expect(progressLine({ months: 0, steps: [1], nextStep: 1 })).toBe('Subscribed for less than a month in total · next reward at 1 month');
     expect(progressLine({ months: 30, steps: [1], nextStep: null })).toBe('Subscribed for 30 months in total');
     expect(progressLine({ months: 3, steps: [], nextStep: null })).toBeNull();
+  });
+});
+
+describe('drop windows', () => {
+  it('ends the month at Berlin midnight, across both clock changes', () => {
+    // December: winter time (+1).
+    expect(monthEndBerlin(Date.parse('2026-12-06T10:00:00Z'))).toBe('2026-12-31T23:00:00.000Z');
+    // March: the clock goes forward on the 28th of 2027, so the end of March is summer time (+2).
+    expect(monthEndBerlin(Date.parse('2027-03-10T12:00:00Z'))).toBe('2027-03-31T22:00:00.000Z');
+    expect(monthEndBerlin(Date.parse('2027-03-31T21:59:00Z'))).toBe('2027-03-31T22:00:00.000Z');
+    // October: it goes back on the 31st of 2027 (03:00 to 02:00), so the end of October is winter time (+1).
+    expect(monthEndBerlin(Date.parse('2027-10-05T12:00:00Z'))).toBe('2027-10-31T23:00:00.000Z');
+    expect(monthEndBerlin(Date.parse('2026-10-31T22:59:00Z'))).toBe('2026-10-31T23:00:00.000Z');
+    // A moment past Berlin midnight belongs to the next month already.
+    expect(monthEndBerlin(Date.parse('2026-10-31T23:00:00Z'))).toBe('2026-11-30T23:00:00.000Z');
+  });
+  it('says when a step ends', () => {
+    const now = Date.parse('2026-12-06T10:00:00Z');
+    expect(endsInText('2026-12-09T10:00:00Z', now)).toBe('Ends in 3 d');
+    expect(endsInText('2026-12-06T15:00:00Z', now)).toBe('Ends in 5 h');
+    expect(endsInText('2026-12-06T10:12:00Z', now)).toBe('Ends in 12 min');
+    expect(endsInText('2026-12-06T10:00:00Z', now)).toBe('Ended');
+    expect(endsInText('2026-12-01T10:00:00Z', now)).toBe('Ended');
+  });
+  it('labels the window in Berlin days', () => {
+    expect(lastDay('2026-12-31T23:00:00Z')).toBe('2026/12/31');
+    expect(lastDay('2026-06-30T22:00:00Z')).toBe('2026/06/30');
+    expect(lastDay('2026-12-24T17:00:00Z')).toBe('2026/12/24 18:00');
+    expect(lastDay(null)).toBeNull();
+  });
+  it('finds the step a new one would replace', () => {
+    const start = Date.parse('2026-12-06T10:00:00Z');
+    const dec = { id: 'D', minMonths: 1, state: 'LIVE', endsAt: '2026-12-31T23:00:00Z' };
+    const nov = { id: 'N', minMonths: 1, state: 'ENDED', endsAt: '2026-11-30T23:00:00Z' };
+    const open = { id: 'O', minMonths: 1, state: 'LIVE', endsAt: null };
+    const draft = { id: 'X', minMonths: 1, state: 'DRAFT', endsAt: null };
+    const other = { id: 'Y', minMonths: 6, state: 'LIVE', endsAt: null };
+    expect(replaceCandidate([nov, dec, draft, other], 1, start)?.id).toBe('D');
+    expect(replaceCandidate([nov, draft, other], 1, start)).toBeNull();
+    // A step already over by the new start doesn't count; one with no end does and wins.
+    expect(replaceCandidate([dec], 1, Date.parse('2027-01-01T00:00:00Z'))).toBeNull();
+    expect(replaceCandidate([dec, open], 1, start)?.id).toBe('O');
+    expect(replaceCandidate([dec], 1, start, 'D')).toBeNull();
+    expect(rewardName({ note: ' December set ', minMonths: 1 })).toBe('December set');
+    expect(rewardName({ note: null, minMonths: 6 })).toBe('6 months');
+    expect(pillText({ state: 'ENDED', launchAt: null, launchedAt: '2026-12-01T00:00:00Z' })).toBe('Ended');
   });
 });

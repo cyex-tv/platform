@@ -70,9 +70,11 @@ export const billingOut = () => ({
   paidUntil: paid() ? iso(SUB.paidUntil) : null, renewsAt: SUB.state === 'ACTIVE' ? iso(SUB.paidUntil) : null,
   canManage: SUB.state !== 'NONE', trial: SUB.trial && paid(), offers: offers(), giftOffers: giftOffers(),
 });
-/** A free trial's checkout was opened: Polar confirms it after the delay, then `done` runs (the code's own rewards). */
-export const beginTrial = (days, done) => {
+/** A free trial's checkout was opened: Polar confirms it after the delay, then `done` runs (the code's own rewards).
+ * `renew` false: renewal is cancelled once the trial starts (a campaign or code trial without auto-renew). */
+export const beginTrial = (days, done, renew = true) => {
   SUB.since = Date.now();
+  SUB.trialRenew = renew;
   SUB.pendingPlan = 'MONTHLY';
   SUB.trialDays = days;
   TRIAL_DONE.push(done);
@@ -101,10 +103,12 @@ const sentOut = (g) => {
   return { ...rest, createdAt: iso(createdAtMs) };
 };
 
-const subAnswer = (q, v, session, has, signedOut) => {
+/** A checkout asked for PADDLE_DELAY ms ago is paid now, as the webhook would (also read by ./campaigns.mjs). */
+export const settle = () => {
   if (SUB.since && Date.now() - SUB.since > PADDLE_DELAY) {
     SUB.since = 0;
-    SUB.state = 'ACTIVE';
+    SUB.state = SUB.trialDays > 0 && SUB.trialRenew === false ? 'CANCELING' : 'ACTIVE';
+    SUB.trialRenew = true;
     SUB.plan = SUB.pendingPlan;
     SUB.nextPlan = null;
     SUB.trial = SUB.trialDays > 0;
@@ -114,6 +118,10 @@ const subAnswer = (q, v, session, has, signedOut) => {
     SUB.days += 1;
     TRIAL_DONE.splice(0).forEach((done) => done());
   }
+};
+
+const subAnswer = (q, v, session, has, signedOut) => {
+  settle();
   const denied = signedOut();
   if (denied) return denied;
   if (MODE === 'fail' && /\b(mySubscription|mySubscriberProgress|myReceivedGifts)\b/.test(q)) return err('The database is not answering.', 'internal');

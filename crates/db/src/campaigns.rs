@@ -1,0 +1,408 @@
+//! Campaigns (ADR 0056): staff reward accounts that did something (a trigger, for now "imported
+//! emotes") with something (a reward, for now a free trial of the subscription through Polar).
+//!
+//! - Eligibility is worked out on every read from the trigger ([`triggered`]) and the
+//!   anti-abuse rule ([`had_subscription`]); nothing is stored until the account acts.
+//! - `campaign_claims` holds one row per account and campaign once it dismisses the offer or
+//!   starts a checkout; the webhook marks it claimed when Polar says the trial started.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use sqlx::{FromRow, PgConnection};
+use uuid::Uuid;
+
+use crate::error::DbResult;
+use crate::ids::new_id;
+
+/// The only trigger so far: the account imported at least one emote from another platform.
+pub const TRIGGER_EMOTE_IMPORT: &str = "emote_import";
+/// The only reward so far: a free trial of the monthly subscription, through Polar.
+pub const REWARD_TRIAL: &str = "subscription_trial";
+
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct CampaignRow {
+    pub id: Uuid,
+    pub name: String,
+    pub title: String,
+    pub body: Option<String>,
+    pub trigger: String,
+    pub reward: String,
+    pub trial_days: i32,
+    pub auto_renew: bool,
+    pub enabled: bool,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: Option<DateTime<Utc>>,
+    pub note: Option<String>,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl CampaignRow {
+    /// On, started, and not ended at `now`.
+    pub fn active_at(&self, now: DateTime<Utc>) -> bool {
+        is_active(self.enabled, self.starts_at, self.ends_at, now)
+    }
+}
+
+/// Whether a campaign takes claims at `now`: switched on, started, not ended.
+pub fn is_active(
+    enabled: bool,
+    starts_at: DateTime<Utc>,
+    ends_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> bool {
+    enabled && starts_at <= now && ends_at.is_none_or(|e| e > now)
+}
+
+const CAMPAIGN: &str = "id, name, title, body, trigger, reward, trial_days, auto_renew, enabled,
+    starts_at, ends_at, note, created_by, created_at, updated_at";
+
+/// What a campaign is to be.
+#[derive(Clone, Debug)]
+pub struct CampaignFields<'a> {
+    pub name: &'a str,
+    pub title: &'a str,
+    pub body: Option<&'a str>,
+    pub trigger: &'a str,
+    pub trial_days: i32,
+    pub auto_renew: bool,
+    pub enabled: bool,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: Option<DateTime<Utc>>,
+    pub note: Option<&'a str>,
+}
+
+/// Every campaign, newest first.
+pub async fn list(conn: &mut PgConnection) -> DbResult<Vec<CampaignRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CAMPAIGN} FROM campaigns ORDER BY created_at DESC, id DESC"
+    ))
+    .fetch_all(conn)
+    .await?)
+}
+
+pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<CampaignRow>> {
+    Ok(
+        sqlx::query_as(&format!("SELECT {CAMPAIGN} FROM campaigns WHERE id = $1"))
+            .bind(id)
+            .fetch_optional(conn)
+            .await?,
+    )
+}
+
+/// The campaigns that take claims now, oldest first.
+pub async fn active(conn: &mut PgConnection) -> DbResult<Vec<CampaignRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CAMPAIGN} FROM campaigns
+          WHERE enabled AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())
+          ORDER BY starts_at, id"
+    ))
+    .fetch_all(conn)
+    .await?)
+}
+
+pub async fn create(
+    conn: &mut PgConnection,
+    fields: &CampaignFields<'_>,
+    created_by: Uuid,
+) -> DbResult<CampaignRow> {
+    Ok(sqlx::query_as(&format!(
+        "INSERT INTO campaigns (id, name, title, body, trigger, reward, trial_days, auto_renew,
+                                enabled, starts_at, ends_at, note, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         RETURNING {CAMPAIGN}"
+    ))
+    .bind(new_id())
+    .bind(fields.name)
+    .bind(fields.title)
+    .bind(fields.body)
+    .bind(fields.trigger)
+    .bind(REWARD_TRIAL)
+    .bind(fields.trial_days)
+    .bind(fields.auto_renew)
+    .bind(fields.enabled)
+    .bind(fields.starts_at)
+    .bind(fields.ends_at)
+    .bind(fields.note)
+    .bind(created_by)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Changes a campaign. `None` when it doesn't exist.
+pub async fn update(
+    conn: &mut PgConnection,
+    id: Uuid,
+    fields: &CampaignFields<'_>,
+) -> DbResult<Option<CampaignRow>> {
+    Ok(sqlx::query_as(&format!(
+        "UPDATE campaigns
+            SET name = $2, title = $3, body = $4, trigger = $5, trial_days = $6, auto_renew = $7,
+                enabled = $8, starts_at = $9, ends_at = $10, note = $11, updated_at = now()
+          WHERE id = $1
+          RETURNING {CAMPAIGN}"
+    ))
+    .bind(id)
+    .bind(fields.name)
+    .bind(fields.title)
+    .bind(fields.body)
+    .bind(fields.trigger)
+    .bind(fields.trial_days)
+    .bind(fields.auto_renew)
+    .bind(fields.enabled)
+    .bind(fields.starts_at)
+    .bind(fields.ends_at)
+    .bind(fields.note)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// What [`delete`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deleted {
+    Gone,
+    NotFound,
+    /// Someone started a checkout for it: it is kept (turn it off instead).
+    InUse,
+}
+
+/// Removes a campaign nobody started a checkout for (dismissals go with it).
+pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<Deleted> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM campaigns WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if found.is_none() {
+        return Ok(Deleted::NotFound);
+    }
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM campaign_claims
+                         WHERE campaign_id = $1 AND checkout_started_at IS NOT NULL)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if used {
+        return Ok(Deleted::InUse);
+    }
+    sqlx::query("DELETE FROM campaigns WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(Deleted::Gone)
+}
+
+// Eligibility
+
+/// Whether the account did a campaign's trigger. `emote_import`: at least one emote of an
+/// import of its own came in (any time; the import record stays when the emote is deleted).
+pub async fn triggered(conn: &mut PgConnection, account: Uuid, trigger: &str) -> DbResult<bool> {
+    match trigger {
+        TRIGGER_EMOTE_IMPORT => Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM emote_imports i
+                              JOIN emote_import_items it ON it.import_id = i.id
+                             WHERE i.account_id = $1 AND it.outcome = 'imported')",
+        )
+        .bind(account)
+        .fetch_one(conn)
+        .await?),
+        _ => Ok(false),
+    }
+}
+
+/// The anti-abuse rule: whether the account has or had subscription time or a Polar
+/// subscription of any kind (paid, gifted, from a code or staff, a trial, refunded or not),
+/// other than what this campaign itself gave. Such an account can't claim a campaign's trial.
+pub async fn had_subscription(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: Uuid,
+) -> DbResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM account_subscriptions s
+                         WHERE s.account_id = $1 AND s.campaign_id IS DISTINCT FROM $2)
+             OR EXISTS (SELECT 1 FROM polar_subscriptions p
+                         WHERE p.account_id = $1 AND p.polar_subscription_id IS NOT NULL
+                           AND p.campaign_id IS DISTINCT FROM $2)",
+    )
+    .bind(account)
+    .bind(campaign)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Accounts that did each trigger (for the admin counts).
+pub async fn triggered_counts(conn: &mut PgConnection) -> DbResult<HashMap<String, i64>> {
+    let imported: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT i.account_id) FROM emote_imports i
+           JOIN emote_import_items it ON it.import_id = i.id
+          WHERE it.outcome = 'imported'",
+    )
+    .fetch_one(conn)
+    .await?;
+    Ok(HashMap::from([(TRIGGER_EMOTE_IMPORT.to_owned(), imported)]))
+}
+
+// Claims
+
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct ClaimRow {
+    pub campaign_id: Uuid,
+    pub account_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub dismissed_at: Option<DateTime<Utc>>,
+    pub checkout_id: Option<String>,
+    pub checkout_started_at: Option<DateTime<Utc>>,
+    pub claimed_at: Option<DateTime<Utc>>,
+    pub claimed_via: Option<String>,
+    pub polar_subscription_id: Option<String>,
+}
+
+const CLAIM: &str = "campaign_id, account_id, created_at, dismissed_at, checkout_id,
+    checkout_started_at, claimed_at, claimed_via, polar_subscription_id";
+
+/// Per campaign: accounts that started a checkout, and accounts that claimed.
+pub async fn claim_counts(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, (i64, i64)>> {
+    let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+        "SELECT campaign_id,
+                count(*) FILTER (WHERE checkout_started_at IS NOT NULL),
+                count(*) FILTER (WHERE claimed_at IS NOT NULL)
+           FROM campaign_claims GROUP BY campaign_id",
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|(id, s, c)| (id, (s, c))).collect())
+}
+
+/// The account's claim rows, by campaign.
+pub async fn claims_of_account(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> DbResult<HashMap<Uuid, ClaimRow>> {
+    let rows: Vec<ClaimRow> = sqlx::query_as(&format!(
+        "SELECT {CLAIM} FROM campaign_claims WHERE account_id = $1"
+    ))
+    .bind(account)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.campaign_id, r)).collect())
+}
+
+/// The account's claim of a campaign, made when missing, locked for the transaction.
+pub async fn lock_claim(
+    conn: &mut PgConnection,
+    campaign: Uuid,
+    account: Uuid,
+) -> DbResult<ClaimRow> {
+    sqlx::query(
+        "INSERT INTO campaign_claims (campaign_id, account_id) VALUES ($1, $2)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(campaign)
+    .bind(account)
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query_as(&format!(
+        "SELECT {CLAIM} FROM campaign_claims
+          WHERE campaign_id = $1 AND account_id = $2 FOR UPDATE"
+    ))
+    .bind(campaign)
+    .bind(account)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The account put the offer away; it stays reachable from the subscription page.
+pub async fn dismiss(conn: &mut PgConnection, campaign: Uuid, account: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO campaign_claims (campaign_id, account_id, dismissed_at) VALUES ($1, $2, now())
+         ON CONFLICT (campaign_id, account_id)
+         DO UPDATE SET dismissed_at = coalesce(campaign_claims.dismissed_at, now())",
+    )
+    .bind(campaign)
+    .bind(account)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A checkout was made for the claim: it is the one the webhook looks for, and the claim reads
+/// "started" from the first one on.
+pub async fn set_checkout(
+    conn: &mut PgConnection,
+    campaign: Uuid,
+    account: Uuid,
+    checkout_id: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE campaign_claims
+            SET checkout_id = $3, checkout_started_at = coalesce(checkout_started_at, now())
+          WHERE campaign_id = $1 AND account_id = $2",
+    )
+    .bind(campaign)
+    .bind(account)
+    .bind(checkout_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Marks the claim claimed (`via`: `trial` or `paid`). False when it was claimed before (the
+/// caller gives nothing again). Makes the row when it is missing.
+pub async fn mark_claimed(
+    conn: &mut PgConnection,
+    campaign: Uuid,
+    account: Uuid,
+    via: &str,
+    polar_subscription_id: &str,
+) -> DbResult<bool> {
+    let claim = lock_claim(conn, campaign, account).await?;
+    if claim.claimed_at.is_some() {
+        return Ok(false);
+    }
+    sqlx::query(
+        "UPDATE campaign_claims
+            SET claimed_at = now(), claimed_via = $3, polar_subscription_id = $4,
+                checkout_started_at = coalesce(checkout_started_at, now())
+          WHERE campaign_id = $1 AND account_id = $2",
+    )
+    .bind(campaign)
+    .bind(account)
+    .bind(via)
+    .bind(polar_subscription_id)
+    .execute(conn)
+    .await?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    #[test]
+    fn a_campaign_takes_claims_only_while_on_and_inside_its_window() {
+        let start = at("2027-01-01T00:00:00Z");
+        let end = Some(at("2027-02-01T00:00:00Z"));
+        assert!(is_active(true, start, end, at("2027-01-15T00:00:00Z")));
+        assert!(is_active(true, start, None, at("2030-01-15T00:00:00Z")));
+        assert!(
+            !is_active(false, start, end, at("2027-01-15T00:00:00Z")),
+            "off"
+        );
+        assert!(
+            !is_active(true, start, end, at("2026-12-31T23:59:59Z")),
+            "not started"
+        );
+        assert!(
+            !is_active(true, start, end, at("2027-02-01T00:00:00Z")),
+            "ended"
+        );
+    }
+}

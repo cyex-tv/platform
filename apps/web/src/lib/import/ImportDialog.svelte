@@ -27,6 +27,7 @@
   import ImportGrid from './ImportGrid.svelte';
   import ProviderPicture from './ProviderPicture.svelte';
   import { closeImport, finished, importFlow, resetRun, resumeRun, startRun } from './import.svelte';
+  import { noteImport } from '$lib/campaigns/campaigns.svelte';
 
   useToolButtons();
   let dialog: HTMLDialogElement;
@@ -254,6 +255,15 @@
   const problems = $derived(items.filter((i) => i.outcome !== 'IMPORTED'));
   const imported = $derived(items.filter((i) => i.outcome === 'IMPORTED'));
   const totals = $derived(importFlow.parts.reduce((t, r) => ({ imported: t.imported + (r.job?.imported ?? 0), skipped: t.skipped + (r.job?.skipped ?? 0), failed: t.failed + (r.job?.failed ?? 0) }), { imported: 0, skipped: 0, failed: 0 }));
+  // A run that brought emotes in may have made a campaign offer (ADR 0056): the offers are read
+  // again, and the campaign pop-up opens once this dialog is closed. Once per run (the dialog stays
+  // built, so this runs whether it is open or not).
+  let noted: unknown = null;
+  $effect(() => {
+    if (!runDone || totals.imported < 1 || noted === importFlow.parts) return;
+    noted = importFlow.parts;
+    void noteImport();
+  });
   // A new screen (loading, picking, nothing to import, running, done) fits its own content: drop the
   // height dialogs.ts kept from the screen before; it keeps the new one from here on.
   const screen = $derived(`${phase}:${phase === 'pick' ? offered.length > 0 : ''}:${phase === 'run' ? runDone : ''}`);

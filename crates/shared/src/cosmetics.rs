@@ -449,6 +449,8 @@ pub enum SubscriberRewardState {
     Scheduled,
     /// Launched: every run gives it to whoever qualifies.
     Live,
+    /// Its end (`endsAt`) has passed: it gives nothing more; what it gave is kept (ADR 0056).
+    Ended,
 }
 
 /// One badge or paint in a reward.
@@ -479,6 +481,9 @@ pub struct SubscriberReward {
     pub launch_at: Option<String>,
     /// When it was launched; null until then.
     pub launched_at: Option<String>,
+    /// When it stops giving (RFC 3339, ADR 0056); null: no end.
+    #[serde(default)]
+    pub ends_at: Option<String>,
     pub items: Vec<SubscriberRewardItem>,
     /// Accounts it gave at least one cosmetic to.
     pub holders: u32,
@@ -575,6 +580,19 @@ pub enum SubscriberRewardLaunch {
     At,
 }
 
+/// When a reward stops giving (ADR 0056).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum SubscriberRewardEnd {
+    /// No end.
+    None,
+    /// At `endsAt`.
+    At,
+    /// Now.
+    Now,
+}
+
 /// A reward to create or change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
@@ -593,6 +611,16 @@ pub struct SubscriberRewardInput {
     /// With `launch: AT`: when (RFC 3339, in the future).
     #[serde(default)]
     pub launch_at: Option<String>,
+    /// When it stops giving (ADR 0056). Left out on a change: unchanged. On create: no end.
+    #[serde(default)]
+    pub end: Option<SubscriberRewardEnd>,
+    /// With `end: AT`: when (RFC 3339, in the future and after the start).
+    #[serde(default)]
+    pub ends_at: Option<String>,
+    /// On create: a running step this one replaces. Its end is set to this step's start, so
+    /// one set follows the other without a gap or an overlap.
+    #[serde(default)]
+    pub replaces_id: Option<String>,
 }
 
 /// What a reward would give now.
