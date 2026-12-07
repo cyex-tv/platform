@@ -726,6 +726,8 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     }
     // Any upload starts the owner's decay clock again (ADR 0041, amendment 2).
     crate::karma::upload_made(&mut tx, owner).await?;
+    // Campaign trigger rules on `emotes.uploaded` (ADR 0060), in the upload's transaction.
+    crate::campaign_rules::emotes_uploaded(&mut tx, owner, probe.animated, for_someone).await?;
     let via = crate::karma::instant_approval_via(&mut tx, owner).await?;
     if input.flags.keep_unlisted {
         if via.is_none() {

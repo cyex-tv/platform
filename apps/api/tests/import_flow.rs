@@ -520,6 +520,11 @@ async fn only_your_own_emotes_are_offered_and_imported() {
         .await
         .unwrap();
     assert_eq!(named, 0);
+    // The import raised `emotes.imported`: the seeded campaign rule fired for her (ADR 0060).
+    let fired = cyex_tv_db::campaign_rules::fired_count(&mut conn, "emote-import", alice.id)
+        .await
+        .unwrap();
+    assert_eq!(fired, 1);
     // The pool waits for checked-out connections when it closes.
     drop(conn);
     finish(w).await;

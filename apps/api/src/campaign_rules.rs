@@ -1,0 +1,435 @@
+//! Campaign trigger rules (ADR 0060): staff import JSON rules that say which event, under which
+//! conditions, opens which campaign, and the events fire them where they happen.
+//!
+//! - Staff (`campaigns.manage`) list, import (create or replace by id), check (a dry run), switch
+//!   and delete rules, and read the event catalog. Every change is audited.
+//! - Each event hook ([`emotes_imported`], [`emotes_uploaded`], [`account_created`],
+//!   [`account_linked`]) runs in the event's own transaction: it loads the event's rules that
+//!   are on and inside their window, builds the payload only when there is one, and records a
+//!   fire for each rule whose conditions hold (once per account, or counted).
+//! - A campaign's eligibility reads those fires (`cyex_tv_db::campaigns::triggered`).
+
+use chrono::Utc;
+use cyex_tv_auth::Caller;
+use cyex_tv_db::campaign_rules::{self as db, RuleFields, RuleRow};
+use cyex_tv_db::ids;
+use cyex_tv_shared::campaign_rules::{
+    self as rules, CampaignRule, CampaignRuleCatalog, CampaignRuleCheck, Gives, Payload, Rule,
+    RuleProblem,
+};
+use cyex_tv_shared::error::{ApiError, ApiResult};
+use cyex_tv_shared::model::CampaignTrigger;
+use cyex_tv_shared::permissions;
+use serde_json::Value;
+use sqlx::{Connection, PgConnection};
+use uuid::Uuid;
+
+use crate::catalog::{db_error, not_found, require_any};
+use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
+use crate::shop::staff_rate_limited;
+use crate::state::AppState;
+use crate::views::time;
+
+// Events
+
+/// The rules listening to `event` that take events now, read from their stored documents. A
+/// document that no longer reads (a field the catalog dropped) is skipped with a warning.
+async fn listening(conn: &mut PgConnection, event: &str) -> ApiResult<Vec<(String, Rule)>> {
+    let now = Utc::now();
+    let stored = db::listening(conn, event).await.map_err(db_error)?;
+    Ok(stored
+        .into_iter()
+        .filter_map(|(id, doc)| match rules::check(&doc) {
+            Ok(rule) => rule.live_at(now).then_some((id, rule)),
+            Err(problems) => {
+                tracing::warn!(rule = %id, problems = %rules::summary(&problems), "a stored campaign rule doesn't read; skipped");
+                None
+            }
+        })
+        .collect())
+}
+
+/// Records a fire for each rule whose conditions hold. Returns the ids of the rules that fired.
+async fn fire(
+    conn: &mut PgConnection,
+    account: Uuid,
+    listening: &[(String, Rule)],
+    payload: &Payload,
+) -> ApiResult<Vec<String>> {
+    let mut fired = Vec::new();
+    for (id, rule) in listening {
+        if rule.matches(payload)
+            && db::fire(conn, id, account, rule.once_per_account)
+                .await
+                .map_err(db_error)?
+        {
+            fired.push(id.clone());
+        }
+    }
+    if !fired.is_empty() {
+        tracing::info!(account = %ids::to_text(account), rules = ?fired, "campaign rules fired");
+    }
+    Ok(fired)
+}
+
+async fn age(conn: &mut PgConnection, account: Uuid) -> ApiResult<i64> {
+    db::account_age_days(conn, account).await.map_err(db_error)
+}
+
+/// `emotes.imported`: one emote of the account's import `import` came in from `provider`. Runs
+/// in that emote's transaction, after its import item is recorded.
+pub async fn emotes_imported(
+    conn: &mut PgConnection,
+    account: Uuid,
+    import: Uuid,
+    provider: &str,
+    animated: bool,
+) -> ApiResult<Vec<String>> {
+    let listening = listening(conn, rules::EMOTES_IMPORTED).await?;
+    if listening.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (total, this_run) = db::imported_counts(conn, account, import)
+        .await
+        .map_err(db_error)?;
+    let payload = Payload::new()
+        .text("provider", provider)
+        .int("imported_total", total)
+        .int("imported_this_run", this_run)
+        .bool("animated", animated)
+        .int("account_age_days", age(conn, account).await?);
+    fire(conn, account, &listening, &payload).await
+}
+
+/// `emotes.uploaded`: an emote was uploaded to `owner` (by an editor when `by_editor`). Runs in
+/// the upload's transaction.
+pub async fn emotes_uploaded(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    animated: bool,
+    by_editor: bool,
+) -> ApiResult<Vec<String>> {
+    let listening = listening(conn, rules::EMOTES_UPLOADED).await?;
+    if listening.is_empty() {
+        return Ok(Vec::new());
+    }
+    let payload = Payload::new()
+        .int(
+            "uploads_total",
+            db::uploads_total(conn, owner).await.map_err(db_error)?,
+        )
+        .bool("animated", animated)
+        .bool("by_editor", by_editor)
+        .int("account_age_days", age(conn, owner).await?);
+    fire(conn, owner, &listening, &payload).await
+}
+
+/// `account.created`: a first sign-in on `platform` made the account.
+pub async fn account_created(
+    conn: &mut PgConnection,
+    account: Uuid,
+    platform: &str,
+) -> ApiResult<Vec<String>> {
+    let listening = listening(conn, rules::ACCOUNT_CREATED).await?;
+    if listening.is_empty() {
+        return Ok(Vec::new());
+    }
+    let payload = Payload::new().text("platform", platform);
+    fire(conn, account, &listening, &payload).await
+}
+
+/// `account.linked`: an identity on `platform` was linked to the account.
+pub async fn account_linked(
+    conn: &mut PgConnection,
+    account: Uuid,
+    platform: &str,
+) -> ApiResult<Vec<String>> {
+    let listening = listening(conn, rules::ACCOUNT_LINKED).await?;
+    if listening.is_empty() {
+        return Ok(Vec::new());
+    }
+    let payload = Payload::new()
+        .text("platform", platform)
+        .int(
+            "identities_total",
+            db::identities_total(conn, account)
+                .await
+                .map_err(db_error)?,
+        )
+        .int("account_age_days", age(conn, account).await?);
+    fire(conn, account, &listening, &payload).await
+}
+
+/// After a sign-in (the callback): fires `account.created` or `account.linked` in a short
+/// transaction of its own. A failure is logged, never shown: the person is signed in.
+pub async fn after_sign_in(
+    state: &AppState,
+    account: Uuid,
+    platform: &str,
+    created: bool,
+    linked: bool,
+) {
+    if !created && !linked {
+        return;
+    }
+    let run = async {
+        let mut conn = errors::conn(state).await?;
+        let mut tx = conn.begin().await.map_err(sqlx_error)?;
+        if created {
+            account_created(&mut tx, account, platform).await?;
+        } else {
+            account_linked(&mut tx, account, platform).await?;
+        }
+        tx.commit().await.map_err(sqlx_error)
+    };
+    if let Err(err) = run.await {
+        tracing::warn!(code = err.code, "campaign rules after a sign-in failed");
+    }
+}
+
+// Staff
+
+fn bad_rule(problems: &[RuleProblem]) -> ApiError {
+    bad("bad_rule", rules::summary(problems))
+}
+
+fn view(row: &RuleRow) -> CampaignRule {
+    let text = |key: &str| row.doc.get(key).and_then(Value::as_str).map(str::to_owned);
+    CampaignRule {
+        id: row.id.clone(),
+        name: row.name.clone(),
+        event: row.event.clone(),
+        enabled: row.enabled,
+        once_per_account: row
+            .doc
+            .get("once_per_account")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        starts_at: text("starts_at"),
+        ends_at: text("ends_at"),
+        gives_campaign_id: row.gives_campaign.map(ids::to_text),
+        gives_trigger: row
+            .gives_trigger
+            .as_deref()
+            .and_then(CampaignTrigger::parse),
+        json: rules::pretty(&row.doc),
+        fired: u32::try_from(row.fired).unwrap_or(u32::MAX),
+        last_fired_at: row.last_fired_at.map(time),
+        created_at: time(row.created_at),
+        updated_at: time(row.updated_at),
+    }
+}
+
+async fn staff(
+    state: &AppState,
+    caller: &Caller,
+) -> ApiResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    let mut conn = errors::conn(state).await?;
+    require_any(&mut conn, caller, &[permissions::CAMPAIGNS_MANAGE]).await?;
+    Ok(conn)
+}
+
+/// Every rule, oldest first, with how many accounts it fired for. Needs `campaigns.manage`.
+pub async fn list(state: &AppState, caller: &Caller) -> ApiResult<Vec<CampaignRule>> {
+    let mut conn = staff(state, caller).await?;
+    let rows = db::list(&mut conn).await.map_err(db_error)?;
+    Ok(rows.iter().map(view).collect())
+}
+
+/// The events rules can listen to, their payload fields and operators, and a template each.
+/// Needs `campaigns.manage`.
+pub async fn catalog(state: &AppState, caller: &Caller) -> ApiResult<CampaignRuleCatalog> {
+    staff(state, caller).await?;
+    Ok(rules::catalog())
+}
+
+/// The campaign a rule names, as a row ID. A text that isn't an ID is a problem of the rule.
+fn campaign_id(rule: &Rule) -> Result<Option<Uuid>, Vec<RuleProblem>> {
+    match &rule.gives {
+        Gives::Campaign(text) => ids::from_text(text).map(Some).ok_or_else(|| {
+            vec![RuleProblem {
+                path: "gives.campaign".into(),
+                message: "No campaign has this id. Copy it from the campaign's row.".into(),
+            }]
+        }),
+        Gives::CampaignsWithTrigger(_) => Ok(None),
+    }
+}
+
+/// What staff should know before importing a rule that reads: what it replaces, and a campaign
+/// that doesn't exist.
+async fn notes(
+    conn: &mut PgConnection,
+    rule: &Rule,
+    campaign: Option<Uuid>,
+) -> ApiResult<Vec<String>> {
+    let mut out = Vec::new();
+    if let Some(id) = &rule.id
+        && let Some(old) = db::get(conn, id).await.map_err(db_error)?
+    {
+        out.push(format!(
+            "Replaces the rule \"{}\" (id {id}); the {} accounts it fired for keep their fires.",
+            old.name, old.fired
+        ));
+    }
+    if let Some(campaign) = campaign
+        && !db::campaign_exists(conn, campaign)
+            .await
+            .map_err(db_error)?
+    {
+        out.push("No campaign has this id yet: the rule gives nothing until one does.".into());
+    }
+    if !rule.enabled {
+        out.push("The rule is off (\"enabled\": false): it fires once switched on.".into());
+    }
+    Ok(out)
+}
+
+/// A dry run: the rule's problems with their paths, or its normalised form and notes. Needs
+/// `campaigns.manage`.
+pub async fn validate(
+    state: &AppState,
+    caller: &Caller,
+    json: &str,
+) -> ApiResult<CampaignRuleCheck> {
+    let mut conn = staff(state, caller).await?;
+    let checked = rules::parse(json).and_then(|rule| campaign_id(&rule).map(|c| (rule, c)));
+    Ok(match checked {
+        Err(problems) => CampaignRuleCheck {
+            ok: false,
+            problems,
+            json: None,
+            notes: Vec::new(),
+        },
+        Ok((rule, campaign)) => CampaignRuleCheck {
+            ok: true,
+            problems: Vec::new(),
+            json: Some(rules::pretty(&rule.to_json())),
+            notes: notes(&mut conn, &rule, campaign).await?,
+        },
+    })
+}
+
+/// Imports a rule: makes it, or replaces the rule with its id (whose fires stay). Without an
+/// id one is made. `bad_rule` lists every problem. Needs `campaigns.manage`. Audited.
+pub async fn import(state: &AppState, caller: &Caller, json: &str) -> ApiResult<CampaignRule> {
+    let mut rule = rules::parse(json).map_err(|p| bad_rule(&p))?;
+    let campaign = campaign_id(&rule).map_err(|p| bad_rule(&p))?;
+    let id = rule
+        .id
+        .clone()
+        .unwrap_or_else(|| ids::to_text(ids::new_id()).to_ascii_lowercase());
+    rule.id = Some(id.clone());
+    let doc = rule.to_json();
+    let mut conn = staff(state, caller).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let before = db::get(&mut tx, &id).await.map_err(db_error)?;
+    let gives_trigger = match &rule.gives {
+        Gives::CampaignsWithTrigger(t) => Some(t.as_str()),
+        Gives::Campaign(_) => None,
+    };
+    let made = db::put(
+        &mut tx,
+        &RuleFields {
+            id: &id,
+            name: &rule.name,
+            event: rule.event.name,
+            doc: &doc,
+            enabled: rule.enabled,
+            gives_campaign: campaign,
+            gives_trigger,
+        },
+        caller.account_id,
+    )
+    .await
+    .map_err(db_error)?;
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new(
+            if made {
+                "campaign_rule.created"
+            } else {
+                "campaign_rule.updated"
+            },
+            "campaign_rule",
+            &id,
+        )
+        .change(before.map(|b| b.doc), Some(doc)),
+    )
+    .await?;
+    let row = db::get(&mut tx, &id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(ApiError::internal)?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(view(&row))
+}
+
+/// Switches a rule on or off. Needs `campaigns.manage`. Audited.
+pub async fn set_enabled(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    enabled: bool,
+) -> ApiResult<CampaignRule> {
+    let mut conn = staff(state, caller).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let before = db::get(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    if before.enabled == enabled {
+        return Ok(view(&before));
+    }
+    db::set_enabled(&mut tx, id, enabled)
+        .await
+        .map_err(db_error)?;
+    let row = db::get(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new(
+            if enabled {
+                "campaign_rule.enabled"
+            } else {
+                "campaign_rule.disabled"
+            },
+            "campaign_rule",
+            id,
+        )
+        .change(Some(before.doc), Some(row.doc.clone())),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(view(&row))
+}
+
+/// Deletes a rule and its fires: accounts it opened a campaign for, and that haven't claimed
+/// it, lose the offer unless another rule opens it. False when it didn't exist. Needs
+/// `campaigns.manage`. Audited.
+pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
+    let mut conn = staff(state, caller).await?;
+    staff_rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let Some(before) = db::get(&mut tx, id).await.map_err(db_error)? else {
+        return Ok(false);
+    };
+    db::delete(&mut tx, id).await.map_err(db_error)?;
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new("campaign_rule.deleted", "campaign_rule", id).change(
+            Some(serde_json::json!({ "rule": before.doc, "fired": before.fired })),
+            None,
+        ),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(true)
+}

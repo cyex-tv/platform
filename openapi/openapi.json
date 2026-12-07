@@ -3422,6 +3422,7 @@
           "campaign_not_eligible",
           "bad_title",
           "bad_body",
+          "bad_rule",
           "bad_permissions",
           "unknown_permission",
           "role_name_taken",
@@ -4715,6 +4716,12 @@
             "group": "Shop",
             "meaning": "That text can't be used.",
             "when": "A campaign text longer than 300 characters or with hidden characters (400)."
+          },
+          {
+            "code": "bad_rule",
+            "group": "Shop",
+            "meaning": "That campaign trigger rule can't be used.",
+            "when": "Importing a trigger rule that isn't valid JSON, breaks the rule schema or names no campaign (400). The message lists each problem as `path: reason`; `validateCampaignRule` returns them as a list."
           },
           {
             "code": "bad_permissions",

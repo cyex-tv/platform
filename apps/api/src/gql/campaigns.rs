@@ -1,10 +1,11 @@
-//! GraphQL: campaigns (ADR 0056).
+//! GraphQL: campaigns (ADR 0056) and their trigger rules (ADR 0060).
 
 use async_graphql::{Context, Object, Result};
+use cyex_tv_shared::campaign_rules::{CampaignRule, CampaignRuleCatalog, CampaignRuleCheck};
 use cyex_tv_shared::model::{Campaign, CampaignInput, CampaignOffer, SubscriptionCheckout};
 
 use super::{api_error, caller, state};
-use crate::campaigns;
+use crate::{campaign_rules, campaigns};
 
 #[derive(Default)]
 pub struct CampaignQuery;
@@ -25,6 +26,38 @@ impl CampaignQuery {
     async fn my_campaign_offers(&self, ctx: &Context<'_>) -> Result<Vec<CampaignOffer>> {
         let caller = caller(ctx)?;
         campaigns::offers(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Every campaign trigger rule, oldest first, with how many accounts it fired for and when
+    /// it last did (ADR 0060). Needs `campaigns.manage`.
+    async fn campaign_rules(&self, ctx: &Context<'_>) -> Result<Vec<CampaignRule>> {
+        let caller = caller(ctx)?;
+        campaign_rules::list(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
+    /// What trigger rules can be written against: each event, its payload fields with their
+    /// types and operators, and a template. Needs `campaigns.manage`.
+    async fn campaign_rule_catalog(&self, ctx: &Context<'_>) -> Result<CampaignRuleCatalog> {
+        let caller = caller(ctx)?;
+        campaign_rules::catalog(state(ctx), caller)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Checks a trigger rule without saving it: every problem with its path, or the rule
+    /// normalised with notes (what it replaces, a campaign that doesn't exist yet). Needs
+    /// `campaigns.manage`.
+    async fn validate_campaign_rule(
+        &self,
+        ctx: &Context<'_>,
+        json: String,
+    ) -> Result<CampaignRuleCheck> {
+        let caller = caller(ctx)?;
+        campaign_rules::validate(state(ctx), caller, &json)
             .await
             .map_err(api_error)
     }
@@ -84,6 +117,38 @@ impl CampaignMutation {
     async fn dismiss_campaign_offer(&self, ctx: &Context<'_>, campaign_id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         campaigns::dismiss(state(ctx), caller, &campaign_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Imports a trigger rule from its JSON: makes it, or replaces the rule with its `id` (its
+    /// fires stay). `bad_rule` lists every problem as `path: reason`. Needs `campaigns.manage`.
+    async fn import_campaign_rule(&self, ctx: &Context<'_>, json: String) -> Result<CampaignRule> {
+        let caller = caller(ctx)?;
+        campaign_rules::import(state(ctx), caller, &json)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Switches a trigger rule on or off. Needs `campaigns.manage`.
+    async fn set_campaign_rule_enabled(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        enabled: bool,
+    ) -> Result<CampaignRule> {
+        let caller = caller(ctx)?;
+        campaign_rules::set_enabled(state(ctx), caller, &id, enabled)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Deletes a trigger rule and its fires: people it opened a campaign for who haven't
+    /// claimed it lose the offer, unless another rule opens it. False when it didn't exist.
+    /// Needs `campaigns.manage`.
+    async fn delete_campaign_rule(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
+        let caller = caller(ctx)?;
+        campaign_rules::delete(state(ctx), caller, &id)
             .await
             .map_err(api_error)
     }

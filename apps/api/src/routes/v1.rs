@@ -195,6 +195,15 @@ async fn callback(
         linked = finished.linked,
         "signed in"
     );
+    // Campaign trigger rules on `account.created` and `account.linked` (ADR 0060).
+    crate::campaign_rules::after_sign_in(
+        &state,
+        finished.account_id,
+        &platform.to_string(),
+        finished.created,
+        finished.linked,
+    )
+    .await;
     found(&finished.location, &finished.set_cookies)
 }
 

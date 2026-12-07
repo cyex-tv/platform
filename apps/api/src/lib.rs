@@ -11,6 +11,7 @@ pub mod account;
 pub mod activity;
 pub mod admin;
 pub mod avatars;
+pub mod campaign_rules;
 pub mod campaigns;
 pub mod catalog;
 pub mod cdn_purge;

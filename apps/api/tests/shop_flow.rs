@@ -5797,6 +5797,18 @@ impl World {
         .execute(&mut *conn)
         .await
         .unwrap();
+        // The event the import raises for that emote (ADR 0060), as `import_one` does.
+        cyex_tv_api::campaign_rules::emotes_imported(&mut conn, account, import, "7tv", false)
+            .await
+            .unwrap();
+    }
+
+    /// The event an upload to `account` raises (ADR 0060), as the upload does.
+    async fn uploaded(&self, account: Uuid) -> Vec<String> {
+        let mut conn = self.db.conn().await;
+        cyex_tv_api::campaign_rules::emotes_uploaded(&mut conn, account, false, false)
+            .await
+            .unwrap()
     }
 
     async fn revoke_jobs(&self) -> Vec<Value> {
@@ -5808,6 +5820,275 @@ impl World {
         .await
         .unwrap()
     }
+}
+
+// Campaign trigger rules (ADR 0060).
+
+const RULES: &str = "{ campaignRules { id name event enabled oncePerAccount givesCampaignId
+    givesTrigger json fired lastFiredAt } }";
+const CATALOG: &str = "{ campaignRuleCatalog { version events { name template
+    fields { name kind ops values } } } }";
+const VALIDATE: &str = "query($j: String!) { validateCampaignRule(json: $j) {
+    ok problems { path message } json notes } }";
+const IMPORT_RULE: &str = "mutation($j: String!) { importCampaignRule(json: $j) {
+    id name event enabled fired json } }";
+const SET_RULE: &str = "mutation($id: String!, $on: Boolean!) {
+    setCampaignRuleEnabled(id: $id, enabled: $on) { id enabled } }";
+const DELETE_RULE: &str = "mutation($id: String!) { deleteCampaignRule(id: $id) }";
+
+fn rules_campaign(name: &str) -> Value {
+    let mut input = campaign_input(name);
+    input["input"]["trigger"] = json!("RULES");
+    input
+}
+
+fn upload_rule(id: &str, campaign: &str, min: i64, enabled: bool) -> String {
+    json!({
+        "version": 1, "id": id, "name": format!("Uploads {min}+"), "event": "emotes.uploaded",
+        "when": [{ "field": "uploads_total", "op": "gte", "value": min }],
+        "gives": { "campaign": campaign }, "once_per_account": false, "enabled": enabled,
+    })
+    .to_string()
+}
+
+fn offered(r: &Value) -> Vec<String> {
+    r["data"]["myCampaignOffers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{r}"))
+        .iter()
+        .map(|o| o["campaignId"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_seeded_import_rule_opens_import_campaigns_as_the_old_trigger_did() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("851", &["campaigns.manage"]).await;
+    let fan = w.user("852").await;
+    let late = w.user("853").await;
+
+    // The old trigger is a rule now, on, listening to imports.
+    let r = w.gql(Some(&staff), RULES, json!({})).await;
+    let rules = r["data"]["campaignRules"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(rules.len(), 1, "{r}");
+    assert_eq!(rules[0]["id"], "emote-import");
+    assert_eq!(rules[0]["event"], "emotes.imported");
+    assert_eq!(rules[0]["enabled"], true);
+    assert_eq!(rules[0]["givesTrigger"], "EMOTE_IMPORT");
+    let doc: Value = serde_json::from_str(rules[0]["json"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        doc["when"],
+        json!([{ "field": "imported_total", "op": "gte", "value": 1 }])
+    );
+    let r = w.gql(Some(&fan), RULES, json!({})).await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    let r = w
+        .gql(Some(&staff), CREATE_CAMPAIGN, campaign_input("December"))
+        .await;
+    let id = r["data"]["createCampaign"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Before an import: nothing offered, a claim refused. After one: offered, counted once.
+    assert!(offered(&w.gql(Some(&fan), OFFERS, json!({})).await).is_empty());
+    let r = w.gql(Some(&fan), CLAIM, json!({ "c": id })).await;
+    assert_eq!(code(&r), "campaign_not_eligible", "{r}");
+    w.imported(fan.id).await;
+    w.imported(fan.id).await;
+    let r = w.gql(Some(&fan), OFFERS, json!({})).await;
+    assert_eq!(offered(&r), std::slice::from_ref(&id));
+    assert_eq!(r["data"]["myCampaignOffers"][0]["state"], "ELIGIBLE");
+    let r = w.gql(Some(&staff), RULES, json!({})).await;
+    assert_eq!(
+        r["data"]["campaignRules"][0]["fired"], 1,
+        "once per account: {r}"
+    );
+
+    // Switched off, it fires for nobody new; who it fired for keeps the offer.
+    let r = w
+        .gql(
+            Some(&staff),
+            SET_RULE,
+            json!({ "id": "emote-import", "on": false }),
+        )
+        .await;
+    assert_eq!(r["data"]["setCampaignRuleEnabled"]["enabled"], false, "{r}");
+    assert_eq!(w.audits("campaign_rule.disabled").await.len(), 1);
+    w.imported(late.id).await;
+    assert!(offered(&w.gql(Some(&late), OFFERS, json!({})).await).is_empty());
+    assert_eq!(
+        offered(&w.gql(Some(&fan), OFFERS, json!({})).await),
+        std::slice::from_ref(&id)
+    );
+    w.gql(
+        Some(&staff),
+        SET_RULE,
+        json!({ "id": "emote-import", "on": true }),
+    )
+    .await;
+    w.imported(late.id).await;
+    assert_eq!(
+        offered(&w.gql(Some(&late), OFFERS, json!({})).await),
+        std::slice::from_ref(&id)
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn an_imported_rule_fires_on_its_event_and_a_disabled_one_doesnt() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let staff = w.staff("855", &["campaigns.manage"]).await;
+    let fan = w.user("856").await;
+    let mut ids = Vec::new();
+    for name in ["Uploaders", "Later", "Busy"] {
+        let r = w
+            .gql(Some(&staff), CREATE_CAMPAIGN, rules_campaign(name))
+            .await;
+        ids.push(
+            r["data"]["createCampaign"]["id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{r}"))
+                .to_owned(),
+        );
+    }
+
+    // The catalog lists every event with a template.
+    let r = w.gql(Some(&staff), CATALOG, json!({})).await;
+    let events = r["data"]["campaignRuleCatalog"]["events"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{r}"));
+    assert!(events.iter().any(|e| e["name"] == "emotes.uploaded"));
+    assert!(events.iter().all(|e| {
+        e["template"]
+            .as_str()
+            .unwrap()
+            .contains("PASTE_CAMPAIGN_ID")
+    }));
+
+    // A dry run lists every problem with its path, and notes on a good rule; nothing is saved.
+    let bad = json!({ "version": 1, "name": "x", "event": "emotes.uploaded",
+        "when": [{ "field": "animated", "op": "gte", "value": 1 }], "gives": {}, "color": 1 });
+    let r = w
+        .gql(Some(&staff), VALIDATE, json!({ "j": bad.to_string() }))
+        .await;
+    let check = &r["data"]["validateCampaignRule"];
+    assert_eq!(check["ok"], false, "{r}");
+    let paths: Vec<&str> = check["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["color", "when[0].op", "gives"], "{r}");
+    let r = w
+        .gql(
+            Some(&staff),
+            VALIDATE,
+            json!({ "j": upload_rule("uploads", &ids[0], 1, true) }),
+        )
+        .await;
+    assert_eq!(r["data"]["validateCampaignRule"]["ok"], true, "{r}");
+    let r = w.gql(Some(&staff), RULES, json!({})).await;
+    assert_eq!(
+        r["data"]["campaignRules"].as_array().unwrap().len(),
+        1,
+        "a dry run saves nothing"
+    );
+    let r = w
+        .gql(
+            Some(&fan),
+            VALIDATE,
+            json!({ "j": upload_rule("uploads", &ids[0], 1, true) }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+
+    // Import: a bad rule is refused with every problem; good ones are made.
+    let r = w
+        .gql(Some(&staff), IMPORT_RULE, json!({ "j": bad.to_string() }))
+        .await;
+    assert_eq!(code(&r), "bad_rule", "{r}");
+    assert!(
+        r["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("when[0].op:"),
+        "{r}"
+    );
+    for (rule, id, min, on) in [
+        ("uploads", &ids[0], 1, true),
+        ("later", &ids[1], 1, false),
+        ("busy", &ids[2], 5, true),
+    ] {
+        let r = w
+            .gql(
+                Some(&staff),
+                IMPORT_RULE,
+                json!({ "j": upload_rule(rule, id, min, on) }),
+            )
+            .await;
+        assert_eq!(r["data"]["importCampaignRule"]["id"], rule, "{r}");
+    }
+    assert_eq!(w.audits("campaign_rule.created").await.len(), 3);
+
+    // An upload fires the rule that's on and whose condition holds: not the one that's off,
+    // not the one wanting five uploads.
+    assert!(offered(&w.gql(Some(&fan), OFFERS, json!({})).await).is_empty());
+    assert_eq!(w.uploaded(fan.id).await, ["uploads"]);
+    assert_eq!(
+        offered(&w.gql(Some(&fan), OFFERS, json!({})).await),
+        std::slice::from_ref(&ids[0])
+    );
+    // Not once per account: it counts again.
+    assert_eq!(w.uploaded(fan.id).await, ["uploads"]);
+    {
+        let mut conn = w.db.conn().await;
+        let n = cyex_tv_db::campaign_rules::fired_count(&mut conn, "uploads", fan.id)
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
+    }
+
+    // Switched on, the other rule fires too; replaced by id, a rule keeps its fires.
+    let r = w
+        .gql(Some(&staff), SET_RULE, json!({ "id": "later", "on": true }))
+        .await;
+    assert_eq!(r["data"]["setCampaignRuleEnabled"]["enabled"], true, "{r}");
+    assert_eq!(w.audits("campaign_rule.enabled").await.len(), 1);
+    assert_eq!(w.uploaded(fan.id).await, ["later", "uploads"]);
+    let r = w
+        .gql(
+            Some(&staff),
+            IMPORT_RULE,
+            json!({ "j": upload_rule("uploads", &ids[0], 2, true) }),
+        )
+        .await;
+    assert_eq!(r["data"]["importCampaignRule"]["fired"], 1, "{r}");
+    assert_eq!(w.audits("campaign_rule.updated").await.len(), 1);
+
+    // Deleted, its fires go: the offer it opened is gone for those who didn't claim it.
+    let r = w
+        .gql(Some(&staff), DELETE_RULE, json!({ "id": "uploads" }))
+        .await;
+    assert_eq!(r["data"]["deleteCampaignRule"], true, "{r}");
+    assert_eq!(w.audits("campaign_rule.deleted").await.len(), 1);
+    assert_eq!(
+        offered(&w.gql(Some(&fan), OFFERS, json!({})).await),
+        std::slice::from_ref(&ids[1])
+    );
+    let r = w
+        .gql(Some(&staff), DELETE_RULE, json!({ "id": "uploads" }))
+        .await;
+    assert_eq!(r["data"]["deleteCampaignRule"], false, "{r}");
+    w.db.close().await;
 }
 
 #[tokio::test]

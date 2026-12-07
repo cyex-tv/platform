@@ -302,6 +302,44 @@ async fn a_png_becomes_a_pending_emote_with_a_job() {
 }
 
 #[tokio::test]
+async fn an_upload_fires_the_campaign_rules_listening_to_uploads() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let alice = w.user("1").await;
+    // A rule on the first upload, counted every time it holds (ADR 0060).
+    let doc = json!({
+        "version": 1, "id": "first-upload", "name": "First upload", "event": "emotes.uploaded",
+        "when": [{ "field": "uploads_total", "op": "eq", "value": 1 },
+                 { "field": "by_editor", "op": "eq", "value": false }],
+        "gives": { "campaigns_with_trigger": "emote_import" }, "once_per_account": false,
+        "starts_at": null, "ends_at": null, "enabled": true,
+    });
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO campaign_rules (id, name, event, doc, enabled, gives_trigger)
+             VALUES ('first-upload', 'First upload', 'emotes.uploaded', $1, true, 'emote_import')",
+        )
+        .bind(&doc)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let r = w.upload(&alice, "alicePog", &png(112, 112, 7)).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.body);
+    let r = w.upload(&alice, "aliceTwo", &png(112, 112, 9)).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{:?}", r.body);
+    assert_eq!(
+        w.count("SELECT coalesce(sum(fired_count), 0)::bigint FROM campaign_rule_fires WHERE rule_id = 'first-upload'")
+            .await,
+        1,
+        "only the first upload holds"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn flags_can_be_set_at_upload() {
     let Some(w) = World::new(true).await else {
         return;
