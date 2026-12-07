@@ -249,6 +249,8 @@ pub struct Item {
     pub reward_id: Uuid,
     pub kind: CosmeticKind,
     pub cosmetic_id: Uuid,
+    /// Kept out of "This month's cosmetics" on the hub; the reward still gives it.
+    pub hidden: bool,
 }
 
 fn months_error(err: sqlx::Error) -> DbError {
@@ -284,8 +286,8 @@ pub async fn get(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<RewardRow
 
 /// Every reward's badges and paints (or one reward's), in the order they were added.
 pub async fn items(conn: &mut PgConnection, reward: Option<Uuid>) -> DbResult<Vec<Item>> {
-    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT reward_id, badge_id, paint_id FROM subscriber_reward_items
+    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, bool)> = sqlx::query_as(
+        "SELECT reward_id, badge_id, paint_id, NOT in_hub FROM subscriber_reward_items
           WHERE $1::uuid IS NULL OR reward_id = $1
           ORDER BY added_at, badge_id NULLS LAST, paint_id",
     )
@@ -294,16 +296,18 @@ pub async fn items(conn: &mut PgConnection, reward: Option<Uuid>) -> DbResult<Ve
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(reward_id, badge, paint)| match (badge, paint) {
+        .filter_map(|(reward_id, badge, paint, hidden)| match (badge, paint) {
             (Some(id), _) => Some(Item {
                 reward_id,
                 kind: CosmeticKind::Badge,
                 cosmetic_id: id,
+                hidden,
             }),
             (None, Some(id)) => Some(Item {
                 reward_id,
                 kind: CosmeticKind::Paint,
                 cosmetic_id: id,
+                hidden,
             }),
             _ => None,
         })
@@ -428,6 +432,32 @@ pub async fn set_items(
         .map_err(months_error)?;
     }
     Ok(())
+}
+
+/// Hides or shows one item of a reward in "This month's cosmetics". False when the reward
+/// doesn't hold it.
+pub async fn set_item_hidden(
+    conn: &mut PgConnection,
+    reward: Uuid,
+    kind: CosmeticKind,
+    cosmetic: Uuid,
+    hidden: bool,
+) -> DbResult<bool> {
+    let (badge, paint) = match kind {
+        CosmeticKind::Badge => (Some(cosmetic), None),
+        CosmeticKind::Paint => (None, Some(cosmetic)),
+    };
+    let done = sqlx::query(
+        "UPDATE subscriber_reward_items SET in_hub = $4
+          WHERE reward_id = $1 AND (badge_id = $2 OR paint_id = $3)",
+    )
+    .bind(reward)
+    .bind(badge)
+    .bind(paint)
+    .bind(!hidden)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
 }
 
 /// Removes a reward. What it gave stays (the records lose their reward). False when it didn't

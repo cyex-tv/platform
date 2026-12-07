@@ -464,6 +464,10 @@ pub struct SubscriberRewardItem {
     pub badge: Option<Badge>,
     /// The paint, for its swatch (`kind` paint).
     pub paint: Option<Paint>,
+    /// Kept out of "This month's cosmetics" on the subscription hub (a founder badge, say). The
+    /// reward still gives it. Lists on the hub never carry hidden items.
+    #[serde(default)]
+    pub hidden_in_hub: bool,
 }
 
 /// A bundle of badges and paints given to subscribers with at least `minMonths` of subscribed
@@ -653,6 +657,15 @@ pub struct SubscriberProgress {
     /// step reached's (launched ones only). Empty when not subscribed.
     #[serde(default)]
     pub current_cosmetics: Vec<SubscriberRewardItem>,
+    /// The highest launched step at or below `months`; null below the first step.
+    #[serde(default)]
+    pub reached_step: Option<u32>,
+    /// The cosmetics of `reachedStep`, items kept out of the hub left out.
+    #[serde(default)]
+    pub reached_cosmetics: Vec<SubscriberRewardItem>,
+    /// The cosmetics of `nextStep`, items kept out of the hub left out.
+    #[serde(default)]
+    pub next_cosmetics: Vec<SubscriberRewardItem>,
 }
 
 // Event gift goals (ADR 0053)

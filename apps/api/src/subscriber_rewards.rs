@@ -228,6 +228,7 @@ async fn reward_views(
                                 id,
                                 badge: Some(b.clone()),
                                 paint: None,
+                                hidden_in_hub: i.hidden,
                             })
                         }
                         CosmeticKind::Paint => {
@@ -238,6 +239,7 @@ async fn reward_views(
                                 id,
                                 badge: None,
                                 paint: Some(p.clone()),
+                                hidden_in_hub: i.hidden,
                             })
                         }
                     }
@@ -388,22 +390,35 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
         .map_err(db_error)?;
     let steps = db::launched_steps(&mut conn).await.map_err(db_error)?;
     let next_step = steps.iter().copied().find(|s| *s > months);
+    let reached_step = steps.iter().copied().rfind(|s| *s <= months);
     let seconds = subscriptions::subscribed_seconds(&mut conn, caller.account_id)
         .await
         .map_err(db_error)?;
-    let current_cosmetics = if subscribed {
-        current_cosmetics(state, &mut conn, months).await?
-    } else {
-        Vec::new()
-    };
+    let lists = hub_lists(state, &mut conn, months, reached_step, next_step).await?;
     Ok(SubscriberProgress {
         subscribed,
         months,
         steps,
         next_step,
         total_days: u32::try_from(seconds / 86_400).unwrap_or(0),
-        current_cosmetics,
+        current_cosmetics: if subscribed {
+            lists.current
+        } else {
+            Vec::new()
+        },
+        reached_step,
+        reached_cosmetics: lists.reached,
+        next_cosmetics: lists.next,
     })
+}
+
+/// The launched rewards of one month step, among those still giving at `now`.
+pub fn step_rewards(launched: &[RewardRow], step: u32, now: DateTime<Utc>) -> Vec<Uuid> {
+    launched
+        .iter()
+        .filter(|r| r.open_at(now) && u32::try_from(r.min_months) == Ok(step))
+        .map(|r| r.id)
+        .collect()
 }
 
 /// The launched rewards "this month" is about, among those still giving at `now`: the
@@ -420,23 +435,51 @@ pub fn current_steps(launched: &[RewardRow], months: u32, now: DateTime<Utc>) ->
     base.chain(top).collect()
 }
 
-/// The cosmetics of [`current_steps`], as the rewards list them.
-async fn current_cosmetics(
+/// The items of these rewards that the hub lists: the ones staff kept out are left out (the
+/// reward still gives them).
+pub fn shown(items: &[db::Item], rewards: &[Uuid]) -> Vec<db::Item> {
+    items
+        .iter()
+        .filter(|i| !i.hidden && rewards.contains(&i.reward_id))
+        .copied()
+        .collect()
+}
+
+/// What the hub lists for one account.
+struct HubLists {
+    current: Vec<SubscriberRewardItem>,
+    reached: Vec<SubscriberRewardItem>,
+    next: Vec<SubscriberRewardItem>,
+}
+
+/// This month's cosmetics ([`current_steps`]) and the cosmetics of the reached and the next
+/// step, as the rewards list them, hidden items left out.
+async fn hub_lists(
     state: &AppState,
     conn: &mut PgConnection,
     months: u32,
-) -> ApiResult<Vec<SubscriberRewardItem>> {
+    reached_step: Option<u32>,
+    next_step: Option<u32>,
+) -> ApiResult<HubLists> {
     let rows = db::list(conn).await.map_err(db_error)?;
-    let wanted = current_steps(&rows, months, Utc::now());
-    if wanted.is_empty() {
-        return Ok(Vec::new());
-    }
-    let items: Vec<_> = db::items(conn, None)
-        .await
-        .map_err(db_error)?
-        .into_iter()
-        .filter(|i| wanted.contains(&i.reward_id))
+    let now = Utc::now();
+    let current = current_steps(&rows, months, now);
+    let reached = reached_step.map_or_else(Vec::new, |s| step_rewards(&rows, s, now));
+    let next = next_step.map_or_else(Vec::new, |s| step_rewards(&rows, s, now));
+    let all: Vec<Uuid> = current
+        .iter()
+        .chain(&reached)
+        .chain(&next)
+        .copied()
         .collect();
+    if all.is_empty() {
+        return Ok(HubLists {
+            current: Vec::new(),
+            reached: Vec::new(),
+            next: Vec::new(),
+        });
+    }
+    let items = shown(&db::items(conn, None).await.map_err(db_error)?, &all);
     let of = |k: CosmeticKind| -> Vec<Uuid> {
         items
             .iter()
@@ -451,34 +494,44 @@ async fn current_cosmetics(
         Some(&of(CosmeticKind::Paint)),
     )
     .await?;
-    Ok(items
-        .iter()
-        .filter_map(|i| {
-            let id = ids::to_text(i.cosmetic_id);
-            match i.kind {
-                CosmeticKind::Badge => {
-                    let b = badges.iter().find(|b| b.id == id)?;
-                    Some(SubscriberRewardItem {
-                        kind: i.kind,
-                        name: b.name.clone(),
-                        id,
-                        badge: Some(b.clone()),
-                        paint: None,
-                    })
+    let views = |wanted: &[Uuid]| -> Vec<SubscriberRewardItem> {
+        items
+            .iter()
+            .filter(|i| wanted.contains(&i.reward_id))
+            .filter_map(|i| {
+                let id = ids::to_text(i.cosmetic_id);
+                match i.kind {
+                    CosmeticKind::Badge => {
+                        let b = badges.iter().find(|b| b.id == id)?;
+                        Some(SubscriberRewardItem {
+                            kind: i.kind,
+                            name: b.name.clone(),
+                            id,
+                            badge: Some(b.clone()),
+                            paint: None,
+                            hidden_in_hub: false,
+                        })
+                    }
+                    CosmeticKind::Paint => {
+                        let p = paints.iter().find(|p| p.id == id)?;
+                        Some(SubscriberRewardItem {
+                            kind: i.kind,
+                            name: p.name.clone(),
+                            id,
+                            badge: None,
+                            paint: Some(p.clone()),
+                            hidden_in_hub: false,
+                        })
+                    }
                 }
-                CosmeticKind::Paint => {
-                    let p = paints.iter().find(|p| p.id == id)?;
-                    Some(SubscriberRewardItem {
-                        kind: i.kind,
-                        name: p.name.clone(),
-                        id,
-                        badge: None,
-                        paint: Some(p.clone()),
-                    })
-                }
-            }
-        })
-        .collect())
+            })
+            .collect()
+    };
+    Ok(HubLists {
+        current: views(&current),
+        reached: views(&reached),
+        next: views(&next),
+    })
 }
 
 // Writes
@@ -778,6 +831,65 @@ pub async fn end_now(state: &AppState, caller: &Caller, id: &str) -> ApiResult<S
     reward_view(state, &mut conn, id).await
 }
 
+/// Hides one item of a reward from "This month's cosmetics" on the hub, or shows it again. The
+/// reward still gives it. Needs `cosmetics.subscriber_rewards`. Audited.
+pub async fn set_item_hidden(
+    state: &AppState,
+    caller: &Caller,
+    reward: &str,
+    kind: CosmeticKind,
+    cosmetic: &str,
+    hidden: bool,
+) -> ApiResult<SubscriberReward> {
+    let id = parse_id(reward)?;
+    let cosmetic_id = parse_id(cosmetic)?;
+    let mut conn = errors::conn(state).await?;
+    require_any(
+        &mut conn,
+        caller,
+        &[permissions::COSMETICS_SUBSCRIBER_REWARDS],
+    )
+    .await?;
+    crate::cosmetics::rate_limited(state, caller)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let held = db::items(&mut tx, Some(id)).await.map_err(db_error)?;
+    let item = held
+        .iter()
+        .find(|i| i.kind == kind && i.cosmetic_id == cosmetic_id)
+        .ok_or_else(not_found)?;
+    if item.hidden != hidden {
+        db::set_item_hidden(&mut tx, id, kind, cosmetic_id, hidden)
+            .await
+            .map_err(db_error)?
+            .then_some(())
+            .ok_or_else(not_found)?;
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new(
+                "subscriber_reward.item_hidden",
+                "subscriber_reward",
+                &ids::to_text(id),
+            )
+            .change(
+                Some(json!({
+                    "kind": kind.as_str(),
+                    "cosmetic_id": ids::to_text(cosmetic_id),
+                    "hidden_in_hub": item.hidden,
+                })),
+                Some(json!({
+                    "kind": kind.as_str(),
+                    "cosmetic_id": ids::to_text(cosmetic_id),
+                    "hidden_in_hub": hidden,
+                })),
+            ),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    reward_view(state, &mut conn, id).await
+}
+
 fn busy() -> ApiError {
     conflict(
         "reward_run_busy",
@@ -1022,6 +1134,46 @@ mod tests {
         twin.ends_at = Some(now + chrono::Duration::days(3));
         timed.push(twin);
         assert_eq!(current_steps(&timed, 40, now), ids(&[1, 3, 6]));
+    }
+
+    #[test]
+    fn the_hub_lists_leave_out_hidden_items_and_other_steps() {
+        let now = Utc::now();
+        let row = |n: u128, min_months: i32| cyex_tv_db::subscriber_rewards::RewardRow {
+            id: Uuid::from_u128(n),
+            min_months,
+            note: None,
+            launch_at: None,
+            launched_at: Some(now),
+            created_by: None,
+            created_at: now,
+            updated_at: now,
+            ends_at: None,
+        };
+        let item = |reward: u128, cosmetic: u128, hidden: bool| db::Item {
+            reward_id: Uuid::from_u128(reward),
+            kind: CosmeticKind::Badge,
+            cosmetic_id: Uuid::from_u128(cosmetic),
+            hidden,
+        };
+        let rows = [row(1, 0), row(2, 3), row(3, 6)];
+        assert_eq!(step_rewards(&rows, 3, now), vec![Uuid::from_u128(2)]);
+        assert!(step_rewards(&rows, 4, now).is_empty());
+        let mut ended = rows.to_vec();
+        ended[1].ends_at = Some(now - chrono::Duration::hours(1));
+        assert!(step_rewards(&ended, 3, now).is_empty());
+        let items = [
+            item(1, 10, true),
+            item(2, 11, false),
+            item(2, 12, true),
+            item(3, 13, false),
+        ];
+        let got = shown(&items, &[Uuid::from_u128(1), Uuid::from_u128(2)]);
+        assert_eq!(
+            got,
+            vec![items[1]],
+            "hidden and other rewards' items stay out"
+        );
     }
 
     #[test]

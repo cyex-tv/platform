@@ -724,3 +724,178 @@ async fn a_kept_end_must_still_come_after_a_moved_start() {
     assert!(r["errors"].is_null(), "{r}");
     w.db.close().await;
 }
+
+const HIDE: &str = "mutation($r: String!, $k: CosmeticKind!, $c: String!, $h: Boolean!) {
+    setSubscriberRewardItemHidden(rewardId: $r, kind: $k, cosmeticId: $c, hidden: $h) {
+        id items { kind id hiddenInHub } } }";
+const PROGRESS: &str = "{ mySubscriberProgress { months steps nextStep reachedStep
+    currentCosmetics { id hiddenInHub } reachedCosmetics { id } nextCosmetics { id } } }";
+
+fn ids_of(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn hidden_items_stay_out_of_the_hub_lists_and_the_ladder_shows_two_steps() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .staff(
+            "961",
+            &[
+                "cosmetics.subscriber_rewards",
+                "codes.manage",
+                "subscriptions.grant",
+            ],
+        )
+        .await;
+    let fan = w.user("962").await;
+    let founder = w.badge("Founder").await;
+    let welcome = w.badge("Welcome").await;
+    let first = w.badge("First month").await;
+    let third = w.badge("Third month").await;
+    let third_secret = w.badge("Third secret").await;
+    let create = |months: u32, items: &[&String]| {
+        let list: Vec<Value> = items
+            .iter()
+            .map(|id| json!({ "kind": "BADGE", "id": id }))
+            .collect();
+        json!({ "input": { "minMonths": months, "items": list, "launch": "NOW" } })
+    };
+    let mut rewards = Vec::new();
+    for (months, items) in [
+        (0, vec![&founder, &welcome]),
+        (1, vec![&first]),
+        (3, vec![&third, &third_secret]),
+    ] {
+        let r = w.gql(&staff, CREATE, create(months, &items)).await;
+        assert!(r["errors"].is_null(), "{r}");
+        rewards.push(
+            r["data"]["createSubscriberReward"]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+
+    // Only staff with the permission hide an item; one the reward doesn't hold isn't found.
+    let hide = |r: &str, c: &String, h: bool| json!({ "r": r, "k": "BADGE", "c": c, "h": h });
+    let denied = w.gql(&fan, HIDE, hide(&rewards[0], &founder, true)).await;
+    assert_eq!(code(&denied), "forbidden", "{denied}");
+    let missing = w.gql(&staff, HIDE, hide(&rewards[1], &founder, true)).await;
+    assert_eq!(code(&missing), "not_found", "{missing}");
+    for (reward, badge) in [(&rewards[0], &founder), (&rewards[2], &third_secret)] {
+        let r = w.gql(&staff, HIDE, hide(reward, badge, true)).await;
+        assert!(r["errors"].is_null(), "{r}");
+        let items = r["data"]["setSubscriberRewardItemHidden"]["items"]
+            .as_array()
+            .unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|i| i["id"] == badge.as_str() && i["hiddenInHub"] == true),
+            "{r}"
+        );
+    }
+    // Hiding it again changes nothing and writes no second audit row.
+    let again = w.gql(&staff, HIDE, hide(&rewards[0], &founder, true)).await;
+    assert!(again["errors"].is_null(), "{again}");
+    let mut conn = w.db.conn().await;
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'subscriber_reward.item_hidden'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!(audits, 2);
+
+    // A subscriber with a month and a bit.
+    let r = w
+        .gql(
+            &staff,
+            "mutation($input: CodeBatchInput!) { createCodeBatch(input: $input) { codes } }",
+            json!({ "input": { "name": "Days", "prefix": "", "count": 1, "subscriptionDays": 60, "skipCheckout": true } }),
+        )
+        .await;
+    let c = r["data"]["createCodeBatch"]["codes"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = w.gql(&fan, REDEEM, json!({ "code": c })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.sql(
+        "UPDATE account_subscriptions SET starts_at = now() - interval '40 days', ends_at = now() + interval '20 days' WHERE account_id = $1",
+        fan.id,
+    )
+    .await;
+    let p = w.gql(&fan, PROGRESS, json!({})).await;
+    let p = &p["data"]["mySubscriberProgress"];
+    assert_eq!(p["months"], 1, "{p}");
+    assert_eq!(p["reachedStep"], 1, "{p}");
+    assert_eq!(p["nextStep"], 3, "{p}");
+    // This month: the every-subscriber reward without the hidden founder badge, and step 1.
+    assert_eq!(
+        ids_of(&p["currentCosmetics"]),
+        vec![welcome.as_str(), first.as_str()],
+        "{p}"
+    );
+    assert_eq!(ids_of(&p["reachedCosmetics"]), vec![first.as_str()], "{p}");
+    assert_eq!(ids_of(&p["nextCosmetics"]), vec![third.as_str()], "{p}");
+
+    // The reward itself still gives the hidden badge, and the board lists it, marked.
+    let board = w
+        .gql(
+            &staff,
+            "{ subscriberRewards { rewards { minMonths items { id hiddenInHub } } } }",
+            json!({}),
+        )
+        .await;
+    let step0 = board["data"]["subscriberRewards"]["rewards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["minMonths"] == 0)
+        .unwrap();
+    assert!(
+        step0["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == founder.as_str() && i["hiddenInHub"] == true),
+        "{board}"
+    );
+
+    // Showing it again brings it back, and a hidden item survives a save of the list.
+    let r = w
+        .gql(&staff, HIDE, hide(&rewards[0], &founder, false))
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let p = w.gql(&fan, PROGRESS, json!({})).await;
+    assert_eq!(
+        ids_of(&p["data"]["mySubscriberProgress"]["currentCosmetics"]),
+        vec![founder.as_str(), welcome.as_str(), first.as_str()],
+        "{p}"
+    );
+    let r = w
+        .gql(
+            &staff,
+            UPDATE,
+            json!({ "id": rewards[2], "input": { "minMonths": 3,
+                "items": [{ "kind": "BADGE", "id": third }, { "kind": "BADGE", "id": third_secret }] } }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let p = w.gql(&fan, PROGRESS, json!({})).await;
+    assert_eq!(
+        ids_of(&p["data"]["mySubscriberProgress"]["nextCosmetics"]),
+        vec![third.as_str()],
+        "{p}"
+    );
+    w.db.close().await;
+}

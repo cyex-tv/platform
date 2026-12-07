@@ -20,7 +20,7 @@ const billing = (over: Partial<HubBilling> = {}): HubBilling => ({
   giftOffers: [{ kind: 'MONTH', months: 1, days: 30, priceCents: 399, currency: 'USD' }],
   ...over,
 });
-const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], ...over });
+const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], ...over });
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({
   id: 'g' + Math.random(),
   kind: 'MONTH',
@@ -122,14 +122,23 @@ describe('prices and wording', () => {
 });
 
 describe('the month ladder', () => {
-  it('marks reached steps and the next one, once each', () => {
-    const rungs = ladder({ months: 4, steps: [3, 0, 6, 3], nextStep: 6 });
-    expect(rungs.map((r) => [r.months, r.label, r.reached, r.next])).toEqual([
-      [0, 'Every subscriber', true, false],
-      [3, '3 months', true, false],
-      [6, '6 months', false, true],
-    ]);
-    expect(ladder({ months: 0, steps: [1], nextStep: 1 })[0].label).toBe('1 month');
+  const cos = (id: string) => ({ kind: 'BADGE' as const, id, name: id, badge: null, paint: null });
+  it('shows only the step you have and the next one, with their cosmetics', () => {
+    const l = ladder(progress({ months: 4, steps: [0, 3, 6, 12], nextStep: 6, reachedStep: 3, reachedCosmetics: [cos('a')], nextCosmetics: [cos('b'), cos('c')] }));
+    expect(l.have).toMatchObject({ months: 3, label: '3 months', reached: true });
+    expect(l.have.cosmetics.map((c) => c.id)).toEqual(['a']);
+    expect(l.next).toMatchObject({ months: 6, label: '6 months', reached: false });
+    expect(l.next?.cosmetics.map((c) => c.id)).toEqual(['b', 'c']);
+  });
+  it('reads "Every subscriber" below the first step and "1 month" for a single one', () => {
+    expect(ladder(progress({ reachedStep: null, nextStep: 1 })).have.label).toBe('Every subscriber');
+    expect(ladder(progress({ reachedStep: 0, nextStep: 1 })).have.label).toBe('Every subscriber');
+    expect(ladder(progress({ reachedStep: 0, nextStep: 1 })).next?.label).toBe('1 month');
+  });
+  it('has no next row once every step is reached', () => {
+    const l = ladder(progress({ months: 20, steps: [0, 12], nextStep: null, reachedStep: 12, reachedCosmetics: [cos('a')] }));
+    expect(l.next).toBeNull();
+    expect(l.have.label).toBe('12 months');
   });
   it('measures progress between the last reached step and the next', () => {
     expect(stepProgress({ months: 3, steps: [0, 3, 6], nextStep: 6 })).toBe(0);

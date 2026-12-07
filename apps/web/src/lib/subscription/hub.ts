@@ -2,7 +2,7 @@
 // tested): which of the twelve situations of the plan this is, and the facts each one shows.
 import { count, date, dateTime } from '$lib/format';
 import { price } from '$lib/shop/shop';
-import type { GiftKind, GiftOffer, HubBilling, HubProgress, PlanOffer, ReceivedGift, SubscriptionPlan } from '$lib/queries/subscription';
+import type { CurrentCosmetic, GiftKind, GiftOffer, HubBilling, HubProgress, PlanOffer, ReceivedGift, SubscriptionPlan } from '$lib/queries/subscription';
 
 export type HubKey =
   | 'unavailable' // Polar isn't set up and nothing runs
@@ -182,19 +182,24 @@ export const BENEFITS: Benefit[] = [
   { key: 'paint', title: 'Subscriber namepaints', text: 'Paints for your name in chat, with more unlocking over time.', icon: 'brush' },
 ];
 
-/** One rung of the month ladder. */
-export type Rung = { months: number; label: string; reached: boolean; next: boolean };
+/** One of the two rows of the month ladder: a step, what it gives, and whether you have it. */
+export type LadderRow = { months: number; label: string; reached: boolean; cosmetics: CurrentCosmetic[] };
+/** The ladder: the step you have and the one you work towards (null when every step is reached). */
+export type Ladder = { have: LadderRow; next: LadderRow | null };
 
-/** The ladder from the steps the API lists (0 = every subscriber): reached ones, the next one. */
-export function ladder(p: Pick<HubProgress, 'months' | 'steps' | 'nextStep'>): Rung[] {
-  return [...new Set(p.steps)]
-    .sort((a, b) => a - b)
-    .map((months) => ({
-      months,
-      label: months <= 0 ? 'Every subscriber' : months === 1 ? '1 month' : `${count(months)} months`,
-      reached: months <= p.months,
-      next: months === p.nextStep,
-    }));
+const stepText = (months: number) => (months <= 0 ? 'Every subscriber' : months === 1 ? '1 month' : `${count(months)} months`);
+
+/**
+ * The ladder from the progress the API sends: only two steps ever show. The one you have is
+ * `reachedStep` (the every-subscriber step when you are below the first one), the other is
+ * `nextStep`. Their cosmetics come from the API with the hidden ones already left out.
+ */
+export function ladder(p: Pick<HubProgress, 'nextStep' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'>): Ladder {
+  const months = p.reachedStep ?? 0;
+  return {
+    have: { months, label: stepText(months), reached: true, cosmetics: p.reachedCosmetics },
+    next: p.nextStep == null ? null : { months: p.nextStep, label: stepText(p.nextStep), reached: false, cosmetics: p.nextCosmetics },
+  };
 }
 
 /** 0..1 progress from the last reached step to the next one (1 when there is no next). */

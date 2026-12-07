@@ -296,7 +296,7 @@ type Documents = {
     "\n  fragment GrantFields on EntitlementGrant {\n    kind\n    itemId\n    itemName\n    accountId\n    source\n    reason\n    grantedBy\n    grantedAt\n    orderId\n    orderName\n    orderStatus\n    codeBatchId\n    codeBatchName\n    rewardId\n    rewardMonths\n    months\n    revokedAt\n    revokedBy\n    revokeReason\n    active\n  }\n": typeof types.GrantFieldsFragmentDoc,
     "\n  query EntitlementGraph($accountId: String!) {\n    entitlementGraph(accountId: $accountId) {\n      ...GrantFields\n    }\n  }\n": typeof types.EntitlementGraphDocument,
     "\n  query EntitlementHolders($kind: GrantKind!, $id: String!) {\n    entitlementHolders(kind: $kind, id: $id) {\n      ...GrantFields\n    }\n  }\n": typeof types.EntitlementHoldersDocument,
-    "\n  fragment SubscriberRewardFields on SubscriberReward {\n    id\n    minMonths\n    note\n    state\n    launchAt\n    launchedAt\n    endsAt\n    holders\n    waiting\n    createdAt\n    updatedAt\n    items {\n      kind\n      id\n      name\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n    }\n  }\n": typeof types.SubscriberRewardFieldsFragmentDoc,
+    "\n  fragment SubscriberRewardFields on SubscriberReward {\n    id\n    minMonths\n    note\n    state\n    launchAt\n    launchedAt\n    endsAt\n    holders\n    waiting\n    createdAt\n    updatedAt\n    items {\n      kind\n      id\n      name\n      hiddenInHub\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n    }\n  }\n": typeof types.SubscriberRewardFieldsFragmentDoc,
     "\n  fragment SubscriberRewardRunFields on SubscriberRewardRun {\n    id\n    trigger\n    state\n    rewardId\n    requestedBy {\n      id\n      displayName\n    }\n    launched\n    given\n    accounts\n    error\n    createdAt\n    startedAt\n    finishedAt\n  }\n": typeof types.SubscriberRewardRunFieldsFragmentDoc,
     "\n  query SubscriberRewards {\n    subscriberRewards {\n      rewards {\n        ...SubscriberRewardFields\n      }\n      subscribers\n      waiting\n      nextRunAt\n      openRun {\n        ...SubscriberRewardRunFields\n      }\n      runs {\n        ...SubscriberRewardRunFields\n      }\n    }\n  }\n": typeof types.SubscriberRewardsDocument,
     "\n  query SubscriberRewardPreview($minMonths: Int!, $items: [SubscriberRewardItemInput!]!) {\n    subscriberRewardPreview(minMonths: $minMonths, items: $items) {\n      accounts\n      cosmetics\n    }\n  }\n": typeof types.SubscriberRewardPreviewDocument,
@@ -305,6 +305,7 @@ type Documents = {
     "\n  mutation UpdateSubscriberReward($id: String!, $input: SubscriberRewardInput!) {\n    updateSubscriberReward(id: $id, input: $input) {\n      ...SubscriberRewardFields\n    }\n  }\n": typeof types.UpdateSubscriberRewardDocument,
     "\n  mutation DeleteSubscriberReward($id: String!) {\n    deleteSubscriberReward(id: $id)\n  }\n": typeof types.DeleteSubscriberRewardDocument,
     "\n  mutation EndSubscriberReward($id: String!) {\n    endSubscriberReward(id: $id) {\n      ...SubscriberRewardFields\n    }\n  }\n": typeof types.EndSubscriberRewardDocument,
+    "\n  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {\n    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {\n      ...SubscriberRewardFields\n    }\n  }\n": typeof types.SetSubscriberRewardItemHiddenDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": typeof types.RunSubscriberRewardsDocument,
     "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": typeof types.HubBillingFieldsFragmentDoc,
@@ -315,7 +316,8 @@ type Documents = {
     "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...HubBillingFields\n    }\n  }\n": typeof types.ResumeSubscriptionDocument,
     "\n  mutation ChangeSubscriptionPlan($plan: SubscriptionPlan!) {\n    changeSubscriptionPlan(plan: $plan) {\n      ...HubBillingFields\n    }\n  }\n": typeof types.ChangeSubscriptionPlanDocument,
     "\n  mutation KeepSubscriptionPlan {\n    keepSubscriptionPlan {\n      ...HubBillingFields\n    }\n  }\n": typeof types.KeepSubscriptionPlanDocument,
-    "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        kind\n        id\n        name\n        badge {\n          ...BadgeFields\n        }\n        paint {\n          ...PaintFields\n        }\n      }\n    }\n  }\n": typeof types.HubProgressDocument,
+    "\n  fragment HubCosmeticFields on SubscriberRewardItem {\n    kind\n    id\n    name\n    badge {\n      ...BadgeFields\n    }\n    paint {\n      ...PaintFields\n    }\n  }\n": typeof types.HubCosmeticFieldsFragmentDoc,
+    "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        ...HubCosmeticFields\n      }\n      reachedStep\n      reachedCosmetics {\n        ...HubCosmeticFields\n      }\n      nextCosmetics {\n        ...HubCosmeticFields\n      }\n    }\n  }\n": typeof types.HubProgressDocument,
     "\n  query MyReceivedGifts($limit: Int) {\n    myReceivedGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      startsAt\n      endsAt\n      state\n      from {\n        ...GiftPartyFields\n      }\n    }\n  }\n": typeof types.MyReceivedGiftsDocument,
     "\n  query MySentGifts($limit: Int) {\n    mySentGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      status\n      createdAt\n      paidAt\n      checkoutId\n      recipient {\n        ...GiftPartyFields\n      }\n    }\n  }\n": typeof types.MySentGiftsDocument,
     "\n  mutation StartGiftCheckout($recipientId: String!, $kind: GiftKind!, $anonymous: Boolean!) {\n    startGiftCheckout(recipientId: $recipientId, kind: $kind, anonymous: $anonymous) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": typeof types.StartGiftCheckoutDocument,
@@ -608,7 +610,7 @@ const documents: Documents = {
     "\n  fragment GrantFields on EntitlementGrant {\n    kind\n    itemId\n    itemName\n    accountId\n    source\n    reason\n    grantedBy\n    grantedAt\n    orderId\n    orderName\n    orderStatus\n    codeBatchId\n    codeBatchName\n    rewardId\n    rewardMonths\n    months\n    revokedAt\n    revokedBy\n    revokeReason\n    active\n  }\n": types.GrantFieldsFragmentDoc,
     "\n  query EntitlementGraph($accountId: String!) {\n    entitlementGraph(accountId: $accountId) {\n      ...GrantFields\n    }\n  }\n": types.EntitlementGraphDocument,
     "\n  query EntitlementHolders($kind: GrantKind!, $id: String!) {\n    entitlementHolders(kind: $kind, id: $id) {\n      ...GrantFields\n    }\n  }\n": types.EntitlementHoldersDocument,
-    "\n  fragment SubscriberRewardFields on SubscriberReward {\n    id\n    minMonths\n    note\n    state\n    launchAt\n    launchedAt\n    endsAt\n    holders\n    waiting\n    createdAt\n    updatedAt\n    items {\n      kind\n      id\n      name\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n    }\n  }\n": types.SubscriberRewardFieldsFragmentDoc,
+    "\n  fragment SubscriberRewardFields on SubscriberReward {\n    id\n    minMonths\n    note\n    state\n    launchAt\n    launchedAt\n    endsAt\n    holders\n    waiting\n    createdAt\n    updatedAt\n    items {\n      kind\n      id\n      name\n      hiddenInHub\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n    }\n  }\n": types.SubscriberRewardFieldsFragmentDoc,
     "\n  fragment SubscriberRewardRunFields on SubscriberRewardRun {\n    id\n    trigger\n    state\n    rewardId\n    requestedBy {\n      id\n      displayName\n    }\n    launched\n    given\n    accounts\n    error\n    createdAt\n    startedAt\n    finishedAt\n  }\n": types.SubscriberRewardRunFieldsFragmentDoc,
     "\n  query SubscriberRewards {\n    subscriberRewards {\n      rewards {\n        ...SubscriberRewardFields\n      }\n      subscribers\n      waiting\n      nextRunAt\n      openRun {\n        ...SubscriberRewardRunFields\n      }\n      runs {\n        ...SubscriberRewardRunFields\n      }\n    }\n  }\n": types.SubscriberRewardsDocument,
     "\n  query SubscriberRewardPreview($minMonths: Int!, $items: [SubscriberRewardItemInput!]!) {\n    subscriberRewardPreview(minMonths: $minMonths, items: $items) {\n      accounts\n      cosmetics\n    }\n  }\n": types.SubscriberRewardPreviewDocument,
@@ -617,6 +619,7 @@ const documents: Documents = {
     "\n  mutation UpdateSubscriberReward($id: String!, $input: SubscriberRewardInput!) {\n    updateSubscriberReward(id: $id, input: $input) {\n      ...SubscriberRewardFields\n    }\n  }\n": types.UpdateSubscriberRewardDocument,
     "\n  mutation DeleteSubscriberReward($id: String!) {\n    deleteSubscriberReward(id: $id)\n  }\n": types.DeleteSubscriberRewardDocument,
     "\n  mutation EndSubscriberReward($id: String!) {\n    endSubscriberReward(id: $id) {\n      ...SubscriberRewardFields\n    }\n  }\n": types.EndSubscriberRewardDocument,
+    "\n  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {\n    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {\n      ...SubscriberRewardFields\n    }\n  }\n": types.SetSubscriberRewardItemHiddenDocument,
     "\n  mutation PushSubscriberReward($id: String!) {\n    pushSubscriberReward(id: $id) {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.PushSubscriberRewardDocument,
     "\n  mutation RunSubscriberRewards {\n    runSubscriberRewards {\n      ...SubscriberRewardRunFields\n    }\n  }\n": types.RunSubscriberRewardsDocument,
     "\n  fragment HubBillingFields on SubscriptionBilling {\n    available\n    state\n    plan\n    nextPlan\n    nextPlanAt\n    paidUntil\n    renewsAt\n    canManage\n    trial\n    offers {\n      plan\n      priceCents\n      currency\n    }\n    giftOffers {\n      kind\n      months\n      days\n      priceCents\n      currency\n    }\n  }\n": types.HubBillingFieldsFragmentDoc,
@@ -627,7 +630,8 @@ const documents: Documents = {
     "\n  mutation ResumeSubscription {\n    resumeSubscription {\n      ...HubBillingFields\n    }\n  }\n": types.ResumeSubscriptionDocument,
     "\n  mutation ChangeSubscriptionPlan($plan: SubscriptionPlan!) {\n    changeSubscriptionPlan(plan: $plan) {\n      ...HubBillingFields\n    }\n  }\n": types.ChangeSubscriptionPlanDocument,
     "\n  mutation KeepSubscriptionPlan {\n    keepSubscriptionPlan {\n      ...HubBillingFields\n    }\n  }\n": types.KeepSubscriptionPlanDocument,
-    "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        kind\n        id\n        name\n        badge {\n          ...BadgeFields\n        }\n        paint {\n          ...PaintFields\n        }\n      }\n    }\n  }\n": types.HubProgressDocument,
+    "\n  fragment HubCosmeticFields on SubscriberRewardItem {\n    kind\n    id\n    name\n    badge {\n      ...BadgeFields\n    }\n    paint {\n      ...PaintFields\n    }\n  }\n": types.HubCosmeticFieldsFragmentDoc,
+    "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        ...HubCosmeticFields\n      }\n      reachedStep\n      reachedCosmetics {\n        ...HubCosmeticFields\n      }\n      nextCosmetics {\n        ...HubCosmeticFields\n      }\n    }\n  }\n": types.HubProgressDocument,
     "\n  query MyReceivedGifts($limit: Int) {\n    myReceivedGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      startsAt\n      endsAt\n      state\n      from {\n        ...GiftPartyFields\n      }\n    }\n  }\n": types.MyReceivedGiftsDocument,
     "\n  query MySentGifts($limit: Int) {\n    mySentGifts(limit: $limit) {\n      id\n      kind\n      anonymous\n      status\n      createdAt\n      paidAt\n      checkoutId\n      recipient {\n        ...GiftPartyFields\n      }\n    }\n  }\n": types.MySentGiftsDocument,
     "\n  mutation StartGiftCheckout($recipientId: String!, $kind: GiftKind!, $anonymous: Boolean!) {\n    startGiftCheckout(recipientId: $recipientId, kind: $kind, anonymous: $anonymous) {\n      transactionId\n      checkoutUrl\n      provider\n      giftId\n    }\n  }\n": types.StartGiftCheckoutDocument,
@@ -1766,7 +1770,7 @@ export function graphql(source: "\n  query EntitlementHolders($kind: GrantKind!,
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  fragment SubscriberRewardFields on SubscriberReward {\n    id\n    minMonths\n    note\n    state\n    launchAt\n    launchedAt\n    endsAt\n    holders\n    waiting\n    createdAt\n    updatedAt\n    items {\n      kind\n      id\n      name\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n    }\n  }\n"): typeof import('./graphql').SubscriberRewardFieldsFragmentDoc;
+export function graphql(source: "\n  fragment SubscriberRewardFields on SubscriberReward {\n    id\n    minMonths\n    note\n    state\n    launchAt\n    launchedAt\n    endsAt\n    holders\n    waiting\n    createdAt\n    updatedAt\n    items {\n      kind\n      id\n      name\n      hiddenInHub\n      badge {\n        ...BadgeFields\n      }\n      paint {\n        ...PaintFields\n      }\n    }\n  }\n"): typeof import('./graphql').SubscriberRewardFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1799,6 +1803,10 @@ export function graphql(source: "\n  mutation DeleteSubscriberReward($id: String
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation EndSubscriberReward($id: String!) {\n    endSubscriberReward(id: $id) {\n      ...SubscriberRewardFields\n    }\n  }\n"): typeof import('./graphql').EndSubscriberRewardDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {\n    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {\n      ...SubscriberRewardFields\n    }\n  }\n"): typeof import('./graphql').SetSubscriberRewardItemHiddenDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1842,7 +1850,11 @@ export function graphql(source: "\n  mutation KeepSubscriptionPlan {\n    keepSu
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        kind\n        id\n        name\n        badge {\n          ...BadgeFields\n        }\n        paint {\n          ...PaintFields\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').HubProgressDocument;
+export function graphql(source: "\n  fragment HubCosmeticFields on SubscriberRewardItem {\n    kind\n    id\n    name\n    badge {\n      ...BadgeFields\n    }\n    paint {\n      ...PaintFields\n    }\n  }\n"): typeof import('./graphql').HubCosmeticFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query HubProgress {\n    mySubscriberProgress {\n      subscribed\n      months\n      steps\n      nextStep\n      totalDays\n      currentCosmetics {\n        ...HubCosmeticFields\n      }\n      reachedStep\n      reachedCosmetics {\n        ...HubCosmeticFields\n      }\n      nextCosmetics {\n        ...HubCosmeticFields\n      }\n    }\n  }\n"): typeof import('./graphql').HubProgressDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

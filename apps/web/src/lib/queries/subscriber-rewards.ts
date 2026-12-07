@@ -19,6 +19,7 @@ export const SUBSCRIBER_REWARD_FIELDS = graphql(`
       kind
       id
       name
+      hiddenInHub
       badge {
         ...BadgeFields
       }
@@ -113,6 +114,14 @@ export const DELETE_SUBSCRIBER_REWARD = graphql(`
 export const END_SUBSCRIBER_REWARD = graphql(`
   mutation EndSubscriberReward($id: String!) {
     endSubscriberReward(id: $id) {
+      ...SubscriberRewardFields
+    }
+  }
+`);
+
+export const SET_SUBSCRIBER_REWARD_ITEM_HIDDEN = graphql(`
+  mutation SetSubscriberRewardItemHidden($rewardId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $hidden: Boolean!) {
+    setSubscriberRewardItemHidden(rewardId: $rewardId, kind: $kind, cosmeticId: $cosmeticId, hidden: $hidden) {
       ...SubscriberRewardFields
     }
   }
