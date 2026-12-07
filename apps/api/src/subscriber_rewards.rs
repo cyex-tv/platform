@@ -144,11 +144,17 @@ pub fn end(
 }
 
 /// Whether a new step of `min_months` starting at `start` may replace `old`: the same audience,
-/// launched by then (or due to launch by then), and not ended at or before `start`.
-pub fn replaceable(old: &RewardRow, min_months: i32, start: DateTime<Utc>) -> bool {
+/// launched by then (or due to launch by then), and not ended yet (`now`). One that ends before
+/// `start` anyway may be named; it keeps its end.
+pub fn replaceable(
+    old: &RewardRow,
+    min_months: i32,
+    start: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> bool {
     old.min_months == min_months
         && (old.launched_at.is_some() || old.launch_at.is_some_and(|at| at <= start))
-        && old.ends_at.is_none_or(|e| e > start)
+        && old.ends_at.is_none_or(|e| e > now)
 }
 
 fn bad_replaces() -> ApiError {
@@ -538,7 +544,7 @@ pub async fn create(
                 .await
                 .map_err(db_error)?
                 .ok_or_else(not_found)?;
-            if !replaceable(&before, min, start) {
+            if !replaceable(&before, min, start, now) {
                 return Err(bad_replaces());
             }
             let after = db::end_at(&mut tx, old, start)
@@ -932,28 +938,46 @@ mod tests {
             updated_at: start,
             ends_at: None,
         };
-        assert!(replaceable(&old, 3, start));
-        assert!(!replaceable(&old, 6, start), "another audience");
+        assert!(replaceable(&old, 3, start, start));
+        assert!(!replaceable(&old, 6, start, start), "another audience");
         let draft = cyex_tv_db::subscriber_rewards::RewardRow {
             launched_at: None,
             ..old.clone()
         };
-        assert!(!replaceable(&draft, 3, start), "a draft isn't running");
+        assert!(
+            !replaceable(&draft, 3, start, start),
+            "a draft isn't running"
+        );
         let due = cyex_tv_db::subscriber_rewards::RewardRow {
             launch_at: Some(start - chrono::Duration::hours(1)),
             ..draft.clone()
         };
-        assert!(replaceable(&due, 3, start), "due to launch by the start");
+        assert!(
+            replaceable(&due, 3, start, start),
+            "due to launch by the start"
+        );
         let later = cyex_tv_db::subscriber_rewards::RewardRow {
             launch_at: Some(start + chrono::Duration::hours(1)),
             ..draft
         };
-        assert!(!replaceable(&later, 3, start), "launches after the start");
+        assert!(
+            !replaceable(&later, 3, start, start),
+            "launches after the start"
+        );
         let ended = cyex_tv_db::subscriber_rewards::RewardRow {
             ends_at: Some(start),
+            ..old.clone()
+        };
+        assert!(!replaceable(&ended, 3, start, start), "ended already");
+        let ends_first = cyex_tv_db::subscriber_rewards::RewardRow {
+            ends_at: Some(start + chrono::Duration::days(1)),
             ..old
         };
-        assert!(!replaceable(&ended, 3, start), "ended by the start");
+        let later_start = start + chrono::Duration::days(2);
+        assert!(
+            replaceable(&ends_first, 3, later_start, start),
+            "running now, ends before the new start: kept as it is"
+        );
     }
 
     #[test]
