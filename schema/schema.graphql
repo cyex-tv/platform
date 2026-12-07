@@ -6495,6 +6495,11 @@ type SetEmote {
 	name: String!
 	zeroWidth: Boolean!
 	addedBy: String
+	"""
+	Who added it, by name: the set's owner, one of its editors, or staff. Null when nobody
+	is recorded or the account is gone.
+	"""
+	addedByUser: AccountSummary
 	addedAt: String!
 	emote: Emote!
 }

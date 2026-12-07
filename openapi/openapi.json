@@ -5717,6 +5717,17 @@
               "null"
             ]
           },
+          "added_by_user": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccountSummary",
+                "description": "Who added it, by name: the set's owner, one of its editors, or staff. Null when nobody\nis recorded or the account is gone."
+              }
+            ]
+          },
           "emote": {
             "$ref": "#/components/schemas/Emote"
           },
