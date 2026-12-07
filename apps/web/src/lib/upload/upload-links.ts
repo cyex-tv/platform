@@ -7,7 +7,7 @@ export const UPLOAD_PATHS = ['/me/upload', '/upload'];
 export type EmoteCaps = { maxBytes: number; maxSide: number; maxFrames: number; maxFps: number; maxAspect: number; maxTall: number };
 
 /** The built-in rules (fixed for everyone: `cyex_tv_media::EmoteRules`), until the API says them. */
-export const DEFAULT_EMOTE_CAPS: EmoteCaps = { maxBytes: 8 * 1024 * 1024, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxAspect: 4, maxTall: 3 };
+export const DEFAULT_EMOTE_CAPS: EmoteCaps = { maxBytes: 8 * 1024 * 1024, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxAspect: 4, maxTall: 8 };
 
 const mb = (n: number) => String(Math.round((n / (1024 * 1024)) * 10) / 10).replace('.', ',');
 

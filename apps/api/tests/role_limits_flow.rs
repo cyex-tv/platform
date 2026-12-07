@@ -1042,7 +1042,7 @@ async fn emote_frame_and_speed_rules_are_enforced() {
 }
 
 #[tokio::test]
-async fn emotes_are_between_1_to_3_tall_and_4_to_1_wide() {
+async fn emotes_are_between_1_to_8_tall_and_4_to_1_wide() {
     let Some(w) = World::new().await else {
         return;
     };
@@ -1051,8 +1051,8 @@ async fn emotes_are_between_1_to_3_tall_and_4_to_1_wide() {
     for (name, file) in [
         ("wide4to1", flat_png_of(1000, 250, 1)),
         ("small4to1", flat_png_of(40, 10, 2)),
-        ("tall1to3", flat_png_of(100, 300, 3)),
-        ("tallFull", flat_png_of(334, 1000, 4)),
+        ("tall1to8", flat_png_of(100, 800, 3)),
+        ("tallFull", flat_png_of(125, 1000, 4)),
     ] {
         let r = w.upload_file(&alice, name, &file).await;
         assert_eq!(r.status, StatusCode::ACCEPTED, "{name} {:?}", r.body);
@@ -1061,7 +1061,7 @@ async fn emotes_are_between_1_to_3_tall_and_4_to_1_wide() {
         ("wide41", flat_png_of(41, 10, 5)),
         ("wide1000", flat_png_of(1000, 249, 6)),
         ("wideLine", flat_png_of(500, 1, 7)),
-        ("tall301", flat_png_of(100, 301, 8)),
+        ("tall801", flat_png_of(100, 801, 8)),
         ("tallOne", flat_png_of(10, 1000, 9)),
         ("tallLine", flat_png_of(1, 1000, 10)),
     ] {
@@ -1075,7 +1075,7 @@ async fn emotes_are_between_1_to_3_tall_and_4_to_1_wide() {
         assert_eq!(r.body["error"], "bad_dimensions");
         let message = r.body["message"].as_str().unwrap();
         let rule = if name.starts_with("tall") {
-            "1:3"
+            "1:8"
         } else {
             "4:1"
         };

@@ -571,10 +571,10 @@ async fn bad_files_are_refused() {
             StatusCode::UNPROCESSABLE_ENTITY,
             "bad_dimensions",
         ),
-        // The 1:3 rule is the upload's too: taller than 1:3 is refused.
+        // The 1:8 rule is the upload's too: taller than 1:8 is refused.
         (
-            "taller than 1:3",
-            png(40, 121, 3),
+            "taller than 1:8",
+            png(40, 321, 3),
             StatusCode::UNPROCESSABLE_ENTITY,
             "bad_dimensions",
         ),
