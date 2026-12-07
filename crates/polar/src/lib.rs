@@ -554,9 +554,11 @@ impl Polar {
         Ok(url)
     }
 
-    /// `POST /v1/refunds/`: a refund of `amount_cents` of a paid order. Polar answers
-    /// `pending` or `succeeded`; the result also comes as `refund.*` webhooks. Returns the
-    /// refund ID.
+    /// `POST /v1/refunds/`: a full refund of a paid order, at most `amount_cents` (what the
+    /// order cost with tax). Polar takes the amount before tax and refunds the tax with it, so
+    /// the order's `refundable_amount` is asked first (`GET /v1/orders/{id}`); an order with
+    /// nothing left to refund answers `RefundedAlready`. Polar answers `pending` or
+    /// `succeeded`; the result also comes as `refund.*` webhooks. Returns the refund ID.
     pub async fn refund(
         &self,
         polar_order_id: &str,
@@ -564,13 +566,27 @@ impl Polar {
         reason: &str,
         comment: &str,
     ) -> Result<String, PolarError> {
+        let order = self
+            .send(
+                reqwest::Method::GET,
+                &safe_path("/v1/orders/", polar_order_id)?,
+                None,
+            )
+            .await?;
+        let amount = refund_amount(&order, amount_cents);
+        if amount < 1 {
+            return Err(PolarError::Api {
+                status: 403,
+                code: "RefundedAlready".to_owned(),
+            });
+        }
         let value = self
             .post(
                 "/v1/refunds/",
                 json!({
                     "order_id": polar_order_id,
                     "reason": reason,
-                    "amount": amount_cents,
+                    "amount": amount,
                     "comment": comment,
                     "revoke_benefits": false,
                 }),
@@ -587,6 +603,16 @@ impl Polar {
             .map(str::to_owned)
             .ok_or(PolarError::Shape)
     }
+}
+
+/// What a full refund of `order` asks for: its `refundable_amount` (before tax, less earlier
+/// refunds), else its `net_amount`, never more than `paid` (the total we recorded). An order
+/// that names neither is refunded `paid`.
+fn refund_amount(order: &Value, paid: i64) -> i64 {
+    order["refundable_amount"]
+        .as_i64()
+        .or_else(|| order["net_amount"].as_i64())
+        .map_or(paid, |left| left.min(paid))
 }
 
 fn checkout_of(value: &Value) -> Result<Checkout, PolarError> {
@@ -817,6 +843,28 @@ pub struct Event {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_refund_asks_for_the_amount_before_tax() {
+        use super::refund_amount;
+        use serde_json::json;
+        // 3,99 with 19 % tax: 3,35 before tax.
+        let order = json!({ "total_amount": 399, "net_amount": 335, "tax_amount": 64, "refundable_amount": 335 });
+        assert_eq!(refund_amount(&order, 399), 335);
+        // Partly refunded already: what is left.
+        let partly = json!({ "net_amount": 335, "refundable_amount": 100 });
+        assert_eq!(refund_amount(&partly, 399), 100);
+        // Older answers without `refundable_amount`: the net amount.
+        assert_eq!(refund_amount(&json!({ "net_amount": 335 }), 399), 335);
+        // Nothing left.
+        assert_eq!(refund_amount(&json!({ "refundable_amount": 0 }), 399), 0);
+        // Never more than was paid; an answer without amounts refunds what was paid.
+        assert_eq!(
+            refund_amount(&json!({ "refundable_amount": 999 }), 399),
+            399
+        );
+        assert_eq!(refund_amount(&json!({ "id": "x" }), 399), 399);
+    }
+
     use std::collections::HashMap;
 
     use super::*;

@@ -2776,6 +2776,8 @@ struct FakePolar {
     refund_error: Mutex<Option<String>>,
     /// The status a failing refund answers with (default 403, a refusal).
     refund_status: Mutex<Option<u16>>,
+    /// What `GET /v1/orders/{id}` says is left to refund, before tax (default: no amounts).
+    order_refundable: Mutex<Option<i64>>,
     /// Checkouts come with a link on a host we don't hand out.
     bad_url: AtomicBool,
     /// A checkout asked with a trial comes without one.
@@ -2925,6 +2927,20 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
                         axum::Json(json!({ "error": "Internal", "detail": "no" })),
+                    );
+                }
+                if method == "GET"
+                    && let Some(id) = path.strip_prefix("/v1/orders/")
+                {
+                    let left = *f.order_refundable.lock().unwrap();
+                    return (
+                        StatusCode::OK,
+                        axum::Json(match left {
+                            Some(left) => {
+                                json!({ "id": id, "net_amount": left, "refundable_amount": left })
+                            }
+                            None => json!({ "id": id }),
+                        }),
                     );
                 }
                 if path == "/v1/customer-sessions/" {
@@ -4746,7 +4762,9 @@ async fn staff_refund_a_subscription_payment_and_the_webhook_ends_it() {
         .await;
     assert_eq!(code(&r), "bad_reason", "{r}");
 
-    // The refund: Polar is asked for the whole payment; nothing else changes until its webhook.
+    // The refund: Polar is asked for the whole payment, before tax (it adds the tax); nothing
+    // else changes until its webhook.
+    *w.polar.order_refundable.lock().unwrap() = Some(252);
     let r = w.sub_refund(&staff, "order_r1").await;
     let out = &r["data"]["refundSubscriptionPayment"];
     assert_eq!(out["status"], "REFUND_REQUESTED", "{r}");
@@ -4754,7 +4772,8 @@ async fn staff_refund_a_subscription_payment_and_the_webhook_ends_it() {
     let calls = w.polar_calls("/v1/refunds/").await;
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["order_id"], "order_r1");
-    assert_eq!(calls[0]["amount"], 300);
+    assert_eq!(calls[0]["amount"], 252);
+    assert_eq!(w.polar_calls("GET /v1/orders/order_r1").await.len(), 1);
     assert_eq!(calls[0]["reason"], "customer_request");
     assert_eq!(calls[0]["comment"], "asked by the subscriber");
     assert!(w.subscribed(buyer.id).await);

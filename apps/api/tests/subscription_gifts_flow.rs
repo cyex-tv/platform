@@ -96,6 +96,10 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
             ),
         )
         .route(
+            "/v1/orders/{id}",
+            get(|Path(id): Path<String>| async move { axum::Json(json!({ "id": id })) }),
+        )
+        .route(
             "/v1/products/{id}",
             get(
                 |State(f): State<Arc<FakePolar>>, Path(id): Path<String>| async move {
