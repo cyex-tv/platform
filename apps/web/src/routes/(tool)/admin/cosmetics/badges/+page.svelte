@@ -107,7 +107,7 @@
   // A save the API refused, shown in the dialog itself.
   let problem = $state('');
   const nameError = $derived(tried && !name.trim() ? 'Enter a name (1 to 32 characters).' : null);
-  const tipError = $derived(tried && !tooltip.trim() ? 'Enter a tooltip (1 to 64 characters).' : null);
+  // Optional: left empty, chat shows the badge's name on hover.
   const imageError = $derived(tried && !editing && !imageId && !picturing ? 'Upload a picture.' : null);
 
   // Changed since it opened: Escape and a click outside ask before discarding.
@@ -130,7 +130,7 @@
     e.preventDefault();
     if (saving) return;
     tried = true;
-    if (nameError || tipError || imageError) return;
+    if (nameError || imageError) return;
     saving = true;
     problem = '';
     try {
@@ -234,7 +234,7 @@
                   tabindex={(pickedId && shown.some((x) => x.id === pickedId) ? b.id === pickedId : i === 0) ? 0 : -1} onclick={() => pick(b.id)}>
                   <span class="tick"><Icon name="check" size={14} /></span>
                   <span class="pic"><BadgeIcon badge={b} size={36} /></span>
-                  <span class="nm"><bdi>{clean(b.name)}</bdi></span>
+                  <span class="nm" title={clean(b.name)}><bdi>{clean(b.name)}</bdi></span>
                   <span class="sub">
                     {#if grant && owners[b.id] !== undefined}<span class="adm-num">{count(owners[b.id])}</span>{owners[b.id] === 1 ? 'owner' : 'owners'}{/if}
                     {#if manage && lacks(b)}<span class="old" title="Made before the larger sizes">Old sizes</span>{/if}
@@ -330,9 +330,8 @@
     {#if nameError}<span class="ui-error" id="b-name-err">{nameError}</span>{/if}
   </label>
   <label class="ui-field">
-    <span class="ui-label">Tooltip</span>
-    <input class="ui-input" bind:value={tooltip} maxlength="64" placeholder="Shown on hover in chat" aria-invalid={tipError ? 'true' : undefined} aria-describedby={tipError ? 'b-tip-err' : undefined} />
-    {#if tipError}<span class="ui-error" id="b-tip-err">{tipError}</span>{/if}
+    <span class="ui-label">Tooltip <span class="opt">(optional)</span></span>
+    <input class="ui-input" bind:value={tooltip} maxlength="64" placeholder={name.trim() ? `Shown on hover in chat. Empty: ${name.trim()}` : 'Shown on hover in chat. Empty: the name'} />
   </label>
   <label class="ui-check sub-only">
     <input type="checkbox" bind:checked={subOnly} />
@@ -351,7 +350,11 @@
 
 <style>
   /* The contact sheet (admin.css .adm-sheet): the badge on its own ground, the name, how many own it. */
-  .tile { height: 132px; justify-items: center; text-align: center; }
+  .opt { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--dim); }
+  .tile { height: 152px; justify-items: center; text-align: center; }
+  /* Long names (Subscriber - 3 Years 9 Months) take two lines instead of running into the next cell. */
+  .tile .nm { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .tile .nm > bdi { overflow: visible; white-space: normal; }
   .tile .sub { justify-content: center; min-height: 18px; }
   .old { color: var(--yellow); }
   .subs { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-text); }

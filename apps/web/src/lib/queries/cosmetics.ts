@@ -142,6 +142,21 @@ export const ACCOUNT_PROFILE = graphql(`
   }
 `);
 
+// Every badge and paint an account owns: public, for its profile's Cosmetics tab.
+export const COSMETIC_COLLECTION = graphql(`
+  query CosmeticCollection($accountId: String!) {
+    cosmeticCollection(accountId: $accountId) {
+      accountId
+      badges {
+        ...BadgeFields
+      }
+      paints {
+        ...PaintFields
+      }
+    }
+  }
+`);
+
 export const MY_COSMETICS = graphql(`
   query MyCosmetics($accountId: String) {
     myCosmetics(accountId: $accountId) {

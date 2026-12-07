@@ -1875,3 +1875,120 @@ async fn cosmetics_delete_only_deletes() {
     assert_eq!(r["data"]["deletePaint"], true, "{r}");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn anyone_sees_what_an_account_owns_and_grant_staff_pick_for_it() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("31").await;
+    let stranger = w.user("32").await;
+    let granter = w.staff("33", &["cosmetics.grant"]).await;
+    let first = w.badge(&owner, "First").await;
+    let second = w.badge(&owner, "Second").await;
+    let paint = w.paint(&owner, "Shine").await;
+    for (kind, id) in [("BADGE", &first), ("BADGE", &second), ("PAINT", &paint)] {
+        w.grant(&owner, &fan, kind, id).await;
+    }
+
+    // Every owned badge and paint, for anyone, signed in or not.
+    const COLLECTION: &str = "query($a: String!) {
+        cosmeticCollection(accountId: $a) { accountId badges { id } paints { id } }
+    }";
+    for viewer in [None, Some(&stranger)] {
+        let r = w.gql(viewer, COLLECTION, json!({ "a": fan.tid() })).await;
+        let c = &r["data"]["cosmeticCollection"];
+        let mut badges: Vec<&str> = c["badges"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{r}"))
+            .iter()
+            .map(|b| b["id"].as_str().unwrap())
+            .collect();
+        badges.sort_unstable();
+        let mut want = vec![first.as_str(), second.as_str()];
+        want.sort_unstable();
+        assert_eq!(badges, want, "{r}");
+        assert_eq!(c["paints"][0]["id"], paint.as_str(), "{r}");
+        assert_eq!(c["accountId"], fan.tid().as_str(), "{r}");
+    }
+
+    // A stranger can't read the private view or pick; staff with cosmetics.grant can do both.
+    let r = w
+        .gql(Some(&stranger), MINE, json!({ "a": fan.tid() }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(
+            Some(&stranger),
+            SELECT_BADGE,
+            json!({ "b": second, "o": fan.tid() }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w.gql(Some(&granter), MINE, json!({ "a": fan.tid() })).await;
+    assert_eq!(
+        r["data"]["myCosmetics"]["account"]["id"],
+        fan.tid().as_str(),
+        "{r}"
+    );
+    let r = w
+        .gql(
+            Some(&granter),
+            SELECT_BADGE,
+            json!({ "b": second, "o": fan.tid() }),
+        )
+        .await;
+    assert_eq!(
+        r["data"]["selectCosmetics"]["badgeId"],
+        second.as_str(),
+        "{r}"
+    );
+    // Still only what the account owns.
+    let other = w.badge(&owner, "NotTheirs").await;
+    let r = w
+        .gql(
+            Some(&granter),
+            SELECT_BADGE,
+            json!({ "b": other, "o": fan.tid() }),
+        )
+        .await;
+    assert_eq!(code(&r), "not_owned", "{r}");
+}
+
+#[tokio::test]
+async fn a_badge_without_a_tooltip_uses_its_name() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let image = w.picture(&owner, "badge", 80).await;
+    let r = w
+        .gql(
+            Some(&owner),
+            CREATE_BADGE,
+            json!({ "n": "Plain", "t": "  ", "i": image }),
+        )
+        .await;
+    assert_eq!(r["data"]["createBadge"]["tooltip"], "Plain", "{r}");
+    let id = r["data"]["createBadge"]["id"].as_str().unwrap().to_owned();
+    // Left out entirely works too.
+    let image = w.picture(&owner, "badge", 81).await;
+    let r = w
+        .gql(
+            Some(&owner),
+            "mutation($i: String!) { createBadge(input: { name: \"NoTip\", imageId: $i }) { tooltip } }",
+            json!({ "i": image }),
+        )
+        .await;
+    assert_eq!(r["data"]["createBadge"]["tooltip"], "NoTip", "{r}");
+    // Emptied on an edit: the (new) name.
+    let r = w
+        .gql(
+            Some(&owner),
+            "mutation($id: String!) { updateBadge(id: $id, input: { name: \"Renamed\", tooltip: \"\" }) { tooltip } }",
+            json!({ "id": id }),
+        )
+        .await;
+    assert_eq!(r["data"]["updateBadge"]["tooltip"], "Renamed", "{r}");
+}

@@ -234,7 +234,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
   const mutation = /^\s*mutation/.test(q);
   const staff = (perm) => (!session ? err('Sign in to use this.', 'signed_out') : admin ? null : err(`Requires ${perm}.`, 'forbidden'));
   if (!mutation) {
-    const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics'].filter(has);
+    const fields = ['cosmetics', 'userCosmetics', 'myCosmetics', 'cosmeticCollection', 'cosmeticImage', 'cosmeticEntitlements', 'accountAllCosmetics'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
@@ -247,8 +247,13 @@ export function cosmeticsAnswer(q, v, session, admin) {
       if (f === 'myCosmetics') {
         if (!session) return err('Sign in to use this.', 'signed_out');
         const who = v.accountId || ME_ID;
-        if (who !== ME_ID && !flagsOn(who).includes('PROFILE')) return err('Only the account and its editors with the profile permission can do this.', 'forbidden');
+        if (who !== ME_ID && !admin && !flagsOn(who).includes('PROFILE')) return err('Only the account owner, editors with the profile permission and staff with cosmetics.grant can do this.', 'forbidden');
         data.myCosmetics = ownedOut(who);
+      }
+      if (f === 'cosmeticCollection') {
+        // Public: every badge and paint the account owns.
+        const o = publicAccount(v.accountId) ? ownedOut(v.accountId) : { badges: [], paints: [] };
+        data.cosmeticCollection = { accountId: v.accountId, badges: o.badges, paints: o.paints };
       }
       if (f === 'cosmeticImage') {
         const denied = staff('cosmetics.manage');
@@ -275,7 +280,7 @@ export function cosmeticsAnswer(q, v, session, admin) {
   if (has('selectCosmetics')) {
     if (!session) return err('Sign in to use this.', 'signed_out');
     const who = v.ownerId || ME_ID;
-    if (who !== ME_ID && !flagsOn(who).includes('PROFILE')) return err('Only the account and its editors with the profile permission can do this.', 'forbidden');
+    if (who !== ME_ID && !admin && !flagsOn(who).includes('PROFILE')) return err('Only the account owner, editors with the profile permission and staff with cosmetics.grant can do this.', 'forbidden');
     const owned = ownedIds(who);
     const sel = (C_SELECTED[who] ??= { badgeId: null, paintId: null });
     const next = { ...sel };
@@ -325,8 +330,10 @@ export function cosmeticsAnswer(q, v, session, admin) {
         const name = input.name ?? before?.name;
         if (typeof name !== 'string' || !name.trim() || name.trim().length > 32) return err('Names are 1 to 32 characters.', 'bad_name');
         if (BADGES.some((b) => b !== before && b.name.toLowerCase() === name.trim().toLowerCase())) return err('A badge with that name exists already.', 'name_taken');
-        const tooltip = input.tooltip ?? before?.tooltip;
-        if (typeof tooltip !== 'string' || !tooltip.trim() || tooltip.trim().length > 64) return err('Tooltips are 1 to 64 characters.', 'bad_tooltip');
+        // Optional: left out keeps the old one (a new badge: none); empty is the badge's name.
+        const given = input.tooltip ?? before?.tooltip ?? '';
+        const tooltip = typeof given === 'string' && given.trim() ? given : String(input.name ?? before?.name ?? '');
+        if (tooltip.trim().length > 64) return err('Tooltips must be 1 to 64 characters.', 'bad_tooltip');
         const image = input.imageId ? C_IMAGES.find((i) => i.id === input.imageId && i.kind === 'BADGE') : before?.image;
         if (!image) return err('No badge picture with that ID.', 'bad_image');
         if (!image.ready) return err('That picture\u2019s files are still being made. Try again in a moment.', 'image_not_ready');

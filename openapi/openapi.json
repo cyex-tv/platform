@@ -873,7 +873,7 @@
             }
           },
           "429": {
-            "description": "`rate_limited`: the per-account or per-IP limit.",
+            "description": "`rate_limited`: the per-account cosmetics limit (300 changes an hour).",
             "content": {
               "application/json": {
                 "schema": {
