@@ -639,3 +639,6 @@ pub mod encode;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod bench;

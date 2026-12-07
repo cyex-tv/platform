@@ -959,6 +959,42 @@ mod encoding {
     }
 
     #[test]
+    fn the_sizes_made_side_by_side_come_out_the_same_every_time() {
+        // Every size on its own thread, the frames decoded ahead: the WebP files don't depend on
+        // which thread got there first.
+        let file = noise_gif(72, 20, 20);
+        let names = |e: &crate::encode::Encoded| -> Vec<(String, Vec<u8>)> {
+            e.webp
+                .iter()
+                .map(|v| (v.name.clone(), v.bytes.clone()))
+                .collect()
+        };
+        let once = quick_transcode(&file, &quick(512 * 1024)).unwrap();
+        let again = quick_transcode(&file, &quick(512 * 1024)).unwrap();
+        assert_eq!(names(&once), names(&again));
+    }
+
+    #[test]
+    fn a_pass_known_to_be_over_is_skipped_with_the_same_answer() {
+        use crate::encode::check_animated_scales;
+        // Over at every pass: the first pass's copies of the chat sizes say so, and the refusal
+        // names the size the last pass found over, at upload and in the worker alike.
+        let file = noise_gif(72, 20, 20);
+        let Err(MediaError::TooLarge(message)) = quick_transcode(&file, &quick(64)) else {
+            panic!("refused");
+        };
+        assert!(message.contains("even at 20 fps"), "{message}");
+        assert!(message.contains("KB at 18 px"), "{message}");
+        let Err(MediaError::TooLarge(checked)) =
+            check_animated_scales(&file, &Limits::badge(), &quick(64))
+        else {
+            panic!("refused at upload");
+        };
+        // The check makes only the largest chat size.
+        assert!(checked.contains("KB at 72 px"), "{checked}");
+    }
+
+    #[test]
     fn a_picture_made_before_the_ladder_is_not_complete() {
         use crate::encode::Profile;
         let b = Profile::BADGE;
