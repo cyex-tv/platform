@@ -19,7 +19,8 @@ use uuid::Uuid;
 use crate::error::{DbError, DbResult, retrying, unique_violation};
 use crate::ids::new_id;
 
-/// Default capacity of a channel set (D20).
+/// Capacity of a channel set before any subscribed time (D20); a new channel set starts at its
+/// owner's unlocked slots (`accounts.set_slots_unlocked`, ADR 0057).
 pub const CHANNEL_CAPACITY: i32 = 1000;
 /// Slots of a personal set without a role that gives more or a staff override (ADR 0038). The
 /// migration's `personal_set_capacity` repeats this number.
@@ -149,7 +150,11 @@ pub async fn create_with(
     }
     sqlx::query_as(&format!(
         "INSERT INTO emote_sets (id, owner_account_id, name, kind, capacity, visibility)
-         VALUES ($1, $2, $3, $4, $5, $6)
+         VALUES ($1, $2, $3, $4,
+                 CASE WHEN $7
+                      THEN coalesce((SELECT set_slots_unlocked FROM accounts WHERE id = $2), $5)
+                      ELSE $5 END,
+                 $6)
          RETURNING {SET}"
     ))
     .bind(new_id())
@@ -158,6 +163,7 @@ pub async fn create_with(
     .bind(kind)
     .bind(capacity)
     .bind(visibility)
+    .bind(kind == SetKind::Channel)
     .fetch_one(conn)
     .await
     .map_err(|err| match unique_violation(&err) {

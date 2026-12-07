@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capacityProblem, capacityValue, rangeHint, slotsLine, slotsNote, SUBSCRIPTION_OFFERED, type CapacityRange } from './capacity';
+import { capacityProblem, capacityValue, rangeHint, slotsLine, slotsNote, SUBSCRIPTION_OFFERED, unlockedHint, type CapacityRange } from './capacity';
 
 const user: CapacityRange = { min: 1, max: 1000, ownerMax: 1000, used: 0, staff: false };
 const holding: CapacityRange = { min: 24, max: 1000, ownerMax: 1000, used: 24, staff: false };
@@ -39,6 +39,17 @@ describe('set capacity', () => {
   it('says the range under the field', () => {
     expect(rangeHint(user)).toBe('1 to 1.000 slots.');
     expect(rangeHint(holding)).toBe('24 to 1.000 slots: it holds 24.');
+    expect(rangeHint(staff)).toBe('1 to 1.000.000 slots. Staff override: above the owner limit of 1.000.');
+  });
+
+  it('tells the owner the slots their subscribed time unlocked', () => {
+    expect(unlockedHint(null)).toBeNull();
+    expect(unlockedHint(1000)).toBe('Subscribing adds 50 slots, and each subscribed month 50 more, up to 2.500.');
+    expect(unlockedHint(1100)).toBe('You’ve unlocked 1.100 slots. Each subscribed month adds 50, up to 2.500.');
+    expect(unlockedHint(2500)).toBe('You’ve unlocked 2.500 slots, the most.');
+    expect(rangeHint({ ...user, max: 1100, ownerMax: 1100, unlocked: 1100 })).toBe('1 to 1.100 slots. You’ve unlocked 1.100 slots. Each subscribed month adds 50, up to 2.500.');
+    // A staff member's own set: both lines.
+    expect(rangeHint({ ...staff, unlocked: 1100 })).toBe('1 to 1.000.000 slots. Staff override: above the owner limit of 1.000. You’ve unlocked 1.100 slots. Each subscribed month adds 50, up to 2.500.');
     expect(rangeHint(staff)).toBe('1 to 1.000.000 slots. Staff override: above the owner limit of 1.000.');
   });
 });

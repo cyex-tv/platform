@@ -1370,7 +1370,7 @@ export type MyRolesQuery = { me: { id: string, roles: Array<{ id: string, name: 
 export type MeQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, importPromptSeen: boolean, subscribed: boolean, avatar: string | null, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
+export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, importPromptSeen: boolean, subscribed: boolean, avatar: string | null, setSlots: { unlocked: number, max: number, step: number, next: number | null, nextAt: string | null }, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
 
 export type AccountActivityQueryVariables = Exact<{
   accountId: string;
@@ -2744,14 +2744,14 @@ export type SetCapacityRangeQueryVariables = Exact<{
 }>;
 
 
-export type SetCapacityRangeQuery = { setCapacityRange: { min: number, max: number, ownerMax: number, used: number, staff: boolean } | null };
+export type SetCapacityRangeQuery = { setCapacityRange: { min: number, max: number, ownerMax: number, used: number, staff: boolean, unlocked: number | null } | null };
 
 export type SetMenuQueryVariables = Exact<{
   id: string;
 }>;
 
 
-export type SetMenuQuery = { setCapacityRange: { min: number, max: number, ownerMax: number, used: number, staff: boolean } | null, editorOf: Array<{ permissions: Array<EditorPermission>, allSets: boolean, setIds: Array<string>, account: { id: string } }>, myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }> };
+export type SetMenuQuery = { setCapacityRange: { min: number, max: number, ownerMax: number, used: number, staff: boolean, unlocked: number | null } | null, editorOf: Array<{ permissions: Array<EditorPermission>, allSets: boolean, setIds: Array<string>, account: { id: string } }>, myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }>, editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, account: { id: string } }> };
 
 export type AddSetEmoteMutationVariables = Exact<{
   setId: string;
@@ -4770,6 +4770,13 @@ export const MeDocument = new TypedDocumentString(`
     importPromptSeen
     subscribed
     avatar
+    setSlots {
+      unlocked
+      max
+      step
+      next
+      nextAt
+    }
     identities {
       platform
       platformUserId
@@ -9459,6 +9466,7 @@ export const SetCapacityRangeDocument = new TypedDocumentString(`
     ownerMax
     used
     staff
+    unlocked
   }
 }
     `) as unknown as TypedDocumentString<SetCapacityRangeQuery, SetCapacityRangeQueryVariables>;
@@ -9470,6 +9478,7 @@ export const SetMenuDocument = new TypedDocumentString(`
     ownerMax
     used
     staff
+    unlocked
   }
   editorOf {
     account {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
-import { daysText, giftDays, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, offerOf, offerPrice, planName, stepProgress, untilText, yearlyDeal } from './hub';
+import { daysText, giftDays, slotsText, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, offerOf, offerPrice, planName, stepProgress, untilText, yearlyDeal } from './hub';
 
 const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
@@ -198,5 +198,15 @@ describe('the page headline', () => {
   it('a renewal time that has passed still reads as renewing', () => {
     const late = b({ state: 'ACTIVE', plan: 'MONTHLY', renewsAt: '2026-12-04T11:00:00Z', paidUntil: '2026-12-04T11:00:00Z' });
     expect(headline(hubOf(late, null, []), late, NOW).title).toBe('Renewing');
+  });
+});
+
+describe('the emote slots line', () => {
+  it('names the slots, the next step and its date, or the most', () => {
+    expect(slotsText(null)).toBeNull();
+    const nextAt = new Date(2027, 0, 12, 15).toISOString();
+    expect(slotsText({ unlocked: 1100, max: 2500, next: 1150, nextAt })).toBe('1.100 · 1.150 on 2027/01/12');
+    expect(slotsText({ unlocked: 1100, max: 2500, next: 1150, nextAt: null })).toBe('1.100');
+    expect(slotsText({ unlocked: 2500, max: 2500, next: null, nextAt: null })).toBe('2.500, the most');
   });
 });

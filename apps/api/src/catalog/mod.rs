@@ -435,7 +435,8 @@ pub const PERSONAL_OVERRIDE_MAX: u32 = 1000;
 
 /// The most slots the owner's side (the owner, their account editors and per-set editors) may give
 /// `set` without a staff permission: a channel set the owner's `set_capacity_max` role limit (1.000
-/// unless a role raises it), and never less than it has now (staff may have raised it: lowering it
+/// unless a role raises it) or the slots their subscribed time unlocked (ADR 0057), whichever is
+/// more, and never less than it has now (staff may have raised it: lowering it
 /// again stays allowed). A personal set's owner may not change it at all. The global set is staff-only anyway.
 /// `set_full` with the set's capacity and what it holds. A personal set whose owner lost a role
 /// may hold more than its capacity: `current` then says so (ADR 0038).
@@ -448,17 +449,32 @@ pub(crate) fn set_full(capacity: i32, held: i64) -> ApiError {
 pub(crate) async fn user_capacity_max(state: &AppState, set: &Set) -> u32 {
     let current = u32::try_from(set.capacity).unwrap_or(0);
     let limit = match (set.kind, set.owner_account_id) {
-        (SetKind::Channel, Some(owner)) => state
-            .limits
-            .load(&state.db, owner)
-            .await
-            .get(AccountLimit::SetCapacityMax),
+        (SetKind::Channel, Some(owner)) => {
+            let role = state
+                .limits
+                .load(&state.db, owner)
+                .await
+                .get(AccountLimit::SetCapacityMax);
+            role.max(unlocked_slots(state, owner).await)
+        }
         // A personal set's number is read from its owner's roles or a staff override; its owner
         // can't pick one (ADR 0038), so it is what the set has.
         (SetKind::Personal, _) => current,
         (kind, _) => u32::try_from(default_capacity(kind)).unwrap_or(1),
     };
     limit.max(current)
+}
+
+/// The slots `owner`'s subscribed time unlocked (ADR 0057; 1.000 when it can't be read).
+async fn unlocked_slots(state: &AppState, owner: Uuid) -> u32 {
+    let read = async {
+        let mut conn = state.db.acquire().await.ok()?;
+        cyex_tv_db::set_slots::standing(&mut conn, owner).await.ok()
+    };
+    let slots = read
+        .await
+        .map_or(cyex_tv_db::set_slots::SET_SLOTS_BASE, |s| s.unlocked());
+    u32::try_from(slots).unwrap_or(0)
 }
 
 /// What the caller may set `id`'s capacity to; `None` when they can't change it (or can't see
@@ -500,6 +516,7 @@ pub async fn set_capacity_range(
             owner_max: sets::EVENT_CAPACITY_MAX as u32,
             used,
             staff: true,
+            unlocked: None,
         }));
     }
     let staff = set.kind == SetKind::Global || holds_any(&mut conn, caller, CAPACITY_SETS).await?;
@@ -512,12 +529,20 @@ pub async fn set_capacity_range(
         (true, _) => STAFF_CAPACITY_MAX,
         (false, _) => owner_max,
     };
+    // Only the owner's own: an editor doesn't learn about the owner's subscription.
+    let unlocked = match set.owner_account_id {
+        Some(owner) if set.kind == SetKind::Channel && owner == caller.account_id => {
+            Some(unlocked_slots(state, owner).await)
+        }
+        _ => None,
+    };
     Ok(Some(cyex_tv_shared::model::SetCapacityRange {
         min: used.max(1),
         max,
         owner_max,
         used,
         staff,
+        unlocked,
     }))
 }
 

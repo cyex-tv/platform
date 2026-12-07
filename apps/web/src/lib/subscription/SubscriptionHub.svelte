@@ -16,7 +16,8 @@
   import CampaignOffer from '$lib/campaigns/CampaignOffer.svelte';
   import { cancel, changePlan, keepPlan, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
-  import { daysText, hasPrice, hubOf, offerOf, offerPrice, planName } from './hub';
+  import { session } from '$lib/tool/session.svelte';
+  import { daysText, hasPrice, hubOf, offerOf, offerPrice, planName, slotsText } from './hub';
   import LadderProgress from './LadderProgress.svelte';
   import PlanOffer from './PlanOffer.svelte';
   import ReceivedGifts from './ReceivedGifts.svelte';
@@ -51,6 +52,8 @@
       if (hub.until) rows.push({ label: 'Subscribed until', value: dateTime(hub.until), mono: true });
     }
     if (p && p.totalDays > 0) rows.push({ label: 'Total subscribed', value: daysText(p.totalDays) });
+    const slots = slotsText(session.me?.setSlots);
+    if (slots) rows.push({ label: 'Emote slots', value: slots });
     return rows;
   });
 

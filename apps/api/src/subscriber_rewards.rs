@@ -5,7 +5,8 @@
 //! - `cosmetics.subscriber_run`: "Run now" and "Push now" (pushing a reward that isn't live
 //!   also launches it, which needs `cosmetics.subscriber_rewards` too).
 //! - A new subscriber gets what they qualify for in the transaction that gave the period
-//!   ([`give_now`]), through the same give the runs use.
+//!   ([`give_now`]), through the same give the runs use; the same call raises the emote slots
+//!   their subscribed time unlocked (ADR 0057).
 //! - A reward may have an end (ADR 0056): "end of this month", a time, or none. After it the
 //!   reward gives nothing more and reads `ENDED`; what it gave is kept. A new step can replace a
 //!   running one: the old one ends when the new one starts.
@@ -859,8 +860,12 @@ pub async fn push(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Subs
 }
 
 /// Gives `account` the launched rewards it qualifies for, in the caller's transaction (a payment
-/// or a code just gave it a period). Returns how many cosmetics it got.
+/// or a code just gave it a period), and raises the emote slots its subscribed time unlocked
+/// (ADR 0057; every caller adds subscribed time). Returns how many cosmetics it got.
 pub async fn give_now(conn: &mut PgConnection, account: Uuid) -> ApiResult<usize> {
+    cyex_tv_db::set_slots::raise(conn, account)
+        .await
+        .map_err(db_error)?;
     let given = db::give_account(conn, account).await.map_err(db_error)?;
     Ok(given.iter().filter(|g| g.new).count())
 }

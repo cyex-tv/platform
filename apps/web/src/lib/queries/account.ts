@@ -11,6 +11,13 @@ export const ME = graphql(`
       importPromptSeen
       subscribed
       avatar
+      setSlots {
+        unlocked
+        max
+        step
+        next
+        nextAt
+      }
       identities {
         platform
         platformUserId
