@@ -229,7 +229,7 @@ pub fn too_large_message(limits: &Limits) -> String {
     )
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MediaError {
     /// Not a format we take (SVG, video, AVIF, anything else).
     #[error("{0}")]

@@ -47,14 +47,12 @@ pub(crate) fn quantizer(quality: f32) -> usize {
 /// The most tiles (and so threads) one stream is cut into.
 const MAX_TILES: u32 = 8;
 
-/// How many tiles a frame of `width`×`height` is cut into: one per 128×128 px area, at most
-/// [`MAX_TILES`], so a large size is encoded on several threads at once (a 256 px frame in
+/// How many tiles a frame of `width`×`height` could use: one per 128×128 px area, at most
+/// [`MAX_TILES`], so a large size can be encoded on several threads at once (a 256 px frame in
 /// 4 tiles about 3.5 times as fast, for under 1% more bytes at the same quality). The chat sizes
-/// stay one tile.
+/// stay one tile. The caller decides how many it gets, within the machine's threads.
 pub(crate) fn tiles_for(width: u32, height: u32) -> usize {
-    let tiles = ((width / 128) * (height / 128)).clamp(1, MAX_TILES);
-    // At most 8.
-    tiles as usize
+    ((width / 128) * (height / 128)).clamp(1, MAX_TILES) as usize
 }
 
 /// One coded frame.
@@ -83,9 +81,11 @@ impl Stream {
         speed: u8,
         chroma: ChromaSampling,
         keep_recs: bool,
+        tiles: usize,
     ) -> Result<Self, MediaError> {
         let quantizer = quantizer(quality);
-        let tiles = tiles_for(width, height);
+        // One tile is rav1e's own default (`tiles: 0`) on one thread.
+        let tiles = tiles.max(1);
         let mut speed_settings = SpeedSettings::from_preset(speed);
         // Short clips at chat sizes: a deep lookahead costs time and memory for little.
         speed_settings.rdo_lookahead_frames = speed_settings.rdo_lookahead_frames.min(10);
@@ -126,7 +126,7 @@ impl Stream {
                 film_grain_params: None,
                 tile_cols: 0,
                 tile_rows: 0,
-                tiles,
+                tiles: if tiles > 1 { tiles } else { 0 },
                 speed_settings,
             })
             // rav1e runs one tile per thread: more threads than tiles buy nothing.
@@ -215,6 +215,10 @@ pub struct AvisEncoder {
     /// Frames compared with their reconstruction so far, and their error.
     compared: usize,
     error: Error,
+    /// Wall time spent in the colour stream when it is cut into tiles (on several threads).
+    tiled: std::time::Duration,
+    /// Whether the colour stream is cut into tiles.
+    is_tiled: bool,
 }
 
 /// Squared luma error and the pixels counted (those not fully transparent).
@@ -271,11 +275,24 @@ impl AvisEncoder {
     /// An encoder for frames of `width`×`height`, at `quality` (0 to 100, as for still AVIF) and
     /// rav1e `speed` (0 to 10).
     pub fn new(width: u32, height: u32, quality: f32, speed: u8) -> Result<Self, MediaError> {
+        Self::new_tiled(width, height, quality, speed, 1)
+    }
+
+    /// [`Self::new`] with the colour cut into `tiles` tiles, each on a thread of its own (see
+    /// [`tiles_for`]). The alpha plane, cheap next to the colour, stays one tile on one thread.
+    pub fn new_tiled(
+        width: u32,
+        height: u32,
+        quality: f32,
+        speed: u8,
+        tiles: usize,
+    ) -> Result<Self, MediaError> {
+        let (w, h, q, s) = (width, height, quality, speed);
         Ok(Self {
             width,
             height,
-            color: Stream::new(width, height, quality, speed, ChromaSampling::Cs420, true)?,
-            alpha: Stream::new(width, height, quality, speed, ChromaSampling::Cs400, false)?,
+            color: Stream::new(w, h, q, s, ChromaSampling::Cs420, true, tiles)?,
+            alpha: Stream::new(w, h, q, s, ChromaSampling::Cs400, false, 1)?,
             has_alpha: false,
             durations: Vec::new(),
             pixels: 0,
@@ -283,6 +300,8 @@ impl AvisEncoder {
             src_alpha: Vec::new(),
             compared: 0,
             error: Error::default(),
+            tiled: std::time::Duration::ZERO,
+            is_tiled: tiles > 1,
         })
     }
 
@@ -358,7 +377,7 @@ impl AvisEncoder {
             }
         }
         self.durations.push(duration_ms.max(1));
-        self.color.send(color)?;
+        self.timed_color(|c| c.send(color))?;
         self.alpha.send(alpha)?;
         self.compare()?;
         self.pixels += u64::from(self.width) * u64::from(self.height);
@@ -429,8 +448,39 @@ impl AvisEncoder {
 
     /// Flushes the encoders and writes the file; with `webp`, also measures that animated WebP
     /// against the same source frames, for [`Finished::beats_webp`].
-    pub fn finish(mut self, webp: Option<&[u8]>) -> Result<Finished, MediaError> {
-        self.color.flush()?;
+    pub fn finish(self, webp: Option<&[u8]>) -> Result<Finished, MediaError> {
+        self.finish_timed(webp).0
+    }
+
+    /// Wall time spent so far in the colour stream while it ran on several threads (tiles): the
+    /// rest of the work runs on one.
+    pub fn tiled_time(&self) -> std::time::Duration {
+        self.tiled
+    }
+
+    /// Runs `work` on the colour stream, timing it when the stream is tiled.
+    fn timed_color<T>(&mut self, work: impl FnOnce(&mut Stream) -> T) -> T {
+        if !self.is_tiled {
+            return work(&mut self.color);
+        }
+        let started = std::time::Instant::now();
+        let out = work(&mut self.color);
+        self.tiled += started.elapsed();
+        out
+    }
+
+    /// [`Self::finish`], with the wall time finishing spent in the tiled colour stream.
+    pub fn finish_timed(
+        mut self,
+        webp: Option<&[u8]>,
+    ) -> (Result<Finished, MediaError>, std::time::Duration) {
+        let before = self.tiled;
+        let flushed = self.timed_color(Stream::flush);
+        let tiled = self.tiled.saturating_sub(before);
+        (flushed.and_then(|()| self.finish_rest(webp)), tiled)
+    }
+
+    fn finish_rest(mut self, webp: Option<&[u8]>) -> Result<Finished, MediaError> {
         self.alpha.flush()?;
         self.compare()?;
         if self.compared != self.durations.len() {
@@ -998,6 +1048,12 @@ mod tests {
         assert_eq!(tiles_for(128, 128), 1);
         assert_eq!(tiles_for(256, 256), 4);
         assert_eq!(tiles_for(512, 512), 8);
+        // A tiled encoder makes a file like any other.
+        let mut enc = AvisEncoder::new_tiled(256, 256, 80.0, 10, 4).unwrap();
+        for i in 0..3 {
+            enc.add_frame(&cartoon(256, 256, i, 3), 40).unwrap();
+        }
+        assert!(!enc.finish(None).unwrap().bytes.is_empty());
         // A wide paint: never more than the cap.
         assert_eq!(tiles_for(4096, 512), 8);
     }
