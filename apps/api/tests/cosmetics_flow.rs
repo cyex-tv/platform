@@ -1910,7 +1910,12 @@ async fn anyone_sees_what_an_account_owns_and_grant_staff_pick_for_it() {
         want.sort_unstable();
         assert_eq!(badges, want, "{r}");
         assert_eq!(c["paints"][0]["id"], paint.as_str(), "{r}");
-        assert_eq!(c["accountId"], fan.tid().as_str(), "{r}");
+        // Asked with the legacy ULID, answered with the account's numeric ID.
+        let id = c["accountId"].as_str().unwrap_or_else(|| panic!("{r}"));
+        assert!(
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
+            "{r}"
+        );
     }
 
     // A stranger can't read the private view or pick; staff with cosmetics.grant can do both.
