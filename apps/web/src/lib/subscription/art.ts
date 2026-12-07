@@ -45,10 +45,10 @@ import {
 } from 'three';
 import { BARS, CENTER } from '$lib/home/logo';
 
-export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'ticket' | 'gift';
+export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift';
 export type Art = {
   dispose(): void;
-  /** How brightly the neon burns: 1 at rest, more when something is ready (the redeem field holds a whole code). */
+  /** How brightly the neon burns: 1 at rest, more when something is ready, less when it can't be used. */
   level(n: number): void;
   /** A success: one quick turn and a flash of light that fades (only the light under reduced motion). */
   burst(): void;
@@ -87,19 +87,6 @@ export function arcPoints(cx: number, cy: number, radius: number, from: number, 
     const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
     return [cx + Math.cos(a) * radius, cy + Math.sin(a) * radius] as const;
   });
-}
-
-/** A ticket's outline: a rounded card with a half-round notch cut into each side, at `notchX` from the middle. */
-export function ticketPoints(w: number, h: number, notch: number, n = 10): Pt[] {
-  const x = w / 2;
-  const y = h / 2;
-  const side = (sx: number): Pt[] =>
-    Array.from({ length: n + 1 }, (_, i) => {
-      // From the bottom of the notch round to its top, curving into the card.
-      const a = -Math.PI / 2 + (i * Math.PI) / n;
-      return [sx * (x - Math.cos(a) * notch), Math.sin(a) * notch] as const;
-    });
-  return [[-x, -y], [x, -y], ...side(1), [x, y], [-x, y], ...side(-1).reverse()];
 }
 
 // --- Geometry ------------------------------------------------------------------------------------
@@ -320,6 +307,8 @@ const DEPTH = 0.5;
 type Build = {
   /** Polymer parts, drawn with the ink material. */
   ink: (g: BufferGeometry) => Mesh;
+  /** A matte ground for relief (the coin's face): dark on dark, pale on light, as the mark's own ground. */
+  matte: (g: BufferGeometry) => Mesh;
   /** A neon part: gives light, in the accent (or its own colours when the geometry carries them). */
   neon: (g: BufferGeometry, own?: boolean) => Mesh;
   /** The neon's light on the polymer around it, and its haze behind. */
@@ -444,53 +433,34 @@ function circle<T extends Path>(p: T, r: number, clockwise = false): T {
 }
 
 function coin(b: Build): Parts {
-  // The subscription's emblem: a coin's rim around the cyex mark, set on a recessed face. The top
-  // and bottom bars are metal, the middle one is lit, as in the logo.
+  // The subscription's emblem: a coin's rim around a recessed face, and on the face the cyex mark in
+  // low relief, drawn as the site's own mark draws it (components/Mark.svelte, logo.ts): three open,
+  // square-cornered bars on the 32 grid, the middle one offset right and lit, with clear gaps
+  // between them. The relief is shallow, so seen at an angle no side wall closes those gaps.
   b.root.add(b.ink(frame(circle(new Shape(), 1.66), circle(new Path(), 1.3, true), DEPTH + 0.14, 0.1)));
   const face = new ExtrudeGeometry(circle(new Shape(), 1.34), { depth: 0.08, bevelEnabled: false, curveSegments: 48 });
   face.translate(0, 0, -0.3);
-  b.root.add(b.ink(face));
-  const s = 0.074;
+  // The face is a matte ground, so the polished bars stand out on it as the mark's bars do on the page.
+  b.root.add(b.matte(face));
+  const s = 0.074; // grid units to scene units: the mark is 25 units wide, 1,85 here
+  const wall = 1.4 * s; // the mark's outline at full size (Mark.svelte: 1,4 grid units)
+  const rect = <T extends Path>(p: T, w: number, h: number) => polygon(p, [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]);
+  const relief = 0.09;
   for (const bar of BARS) {
     const w = bar.w * s;
     const h = bar.h * s;
-    const x = (bar.x + bar.w / 2 - CENTER.x) * s;
-    const y = -(bar.y + bar.h / 2 - CENTER.y) * s;
-    if (bar.lit) {
-      const iw = w / 2 - 0.08;
-      const ih = h / 2 - 0.08;
-      const m = b.neon(line([[-iw, -ih], [iw, -ih], [iw, ih], [-iw, ih]], 0.055, true, 0, true));
-      m.position.set(x, y, 0);
-      b.root.add(m);
-      b.lamp(x, y, 0.05, 3.2);
-    } else {
-      const m = b.ink(frame(roundRect(new Shape(), w, h, 0.05), roundRect(new Path(), w - 0.2, h - 0.2, 0.02), 0.24, 0.03));
-      m.position.set(x, y, -0.08);
-      b.root.add(m);
-    }
+    const g = new ExtrudeGeometry(withHole(rect(new Shape(), w, h), rect(new Path(), w - wall * 2, h - wall * 2)), { depth: relief, bevelEnabled: false });
+    const m = bar.lit ? b.neon(g) : b.ink(g);
+    m.position.set((bar.x + bar.w / 2 - CENTER.x) * s, -(bar.y + bar.h / 2 - CENTER.y) * s, -0.22);
+    b.root.add(m);
+    if (bar.lit) b.lamp(m.position.x, m.position.y, -0.1, 2.6);
   }
   return {};
 }
 
-function ticket(b: Build): Parts {
-  // A code's ticket: a metal card with a notch in each side, a line of neon dots where it tears,
-  // and a neon star on the larger part.
-  const card = new ExtrudeGeometry(polygon(new Shape(), ticketPoints(3.3, 1.9, 0.26)), { depth: 0.2, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 6, curveSegments: 16 });
-  card.translate(0, 0, -0.1);
-  b.root.add(b.ink(card));
-  const z = 0.2;
-  const dot = new SphereGeometry(0.05, 14, 10);
-  for (let i = 0; i < 6; i++) {
-    const m = b.neon(dot);
-    m.position.set(0.82, -0.62 + (i * 1.24) / 5, z);
-    b.root.add(m);
-  }
-  const star = b.neon(line(starPoints(0.48, 0.21), 0.05, true, 0, true));
-  star.position.set(-0.6, 0, z);
-  b.root.add(star);
-  b.lamp(-0.6, 0, z, 3.4);
-  b.lamp(0.82, 0, z, 2);
-  return {};
+function withHole(outline: Shape, hole: Path): Shape {
+  outline.holes.push(hole);
+  return outline;
 }
 
 function gift(b: Build): Parts {
@@ -518,9 +488,9 @@ function gift(b: Build): Parts {
   return { orbit: bow as Group };
 }
 
-const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, ticket, gift };
+const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift };
 /** How large each piece is drawn, so all of them fill their box alike. */
-const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, ticket: 1.16, gift: 0.96 };
+const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96 };
 
 const BURST = 1.1; // seconds a success takes
 const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
@@ -546,6 +516,8 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   // shows in it as crisp highlights along the rounded edges. Caps and sides share one material.
   const ink = own(new MeshPhysicalMaterial({ metalness: 1, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 }));
   ink.envMap = s.env;
+  const matte = own(new MeshPhysicalMaterial({ metalness: 0.2, roughness: 0.62 }));
+  matte.envMap = s.env;
   // Not tone mapped: AgX would pull the accent toward cyan.
   const glow = own(new MeshBasicMaterial({ toneMapped: false }));
   const glowOwn = own(new MeshBasicMaterial({ toneMapped: false, vertexColors: true }));
@@ -580,6 +552,7 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   const parts = PIECES[kind]({
     root,
     ink: (g) => new Mesh(keep(g), ink),
+    matte: (g) => new Mesh(keep(g), matte),
     neon: (g, mine = false) => new Mesh(keep(g), mine ? glowOwn : glow),
     lamp: (x, y, z, size) => {
       const lamp = new PointLight(0xffffff, 0, 0, 2);
@@ -617,6 +590,8 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       ink.color.copy(markInk).multiplyScalar(light ? 2.4 : 0.82);
       ink.roughness = light ? 0.2 : 0.16;
       ink.envMapIntensity = 1;
+      matte.color.set(light ? 0xdfe1e6 : 0x16171c);
+      matte.envMapIntensity = light ? 0.8 : 0.35;
       scene.environmentIntensity = light ? 1.25 : 1;
       key.intensity = light ? 1.2 : 0.6;
       rim.intensity = light ? 1 : 1.2;

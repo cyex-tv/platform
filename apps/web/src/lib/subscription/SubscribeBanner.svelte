@@ -1,6 +1,5 @@
 <script lang="ts">
-  // The shop's feature for the subscription: the subscription's coin with a gift box beside it on a
-  // pool of light, what it is in one line, the four benefits by name, and the way in (subscribe, or
+  // The shop's feature for the subscription: the subscription's coin on a pool of light, what it is in one line, the four benefits by name, and the way in (subscribe, or
   // your subscription when one runs) with gifting beside it. Subscribing and gifting themselves
   // happen on /me/subscription.
   import Icon from '$lib/components/Icon.svelte';
@@ -30,7 +29,6 @@
   <div class="stage" aria-hidden="true">
     <span class="ring"></span>
     <div class="piece coin"><SubArt kind="coin" icon="star" iconSize={44} /></div>
-    <div class="piece gift"><SubArt kind="gift" icon="gift" iconSize={22} /></div>
   </div>
 </section>
 
@@ -53,15 +51,13 @@
     background: radial-gradient(50% 50% at 50% 50%, var(--accent-wash), transparent 72%), var(--bg); }
   .ring { position: absolute; left: 50%; top: 50%; width: 250px; height: 250px; border: 1px dashed var(--border); border-radius: 50%; translate: -50% -50%; }
   .piece { position: absolute; }
-  .coin { left: 50%; top: 50%; width: 230px; height: 230px; translate: -54% -50%; }
-  .gift { right: 6%; bottom: 8%; width: 112px; height: 112px; }
+  .coin { left: 50%; top: 50%; width: 230px; height: 230px; translate: -50% -50%; }
   @media (max-width: 719.98px) {
     .banner { grid-template-columns: minmax(0, 1fr); }
     .copy { padding: 20px; }
     .stage { order: -1; min-height: 176px; border-left: 0; border-bottom: 1px solid var(--border); }
     .coin { width: 150px; height: 150px; }
     .ring { width: 170px; height: 170px; }
-    .gift { width: 76px; height: 76px; right: 12%; }
   }
   /* A phone: the line says it; the list of names would make the banner taller than the screen's half. */
   @media (max-width: 639.98px) { ul { display: none; } }

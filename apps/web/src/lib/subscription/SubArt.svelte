@@ -2,8 +2,9 @@
   // One piece of the subscription's 3D artwork (art.ts) in a box its parent sizes. Decoration only:
   // hidden from screen readers and never in the way of a click. Until its first frame is drawn, and
   // on devices that don't get 3D (lib/home/capable), the box shows the benefit's icon instead, so
-  // the page reads the same without it. Under reduced motion the piece stands still. Phones (under
-  // 720px) keep the fallback: a lit plate with the icon, drawn in CSS, so they never load three.js.
+  // the page reads the same without it. Reduced motion (the system's or the site's own, at any time)
+  // and phones (under 720px) keep the fallback too: a plate with the icon, drawn in CSS, lighter
+  // under reduced motion, so neither loads three.js.
   // `level` and `burst` reach the live piece: how brightly its neon burns, and a success (a new value
   // each time; the fallback plate answers with a short glow instead).
   import { onMount } from 'svelte';
@@ -50,14 +51,12 @@
       starting = true;
       try {
         await settled();
-        // Reduced motion doesn't rule it out (it stands still instead); the rest of capable() does.
-        if (gone || art || !wide.matches || !capable({ ...readEnv(), reducedMotion: false })) return;
+        if (gone || art || !wide.matches || !capable(readEnv())) return;
         // Marks for the page's own timeline: when the 3D was asked for (after first paint and load).
         performance.mark('sub-art:load');
         const { mountArt } = await import('./art');
-        if (gone) return;
+        if (gone || motionReduced()) return;
         art = mountArt(canvas, kind, {
-          still: motionReduced(),
           onReady: () => {
             if (!performance.getEntriesByName('sub-art:ready').length) performance.mark('sub-art:ready');
             live = true;
@@ -75,7 +74,7 @@
       }
     }
 
-    // The motion setting changed (the system's or the site's own): start again, moving or still.
+    // The motion setting changed (the system's or the site's own): the plate, or the 3D again.
     const onMotion = () => {
       stop();
       void start();
@@ -112,7 +111,10 @@
     box-shadow: 0 0 0 6px var(--accent-wash), 0 18px 40px -18px var(--accent-glow), inset 0 1px 0 var(--border-strong); }
   .plate.lit { animation: lit 1.2s var(--ease) both; }
   @keyframes lit { from { box-shadow: 0 0 0 14px var(--accent-dim), 0 0 60px 0 var(--accent-glow), inset 0 1px 0 var(--border-strong); } }
+  /* Reduced motion: the plate alone, flatter and without the glow round it. */
+  :global(html[data-motion='reduce']) .plate { box-shadow: inset 0 1px 0 var(--border-strong); background: var(--surface); }
   :global(html[data-motion='reduce']) .plate.lit { animation: none; box-shadow: 0 0 0 10px var(--accent-dim), 0 0 48px 0 var(--accent-glow); }
+  @media (prefers-reduced-motion: reduce) { .plate { box-shadow: inset 0 1px 0 var(--border-strong); background: var(--surface); } }
   @media (prefers-reduced-motion: reduce) { .plate.lit { animation: none; box-shadow: 0 0 0 10px var(--accent-dim), 0 0 48px 0 var(--accent-glow); } }
   canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .6s var(--ease); }
   .live canvas { opacity: 1; }
