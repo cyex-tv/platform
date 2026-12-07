@@ -573,7 +573,7 @@
             <input class="ui-input adm-num" inputmode="numeric" bind:value={days} placeholder="None" aria-labelledby="cb-days" aria-invalid={errors.days ? 'true' : undefined} />
             <Segmented label="Subscription days" size="s" options={DAYS} value={days.trim()} onchange={(v) => (days = v)} />
             {#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}
-            {#if days.trim() && !checkout && !skipNow}<span class="ui-hint">Redeeming opens a 0$ Polar checkout. The subscription renews at the regular price unless it is cancelled before the days end.</span>{/if}
+            {#if days.trim() && !checkout && !skipNow}<span class="ui-hint">Redeeming opens a 0$ Polar checkout.</span>{/if}
           </span>
         </div>
         {#if trial}

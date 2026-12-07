@@ -123,7 +123,7 @@ describe('days and the payment step', () => {
     const d = await open();
     expect(d.textContent).not.toMatch(/0\$ Polar checkout/);
     await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
-    expect(d.textContent).toContain('Redeeming opens a 0$ Polar checkout. The subscription renews at the regular price unless it is cancelled before the days end.');
+    expect(d.textContent).toContain('Redeeming opens a 0$ Polar checkout.');
   });
 
   it('with subscriptions.grant the payment step can be skipped, once there are days', async () => {

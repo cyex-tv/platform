@@ -139,7 +139,7 @@ export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'p
     return { title: inTime(b.renewsAt, 'Free trial: first payment in', 'Free trial'), line: b.renewsAt ? `${planName(hub.plan)} plan, nothing is charged until ${at(b.renewsAt)}` : `${planName(hub.plan)} plan` };
   }
   if (b.trial && hub.key === 'canceling') {
-    return { title: inTime(b.paidUntil, 'Free trial ends in', 'Free trial ending'), line: b.paidUntil ? `Cancelled, so nothing will be charged. Yours until ${at(b.paidUntil)}` : 'Cancelled, so nothing will be charged' };
+    return { title: inTime(b.paidUntil, 'Free trial ends in', 'Free trial ending'), line: b.paidUntil ? `It doesn’t renew, so nothing is charged. Yours until ${at(b.paidUntil)}` : 'It doesn’t renew, so nothing is charged' };
   }
   switch (hub.key) {
     case 'monthly':

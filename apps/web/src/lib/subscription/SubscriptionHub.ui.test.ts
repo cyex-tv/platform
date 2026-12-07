@@ -112,6 +112,15 @@ describe('the subscription page, state by state', () => {
     expect(actions.resume).toHaveBeenCalled();
   });
 
+  it('a trial that does not renew: not called cancelled, and renewal can be turned on', async () => {
+    show(billing({ ...active, state: 'CANCELING', renewsAt: null, trial: true }), progress({ subscribed: true }));
+    expect(has('Free trial, doesn’t renew')).toBe(true);
+    expect(has('Cancelled, still running')).toBe(false);
+    expect(screen.getByText(/Nothing is charged: the trial ends/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Turn on renewal' }));
+    expect(actions.resume).toHaveBeenCalled();
+  });
+
   it('past due: says the payment failed and points to billing', () => {
     show(billing({ ...active, state: 'PAST_DUE', renewsAt: null }), progress({ subscribed: true }));
     expect(has('Payment failed')).toBe(true);

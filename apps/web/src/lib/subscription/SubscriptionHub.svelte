@@ -37,8 +37,9 @@
       rows.push({ label: 'Plan', value: `${planName(b.plan)}${hasPrice(own) ? ` · ${offerPrice(own)} ${b.plan === 'YEARLY' ? 'a year' : 'a month'}` : ''}` });
       rows.push({
         label: 'Status',
-        value: b.state === 'ACTIVE' ? (b.trial ? 'Free trial' : 'Active') : b.state === 'CANCELING' ? 'Cancelled, still running' : 'Payment failed',
-        tone: b.state === 'ACTIVE' ? 'ok' : b.state === 'CANCELING' ? 'warn' : 'bad',
+        value: b.state === 'ACTIVE' ? (b.trial ? 'Free trial' : 'Active') : b.state === 'CANCELING' ? (b.trial ? 'Free trial, doesn’t renew' : 'Cancelled, still running') : 'Payment failed',
+        // A trial that doesn't renew was usually set up that way (a campaign or a code), not cancelled.
+        tone: b.state === 'ACTIVE' || (b.state === 'CANCELING' && b.trial) ? 'ok' : b.state === 'CANCELING' ? 'warn' : 'bad',
       });
       if (b.state === 'ACTIVE' && b.renewsAt) rows.push({ label: b.trial ? 'First payment' : 'Renews', value: dateTime(b.renewsAt), mono: true });
       else if (b.state === 'CANCELING' && b.paidUntil) rows.push({ label: 'Ends', value: dateTime(b.paidUntil), mono: true });
@@ -62,6 +63,7 @@
           ? `Your renewal still bills on ${dateTime(b.renewsAt)}; the gift’s days come after your paid time.`
           : 'The gift’s days come after your paid time.';
     }
+    if (b.state === 'CANCELING' && b.trial) return `Nothing is charged: the trial ends ${b.paidUntil ? dateTime(b.paidUntil) : 'at the end of its days'}. Turn on renewal to keep your subscription after it.`;
     if (b.state === 'CANCELING') return `It won’t renew. You keep your subscription until ${b.paidUntil ? dateTime(b.paidUntil) : 'the end of the paid time'}; resume to keep it going.`;
     if (b.state === 'PAST_DUE') return 'The last payment didn’t go through. Update your payment method under Manage billing; Polar tries again.';
     return null;
@@ -113,7 +115,7 @@
           {/if}
           <div class="acts">
             {#if billing.state === 'CANCELING'}
-              <button class="ui-btn primary" type="button" disabled={sub.busy} onclick={resume}>{sub.busy ? 'Resuming…' : 'Resume subscription'}</button>
+              <button class="ui-btn primary" type="button" disabled={sub.busy} onclick={resume}>{sub.busy ? (billing.trial ? 'Turning on…' : 'Resuming…') : billing.trial ? 'Turn on renewal' : 'Resume subscription'}</button>
             {/if}
             {#if billing.state === 'ACTIVE' && billing.nextPlan}
               <button class="ui-btn secondary" type="button" disabled={sub.busy} onclick={keepPlan}>Keep {planName(billing.plan).toLowerCase()}</button>
