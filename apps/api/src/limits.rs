@@ -907,11 +907,12 @@ fn class<'a>(limits: &'a Limits, method: &Method, path: &str) -> Option<&'a Limi
     match (method, path) {
         (&Method::POST | &Method::GET | &Method::HEAD, "/v1/gql") => Some(&limits.gql),
         (_, "/v1/gql/ws") => Some(&limits.socket),
-        (&Method::POST, "/v1/emotes" | "/v1/cosmetics/images" | "/v1/me/avatar") => {
-            Some(&limits.upload)
-        }
-        // Direct uploads (ADR 0036): the presign and the finalize (which decodes the picture).
-        (&Method::POST, p) if p.starts_with("/v1/cosmetics/images/uploads") => Some(&limits.upload),
+        (&Method::POST, "/v1/emotes" | "/v1/me/avatar") => Some(&limits.upload),
+        // Badge and paint pictures (the form, and a direct upload's presign and finalize) are
+        // staff only: each checks `cosmetics.manage` before it reads or decodes anything and counts
+        // under the per-account `cosmetics` limit. The per-IP upload limit (30 an hour, which a
+        // direct upload spent twice) stopped staff making a badge series.
+        (&Method::POST, p) if p.starts_with("/v1/cosmetics/images") => None,
         (&Method::POST, "/v1/personal-sets/lookup" | "/v1/sets/lookup" | "/v1/channels/lookup") => {
             Some(&limits.reads)
         }
@@ -988,15 +989,12 @@ mod tests {
         assert!(same(class(&l, &Method::POST, "/v1/gql"), &l.gql));
         assert!(same(class(&l, &Method::GET, "/v1/gql/ws"), &l.socket));
         assert!(same(class(&l, &Method::POST, "/v1/emotes"), &l.upload));
-        assert!(same(
-            class(&l, &Method::POST, "/v1/cosmetics/images"),
-            &l.upload
-        ));
         for path in [
+            "/v1/cosmetics/images",
             "/v1/cosmetics/images/uploads",
             "/v1/cosmetics/images/uploads/01JD8XIMG00000000000000101/finalize",
         ] {
-            assert!(same(class(&l, &Method::POST, path), &l.upload), "{path}");
+            assert!(class(&l, &Method::POST, path).is_none(), "{path}");
         }
         assert!(same(
             class(&l, &Method::GET, "/v1/cosmetics/users"),

@@ -310,8 +310,8 @@ export type CreateBadgeInput = {
   name: string;
   /** Only a subscriber can show it (ADR 0047). Default false. */
   requiresSubscription?: boolean | null | undefined;
-  /** 1 to 64 characters. */
-  tooltip: string;
+  /** Up to 64 characters. Left out or empty: the badge's name. */
+  tooltip?: string | null | undefined;
 };
 
 /** `createEvent`. The event starts as a draft with an empty event set. */
@@ -1772,6 +1772,13 @@ export type AccountProfileQueryVariables = Exact<{
 
 
 export type AccountProfileQuery = { accountProfile: { roleColor: string | null, createdAt: string, account: { id: string, displayName: string, avatar: string | null, avatarCustom: { animated: boolean } | null }, identities: Array<{ platform: Platform, login: string, displayName: string }>, roles: Array<{ id: string, name: string, color: string | null }>, activeSets: Array<{ platform: Platform, login: string, setId: string, setName: string }>, editors: Array<{ id: string, displayName: string, avatar: string | null }> } | null };
+
+export type CosmeticCollectionQueryVariables = Exact<{
+  accountId: string;
+}>;
+
+
+export type CosmeticCollectionQuery = { cosmeticCollection: { accountId: string, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
 export type MyCosmeticsQueryVariables = Exact<{
   accountId?: string | null | undefined;
@@ -6337,6 +6344,67 @@ export const AccountProfileDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<AccountProfileQuery, AccountProfileQueryVariables>;
+export const CosmeticCollectionDocument = new TypedDocumentString(`
+    query CosmeticCollection($accountId: String!) {
+  cosmeticCollection(accountId: $accountId) {
+    accountId
+    badges {
+      ...BadgeFields
+    }
+    paints {
+      ...PaintFields
+    }
+  }
+}
+    fragment CosmeticImageFields on CosmeticImage {
+  id
+  kind
+  host
+  animated
+  ready
+  width
+  height
+  files {
+    name
+    width
+    height
+    isStatic
+  }
+}
+fragment BadgeFields on Badge {
+  id
+  name
+  tooltip
+  requiresSubscription
+  createdAt
+  image {
+    ...CosmeticImageFields
+  }
+}
+fragment PaintFields on Paint {
+  id
+  name
+  kind
+  requiresSubscription
+  createdAt
+  angle
+  repeat
+  shape
+  color
+  stops {
+    at
+    color
+  }
+  shadows {
+    x
+    y
+    radius
+    color
+  }
+  image {
+    ...CosmeticImageFields
+  }
+}`) as unknown as TypedDocumentString<CosmeticCollectionQuery, CosmeticCollectionQueryVariables>;
 export const MyCosmeticsDocument = new TypedDocumentString(`
     query MyCosmetics($accountId: String) {
   myCosmetics(accountId: $accountId) {

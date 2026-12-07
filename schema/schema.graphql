@@ -1603,6 +1603,16 @@ type CosmeticCatalog {
 }
 
 """
+Every badge and paint an account owns, for anyone to see on its profile (owner rule
+2026/12/07): what is collected, not how or since when.
+"""
+type CosmeticCollection {
+	accountId: String!
+	badges: [Badge!]!
+	paints: [Paint!]!
+}
+
+"""
 A badge's or an image paint's picture, served at `{host}/{name}` like emote files.
 """
 type CosmeticImage {
@@ -1646,9 +1656,9 @@ input CreateBadgeInput {
 	"""
 	name: String!
 	"""
-	1 to 64 characters.
+	Up to 64 characters. Left out or empty: the badge's name.
 	"""
-	tooltip: String!
+	tooltip: String
 	"""
 	A ready badge image from `POST /v1/cosmetics/images`.
 	"""
@@ -3664,7 +3674,7 @@ type Mutation {
 	Pick the badge and paint you show, from what you own (ADR 0015). Leave a field out to keep
 	it; send null or an empty string to show none. A subscriber-only one needs a subscription
 	(`subscription_required`, ADR 0047). With `ownerId`, for an account you edit
-	with `PROFILE`.
+	with `PROFILE`, or any account for staff with `cosmetics.grant`.
 	"""
 	selectCosmetics(badgeId: String, paintId: String, ownerId: String): OwnedCosmetics!
 	"""
@@ -5378,8 +5388,13 @@ type Query {
 	"""
 	userCosmetics(platform: Platform!, userIds: [String!]!): [UserCosmetics!]!
 	"""
+	Every badge and paint an account owns, for its profile. Public: what it collected, not
+	how or since when. An unknown or deleted account owns none.
+	"""
+	cosmeticCollection(accountId: String!): CosmeticCollection!
+	"""
 	The cosmetics you own and show; with `accountId`, those of an account you edit with
-	`PROFILE`.
+	`PROFILE`, or any account for staff with `cosmetics.grant`.
 	"""
 	myCosmetics(accountId: String): OwnedCosmetics!
 	"""
