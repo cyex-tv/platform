@@ -4,9 +4,9 @@
   // cosmetics. Each has a small picture in the logo's language (ShowcaseArt) in its own mount, a
   // short heading and a sentence or two. No emotes here: browsing them is one click away.
   // Nothing loads before first paint that the page doesn't need.
-  // The app is full width (2026/11/22) and so is the hero (2026/12/03, owner): the copy and the
-  // logo sit at the window's rails. The zig-zag under it is read, not operated, so it keeps a
-  // 1480px column, centred, as cyex-web lays out landing pages. Behind the hero, across the
+  // The app is full width (2026/11/22), but the hero's copy and logo keep the centred 1480px
+  // column with the zig-zag under it (owner, 2026/12/07: at the window's rails they sat too far
+  // apart), as cyex-web lays out landing pages. Behind the hero, across the
   // whole window, pieces of the logo float in 3D at different depths (HeroField). The hero fills the first
   // screen (a cue at its foot points down), so the rest only shows once you scroll. Scrolling here
   // is smoothed with Lenis (this page only: the docs, emote and profile pages keep the browser's
@@ -127,8 +127,8 @@
   @font-face { font-family: 'Panchang Fallback'; font-weight: 700; src: local('Arial Bold'), local('Arial-BoldMT'); size-adjust: 156%; ascent-override: 62%; descent-override: 17%; line-gap-override: 0%; }
   .landing { --display: 'Panchang', 'Panchang Fallback', var(--font); }
   .hero h1, .block-title, .show h3 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; word-spacing: .12em; }
-  /* The hero runs the full width like every other page; the reading sections under it keep a centred column. */
-  .landing > .block { max-width: 1480px; margin-inline: auto; }
+  /* The hero's copy and logo and the reading sections keep one centred column; only the 3D backdrop spans the window. */
+  .landing > .hero, .landing > .block { max-width: 1480px; margin-inline: auto; }
   /* Hero: copy beside the logo, straight on the page (the logo above the copy on phones). */
   .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 580px); align-content: center; align-items: center; gap: 24px 64px;
     min-height: calc(100svh - var(--top-h) - var(--announce-h) - var(--rail-gap)); padding-block: 48px 96px; }
