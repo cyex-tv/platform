@@ -3738,6 +3738,11 @@ type Mutation {
 	"""
 	endSubscriberReward(id: String!): SubscriberReward!
 	"""
+	Hides one badge or paint of a reward from "This month's cosmetics" on the subscription
+	hub, or shows it again. The reward still gives it. Needs `cosmetics.subscriber_rewards`.
+	"""
+	setSubscriberRewardItemHidden(rewardId: String!, kind: CosmeticKind!, cosmeticId: String!, hidden: Boolean!): SubscriberReward!
+	"""
 	Removes a reward; whoever got its cosmetics keeps them. Needs
 	`cosmetics.subscriber_rewards`.
 	"""
@@ -6812,6 +6817,18 @@ type SubscriberProgress {
 	step reached's (launched ones only). Empty when not subscribed.
 	"""
 	currentCosmetics: [SubscriberRewardItem!]!
+	"""
+	The highest launched step at or below `months`; null below the first step.
+	"""
+	reachedStep: Int
+	"""
+	The cosmetics of `reachedStep`, items kept out of the hub left out.
+	"""
+	reachedCosmetics: [SubscriberRewardItem!]!
+	"""
+	The cosmetics of `nextStep`, items kept out of the hub left out.
+	"""
+	nextCosmetics: [SubscriberRewardItem!]!
 }
 
 """
@@ -6956,6 +6973,11 @@ type SubscriberRewardItem {
 	The paint, for its swatch (`kind` paint).
 	"""
 	paint: Paint
+	"""
+	Kept out of "This month's cosmetics" on the subscription hub (a founder badge, say). The
+	reward still gives it. Lists on the hub never carry hidden items.
+	"""
+	hiddenInHub: Boolean!
 }
 
 """

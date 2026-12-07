@@ -875,6 +875,15 @@ async fn every_site_operation_runs_against_the_real_api() {
         data["subscriberRewards"]["rewards"][0]["state"] == "LIVE",
         format!("SubscriberRewards: the step is live: {data}"),
     );
+    // Kept off the hub's lists, then shown again.
+    for hidden in [true, false] {
+        c.op(
+            os,
+            "SetSubscriberRewardItemHidden",
+            json!({ "rewardId": step, "kind": "BADGE", "cosmeticId": badge, "hidden": hidden }),
+        )
+        .await;
+    }
     c.op(os, "RunSubscriberRewards", json!({})).await;
     // No worker here: the queued run is finished by hand so the push can queue its own.
     {

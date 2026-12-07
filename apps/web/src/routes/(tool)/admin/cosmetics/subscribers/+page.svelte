@@ -19,7 +19,7 @@
   import { forgetCatalog, loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
   import type { SubscriberRewardFieldsFragment } from '$lib/gql/graphql';
-  import { DELETE_SUBSCRIBER_REWARD, END_SUBSCRIBER_REWARD, PUSH_SUBSCRIBER_REWARD, RUN_SUBSCRIBER_REWARDS, SUBSCRIBER_REWARD_PREVIEW, SUBSCRIBER_REWARDS } from '$lib/queries';
+  import { DELETE_SUBSCRIBER_REWARD, END_SUBSCRIBER_REWARD, PUSH_SUBSCRIBER_REWARD, RUN_SUBSCRIBER_REWARDS, SET_SUBSCRIBER_REWARD_ITEM_HIDDEN, SUBSCRIBER_REWARD_PREVIEW, SUBSCRIBER_REWARDS } from '$lib/queries';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
@@ -194,6 +194,21 @@
       ending = null;
     }
   }
+  // The eye on an item chip: keeps the item out of "This month's cosmetics" on the hub, or shows it again.
+  // The reward still gives it. The board is read again, so the chip's marker follows the server.
+  let hiding = $state<string | null>(null);
+  async function hide(r: Reward, i: Reward['items'][number], hidden: boolean) {
+    hiding = i.kind + i.id;
+    try {
+      await gql(SET_SUBSCRIBER_REWARD_ITEM_HIDDEN, { rewardId: r.id, kind: i.kind, cosmeticId: i.id, hidden });
+      await L.reload();
+    } catch (err) {
+      notify(rewardMessage(err), true);
+      void L.reload();
+    } finally {
+      hiding = null;
+    }
+  }
   // Remove is a Confirm bubble on the card. The card going is the result; focus moves to its neighbour.
   let removing = $state<string | null>(null);
   async function remove(r: Reward) {
@@ -217,7 +232,7 @@
   const last = $derived(board ? lastRun(board.runs) : null);
   const who = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'SCHEDULE' ? 'Automatic' : r.requestedBy ? clean(r.requestedBy.displayName) : 'Staff');
   const how = (r: NonNullable<typeof board>['runs'][number]) => (r.trigger === 'PUSH' ? 'Push' : r.trigger === 'MANUAL' ? 'Run now' : 'Schedule');
-  const auditHref = '/admin/audit?action=' + encodeURIComponent('subscriber_rewards.run,subscriber_rewards.run_requested,subscriber_reward.created,subscriber_reward.updated,subscriber_reward.deleted,subscriber_reward.pushed,subscriber_reward.ended');
+  const auditHref = '/admin/audit?action=' + encodeURIComponent('subscriber_rewards.run,subscriber_rewards.run_requested,subscriber_reward.created,subscriber_reward.updated,subscriber_reward.deleted,subscriber_reward.pushed,subscriber_reward.ended,subscriber_reward.item_hidden');
   const canAudit = $derived(can('audit.view'));
 </script>
 
@@ -260,7 +275,7 @@
       <ol class="ladder" aria-label="Steps">
         {#each active as r (r.id)}
           <li id="step-{r.id}" class="step" class:live={r.state === 'LIVE'}>
-            <StepCard reward={r} {canEdit} {canRun} {running} {now} ending={ending === r.id} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onend={() => endNow(r)} onremove={() => remove(r)} />
+            <StepCard reward={r} {canEdit} {canRun} {running} {now} ending={ending === r.id} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onend={() => endNow(r)} {hiding} onhide={(i, h) => hide(r, i, h)} onremove={() => remove(r)} />
           </li>
         {/each}
       </ol>
@@ -273,7 +288,7 @@
         <ol class="ladder" aria-label="Ended steps">
           {#each finished as r (r.id)}
             <li id="step-{r.id}" class="step">
-              <StepCard reward={r} {canEdit} {canRun} {running} {now} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onend={() => endNow(r)} onremove={() => remove(r)} />
+              <StepCard reward={r} {canEdit} {canRun} {running} {now} marked={marked === r.id} removing={removing === r.id} onedit={() => edit(r)} onpush={() => push(r)} onend={() => endNow(r)} {hiding} onhide={(i, h) => hide(r, i, h)} onremove={() => remove(r)} />
             </li>
           {/each}
         </ol>

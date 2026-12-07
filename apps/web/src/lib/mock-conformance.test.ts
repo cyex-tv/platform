@@ -338,6 +338,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   DeleteSubscriberReward: (c) => ({ id: c.newRewardId }),
   // Drop windows and campaigns (ADR 0056): end the sample welcome step; campaigns made here or seeded.
   EndSubscriberReward: () => ({ id: '01JD8XSRW00000000000000001' }),
+  SetSubscriberRewardItemHidden: () => ({ rewardId: '01JD8XSRW00000000000000001', kind: 'BADGE', cosmeticId: '01JD8XBDG000000000000000001', hidden: false }),
   CreateCampaign: () => ({ input: { name: 'Conformance campaign', title: 'A mock title', trigger: 'EMOTE_IMPORT', trialDays: 30, autoRenew: false, enabled: false } }),
   UpdateCampaign: (c) => ({ id: c.newCampaignId, input: { name: 'Conformance campaign 2', title: 'A mock title', trigger: 'EMOTE_IMPORT', trialDays: 14 } }),
   DeleteCampaign: (c) => ({ id: c.newCampaignId }),
