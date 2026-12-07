@@ -1651,15 +1651,15 @@ async fn badge_pictures_follow_the_badge_upload_rules() {
         "bad_dimensions"
     );
 
-    // Animated: at most 120 frames and 10 seconds.
-    let r = w.upload(&owner, "badge", &gif(72, 120, 50)).await;
+    // Animated: at most 500 frames and 10 seconds.
+    let r = w.upload(&owner, "badge", &gif(72, 500, 20)).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     assert_eq!(r.body["animated"], true);
-    let r = w.upload(&owner, "badge", &gif(72, 121, 50)).await;
+    let r = w.upload(&owner, "badge", &gif(72, 501, 20)).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(
         r.body["message"],
-        "Animation exceeds the limit of 120 frames."
+        "Animation exceeds the limit of 500 frames."
     );
     let r = w.upload(&owner, "badge", &gif(72, 6, 2000)).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
@@ -1727,15 +1727,15 @@ async fn paint_pictures_follow_the_badge_upload_rules_and_their_own_shape() {
     let r = w.upload(&owner, "paint", &jpeg(96)).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
 
-    // Animated: at most 120 frames, 10 seconds, as for badges.
-    let r = w.upload(&owner, "paint", &gif(72, 120, 50)).await;
+    // Animated: at most 500 frames, 10 seconds, as for badges.
+    let r = w.upload(&owner, "paint", &gif(72, 500, 20)).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     assert_eq!(r.body["animated"], true);
-    let r = w.upload(&owner, "paint", &gif(72, 121, 50)).await;
+    let r = w.upload(&owner, "paint", &gif(72, 501, 20)).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
     assert_eq!(
         r.body["message"],
-        "Animation exceeds the limit of 120 frames."
+        "Animation exceeds the limit of 500 frames."
     );
     let r = w.upload(&owner, "paint", &gif(72, 6, 2000)).await;
     assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);

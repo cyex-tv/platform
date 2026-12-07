@@ -314,8 +314,8 @@ mod tests {
         // A 1024 px badge is scaled down to the 512 px master; a paint 1024 px wide is fine now.
         assert!(make(CosmeticKind::Badge, &png(1024, 1024)).is_ok());
         assert!(make(CosmeticKind::Paint, &png(1024, 128)).is_ok());
-        // 121 frames is over the 120 of badges and paints alike.
-        let long = gif(8, 8, 121);
+        // 501 frames is over the 500 of badges and paints alike.
+        let long = gif(8, 8, 501);
         for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
             assert!(matches!(
                 cyex_tv_media::probe(&long, &limits(kind)),

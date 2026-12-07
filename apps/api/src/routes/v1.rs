@@ -501,10 +501,11 @@ async fn file_field(
 /// Badges follow the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`, `4x`), then
 /// 128, 256 and 512 px (`128.webp`, `256.webp`, `512.webp`), all scaled from one 512 px master.
 /// PNG, APNG, JPEG, WebP or GIF, square, at least 72×72 px (at most 2048), up to 8 MB. Animated:
-/// at most 120 frames, 10 seconds and 64 MP (width × height × frames), and at most 512 KB per
-/// chat size once converted; 128, 256 and 512 px animate only within 1, 2 and 4 MB (their
+/// at most 500 frames, 10 seconds and 131 MP (width × height × frames), and at most 512 KB per
+/// chat size once converted (sizes up to 128 px play at 25 fps, then 20 fps and a lower quality
+/// if that is what fits); 128, 256 and 512 px animate only within 1, 2 and 4 MB (their
 /// `_static` files always exist). Paints: the same file types, size (8 MB) and animation limits
-/// (120 frames, 10 seconds, 64 MP); at least 64 px tall, at most 8:1 wide, up to 4096 px a side.
+/// (500 frames, 10 seconds, 131 MP; 64 and 128 px play at 25 fps); at least 64 px tall, at most 8:1 wide, up to 4096 px a side.
 /// Made at 64, 128, 256 and 512 px tall (`1x`, `2x`, `4x`, `512`), never above the original, the
 /// 512 px animated only within 4 MB.
 ///

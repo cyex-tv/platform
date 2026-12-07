@@ -4,7 +4,7 @@ import ImageUpload from './ImageUpload.svelte';
 
 const { upload, gql } = vi.hoisted(() => ({ upload: vi.fn(), gql: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
-vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), uploadCosmeticImage: (...a: unknown[]) => upload(...a) }));
+vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), gqlPublic: () => Promise.reject(new Error('offline')), uploadCosmeticImage: (...a: unknown[]) => upload(...a) }));
 
 // Decoding takes a moment; each file's size comes back when the test lets it.
 const sizes = new Map<File, (v: { width: number; height: number; close(): void }) => void>();
@@ -43,30 +43,30 @@ describe('ImageUpload in the decode window', () => {
 });
 
 describe('ImageUpload checks badges like the API', () => {
-  // A GIF of `frames` 1×1 frames, 50 ms each: only what the frame reader looks at.
+  // A GIF of `frames` 1×1 frames, 20 ms each: only what the frame reader looks at.
   const gif = (frames: number) => {
     const out = [71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255];
-    for (let i = 0; i < frames; i++) out.push(0x21, 0xf9, 4, 0, 5, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0);
+    for (let i = 0; i < frames; i++) out.push(0x21, 0xf9, 4, 0, 2, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0);
     out.push(0x3b);
     return new File([new Uint8Array(out)], 'a.gif', { type: 'image/gif' });
   };
 
-  it('refuses an animation over 120 frames before uploading it', async () => {
+  it('refuses an animation over 500 frames before uploading it', async () => {
     render(ImageUpload, { kind: 'badge', label: 'Picture' });
-    const f = gif(121);
+    const f = gif(501);
     await pick(f);
     decoded(f);
-    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/can’t exceed 120 frames \(this one has 121\)/));
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/can’t exceed 500 frames \(this one has 501\)/));
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('takes a JPEG badge and a 120-frame one', async () => {
+  it('takes a JPEG badge and a 500-frame one', async () => {
     render(ImageUpload, { kind: 'badge', label: 'Picture' });
     const f = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
     await pick(f);
     decoded(f);
     await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
-    const g = gif(120);
+    const g = gif(500);
     await pick(g);
     decoded(g);
     await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
@@ -76,7 +76,7 @@ describe('ImageUpload checks badges like the API', () => {
     const made = { id: 'img2', kind: 'BADGE', host: 'https://cdn.cyex.tv/cosmetics/badges/def', animated: false, ready: true, width: 512, height: 512,
       files: ['1x', '2x', '4x', '128', '256', '512'].map((s) => ({ name: `${s}.webp`, width: 0, height: 0, isStatic: false })) };
     render(ImageUpload, { kind: 'badge', label: 'Picture', current: made as never });
-    expect(screen.getByRole('status').textContent).toMatch(/PNG, JPEG, GIF, or WebP up to 8 MB \(animated: up to 120 frames and 10 seconds\)/);
+    expect(screen.getByRole('status').textContent).toMatch(/PNG, JPEG, GIF, or WebP up to 8 MB \(animated: up to 500 frames and 10 seconds\)/);
     expect((document.querySelector('input.file') as HTMLInputElement).accept).toContain('image/jpeg');
     // Before the page knows the screen, 72 px at 1x.
     expect((document.querySelector('.prev img') as HTMLImageElement).getAttribute('src')).toBe('https://cdn.cyex.tv/cosmetics/badges/def/4x.webp');

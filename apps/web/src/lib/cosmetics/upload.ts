@@ -10,8 +10,8 @@ export type CosmeticUploadKind = 'badge' | 'paint';
 /**
  * What the API takes (crates/media `Limits::badge` and `Limits::paint`, and
  * cosmetics::check_dimensions). Badges follow the cyex badge upload rules: PNG, APNG, JPEG, WebP
- * or GIF, square, at least 72 px, up to 8 MB; an animation at most 120 frames, 10 seconds and
- * 64 MP (width × height × frames). Paints take the same file types, size and animation limits,
+ * or GIF, square, at least 72 px, up to 8 MB; an animation at most 500 frames, 10 seconds and
+ * 131 MP (width × height × frames). Paints take the same file types, size and animation limits,
  * with their own shape: at least 64 px tall and at most 8:1 wide, up to 4096 px a side.
  */
 export const PICTURE_RULES = {
@@ -20,9 +20,9 @@ export const PICTURE_RULES = {
     maxBytes: 8 * 1024 * 1024,
     minSide: 72,
     maxSide: 2048,
-    maxFrames: 120,
+    maxFrames: 500,
     maxDurationMs: 10_000,
-    maxTotalPixels: 64_000_000,
+    maxTotalPixels: 512 * 512 * 500,
   },
   paint: {
     types: ['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp'],
@@ -30,9 +30,9 @@ export const PICTURE_RULES = {
     minHeight: 64,
     maxAspect: 8,
     maxSide: 4096,
-    maxFrames: 120,
+    maxFrames: 500,
     maxDurationMs: 10_000,
-    maxTotalPixels: 64_000_000,
+    maxTotalPixels: 512 * 512 * 500,
   },
 } as const;
 
@@ -82,14 +82,14 @@ export function rulesFromLimits(
       minHeight: l.paint.minSide ?? p.minHeight,
       maxAspect: l.paint.maxAspect ?? p.maxAspect,
       maxSide: own('paint_max_side', l.paint.maxSide),
-      maxFrames: l.paint.maxFrames,
+      maxFrames: own('paint_max_frames', l.paint.maxFrames),
       maxDurationMs: l.paint.maxDurationMs ?? p.maxDurationMs,
       maxTotalPixels: l.paint.maxTotalPixels,
     },
   };
 }
 
-/** The picture hint under a drop zone, from `rules`: "up to 8 MB; animated up to 120 frames and 10 seconds". */
+/** The picture hint under a drop zone, from `rules`: "up to 8 MB; animated up to 500 frames and 10 seconds". */
 export function pictureHint(kind: CosmeticUploadKind, rules: PictureRules = PICTURE_RULES): string {
   const r = rules[kind];
   const shape =
@@ -239,7 +239,7 @@ export function checkAnimation(kind: CosmeticUploadKind, anim: Animation | null,
   if (anim.durationMs > r.maxDurationMs)
     return `Animated ${what} can’t exceed ${r.maxDurationMs / 1000} seconds (this one is ${(anim.durationMs / 1000).toFixed(1).replace('.', ',')} s).`;
   if (width * height * anim.frames > r.maxTotalPixels)
-    return `This animation is too large to process (width × height × frames exceeds ${r.maxTotalPixels / 1_000_000} MP). Use fewer frames or a smaller picture (largest output is ${kind === 'badge' ? '512 × 512 px' : '512 px tall'}).`;
+    return `This animation is too large to process (width × height × frames exceeds ${Math.floor(r.maxTotalPixels / 1_000_000)} MP). Use fewer frames or a smaller picture (largest output is ${kind === 'badge' ? '512 × 512 px' : '512 px tall'}).`;
   return null;
 }
 

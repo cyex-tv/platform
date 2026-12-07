@@ -822,6 +822,127 @@ mod encoding {
         assert!(heavy.is_complete(names.iter().copied()));
     }
 
+    /// Frames that share nothing, so every one costs bytes (GIF: at most 256 colours).
+    fn noise_gif(side: u32, frames: u32, delay_ms: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = GifEncoder::new(&mut out);
+            enc.set_repeat(Repeat::Infinite).unwrap();
+            for i in 0..frames {
+                let img = RgbaImage::from_fn(side, side, |x, y| {
+                    let mut n = x.wrapping_mul(73_856_093)
+                        ^ y.wrapping_mul(19_349_663)
+                        ^ i.wrapping_mul(83_492_791);
+                    n ^= n >> 13;
+                    n = n.wrapping_mul(0x5bd1_e995);
+                    let b = n.to_le_bytes();
+                    Rgba([b[0], b[1], b[2], 255])
+                });
+                enc.encode_frame(Frame::from_parts(
+                    img,
+                    0,
+                    0,
+                    Delay::from_numer_denom_ms(delay_ms, 1),
+                ))
+                .unwrap();
+            }
+        }
+        out
+    }
+
+    /// An animated WebP's frame count and how long one loop runs, in ms.
+    fn webp_timing(bytes: &[u8]) -> (usize, u32) {
+        let frames: Vec<_> = WebPDecoder::new(Cursor::new(bytes))
+            .unwrap()
+            .into_frames()
+            .map(|f| {
+                let (n, d) = f.unwrap().delay().numer_denom_ms();
+                n / d
+            })
+            .collect();
+        (frames.len(), frames.iter().sum())
+    }
+
+    #[test]
+    fn small_sizes_are_light_and_large_ones_keep_every_frame() {
+        use crate::encode::{LIGHT_UP_TO, Profile};
+        assert_eq!(LIGHT_UP_TO, 128);
+        let light =
+            |p: &Profile, w, h| -> Vec<bool> { p.steps(w, h).iter().map(|s| s.light).collect() };
+        // Badges: 18, 36, 72 and 128 are light; 256, 512 and the original keep every frame.
+        assert_eq!(
+            light(&Profile::BADGE, 512, 512),
+            [true, true, true, true, false, false, false]
+        );
+        // Paints: 64 and 128 px tall are light, 256 and 512 aren't.
+        assert_eq!(
+            light(&Profile::PAINT, 4096, 512),
+            [true, true, false, false]
+        );
+        // Emotes and profile pictures are untouched.
+        assert!(light(&Profile::EMOTE, 128, 128).iter().all(|l| !l));
+        assert!(light(&Profile::AVATAR, 256, 256).iter().all(|l| !l));
+    }
+
+    #[test]
+    fn a_light_size_plays_at_25_fps_with_the_same_timing() {
+        use crate::encode::{Profile, transcode_with};
+        // 50 frames of 20 ms: one second at 50 fps.
+        let file = gif_with_delay(72, 72, 50, 20);
+        let made = transcode_with(&file, &Limits::badge(), &Profile::BADGE).unwrap();
+        let timing = |name: &str| {
+            let v = made.webp.iter().find(|v| v.name == name).unwrap();
+            webp_timing(&v.bytes)
+        };
+        for name in ["1x.webp", "2x.webp", "4x.webp", "128.webp"] {
+            assert_eq!(timing(name), (25, 1000), "{name}");
+        }
+        for name in ["256.webp", "512.webp", "original.webp"] {
+            assert_eq!(timing(name), (50, 1000), "{name}");
+        }
+        // Slower than 25 fps already: every frame stays.
+        let slow = noise_gif(72, 10, 100);
+        let made = transcode_with(&slow, &Limits::badge(), &Profile::BADGE).unwrap();
+        let v = made.webp.iter().find(|v| v.name == "1x.webp").unwrap();
+        assert_eq!(webp_timing(&v.bytes), (10, 1000));
+    }
+
+    #[test]
+    fn a_chat_size_over_its_cap_is_fitted_at_20_fps_before_it_is_refused() {
+        use crate::encode::{Profile, check_animated_scales, transcode_with};
+        let file = noise_gif(72, 50, 20);
+        let free = transcode_with(&file, &Limits::badge(), &Profile::BADGE).unwrap();
+        let at_25 = free.webp.iter().find(|v| v.name == "4x.webp").unwrap();
+        assert_eq!(webp_timing(&at_25.bytes), (25, 1000));
+        // One byte under what 25 fps takes: the upload is taken, at 20 fps, timing kept.
+        let tight = Profile {
+            max_animated_scale_bytes: Some(at_25.bytes.len() - 1),
+            ..Profile::BADGE
+        };
+        assert!(check_animated_scales(&file, &Limits::badge(), &tight).is_ok());
+        let fitted = transcode_with(&file, &Limits::badge(), &tight).unwrap();
+        let v = fitted.webp.iter().find(|v| v.name == "4x.webp").unwrap();
+        assert!(v.bytes.len() < at_25.bytes.len());
+        assert_eq!(webp_timing(&v.bytes), (20, 1000));
+        // The upload's own size doesn't change.
+        let own = fitted
+            .webp
+            .iter()
+            .find(|v| v.name == "original.webp")
+            .unwrap();
+        assert_eq!(webp_timing(&own.bytes), (50, 1000));
+        // Nothing fits a cap this small: refused, saying what was tried.
+        let tiny = Profile {
+            max_animated_scale_bytes: Some(64),
+            ..Profile::BADGE
+        };
+        let Err(MediaError::TooLarge(message)) = transcode_with(&file, &Limits::badge(), &tiny)
+        else {
+            panic!("refused");
+        };
+        assert!(message.contains("even at 20 fps"), "{message}");
+    }
+
     #[test]
     fn a_picture_made_before_the_ladder_is_not_complete() {
         use crate::encode::Profile;
@@ -1097,11 +1218,10 @@ fn gif_with_delay(w: u32, h: u32, frames: u32, delay_ms: u32) -> Vec<u8> {
 fn badge_limits_follow_the_badge_spec() {
     let l = Limits::badge();
     assert_eq!(l.max_bytes, 8 * 1024 * 1024);
-    assert_eq!(l.max_frames, 120);
+    assert_eq!(l.max_frames, 500);
     assert_eq!(l.max_duration_ms, 10_000);
-    assert_eq!(l.max_total_pixels, 64_000_000);
-    // A 512×512 animation of 120 frames fits the work cap.
-    assert!(512 * 512 * 120 <= l.max_total_pixels);
+    // A 512×512 animation of 500 frames is exactly the work cap (ADR 0058).
+    assert_eq!(l.max_total_pixels, 512 * 512 * 500);
     // Bigger than the master is fine: it is scaled down.
     assert!(probe(&png(1024, 1024), &l).is_ok());
     assert!(matches!(
@@ -1109,11 +1229,12 @@ fn badge_limits_follow_the_badge_spec() {
         Err(MediaError::TooLarge(_))
     ));
 
-    assert!(probe(&gif(8, 8, 120), &l).is_ok());
-    let Err(MediaError::TooLarge(message)) = probe(&gif(8, 8, 121), &l) else {
-        panic!("121 frames is refused");
+    // 500 frames of 20 ms is 10 s, the most there can be; the 501st is refused for its count.
+    assert!(probe(&gif_with_delay(8, 8, 500, 20), &l).is_ok());
+    let Err(MediaError::TooLarge(message)) = probe(&gif_with_delay(8, 8, 501, 20), &l) else {
+        panic!("501 frames is refused");
     };
-    assert_eq!(message, "Animation exceeds the limit of 120 frames.");
+    assert_eq!(message, "Animation exceeds the limit of 500 frames.");
 
     // 10 seconds exactly fits; one frame more doesn't.
     assert!(probe(&gif_with_delay(8, 8, 5, 2000), &l).is_ok());
@@ -1144,18 +1265,18 @@ fn badge_limits_follow_the_badge_spec() {
 fn paint_limits_follow_the_badge_animation_rules() {
     let l = Limits::paint();
     assert_eq!(l.max_bytes, 8 * 1024 * 1024);
-    assert_eq!(l.max_frames, 120);
+    assert_eq!(l.max_frames, 500);
     assert_eq!(l.max_duration_ms, 10_000);
-    assert_eq!(l.max_total_pixels, 64_000_000);
+    assert_eq!(l.max_total_pixels, 512 * 512 * 500);
     // Wide pictures: 4096 px a side, so 512 tall can be 8:1.
     assert!(probe(&png(4096, 512), &l).is_ok());
     assert!(matches!(
         probe(&png(4097, 512), &l),
         Err(MediaError::TooLarge(_))
     ));
-    assert!(probe(&gif(8, 8, 120), &l).is_ok());
+    assert!(probe(&gif_with_delay(8, 8, 500, 20), &l).is_ok());
     assert!(matches!(
-        probe(&gif(8, 8, 121), &l),
+        probe(&gif_with_delay(8, 8, 501, 20), &l),
         Err(MediaError::TooLarge(_))
     ));
     assert!(matches!(
@@ -1433,7 +1554,7 @@ mod role_overrides {
                 "CYEX_TV_LIMIT_ROLE_BADGE_MAX_SIDE" => Some("3000"),
                 "CYEX_TV_LIMIT_ROLE_BADGE_MAX_BYTES" => Some("4194304"),
                 "CYEX_TV_LIMIT_BADGE_MAX_BYTES" => Some("6291456"),
-                "CYEX_TV_LIMIT_ROLE_PAINT_MAX_FRAMES" => Some("300"),
+                "CYEX_TV_LIMIT_ROLE_PAINT_MAX_FRAMES" => Some("700"),
                 _ => None,
             }
             .map(str::to_owned)
@@ -1443,7 +1564,7 @@ mod role_overrides {
         assert_eq!(b.max_side, 3000);
         // The configured 6 MB is above the 4 MB ceiling asked for: the ceiling follows it.
         assert_eq!(b.max_bytes, 6 * 1024 * 1024);
-        assert_eq!(c.ceiling(MediaKind::Paint).max_frames, 300);
+        assert_eq!(c.ceiling(MediaKind::Paint).max_frames, 700);
         assert!(
             MediaConfig::from_env(
                 |n| (n == "CYEX_TV_LIMIT_ROLE_BADGE_MAX_SIDE").then(|| "0".into())

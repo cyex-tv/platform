@@ -294,6 +294,19 @@ createServer(async (req, res) => {
     const px = badgeArt[2] === 'original' ? (ORIGINAL_PX[badgeArt[1]] ?? 96) : BADGE_LADDER.find(([stem]) => stem === badgeArt[2])[2];
     return res.end(BADGE_ART[badgeArt[1]](px / 18));
   }
+  // MOCK_ANIMATED_COSMETICS badges: a still square, or the same square turning; the animated file
+  // answers after MOCK_ANIM_DELAY ms (default 400) and may be cached, as the CDN's would.
+  const animArt = url.pathname.match(/^\/cosmetics\/badges\/spin-(\d+)\/(?:[124]x|128|256|512|original)(_static)?\.webp$/);
+  if (animArt) {
+    const hue = (Number(animArt[1]) * 47) % 360;
+    const turn = animArt[2] ? '' : '<animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50" dur="2s" repeatCount="indefinite"/>';
+    const body = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 100 100"><rect width="100" height="100" fill="hsl(${hue},60%,25%)"/><g><rect x="25" y="25" width="50" height="50" rx="6" fill="hsl(${hue},80%,60%)"/>${turn}</g></svg>`;
+    const send = () => {
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=3600' });
+      res.end(body);
+    };
+    return animArt[2] ? send() : void setTimeout(send, Number(process.env.MOCK_ANIM_DELAY ?? 400));
+  }
   // The extension's public reads (sets, channels, personal sets); see mock/extension.mjs.
   if (url.pathname.startsWith('/v1/sets/') || url.pathname.startsWith('/v1/channels/') || url.pathname === '/v1/personal-sets/lookup') {
     let body = null;
@@ -607,7 +620,7 @@ createServer(async (req, res) => {
 // with upper-case enums).
 const REST_ENUM_KEYS = new Set(['kind', 'shape', 'format', 'state', 'visibility', 'processing', 'publicListing', 'personalUse', 'fallbackPlatform']);
 /** What both upload routes add to their object: `state` and `limits_used` (crates/shared/src/upload.rs). */
-const UPLOAD_LIMITS = { emote: { max_bytes: 8 * 1024 * 1024, max_side: 1000, max_frames: 1000 }, badge: { max_bytes: 8 * 1024 * 1024, max_side: 2048, max_frames: 120 }, paint: { max_bytes: 8 * 1024 * 1024, max_side: 4096, max_frames: 120 } };
+const UPLOAD_LIMITS = { emote: { max_bytes: 8 * 1024 * 1024, max_side: 1000, max_frames: 1000 }, badge: { max_bytes: 8 * 1024 * 1024, max_side: 2048, max_frames: 500 }, paint: { max_bytes: 8 * 1024 * 1024, max_side: 4096, max_frames: 500 } };
 function uploadReply(x, kind, state) {
   const body = restOf(x);
   // An emote already has its review `state`; a picture gets `processing` or `ready`.

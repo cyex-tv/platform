@@ -108,8 +108,9 @@ impl Limits {
         l
     }
 
-    /// A badge picture's limits (the size ladder of cyex badges): up to 8 MB; an animation at most 120 frames, 10
-    /// seconds, and width × height × frames at most 64 MP (512×512 × 120 frames fits). A side is
+    /// A badge picture's limits (the size ladder of cyex badges): up to 8 MB; an animation at most
+    /// 500 frames, 10 seconds, and width × height × frames at most 131 MP (512×512 × 500 frames
+    /// fits; ADR 0058). A side is
     /// decoded up to 2048 px so a badge made before the 512 px cap can be made again; the API
     /// refuses an upload over 512 px (a badge keeps its original size, up to 512).
     pub fn badge() -> Self {
@@ -121,16 +122,16 @@ impl Limits {
         Self {
             max_bytes: BADGE_MAX_BYTES,
             max_side: 2048,
-            max_frames: 120,
-            max_total_pixels: 64_000_000,
+            max_frames: 500,
+            max_total_pixels: 512 * 512 * 500,
             max_duration_ms: 10_000,
             max_aspect: None,
             max_tall: None,
         }
     }
 
-    /// A paint picture's limits: the badge rules (8 MB; an animation at most 120 frames, 10
-    /// seconds and 64 MP of frames) with a side up to 4096 px, so a 512 px tall picture can be 8:1
+    /// A paint picture's limits: the badge rules (8 MB; an animation at most 500 frames, 10
+    /// seconds and 131 MP of frames) with a side up to 4096 px, so a 512 px tall picture can be 8:1
     /// (the shape rules, at least 64 px tall and at most 8:1, are the API's).
     pub fn paint() -> Self {
         config::MediaConfig::current().paint

@@ -10,6 +10,11 @@
 //! Badges follow the cyex badge size ladder ([`Profile::BADGE`]): 18, 36 and 72 px (`1x`, `2x`,
 //! `4x`), then `128`, `256` and `512`, each scaled from one 512 px master of the frame, and
 //! `original`: the picture as uploaded (at most 512 px), every frame kept, never scaled.
+//!
+//! Small sizes play lighter (ADR 0058): a badge or paint file at most 128 px tall keeps at most
+//! one frame per 40 ms (25 fps), each kept frame starting exactly when it did in the upload, so
+//! the speed and the loop length stay the same. A chat size over its cap is made again at 20 fps,
+//! then at a lower quality, before the picture is refused. Larger sizes keep every frame.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -63,7 +68,20 @@ pub struct Profile {
     /// A picture that isn't square is cut to the largest centred square first, every frame the
     /// same (profile pictures, ADR 0051). `false`: the shape is kept.
     pub crop_square: bool,
+    /// Sizes at most this many px tall play at a lower frame rate ([`SMALL_FRAME_MS`]) and are
+    /// fitted to their cap rather than refused at once (ADR 0058). `None`: every frame, everywhere.
+    pub light_up_to: Option<u32>,
 }
+
+/// The tallest size that plays lighter: 128 px (chat badges, grid tiles, paints on names).
+pub const LIGHT_UP_TO: u32 = 128;
+/// A light size keeps at most one frame per this many ms: 25 fps. 40 ms is a whole number of GIF
+/// ticks (10 ms), so every browser shows the timing exactly.
+pub const SMALL_FRAME_MS: u32 = 40;
+/// The lowest rate a light size drops to so that it fits its cap: 20 fps.
+pub const SMALL_FRAME_MS_FLOOR: u32 = 50;
+/// The quality a light size falls back to, last, before the picture is refused.
+const WEBP_QUALITY_FIT: f32 = 75.0;
 
 /// The cyex badge size ladder past the chat sizes, with the animated caps: 1, 2 and 4 MB.
 const BADGE_LARGE: [Large; 3] = [
@@ -119,6 +137,7 @@ impl Profile {
         max_animated_scale_bytes: None,
         original: None,
         crop_square: false,
+        light_up_to: None,
     };
     /// Chat badges (ADR 0015), the cyex badge size ladder: square 18, 36 and 72 px (`1x`, `2x`,
     /// `4x`, as chat badges are), then 128, 256 and 512 px, all scaled from one 512 px master.
@@ -133,6 +152,7 @@ impl Profile {
         max_animated_scale_bytes: Some(BADGE_MAX_ANIMATED_CHAT_BYTES),
         original: Some(BADGE_ORIGINAL),
         crop_square: false,
+        light_up_to: Some(LIGHT_UP_TO),
     };
     /// Paint images (ADR 0015, 0026): 64 px tall at 1x, then 2x and 4x (128 and 256 px), then
     /// `512` (512 px tall), up to 8:1. Each size is scaled from the original, never above it.
@@ -145,6 +165,7 @@ impl Profile {
         max_animated_scale_bytes: None,
         original: None,
         crop_square: false,
+        light_up_to: Some(LIGHT_UP_TO),
     };
 
     /// Profile pictures (ADR 0051): squares of 32, 64, 128 and 256 px (`1x`, `2x`, `4x`, `8x`),
@@ -159,6 +180,7 @@ impl Profile {
         max_animated_scale_bytes: Some(AVATAR_MAX_ANIMATED_BYTES),
         original: None,
         crop_square: true,
+        light_up_to: None,
     };
 
     /// The badge sizes as configured (`CYEX_TV_LIMIT_BADGE_*`, see [`crate::config`]); [`Self::BADGE`]
@@ -207,23 +229,29 @@ impl Profile {
         let mut out: Vec<Step> = self
             .scales
             .iter()
-            .map(|&scale| Step {
-                stem: format!("{scale}x"),
-                scale,
-                size: self.size_for(w, h, scale),
-                max_animated_bytes: self.max_animated_scale_bytes,
-                required: true,
-                from_original: false,
+            .map(|&scale| {
+                let size = self.size_for(w, h, scale);
+                Step {
+                    stem: format!("{scale}x"),
+                    scale,
+                    size,
+                    max_animated_bytes: self.max_animated_scale_bytes,
+                    required: true,
+                    from_original: false,
+                    light: self.is_light(size),
+                }
             })
             .collect();
         for large in self.large {
+            let size = self.fit(w, h, large.px, false);
             out.push(Step {
                 stem: large.px.to_string(),
                 scale: (large.px + self.base_height / 2) / self.base_height,
-                size: self.fit(w, h, large.px, false),
+                size,
                 max_animated_bytes: Some(large.max_animated_bytes),
                 required: false,
                 from_original: false,
+                light: self.is_light(size),
             });
         }
         if let Some(original) = self.original {
@@ -236,9 +264,16 @@ impl Profile {
                 max_animated_bytes: Some(original.max_animated_bytes),
                 required: false,
                 from_original: true,
+                // The upload itself: every frame, always.
+                light: false,
             });
         }
         out
+    }
+
+    /// Whether a file of `size` plays at the lighter frame rate.
+    fn is_light(&self, (_, h): (u32, u32)) -> bool {
+        self.light_up_to.is_some_and(|px| h <= px)
     }
 
     /// Every file name stem (`1x`, `128`, …) of this profile, smallest first.
@@ -285,6 +320,8 @@ pub struct Step {
     pub required: bool,
     /// Cut from the picture itself, not from the master (the `original` file).
     pub from_original: bool,
+    /// Plays at the lighter frame rate (see [`Profile::light_up_to`]).
+    pub light: bool,
 }
 
 pub use crate::MIN_DELAY_MS;
@@ -460,12 +497,12 @@ fn lossy_config() -> LossyEncodingConfig {
 }
 
 /// `lossless`: the `original` size, whose pixels stay exactly as uploaded when it isn't resized.
-fn webp_encoder((w, h): (u32, u32), lossless: bool) -> Result<Encoder, MediaError> {
+fn webp_encoder((w, h): (u32, u32), lossless: bool, quality: f32) -> Result<Encoder, MediaError> {
     Encoder::new_with_options(
         (w, h),
         EncoderOptions {
             encoding_config: Some(EncodingConfig {
-                quality: if lossless { 100.0 } else { WEBP_QUALITY },
+                quality: if lossless { 100.0 } else { quality },
                 method: 4,
                 encoding_type: if lossless {
                     EncodingType::Lossless
@@ -481,7 +518,7 @@ fn webp_encoder((w, h): (u32, u32), lossless: bool) -> Result<Encoder, MediaErro
 
 /// A still WebP: one frame through the same encoder comes out without an `ANIM` chunk.
 fn webp_still(frame: &RgbaImage, lossless: bool) -> Result<Vec<u8>, MediaError> {
-    let mut encoder = webp_encoder(frame.dimensions(), lossless)?;
+    let mut encoder = webp_encoder(frame.dimensions(), lossless, WEBP_QUALITY)?;
     encoder.add_frame(frame.as_raw(), 0).map_err(encode_err)?;
     Ok(encoder.finalize(100).map_err(encode_err)?.to_vec())
 }
@@ -514,12 +551,55 @@ fn avif_still(frame: &RgbaImage) -> Result<Vec<u8>, MediaError> {
 struct Scale {
     step: Step,
     encoder: Encoder,
-    /// The animated AVIF at this size, from the second frame on.
+    /// The animated AVIF at this size, made once a second frame is kept.
     avis: Option<AvisEncoder>,
-    /// The first frame at this size and how long it shows, until the second shows it's animated.
-    first: Option<(RgbaImage, u32)>,
-    /// Stopped for the work budget: no animated AVIF at this size.
+    /// The last kept frame at this size and when it starts (ms), held until the next kept frame
+    /// (or the end) says how long it shows.
+    held: Option<(RgbaImage, i32)>,
+    /// Stopped for the work budget, or failed: no animated AVIF at this size.
     avis_dropped: bool,
+    /// The frame-time slot of the last frame kept, for a light size.
+    slot: Option<i32>,
+}
+
+/// How one pass makes the light sizes: their frame time and the quality of the chat sizes.
+#[derive(Clone, Copy, Debug)]
+struct Fit {
+    frame_ms: u32,
+    chat_quality: f32,
+}
+
+/// The passes tried in order until every chat size fits its cap (ADR 0058).
+const FITS: [Fit; 3] = [
+    Fit {
+        frame_ms: SMALL_FRAME_MS,
+        chat_quality: WEBP_QUALITY,
+    },
+    Fit {
+        frame_ms: SMALL_FRAME_MS_FLOOR,
+        chat_quality: WEBP_QUALITY,
+    },
+    Fit {
+        frame_ms: SMALL_FRAME_MS_FLOOR,
+        chat_quality: WEBP_QUALITY_FIT,
+    },
+];
+
+/// Why one pass failed.
+enum PassError {
+    /// A chat size came out over its cap: the next pass may fit.
+    ChatTooLarge {
+        bytes: usize,
+        px: u32,
+        cap: usize,
+    },
+    Other(MediaError),
+}
+
+impl From<MediaError> for PassError {
+    fn from(err: MediaError) -> Self {
+        Self::Other(err)
+    }
 }
 
 /// Decodes `bytes` under `limits` and makes every emote file.
@@ -596,6 +676,56 @@ fn run(
     cancel: Option<&AtomicBool>,
     avif_max_pixels: u64,
 ) -> Result<Encoded, MediaError> {
+    // A profile without light sizes has nothing to lower: one pass.
+    let fits = if profile.light_up_to.is_some() {
+        &FITS[..]
+    } else {
+        &FITS[..1]
+    };
+    let mut over = None;
+    for &fit in fits {
+        match pass(
+            bytes,
+            limits,
+            profile,
+            check_only,
+            cancel,
+            avif_max_pixels,
+            fit,
+        ) {
+            Ok(encoded) => return Ok(encoded),
+            Err(PassError::Other(err)) => return Err(err),
+            Err(PassError::ChatTooLarge { bytes, px, cap }) => over = Some((bytes, px, cap)),
+        }
+    }
+    let (bytes, px, cap) = over.unwrap_or_default();
+    Err(MediaError::TooLarge(if fits.len() > 1 {
+        format!(
+            "The animation is {} KB at {} px once converted, even at 20 fps and a lower quality, over the {} KB a chat size can be. Use fewer colors or a simpler picture.",
+            kb(bytes),
+            px,
+            kb(cap)
+        )
+    } else {
+        format!(
+            "The animation is {} KB at {} px once converted, over the {} KB a chat size can be. Use fewer frames, fewer colors or a simpler picture.",
+            kb(bytes),
+            px,
+            kb(cap)
+        )
+    }))
+}
+
+/// One pass over the upload: every file at `profile`'s sizes, the light ones made with `fit`.
+fn pass(
+    bytes: &[u8],
+    limits: &Limits,
+    profile: &Profile,
+    check_only: bool,
+    cancel: Option<&AtomicBool>,
+    avif_max_pixels: u64,
+    fit: Fit,
+) -> Result<Encoded, PassError> {
     let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
     let mut scales: Vec<Scale> = Vec::new();
     let mut master: Option<(u32, u32)> = None;
@@ -626,13 +756,19 @@ fn run(
                 steps.drain(..steps.len().saturating_sub(1));
             }
             for step in steps {
-                let encoder = webp_encoder(step.size, step.from_original)?;
+                let quality = if step.required {
+                    fit.chat_quality
+                } else {
+                    WEBP_QUALITY
+                };
+                let encoder = webp_encoder(step.size, step.from_original, quality)?;
                 scales.push(Scale {
                     step,
                     encoder,
                     avis: None,
-                    first: None,
+                    held: None,
                     avis_dropped: false,
+                    slot: None,
                 });
             }
         }
@@ -658,7 +794,7 @@ fn run(
             loop {
                 let live = scales
                     .iter()
-                    .filter(|s| s.avis.is_some() || s.first.is_some());
+                    .filter(|s| !s.avis_dropped && !s.step.from_original);
                 let per_frame: u64 = live
                     .map(|s| u64::from(s.step.size.0) * u64::from(s.step.size.1))
                     .sum();
@@ -667,17 +803,26 @@ fn run(
                 }
                 let Some(largest) = scales
                     .iter_mut()
-                    .filter(|s| s.avis.is_some() || s.first.is_some())
+                    .filter(|s| !s.avis_dropped && !s.step.from_original)
                     .max_by_key(|s| u64::from(s.step.size.0) * u64::from(s.step.size.1))
                 else {
                     break;
                 };
                 largest.avis = None;
-                largest.first = None;
+                largest.held = None;
                 largest.avis_dropped = true;
             }
         }
         for s in &mut scales {
+            // A light size keeps the first frame of each frame-time slot; the frame it keeps
+            // shows until the next kept one starts, so the timing stays the upload's.
+            if s.step.light {
+                let slot = timestamp / i32::try_from(fit.frame_ms.max(1)).unwrap_or(i32::MAX);
+                if s.slot == Some(slot) {
+                    continue;
+                }
+                s.slot = Some(slot);
+            }
             let source = if mastered.is_some() && s.step.from_original {
                 &uploaded_src
             } else {
@@ -691,11 +836,11 @@ fn run(
             if avis_on && !s.step.from_original && !s.avis_dropped {
                 if avis_time > ANIMATED_AVIF_MAX_TIME {
                     s.avis = None;
-                    s.first = None;
+                    s.held = None;
                     s.avis_dropped = true;
                 } else {
                     let started = std::time::Instant::now();
-                    avis_frame(s, small, shown, index);
+                    avis_frame(s, small, timestamp);
                     avis_time += started.elapsed();
                 }
             }
@@ -714,7 +859,7 @@ fn run(
         Ok(())
     })?;
     if let Some(err) = failure {
-        return Err(err);
+        return Err(err.into());
     }
     let first = first.ok_or_else(|| MediaError::Invalid("no frames".into()))?;
     let animated = frames > 1;
@@ -722,9 +867,18 @@ fn run(
 
     let mut webp = Vec::new();
     let mut animated_avif = Vec::new();
-    for s in scales {
+    for mut s in scales {
         if cancelled() {
-            return Err(MediaError::Cancelled);
+            return Err(MediaError::Cancelled.into());
+        }
+        // The last kept frame shows until the loop ends.
+        if let (Some(enc), Some((frame, start))) = (&mut s.avis, s.held.take()) {
+            let shown = u32::try_from(timestamp.saturating_sub(start))
+                .unwrap_or(1)
+                .max(1);
+            if enc.add_frame(&frame, shown).is_err() {
+                s.avis = None;
+            }
         }
         let bytes = s
             .encoder
@@ -749,12 +903,11 @@ fn run(
             && bytes.len() > cap
         {
             if s.step.required {
-                return Err(MediaError::TooLarge(format!(
-                    "The animation is {} KB at {} px once converted, over the {} KB a chat size can be. Use fewer frames, fewer colors or a simpler picture.",
-                    kb(bytes.len()),
-                    s.step.size.1,
-                    kb(cap)
-                )));
+                return Err(PassError::ChatTooLarge {
+                    bytes: bytes.len(),
+                    px: s.step.size.1,
+                    cap,
+                });
             }
             // Too heavy to animate at this size: its still frame stands in.
             continue;
@@ -795,7 +948,7 @@ fn run(
     let raw_src = first_raw.as_ref().map(Source::new);
     for step in &steps {
         if cancelled() {
-            return Err(MediaError::Cancelled);
+            return Err(MediaError::Cancelled.into());
         }
         let source = match (&raw_src, step.from_original) {
             (Some(raw), true) => raw,
@@ -854,25 +1007,27 @@ fn square_of(profile: &Profile, frame: &RgbaImage) -> Option<RgbaImage> {
     Some(image::imageops::crop_imm(frame, x, y, side, side).to_image())
 }
 
-/// Feeds one frame at a size to its animated AVIF: the first is held until a second shows the
+/// Feeds one kept frame at a size, starting at `start` ms, to its animated AVIF. The frame before
+/// it is added now that its length is known; the encoder is made once a second frame shows the
 /// picture is animated. An AVIF that fails is dropped; the WebP files don't depend on it.
-fn avis_frame(s: &mut Scale, small: RgbaImage, shown: u32, index: u32) {
-    if index == 0 {
-        s.first = Some((small, shown));
-        return;
-    }
-    if index == 1 {
-        let Some((first, first_shown)) = s.first.take() else {
+fn avis_frame(s: &mut Scale, small: RgbaImage, start: i32) {
+    if let Some((prev, prev_start)) = s.held.take() {
+        let shown = u32::try_from(start.saturating_sub(prev_start))
+            .unwrap_or(1)
+            .max(1);
+        if s.avis.is_none() {
+            let (w, h) = s.step.size;
+            s.avis = AvisEncoder::new(w, h, AVIF_ANIMATED_QUALITY, AVIF_ANIMATED_SPEED).ok();
+        }
+        let added = s
+            .avis
+            .as_mut()
+            .is_some_and(|enc| enc.add_frame(&prev, shown).is_ok());
+        if !added {
+            s.avis = None;
+            s.avis_dropped = true;
             return;
-        };
-        let (w, h) = s.step.size;
-        s.avis = AvisEncoder::new(w, h, AVIF_ANIMATED_QUALITY, AVIF_ANIMATED_SPEED)
-            .and_then(|mut enc| enc.add_frame(&first, first_shown).map(|()| enc))
-            .ok();
+        }
     }
-    if let Some(enc) = &mut s.avis
-        && enc.add_frame(&small, shown).is_err()
-    {
-        s.avis = None;
-    }
+    s.held = Some((small, start));
 }

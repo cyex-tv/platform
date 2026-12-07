@@ -92,16 +92,17 @@ describe('animated badge checks before an upload', () => {
     expect(animationOf(new Uint8Array([0xff, 0xd8, 0xff, 0]))).toBeNull();
     expect(animationOf(new Uint8Array([71, 73, 70]))).toBeNull();
   });
-  it('holds animated badges to 120 frames, 10 seconds and 64 MP', () => {
-    expect(checkAnimation('badge', animationOf(gif(120, 5)), 72, 72)).toBeNull();
-    expect(checkAnimation('badge', animationOf(gif(121, 5)), 72, 72)).toMatch(/can’t exceed 120 frames \(this one has 121\)/);
+  it('holds animated badges to 500 frames, 10 seconds and 131 MP', () => {
+    expect(checkAnimation('badge', animationOf(gif(500, 2)), 72, 72)).toBeNull();
+    expect(checkAnimation('badge', animationOf(gif(501, 2)), 72, 72)).toMatch(/can’t exceed 500 frames \(this one has 501\)/);
     expect(checkAnimation('badge', animationOf(gif(5, 200)), 72, 72)).toBeNull();
     expect(checkAnimation('badge', animationOf(webp(6, 2000)), 72, 72)).toMatch(/can’t exceed 10 seconds \(this one is 12,0 s\)/);
-    expect(checkAnimation('badge', { frames: 120, durationMs: 1000 }, 512, 512)).toBeNull();
-    expect(checkAnimation('badge', { frames: 100, durationMs: 1000 }, 1000, 1000)).toMatch(/exceeds 64 MP/);
+    // 512 × 512 × 500 is exactly the cap.
+    expect(checkAnimation('badge', { frames: 500, durationMs: 10_000 }, 512, 512)).toBeNull();
+    expect(checkAnimation('badge', { frames: 200, durationMs: 1000 }, 1000, 1000)).toMatch(/exceeds 131 MP/);
     // Paints hold to the same limits; a still picture has nothing to check.
-    expect(checkAnimation('paint', animationOf(gif(121, 5)), 256, 64)).toMatch(/Animated paints can’t exceed 120 frames/);
-    expect(checkAnimation('paint', animationOf(gif(120, 5)), 256, 64)).toBeNull();
+    expect(checkAnimation('paint', animationOf(gif(501, 2)), 256, 64)).toMatch(/Animated paints can’t exceed 500 frames/);
+    expect(checkAnimation('paint', animationOf(gif(500, 2)), 256, 64)).toBeNull();
     expect(checkAnimation('paint', animationOf(webp(6, 2000)), 256, 64)).toMatch(/can’t exceed 10 seconds/);
     expect(checkAnimation('badge', null, 72, 72)).toBeNull();
   });

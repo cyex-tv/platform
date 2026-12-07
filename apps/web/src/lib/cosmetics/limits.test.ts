@@ -6,7 +6,7 @@ vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>
 
 import { forgetLimits, loadLimits, loadPictureRules } from './limits';
 
-const media = (o: object) => ({ maxBytes: 8 * 1024 * 1024, maxSide: 2048, maxFrames: 120, maxTotalPixels: 64_000_000, maxDurationMs: 10_000, minSide: 72, maxAspect: 1, ...o });
+const media = (o: object) => ({ maxBytes: 8 * 1024 * 1024, maxSide: 2048, maxFrames: 500, maxTotalPixels: 512 * 512 * 500, maxDurationMs: 10_000, minSide: 72, maxAspect: 1, ...o });
 const answer = (badge: object = {}, paint: object = {}) => ({
   limits: { badge: media(badge), paint: media({ maxSide: 4096, minSide: 64, maxAspect: 8, ...paint }) },
 });
@@ -50,7 +50,7 @@ describe('picture rules from the API', () => {
     expect(rules.badge.maxBytes).toBe(12 * 1024 * 1024);
     expect(rules.paint.maxSide).toBe(6144);
     // What the account doesn't set is the public number.
-    expect(rules.badge.maxFrames).toBe(120);
+    expect(rules.badge.maxFrames).toBe(500);
     expect(checkSize('badge', 2500, 2500, rules)).toBeNull();
     expect(checkSize('badge', 2500, 2500)).toMatch(/can’t exceed 2048/);
     expect(pictureHint('badge', rules)).toContain('up to 12 MB');
