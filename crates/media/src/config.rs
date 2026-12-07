@@ -45,12 +45,12 @@ impl Ceiling {
     const BUILTIN_BADGE: Self = Self {
         max_bytes: 16 * 1024 * 1024,
         max_side: 4096,
-        max_frames: 240,
+        max_frames: 500,
     };
     const BUILTIN_PAINT: Self = Self {
         max_bytes: 16 * 1024 * 1024,
         max_side: 6144,
-        max_frames: 240,
+        max_frames: 500,
     };
 }
 

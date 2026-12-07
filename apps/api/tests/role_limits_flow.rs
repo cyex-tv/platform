@@ -1108,7 +1108,7 @@ async fn the_quota_and_limits_report_the_fixed_emote_numbers_and_the_role_media_
     for (key, default) in [
         ("badge_max_bytes", 8 * 1024 * 1024),
         ("badge_max_side", 2048),
-        ("badge_max_frames", 120),
+        ("badge_max_frames", 500),
         ("paint_max_bytes", 8 * 1024 * 1024),
         ("paint_max_side", 4096),
     ] {
@@ -1136,7 +1136,7 @@ async fn the_quota_and_limits_report_the_fixed_emote_numbers_and_the_role_media_
     )
     .await;
     w.assign(&owner, &alice, &role).await;
-    // A role raises badges and paints, and the emote numbers stay the same for its holder.
+    // A role raises paints and lowers badges, and the emote numbers stay the same for its holder.
     let q = w.gql(&alice, MEDIA_QUOTA, json!({})).await;
     check_emote(&q);
     let account = &q["data"]["limits"]["account"];
