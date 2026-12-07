@@ -61,7 +61,7 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
             color: r.color,
         })
         .chain(
-            cyex_tv_db::roles::roles_of(&mut conn, account.id)
+            cyex_tv_db::roles::shown_roles_of(&mut conn, account.id)
                 .await
                 .map_err(internal)?
                 .into_iter()
