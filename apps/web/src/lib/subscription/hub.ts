@@ -173,15 +173,6 @@ export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'p
   }
 }
 
-/** What a subscription gives: one feature box each, with where it is used. */
-export type Benefit = { key: 'emotes' | 'picture' | 'badge' | 'paint'; title: string; text: string; icon: 'layers' | 'circle-user' | 'badge' | 'brush' };
-export const BENEFITS: Benefit[] = [
-  { key: 'emotes', title: 'Larger personal emote set', text: 'More room for the emotes that follow you into every chat.', icon: 'layers' },
-  { key: 'picture', title: 'Animated profile pictures', text: 'Upload a picture that moves, and switch back any time.', icon: 'circle-user' },
-  { key: 'badge', title: 'Subscriber badges', text: 'A badge next to your name that changes as your months add up.', icon: 'badge' },
-  { key: 'paint', title: 'Subscriber namepaints', text: 'Paints for your name in chat, with more unlocking over time.', icon: 'brush' },
-];
-
 /** One of the two rows of the month ladder: a step, what it gives, and whether you have it. */
 export type LadderRow = { months: number; label: string; reached: boolean; cosmetics: CurrentCosmetic[] };
 /** The ladder: the step you have and the one you work towards (null when every step is reached). */
