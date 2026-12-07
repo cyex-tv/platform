@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  berlinClock, berlinDateTime, consequence, endsInText, fromBerlinInput, givenLine, holders, lastRun, monthEndBerlin, pillText, progressLine, replaceCandidate, rewardMessage, rewardName, rewardNote, runResult, stepLabel, toBerlinInput, untilText, windowLabel,
+  berlinClock, berlinDateTime, consequence, endsInText, fromBerlinInput, givenLine, holders, lastRun, monthEndBerlin, pillText, progressLine, replaceCandidate, rewardMessage, rewardName, rewardNote, runResult, stepLabel, toBerlinInput, lastDay, untilText,
 } from './subscriber-rewards';
 
 describe('step labels', () => {
@@ -116,11 +116,10 @@ describe('drop windows', () => {
     expect(endsInText('2026-12-01T10:00:00Z', now)).toBe('Ended');
   });
   it('labels the window in Berlin days', () => {
-    expect(windowLabel('2026-12-01T00:00:00Z', '2026-12-31T23:00:00Z')).toBe('1 Dec → 1 Jan');
-    expect(windowLabel('2026-11-30T23:00:00Z', '2026-12-31T23:00:00Z')).toBe('1 Dec → 1 Jan');
-    expect(windowLabel('2026-12-01T00:00:00Z', '2027-12-01T00:00:00Z')).toBe('1 Dec 2026 → 1 Dec 2027');
-    expect(windowLabel(null, '2026-12-31T23:00:00Z')).toBe('→ 1 Jan');
-    expect(windowLabel('2026-12-01T00:00:00Z', null)).toBeNull();
+    expect(lastDay('2026-12-31T23:00:00Z')).toBe('2026/12/31');
+    expect(lastDay('2026-06-30T22:00:00Z')).toBe('2026/06/30');
+    expect(lastDay('2026-12-24T17:00:00Z')).toBe('2026/12/24 18:00');
+    expect(lastDay(null)).toBeNull();
   });
   it('finds the step a new one would replace', () => {
     const start = Date.parse('2026-12-06T10:00:00Z');

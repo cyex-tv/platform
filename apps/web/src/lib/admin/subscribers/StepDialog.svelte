@@ -16,7 +16,7 @@
   import { CREATE_SUBSCRIBER_REWARD, SUBSCRIBER_REWARD_PREVIEW, UPDATE_SUBSCRIBER_REWARD } from '$lib/queries';
   import CosmeticPicker from './CosmeticPicker.svelte';
   import {
-    berlinDate, berlinDateTime, BERLIN, consequence, fromBerlinInput, holders, MAX_MONTHS, monthEndBerlin, NOTE_MAX, QUICK_MONTHS, replaceCandidate, rewardMessage, rewardName, stepLabel, toBerlinInput,
+    berlinDate, BERLIN, consequence, lastDay, fromBerlinInput, holders, MAX_MONTHS, monthEndBerlin, NOTE_MAX, QUICK_MONTHS, replaceCandidate, rewardMessage, rewardName, stepLabel, toBerlinInput,
     type Item, type Launch,
   } from '../subscriber-rewards';
 
@@ -70,6 +70,11 @@
   const atError = $derived(launch !== 'AT' || launched ? null : !atIso ? (tried || at ? 'Pick a date and a time.' : null) : Date.parse(atIso) <= Date.now() ? 'Pick a time in the future.' : null);
 
   // ---- Ends ----
+  // An end at midnight reads as the last whole day it gives: "until the end of 2026/12/31".
+  const endText = $derived.by(() => {
+    const d = endIso ? lastDay(endIso) : null;
+    return !d ? '' : d.length === 10 ? `Gives until the end of ${d}` : `Gives until ${d}`;
+  });
   // When the step starts giving, in ms, or null while that is open (a draft, or a schedule not filled in).
   const startAt = $derived.by(() => {
     if (launched) return Date.parse(editing!.launchedAt!);
@@ -267,7 +272,7 @@
           <span class="ui-hint">{BERLIN}</span>
         </div>
       {:else if endMode === 'MONTH' && endIso}
-        <p class="ui-hint ui-num">Ends {berlinDateTime(endIso)}, {BERLIN} time.</p>
+        <p class="ui-hint ui-num">{endText}, {BERLIN} time.</p>
       {:else if endMode === 'NONE'}
         <p class="ui-hint">The step gives until you end it.</p>
       {/if}

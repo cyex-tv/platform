@@ -8,7 +8,7 @@
   import { clean, count } from '$lib/format';
   import type { SubscriberRewardFieldsFragment } from '$lib/gql/graphql';
   import Confirm from '$lib/tool/Confirm.svelte';
-  import { endsInText, pillText, stepLabel, windowLabel } from '../subscriber-rewards';
+  import { berlinDate, endsInText, lastDay, pillText, stepLabel } from '../subscriber-rewards';
 
   type Props = {
     reward: SubscriberRewardFieldsFragment;
@@ -34,7 +34,10 @@
   const mayPush = $derived(canRun && (r.state === 'LIVE' || canEdit));
   const href = (i: SubscriberRewardFieldsFragment['items'][number]) => (i.kind === 'BADGE' ? `/admin/cosmetics/badges?badge=${encodeURIComponent(i.id)}` : `/admin/cosmetics/paints?paint=${encodeURIComponent(i.id)}`);
   const over = $derived(r.state === 'ENDED');
-  const win = $derived(windowLabel(r.launchedAt ?? r.launchAt, r.endsAt));
+  // A step with an end shows its window in the pill: "Live 2026/12/01 → 2026/12/31".
+  // An ended one says when: "Ended 2026/11/30".
+  const last = $derived(lastDay(r.endsAt));
+  const pill = $derived(!last ? pillText(r) : over ? `Ended ${last}` : r.state === 'LIVE' && r.launchedAt ? `Live ${berlinDate(r.launchedAt)} → ${last}` : `${pillText(r)} → ${last}`);
   const left = $derived(r.endsAt && !over ? endsInText(r.endsAt, now) : null);
   const mayEnd = $derived(canEdit && (r.state === 'LIVE' || r.state === 'SCHEDULED'));
   const pillTitle = $derived(r.state === 'SCHEDULED' ? 'Time in Europe/Berlin' : undefined);
@@ -43,8 +46,7 @@
 <article class="card" class:over class:marked aria-labelledby="h-{r.id}">
   <div class="top">
     <h3 id="h-{r.id}" class="months">{stepLabel(r.minMonths)}</h3>
-    <span class="pill {r.state.toLowerCase()}" title={pillTitle}>{pillText(r)}</span>
-    {#if win}<span class="win ui-num" title="Days in Europe/Berlin">{win}{#if left}<span class="left"> · {left}</span>{/if}</span>{/if}
+    <span class="pill {r.state.toLowerCase()}" title={left ? `${pillTitle ?? 'Time in Europe/Berlin'}. ${left}` : pillTitle}>{pill}</span>
     {#if r.state === 'LIVE' || r.state === 'ENDED' || r.holders || r.waiting}
       <span class="nums ui-num"><b>{count(r.holders)}</b> have it{#if r.waiting}&nbsp;·&nbsp;<b class="wait">{count(r.waiting)}</b> waiting{/if}</span>
     {/if}
@@ -87,12 +89,11 @@
   .nums { font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
   .nums b { color: var(--text); font-weight: 600; }
   .nums .wait { color: var(--accent-text); }
-  .win { font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
-  .win .left { color: var(--accent-text); }
   .card.over { background: transparent; }
   .gap { flex: 1 1 0; min-width: 0; }
   .ui-btn.idle { opacity: .5; cursor: not-allowed; }
-  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  /* On a narrow card the buttons wrap onto their own line, still on the right. */
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
   .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 10px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated); color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
   .chip .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

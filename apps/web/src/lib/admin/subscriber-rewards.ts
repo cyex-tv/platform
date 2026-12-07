@@ -205,20 +205,21 @@ export function endsInText(iso: string, now: number): string {
   return h < 48 ? `Ends in ${h} h` : `Ends in ${Math.floor(h / 24)} d`;
 }
 
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const dayMonth = (ms: number, year: boolean) => {
-  const w = wall(ms);
-  return `${w.d} ${MONTH_NAMES[w.mo - 1]}${year ? ` ${w.y}` : ''}`;
-};
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
-/** The window of a step in Berlin days: "1 Dec → 1 Jan". Null without an end. A start that isn't known yet reads "→ 1 Jan". The year shows only when the window is nearly a year or longer. */
-export function windowLabel(start: string | null | undefined, end: string | null | undefined): string | null {
+/**
+ * The last moment a step gives, in Berlin time: "2026/12/31" for an end at midnight (the end of that
+ * day), else "2026/12/31 18:00". Null without an end.
+ */
+export function lastDay(end: string | null | undefined): string | null {
   const e = end ? Date.parse(end) : NaN;
   if (Number.isNaN(e)) return null;
-  const s = start ? Date.parse(start) : NaN;
-  if (Number.isNaN(s)) return `→ ${dayMonth(e, false)}`;
-  const long = e - s > 330 * 86_400_000;
-  return `${dayMonth(s, long)} → ${dayMonth(e, long)}`;
+  const w = wall(e);
+  if (w.h === 0 && w.mi === 0) {
+    const day = wall(e - 3_600_000);
+    return `${day.y}/${pad2(day.mo)}/${pad2(day.d)}`;
+  }
+  return `${w.y}/${pad2(w.mo)}/${pad2(w.d)} ${pad2(w.h)}:${pad2(w.mi)}`;
 }
 
 type Running = { id: string; minMonths: number; state: RewardState | string; endsAt?: string | null };
