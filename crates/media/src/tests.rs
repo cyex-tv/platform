@@ -1086,7 +1086,7 @@ fn the_4_to_1_rule_is_the_uploads_and_an_original_is_made_again_at_any_shape() {
     assert_eq!(
         Limits {
             max_aspect: Some(4),
-            max_tall: Some(MAX_TALL),
+            max_tall: Some(EmoteRules::MAX_TALL),
             ..l
         },
         Limits::emote()
