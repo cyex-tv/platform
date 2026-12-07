@@ -143,6 +143,21 @@ pub fn end(
     }
 }
 
+/// Whether a new step of `min_months` starting at `start` may replace `old`: the same audience,
+/// launched by then (or due to launch by then), and not ended at or before `start`.
+pub fn replaceable(old: &RewardRow, min_months: i32, start: DateTime<Utc>) -> bool {
+    old.min_months == min_months
+        && (old.launched_at.is_some() || old.launch_at.is_some_and(|at| at <= start))
+        && old.ends_at.is_none_or(|e| e > start)
+}
+
+fn bad_replaces() -> ApiError {
+    bad(
+        "bad_replaces",
+        "Only a running step of the same months can be replaced.",
+    )
+}
+
 fn ended() -> ApiError {
     conflict(
         "reward_ended",
@@ -523,6 +538,9 @@ pub async fn create(
                 .await
                 .map_err(db_error)?
                 .ok_or_else(not_found)?;
+            if !replaceable(&before, min, start) {
+                return Err(bad_replaces());
+            }
             let after = db::end_at(&mut tx, old, start)
                 .await
                 .map_err(db_error)?
@@ -544,7 +562,7 @@ pub async fn create(
     )
     .await
     .map_err(db_error)?;
-    if let Some((before, after)) = &replaced {
+    if let Some((before, after)) = replaced.as_ref().filter(|(b, a)| b.ends_at != a.ends_at) {
         record_audit(
             &mut tx,
             caller.account_id,
@@ -631,6 +649,14 @@ pub async fn update(
         Some(before.ends_at),
         now,
     )?;
+    // The end kept as it was must still come after a start that moved.
+    let start_moved = before.launched_at.is_none() && (launch_now || launch_at != before.launch_at);
+    if input.end.is_none() && start_moved && ends_at.is_some_and(|e| e <= start) {
+        return Err(bad(
+            "bad_end_time",
+            "The step would end before it starts. Pick a new end, after the start.",
+        ));
+    }
     let row = db::update(
         &mut tx,
         id,
@@ -891,6 +917,44 @@ pub async fn take_back_unearned(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_running_step_of_the_same_months_is_replaced() {
+        let start = Utc::now();
+        let old = cyex_tv_db::subscriber_rewards::RewardRow {
+            id: Uuid::from_u128(1),
+            min_months: 3,
+            note: None,
+            launch_at: None,
+            launched_at: Some(start - chrono::Duration::days(3)),
+            created_by: None,
+            created_at: start,
+            updated_at: start,
+            ends_at: None,
+        };
+        assert!(replaceable(&old, 3, start));
+        assert!(!replaceable(&old, 6, start), "another audience");
+        let draft = cyex_tv_db::subscriber_rewards::RewardRow {
+            launched_at: None,
+            ..old.clone()
+        };
+        assert!(!replaceable(&draft, 3, start), "a draft isn't running");
+        let due = cyex_tv_db::subscriber_rewards::RewardRow {
+            launch_at: Some(start - chrono::Duration::hours(1)),
+            ..draft.clone()
+        };
+        assert!(replaceable(&due, 3, start), "due to launch by the start");
+        let later = cyex_tv_db::subscriber_rewards::RewardRow {
+            launch_at: Some(start + chrono::Duration::hours(1)),
+            ..draft
+        };
+        assert!(!replaceable(&later, 3, start), "launches after the start");
+        let ended = cyex_tv_db::subscriber_rewards::RewardRow {
+            ends_at: Some(start),
+            ..old
+        };
+        assert!(!replaceable(&ended, 3, start), "ended by the start");
+    }
 
     #[test]
     fn this_months_cosmetics_are_the_base_and_the_highest_step_reached() {

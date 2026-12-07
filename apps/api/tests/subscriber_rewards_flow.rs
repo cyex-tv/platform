@@ -596,3 +596,131 @@ async fn a_step_gives_only_inside_its_window_and_can_be_replaced() {
     );
     w.db.close().await;
 }
+
+const UPDATE: &str = "mutation($id: String!, $input: SubscriberRewardInput!) {
+    updateSubscriberReward(id: $id, input: $input) { id state endsAt } }";
+
+impl World {
+    async fn ended_audits(&self) -> i64 {
+        let mut conn = self.db.conn().await;
+        sqlx::query_scalar(
+            "SELECT count(*) FROM audit_log WHERE action = 'subscriber_reward.ended'",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn only_a_running_step_of_the_same_months_is_replaced() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .staff(
+            "961",
+            &["cosmetics.subscriber_rewards", "cosmetics.subscriber_run"],
+        )
+        .await;
+    let soon = (chrono::Utc::now() + Duration::days(5)).to_rfc3339();
+    let later = (chrono::Utc::now() + Duration::days(10)).to_rfc3339();
+    let make = |input: Value| {
+        let w = &w;
+        let staff = &staff;
+        async move { w.gql(staff, TIMED, json!({ "input": input })).await }
+    };
+    let id = |r: &Value| {
+        r["data"]["createSubscriberReward"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{r}"))
+            .to_owned()
+    };
+
+    // A running step of one month.
+    let running = id(&make(json!({ "minMonths": 1, "items": [], "launch": "NOW" })).await);
+    // Another audience can't replace it.
+    let r =
+        make(json!({ "minMonths": 2, "items": [], "launch": "NOW", "replacesId": running })).await;
+    assert_eq!(code(&r), "bad_replaces", "{r}");
+    // A draft and a step scheduled after the new one's start are not running.
+    let draft = id(&make(json!({ "minMonths": 3, "items": [], "launch": "DRAFT" })).await);
+    let r =
+        make(json!({ "minMonths": 3, "items": [], "launch": "NOW", "replacesId": draft })).await;
+    assert_eq!(code(&r), "bad_replaces", "{r}");
+    let scheduled = id(&make(json!({ "minMonths": 4, "items": [],
+        "launch": "AT", "launchAt": later }))
+    .await);
+    let r = make(json!({ "minMonths": 4, "items": [], "launch": "NOW", "replacesId": scheduled }))
+        .await;
+    assert_eq!(code(&r), "bad_replaces", "{r}");
+    // An ended one isn't either.
+    let ended = id(&make(json!({ "minMonths": 5, "items": [], "launch": "NOW" })).await);
+    let r = w.gql(&staff, END, json!({ "id": ended })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let before = w.ended_audits().await;
+    let r =
+        make(json!({ "minMonths": 5, "items": [], "launch": "NOW", "replacesId": ended })).await;
+    assert_eq!(code(&r), "bad_replaces", "{r}");
+
+    // A step that already ends before the new one starts keeps its end, and no end is audited.
+    let timed = id(&make(json!({ "minMonths": 6, "items": [], "launch": "NOW",
+        "end": "AT", "endsAt": soon }))
+    .await);
+    let r = make(json!({ "minMonths": 6, "items": [], "launch": "AT",
+        "launchAt": later, "replacesId": timed }))
+    .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(w.ended_audits().await, before, "the end didn't change");
+
+    // The same audience, running: replaced and audited.
+    let r =
+        make(json!({ "minMonths": 1, "items": [], "launch": "NOW", "replacesId": running })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(w.ended_audits().await, before + 1);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_kept_end_must_still_come_after_a_moved_start() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w.staff("962", &["cosmetics.subscriber_rewards"]).await;
+    let start = (chrono::Utc::now() + Duration::days(2)).to_rfc3339();
+    let end = (chrono::Utc::now() + Duration::days(5)).to_rfc3339();
+    let late = (chrono::Utc::now() + Duration::days(9)).to_rfc3339();
+    let r = w
+        .gql(
+            &staff,
+            TIMED,
+            json!({ "input": { "minMonths": 1, "items": [], "launch": "AT",
+                "launchAt": start, "end": "AT", "endsAt": end } }),
+        )
+        .await;
+    let id = r["data"]["createSubscriberReward"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+    // Moving the launch past the end, the end left out: refused.
+    let r = w
+        .gql(
+            &staff,
+            UPDATE,
+            json!({ "id": id, "input": { "minMonths": 1, "items": [],
+                "launch": "AT", "launchAt": late } }),
+        )
+        .await;
+    assert_eq!(code(&r), "bad_end_time", "{r}");
+    // With a new end after it, fine.
+    let r = w
+        .gql(
+            &staff,
+            UPDATE,
+            json!({ "id": id, "input": { "minMonths": 1, "items": [],
+                "launch": "AT", "launchAt": late, "end": "NONE" } }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    w.db.close().await;
+}
