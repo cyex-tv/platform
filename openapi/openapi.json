@@ -3412,6 +3412,16 @@
           "cosmetic_in_goal",
           "reward_launched",
           "reward_run_busy",
+          "bad_end_time",
+          "reward_ended",
+          "bad_replaces",
+          "bad_auto_renew",
+          "campaign_in_use",
+          "campaign_ended",
+          "campaign_claimed",
+          "campaign_not_eligible",
+          "bad_title",
+          "bad_body",
           "bad_permissions",
           "unknown_permission",
           "role_name_taken",
@@ -4645,6 +4655,66 @@
             "group": "Cosmetics",
             "meaning": "A subscriber reward run is queued or running.",
             "when": "\"Run now\" or \"Push now\" while a run hasn't finished (409). Try again when it has."
+          },
+          {
+            "code": "bad_end_time",
+            "group": "Cosmetics",
+            "meaning": "That end time can't be used.",
+            "when": "A subscriber reward or campaign end that is in the past or not after its start (400)."
+          },
+          {
+            "code": "reward_ended",
+            "group": "Cosmetics",
+            "meaning": "That subscriber reward has ended.",
+            "when": "Pushing a reward whose end has passed (409). Give it a new end first, or add a new step."
+          },
+          {
+            "code": "bad_replaces",
+            "group": "Cosmetics",
+            "meaning": "A step that replaces another needs a start.",
+            "when": "Creating a reward with `replacesId` as a draft (400): it has to launch now or at a time."
+          },
+          {
+            "code": "bad_auto_renew",
+            "group": "Codes",
+            "meaning": "Renewal can only be turned off for trial codes.",
+            "when": "`autoRenew: false` on a batch without subscription days, that skips the checkout, or that has a Paddle checkout (400)."
+          },
+          {
+            "code": "campaign_in_use",
+            "group": "Shop",
+            "meaning": "People have started claiming that campaign.",
+            "when": "Deleting a campaign someone started a checkout for (409). Turn it off instead."
+          },
+          {
+            "code": "campaign_ended",
+            "group": "Shop",
+            "meaning": "That offer has ended.",
+            "when": "Claiming a campaign that is off, not started or past its end (409)."
+          },
+          {
+            "code": "campaign_claimed",
+            "group": "Shop",
+            "meaning": "That offer was claimed already.",
+            "when": "Claiming a campaign this account claimed before (409). One claim per account and campaign."
+          },
+          {
+            "code": "campaign_not_eligible",
+            "group": "Shop",
+            "meaning": "This account can't claim that offer.",
+            "when": "The account didn't do the campaign's trigger, or has or had a subscription (409); the message says which."
+          },
+          {
+            "code": "bad_title",
+            "group": "Shop",
+            "meaning": "That headline can't be used.",
+            "when": "A campaign headline that is empty, longer than 80 characters or has hidden characters (400)."
+          },
+          {
+            "code": "bad_body",
+            "group": "Shop",
+            "meaning": "That text can't be used.",
+            "when": "A campaign text longer than 300 characters or with hidden characters (400)."
           },
           {
             "code": "bad_permissions",
