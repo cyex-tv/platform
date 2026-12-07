@@ -217,7 +217,7 @@
       <dt>Letter case</dt><dd>Not case-sensitive</dd>
       <dt>Spaces and dashes</dt><dd>Ignored</dd>
       <dt>Account</dt><dd><bdi>{me ? clean(me.identities[0]?.displayName) || 'Your account' : 'Your account'}</bdi></dd>
-      <dt>Failed attempts</dt><dd>Temporarily locked</dd>
+      <dt>Many wrong codes</dt><dd>Short pause</dd>
       <dt>Status</dt><dd class="mono">{locked ? `Locked ${Math.max(1, Math.ceil((lockedUntil - now) / 60_000))} min` : 'Ready'}</dd>
     </dl>
   </PanelBlock>

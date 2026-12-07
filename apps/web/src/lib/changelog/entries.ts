@@ -21,6 +21,7 @@ export const ENTRIES: Entry[] = [
     items: [
       'A profile’s Cosmetics tab lists every badge and paint the account owns, not just the ones it wears.',
       'Emotes in a set show who added them.',
+      'The Subscription, Shop and Redeem pages have a new look, and the subscriber ladder shows the step you have and the next one.',
       'Your Subscriber role and name colour show as soon as a subscription or trial starts.',
       'Long badge names wrap to a second line instead of being cut off.',
     ],
