@@ -162,6 +162,7 @@ export const SET_CAPACITY_RANGE = graphql(`
       ownerMax
       used
       staff
+      unlocked
     }
   }
 `);
@@ -175,6 +176,7 @@ export const SET_MENU = graphql(`
       ownerMax
       used
       staff
+      unlocked
     }
     editorOf {
       account {

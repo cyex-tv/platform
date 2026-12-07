@@ -1,6 +1,6 @@
 // The subscription page's states, decided in one place from what the API says (pure, so it is
 // tested): which of the twelve situations of the plan this is, and the facts each one shows.
-import { count, dateTime } from '$lib/format';
+import { count, date, dateTime } from '$lib/format';
 import { price } from '$lib/shop/shop';
 import type { GiftKind, GiftOffer, HubBilling, HubProgress, PlanOffer, ReceivedGift, SubscriptionPlan } from '$lib/queries/subscription';
 
@@ -116,6 +116,17 @@ export function giftSpan(g: ReceivedGift): string {
 
 /** "Subscribed for 1.234 days" with the singular. */
 export const daysText = (n: number) => `${count(n)} ${n === 1 ? 'day' : 'days'}`;
+
+/** `me.setSlots` (ADR 0057). */
+export type SetSlots = { unlocked: number; max: number; next?: number | null; nextAt?: string | null };
+
+/** The emote slots line: "1.100 · 1.150 on 2027/01/12", "1.100" while nothing runs, or "2.500, the most". */
+export function slotsText(s: SetSlots | null | undefined): string | null {
+  if (!s) return null;
+  if (s.unlocked >= s.max) return `${count(s.max)}, the most`;
+  const on = s.next != null && s.nextAt ? date(s.nextAt) : '';
+  return on ? `${count(s.unlocked)} · ${count(s.next ?? 0)} on ${on}` : count(s.unlocked);
+}
 
 /** How long until a time, in the largest unit that fits: "31 days", "1 day", "5 hours", "under an hour"; null once it has passed. */
 export function untilText(iso: string | null | undefined, now = Date.now()): string | null {

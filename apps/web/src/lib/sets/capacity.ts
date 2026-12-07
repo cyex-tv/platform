@@ -1,9 +1,23 @@
 // A set's capacity (ADR 0017, amendment 2026/11/22): what the capacity field takes and says. The
 // API's setCapacityRange tells the range: from the emotes the set holds (at least 1) to the owner's
-// role limit (1.000 unless a role raises it), or 1.000.000 for staff.
+// role limit (1.000 unless a role raises it) or the slots their subscribed time unlocked (ADR 0057),
+// or 1.000.000 for staff.
 import { count } from '$lib/format';
 
-export type CapacityRange = { min: number; max: number; ownerMax: number; used: number; staff: boolean };
+export type CapacityRange = { min: number; max: number; ownerMax: number; used: number; staff: boolean; unlocked?: number | null };
+
+/** What every account starts with, the most subscribed time unlocks, and what each step adds (ADR 0057). */
+export const SLOTS_BASE = 1000;
+export const SLOTS_MAX = 2500;
+export const SLOTS_STEP = 50;
+
+/** The line about slots unlocked by subscribed time, on your own channel set (null: not yours). */
+export function unlockedHint(unlocked: number | null | undefined): string | null {
+  if (unlocked == null) return null;
+  if (unlocked >= SLOTS_MAX) return `You’ve unlocked ${count(SLOTS_MAX)} slots, the most.`;
+  if (unlocked <= SLOTS_BASE) return `Subscribing adds ${count(SLOTS_STEP)} slots, and each subscribed month ${count(SLOTS_STEP)} more, up to ${count(SLOTS_MAX)}.`;
+  return `You’ve unlocked ${count(unlocked)} slots. Each subscribed month adds ${count(SLOTS_STEP)}, up to ${count(SLOTS_MAX)}.`;
+}
 
 /** The most any set can have (the API's STAFF_CAPACITY_MAX). */
 export const CAPACITY_MAX = 1_000_000;
@@ -30,7 +44,8 @@ export function rangeHint(range: CapacityRange): string {
   const span = `${count(Math.max(1, range.min))} to ${count(range.max)} slots`;
   const held = range.used ? `: it holds ${count(range.used)}` : '';
   const staff = range.staff && range.max > range.ownerMax ? ` Staff override: above the owner limit of ${count(range.ownerMax)}.` : '';
-  return `${span}${held}.${staff}`;
+  const unlocked = range.staff ? null : unlockedHint(range.unlocked);
+  return `${span}${held}.${staff}${unlocked ? ` ${unlocked}` : ''}`;
 }
 
 // A personal set's slots (ADR 0038): 3, or 10 with a subscriber role, or what staff set by hand.

@@ -88,6 +88,15 @@ export const subscriptionEndsAt = () => {
   const ends = [paid() ? iso(SUB.paidUntil) : null, ...RECEIVED.filter((g) => g.state === 'RUNNING').map((g) => g.endsAt)].filter(Boolean);
   return ends.sort().pop() ?? null;
 };
+/** `me.setSlots` (ADR 0057): 1.000, 50 more on subscribing and for every 30 days of subscribed time, up to 2.500. */
+export const setSlotsOut = () => {
+  const started = SUB.days > 0 || subscribedNow();
+  const months = Math.floor(SUB.days / 30);
+  const unlocked = started ? Math.min(2500, 1000 + 50 * (months + 1)) : 1000;
+  const next = unlocked < 2500 ? unlocked + 50 : null;
+  const nextAt = next != null && subscribedNow() ? iso(Date.now() + ((months + 1) * 30 - SUB.days) * DAY) : null;
+  return { unlocked, max: 2500, step: 50, next, nextAt };
+};
 /** What HubProgress needs: whole months, days and whether something runs. */
 export const progressFacts = () => ({ subscribed: subscribedNow(), totalDays: SUB.days, months: Math.floor(SUB.days / 30) });
 

@@ -6,6 +6,7 @@ import { SETS } from './set-data.mjs';
 import { PENDING } from './review.mjs';
 import { limitOf } from './roles.mjs';
 import { statusOf } from './admin.mjs';
+import { setSlotsOut } from './subscription.mjs';
 import { EDITOR_CHANNELS, EDITOR_OF, PUBLIC_SETS, SHARED_SETS, coversSet, flagsOn } from './editors.mjs';
 
 // Editors of other accounts, as staff with editors.manage_any manage them (the mock admin).
@@ -27,8 +28,11 @@ export const capRange = (s, admin) => {
   if (!s || !mayView(s, true) || !setRights(s, admin).rename) return null;
   if (s.kind === 'PERSONAL' && !admin) return null;
   const used = s.emotes.length;
-  const ownerMax = s.kind === 'PERSONAL' ? s.capacity : Math.max(limitOf(s.owner?.id ?? ME_ID, 'set_capacity_max'), s.capacity);
-  return { min: Math.max(1, used), max: admin ? (s.kind === 'PERSONAL' ? Math.max(1000, ownerMax) : 1_000_000) : ownerMax, ownerMax, used, staff: !!admin };
+  // Your own channel set also goes up to the slots your subscribed time unlocked (ADR 0057).
+  const mine = s.kind === 'CHANNEL' && (s.owner?.id ?? ME_ID) === ME_ID;
+  const unlocked = mine ? setSlotsOut().unlocked : null;
+  const ownerMax = s.kind === 'PERSONAL' ? s.capacity : Math.max(limitOf(s.owner?.id ?? ME_ID, 'set_capacity_max'), unlocked ?? 0, s.capacity);
+  return { min: Math.max(1, used), max: admin ? (s.kind === 'PERSONAL' ? Math.max(1000, ownerMax) : 1_000_000) : ownerMax, ownerMax, used, staff: !!admin, unlocked };
 };
 const ACTIVE_SET_IDS = () => new Set([...CHANNELS, ...EDITOR_CHANNELS].map((c) => c.activeSetId).filter(Boolean));
 // The API's rule: anyone opens listed and unlisted sets; a private one only its owner, editors and

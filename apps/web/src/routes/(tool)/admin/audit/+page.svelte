@@ -41,7 +41,7 @@
     'emote.approved', 'emote.rejected', 'emote.taken_down', 'report.dismissed', 'role.created', 'role.updated', 'role.deleted',
     'role.assigned', 'role.unassigned', 'account.restricted', 'cosmetic.granted', 'cosmetic.revoked', 'badge.created',
     'paint.created', 'set.created', 'set.deleted',
-    'subscriber_rewards.run', 'subscriber_rewards.run_requested', 'subscriber_reward.created', 'subscriber_reward.updated', 'subscriber_reward.deleted', 'subscriber_reward.pushed',
+    'subscriber_rewards.run', 'subscriber_rewards.run_requested', 'subscriber_reward.created', 'subscriber_reward.updated', 'subscriber_reward.deleted', 'subscriber_reward.pushed', 'account.set_slots_unlocked',
   ];
 
   const q = (k: string) => page.url.searchParams.get(k) ?? '';
