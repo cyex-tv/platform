@@ -5,20 +5,25 @@ const all: UserParts = { moderation: true, roles: true, cosmetics: true, billing
 const none: UserParts = { moderation: false, roles: false, cosmetics: false, billing: false, content: false, activity: false };
 
 describe('the account page tabs', () => {
-  it('groups roles, cosmetics and billing under Access', () => {
-    expect(userTabs(all).map((t) => t.label)).toEqual(['Overview', 'Moderation', 'Access', 'Content', 'Activity']);
-    expect(accessParts(all)).toEqual(['roles', 'cosmetics', 'billing']);
+  it('groups roles and cosmetics under Access, with Billing a tab of its own', () => {
+    expect(userTabs(all).map((t) => t.label)).toEqual(['Overview', 'Moderation', 'Access', 'Billing', 'Content', 'Activity']);
+    expect(accessParts(all)).toEqual(['roles', 'cosmetics']);
   });
   it('shows Access when any one of its parts is allowed, and only those parts', () => {
-    const billing = { ...none, billing: true };
-    expect(userTabs(billing).map((t) => t.id)).toEqual(['overview', 'access']);
-    expect(accessParts(billing)).toEqual(['billing']);
+    const roles = { ...none, roles: true };
+    expect(userTabs(roles).map((t) => t.id)).toEqual(['overview', 'access']);
+    expect(accessParts(roles)).toEqual(['roles']);
     expect(userTabs(none).map((t) => t.id)).toEqual(['overview']);
   });
-  it('keeps the old addresses working: ?s=roles, ?s=cosmetics and ?s=billing open Access at that part', () => {
+  it('shows Billing only to those who may see it, and never inside Access', () => {
+    expect(userTabs({ ...none, billing: true }).map((t) => t.id)).toEqual(['overview', 'billing']);
+    expect(userTabs({ ...all, billing: false }).map((t) => t.id)).not.toContain('billing');
+    expect(resolveSection('billing', all)).toEqual({ tab: 'billing', part: null });
+    expect(resolveSection('billing', { ...all, billing: false })).toEqual({ tab: 'overview', part: null });
+  });
+  it('keeps the old addresses working: ?s=roles and ?s=cosmetics open Access at that part', () => {
     expect(resolveSection('roles', all)).toEqual({ tab: 'access', part: 'roles' });
     expect(resolveSection('cosmetics', all)).toEqual({ tab: 'access', part: 'cosmetics' });
-    expect(resolveSection('billing', all)).toEqual({ tab: 'access', part: 'billing' });
     expect(resolveSection('access', all)).toEqual({ tab: 'access', part: null });
   });
   it('opens the first tab for nothing, something unknown or a part the viewer lacks', () => {
@@ -29,7 +34,7 @@ describe('the account page tabs', () => {
     expect(resolveSection('content', all)).toEqual({ tab: 'content', part: null });
   });
   it('lists every address that opens something, for the links on the overview', () => {
-    expect(knownSections(all)).toEqual(['overview', 'moderation', 'access', 'content', 'activity', 'roles', 'cosmetics', 'billing']);
+    expect(knownSections(all)).toEqual(['overview', 'moderation', 'access', 'billing', 'content', 'activity', 'roles', 'cosmetics']);
     expect(knownSections({ ...none, roles: true })).toEqual(['overview', 'access', 'roles']);
   });
 });
