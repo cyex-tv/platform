@@ -20,6 +20,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use chrono::{DateTime, Duration, Utc};
 use common::TestDb;
+use cyex_tv_api::codes_key::CodesKey;
 use cyex_tv_api::limits::{Limits, Rates};
 use cyex_tv_api::paddle::{Paddle, PaddleConfig, PaddleEnv, sign};
 use cyex_tv_api::state::AppState;
@@ -112,20 +113,26 @@ fn at(raw: &Value) -> DateTime<Utc> {
 }
 
 const CREATE: &str = "mutation($input: CodeBatchInput!) {
-    createCodeBatch(input: $input) { codes batch { id prefix custom customCode codeLength codeCount usesPerCode
+    createCodeBatch(input: $input) { codes revealable batch { id prefix custom customCode codeLength codeCount usesPerCode
         maxUses perAccountLimit startsAt note subscriptionDays requiresCheckout checkoutPriceId status
         badgeIds paintIds redemptions pending } }
 }";
 const REDEEM: &str = "mutation($code: String!) { redeemCode(code: $code) {
     name badges { id } paints { id } subscriptionDays subscriptionEndsAt
     checkout { transactionId checkoutUrl clientToken environment heldUntil } } }";
-const CODES: &str = "query($b: String!, $page: Int) { redeemCodes(batchId: $b, page: $page, perPage: 100) { total items { id hint uses pending disabledAt } } }";
+const CODES: &str = "query($b: String!, $page: Int) { redeemCodes(batchId: $b, page: $page, perPage: 100) { total items { id hint uses pending disabledAt revealable } } }";
+const REVEAL: &str = "mutation($b: String!) { revealRedeemCodes(batchId: $b, perPage: 100) { total items { id hint code } } }";
 const REDEMPTIONS: &str = "query($b: String!) { codeRedemptions(batchId: $b) { total items { codeId codeHint status account { id } completedAt heldUntil } } }";
 const BATCH: &str = "query($id: String!) { codeBatch(id: $id) { id status redemptions pending disabledCodes disabledAt } }";
 const MINE: &str = "{ myCosmetics { badgeId paintId subscribed subscriptionEndsAt badges { id requiresSubscription } paints { id requiresSubscription } } }";
 
 impl World {
     async fn new(with_paddle: bool) -> Option<Self> {
+        Self::with_key(with_paddle, None).await
+    }
+
+    /// With `key`, generated codes are kept sealed so `codes.reveal` can show them (ADR 0059).
+    async fn with_key(with_paddle: bool, key: Option<[u8; 32]>) -> Option<Self> {
         let db = TestDb::new().await?;
         let cfg = AuthConfig::from_source(|_| None).unwrap();
         let (url, fake) = fake_paddle().await;
@@ -135,6 +142,9 @@ impl World {
             .with_limits(
                 Limits::new(Rates::default(), false).with_account_ttl(std::time::Duration::ZERO),
             );
+        if let Some(key) = key {
+            state = state.with_codes_key(CodesKey::new(key));
+        }
         if with_paddle {
             state = state.with_paddle(
                 Paddle::new(PaddleConfig {
@@ -359,14 +369,14 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
     assert!(batch["customCode"].is_null());
     let unique: HashSet<&String> = codes.iter().collect();
     assert_eq!(unique.len(), 300, "every code is different");
+    // One string of 10 characters (ADR 0059): the prefix, then 8 random ones.
     for c in &codes {
-        let body = c.strip_prefix("GW-").expect("the prefix");
-        let chars: String = body.chars().filter(|ch| *ch != '-').collect();
-        assert_eq!(chars.len(), 10, "{c}");
-        assert!(chars.chars().all(|ch| ALPHABET.contains(ch)), "{c}");
-        assert!(!chars.contains(['0', '1', 'I', 'L', 'O']), "{c}");
+        assert_eq!(c.len(), 10, "{c}");
+        let body = c.strip_prefix("GW").expect("the prefix");
+        assert!(body.chars().all(|ch| ALPHABET.contains(ch)), "{c}");
+        assert!(!body.contains(['0', '1', 'I', 'L', 'O', '-']), "{c}");
     }
-    // Staff see each code's last four characters, never the code.
+    // Staff see each code's last four characters, never the code (no key here: not revealable).
     // Three pages of 100 (the most a page holds).
     let mut hints: HashSet<String> = HashSet::new();
     let mut listed = Value::Null;
@@ -375,6 +385,7 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
         assert_eq!(listed["data"]["redeemCodes"]["total"], 300, "{listed}");
         let items = listed["data"]["redeemCodes"]["items"].as_array().unwrap();
         assert_eq!(items.len(), 100);
+        assert!(items.iter().all(|c| c["revealable"] == false));
         hints.extend(items.iter().map(|c| c["hint"].as_str().unwrap().to_owned()));
         assert!(!listed.to_string().contains(&codes[0]));
     }
@@ -393,13 +404,13 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
     let (cid, ccodes, cbatch) = w
         .batch(
             &staff,
-            json!({ "name": "Stream word", "prefix": "", "code": "stream-2026", "count": 1, "usesPerCode": 50,
+            json!({ "name": "Stream word", "prefix": "", "code": "stream2026", "count": 1, "usesPerCode": 50,
                     "badgeIds": [badge] }),
         )
         .await;
-    assert_eq!(ccodes, vec!["STREAM-2026".to_owned()]);
+    assert_eq!(ccodes, vec!["STREAM2026".to_owned()]);
     assert_eq!(cbatch["custom"], true);
-    assert_eq!(cbatch["customCode"], "STREAM-2026");
+    assert_eq!(cbatch["customCode"], "STREAM2026");
     let again = w
         .gql(
             &staff,
@@ -416,11 +427,20 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
         .gql(
             &staff,
             CREATE,
-            json!({ "input": { "name": "Dup", "prefix": "", "code": "STREAM2026", "count": 1, "badgeIds": [badge] } }),
+            json!({ "input": { "name": "Dup", "prefix": "", "code": "stream-2026", "count": 1, "badgeIds": [badge] } }),
+        )
+        .await;
+    assert_eq!(code(&again), "bad_custom_code", "nor dashes");
+    let again = w
+        .gql(
+            &staff,
+            CREATE,
+            json!({ "input": { "name": "Dup", "prefix": "", "code": "Stream2026", "count": 1, "badgeIds": [badge] } }),
         )
         .await;
     assert_eq!(code(&again), "code_taken");
-    let r = w.redeem(&fan, "stream 2026").await;
+    // Redeeming still takes spaces, dashes and lower case.
+    let r = w.redeem(&fan, "stream-20 26").await;
     assert!(r["errors"].is_null(), "{r}");
     assert_eq!(r["data"]["redeemCode"]["badges"][0]["id"], badge.as_str());
     let b = w.gql(&staff, BATCH, json!({ "id": cid })).await;
@@ -429,12 +449,20 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
     // Checked input.
     for (input, expected) in [
         (
-            json!({ "name": "x", "prefix": "", "count": 2, "code": "ABCD", "badgeIds": [badge] }),
+            json!({ "name": "x", "prefix": "", "count": 1, "code": "ABCDE", "badgeIds": [badge] }),
             "bad_custom_code",
         ),
         (
-            json!({ "name": "x", "prefix": "", "count": 2, "length": 7, "badgeIds": [badge] }),
+            json!({ "name": "x", "prefix": "", "count": 2, "length": 5, "badgeIds": [badge] }),
             "bad_length",
+        ),
+        (
+            json!({ "name": "x", "prefix": "", "count": 2, "length": 13, "badgeIds": [badge] }),
+            "bad_length",
+        ),
+        (
+            json!({ "name": "x", "prefix": "gift", "count": 2, "length": 9, "badgeIds": [badge] }),
+            "bad_prefix",
         ),
         (
             json!({ "name": "x", "prefix": "", "count": 2, "requiresCheckout": true, "badgeIds": [badge] }),
@@ -1098,5 +1126,146 @@ async fn finer_code_permissions_each_do_one_thing() {
     let create =
         json!({ "input": { "name": "Nope", "prefix": "fp", "count": 1, "badgeIds": [badge] } });
     assert_eq!(code(&w.gql(&disabler, CREATE, create).await), "forbidden");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn codes_reveal_shows_codes_made_with_a_key() {
+    let Some(w) = World::with_key(false, Some([0x42; 32])).await else {
+        return;
+    };
+    let maker = w.staff("1201", &["codes.manage"]).await;
+    let badge = w.badge("Reveal").await;
+    let (id, made, _) = w
+        .batch(
+            &maker,
+            json!({ "name": "Reveal", "prefix": "", "count": 3, "badgeIds": [badge] }),
+        )
+        .await;
+    let r = w
+        .gql(
+            &maker,
+            CREATE,
+            json!({ "input": { "name": "Flag", "prefix": "", "count": 1, "badgeIds": [badge] } }),
+        )
+        .await;
+    assert_eq!(r["data"]["createCodeBatch"]["revealable"], true, "{r}");
+    // Listed as revealable; the code itself is still not in the list.
+    let listed = w.gql(&maker, CODES, json!({ "b": id })).await;
+    let items = listed["data"]["redeemCodes"]["items"].as_array().unwrap();
+    assert!(items.iter().all(|c| c["revealable"] == true), "{listed}");
+    assert!(!listed.to_string().contains(&made[0]));
+
+    // codes.manage alone doesn't reveal.
+    assert_eq!(
+        code(&w.gql(&maker, REVEAL, json!({ "b": id })).await),
+        "forbidden"
+    );
+
+    // codes.reveal alone: sees the batch and every code in full, in the list's order.
+    let revealer = w.staff("1202", &["codes.reveal"]).await;
+    let r = w.gql(&revealer, BATCH, json!({ "id": id })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(&revealer, REVEAL, json!({ "b": id })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let page = &r["data"]["revealRedeemCodes"];
+    assert_eq!(page["total"], 3);
+    let shown: Vec<&str> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["code"].as_str().expect("a code"))
+        .collect();
+    let mut sorted_made: Vec<&str> = made.iter().map(String::as_str).collect();
+    let mut sorted_shown = shown.clone();
+    sorted_made.sort_unstable();
+    sorted_shown.sort_unstable();
+    assert_eq!(sorted_shown, sorted_made);
+    for (c, listed) in page["items"].as_array().unwrap().iter().zip(items) {
+        assert_eq!(c["id"], listed["id"]);
+        assert!(
+            listed["hint"]
+                .as_str()
+                .unwrap()
+                .ends_with(&c["code"].as_str().unwrap()[6..])
+        );
+    }
+    // Audited, without the codes.
+    let mut conn = w.db.conn().await;
+    let after: Value = sqlx::query_scalar(
+        "SELECT after_json FROM audit_log WHERE action = 'code_batch.codes_revealed' AND target_id = $1",
+    )
+    .bind(&id)
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(after["shown"], 3);
+    assert!(!after.to_string().contains(&made[0]));
+    drop(conn);
+
+    // A custom code isn't sealed: its hint is the code.
+    let (cid, _, _) = w
+        .batch(
+            &maker,
+            json!({ "name": "Own", "prefix": "", "code": "reveal42", "count": 1, "badgeIds": [badge] }),
+        )
+        .await;
+    let r = w.gql(&revealer, REVEAL, json!({ "b": cid })).await;
+    assert!(
+        r["data"]["revealRedeemCodes"]["items"][0]["code"].is_null(),
+        "{r}"
+    );
+    assert_eq!(
+        r["data"]["revealRedeemCodes"]["items"][0]["hint"],
+        "REVEAL42"
+    );
+
+    // A code sealed before is still redeemed by its hash.
+    let fan = w.user("1203").await;
+    assert!(w.redeem(&fan, &made[0].to_lowercase()).await["errors"].is_null());
+
+    // An unknown batch.
+    let none = ids::to_text(ids::new_id());
+    assert_eq!(
+        code(&w.gql(&revealer, REVEAL, json!({ "b": none })).await),
+        "not_found"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn without_a_key_codes_stay_hash_only() {
+    let Some(w) = World::new(false).await else {
+        return;
+    };
+    let maker = w.staff("1301", &["codes.manage"]).await;
+    let badge = w.badge("NoKey").await;
+    let (id, _, _) = w
+        .batch(
+            &maker,
+            json!({ "name": "No key", "prefix": "", "count": 2, "badgeIds": [badge] }),
+        )
+        .await;
+    let r = w
+        .gql(
+            &maker,
+            CREATE,
+            json!({ "input": { "name": "Flag", "prefix": "", "count": 1, "badgeIds": [badge] } }),
+        )
+        .await;
+    assert_eq!(r["data"]["createCodeBatch"]["revealable"], false, "{r}");
+    let listed = w.gql(&maker, CODES, json!({ "b": id })).await;
+    let items = listed["data"]["redeemCodes"]["items"].as_array().unwrap();
+    assert!(items.iter().all(|c| c["revealable"] == false), "{listed}");
+    let revealer = w.staff("1302", &["codes.reveal"]).await;
+    assert_eq!(
+        code(&w.gql(&revealer, REVEAL, json!({ "b": id })).await),
+        "reveal_unavailable"
+    );
+    // Still forbidden first for someone without the permission.
+    assert_eq!(
+        code(&w.gql(&maker, REVEAL, json!({ "b": id })).await),
+        "forbidden"
+    );
     w.db.close().await;
 }

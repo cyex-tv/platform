@@ -1,5 +1,5 @@
-//! Redeem codes (ADR 0016, ADR 0047): batches staff make, each code stored only as the sha256 of
-//! its normalized text, who redeemed which, and the uses open checkouts hold. See the migrations
+//! Redeem codes (ADR 0016, ADR 0047, ADR 0059): batches staff make, each code stored as the sha256
+//! of its normalized text (and, from ADR 0059 on, sealed with a server key so it can be revealed), who redeemed which, and the uses open checkouts hold. See the migrations
 //! `20261201000001_shop.sql` and `20270106000101_code_generator.sql`.
 
 use std::collections::HashMap;
@@ -80,11 +80,14 @@ pub struct NewBatch<'a> {
     pub no_auto_renew: bool,
 }
 
-/// A new code: the sha256 of its normalized text, and what staff may see of it.
+/// A new code: its row ID, the sha256 of its normalized text, what staff may see of it, and the
+/// code sealed with the server key when one is configured (ADR 0059).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewCode {
+    pub id: Uuid,
     pub hash: [u8; 32],
     pub hint: String,
+    pub sealed: Option<Vec<u8>>,
 }
 
 /// Makes a batch with its cosmetics and one row per code. `NotFound` when a cosmetic doesn't
@@ -142,17 +145,19 @@ pub async fn create_batch(
             _ => err.into(),
         })?;
     }
-    let ids: Vec<Uuid> = codes.iter().map(|_| new_id()).collect();
+    let ids: Vec<Uuid> = codes.iter().map(|c| c.id).collect();
     let hash_vecs: Vec<Vec<u8>> = codes.iter().map(|c| c.hash.to_vec()).collect();
     let hints: Vec<&str> = codes.iter().map(|c| c.hint.as_str()).collect();
+    let sealed: Vec<Option<Vec<u8>>> = codes.iter().map(|c| c.sealed.clone()).collect();
     sqlx::query(
-        "INSERT INTO redeem_codes (id, batch_id, code_hash, hint)
-         SELECT unnest($1::uuid[]), $2, unnest($3::bytea[]), unnest($4::text[])",
+        "INSERT INTO redeem_codes (id, batch_id, code_hash, hint, code_sealed)
+         SELECT unnest($1::uuid[]), $2, unnest($3::bytea[]), unnest($4::text[]), unnest($5::bytea[])",
     )
     .bind(&ids)
     .bind(id)
     .bind(&hash_vecs)
     .bind(&hints)
+    .bind(&sealed)
     .execute(&mut *conn)
     .await
     .map_err(|err| match err.as_database_error() {
@@ -308,6 +313,8 @@ pub struct CodeListRow {
     pub pending: i64,
     pub disabled_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// Kept sealed with the server key, so `codes.reveal` can show it (ADR 0059).
+    pub revealable: bool,
 }
 
 /// The codes of a batch in the order they were made, with the total.
@@ -319,10 +326,43 @@ pub async fn codes_of(
 ) -> DbResult<(Vec<CodeListRow>, i64)> {
     let rows = sqlx::query_as(
         "SELECT c.id, c.hint, c.uses, c.disabled_at, c.created_at,
+                c.code_sealed IS NOT NULL AS revealable,
                 (SELECT count(*) FROM code_redemptions r
                   WHERE r.code_id = c.id AND r.status = 'pending' AND r.held_until > now()) AS pending
            FROM redeem_codes c WHERE c.batch_id = $1
           ORDER BY c.id LIMIT $2 OFFSET $3",
+    )
+    .bind(batch)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&mut *conn)
+    .await?;
+    let total = sqlx::query_scalar("SELECT count(*) FROM redeem_codes WHERE batch_id = $1")
+        .bind(batch)
+        .fetch_one(conn)
+        .await?;
+    Ok((rows, total))
+}
+
+/// One code of a batch with its sealed copy (ADR 0059), for `codes.reveal`.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct SealedCodeRow {
+    pub id: Uuid,
+    pub hint: String,
+    pub code_sealed: Option<Vec<u8>>,
+}
+
+/// The codes of a batch with their sealed copies, in the order they were made (the order of
+/// [`codes_of`]), with the total.
+pub async fn sealed_codes_of(
+    conn: &mut PgConnection,
+    batch: Uuid,
+    limit: i64,
+    offset: i64,
+) -> DbResult<(Vec<SealedCodeRow>, i64)> {
+    let rows = sqlx::query_as(
+        "SELECT id, hint, code_sealed FROM redeem_codes WHERE batch_id = $1
+          ORDER BY id LIMIT $2 OFFSET $3",
     )
     .bind(batch)
     .bind(limit)

@@ -198,7 +198,9 @@ impl World {
             .with_limits(Limits::new(open_rates(), true))
             .with_store(Store::memory())
             .with_cdn_url("https://cdn.example.test")
-            .with_imports(Imports::new(Arc::new(import_fetch())).inline());
+            .with_imports(Imports::new(Arc::new(import_fetch())).inline())
+            // Generated codes are kept revealable (ADR 0059), so RevealRedeemCodes answers.
+            .with_codes_key(cyex_tv_api::codes_key::CodesKey::new([0x5a; 32]));
         Some(Self {
             app: cyex_tv_api::app(state.clone()),
             state,

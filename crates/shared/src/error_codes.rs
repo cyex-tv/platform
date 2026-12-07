@@ -1086,7 +1086,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "bad_prefix",
         "Invalid prefix.",
-        "Prefixes must be 1 to 12 letters or digits.",
+        "Prefixes are up to 6 letters or digits and leave a generated code at least 6 random characters.",
     ),
     e(
         "Codes",
@@ -1122,13 +1122,19 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "bad_custom_code",
         "Invalid custom code.",
-        "A custom code must be 4 to 32 letters, digits or dashes, and needs a count of 1.",
+        "A custom code must be 6 to 12 letters or digits (one string, no spaces or dashes), and needs a count of 1.",
     ),
     e(
         "Codes",
         "bad_length",
         "Code length is out of range.",
-        "Generated codes have 8 to 32 random characters.",
+        "Codes have 6 to 12 characters, a prefix included.",
+    ),
+    e(
+        "Codes",
+        "reveal_unavailable",
+        "Codes can't be shown.",
+        "Revealing a batch's codes (`codes.reveal`) while the server has no codes key configured (503).",
     ),
     e(
         "Codes",
