@@ -347,8 +347,12 @@ pub const AVIF_ANIMATED_SPEED: u8 = 9;
 /// animation stays well inside the worker's time limit per job (ADR 0012: about 10 s for flat
 /// art and 30 s for noise, on one core).
 pub const ANIMATED_AVIF_MAX_PIXELS: u64 = 8_000_000;
-/// And the most time it may take, whatever the work: past it no animated AVIF is kept.
-pub const ANIMATED_AVIF_MAX_TIME: std::time::Duration = std::time::Duration::from_secs(30);
+/// A backstop for a stalled machine, not a budget: once a pass has run this long (wall time, from
+/// its first frame) no animated AVIF is kept, so the job still ends inside the worker's 120 s limit.
+/// What is made must not depend on the machine, its cores or its load, so the work is capped by
+/// [`ANIMATED_AVIF_MAX_PIXELS`] alone: that comes to about 30 s on one core for noise, well under
+/// this, so no upload within the limits gets near it on a working machine.
+pub const ANIMATED_AVIF_MAX_TIME: std::time::Duration = std::time::Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -821,6 +825,8 @@ pub(crate) mod hooks {
         pub(crate) static FAIL_AT: Cell<Option<(usize, u32)>> = const { Cell::new(None) };
         /// Set the cancel flag once this frame (from 0) is decoded.
         pub(crate) static CANCEL_AT: Cell<Option<u32>> = const { Cell::new(None) };
+        /// Passes on this thread act as if the machine had this many cores.
+        pub(crate) static CORES: Cell<Option<usize>> = const { Cell::new(None) };
     }
 }
 
@@ -872,13 +878,17 @@ const FRAMES_IN_FLIGHT_BYTES: usize = 64 * 1024 * 1024;
 
 /// The threads this machine runs at once (one if it can't tell).
 fn cores() -> usize {
+    #[cfg(test)]
+    if let Some(n) = hooks::CORES.with(std::cell::Cell::get) {
+        return n;
+    }
     std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
 
 /// What the pass sends the thread making one size.
 enum Job {
-    /// The next decoded frame, starting at `start` ms. `avis_late`: the animated AVIF work has
-    /// used up its time.
+    /// The next decoded frame, starting at `start` ms. `avis_late`: the pass ran past
+    /// [`ANIMATED_AVIF_MAX_TIME`].
     Frame {
         set: Arc<FrameSet>,
         start: i32,
@@ -898,8 +908,6 @@ struct FrameDone {
     frame: u32,
     failure: Option<MediaError>,
     avis_dropped: bool,
-    /// The animated AVIF work this frame took, as one core's time (see [`AvisClock`]).
-    avis_time: Duration,
 }
 
 /// What a size's thread answers to [`Job::Finish`]: its animated WebP's length, and the lengths of
@@ -912,9 +920,8 @@ struct WebpDone {
 /// What a size's thread made.
 struct Made {
     webp: Vec<u8>,
-    /// The finished animated AVIF (`None` if it failed) and the time finishing took, as one
-    /// core's time; `None` when it wasn't finished.
-    avis: Option<(Option<crate::avis::Finished>, Duration)>,
+    /// The finished animated AVIF: `None` when it wasn't finished, `Some(None)` if it failed.
+    avis: Option<Option<crate::avis::Finished>>,
 }
 
 /// A size's thread reports to the pass with these, tagged by its index.
@@ -925,59 +932,6 @@ enum Report {
     Finish(WebpDone),
 }
 
-/// Animated AVIF time, as one core's time.
-///
-/// The cap ([`ANIMATED_AVIF_MAX_TIME`]) was set when every size was made in turn on one thread, so
-/// it counted the AVIF work as one core's time. The sizes now run side by side: a size's
-/// wall-clock time stretches whenever more threads are busy than the machine has cores (on two
-/// cores, seven sizes take about three times as long each), and shrinks where its AVIF is cut into
-/// tiles. Summing wall-clock times would trip the cap on a small machine long before the work it
-/// was meant for. The standard library can't read a thread's CPU time, so it is estimated: the
-/// wall time of each piece of AVIF work, its tiled part counted once for every tile thread, × the
-/// share of the machine the work had (cores ÷ threads busy, at most 1). Summed over the sizes,
-/// that is about the time one core would have taken, as before, whatever the machine (a little
-/// over, as tile threads don't finish together).
-#[derive(Clone)]
-struct AvisClock {
-    /// Threads busy making files right now, across every size of the pass.
-    busy: Arc<AtomicUsize>,
-    cores: usize,
-}
-
-impl AvisClock {
-    /// Runs `work`, which spends part of its time (the [`Duration`] it gives back) on `threads`
-    /// threads (the tiles) and the rest on one, and gives its result with its one-core time.
-    fn time<T>(&self, threads: usize, work: impl FnOnce() -> (T, Duration)) -> (T, Duration) {
-        // The size's own thread is counted already while it works; tiles add the rest.
-        let extra = threads.saturating_sub(1);
-        let before = self.busy.fetch_add(extra, Ordering::Relaxed) + extra;
-        let started = Instant::now();
-        let (out, tiled) = work();
-        let took = started.elapsed();
-        let after = self.busy.fetch_sub(extra, Ordering::Relaxed);
-        let busy = before.max(after).max(1);
-        let share = (self.cores as f64 / busy as f64).min(1.0);
-        let tiled = tiled.min(took);
-        let thread_time = (took - tiled) + tiled.mul_f64(threads as f64);
-        (out, thread_time.mul_f64(share))
-    }
-
-    /// Counts the calling thread as busy until the guard drops.
-    fn working(&self) -> Busy<'_> {
-        self.busy.fetch_add(1, Ordering::Relaxed);
-        Busy(&self.busy)
-    }
-}
-
-/// A thread counted as busy (see [`AvisClock::working`]).
-struct Busy<'a>(&'a AtomicUsize);
-
-impl Drop for Busy<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
 /// One size, made on its own thread (libwebp's encoder stays on the thread that made it).
 struct Scale {
     step: Step,
@@ -985,8 +939,9 @@ struct Scale {
     encoder: Option<Encoder>,
     /// The animated AVIF at this size, made once a second frame is kept.
     avis: Option<AvisEncoder>,
-    /// The tiles (and threads) its animated AVIF gets.
-    tiles: usize,
+    /// The tiles its animated AVIF is cut into (by its size alone) and the threads that encode
+    /// them (by the machine).
+    tiles: Tiles,
     /// The last kept frame at this size and when it starts (ms), held until the next kept frame
     /// (or the end) says how long it shows.
     held: Option<(RgbaImage, i32)>,
@@ -1014,8 +969,7 @@ struct Lane<'a> {
     fit: Fit,
     ahead: Vec<Fit>,
     avis_on: bool,
-    tiles: usize,
-    clock: AvisClock,
+    tiles: Tiles,
     cancel: Option<&'a AtomicBool>,
     /// A frame (from 0) whose WebP is made to fail (tests).
     #[cfg(test)]
@@ -1031,7 +985,6 @@ fn lane(lane: Lane<'_>, jobs: &Receiver<Job>, reports: &Sender<(usize, Report)>)
         ahead,
         avis_on,
         tiles,
-        clock,
         cancel,
         #[cfg(test)]
         fail_at,
@@ -1089,10 +1042,7 @@ fn lane(lane: Lane<'_>, jobs: &Receiver<Job>, reports: &Sender<(usize, Report)>)
                 start,
                 avis_late,
             } => {
-                let mut done = {
-                    let _busy = clock.working();
-                    lane_frame(&mut s, &set, start, avis_late, fit, avis_on, &clock)
-                };
+                let mut done = lane_frame(&mut s, &set, start, avis_late, fit, avis_on);
                 // Let go of the frame before answering: the pass counts answered frames as freed.
                 drop(set);
                 #[cfg(test)]
@@ -1109,7 +1059,6 @@ fn lane(lane: Lane<'_>, jobs: &Receiver<Job>, reports: &Sender<(usize, Report)>)
                 s.avis_dropped = true;
             }
             Job::Finish { end } => {
-                let _busy = clock.working();
                 // The last kept frame shows until the loop ends.
                 if let (Some(enc), Some((frame, start))) = (&mut s.avis, s.held.take()) {
                     let shown = u32::try_from(end.saturating_sub(start)).unwrap_or(1).max(1);
@@ -1145,13 +1094,11 @@ fn lane(lane: Lane<'_>, jobs: &Receiver<Job>, reports: &Sender<(usize, Report)>)
             Job::FinishAvis(go) => {
                 let webp = webp.take()?;
                 let cancelled = cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
-                let avis = s.avis.take().filter(|_| go && !cancelled).map(|enc| {
-                    let _busy = clock.working();
-                    clock.time(s.tiles, || {
-                        let (done, tiled) = enc.finish_timed(Some(&webp));
-                        (done.ok(), tiled)
-                    })
-                });
+                let avis = s
+                    .avis
+                    .take()
+                    .filter(|_| go && !cancelled)
+                    .map(|enc| enc.finish(Some(&webp)).ok());
                 return Some(Made { webp, avis });
             }
         }
@@ -1167,7 +1114,6 @@ fn lane_frame(
     avis_late: bool,
     fit: Fit,
     avis_on: bool,
-    clock: &AvisClock,
 ) -> FrameDone {
     let source = set.source_for(&s.step);
     // Resized once, for this size and its copies alike.
@@ -1183,7 +1129,6 @@ fn lane_frame(
         frame: 0,
         failure: None,
         avis_dropped: s.avis_dropped,
-        avis_time: Duration::ZERO,
     };
     if s.step.light && !fit.keeps(&mut s.slot, start) {
         return done;
@@ -1201,18 +1146,7 @@ fn lane_frame(
             s.held = None;
             s.avis_dropped = true;
         } else {
-            let tiles = s.tiles;
-            let tiled = |s: &Scale| {
-                s.avis
-                    .as_ref()
-                    .map_or(Duration::ZERO, AvisEncoder::tiled_time)
-            };
-            let ((), took) = clock.time(tiles, || {
-                let before = tiled(s);
-                avis_frame(s, small, start);
-                ((), tiled(s).saturating_sub(before))
-            });
-            done.avis_time = took;
+            avis_frame(s, small, start);
         }
     }
     done.avis_dropped = s.avis_dropped;
@@ -1228,8 +1162,6 @@ struct Answers {
     /// The failure of the latest frame (and, within it, of the largest size), as when the sizes
     /// were made one after another.
     failure: Option<((u32, usize), MediaError)>,
-    /// Animated AVIF time answered so far, as one core's time.
-    avis_time: Duration,
 }
 
 impl Answers {
@@ -1238,7 +1170,6 @@ impl Answers {
             answered: vec![0; count],
             dropped: vec![false; count],
             failure: None,
-            avis_time: Duration::ZERO,
         }
     }
 
@@ -1257,7 +1188,6 @@ impl Answers {
         }
         // Once stopped, an AVIF stays stopped.
         self.dropped[i] |= done.avis_dropped;
-        self.avis_time += done.avis_time;
     }
 
     /// Takes the answers already in, without waiting.
@@ -1312,25 +1242,39 @@ fn next_report(
     }
 }
 
-/// How many tiles each size's animated AVIF gets, so the pass keeps to the machine's threads: one
-/// for each size's own thread and one for the decoding, and what is left shared out among the
-/// sizes that can use tiles (rounded down to a power of two, so the split stays even).
-fn tile_plan(steps: &[Step], avis_on: bool, cores: usize) -> Vec<usize> {
-    let wants = |s: &Step| {
+/// How a size's animated AVIF is cut into tiles, and how many threads encode them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tiles {
+    /// Part of the file: set by the size alone ([`crate::avis::tiles_for`]), so every machine
+    /// makes the same bytes.
+    tiles: usize,
+    /// Speed only: what the machine can spare.
+    threads: usize,
+}
+
+/// The tiles of each size's animated AVIF, and the threads for them, so the pass keeps to the
+/// machine's threads: one for each size's own thread and one for the decoding, and what is left
+/// shared out among the sizes cut into tiles. A small machine encodes the same tiles on fewer
+/// threads (one each with nothing spare).
+fn tile_plan(steps: &[Step], avis_on: bool, cores: usize) -> Vec<Tiles> {
+    let tiles_of = |s: &Step| {
         if avis_on && !s.from_original {
             crate::avis::tiles_for(s.size.0, s.size.1)
         } else {
             1
         }
     };
-    let tiled = steps.iter().filter(|s| wants(s) > 1).count().max(1);
+    let tiled = steps.iter().filter(|s| tiles_of(s) > 1).count().max(1);
     let spare = cores.saturating_sub(steps.len() + 1);
     let each = 1 + spare / tiled;
     steps
         .iter()
         .map(|s| {
-            let n = wants(s).min(each).max(1);
-            1 << n.ilog2()
+            let tiles = tiles_of(s);
+            Tiles {
+                tiles,
+                threads: tiles.min(each),
+            }
         })
         .collect()
 }
@@ -1352,13 +1296,12 @@ fn pass(
     #[cfg(test)]
     hooks::PASSES.with(|n| n.set(n.get() + 1));
     let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
-    // Animated AVIF is made only when converting, within its time.
+    // Animated AVIF is made only when converting.
     let avis_on = !check_only;
     let cores = cores();
-    let clock = AvisClock {
-        busy: Arc::new(AtomicUsize::new(0)),
-        cores,
-    };
+    // The backstop's clock (see [`ANIMATED_AVIF_MAX_TIME`]); nothing else here reads the time.
+    let started = Instant::now();
+    let late = || started.elapsed() > ANIMATED_AVIF_MAX_TIME;
     std::thread::scope(|scope| {
         let (report_tx, reports) = mpsc::channel::<(usize, Report)>();
         let mut steps: Vec<Step> = Vec::new();
@@ -1459,7 +1402,6 @@ fn pass(
                         },
                         avis_on,
                         tiles: tiles[i],
-                        clock: clock.clone(),
                         cancel,
                         #[cfg(test)]
                         fail_at: hooks::FAIL_AT
@@ -1532,7 +1474,7 @@ fn pass(
                     let _ = lanes[largest].0.send(Job::DropAvis);
                 }
             }
-            let avis_late = answers.avis_time > ANIMATED_AVIF_MAX_TIME;
+            let avis_late = avis_on && late();
             for (tx, _) in &lanes {
                 tx.send(Job::Frame {
                     set: Arc::clone(&set),
@@ -1550,7 +1492,6 @@ fn pass(
         if let Some((_, err)) = answers.failure {
             return Err(err.into());
         }
-        let mut avis_time = answers.avis_time;
         let first = first.ok_or_else(|| MediaError::Invalid("no frames".into()))?;
         let animated = frames > 1;
         if cancelled() {
@@ -1593,31 +1534,31 @@ fn pass(
             }
         }
 
-        // The animated AVIF of every size is finished side by side; only if the whole AVIF work
-        // kept to its time are they listed, smallest first, as they were made one by one (each
-        // finish counted as one core's time, as above).
-        let go = avis_time <= ANIMATED_AVIF_MAX_TIME;
+        // The animated AVIF of every size is finished side by side, and listed smallest first,
+        // as they were made one by one.
+        let go = !late();
         for (tx, _) in &lanes {
             let _ = tx.send(Job::FinishAvis(go));
         }
+        let mut made_all = Vec::with_capacity(lanes.len());
+        for (_, handle) in lanes {
+            match handle.join() {
+                Ok(made) => made_all.push(made.ok_or_else(|| encode_err("a size made no file"))?),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        // Past the backstop while finishing: none is kept.
+        let in_time = !late();
         let mut webp = Vec::new();
         let mut animated_avif = Vec::new();
-        for (i, (_, handle)) in lanes.into_iter().enumerate() {
-            let made = match handle.join() {
-                Ok(made) => made.ok_or_else(|| encode_err("a size made no file"))?,
-                Err(panic) => std::panic::resume_unwind(panic),
-            };
+        for (i, made) in made_all.into_iter().enumerate() {
             let step = &steps[i];
             // Listed only when no larger than the animated WebP at this size and at least as
-            // close to the source (luma PSNR), and only if the whole AVIF work kept to its time.
+            // close to the source (luma PSNR).
             let avis = made
                 .avis
-                .filter(|_| avis_time <= ANIMATED_AVIF_MAX_TIME)
-                .and_then(|(done, took)| {
-                    avis_time += took;
-                    done
-                })
-                .filter(|done| avis_time <= ANIMATED_AVIF_MAX_TIME && done.beats_webp())
+                .flatten()
+                .filter(|done| in_time && done.beats_webp())
                 .map(|done| done.bytes);
             if !kept[i] {
                 continue;
@@ -1805,9 +1746,16 @@ fn avis_frame(s: &mut Scale, small: RgbaImage, start: i32) {
             .max(1);
         if s.avis.is_none() {
             let (w, h) = s.step.size;
-            s.avis =
-                AvisEncoder::new_tiled(w, h, AVIF_ANIMATED_QUALITY, AVIF_ANIMATED_SPEED, s.tiles)
-                    .ok();
+            let Tiles { tiles, threads } = s.tiles;
+            s.avis = AvisEncoder::new_tiled(
+                w,
+                h,
+                AVIF_ANIMATED_QUALITY,
+                AVIF_ANIMATED_SPEED,
+                tiles,
+                threads,
+            )
+            .ok();
         }
         let added = s
             .avis

@@ -1041,6 +1041,42 @@ mod encoding {
         assert_eq!(got, MADE_IN_TURN, "{got:#?}");
     }
 
+    /// `run` on this thread as if the machine had `cores` cores.
+    fn with_cores<T>(cores: usize, run: impl FnOnce() -> T) -> T {
+        use crate::encode::hooks::CORES;
+        CORES.with(|n| n.set(Some(cores)));
+        let out = run();
+        CORES.with(|n| n.set(None));
+        out
+    }
+
+    #[test]
+    fn the_files_are_the_same_on_any_number_of_cores() {
+        // The cores change how many threads work and how a 256 px animated AVIF's tiles are
+        // shared out, never a byte: a 256 px animated AVIF is cut into 4 tiles on one core as on
+        // sixteen.
+        let file = apng(256, 256, 6);
+        let make = || {
+            let out = crate::encode::transcode_with_avif_budget(
+                &file,
+                &Limits::badge(),
+                &quick(4 * 1024 * 1024),
+                crate::encode::ANIMATED_AVIF_MAX_PIXELS,
+            )
+            .unwrap();
+            out.webp
+                .iter()
+                .chain(&out.avif)
+                .map(|v| (v.name.clone(), fnv(&v.bytes)))
+                .collect::<Vec<_>>()
+        };
+        let many = with_cores(16, make);
+        assert!(many.iter().any(|(n, _)| n == "256.avif"), "{many:?}");
+        assert_eq!(with_cores(1, make), many);
+        // And the pinned files too.
+        assert_eq!(with_cores(1, golden_files), golden_files());
+    }
+
     /// Passes made on this thread by `run`.
     fn passes_of<T>(run: impl FnOnce() -> T) -> (T, u32) {
         use crate::encode::hooks::PASSES;
