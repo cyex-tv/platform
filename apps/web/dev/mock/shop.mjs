@@ -47,9 +47,10 @@ export const ORDERS = [
 const normCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 let codeSeq = 0;
 // One code of a batch: its normalized text (the mock keeps it; the API keeps only a hash), what staff see of it, and whether it is off.
-const codeRow = (shown, custom = false) => {
+// `sealed`: kept as made, as the API keeps generated codes since ADR 0059 (with a server key), so codes.reveal can show it.
+const codeRow = (shown, custom = false, sealed = false) => {
   const alnum = shown.replace(/[^A-Z0-9]/gi, '').toUpperCase();
-  return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint: custom ? shown : `\u2026${alnum.slice(-4)}`, disabledAt: null, createdAt: C_TIME };
+  return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint: custom ? shown : `\u2026${alnum.slice(-4)}`, sealed: sealed && !custom ? shown : null, disabledAt: null, createdAt: C_TIME };
 };
 const mkBatch = (n, rest) => ({ id: shopId('01JD8XCBT', n), itemId: null, expiresAt: null, disabledAt: null, createdBy: ME_SUMMARY, createdAt: C_TIME,
   custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false, skipCheckout: false, autoRenew: true,
@@ -64,6 +65,9 @@ const CODE_BATCHES = [
     subscriptionDays: 14, codes: [codeRow('POLAR-TRIAL', true)], note: 'Polar free trial, 14 days (mock data)' }),
   mkBatch(5, { name: 'Sample: given days', prefix: '', custom: true, usesPerCode: 500, maxUses: 500, perAccountLimit: 1, badgeIds: [], paintIds: [],
     subscriptionDays: 30, skipCheckout: true, codes: [codeRow('GIVEN-30', true)], note: 'No checkout, 30 days at once (mock data)' }),
+  // Made after ADR 0059: one string of 10 characters, kept sealed, so codes.reveal shows them. NEWCODE234 redeems (7 days at once).
+  mkBatch(6, { name: 'Sample: new format', prefix: '', codeLength: 10, usesPerCode: 1, badgeIds: [BADGES[2].id], paintIds: [], subscriptionDays: 7, skipCheckout: true,
+    codes: ['NEWCODE234', 'K7PX2QMWRT', 'H4ZB9CVNEY'].map((c) => codeRow(c, false, true)), note: 'Revealable codes (mock data)' }),
 ];
 const REDEMPTIONS = [ // { batchId, codeId, code, accountId, status, redeemedAt, completedAt, heldUntil }
   { batchId: CODE_BATCHES[0].id, codeId: CODE_BATCHES[0].codes[0].id, code: CODE_BATCHES[0].codes[0].code, accountId: OTHERS[0].id, status: 'DONE', redeemedAt: '2026-11-20T18:00:00.000Z', completedAt: '2026-11-20T18:00:00.000Z', heldUntil: null },
@@ -118,7 +122,8 @@ const batchOut = (b) => ({ id: b.id, name: b.name, prefix: b.prefix, itemId: b.i
   pending: REDEMPTIONS.filter((r) => r.batchId === b.id && r.status === 'PENDING').length, disabledCodes: b.codes.filter((c) => c.disabledAt).length,
   status: batchStatus(b) });
 const codeOut = (b, c) => ({ id: c.id, hint: c.hint, uses: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'DONE').length,
-  pending: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'PENDING').length, disabledAt: c.disabledAt, createdAt: c.createdAt ?? b.createdAt });
+  pending: REDEMPTIONS.filter((r) => r.codeId === c.id && r.status === 'PENDING').length, disabledAt: c.disabledAt, createdAt: c.createdAt ?? b.createdAt,
+  revealable: Boolean(c.sealed) });
 const redemptionOut = (r) => {
   const b = CODE_BATCHES.find((x) => x.id === r.batchId);
   const c = b?.codes.find((x) => x.id === r.codeId);
@@ -232,7 +237,7 @@ export function shopAnswer(q, v, session, admin) {
   }
   for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'],
     ['refundOrder', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
-    ['setRedeemCodeDisabled', 'codes.disable']]) {
+    ['setRedeemCodeDisabled', 'codes.disable'], ['revealRedeemCodes', 'codes.reveal']]) {
     if (!has(field)) continue;
     const denied = staff(perm);
     if (denied) return denied;
@@ -284,14 +289,16 @@ export function shopAnswer(q, v, session, admin) {
       case 'createCodeBatch': {
         const custom = typeof input.code === 'string' && input.code.trim() ? input.code.trim().toUpperCase() : null;
         const prefix = custom ? '' : String(input.prefix ?? '').toUpperCase();
-        const length = input.length ?? 16;
+        // One string of 6 to 12 characters, a prefix included (ADR 0059); without a length a prefix keeps 6 random ones.
+        const length = input.length ?? Math.max(10, prefix.length + 6);
         const now = Date.now();
         if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 64) return err('Names are 1 to 64 characters.', 'bad_name');
-        if (custom && (!/^[A-Z0-9-]{4,32}$/.test(custom) || normCode(custom).length < 4)) return err('A custom code must be 4 to 32 letters, digits or dashes.', 'bad_custom_code');
-        if (!/^[A-Z0-9]{0,12}$/.test(prefix)) return err('Prefixes must be up to 12 letters or digits.', 'bad_prefix');
+        if (custom && !/^[A-Z0-9]{6,12}$/.test(custom)) return err('A custom code must be 6 to 12 letters or digits, without spaces or dashes.', 'bad_custom_code');
+        if (!/^[A-Z0-9]{0,6}$/.test(prefix)) return err('Prefixes must be up to 6 letters or digits.', 'bad_prefix');
         if (!Number.isInteger(input.count) || input.count < 1 || input.count > 1000) return err('A batch has 1 to 1000 codes.', 'bad_count');
         if (custom && input.count !== 1) return err('A custom code is one code: make the count 1.', 'bad_custom_code');
-        if (!Number.isInteger(length) || length < 8 || length > 32) return err('Generated codes have 8 to 32 random characters.', 'bad_length');
+        if (!Number.isInteger(length) || length < 6 || length > 12) return err('Codes have 6 to 12 characters.', 'bad_length');
+        if (!custom && prefix.length + 6 > length) return err('The prefix must leave at least 6 random characters: make the code longer or the prefix shorter.', 'bad_prefix');
         const uses = input.usesPerCode ?? 1;
         if (!Number.isInteger(uses) || uses < 1 || uses > 1000000) return err('A code can be used 1 to 1.000.000 times.', 'bad_uses');
         if (input.maxUses != null && !(input.maxUses >= 1 && input.maxUses <= 1000000)) return err('Total uses must be 1 to 1.000.000, or empty for no total limit.', 'bad_max_uses');
@@ -315,22 +322,19 @@ export function shopAnswer(q, v, session, admin) {
           || !paintIds.every((id) => PAINTS.some((p) => p.id === id))) return err('Pick an item or 1 or more existing badges and paints.', 'bad_cosmetics');
         const taken = new Set(CODE_BATCHES.flatMap((b) => b.codes.map((c) => c.code)));
         if (custom && taken.has(normCode(custom))) return err('That code exists already. Pick another.', 'code_taken');
-        const body = () => {
-          const chars = Array.from({ length }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
-          return chars.match(/.{1,4}/g).join('-');
-        };
+        const body = () => Array.from({ length: length - prefix.length }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
         const shown = custom ? [custom] : [];
         while (shown.length < input.count) {
-          const code = prefix ? `${prefix}-${body()}` : body();
+          const code = `${prefix}${body()}`;
           if (!taken.has(normCode(code))) { taken.add(normCode(code)); shown.push(code); }
         }
         const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: uses, itemId: input.itemId ?? null,
-          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom))), createdAt: new Date().toISOString(),
+          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom), true)), createdAt: new Date().toISOString(),
           custom: Boolean(custom), codeLength: length, maxUses: input.maxUses ?? null, perAccountLimit: input.perAccountLimit ?? null, startsAt: input.startsAt ?? null,
           note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout), skipCheckout: Boolean(input.skipCheckout), autoRenew,
           checkoutPriceId: input.requiresCheckout ? input.checkoutPriceId : null });
         CODE_BATCHES.push(batch);
-        return { data: { createCodeBatch: { batch: batchOut(batch), codes: shown } } };
+        return { data: { createCodeBatch: { batch: batchOut(batch), codes: shown, revealable: !custom } } };
       }
       case 'disableCodeBatch':
       case 'enableCodeBatch': {
@@ -339,6 +343,11 @@ export function shopAnswer(q, v, session, admin) {
         if (field === 'disableCodeBatch') b.disabledAt ??= new Date().toISOString();
         else b.disabledAt = null;
         return { data: { [field]: batchOut(b) } };
+      }
+      case 'revealRedeemCodes': {
+        const b = CODE_BATCHES.find((x) => x.id === v.batchId);
+        if (!b) return err('Not found.', 'not_found');
+        return { data: { revealRedeemCodes: pageOf(b.codes, v, (c) => ({ id: c.id, hint: c.hint, code: c.sealed })) } };
       }
       case 'setRedeemCodeDisabled': {
         const b = CODE_BATCHES.find((x) => x.codes.some((c) => c.id === v.id));
