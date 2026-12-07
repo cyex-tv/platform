@@ -153,8 +153,8 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     ),
     (
         "ClaimCampaignOffer",
-        "campaign_not_eligible",
-        "the account imported no emotes; shop_flow covers claims against stubs",
+        "trial_unavailable",
+        "no payment provider keys in tests; shop_flow covers campaign claims against stubs",
     ),
     (
         "CancelSubscription",
