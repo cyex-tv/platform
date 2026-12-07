@@ -1317,6 +1317,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "A campaign text longer than 300 characters or with hidden characters (400).",
     ),
     e(
+        "Shop",
+        "bad_rule",
+        "That campaign trigger rule can't be used.",
+        "Importing a trigger rule that isn't valid JSON, breaks the rule schema or names no campaign (400). The message lists each problem as `path: reason`; `validateCampaignRule` returns them as a list.",
+    ),
+    e(
         "Admin",
         "bad_permissions",
         "Conflicting permissions in the list.",

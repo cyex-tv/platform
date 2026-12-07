@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "emote-import",
+  "name": "Imported emotes",
+  "event": "emotes.imported",
+  "when": [{ "field": "imported_total", "op": "gte", "value": 1 }],
+  "gives": { "campaigns_with_trigger": "emote_import" },
+  "once_per_account": true,
+  "starts_at": null,
+  "ends_at": null,
+  "enabled": true
+}
