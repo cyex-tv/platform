@@ -788,8 +788,9 @@ mod encoding {
             panic!("over the chat cap is refused");
         };
         assert!(message.contains("at 72 px"), "{message}");
+        // Every pass is tried before the refusal; without animated AVIF, to keep it quick.
         assert!(matches!(
-            transcode_with(&file, &Limits::badge(), &tight),
+            crate::encode::transcode_with_avif_budget(&file, &Limits::badge(), &tight, 0),
             Err(MediaError::TooLarge(_))
         ));
         // A still picture has nothing to animate.
@@ -884,60 +885,74 @@ mod encoding {
         assert!(light(&Profile::AVATAR, 256, 256).iter().all(|l| !l));
     }
 
+    /// The badge ladder cut down for speed (the debug build in CI): a 256 px master, 18, 36 and 72
+    /// px, one 256 px size and the original, no animated AVIF. The rules under test are the same.
+    const QUICK_LARGE: [crate::encode::Large; 1] = [crate::encode::Large {
+        px: 256,
+        max_animated_bytes: 2 << 20,
+    }];
+
+    fn quick(cap: usize) -> crate::encode::Profile {
+        crate::encode::Profile {
+            master: Some(256),
+            large: &QUICK_LARGE,
+            max_animated_scale_bytes: Some(cap),
+            ..crate::encode::Profile::BADGE
+        }
+    }
+
+    fn quick_transcode(
+        file: &[u8],
+        profile: &crate::encode::Profile,
+    ) -> Result<crate::encode::Encoded, MediaError> {
+        crate::encode::transcode_with_avif_budget(file, &Limits::badge(), profile, 0)
+    }
+
     #[test]
     fn a_light_size_plays_at_25_fps_with_the_same_timing() {
-        use crate::encode::{Profile, transcode_with};
-        // 50 frames of 20 ms: one second at 50 fps.
-        let file = gif_with_delay(72, 72, 50, 20);
-        let made = transcode_with(&file, &Limits::badge(), &Profile::BADGE).unwrap();
+        // 20 frames of 20 ms: 400 ms at 50 fps.
+        let file = gif_with_delay(72, 72, 20, 20);
+        let made = quick_transcode(&file, &quick(512 * 1024)).unwrap();
         let timing = |name: &str| {
             let v = made.webp.iter().find(|v| v.name == name).unwrap();
             webp_timing(&v.bytes)
         };
-        for name in ["1x.webp", "2x.webp", "4x.webp", "128.webp"] {
-            assert_eq!(timing(name), (25, 1000), "{name}");
+        for name in ["1x.webp", "2x.webp", "4x.webp"] {
+            assert_eq!(timing(name), (10, 400), "{name}");
         }
-        for name in ["256.webp", "512.webp", "original.webp"] {
-            assert_eq!(timing(name), (50, 1000), "{name}");
+        for name in ["256.webp", "original.webp"] {
+            assert_eq!(timing(name), (20, 400), "{name}");
         }
         // Slower than 25 fps already: every frame stays.
-        let slow = noise_gif(72, 10, 100);
-        let made = transcode_with(&slow, &Limits::badge(), &Profile::BADGE).unwrap();
+        let slow = noise_gif(72, 6, 100);
+        let made = quick_transcode(&slow, &quick(512 * 1024)).unwrap();
         let v = made.webp.iter().find(|v| v.name == "1x.webp").unwrap();
-        assert_eq!(webp_timing(&v.bytes), (10, 1000));
+        assert_eq!(webp_timing(&v.bytes), (6, 600));
     }
 
     #[test]
     fn a_chat_size_over_its_cap_is_fitted_at_20_fps_before_it_is_refused() {
-        use crate::encode::{Profile, check_animated_scales, transcode_with};
-        let file = noise_gif(72, 50, 20);
-        let free = transcode_with(&file, &Limits::badge(), &Profile::BADGE).unwrap();
+        use crate::encode::check_animated_scales;
+        let file = noise_gif(72, 20, 20);
+        let free = quick_transcode(&file, &quick(512 * 1024)).unwrap();
         let at_25 = free.webp.iter().find(|v| v.name == "4x.webp").unwrap();
-        assert_eq!(webp_timing(&at_25.bytes), (25, 1000));
+        assert_eq!(webp_timing(&at_25.bytes), (10, 400));
         // One byte under what 25 fps takes: the upload is taken, at 20 fps, timing kept.
-        let tight = Profile {
-            max_animated_scale_bytes: Some(at_25.bytes.len() - 1),
-            ..Profile::BADGE
-        };
+        let tight = quick(at_25.bytes.len() - 1);
         assert!(check_animated_scales(&file, &Limits::badge(), &tight).is_ok());
-        let fitted = transcode_with(&file, &Limits::badge(), &tight).unwrap();
+        let fitted = quick_transcode(&file, &tight).unwrap();
         let v = fitted.webp.iter().find(|v| v.name == "4x.webp").unwrap();
         assert!(v.bytes.len() < at_25.bytes.len());
-        assert_eq!(webp_timing(&v.bytes), (20, 1000));
+        assert_eq!(webp_timing(&v.bytes), (8, 400));
         // The upload's own size doesn't change.
         let own = fitted
             .webp
             .iter()
             .find(|v| v.name == "original.webp")
             .unwrap();
-        assert_eq!(webp_timing(&own.bytes), (50, 1000));
+        assert_eq!(webp_timing(&own.bytes), (20, 400));
         // Nothing fits a cap this small: refused, saying what was tried.
-        let tiny = Profile {
-            max_animated_scale_bytes: Some(64),
-            ..Profile::BADGE
-        };
-        let Err(MediaError::TooLarge(message)) = transcode_with(&file, &Limits::badge(), &tiny)
-        else {
+        let Err(MediaError::TooLarge(message)) = quick_transcode(&file, &quick(64)) else {
             panic!("refused");
         };
         assert!(message.contains("even at 20 fps"), "{message}");
