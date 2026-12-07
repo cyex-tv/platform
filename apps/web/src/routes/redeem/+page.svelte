@@ -39,6 +39,7 @@
   import { session } from '$lib/tool/session.svelte';
   import SubArt from '$lib/subscription/SubArt.svelte';
   import { still } from '$lib/motion';
+  import Mark from '$lib/components/Mark.svelte';
 
   let code = $state('');
   let busy = $state(false);
@@ -197,6 +198,8 @@
   // The ticket's answers (look only): a success to celebrate, and a shake for each wrong code.
   const won = $derived(trial === 'done' ? 'trial' : result && !result.checkout && (gave || result.subscriptionDays) ? result : null);
   let stage = $state<HTMLElement>();
+  // How brightly the floating pieces burn: dim while locked or after a wrong code, bright once a whole code is in.
+  const art = $derived(locked ? 0.5 : problem ? 0.75 : ready ? 1.5 : 1);
   $effect(() => {
     if (!problem || !stage || still()) return;
     stage.animate([{ translate: '0' }, { translate: '-7px' }, { translate: '6px' }, { translate: '-4px' }, { translate: '2px' }, { translate: '0' }], { duration: 420, easing: 'ease-out' });
@@ -231,40 +234,50 @@
 
 <InspectorLayout title="Redeem" label="About codes" panel={facts} narrow="after">
   {#snippet head()}
-    <header class="head">
-      <div class="hcopy">
-        <h1 class="title">Redeem a code</h1>
-        <p class="line">Enter a code from a stream, giveaway, or friend. Case, spaces, and dashes don’t matter.</p>
+    <!-- One stage across the column: the copy, and the ticket that is the form, with the pieces a code
+         can give floating round it at different depths. -->
+    <section class="stage" class:won aria-labelledby="redeem-title">
+      <span class="ring r1" aria-hidden="true"></span><span class="ring r2" aria-hidden="true"></span>
+      <div class="float f-badge" aria-hidden="true"><SubArt kind="badge" icon="badge" iconSize={22} level={art} burst={won} /></div>
+      <div class="float f-coin" aria-hidden="true"><SubArt kind="coin" icon="star" iconSize={26} level={art} burst={won} /></div>
+      <div class="float f-paint" aria-hidden="true"><SubArt kind="paint" icon="brush" iconSize={20} level={art} burst={won} /></div>
+
+      <div class="intro">
+        <h1 class="title" id="redeem-title">Redeem a code</h1>
+        <p class="line">Enter a code from a stream, giveaway, or friend. Letters and digits, case doesn’t matter.</p>
         <a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Shop</a>
       </div>
-      <div class="stage" class:won aria-hidden="true">
-        <span class="ring"></span>
-        <div class="piece" bind:this={stage}><SubArt kind="ticket" icon="ticket" iconSize={30} level={locked ? 0.5 : problem ? 0.75 : ready ? 1.5 : 1} burst={won} /></div>
-      </div>
-    </header>
-  {/snippet}
 
-  <section class="sec" aria-labelledby="code-h">
-    <h2 class="label" id="code-h">Your code</h2>
-    {#if !known}
-      <div class="row skeleton" aria-busy="true" aria-label="Loading…"><span class="bar s"></span><span class="bar"></span><span class="bar b"></span></div>
-    {:else if !me}
-      <div class="row signin">
-        <p class="sub">Sign in to redeem a code to your account.</p>
-        <a class="btn btn-s btn-primary" href="/signin?back={encodeURIComponent('/redeem')}">Sign in</a>
+      <div class="tk-wrap" bind:this={stage}>
+        {#if !known}
+          <div class="ticket skeleton" aria-busy="true" aria-label="Loading…"><span class="bar s"></span><span class="bar"></span></div>
+        {:else if !me}
+          <div class="ticket">
+            <div class="tk-main">
+              <p class="tk-kicker"><Mark size={18} lit="middle" />cyex.tv code</p>
+              <p class="tk-code ghost" aria-hidden="true">K7QX9MPA</p>
+              <p class="hint">Sign in to redeem a code to your account.</p>
+            </div>
+            <div class="tk-stub"><a class="btn btn-primary go" href="/signin?back={encodeURIComponent('/redeem')}">Sign in</a></div>
+          </div>
+        {:else}
+          <form class="ticket form" class:ready={ready && !locked && !problem} class:wrong={!!problem} class:locked onsubmit={submit} novalidate>
+            <div class="tk-main">
+              <p class="tk-kicker"><Mark size={18} lit="middle" /><label class="rl" for="redeem-code">Code</label></p>
+              <input id="redeem-code" class="tk-code" bind:this={input} value={code} oninput={(e) => (code = tidyCode(e.currentTarget.value))} autocomplete="off" autocapitalize="characters"
+                spellcheck="false" maxlength="80" placeholder="K7QX9MPA" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
+              {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">Items will be added to {clean(me.identities[0]?.displayName) || 'your account'} immediately.</p>{/if}
+            </div>
+            <div class="tk-stub">
+              <button class="btn btn-primary go" type="submit" disabled={busy || locked}>{busy ? 'Checking…' : 'Redeem'}{#if !busy}<span class="arrow"><Icon name="arrow-right" size={16} /></span>{/if}</button>
+              <span class="tk-state">{locked ? `Locked ${Math.max(1, Math.ceil((lockedUntil - now) / 60_000))} min` : 'Ready'}</span>
+            </div>
+            {#if won}<span class="stamp" aria-hidden="true"><Icon name="check" size={16} stroke={2.6} />Redeemed</span>{/if}
+          </form>
+        {/if}
       </div>
-    {:else}
-      <form class="form" onsubmit={submit} novalidate>
-        <div class="row field">
-          <label class="rl" for="redeem-code">Code</label>
-          <input id="redeem-code" class="ui-input mono" bind:this={input} value={code} oninput={(e) => (code = tidyCode(e.currentTarget.value))} autocomplete="off" autocapitalize="characters"
-            spellcheck="false" maxlength="80" placeholder="ABCD-1234-EFGH" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
-          <button class="btn btn-s btn-primary" type="submit" disabled={busy || locked}>{busy ? 'Checking…' : 'Redeem'}</button>
-        </div>
-        {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">Items will be added to {clean(me.identities[0]?.displayName) || 'your account'} immediately.</p>{/if}
-      </form>
-    {/if}
-  </section>
+    </section>
+  {/snippet}
 
   {#if me && trial}
     <section class="sec result" class:won={trial === 'done'} aria-labelledby="trial-h" role="status">
@@ -345,7 +358,7 @@
       <ul class="cards">
         {#each GIVES as g (g.kind)}
           <li class="card">
-            <span class="mini" aria-hidden="true"><SubArt kind={g.kind} icon={g.icon} iconSize={20} /></span>
+            <span class="mini" aria-hidden="true"><SubArt kind={g.kind} icon={g.icon} iconSize={28} /></span>
             <span class="ct"><span class="t">{g.title}</span><span class="d">{g.text}</span></span>
           </li>
         {/each}
@@ -356,27 +369,81 @@
 
 <style>
   p, h2 { margin: 0; }
-  /* The head band: the copy, and the ticket floating on a pool of the accent's light. Fixed heights,
-     so nothing moves when the 3D arrives. */
-  .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 44%); align-items: stretch; min-height: 236px; margin: var(--rail-gap) 0 24px;
-    border-bottom: 1px solid var(--border); }
-  .hcopy { display: grid; align-content: center; justify-items: start; gap: 10px; min-width: 0; padding: 8px 24px 28px 0; }
-  .title { margin: 0; font-size: var(--t-h2-band); font-weight: 600; line-height: 1.05; letter-spacing: -.035em; text-wrap: balance; }
-  .line { max-width: 46ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
-  .hcopy .btn { margin-top: 6px; }
-  .hcopy .btn :global(svg) { color: var(--muted); }
-  .stage { position: relative; min-height: 236px; overflow: hidden; background: radial-gradient(44% 58% at 50% 48%, var(--accent-wash), transparent 72%);
-    transition: background-color var(--slow) var(--ease); }
-  .ring { position: absolute; left: 50%; top: 48%; width: 260px; height: 260px; border: 1px dashed var(--border); border-radius: 50%; translate: -50% -50%;
+  /* The stage: one composed band across the column. The copy on the left, the ticket (the form
+     itself) on the right, the pieces a code can give floating round it on a pool of the accent's
+     light inside two hairline orbits. Its height is fixed by its content, never by the 3D, so
+     nothing moves when the pieces arrive. */
+  .stage { position: relative; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: 32px 56px; min-height: 460px;
+    margin: var(--rail-gap) 0 32px; padding: 48px 56px; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; isolation: isolate;
+    background: radial-gradient(42% 70% at 70% 50%, var(--accent-wash), transparent 72%), radial-gradient(120% 120% at 100% 0%, var(--surface), var(--bg) 70%); }
+  .ring { position: absolute; z-index: -1; left: 70%; top: 50%; border: 1px solid var(--border); border-radius: 50%; translate: -50% -50%; pointer-events: none;
     transition: border-color var(--slow) var(--ease), scale .6s var(--ease); }
-  .stage.won .ring { border-color: var(--accent-border); scale: 1.08; }
-  .piece { position: absolute; left: 50%; top: 48%; width: 360px; height: 240px; margin: -120px 0 0 -180px; }
+  .r1 { width: 520px; height: 520px; }
+  .r2 { width: 760px; height: 760px; border-style: dashed; }
+  .stage.won .ring { border-color: var(--accent-border); scale: 1.04; }
+  .float { position: absolute; z-index: -1; pointer-events: none; }
+  .f-badge { left: 41%; top: 3%; width: 120px; height: 120px; opacity: .9; }
+  .f-coin { right: 2%; top: 1.5%; width: 150px; height: 150px; }
+  .f-paint { right: 8%; bottom: 4%; width: 150px; height: 110px; opacity: .9; }
+  .intro { display: grid; justify-items: start; gap: 12px; min-width: 0; }
+  .title { margin: 0; font-size: var(--t-h2); font-weight: 600; line-height: 1.02; letter-spacing: -.04em; text-wrap: balance; max-width: 10ch; }
+  .line { max-width: 40ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+  .intro .btn { margin-top: 6px; }
+  .intro .btn :global(svg) { color: var(--muted); }
+
+  /* The ticket: a card with a half-round notch in each side and at both ends of its tear line, the
+     code printed large on it, and the Redeem button on its stub. The notches are cut with masks, so
+     the stage shows through them. */
+  .tk-wrap { position: relative; min-width: 0; filter: drop-shadow(0 30px 40px rgb(0 0 0 / .35)); }
+  .ticket { --stub: 200px; --n: 14px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 220px;
+    border: 1px solid var(--border-strong); border-radius: 14px; background: linear-gradient(150deg, var(--elevated-2), var(--surface) 55%, var(--surface));
+    transition: border-color var(--dur-hover) var(--ease), box-shadow var(--slow) var(--ease);
+    -webkit-mask: radial-gradient(circle var(--n) at 0 50%, #0000 98%, #000) , radial-gradient(circle var(--n) at 100% 50%, #0000 98%, #000),
+      radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
+    -webkit-mask-composite: source-in, source-in, source-in;
+    mask: radial-gradient(circle var(--n) at 0 50%, #0000 98%, #000), radial-gradient(circle var(--n) at 100% 50%, #0000 98%, #000),
+      radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
+    mask-composite: intersect; }
+  .ticket.ready { border-color: var(--accent-border); box-shadow: inset 0 0 0 1px var(--accent-border), inset 0 0 80px -30px var(--accent-glow); }
+  .ticket.wrong { border-color: var(--red); }
+  .ticket.locked { opacity: .7; }
+  .tk-main { display: grid; align-content: center; gap: 12px; min-width: 0; padding: 28px 32px 28px 40px; }
+  .tk-kicker { display: flex; align-items: center; gap: 10px; font-size: var(--t-small); font-weight: 500; color: var(--muted); }
+  .tk-kicker .rl { font: inherit; color: inherit; }
+  /* The printed code: large mono, spaced, on a dashed line, and the field it is. */
+  .tk-code { width: 100%; min-width: 0; height: auto; margin: 0; padding: 6px 0 10px; border: 0; border-bottom: 1px dashed var(--border-strong); border-radius: 0; background: none;
+    color: var(--text); font-family: var(--font-mono); font-size: clamp(28px, 2.6vw, 46px); font-weight: 600; letter-spacing: .16em; line-height: 1.1; text-transform: uppercase; }
+  .tk-code::placeholder { color: var(--dim); opacity: .55; }
+  .tk-code:focus { outline: none; }
+  .tk-code:focus-visible { border-bottom: 2px solid var(--focus-ring); padding-bottom: 9px; }
+  .tk-code:disabled { color: var(--dim); }
+  .tk-code.ghost { color: var(--dim); opacity: .55; }
+  .tk-stub { display: grid; align-content: center; justify-items: stretch; gap: 10px; padding: 24px; border-left: 2px dashed var(--border-strong); text-align: center; }
+  .go { justify-content: center; height: 52px; font-size: var(--t-ui); }
+  .tk-state { font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
+  /* A code that gave something is stamped. */
+  .stamp { position: absolute; right: calc(var(--stub) + 24px); top: 18px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border: 2px solid var(--accent-text); border-radius: var(--radius-btn); color: var(--accent-text); font-size: var(--t-small); font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    rotate: -6deg; animation: stamp .5s var(--ease) both; }
+  @keyframes stamp { from { opacity: 0; scale: 1.6; } to { opacity: 1; scale: 1; } }
+
+  @media (max-width: 1299.98px) {
+    .stage { grid-template-columns: minmax(0, 1fr); padding: 40px; }
+    .ring { left: 50%; top: 62%; }
+    .f-badge { left: auto; right: 34%; top: 4%; }
+  }
   @media (max-width: 719.98px) {
-    .head { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-    .stage { order: -1; min-height: 160px; border-bottom: 1px solid var(--border); }
-    .hcopy { padding: 16px 0 20px; }
-    .piece { width: 200px; height: 150px; margin: -75px 0 0 -100px; }
-    .ring { width: 160px; height: 160px; }
+    .stage { min-height: 0; padding: 24px 16px; gap: 24px; }
+    .float, .ring { display: none; }
+    /* The stub sits below: the two notches move to the ends of its perforation. */
+    .ticket { --sh: 124px; grid-template-columns: minmax(0, 1fr);
+      -webkit-mask: radial-gradient(circle var(--n) at 0 calc(100% - var(--sh)), #0000 98%, #000), radial-gradient(circle var(--n) at 100% calc(100% - var(--sh)), #0000 98%, #000);
+      -webkit-mask-composite: source-in;
+      mask: radial-gradient(circle var(--n) at 0 calc(100% - var(--sh)), #0000 98%, #000), radial-gradient(circle var(--n) at 100% calc(100% - var(--sh)), #0000 98%, #000);
+      mask-composite: intersect; }
+    .tk-main { padding: 22px 24px 16px; }
+    .tk-stub { box-sizing: border-box; height: var(--sh); padding: 16px 24px; border-left: 0; border-top: 2px dashed var(--border-strong); }
+    .stamp { right: 18px; top: 14px; }
   }
   /* Flat sections: an uppercase label on a hairline, label/value rows, no boxes. */
   .sec { display: grid; gap: 10px; max-width: 720px; }
@@ -385,12 +452,6 @@
     font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .label :global(svg) { color: var(--accent-text); }
   .n { font-family: var(--font-mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
-  .form { display: grid; gap: 8px; }
-  .row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 60px; padding: 4px 0 12px;
-    border-bottom: 1px solid var(--border); }
-  .row.signin { grid-template-columns: minmax(0, 1fr) auto; }
-  .rl { font-size: var(--t-small); color: var(--muted); }
-  .mono { font-family: var(--font-mono); letter-spacing: .04em; }
   .hint, .sub { font-size: var(--t-small); color: var(--muted); }
   .problem { font-size: var(--t-small); color: var(--red); }
   .actions { display: flex; gap: 8px; }
@@ -402,22 +463,22 @@
   .sub-nm { font-weight: 500; color: var(--muted); }
   .pt { flex: none; max-width: 55%; min-width: 0; font-size: var(--t-ui); font-weight: 700; overflow: hidden; }
   .kind { flex: none; font-size: var(--t-fine); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
-  /* Loading: the row's shape, so nothing moves when it arrives. */
-  .skeleton { min-height: 60px; }
-  .bar { display: block; height: 40px; border-radius: var(--radius); background: var(--surface-2); }
-  .bar.s { width: 48px; height: 12px; }
-  .bar.b { width: 96px; }
+  /* Loading: the ticket's shape, so nothing moves when it arrives. */
+  .skeleton { display: grid; align-content: center; gap: 14px; padding: 28px 40px; grid-template-columns: minmax(0, 1fr); }
+  .bar { display: block; height: 48px; border-radius: var(--radius); background: var(--surface-2); }
+  .bar.s { width: 120px; height: 14px; }
   .gives { margin-top: 40px; max-width: none; }
-  .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .card { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card);
-    background: var(--surface); overflow: hidden; }
-  .mini { display: block; height: 96px; border-right: 1px solid var(--border); background: radial-gradient(60% 60% at 50% 50%, var(--accent-wash), transparent 75%), var(--bg); }
-  .ct { display: grid; gap: 2px; padding: 12px 14px; min-width: 0; }
-  .ct .t { font-size: var(--t-ui); font-weight: 600; }
-  .ct .d { font-size: var(--t-small); line-height: 1.45; color: var(--muted); }
-  @media (max-width: 1299.98px) { .cards { grid-template-columns: minmax(0, 1fr); max-width: 720px; } }
-  /* The field reads like the code on a ticket: mono, spaced, a little larger. */
-  .field .ui-input { height: 44px; font-size: 17px; letter-spacing: .12em; }
+  .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .card { display: grid; grid-template-rows: 180px auto; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
+  .mini { display: block; border-bottom: 1px solid var(--border); background: radial-gradient(55% 60% at 50% 52%, var(--accent-wash), transparent 72%), var(--bg); }
+  .ct { display: grid; gap: 4px; padding: 16px 20px 18px; min-width: 0; }
+  .ct .t { font-size: var(--t-h3); font-weight: 600; letter-spacing: -.015em; }
+  .ct .d { font-size: var(--t-small); line-height: 1.5; color: var(--muted); }
+  @media (max-width: 719.98px) {
+    .cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .card { grid-template-rows: none; grid-template-columns: 96px minmax(0, 1fr); align-items: center; }
+    .mini { height: 96px; border-bottom: 0; border-right: 1px solid var(--border); }
+  }
   /* A success: the tick pops in, the rows follow one after another. */
   .won .label :global(svg) { animation: pop .45s var(--ease) both; }
   /* The answer to a code that gave something: its own lit card, a larger heading, the tick on the accent. */
@@ -439,8 +500,6 @@
   }
   :global(html[data-motion='reduce']) .won :is(.label :global(svg), .rows li, .sub, .actions) { animation: none; }
   :global(html[data-motion='reduce']) .ring { transition: none; }
-  @media (max-width: 639.98px) {
-    .row { grid-template-columns: minmax(0, 1fr) auto; }
-    .rl { grid-column: 1 / -1; }
-  }
+  :global(html[data-motion='reduce']) .stamp { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .stamp { animation: none; } }
 </style>
