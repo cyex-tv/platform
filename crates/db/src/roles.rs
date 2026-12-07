@@ -303,11 +303,28 @@ pub async fn set_invisible(conn: &mut PgConnection, id: Uuid, invisible: bool) -
 
 /// An account's public roles, most senior first: marked public and not invisible.
 pub async fn public_roles_of(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Vec<Role>> {
-    Ok(roles_of(conn, account_id)
+    Ok(shown_roles_of(conn, account_id)
         .await?
         .into_iter()
         .filter(shown_publicly)
         .collect())
+}
+
+/// [`roles_of`], plus the role named "Subscriber" while the account has a running subscription
+/// period and doesn't hold it itself: a subscription (paid, gifted or from a code) counts as that
+/// role for limits (ADR 0047), so its flag, ring and name colour show as well.
+pub async fn shown_roles_of(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Vec<Role>> {
+    Ok(sqlx::query_as(
+        "SELECT r.id, r.name, r.description, r.position, r.created_by, r.created_at, r.public,
+                r.system, r.invisible, r.color
+         FROM roles r
+         WHERE r.id IN (SELECT role_id FROM account_roles WHERE account_id = $1)
+            OR (lower(r.name) = 'subscriber' AND account_has_subscription($1))
+         ORDER BY r.position DESC, lower(r.name)",
+    )
+    .bind(account_id)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Whether a role may be shown to anyone, or rank its holders where anyone sees the order.
@@ -346,12 +363,20 @@ pub async fn name_colors(
     account_ids: &[Uuid],
 ) -> DbResult<std::collections::HashMap<Uuid, String>> {
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT DISTINCT ON (ar.account_id) ar.account_id, r.color
-         FROM account_roles ar
+        "WITH held AS (
+             SELECT account_id, role_id FROM account_roles WHERE account_id = ANY($1)
+             UNION
+             -- A running subscription shows as the Subscriber role (shown_roles_of).
+             SELECT s.id, r.id FROM unnest($1::uuid[]) AS s(id)
+             JOIN roles r ON lower(r.name) = 'subscriber'
+             WHERE account_has_subscription(s.id)
+         )
+         SELECT DISTINCT ON (ar.account_id) ar.account_id, r.color
+         FROM held ar
          JOIN roles r ON r.id = ar.role_id
          JOIN accounts a ON a.id = ar.account_id AND a.deleted_at IS NULL
               AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-         WHERE ar.account_id = ANY($1) AND r.public AND NOT r.invisible AND r.color IS NOT NULL
+         WHERE r.public AND NOT r.invisible AND r.color IS NOT NULL
          ORDER BY ar.account_id, r.position DESC, lower(r.name)",
     )
     .bind(account_ids)
