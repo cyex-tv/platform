@@ -20,8 +20,10 @@
     /** A number key sends its ready reason at once, instead of only picking it. */
     quick?: boolean;
     onsubmit: (reason: string) => Promise<void> | void;
+    /** The dialog closed, sent or not. */
+    onclose?: () => void;
   };
-  let { title, action, hint = 'Optional. Shown to the uploader.', presets = [], max = 500, quick = false, onsubmit }: Props = $props();
+  let { title, action, hint = 'Optional. Shown to the uploader.', presets = [], max = 500, quick = false, onsubmit, onclose }: Props = $props();
 
   let dialog: Dialog;
   let field = $state<HTMLTextAreaElement>();
@@ -81,7 +83,7 @@
   }
 </script>
 
-<Dialog bind:this={dialog} {title} {busy} guard={!!given} onsubmit={submit} class="reason-picker">
+<Dialog bind:this={dialog} {title} {busy} guard={!!given} onsubmit={submit} {onclose} class="reason-picker">
   <div class="rp">
     {#if presets.length}
       <div class="presets" role="group" aria-label="Ready reasons">

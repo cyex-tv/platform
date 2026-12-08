@@ -285,10 +285,20 @@
     }
   }
 
+  function popoverOpen() {
+    try {
+      return !!document.querySelector('[popover]:not([popover="manual"]):popover-open');
+    } catch {
+      return false;
+    }
+  }
+
   function onkeydown(ev: KeyboardEvent) {
     if (ev.defaultPrevented || !items.length) return;
     const openDialog = document.querySelector('dialog[open]');
     if (openDialog && !openDialog.hasAttribute('data-drawer')) return;
+    // A popover (filters, sort) open: the keys are its, not the queue's. The toast stacks are manual popovers and don't count.
+    if (popoverOpen()) return;
     const t = ev.target as HTMLElement | null;
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'a' && !resolved && !t?.closest(TYPING)) {
       ev.preventDefault();
@@ -476,6 +486,12 @@
   function ask(es: Card[], action: Action) {
     asking = { es, action };
     reasonPicker.open();
+  }
+  /** Closed without a verdict (Escape, Cancel): focus goes back to the card it was opened from. */
+  function reasonClosed() {
+    // A verdict clears `asking` first; kept here, the title doesn't change while the dialog fades out.
+    if (!asking) return;
+    if (cur) tick().then(() => cur && focusCard(cur));
   }
   function submitReason(reason: string) {
     const a = asking;
@@ -708,7 +724,7 @@
 
 <Drawer bind:open={drawerOpen} label="Upload">{@render inspector(true)}</Drawer>
 
-<ReasonPicker bind:this={reasonPicker} title={reasonTitle} action={asking?.action === 'reject' ? 'Reject' : 'Deny'} presets={reasons}
+<ReasonPicker bind:this={reasonPicker} onclose={reasonClosed} title={reasonTitle} action={asking?.action === 'reject' ? 'Reject' : 'Deny'} presets={reasons}
   hint={asking && asking.es.length > 1 ? 'Optional. Shown to each uploader.' : 'Optional. Shown to the uploader.'} quick onsubmit={submitReason} />
 
 <style>
