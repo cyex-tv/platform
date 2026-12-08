@@ -12,6 +12,10 @@
   import { clean } from '$lib/format';
   import { legacyRedirect } from '$lib/ids';
   import { EMOTE } from '$lib/queries';
+  import { copy } from '$lib/clipboard.svelte';
+  import { typing } from '$lib/shell/search';
+  import { notify } from '$lib/tool/notices.svelte';
+  import { copyKey } from '$lib/components/emote/copy-key';
 
   let { data } = $props();
 
@@ -66,7 +70,17 @@
   });
 
   const name = $derived(e ? clean(e.name) : '');
+
+  // C copies this page's link (not while typing, with a modifier, or with a dialog open).
+  async function onkey(ev: KeyboardEvent) {
+    if (!e || !copyKey(ev, typing(ev.target), !!document.querySelector('dialog[open]'))) return;
+    ev.preventDefault();
+    if (await copy(page.url.origin + page.url.pathname)) notify('Link copied');
+    else notify('Couldn’t copy', true);
+  }
 </script>
+
+<svelte:window onkeydown={onkey} />
 
 <svelte:head>
   {#if e}

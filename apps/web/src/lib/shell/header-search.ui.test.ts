@@ -84,6 +84,15 @@ describe('HeaderSearch keyboard', () => {
     expect(headerSearch.query).toBe('');
   });
 
+  it('with nothing left to close or clear, Escape leaves the field', async () => {
+    const user = userEvent.setup();
+    await search(user);
+    await user.keyboard('{Escape}{Escape}');
+    expect(document.activeElement).toBe(box());
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).not.toBe(box());
+  });
+
   it('typing again after Escape opens the list again', async () => {
     const user = userEvent.setup();
     await search(user);

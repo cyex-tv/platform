@@ -268,6 +268,8 @@
         e.preventDefault();
         input?.blur();
         onclose?.();
+      } else {
+        input?.blur();
       }
     } else if (e.key === 'Tab') {
       dismissed = true;
