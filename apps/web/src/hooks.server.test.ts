@@ -43,23 +43,25 @@ describe('hooks.server security headers', () => {
 });
 
 describe('hooks.server handleError', () => {
-  const call = (status: number, error: unknown) =>
-    handleError({ error, event: { route: { id: '/emotes/[id]' }, url: new URL('http://localhost/emotes/1') }, status, message: 'x' } as Parameters<typeof handleError>[0]);
+  const call = (status: number, error: unknown, message = 'x') =>
+    handleError({ error, event: { route: { id: '/emotes/[id]' }, url: new URL('http://localhost/emotes/1') }, status, message } as Parameters<typeof handleError>[0]);
 
-  it('logs the error with the route and a short id, and tells the visitor nothing else', async () => {
+  it('logs the error with the route and a short id, and tells the visitor only that id', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const boom = new Error('db password is hunter2');
     const out = (await call(500, boom)) as { message: string };
-    expect(out).toEqual({ message: 'Internal Error' });
     const [head, logged] = log.mock.calls[0];
-    expect(head).toMatch(/^\[[0-9a-f]{8}\] \/emotes\/\[id\] 500$/);
+    const id = /^\[([0-9a-f]{8})\] \/emotes\/\[id\] 500$/.exec(head)?.[1];
+    expect(id).toBeTruthy();
+    expect(out).toEqual({ message: `Internal Error (${id})` });
     expect(logged).toBe(boom);
     log.mockRestore();
   });
 
-  it('answers a missing page plainly without logging it', async () => {
+  it('answers a request error with its own message, without logging it', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await call(404, new Error('Not found: /x'))).toEqual({ message: 'Not Found' });
+    expect(await call(404, new Error('Not found: /x'), 'Not Found')).toEqual({ message: 'Not Found' });
+    expect(await call(405, new Error('no actions'), 'Method Not Allowed')).toEqual({ message: 'Method Not Allowed' });
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });

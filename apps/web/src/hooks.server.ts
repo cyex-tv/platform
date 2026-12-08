@@ -26,10 +26,11 @@ export const handle: Handle = async ({ event, resolve }) => {
   return response;
 };
 
-/** An error nobody expected: the log has the details under a short id, the visitor gets a plain message. */
-export const handleError: HandleServerError = ({ error, event, status }) => {
-  if (status === 404) return { message: 'Not Found' };
+/** An error nobody expected: the log has the details under a short id the visitor also sees, so a
+ *  report can quote it. A request error (404, 405, 413) keeps the framework's own message and isn't logged. */
+export const handleError: HandleServerError = ({ error, event, status, message }) => {
+  if (status < 500) return { message };
   const id = crypto.randomUUID().slice(0, 8);
   console.error(`[${id}] ${event.route?.id ?? event.url.pathname} ${status}`, error);
-  return { message: 'Internal Error' };
+  return { message: `Internal Error (${id})` };
 };
