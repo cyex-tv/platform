@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // The header search: the field itself is the search (no popup, no dialog). Typing shows a list
   // attached under the field with the top 5 emotes (the API's name matcher: exact, prefix, word
   // and initials prefix, substring, then near misses) and the top 3 people. Signed in, emotes you
@@ -281,7 +282,6 @@
     const s = size(e);
     return Math.min(56, Math.round((28 * s.width) / s.height));
   }
-  const platformName = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
   const roleLabel = (r: string) => ROLE_LABEL[r as ChannelRole] ?? '';
 </script>
 
@@ -367,7 +367,7 @@
                 {#if r.kind === 'user'}
                   <span class="art"><Avatar src={r.person.account.avatar} name={r.person.account.displayName} size={28} /></span>
                   <span class="label"><bdi>{clean(r.person.account.displayName)}</bdi></span>
-                  {#if r.person.identities[0]}<span class="hint"><span><bdi>{clean(r.person.identities[0].login)}</bdi> on {platformName(r.person.identities[0].platform)}</span></span>{/if}
+                  {#if r.person.identities[0]}<span class="hint"><span><bdi>{clean(r.person.identities[0].login)}</bdi> on {platformLabel(r.person.identities[0].platform)}</span></span>{/if}
                 {/if}
               {/snippet}
               {@render option(r, userInner)}

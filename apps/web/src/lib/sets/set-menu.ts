@@ -53,7 +53,6 @@ export function menuRights(set: MenuSet, data: SetMenuQuery | null | undefined, 
   return { rename: range, capacity: range, remove, edit: range || remove, channels };
 }
 
-export const platformName = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
 
 /** The set's public address. */
 export const setLink = (origin: string, id: string) => `${origin}/sets/${encodeURIComponent(id)}`;

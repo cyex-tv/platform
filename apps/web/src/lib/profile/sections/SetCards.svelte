@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // An account's sets as cards (7TV's emote sets view): two rows of five emotes, the name, how full it
   // is, and a mark on the set a channel shows. The owner and editors see all their sets, open them
   // in the editor and get "New set" (with SETS); everyone else sees the listed ones, which open
@@ -34,7 +35,6 @@
   type Shown = { cards: Card[]; hasPersonal: boolean };
 
   const managed = $derived(mine || canCreate);
-  const platformLabel = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
   // The earned event sets as cards, newest earned first; they go right after the personal set (else first).
   const withEvents = (cards: Card[], earned: Awaited<ReturnType<typeof eventSetsOf>>): Card[] => {
     const events: Card[] = earned.map((h) => ({ id: h.set.id, name: h.set.name, kind: 'EVENT', used: h.set.slotsUsed, capacity: h.set.capacity, thumbs: h.set.emotes.map((m) => m.emote), chat: null,

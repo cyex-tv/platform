@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // The emotes chat shows right now, for everyone (owner rule 2026/12/02: the first public tab, and
   // where search and the old channel pages land): each channel's active set (Twitch and Kick can
   // differ; `?c=kick` picks one when there are two). A set can hold 1.000 emotes: they show
@@ -17,7 +18,7 @@
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { loader } from '$lib/tool/loader.svelte';
-  import { activeHref, channelsOf, pickChannel, platformName, type ProfileChannels } from '../active';
+  import { activeHref, channelsOf, pickChannel, type ProfileChannels } from '../active';
   import { EMOTES_STEP, moreText, shown, showing } from '../scale';
 
   let { accountId, mine, profile, name, canEdit = false, onswap }: {
@@ -48,16 +49,16 @@
 <PageHead title="Active emotes">
   {#snippet line()}
     {#if chan?.set}
-      <bdi>{clean(chan.set.name)}</bdi>{#if L.data}{' · '}<Capacity used={L.data.emotes.length} capacity={L.data.capacity} />{/if}{' · '}shown in {platformName(chan.platform)} chat
+      <bdi>{clean(chan.set.name)}</bdi>{#if L.data}{' · '}<Capacity used={L.data.emotes.length} capacity={L.data.capacity} />{/if}{' · '}shown in {platformLabel(chan.platform)} chat
     {:else if chan}
-      No set is active in {platformName(chan.platform)} chat.
+      No set is active in {platformLabel(chan.platform)} chat.
     {:else}
       Emotes currently active in chat.
     {/if}
   {/snippet}
   {#snippet actions()}
     {#if chans.length > 1}
-      <Segmented label="Channel" size="s" options={chans.map((c) => ({ value: c.platform, label: platformName(c.platform), icon: c.platform === 'KICK' ? ('kick' as const) : ('twitch' as const) }))}
+      <Segmented label="Channel" size="s" options={chans.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: c.platform === 'KICK' ? ('kick' as const) : ('twitch' as const) }))}
         value={chan?.platform ?? 'TWITCH'} onchange={(v) => goto(activeHref(accountId, v), { replaceState: true, noScroll: true, keepFocus: true })} />
     {/if}
     {#if onswap && chan}<button class="btn btn-s" type="button" onclick={() => onswap?.(chan.platform)}><Icon name="layers" size={15} />Change set</button>{/if}
@@ -71,7 +72,7 @@
   </State>
 {:else if !chan.set}
   <State title="No active set.">
-    {#if onswap}Pick a set and its emotes show in {platformName(chan.platform)} chat right away.{:else}{mine ? 'You haven’t' : `${name} hasn’t`} picked a set for this channel yet.{/if}
+    {#if onswap}Pick a set and its emotes show in {platformLabel(chan.platform)} chat right away.{:else}{mine ? 'You haven’t' : `${name} hasn’t`} picked a set for this channel yet.{/if}
     {#snippet actions()}{#if onswap}<button class="btn btn-s btn-primary" type="button" onclick={() => onswap?.(chan.platform)}>Choose a set</button>{/if}{/snippet}
   </State>
 {:else}

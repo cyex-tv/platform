@@ -11,7 +11,7 @@
   import { clean } from '$lib/format';
   import { pop } from '$lib/motion';
   import type { MenuRights, MenuSet, SetAction } from './set-menu';
-  import { platformName } from './set-menu';
+  import { platformLabel } from '$lib/shell/account';
 
   type Props = {
     set: MenuSet;
@@ -113,7 +113,7 @@
       <button role="menuitem" class="item" type="button" tabindex="-1" aria-disabled={c.active}
         onclick={() => !c.active && act({ kind: 'active', platform: c.platform, platformChannelId: c.platformChannelId, login: c.login })}>
         <Icon name={c.active ? 'check' : c.platform === 'KICK' ? 'kick' : 'twitch'} size={14} />
-        <span class="lbl">{c.active ? 'Active on' : 'Set active on'} {platformName(c.platform)} <bdi>{c.login}</bdi></span>
+        <span class="lbl">{c.active ? 'Active on' : 'Set active on'} {platformLabel(c.platform)} <bdi>{c.login}</bdi></span>
       </button>
     {/each}
   {/if}

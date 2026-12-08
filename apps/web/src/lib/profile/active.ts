@@ -29,7 +29,6 @@ export function channelsOf(p: ProfileChannels | null | undefined): ProfileChanne
 
 /** `?c=kick` or `?c=twitch`. */
 export const platformParam = (p: Platform) => (p === 'KICK' ? 'kick' : 'twitch');
-export const platformName = (p: Platform) => (p === 'KICK' ? 'Kick' : 'Twitch');
 
 /** The channel the address picks (`c`), else the first. */
 export function pickChannel(list: readonly ProfileChannel[], search: URLSearchParams): ProfileChannel | null {

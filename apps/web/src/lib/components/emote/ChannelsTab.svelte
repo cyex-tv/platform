@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // The Channels tab (the emote page's first tab): the channels with the emote in their active
   // set, most recently added first, 24 to a page: avatar, name and platform, then the set it is in
   // (and the name it has there when renamed) and when it was added. The first page comes with
@@ -64,7 +65,6 @@
         }
       : null;
   });
-  const platformName = (p: EmoteChannel['platform']) => (p === 'TWITCH' ? 'Twitch' : 'Kick');
 </script>
 
 {#if failed !== null && !rows.length}
@@ -82,7 +82,7 @@
           <span class="who">
             <span class="top">
               <span class="name"><PaintedName name={c.displayName} paint={looks[c.accountId]?.paint} color={looks[c.accountId]?.nameColor} /></span>
-              <span class="platform">{platformName(c.platform)}</span>
+              <span class="platform">{platformLabel(c.platform)}</span>
             </span>
             {#if c.setName}
               <span class="set" title="in {clean(c.setName)}{c.alias && c.alias !== name ? ` as ${clean(c.alias)}` : ''}">
