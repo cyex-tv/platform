@@ -9,11 +9,12 @@ type Can = (permission: string) => boolean;
 export function adminCountVars(can: Can) {
   const review = can('emotes.review');
   const reports = review || can('emotes.takedown') || can('reports.manage');
-  return { review, reports, personal: !review && can('emotes.review_personal') };
+  const bugs = can('bugs.view') || can('bugs.manage');
+  return { review, reports, personal: !review && can('emotes.review_personal'), bugs };
 }
 
 /** Whether `AdminCounts` has anything to ask for. */
-export const asksForCounts = (v: ReturnType<typeof adminCountVars>) => v.review || v.reports || v.personal;
+export const asksForCounts = (v: ReturnType<typeof adminCountVars>) => v.review || v.reports || v.personal || v.bugs;
 
 /**
  * Waiting for a verdict: reviewers see the pending uploads, plus the personal-use queue if they

@@ -1,7 +1,7 @@
 <script lang="ts">
   import PanelState from './ui/PanelState.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
-  // An account's restrictions on its staff page: uploads, reports and tickets, the whole account.
+  // An account's restrictions on its staff page: uploads, reports and tickets, bug reports, the whole account.
   // Each row says what holds now and until when, and places one (a reason and a length: 1 hour,
   // 1 day, 7 days, 30 days, until a day you pick, or for good) or lifts it. The API ends a timed
   // one on its own; below, for staff with users.restriction_history, every restriction placed,
@@ -16,7 +16,7 @@
   import AccountLink from './AccountLink.svelte';
   import Box from './ui/Box.svelte';
   import More from './ui/More.svelte';
-  import { DURATIONS, endFor, HOLDS, lengthWord, standing, timeLeft, type Duration, type HoldKind } from './restrictions';
+  import { DURATIONS, endFor, HOLDS, holdOn, holdUntil, lengthWord, standing, timeLeft, type Duration, type HoldKind } from './restrictions';
   import { onMount } from 'svelte';
 
   // A clock for the countdowns: ticks every 30 seconds, so "ends in" stays true while the page is open.
@@ -29,9 +29,11 @@
   export type Status = {
     uploadsBlocked: boolean;
     ticketsBlocked: boolean;
+    bugReportsBlocked?: boolean;
     blocked: boolean;
     uploadsBlockedUntil?: string | null;
     ticketsBlockedUntil?: string | null;
+    bugReportsBlockedUntil?: string | null;
     blockedUntil?: string | null;
   };
 
@@ -68,8 +70,8 @@
     loadHistory();
   });
 
-  const on = (k: HoldKind) => (k === 'UPLOADS' ? status.uploadsBlocked : k === 'TICKETS' ? status.ticketsBlocked : status.blocked);
-  const until = (k: HoldKind) => (k === 'UPLOADS' ? status.uploadsBlockedUntil : k === 'TICKETS' ? status.ticketsBlockedUntil : status.blockedUntil);
+  const on = (k: HoldKind) => holdOn(status, k);
+  const until = (k: HoldKind) => holdUntil(status, k);
   const allowed = (perm: string) => can('users.restrict') || can(perm);
   const label = (k: HoldKind) => HOLDS.find((h) => h.kind === k)?.label ?? k;
 

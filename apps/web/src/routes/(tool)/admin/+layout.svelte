@@ -54,7 +54,7 @@
 
   const adminRail = $derived.by<RailGroup[]>(() => {
     void session.me; // permissions come from the account
-    const c = { review: reviewWaiting(counts, can), reports: counts?.reportQueue?.total, items: shopCounts.items, orders: shopCounts.orders, codes: shopCounts.codes };
+    const c = { review: reviewWaiting(counts, can), reports: counts?.reportQueue?.total, bugs: counts?.bugReportCounts ? counts.bugReportCounts.open + counts.bugReportCounts.inProgress : undefined, items: shopCounts.items, orders: shopCounts.orders, codes: shopCounts.codes };
     return adminRailFor(can, c, page.url.pathname);
   });
 </script>

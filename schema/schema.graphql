@@ -181,6 +181,11 @@ type AccountStatus {
 	uploadsBlockedUntil: String
 	blockedUntil: String
 	ticketsBlockedUntil: String
+	"""
+	No bug reports (ADR 0062).
+	"""
+	bugReportsBlocked: Boolean!
+	bugReportsBlockedUntil: String
 }
 
 """
@@ -474,6 +479,11 @@ type AdminAccount {
 	uploadsBlockedUntil: String
 	blockedUntil: String
 	ticketsBlockedUntil: String
+	"""
+	No bug reports (ADR 0062).
+	"""
+	bugReportsBlocked: Boolean!
+	bugReportsBlockedUntil: String
 }
 
 """
@@ -985,6 +995,145 @@ The blocked picture files, newest first, at most 100 of them (`blockedPictures`)
 type BlockedPictures {
 	items: [BlockedPicture!]!
 	total: Int!
+}
+
+"""
+A bug report, as staff with `bugs.view` or `bugs.manage` see it.
+"""
+type BugReport {
+	id: String!
+	summary: String!
+	details: String!
+	page: String!
+	client: String!
+	status: BugReportStatus!
+	"""
+	Null until someone sets it.
+	"""
+	priority: BugReportPriority
+	"""
+	Who filed it; null once that account is gone.
+	"""
+	reporter: AccountSummary
+	"""
+	Who is on it; null while nobody is.
+	"""
+	assignee: AccountSummary
+	createdAt: String!
+	updatedAt: String!
+	"""
+	When it became done or closed; null while open or in progress.
+	"""
+	doneAt: String
+}
+
+"""
+How many bug reports there are in each status.
+"""
+type BugReportCounts {
+	open: Int!
+	inProgress: Int!
+	done: Int!
+	closed: Int!
+	"""
+	Open and in progress, assigned to you.
+	"""
+	mine: Int!
+}
+
+"""
+Which bug reports to list.
+"""
+input BugReportFilter {
+	"""
+	Empty: OPEN and IN_PROGRESS.
+	"""
+	statuses: [BugReportStatus!]
+	priority: BugReportPriority
+	"""
+	"me" or an account ID; "none" for unassigned.
+	"""
+	assignee: String
+}
+
+"""
+A bug report to file.
+"""
+input BugReportInput {
+	"""
+	One line: 3 to 120 characters after trimming.
+	"""
+	summary: String!
+	"""
+	What happened: up to 4.000 characters after trimming; may be empty.
+	"""
+	details: String!
+	"""
+	The site-relative path and query you were on, starting with `/` (else `/` is kept), up to
+	500 characters.
+	"""
+	page: String!
+	"""
+	One line the site builds (browser, window size, theme, input), up to 300 characters.
+	"""
+	client: String!
+}
+
+"""
+One page of bug reports, newest first.
+"""
+type BugReportPage {
+	items: [BugReport!]!
+	"""
+	Every report the filter matches.
+	"""
+	total: Int!
+	page: Int!
+	perPage: Int!
+}
+
+"""
+How urgent a bug report is. Empty until someone sets it.
+"""
+enum BugReportPriority {
+	LOW
+	MEDIUM
+	HIGH
+	CRITICAL
+}
+
+"""
+Where a bug report stands.
+"""
+enum BugReportStatus {
+	OPEN
+	IN_PROGRESS
+	DONE
+	"""
+	Not a bug, won't fix, or a duplicate.
+	"""
+	CLOSED
+}
+
+"""
+A change to a bug report. Fields left out stay as they are.
+"""
+input BugReportUpdate {
+	status: BugReportStatus
+	priority: BugReportPriority
+	"""
+	True: the priority goes back to empty. Not with `priority`.
+	"""
+	clearPriority: Boolean
+	"""
+	The account to assign: one holding `bugs.view` or `bugs.manage` (`invalid_assignee`
+	otherwise). `null` unassigns, as `unassign` does.
+	"""
+	assigneeId: String
+	"""
+	True: nobody is assigned. Not with `assigneeId`.
+	"""
+	unassign: Boolean
 }
 
 """
@@ -3609,6 +3758,10 @@ type Me {
 	The slots your channel sets may have, unlocked by subscribed time (ADR 0057).
 	"""
 	setSlots: SetSlots!
+	"""
+	You can't file bug reports now (ADR 0062): the site says so before you write one.
+	"""
+	bugReportsBlocked: Boolean!
 }
 
 """
@@ -4251,8 +4404,9 @@ type Mutation {
 	deleteStaffNote(id: String!): Boolean!
 	"""
 	Restrict an account with a reason, for good or `until` a time: no uploads
-	(`users.restrict_uploads`), no reports or tickets (`users.restrict_tickets`), or a full
-	block that ends its sessions (`users.block`); `users.restrict` does all three. A running
+	(`users.restrict_uploads`), no reports or tickets (`users.restrict_tickets`), no bug
+	reports (`users.restrict_bug_reports`), or a full block that ends its sessions
+	(`users.block`); `users.restrict` does them all. A running
 	restriction of the same kind is replaced. The owner, and accounts whose highest role is at
 	or above yours, are protected. Audited.
 	"""
@@ -4268,6 +4422,18 @@ type Mutation {
 	`users.block` for the one you change; the owner is protected. Audited.
 	"""
 	restrictAccount(accountId: String!, uploadsBlocked: Boolean, blocked: Boolean): AccountStatus!
+	"""
+	Report a bug from the page you are on. Signed in; one every 10 minutes
+	(`bug_report_too_soon`, saying how long is left), and not while your account is stopped
+	from sending bug reports (`bug_reports_blocked`). `invalid_input` for a summary under 3 or
+	over 120 characters, or details over 4.000.
+	"""
+	reportBug(input: BugReportInput!): BugReport!
+	"""
+	Change a bug report's status, priority or assignee. Done and closed set `doneAt`; going
+	back clears it. Needs `bugs.manage`. Audited.
+	"""
+	updateBugReport(id: String!, input: BugReportUpdate!): BugReport!
 	"""
 	Mark your notifications read: those in `ids` (up to 100; others' IDs are ignored), or all
 	of them without `ids`. Returns how many were unread.
@@ -5830,6 +5996,25 @@ type Query {
 	"""
 	accountReports(accountId: String!): AccountReports!
 	"""
+	Bug reports, newest first; without `filter.statuses`, the open and in progress ones.
+	Needs `bugs.view` or `bugs.manage`. `perPage` is 1 to 100, default 30.
+	"""
+	bugReports(page: Int! = 1, perPage: Int! = 30, filter: BugReportFilter): BugReportPage!
+	"""
+	One bug report; null when there is none with that ID. Needs `bugs.view` or `bugs.manage`.
+	"""
+	bugReport(id: String!): BugReport
+	"""
+	How many bug reports each status has, and `mine`: open and in progress ones assigned to
+	you. Needs `bugs.view` or `bugs.manage`.
+	"""
+	bugReportCounts: BugReportCounts!
+	"""
+	Who can be assigned bug reports: every account holding `bugs.view` or `bugs.manage`
+	through its roles, by name. Needs `bugs.manage`.
+	"""
+	bugAssignees: [AccountSummary!]!
+	"""
 	Where you are signed in: your live sessions, the most recently used first, with the one
 	this request came with marked `current`. Never shows tokens.
 	"""
@@ -6240,6 +6425,10 @@ enum RestrictionKind {
 	Filing reports and tickets (`users.restrict_tickets`).
 	"""
 	TICKETS
+	"""
+	Filing bug reports (`users.restrict_bug_reports`, ADR 0062).
+	"""
+	BUG_REPORTS
 	"""
 	The whole account: no sign-in, sessions ended (`users.block`).
 	"""

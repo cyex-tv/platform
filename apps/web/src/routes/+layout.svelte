@@ -20,6 +20,7 @@
   import { installKeepFocus } from '$lib/shell/keep-focus';
   import { keepCosmeticsFresh } from '$lib/cosmetics/store.svelte';
   import SignInDialog from '$lib/shell/SignInDialog.svelte';
+  import { bugReport } from '$lib/shell/bug-report.svelte';
   import { openSignIn, signInBack } from '$lib/shell/signin.svelte';
   import { loadMe, session } from '$lib/tool/session.svelte';
   import { offerConsoleToken } from '$lib/account/console-token';
@@ -135,6 +136,11 @@
   $effect(() => {
     if (session.me && upload.open && !UploadDialog) void import('$lib/upload/UploadDialog.svelte').then((m) => (UploadDialog = m.default));
   });
+  // The bug report dialog (ADR 0062), built the first time "Report a bug" is used.
+  let BugReportDialog = $state.raw<Component | null>(null);
+  $effect(() => {
+    if (session.me && bugReport.open && !BugReportDialog) void import('$lib/shell/BugReportDialog.svelte').then((m) => (BugReportDialog = m.default));
+  });
   // The emote import (ADR 0043): the sign-up prompt asks once per page load whether to show itself
   // (signed in, not on the sign-in pages); the import dialog is built when it first opens.
   let ImportPrompt = $state.raw<Component | null>(null);
@@ -208,6 +214,7 @@
 <Toasts />
 {#if ShortcutSheet}<ShortcutSheet />{/if}
 {#if session.me && UploadDialog}<UploadDialog />{/if}
+{#if session.me && BugReportDialog}<BugReportDialog />{/if}
 {#if session.me && ImportDialog}<ImportDialog />{/if}
 {#if ImportPrompt}<ImportPrompt path={page.url.pathname} />{/if}
 {#if CampaignPopup && session.me}<CampaignPopup path={page.url.pathname} />{/if}

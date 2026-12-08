@@ -8,9 +8,10 @@ export const statusOf = (id) => {
   const st = STATUS[id] ?? {};
   const now = Date.now();
   const live = (on, until) => !!on && (!until || Date.parse(until) > now);
-  const out = { id, uploadsBlocked: live(st.uploadsBlocked, st.uploadsBlockedUntil), ticketsBlocked: live(st.ticketsBlocked, st.ticketsBlockedUntil), blocked: live(st.blocked, st.blockedUntil) };
+  const out = { id, uploadsBlocked: live(st.uploadsBlocked, st.uploadsBlockedUntil), ticketsBlocked: live(st.ticketsBlocked, st.ticketsBlockedUntil), bugReportsBlocked: live(st.bugReportsBlocked, st.bugReportsBlockedUntil), blocked: live(st.blocked, st.blockedUntil) };
   out.uploadsBlockedUntil = out.uploadsBlocked ? st.uploadsBlockedUntil ?? null : null;
   out.ticketsBlockedUntil = out.ticketsBlocked ? st.ticketsBlockedUntil ?? null : null;
+  out.bugReportsBlockedUntil = out.bugReportsBlocked ? st.bugReportsBlockedUntil ?? null : null;
   out.blockedUntil = out.blocked ? st.blockedUntil ?? null : null;
   return out;
 };
@@ -30,7 +31,7 @@ export const statusOf = (id) => {
   ];
   STATUS[quiet] = { uploadsBlocked: true, uploadsBlockedUntil: RESTRICTIONS[quiet][0].endsAt };
 }
-export const HOLD_FIELD = { UPLOADS: 'uploadsBlocked', TICKETS: 'ticketsBlocked', ACCOUNT: 'blocked' };
+export const HOLD_FIELD = { UPLOADS: 'uploadsBlocked', TICKETS: 'ticketsBlocked', BUG_REPORTS: 'bugReportsBlocked', ACCOUNT: 'blocked' };
 
 export const AUDIT = Array.from({ length: 64 }, (_, i) => ({
   id: '01JD8XAUD' + String(1000 - i).padStart(17, '0'), actorId: i % 5 === 0 ? null : i % 3 === 0 ? OWNERS[1].id : ME_ID,

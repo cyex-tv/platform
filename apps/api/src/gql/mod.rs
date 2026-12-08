@@ -18,6 +18,7 @@ mod activity;
 mod admin;
 mod audit;
 mod avatars;
+mod bug_reports;
 mod campaigns;
 mod channels;
 mod cosmetics;
@@ -75,6 +76,7 @@ pub struct Query(
     roles::AccountRoleQuery,
     audit::AuditQuery,
     moderation::ModerationQuery,
+    bug_reports::BugReportQuery,
     admin::AdminQuery,
     entitlements::EntitlementQuery,
     roles::RoleQuery,
@@ -96,6 +98,7 @@ pub struct Mutation(
     emotes::EmoteMutation,
     review::ReviewMutation,
     moderation::ModerationMutation,
+    bug_reports::BugReportMutation,
     personal::PersonalMutation,
     events::EventMutation,
     event_gift_goals::EventGiftGoalMutation,

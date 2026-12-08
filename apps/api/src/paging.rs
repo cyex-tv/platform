@@ -105,6 +105,8 @@ pub enum Paged {
     Activity,
     /// The audit log (`limit`).
     Audit,
+    /// The bug report queue (ADR 0062).
+    BugReports,
 }
 
 /// The lists whose page size is not [`PageParams::STANDARD`], and why. Everything else uses the
@@ -123,6 +125,8 @@ pub const OVERRIDES: &[(Paged, PageParams)] = &[
     // The channels on an emote page, and the members shown on a set card.
     (Paged::EmoteChannels, PageParams::new(8, 50)),
     (Paged::SetPreview, PageParams::new(12, 50)),
+    // The bug report queue (ADR 0062): a list beside the open report, 30 rows a page.
+    (Paged::BugReports, PageParams::new(30, 100)),
 ];
 
 impl Paged {
@@ -184,6 +188,7 @@ mod tests {
         assert_eq!(Paged::Activity.params(), PageParams::new(30, 100));
         assert_eq!(Paged::EmoteChannels.params(), PageParams::new(8, 50));
         assert_eq!(Paged::SetPreview.params(), PageParams::new(12, 50));
+        assert_eq!(Paged::BugReports.params(), PageParams::new(30, 100));
         // A list appears in the table once, and every entry really differs from the rule.
         for (i, (a, _)) in OVERRIDES.iter().enumerate() {
             assert!(
@@ -233,6 +238,7 @@ mod tests {
             ("emoteChannels", Paged::EmoteChannels, "limit"),
             ("emoteChannelUses", Paged::EmoteChannels, "limit"),
             ("emoteLifecycle", Paged::Activity, "limit"),
+            ("bugReports", Paged::BugReports, "perPage"),
         ];
         for (field, list, argument) in lists {
             let said = list.params().describe(argument);

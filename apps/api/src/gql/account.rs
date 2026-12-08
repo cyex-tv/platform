@@ -97,6 +97,7 @@ pub(super) async fn me_of(ctx: &Context<'_>, caller: &Caller) -> Result<Me> {
                 .map_err(internal)?,
             chrono::Utc::now(),
         ),
+        bug_reports_blocked: account.bug_reports_blocked_at.is_some(),
     })
 }
 
@@ -156,6 +157,8 @@ impl AccountMutation {
                  OR (blocked_at IS NOT NULL AND (blocked_until IS NULL OR blocked_until > now()))
                  OR (tickets_blocked_at IS NOT NULL
                      AND (tickets_blocked_until IS NULL OR tickets_blocked_until > now()))
+                 OR (bug_reports_blocked_at IS NOT NULL
+                     AND (bug_reports_blocked_until IS NULL OR bug_reports_blocked_until > now()))
                FROM accounts WHERE id = $1 FOR SHARE",
         )
         .bind(caller.account_id)

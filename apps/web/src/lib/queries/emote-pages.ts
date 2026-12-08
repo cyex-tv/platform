@@ -49,9 +49,11 @@ export const ADMIN_ACCOUNT = graphql(`
       createdAt
       uploadsBlocked
       ticketsBlocked
+      bugReportsBlocked
       blocked
       uploadsBlockedUntil
       ticketsBlockedUntil
+      bugReportsBlockedUntil
       blockedUntil
       identities {
         platform

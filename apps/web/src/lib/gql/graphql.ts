@@ -163,6 +163,60 @@ export type BillingState =
   /** The last renewal failed; Polar is retrying. */
   | 'PAST_DUE';
 
+/** Which bug reports to list. */
+export type BugReportFilter = {
+  /** "me" or an account ID; "none" for unassigned. */
+  assignee?: string | null | undefined;
+  priority?: BugReportPriority | null | undefined;
+  /** Empty: OPEN and IN_PROGRESS. */
+  statuses?: Array<BugReportStatus> | null | undefined;
+};
+
+/** A bug report to file. */
+export type BugReportInput = {
+  /** One line the site builds (browser, window size, theme, input), up to 300 characters. */
+  client: string;
+  /** What happened: up to 4.000 characters after trimming; may be empty. */
+  details: string;
+  /**
+   * The site-relative path and query you were on, starting with `/` (else `/` is kept), up to
+   * 500 characters.
+   */
+  page: string;
+  /** One line: 3 to 120 characters after trimming. */
+  summary: string;
+};
+
+/** How urgent a bug report is. Empty until someone sets it. */
+export type BugReportPriority =
+  | 'CRITICAL'
+  | 'HIGH'
+  | 'LOW'
+  | 'MEDIUM';
+
+/** Where a bug report stands. */
+export type BugReportStatus =
+  /** Not a bug, won't fix, or a duplicate. */
+  | 'CLOSED'
+  | 'DONE'
+  | 'IN_PROGRESS'
+  | 'OPEN';
+
+/** A change to a bug report. Fields left out stay as they are. */
+export type BugReportUpdate = {
+  /**
+   * The account to assign: one holding `bugs.view` or `bugs.manage` (`invalid_assignee`
+   * otherwise). `null` unassigns, as `unassign` does.
+   */
+  assigneeId?: string | null | undefined;
+  /** True: the priority goes back to empty. Not with `priority`. */
+  clearPriority?: boolean | null | undefined;
+  priority?: BugReportPriority | null | undefined;
+  status?: BugReportStatus | null | undefined;
+  /** True: nobody is assigned. Not with `assigneeId`. */
+  unassign?: boolean | null | undefined;
+};
+
 /** The roles cyex.tv comes with (ADR 0010). */
 export type BuiltInRole =
   /** "Admin": can't be deleted. */
@@ -877,6 +931,8 @@ export type RestrictionInput = {
 export type RestrictionKind =
   /** The whole account: no sign-in, sessions ended (`users.block`). */
   | 'ACCOUNT'
+  /** Filing bug reports (`users.restrict_bug_reports`, ADR 0062). */
+  | 'BUG_REPORTS'
   /** Filing reports and tickets (`users.restrict_tickets`). */
   | 'TICKETS'
   /** Uploading emotes (`users.restrict_uploads`). */
@@ -1388,7 +1444,7 @@ export type MyRolesQuery = { me: { id: string, roles: Array<{ id: string, name: 
 export type MeQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, importPromptSeen: boolean, subscribed: boolean, avatar: string | null, setSlots: { unlocked: number, max: number, step: number, next: number | null, nextAt: string | null }, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
+export type MeQuery = { me: { id: string, createdAt: string, permissions: Array<string>, displayPlatform: Platform | null, importPromptSeen: boolean, subscribed: boolean, bugReportsBlocked: boolean, avatar: string | null, setSlots: { unlocked: number, max: number, step: number, next: number | null, nextAt: string | null }, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
 
 export type AccountActivityQueryVariables = Exact<{
   accountId: string;
@@ -1540,7 +1596,7 @@ export type UserDetailsQueryVariables = Exact<{
 }>;
 
 
-export type UserDetailsQuery = { accountStatus?: { uploadsBlocked: boolean, ticketsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, blockedUntil: string | null }, accountRoles?: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean }> };
+export type UserDetailsQuery = { accountStatus?: { uploadsBlocked: boolean, ticketsBlocked: boolean, bugReportsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, bugReportsBlockedUntil: string | null, blockedUntil: string | null }, accountRoles?: Array<{ id: string, name: string, description: string | null, position: number, permissions: Array<string>, denies: Array<string>, public: boolean, invisible: boolean, color: string | null, builtIn: BuiltInRole | null, editable: boolean, assignable: boolean }> };
 
 export type AccountPermissionsQueryVariables = Exact<{
   accountId: string;
@@ -1560,7 +1616,7 @@ export type PlaceRestrictionMutationVariables = Exact<{
 }>;
 
 
-export type PlaceRestrictionMutation = { placeRestriction: { uploadsBlocked: boolean, ticketsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, blockedUntil: string | null } };
+export type PlaceRestrictionMutation = { placeRestriction: { uploadsBlocked: boolean, ticketsBlocked: boolean, bugReportsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, bugReportsBlockedUntil: string | null, blockedUntil: string | null } };
 
 export type LiftRestrictionMutationVariables = Exact<{
   accountId: string;
@@ -1569,7 +1625,7 @@ export type LiftRestrictionMutationVariables = Exact<{
 }>;
 
 
-export type LiftRestrictionMutation = { liftRestriction: { uploadsBlocked: boolean, ticketsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, blockedUntil: string | null } };
+export type LiftRestrictionMutation = { liftRestriction: { uploadsBlocked: boolean, ticketsBlocked: boolean, bugReportsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, bugReportsBlockedUntil: string | null, blockedUntil: string | null } };
 
 export type AccountRestrictionsQueryVariables = Exact<{
   accountId: string;
@@ -1691,6 +1747,49 @@ export type LiftPictureBlockMutationVariables = Exact<{
 
 
 export type LiftPictureBlockMutation = { liftPictureBlock: boolean };
+
+export type BugReportFieldsFragment = { id: string, summary: string, details: string, page: string, client: string, status: BugReportStatus, priority: BugReportPriority | null, createdAt: string, updatedAt: string, doneAt: string | null, reporter: { id: string, displayName: string, avatar: string | null } | null, assignee: { id: string, displayName: string, avatar: string | null } | null };
+
+export type ReportBugMutationVariables = Exact<{
+  input: BugReportInput;
+}>;
+
+
+export type ReportBugMutation = { reportBug: { id: string } };
+
+export type BugReportsQueryVariables = Exact<{
+  page: number;
+  perPage: number;
+  filter?: BugReportFilter | null | undefined;
+}>;
+
+
+export type BugReportsQuery = { bugReports: { total: number, page: number, perPage: number, items: Array<{ id: string, summary: string, details: string, page: string, client: string, status: BugReportStatus, priority: BugReportPriority | null, createdAt: string, updatedAt: string, doneAt: string | null, reporter: { id: string, displayName: string, avatar: string | null } | null, assignee: { id: string, displayName: string, avatar: string | null } | null }> } };
+
+export type BugReportQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type BugReportQuery = { bugReport: { id: string, summary: string, details: string, page: string, client: string, status: BugReportStatus, priority: BugReportPriority | null, createdAt: string, updatedAt: string, doneAt: string | null, reporter: { id: string, displayName: string, avatar: string | null } | null, assignee: { id: string, displayName: string, avatar: string | null } | null } | null };
+
+export type BugReportCountsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type BugReportCountsQuery = { bugReportCounts: { open: number, inProgress: number, done: number, closed: number, mine: number } };
+
+export type BugAssigneesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type BugAssigneesQuery = { bugAssignees: Array<{ id: string, displayName: string, avatar: string | null }> };
+
+export type UpdateBugReportMutationVariables = Exact<{
+  id: string;
+  input: BugReportUpdate;
+}>;
+
+
+export type UpdateBugReportMutation = { updateBugReport: { id: string, summary: string, details: string, page: string, client: string, status: BugReportStatus, priority: BugReportPriority | null, createdAt: string, updatedAt: string, doneAt: string | null, reporter: { id: string, displayName: string, avatar: string | null } | null, assignee: { id: string, displayName: string, avatar: string | null } | null } };
 
 export type CampaignFieldsFragment = { id: string, name: string, title: string, body: string | null, trigger: CampaignTrigger, reward: CampaignReward, trialDays: number, autoRenew: boolean, enabled: boolean, startsAt: string, endsAt: string | null, note: string | null, active: boolean, triggered: number, started: number, claimed: number, createdAt: string, updatedAt: string };
 
@@ -2092,7 +2191,7 @@ export type AdminAccountQueryVariables = Exact<{
 }>;
 
 
-export type AdminAccountQuery = { adminAccount: { id: string, displayName: string, avatar: string | null, createdAt: string, uploadsBlocked: boolean, ticketsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, blockedUntil: string | null, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
+export type AdminAccountQuery = { adminAccount: { id: string, displayName: string, avatar: string | null, createdAt: string, uploadsBlocked: boolean, ticketsBlocked: boolean, bugReportsBlocked: boolean, blocked: boolean, uploadsBlockedUntil: string | null, ticketsBlockedUntil: string | null, bugReportsBlockedUntil: string | null, blockedUntil: string | null, identities: Array<{ platform: Platform, platformUserId: string, login: string, displayName: string, avatar: string | null }> } };
 
 export type TransferEmoteMutationVariables = Exact<{
   id: string;
@@ -2552,10 +2651,11 @@ export type AdminCountsQueryVariables = Exact<{
   review: boolean;
   reports: boolean;
   personal: boolean;
+  bugs: boolean;
 }>;
 
 
-export type AdminCountsQuery = { reviewQueue?: { total: number, counts: { personal: number } }, personalQueue?: { total: number }, reportQueue?: { total: number }, globalSet: { id: string } };
+export type AdminCountsQuery = { reviewQueue?: { total: number, counts: { personal: number } }, personalQueue?: { total: number }, reportQueue?: { total: number }, bugReportCounts?: { open: number, inProgress: number }, globalSet: { id: string } };
 
 export type ReviewQueueQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -3793,6 +3893,30 @@ fragment AvatarPictureFields on AvatarPicture {
     ...AvatarFiles
   }
 }`, {"fragmentName":"AdminAvatarFields"}) as unknown as TypedDocumentString<AdminAvatarFieldsFragment, unknown>;
+export const BugReportFieldsFragmentDoc = new TypedDocumentString(`
+    fragment BugReportFields on BugReport {
+  id
+  summary
+  details
+  page
+  client
+  status
+  priority
+  reporter {
+    id
+    displayName
+    avatar
+  }
+  assignee {
+    id
+    displayName
+    avatar
+  }
+  createdAt
+  updatedAt
+  doneAt
+}
+    `, {"fragmentName":"BugReportFields"}) as unknown as TypedDocumentString<BugReportFieldsFragment, unknown>;
 export const CampaignFieldsFragmentDoc = new TypedDocumentString(`
     fragment CampaignFields on Campaign {
   id
@@ -4943,6 +5067,7 @@ export const MeDocument = new TypedDocumentString(`
     displayPlatform
     importPromptSeen
     subscribed
+    bugReportsBlocked
     avatar
     setSlots {
       unlocked
@@ -5618,9 +5743,11 @@ export const UserDetailsDocument = new TypedDocumentString(`
   accountStatus(accountId: $accountId) @include(if: $status) {
     uploadsBlocked
     ticketsBlocked
+    bugReportsBlocked
     blocked
     uploadsBlockedUntil
     ticketsBlockedUntil
+    bugReportsBlockedUntil
     blockedUntil
   }
   accountRoles(accountId: $accountId) @include(if: $roles) {
@@ -5678,9 +5805,11 @@ export const PlaceRestrictionDocument = new TypedDocumentString(`
   placeRestriction(accountId: $accountId, input: $input) {
     uploadsBlocked
     ticketsBlocked
+    bugReportsBlocked
     blocked
     uploadsBlockedUntil
     ticketsBlockedUntil
+    bugReportsBlockedUntil
     blockedUntil
   }
 }
@@ -5690,9 +5819,11 @@ export const LiftRestrictionDocument = new TypedDocumentString(`
   liftRestriction(accountId: $accountId, kind: $kind, reason: $reason) {
     uploadsBlocked
     ticketsBlocked
+    bugReportsBlocked
     blocked
     uploadsBlockedUntil
     ticketsBlockedUntil
+    bugReportsBlockedUntil
     blockedUntil
   }
 }
@@ -6119,6 +6250,122 @@ export const LiftPictureBlockDocument = new TypedDocumentString(`
   liftPictureBlock(sha256: $sha256)
 }
     `) as unknown as TypedDocumentString<LiftPictureBlockMutation, LiftPictureBlockMutationVariables>;
+export const ReportBugDocument = new TypedDocumentString(`
+    mutation ReportBug($input: BugReportInput!) {
+  reportBug(input: $input) {
+    id
+  }
+}
+    `) as unknown as TypedDocumentString<ReportBugMutation, ReportBugMutationVariables>;
+export const BugReportsDocument = new TypedDocumentString(`
+    query BugReports($page: Int!, $perPage: Int!, $filter: BugReportFilter) {
+  bugReports(page: $page, perPage: $perPage, filter: $filter) {
+    total
+    page
+    perPage
+    items {
+      ...BugReportFields
+    }
+  }
+}
+    fragment BugReportFields on BugReport {
+  id
+  summary
+  details
+  page
+  client
+  status
+  priority
+  reporter {
+    id
+    displayName
+    avatar
+  }
+  assignee {
+    id
+    displayName
+    avatar
+  }
+  createdAt
+  updatedAt
+  doneAt
+}`) as unknown as TypedDocumentString<BugReportsQuery, BugReportsQueryVariables>;
+export const BugReportDocument = new TypedDocumentString(`
+    query BugReport($id: String!) {
+  bugReport(id: $id) {
+    ...BugReportFields
+  }
+}
+    fragment BugReportFields on BugReport {
+  id
+  summary
+  details
+  page
+  client
+  status
+  priority
+  reporter {
+    id
+    displayName
+    avatar
+  }
+  assignee {
+    id
+    displayName
+    avatar
+  }
+  createdAt
+  updatedAt
+  doneAt
+}`) as unknown as TypedDocumentString<BugReportQuery, BugReportQueryVariables>;
+export const BugReportCountsDocument = new TypedDocumentString(`
+    query BugReportCounts {
+  bugReportCounts {
+    open
+    inProgress
+    done
+    closed
+    mine
+  }
+}
+    `) as unknown as TypedDocumentString<BugReportCountsQuery, BugReportCountsQueryVariables>;
+export const BugAssigneesDocument = new TypedDocumentString(`
+    query BugAssignees {
+  bugAssignees {
+    id
+    displayName
+    avatar
+  }
+}
+    `) as unknown as TypedDocumentString<BugAssigneesQuery, BugAssigneesQueryVariables>;
+export const UpdateBugReportDocument = new TypedDocumentString(`
+    mutation UpdateBugReport($id: String!, $input: BugReportUpdate!) {
+  updateBugReport(id: $id, input: $input) {
+    ...BugReportFields
+  }
+}
+    fragment BugReportFields on BugReport {
+  id
+  summary
+  details
+  page
+  client
+  status
+  priority
+  reporter {
+    id
+    displayName
+    avatar
+  }
+  assignee {
+    id
+    displayName
+    avatar
+  }
+  createdAt
+  updatedAt
+  doneAt
+}`) as unknown as TypedDocumentString<UpdateBugReportMutation, UpdateBugReportMutationVariables>;
 export const CampaignsDocument = new TypedDocumentString(`
     query Campaigns {
   campaigns {
@@ -7188,9 +7435,11 @@ export const AdminAccountDocument = new TypedDocumentString(`
     createdAt
     uploadsBlocked
     ticketsBlocked
+    bugReportsBlocked
     blocked
     uploadsBlockedUntil
     ticketsBlockedUntil
+    bugReportsBlockedUntil
     blockedUntil
     identities {
       platform
@@ -8985,7 +9234,7 @@ export const EmotesWithSameFileDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<EmotesWithSameFileQuery, EmotesWithSameFileQueryVariables>;
 export const AdminCountsDocument = new TypedDocumentString(`
-    query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!) {
+    query AdminCounts($review: Boolean!, $reports: Boolean!, $personal: Boolean!, $bugs: Boolean!) {
   reviewQueue(page: 1, perPage: 1) @include(if: $review) {
     total
     counts {
@@ -8997,6 +9246,10 @@ export const AdminCountsDocument = new TypedDocumentString(`
   }
   reportQueue(page: 1, perPage: 1) @include(if: $reports) {
     total
+  }
+  bugReportCounts @include(if: $bugs) {
+    open
+    inProgress
   }
   globalSet {
     id

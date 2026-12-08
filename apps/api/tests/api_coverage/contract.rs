@@ -1425,9 +1425,44 @@ async fn every_site_operation_runs_against_the_real_api() {
     c.op(
         os,
         "AdminCounts",
-        json!({ "review": true, "reports": true }),
+        json!({ "review": true, "reports": true, "personal": true, "bugs": true }),
     )
     .await;
+
+    // Bug reports (ADR 0062): filed from the header, worked through on /admin/bugs.
+    let bug = c
+        .id(
+            ts,
+            "ReportBug",
+            json!({ "input": { "summary": "The save button is gone", "details": "Clicked it.", "page": "/emotes?q=cov", "client": "test, 1920x1080, dark, mouse" } }),
+            "/reportBug/id",
+        )
+        .await;
+    let data = c
+        .op(
+            os,
+            "BugReports",
+            json!({ "page": 1, "perPage": 30, "filter": { "statuses": ["OPEN"] } }),
+        )
+        .await;
+    c.check(
+        data["bugReports"]["items"][0]["id"] == bug.as_str(),
+        format!("BugReports: {data}"),
+    );
+    c.op(os, "BugReport", json!({ "id": bug })).await;
+    c.op(os, "BugReportCounts", json!({})).await;
+    c.op(os, "BugAssignees", json!({})).await;
+    let data = c
+        .op(
+            os,
+            "UpdateBugReport",
+            json!({ "id": bug, "input": { "status": "IN_PROGRESS", "priority": "HIGH" } }),
+        )
+        .await;
+    c.check(
+        data["updateBugReport"]["status"] == "IN_PROGRESS",
+        format!("UpdateBugReport: {data}"),
+    );
     let note = c
         .id(
             os,

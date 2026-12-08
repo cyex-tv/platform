@@ -53,7 +53,7 @@
   type Account = NonNullable<AdminAccountQuery['adminAccount']>;
   type Loaded = { account: Account | null; status: Status | null; roles: RoleFieldsFragment[] };
 
-  const canStatus = ['users.view', 'users.restrict', 'users.restrict_uploads', 'users.restrict_tickets', 'users.block'].some(can);
+  const canStatus = ['users.view', 'users.restrict', 'users.restrict_uploads', 'users.restrict_tickets', 'users.restrict_bug_reports', 'users.block'].some(can);
   const manageRoles = can('roles.manage') || can('roles.assign');
   const canRoles = manageRoles || can('users.view');
   const canUploads = ['users.view', 'emotes.review', 'emotes.review_personal', 'emotes.takedown', 'emotes.edit_any', 'emotes.delete_any', 'emotes.flags'].some(can);
@@ -83,7 +83,7 @@
       } else {
         // Without users.view only the public summary is known.
         const a = (await gql(ACCOUNT, { id }, fetch)).account;
-        account = a ? { id: a.id, displayName: a.displayName, avatar: a.avatar, createdAt: '', uploadsBlocked: false, ticketsBlocked: false, blocked: false, uploadsBlockedUntil: null, ticketsBlockedUntil: null, blockedUntil: null, identities: [] } : null;
+        account = a ? { id: a.id, displayName: a.displayName, avatar: a.avatar, createdAt: '', uploadsBlocked: false, ticketsBlocked: false, bugReportsBlocked: false, blocked: false, uploadsBlockedUntil: null, ticketsBlockedUntil: null, bugReportsBlockedUntil: null, blockedUntil: null, identities: [] } : null;
       }
     } catch (e) {
       if (e instanceof ApiError && e.code === 'not_found') return { account: null, status: null, roles: [] };
@@ -93,8 +93,8 @@
     const d = await gql(USER_DETAILS, { accountId: id, status: false, roles: canRoles }, fetch);
     if (manageRoles && allRoles.length === 0) allRoles = (await gql(ALL_ROLES, {}, fetch)).roles;
     status = canStatus
-      ? { uploadsBlocked: account.uploadsBlocked, ticketsBlocked: account.ticketsBlocked, blocked: account.blocked,
-          uploadsBlockedUntil: account.uploadsBlockedUntil, ticketsBlockedUntil: account.ticketsBlockedUntil, blockedUntil: account.blockedUntil }
+      ? { uploadsBlocked: account.uploadsBlocked, ticketsBlocked: account.ticketsBlocked, bugReportsBlocked: account.bugReportsBlocked, blocked: account.blocked,
+          uploadsBlockedUntil: account.uploadsBlockedUntil, ticketsBlockedUntil: account.ticketsBlockedUntil, bugReportsBlockedUntil: account.bugReportsBlockedUntil, blockedUntil: account.blockedUntil }
       : null;
     roles = d.accountRoles ?? [];
     pick = assignable[0]?.id ?? '';
@@ -230,7 +230,8 @@
             {#if status?.blocked}<li class="warn"><Icon name="ban" size={13} />Blocked</li>{:else}
               {#if status?.uploadsBlocked}<li class="warn"><Icon name="upload" size={13} />Uploads restricted</li>{/if}
               {#if status?.ticketsBlocked}<li class="warn"><Icon name="flag" size={13} />Reports restricted</li>{/if}
-              {#if status && !status.uploadsBlocked && !status.ticketsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
+              {#if status?.bugReportsBlocked}<li class="warn"><Icon name="bug" size={13} />Bug reports restricted</li>{/if}
+              {#if status && !status.uploadsBlocked && !status.ticketsBlocked && !status.bugReportsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
             {/if}
             {#each roles as r (r.id)}<li class="on"><Icon name="shield" size={13} /><Name value={r.name} /></li>{/each}
           </ul>
@@ -269,7 +270,8 @@
           {#if status?.blocked}<li class="warn"><Icon name="ban" size={13} />Blocked</li>{:else}
             {#if status?.uploadsBlocked}<li class="warn"><Icon name="upload" size={13} />Uploads restricted</li>{/if}
             {#if status?.ticketsBlocked}<li class="warn"><Icon name="flag" size={13} />Reports restricted</li>{/if}
-            {#if status && !status.uploadsBlocked && !status.ticketsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
+            {#if status?.bugReportsBlocked}<li class="warn"><Icon name="bug" size={13} />Bug reports restricted</li>{/if}
+            {#if status && !status.uploadsBlocked && !status.ticketsBlocked && !status.bugReportsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
           {/if}
           {#each roles.slice(0, 2) as r (r.id)}<li class="on"><Icon name="shield" size={13} /><Name value={r.name} /></li>{/each}
           {#if roles.length > 2}<li>+{count(roles.length - 2)}</li>{/if}

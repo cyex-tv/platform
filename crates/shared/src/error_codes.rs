@@ -141,6 +141,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "General",
+        "invalid_input",
+        "A field is empty, too short or too long.",
+        "`reportBug` with a summary under 3 or over 120 characters or details over 4.000, or `updateBugReport` and `bugReports` with values that contradict each other or name nothing (400).",
+    ),
+    e(
+        "General",
         "rate_limited",
         "Too many requests.",
         "Rate limit or per-account limit exceeded. Wait for the seconds specified in the Retry-After header before retrying.",
@@ -1441,6 +1447,24 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "tickets_blocked",
         "You can't file reports.",
         "The account is restricted from filing reports.",
+    ),
+    e(
+        "Reports",
+        "bug_reports_blocked",
+        "You can't send bug reports.",
+        "`reportBug` while the account is restricted from filing bug reports (403, ADR 0062). The message says until when.",
+    ),
+    e(
+        "Reports",
+        "bug_report_too_soon",
+        "You sent a bug report a moment ago.",
+        "`reportBug` less than 10 minutes after the account's last bug report (429, with Retry-After). The message says how many minutes are left.",
+    ),
+    e(
+        "Reports",
+        "invalid_assignee",
+        "That account can't be assigned bug reports.",
+        "`updateBugReport` with an `assigneeId` that doesn't hold `bugs.view` or `bugs.manage` (400).",
     ),
     e(
         "Developers",

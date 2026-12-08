@@ -380,7 +380,12 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   MyKarmaHistory: () => ({ first: 20 }),
   ResetAccountKarma: (c) => ({ accountId: c.otherAccount }),
   AccountRestrictions: (c) => ({ accountId: c.otherAccount }),
-  AdminCounts: () => ({ review: true, reports: true, personal: true }),
+  AdminCounts: () => ({ review: true, reports: true, personal: true, bugs: true }),
+  // Bug reports (ADR 0062): the mock seeds eleven; one is filed (once: a second would be too soon) and one is changed.
+  ReportBug: () => ({ input: { summary: 'Conformance bug', details: 'A mock reason', page: '/', client: 'Chrome 131 · Windows · 1920×1080 · dark · mouse' } }),
+  BugReports: () => ({ page: 1, perPage: 5, filter: { statuses: ['OPEN', 'IN_PROGRESS'], assignee: 'me' } }),
+  BugReport: () => ({ id: '9100000000000000001' }),
+  UpdateBugReport: () => ({ id: '9100000000000000001', input: { status: 'IN_PROGRESS', priority: 'HIGH', assigneeId: '01JD8X0000000000000000MEME' } }),
   ShopCounts: () => ({ items: true, orders: true, codes: true }),
   ReviewQueue: () => ({ page: 1, perPage: 5 }),
   ReportQueue: () => ({ page: 1, perPage: 5 }),
