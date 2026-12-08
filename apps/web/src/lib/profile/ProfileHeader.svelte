@@ -28,6 +28,7 @@
   import { EDITORS_STEP, fold, moreText, ROLES_SHOWN, shown, showing } from './scale';
   import QuickAvatar from './QuickAvatar.svelte';
   import { avatars } from './avatars.svelte';
+  import { longName } from './scale';
 
   type Props = {
     account: { id: string; displayName: string; avatar?: string | null };
@@ -142,13 +143,13 @@
           {@const pt = look.paint}
           <CosmeticPreview kind="paint" paint={pt} {name}>
             {#snippet trigger(p)}
-              <svelte:element this={heading ? 'h1' : 'p'} class="nm">
+              <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}>
                 <button class="cos" type="button" {...p} aria-describedby="{hint}-paint"><PaintedName {name} paint={pt} color={look.nameColor} /></button>
               </svelte:element>
             {/snippet}
           </CosmeticPreview>
         {:else}
-          <svelte:element this={heading ? 'h1' : 'p'} class="nm"><PaintedName {name} color={look.nameColor} /></svelte:element>
+          <svelte:element this={heading ? 'h1' : 'p'} class="nm" title={longName(name)}><PaintedName {name} color={look.nameColor} /></svelte:element>
         {/if}
         {#if look.paint}<span class="sr-only" id="{hint}-paint">Opens a preview of the paint {clean(look.paint.name)}.</span>{/if}
       </div>
@@ -245,6 +246,7 @@
   .cos { position: relative; display: inline-flex; align-items: center; max-width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-btn);
     background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; transition: background-color var(--fast); }
   .cos::after { content: ''; position: absolute; inset: -9px -4px; }
+  @media (hover: none) and (pointer: coarse) { .cos::after { inset: -11px -11px; } } /* 44px to hit, the look unchanged */
   .cos:active { opacity: .6; transition: none; }
   .cos:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
   @media (hover: hover) { .cos:hover { background: var(--surface-hover); box-shadow: 0 0 0 3px var(--surface-hover); } }

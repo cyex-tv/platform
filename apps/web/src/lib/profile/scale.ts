@@ -40,3 +40,6 @@ export function byName<T extends { name: string }>(items: readonly T[], q: strin
   const t = q.trim().toLowerCase();
   return t ? items.filter((i) => i.name.toLowerCase().includes(t)) : [...items];
 }
+
+/** The full name for a title, when the name is long enough to be cut off in the band (shorter ones need no tooltip). */
+export const longName = (name: string, from = 20): string | undefined => (name.length >= from ? name : undefined);

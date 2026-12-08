@@ -29,6 +29,14 @@ describe('the profile header', () => {
     await user.click(screen.getByRole('button', { name: 'Preview badge: Early' }));
     await screen.findByRole('dialog', { name: /^Badge preview/ });
   });
+  it('names a long name in full as the heading title, not a short one', () => {
+    const long = 'a_very_long_display_name_indeed';
+    const { unmount } = render(ProfileHeader, { account: { ...account, id: 'L1', displayName: long }, relation, profile: null, seed: { paint: null, badge: null, nameColor: null } });
+    expect(screen.getByRole('heading', { level: 1 }).getAttribute('title')).toBe(long);
+    unmount();
+    mount({ paint: null, badge: null, nameColor: null });
+    expect(screen.getByRole('heading', { level: 1 }).hasAttribute('title')).toBe(false);
+  });
   it('has nothing to click without a paint or a badge', () => {
     mount({ paint: null, badge: null, nameColor: null });
     expect(screen.queryByRole('button', { name: /quietoak/ })).toBeNull();
