@@ -49,6 +49,7 @@ describe('redeem codes', () => {
     expect(codeProblem('ABC')).toMatch(/too short/);
     expect(codeProblem('A'.repeat(80))).toMatch(/too long/);
     expect(codeProblem('SAMPLE_CODE')).toMatch(/letters and numbers/);
+    expect(codeProblem('AB$')).toMatch(/letters and numbers/);
     expect(codeProblem('SAMPLECODE0001')).toBeNull();
   });
   it('knows a plausible code', () => {

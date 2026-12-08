@@ -45,9 +45,9 @@ export function plausibleCode(normalised: string): boolean {
 export function codeProblem(normalised: string): string | null {
   if (!normalised) return 'Enter a code.';
   if (plausibleCode(normalised)) return null;
+  if (/[^A-Z0-9]/.test(normalised)) return 'Codes use only letters and numbers. Check for typos and try again.';
   if (normalised.length < CODE_MIN) return 'That code is too short. Check for typos and try again.';
-  if (normalised.length > CODE_MAX) return `That code is too long. Codes are up to ${CODE_MAX} characters.`;
-  return 'Codes use only letters and numbers. Check for typos and try again.';
+  return `That code is too long. Codes are up to ${CODE_MAX} characters.`;
 }
 
 /** A code as shown while typing: upper case, spaces turned into dashes. Nothing is dropped. */
