@@ -1,6 +1,6 @@
 <script lang="ts">
   // The code creator (codes.manage or codes.create, ADR 0047 and 0059), laid out like the cyex deck's New code
-  // form: small cards on the left (Code, Gives, Valid, For staff) and, from 880px, a sticky side on the right
+  // form: small cards on the left (Code, Gives, Valid, For staff) and, from 900px, a sticky side on the right
   // with a live preview of the code as the person will see it and Cancel / Create under it. Narrower, the
   // preview comes first, then the cards, and the buttons stick to the foot of the dialog.
   //   Code: generated codes (a length of 6 to 12 as a slider and a number, how many, an optional prefix that
@@ -669,7 +669,7 @@
   .fa { order: 3; margin: 0 -16px; }
   .fa .ui-btn.primary { flex: 1 1 auto; }
   .fa-err { flex-basis: 100%; margin: 0; }
-  @media (min-width: 880px) {
+  @media (min-width: 900px) {
     .body.cc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); align-items: start; column-gap: 20px; padding-bottom: 16px; }
     .cc-h { grid-column: 1 / -1; }
     .qs { grid-column: 1; grid-row: 2; }
