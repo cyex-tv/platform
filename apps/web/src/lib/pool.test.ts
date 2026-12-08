@@ -55,3 +55,14 @@ describe('pool', () => {
     await expect(p.run(async () => 1)).rejects.toBeDefined();
   });
 });
+
+describe('a task that throws before returning a promise', () => {
+  it('rejects its own run and frees its slot for the next', async () => {
+    const p = pool(1);
+    const bad = p.run((() => {
+      throw new Error('sync');
+    }) as unknown as () => Promise<number>);
+    await expect(bad).rejects.toThrow('sync');
+    await expect(p.run(async () => 2)).resolves.toBe(2);
+  });
+});

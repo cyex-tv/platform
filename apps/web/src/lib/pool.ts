@@ -24,7 +24,9 @@ export function pool(limit = 4): Pool {
         const start = () => {
           if (signal.aborted) return reject(signal.reason);
           active++;
-          task(signal)
+          // A task that throws before returning a promise still frees its slot.
+          Promise.resolve()
+            .then(() => task(signal))
             .then(resolve, reject)
             .finally(() => {
               active--;
