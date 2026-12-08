@@ -828,7 +828,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Cosmetics",
         "bad_dimensions",
         "Invalid picture dimensions.",
-        "A badge or paint picture outside the allowed dimensions or aspect ratio, or an emote wider than 4:1 or taller than 1:3 (422).",
+        "A badge or paint picture outside the allowed dimensions or aspect ratio, or an emote wider than 4:1 or taller than 1:8 (422).",
     ),
     e(
         "Cosmetics",

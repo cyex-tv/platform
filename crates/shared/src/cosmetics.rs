@@ -238,6 +238,16 @@ pub struct AccountCosmetics {
     pub name_color: Option<String>,
 }
 
+/// Every badge and paint an account owns, for anyone to see on its profile (owner rule
+/// 2026/12/07): what is collected, not how or since when.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CosmeticCollection {
+    pub account_id: String,
+    pub badges: Vec<Badge>,
+    pub paints: Vec<Paint>,
+}
+
 /// An account's cosmetics: what it owns and what it shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -330,8 +340,9 @@ pub struct EntitlementPage {
 pub struct CreateBadge {
     /// 1 to 32 characters, unique.
     pub name: String,
-    /// 1 to 64 characters.
-    pub tooltip: String,
+    /// Up to 64 characters. Left out or empty: the badge's name.
+    #[serde(default)]
+    pub tooltip: Option<String>,
     /// A ready badge image from `POST /v1/cosmetics/images`.
     pub image_id: String,
     /// Only a subscriber can show it (ADR 0047). Default false.

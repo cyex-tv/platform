@@ -13,7 +13,7 @@ export type EditorLimits = {
   minDelayMs: number;
   /** Width / height at most (4, so 4:1). */
   maxAspect: number;
-  /** Height / width at most (3, so 1:3). */
+  /** Height / width at most (8, so 1:8). */
   maxTall: number;
   /** Width × height × frames at most (the API's decoding cap); null: none. */
   maxTotalPixels: number | null;
@@ -27,7 +27,7 @@ export const EDITOR_LIMITS: EditorLimits = {
   maxFrames: 1000,
   minDelayMs: 20,
   maxAspect: 4,
-  maxTall: 3,
+  maxTall: 8,
   maxTotalPixels: 100_000_000,
   maxDurationMs: null,
 };
@@ -143,7 +143,7 @@ export function checkRules(o: Output, l: EditorLimits): Rule[] {
   return rules;
 }
 
-/** A shape as a ratio, the long side over 1: `2,5:1` wide, `1:3` tall. */
+/** A shape as a ratio, the long side over 1: `2,5:1` wide, `1:8` tall. */
 export function ratioText(w: number, h: number): string {
   const r = w / h;
   const n = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',');

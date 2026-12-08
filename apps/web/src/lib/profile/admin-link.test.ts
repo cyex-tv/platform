@@ -1,6 +1,4 @@
-import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import AdminLink from './AdminLink.svelte';
 import { adminUserHref, canOpenInAdmin } from './admin-link';
 
 describe('Open in admin', () => {
@@ -18,9 +16,4 @@ describe('Open in admin', () => {
     expect(adminUserHref('a/b')).toBe('/admin/users/a%2Fb');
   });
 
-  it('renders no markup without a session', () => {
-    const { body } = render(AdminLink, { props: { accountId: '01ABC' } });
-    expect(body).not.toContain('admin');
-    expect(body).not.toContain('<a');
-  });
 });

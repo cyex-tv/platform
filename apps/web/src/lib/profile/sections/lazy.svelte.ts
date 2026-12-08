@@ -55,13 +55,15 @@ export function loadSection(key: LazyKey): Promise<void> {
 }
 
 /** What shows for a section: the key of its chunk, or null for the page's own Uploaded emotes. */
-export function lazyKeyFor(section: SectionKey, view: { mine: boolean; canProfile: boolean; manage: boolean; signedIn: boolean; staff?: boolean }): LazyKey | null {
+export function lazyKeyFor(section: SectionKey, view: { mine: boolean; canProfile: boolean; manage: boolean; signedIn: boolean; staff?: boolean; grant?: boolean }): LazyKey | null {
   switch (section) {
     case 'overview': return 'overview';
     case 'standing': return 'standing';
     case 'active': return 'active';
     case 'sets': return 'sets';
-    case 'cosmetics': return view.canProfile ? 'picker' : 'shown';
+    // The picker for whoever may change what the account shows: the owner, editors with PROFILE,
+    // and staff with cosmetics.grant; everyone else sees what it owns.
+    case 'cosmetics': return view.canProfile || view.grant ? 'picker' : 'shown';
     case 'account': return view.mine && view.signedIn ? 'account' : fallback(view);
     case 'editors': return view.mine ? 'editors' : view.staff ? 'staffEditors' : fallback(view);
     case 'notifications': return view.mine ? 'notifications' : fallback(view);

@@ -25,7 +25,7 @@ pub struct MediaLimits {
     /// How many times as wide as tall a picture may be (emotes 4, badges 1, paints 8); null for
     /// no rule at upload.
     pub max_aspect: Option<i32>,
-    /// How many times as tall as wide a picture may be (emotes 3, so 1:3); null for no rule at
+    /// How many times as tall as wide a picture may be (emotes 8, so 1:8); null for no rule at
     /// upload (badges and paints have their own shape rules).
     pub max_tall: Option<i32>,
     /// The most frames a second (emotes 50; null for the others). Frames shown for under

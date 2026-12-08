@@ -819,6 +819,17 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "platform": "TWITCH", "userIds": [OWNER] }),
     )
     .await;
+    let data = c
+        .op(
+            As::Nobody,
+            "CosmeticCollection",
+            json!({ "accountId": tid }),
+        )
+        .await;
+    c.check(
+        data["cosmeticCollection"]["badges"].is_array(),
+        format!("CosmeticCollection: {data}"),
+    );
     c.op(
         As::Nobody,
         "AccountCosmetics",

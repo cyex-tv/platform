@@ -36,7 +36,10 @@ const hold = async (el: Element) => {
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 };
 
-beforeEach(() => gqlMock.fn.mockClear());
+beforeEach(() => {
+  gqlMock.fn.mockReset();
+  gqlMock.fn.mockImplementation(async () => ({}));
+});
 
 describe('the picker on your own profile', () => {
   it('equips on a click, with no question', async () => {
@@ -184,6 +187,9 @@ describe('the picker on an account you edit', () => {
 describe('the Cosmetics tab as seen by someone who is not an editor', () => {
   it('opens the preview of the paint and of the badge', async () => {
     const user = userEvent.setup();
+    // The owned lists come back empty here, so each preview button is the worn one's.
+    gqlMock.fn.mockImplementation((async (q: unknown) =>
+      /cosmeticCollection/.test(String(q)) ? { cosmeticCollection: { accountId: 'pub1', badges: [], paints: [] } } : {}) as any);
     render(ShownCosmetics, { accountId: 'pub1', name: 'quietoak', seed: { paint: paint('P1', 'Sunset'), badge: badge('B1', 'Early'), nameColor: null } as any });
     await user.click(await screen.findByRole('button', { name: 'Preview paint: Sunset' }));
     const panel = await screen.findByRole('dialog', { name: /^Paint preview/ });

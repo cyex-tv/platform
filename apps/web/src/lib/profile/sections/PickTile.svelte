@@ -206,7 +206,8 @@
   .on .dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); }
   .opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .lb { display: grid; min-width: 0; line-height: 1.3; }
-  .lb > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Long names take a second line instead of being cut (Subscriber - 1 Year 3 Months). */
+  .lb > bdi { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .paint { font-size: var(--t-ui); }
   .locked .main { cursor: not-allowed; }
   /* A disabled radio swallows its clicks in some browsers: let a click on a locked tile reach the label, which opens the preview. */

@@ -111,9 +111,9 @@ async fn bad_inputs_answer_their_rule() {
     let stops1 = json!([{ "at": 0.0, "color": "#ff0000" }]);
     let cases: Vec<(&str, &str, Value, &str)> = vec![
         (
-            "updateBadge: empty tooltip",
-            "mutation($id: String!) { updateBadge(id: $id, input: { tooltip: \"\" }) { id } }",
-            json!({ "id": badge }),
+            "updateBadge: tooltip over 64",
+            "mutation($id: String!, $t: String!) { updateBadge(id: $id, input: { tooltip: $t }) { id } }",
+            json!({ "id": badge, "t": "t".repeat(65) }),
             "bad_tooltip",
         ),
         (
