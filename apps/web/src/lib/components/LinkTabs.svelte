@@ -6,6 +6,7 @@
   // row too narrow for every label (not a phone) only the current tab keeps its words and the rest
   // turn into a tooltip. Whether the labelled row fits is measured, so a wide row keeps its words.
   //   <LinkTabs label="lumen_fox's profile" items={[{ href, label, icon, count, current }]} />
+  import { untrack } from 'svelte';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import { arrowNav } from '$lib/shell/rail';
 
@@ -24,7 +25,8 @@
     // The row only, never the page: scrollIntoView could move the window too.
     const left = a.offsetLeft - el.offsetLeft;
     if (left < el.scrollLeft || left + a.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, left - 16);
-    edges();
+    // Untracked: the fades change as the reader scrolls, and that must not pull the row back.
+    untrack(edges);
   });
 
   // Edge fades: a soft mask on a side only while the row can scroll further that way.
