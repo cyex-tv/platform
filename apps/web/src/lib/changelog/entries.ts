@@ -15,6 +15,20 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-08-codes',
+    date: '2026-12-08',
+    title: 'Shareable codes',
+    items: [
+      'Redeem codes are shorter and in one piece, without dashes. Older codes still work.',
+      'A /redeem?code= link fills in the code for you; nothing is redeemed until you press Redeem.',
+    ],
+    staff: [
+      'A new code creator with a live preview of the code.',
+      'New codes are kept encrypted, and staff with the new Reveal codes permission can show them again.',
+      'API callers can no longer send lengths over 12 or custom codes with dashes.',
+    ],
+  },
+  {
     id: '2026-12-07-profile-cosmetics',
     date: '2026-12-07',
     title: 'See every badge someone owns',
