@@ -45,6 +45,7 @@
   import { approveFailure, blockedReason, decisionOf, partsOf, settle, step, toEnd, tooWideForPersonal, withheld, after, approvalsInput, type Action, type Approvals, type Decision, type Mode, type Reviewer } from '$lib/admin/queue';
   import { actionOfKey, allOf, asksReason, reasonArg, reasonOrNone, verdictDone, verdictLabel, verdictsFor } from '$lib/admin/review/actions';
   import { facetOptions, originFilter } from '$lib/admin/review/origin';
+  import { popoverOpen } from '$lib/components/popover-open';
   import { keptFilters, loadFilters, loadView, restoredFilters, saveFilters, saveView, type View } from '$lib/admin/review/view';
   import FocusView from '$lib/admin/review/FocusView.svelte';
   import QueueGrid from '$lib/admin/review/QueueGrid.svelte';
@@ -109,7 +110,8 @@
     if (restored || !session.me) return;
     restored = true;
     const back = restoredFilters(page.url.searchParams, loadFilters(me), resolved);
-    if (back) void go(back, true);
+    // A page in the address stays (go() would drop it).
+    if (back) void go({ ...back, page: page.url.searchParams.get('page') }, true);
   });
   // Resolved shows its decision list whatever the choice.
   const view = $derived<View | 'resolved'>(resolved ? 'resolved' : chosen);
@@ -285,19 +287,11 @@
     }
   }
 
-  function popoverOpen() {
-    try {
-      return !!document.querySelector('[popover]:not([popover="manual"]):popover-open');
-    } catch {
-      return false;
-    }
-  }
-
   function onkeydown(ev: KeyboardEvent) {
     if (ev.defaultPrevented || !items.length) return;
     const openDialog = document.querySelector('dialog[open]');
     if (openDialog && !openDialog.hasAttribute('data-drawer')) return;
-    // A popover (filters, sort) open: the keys are its, not the queue's. The toast stacks are manual popovers and don't count.
+    // A popover (Filters) open: the keys are its, not the queue's.
     if (popoverOpen()) return;
     const t = ev.target as HTMLElement | null;
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'a' && !resolved && !t?.closest(TYPING)) {

@@ -16,6 +16,7 @@
   import { typing } from '$lib/shell/search';
   import { notify } from '$lib/tool/notices.svelte';
   import { copyKey } from '$lib/components/emote/copy-key';
+  import { popoverOpen } from '$lib/components/popover-open';
 
   let { data } = $props();
 
@@ -71,9 +72,9 @@
 
   const name = $derived(e ? clean(e.name) : '');
 
-  // C copies this page's link (not while typing, with a modifier, or with a dialog open).
+  // C copies this page's link (not while typing, with a modifier, or with a dialog or menu open).
   async function onkey(ev: KeyboardEvent) {
-    if (!e || !copyKey(ev, typing(ev.target), !!document.querySelector('dialog[open]'))) return;
+    if (!e || !copyKey(ev, typing(ev.target), !!document.querySelector('dialog[open]') || popoverOpen())) return;
     ev.preventDefault();
     if (await copy(page.url.origin + page.url.pathname)) notify('Link copied');
     else notify('Couldn’t copy', true);
