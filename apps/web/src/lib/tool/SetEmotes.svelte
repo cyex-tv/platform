@@ -26,7 +26,7 @@
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
   import SetSort from '$lib/sets/SetSort.svelte';
-  import { sortMembers, type SetSort as Sort } from '$lib/sets/sort';
+  import { sortMembers, sortWhenLoaded, type SetSort as Sort } from '$lib/sets/sort';
   import { SET_PAGE, appendPage, pagesAfter, pagesFor, type MemberChange } from './set-paging';
 
   type Member = SetEmotesQuery['setEmotes']['items'][number];
@@ -151,11 +151,14 @@
     return !!m && (alias !== m.name || zeroWidth !== m.zeroWidth);
   });
   const aliasFor = $derived(clean(byId.get(editing ?? '')?.emote.name ?? ''));
-  // View only: the sort changes the order drawn here, never what is saved.
+  // View only: the sort changes the order drawn here, never what is saved. It waits until every
+  // emote is loaded: sorting part of the set would put the wrong ones first.
   let sortBy = $state<Sort>('default');
+  const shownSort = $derived(sortWhenLoaded(sortBy, items.length, total));
+  const allLoaded = $derived(items.length >= total);
   /** An emote as this set shows it: its set name when renamed, zero-width as set here. */
   const tiles = $derived<CardEmote[]>(
-    sortMembers(items, sortBy).map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, flags: { ...m.emote.flags, zeroWidth: m.zeroWidth } })),
+    sortMembers(items, shownSort).map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, flags: { ...m.emote.flags, zeroWidth: m.zeroWidth } })),
   );
 
   function edit(m: Member) {
@@ -320,7 +323,7 @@
     <h2 class="lbl" bind:this={heading} tabindex="-1">In this set</h2>
     <span class="cap ui-mono"><Capacity {used} {capacity} /></span>
     <span class="mtr"><Meter used={used} capacity={capacity} /></span>
-    <SetSort class="ui-input sort" value={sortBy} onchange={(by) => (sortBy = by)} />
+    <SetSort class="ui-input sort" value={shownSort} disabled={!allLoaded} title={allLoaded ? undefined : 'Load every emote to sort them'} onchange={(by) => (sortBy = by)} />
     <label class="find">
       <Icon name="search" size={15} />
       <input class="ui-input filter" type="search" bind:value={filter} placeholder="Filter this set…" aria-label="Filter emotes in this set" />

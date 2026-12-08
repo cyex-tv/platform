@@ -26,6 +26,11 @@ export function sortMembers<T extends Member>(items: readonly T[], by: SetSort):
   return out.sort((a, b) => (by === 'newest' ? time(b) - time(a) : time(a) - time(b)));
 }
 
+/** The sort that applies to a list loaded in pages: the chosen one once every member is loaded, else the loaded order. */
+export function sortWhenLoaded(by: SetSort, loaded: number, total: number): SetSort {
+  return loaded >= total ? by : 'default';
+}
+
 function isSort(v: unknown): v is SetSort {
   return SET_SORTS.some((s) => s.value === v);
 }
