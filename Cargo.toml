@@ -30,6 +30,8 @@ base64 = "0.22"
 bytes = "1"
 # Redeem codes stored revealable (ADR 0059): an AEAD, pure Rust. The nonce comes from `getrandom`.
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+# The codes key's decoded bytes are wiped once the cipher holds them (ADR 0059); the cipher wipes its own copy on drop.
+zeroize = { version = "1", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dotenvy = "0.15"
 # Gzip for the cached public reads. Already in the tree through `png`.

@@ -10,6 +10,7 @@ use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
 
 /// The environment variable the key is read from.
 pub const ENV: &str = "CYEX_TV_CODES_KEY";
@@ -27,45 +28,53 @@ impl std::fmt::Debug for CodesKey {
 }
 
 impl CodesKey {
-    pub fn new(bytes: [u8; 32]) -> Self {
-        Self {
-            cipher: ChaCha20Poly1305::new(Key::from_slice(&bytes)),
-        }
+    pub fn new(mut bytes: [u8; 32]) -> Self {
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&bytes));
+        // The cipher keeps (and on drop wipes) its own copy; this one goes now.
+        bytes.zeroize();
+        Self { cipher }
     }
 
     /// 32 bytes as 64 hex digits or as base64 (standard or URL-safe, padded or not).
     pub fn parse(raw: &str) -> Result<Self, String> {
         let raw = raw.trim();
-        let bytes = if raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
-            (0..32)
-                .map(|i| u8::from_str_radix(&raw[i * 2..i * 2 + 2], 16))
-                .collect::<Result<Vec<u8>, _>>()
-                .map_err(|_| format!("{ENV} isn't valid hex"))?
-        } else {
-            let engines = [
-                &base64::engine::general_purpose::STANDARD,
-                &base64::engine::general_purpose::STANDARD_NO_PAD,
-                &base64::engine::general_purpose::URL_SAFE,
-                &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-            ];
-            engines
-                .iter()
-                .find_map(|e| e.decode(raw).ok())
-                .ok_or_else(|| format!("{ENV} must be 32 bytes as base64 or 64 hex digits"))?
-        };
-        let bytes: [u8; 32] = bytes
-            .try_into()
-            .map_err(|_| format!("{ENV} must be exactly 32 bytes"))?;
-        Ok(Self::new(bytes))
+        let bytes: Zeroizing<Vec<u8>> = Zeroizing::new(
+            if raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+                (0..32)
+                    .map(|i| u8::from_str_radix(&raw[i * 2..i * 2 + 2], 16))
+                    .collect::<Result<Vec<u8>, _>>()
+                    .map_err(|_| format!("{ENV} isn't valid hex"))?
+            } else {
+                let engines = [
+                    &base64::engine::general_purpose::STANDARD,
+                    &base64::engine::general_purpose::STANDARD_NO_PAD,
+                    &base64::engine::general_purpose::URL_SAFE,
+                    &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+                ];
+                engines
+                    .iter()
+                    .find_map(|e| e.decode(raw).ok())
+                    .ok_or_else(|| format!("{ENV} must be 32 bytes as base64 or 64 hex digits"))?
+            },
+        );
+        let key: Zeroizing<[u8; 32]> = Zeroizing::new(
+            bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| format!("{ENV} must be exactly 32 bytes"))?,
+        );
+        Ok(Self::new(*key))
     }
 
     /// The key from `source` (the environment in `main`): `None` when unset or empty, an error
     /// when set but not 32 bytes.
     pub fn from_source(source: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
-        match source(ENV) {
-            Some(v) if !v.trim().is_empty() => Self::parse(&v).map(Some),
-            _ => Ok(None),
+        // The text is wiped too once parsed, set or not.
+        let raw = Zeroizing::new(source(ENV).unwrap_or_default());
+        if raw.trim().is_empty() {
+            return Ok(None);
         }
+        Self::parse(&raw).map(Some)
     }
 
     /// Seals a code for the row `id`.
