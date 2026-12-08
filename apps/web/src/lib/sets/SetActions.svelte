@@ -98,7 +98,7 @@
   async function act(a: SetAction) {
     if (!menu) return;
     const { set, origin } = menu;
-    close(a.kind === 'copy' || a.kind === 'active');
+    close(a.kind === 'copy' || a.kind === 'copy-id' || a.kind === 'active');
     switch (a.kind) {
       case 'rename':
         onrename?.(set.id);
@@ -106,6 +106,11 @@
       case 'copy': {
         const ok = await copy(setLink(page.url.origin, set.id));
         notify(ok ? 'Set link copied.' : 'Couldn’t copy the link.', !ok);
+        return;
+      }
+      case 'copy-id': {
+        const ok = await copy(set.id);
+        notify(ok ? 'Set ID copied.' : 'Couldn’t copy the ID.', !ok);
         return;
       }
       case 'active':

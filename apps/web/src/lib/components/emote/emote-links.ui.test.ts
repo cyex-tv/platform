@@ -61,3 +61,17 @@ describe('Copy image link', () => {
     expect(screen.getByRole('button', { name: /^copy link$/i })).toBeTruthy();
   });
 });
+
+describe('More → Copy emote ID and Copy name', () => {
+  it('copy the id and the name, each with its own copied label', async () => {
+    const user = userEvent.setup();
+    render(EmoteActions, { emoteId: 'E1', name: 'fern yawn', picture: picture(false), addable: false, reportable: false });
+    await user.click(screen.getByRole('button', { name: /more/i }));
+    await user.click(screen.getByRole('button', { name: 'Copy emote ID' }));
+    expect(await navigator.clipboard.readText()).toBe('E1');
+    expect(await screen.findByRole('button', { name: 'ID copied' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Copy name' }));
+    expect(await navigator.clipboard.readText()).toBe('fern yawn');
+    expect(await screen.findByRole('button', { name: 'Name copied' })).toBeTruthy();
+  });
+});

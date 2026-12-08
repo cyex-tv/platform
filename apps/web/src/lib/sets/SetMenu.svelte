@@ -1,6 +1,6 @@
 <script lang="ts">
   // A set's menu (right-click, the ⋯ button, Shift+F10 or the context-menu key on a set): Rename,
-  // Copy link, Set active on <channel> (each channel of the owner you change), Change capacity,
+  // Copy link, Copy set ID, Set active on <channel> (each channel of the owner you change), Change capacity,
   // Open the set page or its editor, Delete. What it offers is what the API lets you do
   // (set-menu.ts); until that is known only Copy link and Open show, with a quiet loading row.
   // Placed at the pointer (or under the button), kept 8px inside the window, in the top layer.
@@ -107,6 +107,7 @@
     <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'rename' })}><Icon name="pencil" size={14} /><span>Rename</span></button>
   {/if}
   <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy' })}><Icon name="link" size={14} /><span>Copy link</span></button>
+  <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy-id' })}><Icon name="copy" size={14} /><span>Copy set ID</span></button>
   {#if rights?.channels.length}
     <hr />
     {#each rights.channels as c (c.platform + c.platformChannelId)}

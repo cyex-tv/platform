@@ -22,6 +22,7 @@ export type MenuRights = {
 export type SetAction =
   | { kind: 'rename' }
   | { kind: 'copy' }
+  | { kind: 'copy-id' }
   | { kind: 'active'; platform: string; platformChannelId: string; login: string }
   | { kind: 'capacity' }
   | { kind: 'page' }
