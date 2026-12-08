@@ -217,7 +217,7 @@
   {/if}
   {#if canOpenInAdmin(session.me)}
     <!-- Staff: straight to this account's admin page, from every tab. -->
-    <IconButton icon="wrench" label="Open in admin" size="s" variant="outline" href={adminUserHref(data.id)} />
+    <IconButton icon="wrench" label="Open in admin" size="m" variant="outline" href={adminUserHref(data.id)} />
   {/if}
   {#if relation.mine}
     <a class="btn btn-s" href="/me/settings"><Icon name="settings" size={15} />Settings</a>
