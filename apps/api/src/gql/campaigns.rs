@@ -122,7 +122,8 @@ impl CampaignMutation {
     }
 
     /// Imports a trigger rule from its JSON: makes it, or replaces the rule with its `id` (its
-    /// fires stay). `bad_rule` lists every problem as `path: reason`. Needs `campaigns.manage`.
+    /// fires stay). `bad_rule` lists every problem as `path: reason`; `rule_in_use` when a rule
+    /// that has fired would change its event or what it gives. Needs `campaigns.manage`.
     async fn import_campaign_rule(&self, ctx: &Context<'_>, json: String) -> Result<CampaignRule> {
         let caller = caller(ctx)?;
         campaign_rules::import(state(ctx), caller, &json)
@@ -143,9 +144,8 @@ impl CampaignMutation {
             .map_err(api_error)
     }
 
-    /// Deletes a trigger rule and its fires: people it opened a campaign for who haven't
-    /// claimed it lose the offer, unless another rule opens it. False when it didn't exist.
-    /// Needs `campaigns.manage`.
+    /// Deletes a trigger rule that never fired; one that has is refused with `rule_in_use`
+    /// (switch it off instead). False when it didn't exist. Needs `campaigns.manage`.
     async fn delete_campaign_rule(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
         let caller = caller(ctx)?;
         campaign_rules::delete(state(ctx), caller, &id)

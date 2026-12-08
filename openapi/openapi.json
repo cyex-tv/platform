@@ -3423,6 +3423,7 @@
           "bad_title",
           "bad_body",
           "bad_rule",
+          "rule_in_use",
           "bad_permissions",
           "unknown_permission",
           "role_name_taken",
@@ -4722,6 +4723,12 @@
             "group": "Shop",
             "meaning": "That campaign trigger rule can't be used.",
             "when": "Importing a trigger rule that isn't valid JSON, breaks the rule schema or names no campaign (400). The message lists each problem as `path: reason`; `validateCampaignRule` returns them as a list."
+          },
+          {
+            "code": "rule_in_use",
+            "group": "Shop",
+            "meaning": "That campaign trigger rule has already given rewards.",
+            "when": "Deleting a trigger rule that has fired (turn it off instead), or importing over one that has fired with a different event or reward (make a new rule) (400)."
           },
           {
             "code": "bad_permissions",

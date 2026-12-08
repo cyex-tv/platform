@@ -11,9 +11,6 @@ use uuid::Uuid;
 
 use crate::error::DbResult;
 
-/// The rule the hard-coded emote-import trigger became (seeded by the migration).
-pub const SEEDED_RULE: &str = "emote-import";
-
 #[derive(Clone, Debug, PartialEq, FromRow)]
 pub struct RuleRow {
     pub id: String,
@@ -161,8 +158,14 @@ pub async fn fired_count(conn: &mut PgConnection, rule: &str, account: Uuid) -> 
     .unwrap_or(0))
 }
 
+/// The trigger whose old condition still opens its campaigns next to the rules' fires: the
+/// account imported at least one emote of its own (ADR 0060). It covers imports that no rule saw
+/// (an API without rules during a rolling deploy, a backfill that was lost).
+const LEGACY_IMPORT: &str = "emote_import";
+
 /// Whether a rule opening campaign `campaign` (by its id, or by its `trigger`) fired for the
-/// account. Fires count whether the rule is on now or not.
+/// account. Fires count whether the rule is on now or not. A campaign with the trigger
+/// `emote_import` also opens for any account that imported an emote, as before the rules.
 pub async fn opens(
     conn: &mut PgConnection,
     account: Uuid,
@@ -173,24 +176,37 @@ pub async fn opens(
         "SELECT EXISTS (SELECT 1 FROM campaign_rule_fires f
                           JOIN campaign_rules r ON r.id = f.rule_id
                          WHERE f.account_id = $1
-                           AND (r.gives_campaign = $2 OR r.gives_trigger = $3))",
+                           AND (r.gives_campaign = $2 OR r.gives_trigger = $3))
+             OR ($3 = $4 AND EXISTS (SELECT 1 FROM emote_imports i
+                                       JOIN emote_import_items it ON it.import_id = i.id
+                                      WHERE i.account_id = $1 AND it.outcome = 'imported'))",
     )
     .bind(account)
     .bind(campaign)
     .bind(trigger)
+    .bind(LEGACY_IMPORT)
     .fetch_one(conn)
     .await?)
 }
 
-/// Per campaign: the accounts its rules fired for.
+/// Per campaign: the accounts it is open to (its rules fired for them, or, for `emote_import`
+/// campaigns, they imported an emote), each counted once.
 pub async fn opened_counts(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, i64>> {
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT c.id, count(DISTINCT f.account_id)
-           FROM campaigns c
-           JOIN campaign_rules r ON r.gives_campaign = c.id OR r.gives_trigger = c.trigger
-           JOIN campaign_rule_fires f ON f.rule_id = r.id
-          GROUP BY c.id",
+        "WITH opened AS (
+             SELECT c.id AS campaign_id, f.account_id
+               FROM campaigns c
+               JOIN campaign_rules r ON r.gives_campaign = c.id OR r.gives_trigger = c.trigger
+               JOIN campaign_rule_fires f ON f.rule_id = r.id
+             UNION
+             SELECT c.id, i.account_id
+               FROM campaigns c
+               JOIN emote_imports i ON c.trigger = $1
+               JOIN emote_import_items it ON it.import_id = i.id AND it.outcome = 'imported'
+         )
+         SELECT campaign_id, count(*) FROM opened GROUP BY campaign_id",
     )
+    .bind(LEGACY_IMPORT)
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().collect())

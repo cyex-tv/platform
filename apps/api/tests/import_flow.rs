@@ -531,6 +531,42 @@ async fn only_your_own_emotes_are_offered_and_imported() {
 }
 
 #[tokio::test]
+async fn a_failing_campaign_rule_never_fails_the_import() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    // Every fire fails (ADR 0060): the seeded rule on `emotes.imported` errors for each emote.
+    {
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        sqlx::query(
+            "ALTER TABLE campaign_rule_fires ADD CONSTRAINT test_no_fires CHECK (false) NOT VALID",
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let job = w.import(&alice, "SEVEN_TV", Some(&[S_LISTED])).await;
+    assert_eq!(job["state"], "DONE", "{job}");
+    assert_eq!(item(&job, S_LISTED)["outcome"], "IMPORTED", "{job}");
+    let mut conn = bounded("a database connection", w.db.conn()).await;
+    let emotes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM imported_emotes WHERE external_id = $1")
+            .bind(S_LISTED)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(emotes, 1, "the emote came in");
+    let fires: i64 = sqlx::query_scalar("SELECT count(*) FROM campaign_rule_fires")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(fires, 0, "the rule's savepoint was rolled back");
+    drop(conn);
+    finish(w).await;
+}
+
+#[tokio::test]
 async fn seventv_statuses_carry_over() {
     let Some(w) = World::new().await else {
         return;
