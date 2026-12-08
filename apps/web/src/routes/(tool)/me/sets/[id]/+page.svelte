@@ -151,6 +151,8 @@
     }
   }
 
+  /** The name field was left once: only then does an empty name say so (not while it is being retyped). */
+  let nameLeft = $state(false);
   async function rename(e: SubmitEvent) {
     e.preventDefault();
     if (saving || !set || !name.trim() || name.trim() === set.name) return;
@@ -284,10 +286,10 @@
       <PanelBlock title="Name">
         <form class="row" onsubmit={rename}>
           <label class="sr-only" for="set-name">Name</label>
-          <input id="set-name" class="ui-input" bind:value={name} maxlength="100" />
+          <input id="set-name" class="ui-input" bind:value={name} maxlength="100" onblur={() => (nameLeft = true)} aria-invalid={nameLeft && !name.trim() ? 'true' : undefined} />
           <button class="ui-btn secondary" type="submit" disabled={saving || !name.trim() || name.trim() === set.name}>Rename</button>
         </form>
-        {#if !name.trim()}<p class="ui-error" role="alert">Enter a name.</p>{/if}
+        {#if nameLeft && !name.trim()}<p class="ui-error" role="alert">Enter a name.</p>{/if}
       </PanelBlock>
     {/if}
     {#if set.kind === 'PERSONAL'}

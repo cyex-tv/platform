@@ -104,7 +104,8 @@ describe('the code creator', () => {
     expect(sent()).toBeUndefined();
     // The first mistake in the dialog's order: the missing reward (its Add buttons), before the name.
     await vi.waitFor(() => expect(document.activeElement).toBe(d.querySelector('.add button')));
-    for (const e of d.querySelectorAll('.ui-error')) expect(e.getAttribute('role')).toBe('alert');
+    // Focus carries the first mistake; the field errors aren't alerts, so a reader doesn't hear them all at once.
+    for (const e of d.querySelectorAll('.add ~ .ui-error, label + .ui-error, .ui-field .ui-error')) expect(e.getAttribute('role')).toBeNull();
   });
 
   it('sends one generated code of 10 characters by default, with no prefix', async () => {

@@ -444,14 +444,14 @@
                 <input id="cc-amount" class="ui-input num" inputmode="numeric" autocomplete="off" bind:value={amount} aria-invalid={errors.amount ? 'true' : undefined} aria-describedby={errors.amount ? 'cc-amount-p' : undefined} />
                 {@render picks(AMOUNT_PICKS.map((n) => ({ value: String(n), label: count(n) })), String(num(amount)), (v) => (amount = v), 'How many codes')}
               </div>
-              {#if errors.amount}<p class="ui-error" role="alert" id="cc-amount-p">{errors.amount}</p>{/if}
+              {#if errors.amount}<p class="ui-error" id="cc-amount-p">{errors.amount}</p>{/if}
               <label class="ui-check"><input type="checkbox" bind:checked={prefixOn} onchange={(e) => { if (!lengthSet) setLength(defaultLength(e.currentTarget.checked ? prefix.trim().length : 0), false); reveal(e, 'cc-prefix'); }} />Start every code with a prefix</label>
               {#if prefixOn}
                 <div class="ln" transition:slide={fold()}>
                   <input id="cc-prefix" class="ui-input mono pre" type="text" maxlength={PREFIX_MAX} autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Prefix" placeholder="GIFT" value={prefix} oninput={typedPrefix} aria-invalid={errors.prefix ? 'true' : undefined} aria-describedby="cc-prefix-h" />
                   <span class="h" id="cc-prefix-h">Up to {PREFIX_MAX} letters or digits, counted in the length</span>
                 </div>
-                {#if errors.prefix}<p class="ui-error" role="alert">{errors.prefix}</p>{/if}
+                {#if errors.prefix}<p class="ui-error">{errors.prefix}</p>{/if}
               {/if}
             </div>
           {:else}
@@ -483,7 +483,7 @@
                   <span class="unit">days</span>
                   {@render picks(DAY_PICKS.map((n) => ({ value: String(n), label: daysText(n) })), days.trim(), (v) => (days = v), 'Quick picks')}
                 </div>
-                {#if errors.days}<p class="ui-error" role="alert">{errors.days}</p>{/if}
+                {#if errors.days}<p class="ui-error">{errors.days}</p>{/if}
                 <p class="h" id="cc-days-h">{checkout ? 'Given when Paddle confirms the checkout.' : skipNow ? 'Given at once, with no checkout and no renewal.' : 'Added after a running subscription. Redeeming opens a 0$ Polar checkout (a free trial).'}</p>
                 {#if trial}
                   <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={renew} />Auto-renew after the trial</label>
@@ -498,7 +498,7 @@
                   <option value="">Pick a shop item</option>
                   {#each itemChoices as i (i.id)}<option value={i.id}>{clean(i.name)}</option>{/each}
                 </select>
-                {#if errors.item}<p class="ui-error" role="alert">{errors.item}</p>{/if}
+                {#if errors.item}<p class="ui-error">{errors.item}</p>{/if}
               {:else if kind === 'events'}
                 <div class="evs" role="group" aria-label="Events">
                   {#each eventChoices as ev (ev.id)}
@@ -506,7 +506,7 @@
                   {/each}
                 </div>
                 <p class="h">Each gives its set, badges and paints.</p>
-                {#if errors.events}<p class="ui-error" role="alert">{errors.events}</p>{/if}
+                {#if errors.events}<p class="ui-error">{errors.events}</p>{/if}
               {/if}
             </div>
           {/each}
@@ -517,13 +517,13 @@
               {/each}
             </div>
           {/if}
-          {#if errors.gives}<p class="ui-error" role="alert">{errors.gives}</p>{/if}
+          {#if errors.gives}<p class="ui-error">{errors.gives}</p>{/if}
           <div class="gate">
             <label class="ui-check"><input type="checkbox" bind:checked={checkout} onchange={(e) => reveal(e, 'cc-price')} />Redeeming goes through a Paddle checkout first</label>
             {#if checkout}
               <div class="sub" transition:slide={fold()}>
                 <input id="cc-price" class="ui-input mono price" bind:value={priceId} maxlength="68" autocomplete="off" spellcheck="false" placeholder="pri_01h…" aria-label="Paddle price" aria-invalid={errors.price ? 'true' : undefined} />
-                {#if errors.price}<p class="ui-error" role="alert">{errors.price}</p>{/if}
+                {#if errors.price}<p class="ui-error">{errors.price}</p>{/if}
                 <p class="h">The person enters payment details in Paddle’s checkout first; the code gives its rewards once Paddle confirms it. A use is held for an hour while it is open.</p>
               </div>
             {/if}
@@ -543,7 +543,7 @@
               <div class="ln" transition:slide={fold()}>
                 <input id="cc-starts" class="ui-input when" type="datetime-local" bind:value={starts} aria-label="Starts" aria-describedby="cc-zone" aria-invalid={errors.starts ? 'true' : undefined} />
               </div>
-              {#if errors.starts}<p class="ui-error" role="alert">{errors.starts}</p>{/if}
+              {#if errors.starts}<p class="ui-error">{errors.starts}</p>{/if}
             {/if}
           </div>
           <div class="sub">
@@ -553,7 +553,7 @@
                 <input id="cc-expires" class="ui-input when" type="datetime-local" bind:value={expires} oninput={() => (expiryPick = '')} aria-label="Expires" aria-describedby="cc-zone" aria-invalid={errors.expires ? 'true' : undefined} />
                 {@render picks(EXPIRY, expiryPick, pickExpiry, 'Expire after')}
               </div>
-              {#if errors.expires}<p class="ui-error" role="alert">{errors.expires}</p>{/if}
+              {#if errors.expires}<p class="ui-error">{errors.expires}</p>{/if}
             {/if}
           </div>
           <div class="sub">
@@ -563,7 +563,7 @@
               {@render picks(USE_PICKS.map((n) => ({ value: String(n), label: count(n) })), String(num(uses)), (v) => (uses = v), 'Uses per code')}
             </div>
             <p class="h" id="cc-uses-h">Each account can redeem a code once.</p>
-            {#if errors.uses}<p class="ui-error" role="alert">{errors.uses}</p>{/if}
+            {#if errors.uses}<p class="ui-error">{errors.uses}</p>{/if}
           </div>
           <div class="sub">
             <label class="ui-check"><input type="checkbox" bind:checked={maxOn} onchange={(e) => reveal(e, 'cc-max')} />Limit uses over all codes to</label>
@@ -572,7 +572,7 @@
                 <input id="cc-max" class="ui-input num" inputmode="numeric" autocomplete="off" placeholder="50" bind:value={maxUses} aria-label="Total uses" aria-invalid={errors.maxUses ? 'true' : undefined} />
                 <span class="unit">uses</span>
               </div>
-              {#if errors.maxUses}<p class="ui-error" role="alert">{errors.maxUses}</p>{/if}
+              {#if errors.maxUses}<p class="ui-error">{errors.maxUses}</p>{/if}
             {/if}
           </div>
           <div class="sub">
@@ -582,7 +582,7 @@
                 <input id="cc-per" class="ui-input num" inputmode="numeric" autocomplete="off" bind:value={perAccount} aria-label="Codes per account" aria-invalid={errors.perAccount ? 'true' : undefined} />
                 <span class="unit">{num(perAccount) === 1 ? 'code' : 'codes'} of this batch</span>
               </div>
-              {#if errors.perAccount}<p class="ui-error" role="alert">{errors.perAccount}</p>{/if}
+              {#if errors.perAccount}<p class="ui-error">{errors.perAccount}</p>{/if}
             {/if}
           </div>
         </div>
@@ -598,12 +598,12 @@
             <span class="cap">Name</span>
             <input id="cc-name" class="ui-input" bind:value={name} maxlength="64" autocomplete="off" placeholder="Stream giveaway" aria-invalid={errors.name ? 'true' : undefined} />
           </label>
-          {#if errors.name}<p class="ui-error" role="alert">{errors.name}</p>{/if}
+          {#if errors.name}<p class="ui-error">{errors.name}</p>{/if}
           <label class="sub">
             <span class="cap">Note</span>
             <input id="cc-note" class="ui-input" bind:value={note} maxlength="500" autocomplete="off" placeholder="Optional" aria-invalid={errors.note ? 'true' : undefined} />
           </label>
-          {#if errors.note}<p class="ui-error" role="alert">{errors.note}</p>{/if}
+          {#if errors.note}<p class="ui-error">{errors.note}</p>{/if}
         </div>
       </section>
     </div>
