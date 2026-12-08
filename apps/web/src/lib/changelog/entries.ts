@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-08-subscriber-months',
+    date: '2026-12-08',
+    title: 'Month badges from day one',
+    items: [
+      'Your 1 month subscriber badge comes the moment you subscribe, the 2 months one when your first month is up, and so on.',
+    ],
+  },
+  {
     id: '2026-12-08-link-previews',
     date: '2026-12-08',
     title: 'Better link previews',

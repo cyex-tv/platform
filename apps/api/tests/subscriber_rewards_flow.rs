@@ -815,7 +815,7 @@ async fn hidden_items_stay_out_of_the_hub_lists_and_the_ladder_shows_two_steps()
     drop(conn);
     assert_eq!(audits, 2);
 
-    // A subscriber with a month and a bit.
+    // A subscriber 40 days in: month 2 by the steps' count (ADR 0061).
     let r = w
         .gql(
             &staff,
@@ -836,7 +836,7 @@ async fn hidden_items_stay_out_of_the_hub_lists_and_the_ladder_shows_two_steps()
     .await;
     let p = w.gql(&fan, PROGRESS, json!({})).await;
     let p = &p["data"]["mySubscriberProgress"];
-    assert_eq!(p["months"], 1, "{p}");
+    assert_eq!(p["months"], 2, "{p}");
     assert_eq!(p["reachedStep"], 1, "{p}");
     assert_eq!(p["nextStep"], 3, "{p}");
     // This month: the every-subscriber reward without the hidden founder badge, and step 1.
