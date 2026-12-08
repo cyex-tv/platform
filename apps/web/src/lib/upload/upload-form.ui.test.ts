@@ -1,7 +1,7 @@
 // The upload dialog's form (owner, 2026/11/22): one image, a name and tags, the two flags a
 // creator sets (Overlaying and Private; no Unlisted, no NSFW), the rules box, Discard and Upload
 // on the left; a large drop zone with Browse files and our limits on the right.
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import UploadDropHarness from '../test/UploadDropHarness.svelte';
@@ -98,8 +98,40 @@ describe('upload form drops', () => {
     render(UploadDropHarness);
     await drop(document.querySelector('.drop')!, [png()]);
     await fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
     expect(name().value).toBe('');
     expect(screen.getByRole('button', { name: 'Browse files' })).toBeTruthy();
+  });
+});
+
+describe('upload form guards and hints', () => {
+  it('Discard asks before clearing a picked image', async () => {
+    render(UploadDropHarness);
+    await drop(document.querySelector('.drop')!, [png()]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(name().value).toBe('cat');
+    await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
+    expect(name().value).toBe('');
+  });
+
+  it('hints, without blocking, when the picture is under 32 px tall', async () => {
+    const real = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = (async () => ({ width: 20, height: 20, close() {} })) as unknown as typeof createImageBitmap;
+    try {
+      render(UploadDropHarness);
+      await drop(document.querySelector('.drop')!, [png()]);
+      expect((await screen.findByTestId('small-note')).textContent).toMatch(/only 20 px tall.*still upload/);
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      globalThis.createImageBitmap = real;
+    }
+  });
+
+  it('says the name limit when pasted text reaches it', async () => {
+    render(UploadDropHarness);
+    expect(screen.queryByText('Up to 100 characters.')).toBeNull();
+    await fireEvent.input(name(), { target: { value: 'a'.repeat(100) } });
+    expect(screen.getByText('Up to 100 characters.')).toBeTruthy();
   });
 });
 
