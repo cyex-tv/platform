@@ -22,6 +22,7 @@ export const ENTRIES: Entry[] = [
       'Redeem codes are shorter and in one piece, without dashes. Older codes still work.',
       'A /redeem?code= link fills in the code for you; nothing is redeemed until you press Redeem.',
       'Picking a badge no longer takes off your paint, and picking a paint no longer takes off your badge.',
+      'Each profile tab has its own address, like /users/<id>/sets, so you can link straight to it. Old links still work.',
     ],
     staff: [
       'A new code creator with a live preview of the code.',
