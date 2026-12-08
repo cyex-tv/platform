@@ -1203,6 +1203,96 @@ async fn all_cosmetics_is_a_computed_source_that_leaves_other_sources_alone() {
 }
 
 #[tokio::test]
+async fn all_cosmetics_lifts_every_lock() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("41").await;
+    let crest = w.badge(&owner, "Crest").await;
+    let reward = w.badge(&owner, "Reward").await;
+    let aurora = w.paint(&owner, "Aurora").await;
+    for (kind, id) in [("BADGE", &crest), ("PAINT", &aurora)] {
+        let r = w
+            .gql(
+                Some(&owner),
+                &format!(
+                    "mutation($id: String!) {{ setCosmeticRequiresSubscription(kind: {kind}, id: $id, required: true) }}"
+                ),
+                json!({ "id": id }),
+            )
+            .await;
+        assert_eq!(r["data"]["setCosmeticRequiresSubscription"], true, "{r}");
+    }
+    // Held through a subscriber reward, without a running subscription.
+    let mut conn = w.db.conn().await;
+    sqlx::query(
+        "INSERT INTO badge_entitlements (account_id, badge_id, source) VALUES ($1, $2, 'subscriber')",
+    )
+    .bind(fan.id)
+    .bind(ids::from_text(&reward).unwrap())
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    const LOCKS: &str = "{ myCosmetics { subscribed lockedBadgeIds lockedPaintIds } }";
+
+    // Without the flag, the subscriber-only ones and the reward are locked.
+    w.grant(&owner, &fan, "BADGE", &crest).await;
+    w.grant(&owner, &fan, "PAINT", &aurora).await;
+    let r = w.gql(Some(&fan), LOCKS, json!({})).await;
+    assert_eq!(r["data"]["myCosmetics"]["subscribed"], false, "{r}");
+    let mut locked: Vec<String> =
+        serde_json::from_value(r["data"]["myCosmetics"]["lockedBadgeIds"].clone()).unwrap();
+    locked.sort();
+    let mut want = vec![crest.clone(), reward.clone()];
+    want.sort();
+    assert_eq!(locked, want, "{r}");
+    let r = w
+        .gql(Some(&fan), SELECT_BOTH, json!({ "b": crest, "p": aurora }))
+        .await;
+    assert_eq!(code(&r), "subscription_required", "{r}");
+
+    // With it, nothing is locked: every one can be picked and shows in chat, with no subscription.
+    w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": true }))
+        .await;
+    let r = w.gql(Some(&fan), LOCKS, json!({})).await;
+    assert_eq!(r["data"]["myCosmetics"]["subscribed"], false, "{r}");
+    assert_eq!(r["data"]["myCosmetics"]["lockedBadgeIds"], json!([]), "{r}");
+    assert_eq!(r["data"]["myCosmetics"]["lockedPaintIds"], json!([]), "{r}");
+    for badge in [&reward, &crest] {
+        let r = w
+            .gql(Some(&fan), SELECT_BOTH, json!({ "b": badge, "p": aurora }))
+            .await;
+        assert_eq!(
+            r["data"]["selectCosmetics"]["badgeId"],
+            badge.as_str(),
+            "{r}"
+        );
+        assert_eq!(
+            r["data"]["selectCosmetics"]["paintId"],
+            aurora.as_str(),
+            "{r}"
+        );
+    }
+    let r = w.gql(None, LOOKUP, json!({ "ids": ["41"] })).await;
+    assert_eq!(
+        r["data"]["userCosmetics"],
+        json!([{ "platformUserId": "41", "badgeId": crest, "paintId": aurora }]),
+        "{r}"
+    );
+
+    // Off again: the picks are kept but show as none until they subscribe.
+    w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": false }))
+        .await;
+    let r = w.gql(None, LOOKUP, json!({ "ids": ["41"] })).await;
+    let shown = &r["data"]["userCosmetics"][0];
+    assert_eq!(shown["badgeId"], Value::Null, "{r}");
+    assert_eq!(shown["paintId"], Value::Null, "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn selections_are_only_of_owned_cosmetics() {
     let Some(w) = World::new().await else {
         return;
