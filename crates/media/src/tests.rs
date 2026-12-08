@@ -1006,12 +1006,14 @@ mod encoding {
     #[test]
     fn the_files_are_byte_for_byte_what_they_were_made_one_size_at_a_time() {
         // Made by the code that made every size in turn on one thread (before the sizes ran side
-        // by side): the same names in the same order, the same bytes.
+        // by side): the same names in the same order, the same bytes. A file whose bytes differ
+        // between platforms (libwebp picks other SIMD paths on Linux) lists each, split by `|`:
+        // the Windows value first, then the Linux one.
         const MADE_IN_TURN: [&str; 28] = [
             "badge 1x.webp c68e6f3e836a818c",
             "badge 2x.webp e447a14707b3c2a8",
             "badge 4x.webp 6a102be6de956b0e",
-            "badge 256.webp 79233e80b570e3d6",
+            "badge 256.webp 79233e80b570e3d6|a6bf799f872217a7",
             "badge original.webp ed1bb1a34e6a13e4",
             "badge 1x_static.webp 4b5d5a399bcc6d55",
             "badge 2x_static.webp 4bcd6eb7d9276b3c",
@@ -1038,7 +1040,13 @@ mod encoding {
             "emote 4x.avif 1b1a633fddbc89c3",
         ];
         let got = golden_files();
-        assert_eq!(got, MADE_IN_TURN, "{got:#?}");
+        let same = got.len() == MADE_IN_TURN.len()
+            && got.iter().zip(MADE_IN_TURN).all(|(file, want)| {
+                let (name, hashes) = want.rsplit_once(' ').unwrap();
+                file.rsplit_once(' ')
+                    .is_some_and(|(n, h)| n == name && hashes.split('|').any(|w| w == h))
+            });
+        assert!(same, "{got:#?}");
     }
 
     /// `run` on this thread as if the machine had `cores` cores.
