@@ -488,7 +488,8 @@
   /* One control height in the bar: the field, Filters and the target button are --tb-h tall. */
   .toolbar { --tb-h: var(--ctl-s, 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 16px; }
   .sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-  .find { flex: 1 1 120px; min-width: 120px; max-width: 420px; }
+  /* Wide enough for its placeholder: with both rails open the buttons wrap under it instead. */
+  .find { flex: 1 1 220px; min-width: 220px; max-width: 420px; }
   .find :global(.search input) { height: var(--tb-h); }
   /* Touch: inputs are 44px tall (app.css), so the buttons beside the field are too. */
   :global(html[data-input='touch']) .toolbar { --tb-h: 44px; }
