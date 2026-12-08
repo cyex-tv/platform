@@ -796,20 +796,22 @@ async fn every_site_operation_runs_against_the_real_api() {
     }
     c.op(os, "MyCosmetics", json!({})).await;
     c.op(fs, "MyCosmetics", json!({ "accountId": tid })).await;
-    let data = c
-        .op(
-            os,
-            "SelectCosmetics",
-            json!({ "badgeId": badge, "paintId": paint }),
-        )
-        .await;
+    // A paint, then a badge: each operation sends one field, and the other pick stays.
+    c.op(os, "SelectPaint", json!({ "paintId": paint })).await;
+    let data = c.op(os, "SelectBadge", json!({ "badgeId": badge })).await;
+    c.check(
+        data["selectCosmetics"]["badgeId"] == badge.as_str()
+            && data["selectCosmetics"]["paintId"] == paint.as_str(),
+        format!("SelectBadge keeps the paint: {data}"),
+    );
+    let data = c.op(os, "SelectPaint", json!({ "paintId": paint })).await;
     c.check(
         data["selectCosmetics"]["badgeId"] == badge.as_str(),
-        format!("SelectCosmetics: {data}"),
+        format!("SelectPaint keeps the badge: {data}"),
     );
     c.op(
         fs,
-        "SelectCosmetics",
+        "SelectBadge",
         json!({ "badgeId": badge, "ownerId": tid }),
     )
     .await;

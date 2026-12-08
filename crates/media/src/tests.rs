@@ -959,6 +959,240 @@ mod encoding {
     }
 
     #[test]
+    fn the_sizes_made_side_by_side_come_out_the_same_every_time() {
+        // Every size on its own thread, the frames decoded ahead: the WebP files don't depend on
+        // which thread got there first.
+        let file = noise_gif(72, 20, 20);
+        let names = |e: &crate::encode::Encoded| -> Vec<(String, Vec<u8>)> {
+            e.webp
+                .iter()
+                .map(|v| (v.name.clone(), v.bytes.clone()))
+                .collect()
+        };
+        let once = quick_transcode(&file, &quick(512 * 1024)).unwrap();
+        let again = quick_transcode(&file, &quick(512 * 1024)).unwrap();
+        assert_eq!(names(&once), names(&again));
+    }
+
+    /// FNV-1a of a file's bytes.
+    fn fnv(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        })
+    }
+
+    /// Every file of three pictures, by name and hash.
+    fn golden_files() -> Vec<String> {
+        let digest = |out: &Encoded| -> Vec<String> {
+            out.webp
+                .iter()
+                .chain(&out.avif)
+                .map(|v| format!("{} {:016x}", v.name, fnv(&v.bytes)))
+                .collect()
+        };
+        let mut files = Vec::new();
+        // An animated badge: light and full-rate sizes, the master and the original.
+        let badge = quick_transcode(&noise_gif(72, 20, 20), &quick(512 * 1024)).unwrap();
+        files.extend(digest(&badge).into_iter().map(|f| format!("badge {f}")));
+        // A still badge.
+        let still = quick_transcode(&png(40, 40), &quick(512 * 1024)).unwrap();
+        files.extend(digest(&still).into_iter().map(|f| format!("still {f}")));
+        // An animated emote, with its animated AVIF.
+        let emote = transcode(&noise_gif(32, 6, 40), &Limits::default()).unwrap();
+        files.extend(digest(&emote).into_iter().map(|f| format!("emote {f}")));
+        files
+    }
+
+    #[test]
+    fn the_files_are_byte_for_byte_what_they_were_made_one_size_at_a_time() {
+        // Made by the code that made every size in turn on one thread (before the sizes ran side
+        // by side): the same names in the same order, the same bytes. A file whose bytes differ
+        // between platforms (libwebp picks other SIMD paths on Linux) lists each, split by `|`:
+        // the Windows value first, then the Linux one.
+        const MADE_IN_TURN: [&str; 28] = [
+            "badge 1x.webp c68e6f3e836a818c",
+            "badge 2x.webp e447a14707b3c2a8",
+            "badge 4x.webp 6a102be6de956b0e",
+            "badge 256.webp 79233e80b570e3d6|a6bf799f872217a7",
+            "badge original.webp ed1bb1a34e6a13e4",
+            "badge 1x_static.webp 4b5d5a399bcc6d55",
+            "badge 2x_static.webp 4bcd6eb7d9276b3c",
+            "badge 4x_static.webp d8a839858a2ca620",
+            "badge 256_static.webp 4dba4d6e239963cf",
+            "badge original_static.webp 7b97e2e49225362b",
+            "badge 256_static.avif fd24034539d37ac4",
+            "still 1x.webp 16484808063077a3",
+            "still 2x.webp 61811fbf4fb46338",
+            "still 4x.webp e51608ccb85f3dce",
+            "still 256.webp ead719b84d0bfe11",
+            "still original.webp d68db905d787dc34",
+            "emote 1x.webp 6bc5a7afc5773534",
+            "emote 2x.webp 6bc5a7afc5773534",
+            "emote 3x.webp 6bc5a7afc5773534",
+            "emote 4x.webp 6bc5a7afc5773534",
+            "emote 1x_static.webp c9b55b0667e0ff8f",
+            "emote 2x_static.webp c9b55b0667e0ff8f",
+            "emote 3x_static.webp c9b55b0667e0ff8f",
+            "emote 4x_static.webp c9b55b0667e0ff8f",
+            "emote 1x.avif 1b1a633fddbc89c3",
+            "emote 2x.avif 1b1a633fddbc89c3",
+            "emote 3x.avif 1b1a633fddbc89c3",
+            "emote 4x.avif 1b1a633fddbc89c3",
+        ];
+        let got = golden_files();
+        let same = got.len() == MADE_IN_TURN.len()
+            && got.iter().zip(MADE_IN_TURN).all(|(file, want)| {
+                let (name, hashes) = want.rsplit_once(' ').unwrap();
+                file.rsplit_once(' ')
+                    .is_some_and(|(n, h)| n == name && hashes.split('|').any(|w| w == h))
+            });
+        assert!(same, "{got:#?}");
+    }
+
+    /// `run` on this thread as if the machine had `cores` cores.
+    fn with_cores<T>(cores: usize, run: impl FnOnce() -> T) -> T {
+        use crate::encode::hooks::CORES;
+        CORES.with(|n| n.set(Some(cores)));
+        let out = run();
+        CORES.with(|n| n.set(None));
+        out
+    }
+
+    #[test]
+    fn the_files_are_the_same_on_any_number_of_cores() {
+        // The cores change how many threads work and how a 256 px animated AVIF's tiles are
+        // shared out, never a byte: a 256 px animated AVIF is cut into 4 tiles on one core as on
+        // sixteen.
+        let file = apng(256, 256, 6);
+        let make = || {
+            let out = crate::encode::transcode_with_avif_budget(
+                &file,
+                &Limits::badge(),
+                &quick(4 * 1024 * 1024),
+                crate::encode::ANIMATED_AVIF_MAX_PIXELS,
+            )
+            .unwrap();
+            out.webp
+                .iter()
+                .chain(&out.avif)
+                .map(|v| (v.name.clone(), fnv(&v.bytes)))
+                .collect::<Vec<_>>()
+        };
+        let many = with_cores(16, make);
+        assert!(many.iter().any(|(n, _)| n == "256.avif"), "{many:?}");
+        assert_eq!(with_cores(1, make), many);
+        // And the pinned files too.
+        assert_eq!(with_cores(1, golden_files), golden_files());
+    }
+
+    /// Passes made on this thread by `run`.
+    fn passes_of<T>(run: impl FnOnce() -> T) -> (T, u32) {
+        use crate::encode::hooks::PASSES;
+        PASSES.with(|n| n.set(0));
+        let out = run();
+        (out, PASSES.with(std::cell::Cell::get))
+    }
+
+    /// `run` with the first pass not looking ahead: every pass made in turn, as before.
+    fn without_look_ahead<T>(run: impl FnOnce() -> T) -> T {
+        use crate::encode::hooks::LOOK_AHEAD;
+        LOOK_AHEAD.with(|on| on.set(false));
+        let out = run();
+        LOOK_AHEAD.with(|on| on.set(true));
+        out
+    }
+
+    #[test]
+    fn a_pass_known_to_be_over_is_skipped_with_the_same_answer() {
+        use crate::encode::check_animated_scales;
+        let file = noise_gif(72, 20, 20);
+        let refuse = || quick_transcode(&file, &quick(64));
+        // Over at every pass: the first pass's copies of the chat sizes say so, and the two later
+        // passes aren't made. The refusal is word for word the one the passes made in turn give.
+        let (ahead, made) = passes_of(refuse);
+        let (in_turn, made_in_turn) = passes_of(|| without_look_ahead(refuse));
+        assert_eq!((made, made_in_turn), (1, 3));
+        let Err(MediaError::TooLarge(message)) = &ahead else {
+            panic!("refused: {ahead:?}");
+        };
+        assert_eq!(ahead.as_ref().err(), in_turn.as_ref().err());
+        assert!(message.contains("even at 20 fps"), "{message}");
+        assert!(message.contains("KB at 18 px"), "{message}");
+
+        // Fitting only at 20 fps: the files are the ones the passes made in turn give.
+        let free = quick_transcode(&file, &quick(512 * 1024)).unwrap();
+        let at_25 = free.webp.iter().find(|v| v.name == "4x.webp").unwrap();
+        let tight = quick(at_25.bytes.len() - 1);
+        let names = |e: &Encoded| -> Vec<(String, Vec<u8>)> {
+            e.webp
+                .iter()
+                .chain(&e.avif)
+                .map(|v| (v.name.clone(), v.bytes.clone()))
+                .collect()
+        };
+        let fitted = quick_transcode(&file, &tight).unwrap();
+        let fitted_in_turn = without_look_ahead(|| quick_transcode(&file, &tight)).unwrap();
+        assert_eq!(names(&fitted), names(&fitted_in_turn));
+
+        // The upload check makes one size, and looks ahead from its second pass.
+        let (checked, made) =
+            passes_of(|| check_animated_scales(&file, &Limits::badge(), &quick(64)));
+        let (checked_in_turn, made_in_turn) = passes_of(|| {
+            without_look_ahead(|| check_animated_scales(&file, &Limits::badge(), &quick(64)))
+        });
+        assert_eq!((made, made_in_turn), (2, 3));
+        assert_eq!(checked, checked_in_turn);
+        let Err(MediaError::TooLarge(checked)) = checked else {
+            panic!("refused at upload");
+        };
+        assert!(checked.contains("KB at 72 px"), "{checked}");
+    }
+
+    #[test]
+    fn a_size_that_fails_mid_way_stops_the_pass_with_its_error() {
+        use crate::encode::hooks::FAIL_AT;
+        let file = noise_gif(72, 20, 20);
+        // The third size (72 px) fails at its fifth frame.
+        FAIL_AT.with(|f| f.set(Some((2, 4))));
+        let out = quick_transcode(&file, &quick(512 * 1024));
+        FAIL_AT.with(|f| f.set(None));
+        let Err(MediaError::Encode(message)) = out else {
+            panic!("failed: {out:?}");
+        };
+        assert!(message.contains("on purpose"), "{message}");
+        // Nothing is left over: the next run makes every file.
+        assert!(quick_transcode(&file, &quick(512 * 1024)).is_ok());
+    }
+
+    #[test]
+    fn a_cancel_inside_the_pass_stops_it() {
+        use std::sync::atomic::AtomicBool;
+
+        use crate::encode::hooks::CANCEL_AT;
+        use crate::encode::{Profile, transcode_cancellable};
+        let file = noise_gif(72, 20, 20);
+        // Chat sizes only, so the debug build stays quick.
+        let profile = Profile {
+            master: Some(72),
+            large: &[],
+            original: None,
+            ..Profile::BADGE
+        };
+        // Mid-way through the frames, and on the last one (caught after the frames, before the
+        // AVIF and the still files are finished).
+        for at in [3, 19] {
+            CANCEL_AT.with(|c| c.set(Some(at)));
+            let flag = AtomicBool::new(false);
+            let out = transcode_cancellable(&file, &Limits::badge(), &profile, &flag);
+            CANCEL_AT.with(|c| c.set(None));
+            assert!(
+                matches!(out, Err(MediaError::Cancelled)),
+                "at {at}: {out:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_picture_made_before_the_ladder_is_not_complete() {
         use crate::encode::Profile;
         let b = Profile::BADGE;

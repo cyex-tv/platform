@@ -284,8 +284,11 @@ export function cosmeticsAnswer(q, v, session, admin) {
     const owned = ownedIds(who);
     const sel = (C_SELECTED[who] ??= { badgeId: null, paintId: null });
     const next = { ...sel };
-    if ('badgeId' in v) next.badgeId = v.badgeId || null;
-    if ('paintId' in v) next.paintId = v.paintId || null;
+    // As the API: a field is changed when the operation names it; a declared variable that
+    // isn't sent reads as null (so an operation naming both clears the one left out).
+    const named = (f) => new RegExp(`\b${f}\s*:`).test(q);
+    if (named('badgeId')) next.badgeId = v.badgeId || null;
+    if (named('paintId')) next.paintId = v.paintId || null;
     if ((next.badgeId && !owned.BADGE.includes(next.badgeId)) || (next.paintId && !owned.PAINT.includes(next.paintId)))
       return err('You can only show cosmetics the account owns.', 'not_owned');
     // A subscriber-only pick needs a subscription (ADR 0047); a field left out is never refused.
