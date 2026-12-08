@@ -60,6 +60,14 @@ function seen(err: ApiError): ApiError {
 
 /** How long a GraphQL call may take before it counts as unanswered. */
 export const GQL_TIMEOUT_MS = 20_000;
+/**
+ * The same during a server-side render: the API's own statement timeout is 5 s, so a page waiting
+ * longer is waiting on an API in trouble, and holding the visitor's request that long piles them
+ * up on the web server. They get the "didn't answer" page with Try again sooner instead.
+ */
+export const SSR_GQL_TIMEOUT_MS = 8_000;
+/** The deadline for one call from here. */
+const gqlDeadline = (): number => (browser ? GQL_TIMEOUT_MS : SSR_GQL_TIMEOUT_MS);
 /** An upload that sends nothing for this long has stalled. */
 export const UPLOAD_STALL_MS = 30_000;
 /** After the last byte is sent, the API gets this long to answer (it checks the picture, a second or two), as long as a stall. */
@@ -82,7 +90,7 @@ export async function gql<TResult, TVariables>(
   let response: Response;
   // One deadline for the whole call, body included: a server that never answers ends in the
   // shared "cyex.tv didn't answer" problem with Try again, not in a skeleton that never goes.
-  const signal = AbortSignal.timeout(GQL_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(gqlDeadline());
   try {
     response = await fetcher(`${apiUrl()}/v1/gql`, {
       method: 'POST',
@@ -160,7 +168,7 @@ export async function gqlPublic<TResult, TVariables>(
     return `${apiUrl()}/v1/gql?${params}`;
   };
   const once = async (withText: boolean): Promise<Response> => {
-    const signal = AbortSignal.timeout(GQL_TIMEOUT_MS);
+    const signal = AbortSignal.timeout(gqlDeadline());
     try {
       const response = await fetcher(address(withText), { method: 'GET', credentials: 'omit', signal });
       // Read the body here, inside this call's deadline.
@@ -182,7 +190,7 @@ export async function gqlPublic<TResult, TVariables>(
     // Not JSON: answerOf says so below.
   }
   if (miss) response = await once(true);
-  return answerOf<TResult>(response, AbortSignal.timeout(GQL_TIMEOUT_MS));
+  return answerOf<TResult>(response, AbortSignal.timeout(gqlDeadline()));
 }
 
 /** `back` when it is a path on this site; otherwise `/`. Rejects `//host`, backslash and control-character (tab, newline) forms that browsers read as another host. */
