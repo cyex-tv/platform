@@ -1846,14 +1846,21 @@ export type MyCosmeticsQueryVariables = Exact<{
 
 export type MyCosmeticsQuery = { myCosmetics: { badgeId: string | null, paintId: string | null, subscribed: boolean, subscriptionEndsAt: string | null, lockedBadgeIds: Array<string>, lockedPaintIds: Array<string>, rewardBadgeIds: Array<string>, rewardPaintIds: Array<string>, account: { id: string, displayName: string, avatar: string | null }, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } };
 
-export type SelectCosmeticsMutationVariables = Exact<{
+export type SelectBadgeMutationVariables = Exact<{
   badgeId?: string | null | undefined;
+  ownerId?: string | null | undefined;
+}>;
+
+
+export type SelectBadgeMutation = { selectCosmetics: { badgeId: string | null, paintId: string | null } };
+
+export type SelectPaintMutationVariables = Exact<{
   paintId?: string | null | undefined;
   ownerId?: string | null | undefined;
 }>;
 
 
-export type SelectCosmeticsMutation = { selectCosmetics: { badgeId: string | null, paintId: string | null } };
+export type SelectPaintMutation = { selectCosmetics: { badgeId: string | null, paintId: string | null } };
 
 export type CosmeticImageQueryVariables = Exact<{
   id: string;
@@ -6667,14 +6674,22 @@ fragment PaintFields on Paint {
     ...CosmeticImageFields
   }
 }`) as unknown as TypedDocumentString<MyCosmeticsQuery, MyCosmeticsQueryVariables>;
-export const SelectCosmeticsDocument = new TypedDocumentString(`
-    mutation SelectCosmetics($badgeId: String, $paintId: String, $ownerId: String) {
-  selectCosmetics(badgeId: $badgeId, paintId: $paintId, ownerId: $ownerId) {
+export const SelectBadgeDocument = new TypedDocumentString(`
+    mutation SelectBadge($badgeId: String, $ownerId: String) {
+  selectCosmetics(badgeId: $badgeId, ownerId: $ownerId) {
     badgeId
     paintId
   }
 }
-    `) as unknown as TypedDocumentString<SelectCosmeticsMutation, SelectCosmeticsMutationVariables>;
+    `) as unknown as TypedDocumentString<SelectBadgeMutation, SelectBadgeMutationVariables>;
+export const SelectPaintDocument = new TypedDocumentString(`
+    mutation SelectPaint($paintId: String, $ownerId: String) {
+  selectCosmetics(paintId: $paintId, ownerId: $ownerId) {
+    badgeId
+    paintId
+  }
+}
+    `) as unknown as TypedDocumentString<SelectPaintMutation, SelectPaintMutationVariables>;
 export const CosmeticImageDocument = new TypedDocumentString(`
     query CosmeticImage($id: String!) {
   cosmeticImage(id: $id) {

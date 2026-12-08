@@ -15,7 +15,7 @@
   import { NO_FILTER, badgeFacts, countOf, huesOf, monthsOf, paintFacts, passes, type Filter } from '$lib/cosmetics/filters';
   import { loadOwned, picked, type Owned } from '$lib/cosmetics/store.svelte';
   import { clean, iso } from '$lib/format';
-  import { SELECT_COSMETICS } from '$lib/queries';
+  import { SELECT_BADGE, SELECT_PAINT } from '$lib/queries';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { loader } from '$lib/tool/loader.svelte';
@@ -61,8 +61,11 @@
     saving = true;
     queue = queue.then(async () => {
       try {
-        const vars = kind === 'badge' ? { badgeId: id ?? '' } : { paintId: id ?? '' };
-        await gql(SELECT_COSMETICS, { ...vars, ownerId: mine ? null : accountId });
+        // One operation per field: the API reads a declared variable that isn't sent as null, so
+        // an operation naming both would clear the other pick.
+        const ownerId = mine ? null : accountId;
+        if (kind === 'badge') await gql(SELECT_BADGE, { badgeId: id ?? '', ownerId });
+        else await gql(SELECT_PAINT, { paintId: id ?? '', ownerId });
         // Picking is its own feedback (the radio and the preview change): no toast.
       } catch (e) {
         if (mineSeq === latest[kind] && L.data) L.set(set(L.data, before));

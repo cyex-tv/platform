@@ -21,6 +21,7 @@ export const ENTRIES: Entry[] = [
     items: [
       'Redeem codes are shorter and in one piece, without dashes. Older codes still work.',
       'A /redeem?code= link fills in the code for you; nothing is redeemed until you press Redeem.',
+      'Picking a badge no longer takes off your paint, and picking a paint no longer takes off your badge.',
     ],
     staff: [
       'A new code creator with a live preview of the code.',

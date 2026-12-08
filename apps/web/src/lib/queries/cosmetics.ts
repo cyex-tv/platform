@@ -183,9 +183,20 @@ export const MY_COSMETICS = graphql(`
   }
 `);
 
-export const SELECT_COSMETICS = graphql(`
-  mutation SelectCosmetics($badgeId: String, $paintId: String, $ownerId: String) {
-    selectCosmetics(badgeId: $badgeId, paintId: $paintId, ownerId: $ownerId) {
+// One operation per field: a declared variable that isn't sent reads as null on the API, so an
+// operation naming both fields would clear the one not being changed.
+export const SELECT_BADGE = graphql(`
+  mutation SelectBadge($badgeId: String, $ownerId: String) {
+    selectCosmetics(badgeId: $badgeId, ownerId: $ownerId) {
+      badgeId
+      paintId
+    }
+  }
+`);
+
+export const SELECT_PAINT = graphql(`
+  mutation SelectPaint($paintId: String, $ownerId: String) {
+    selectCosmetics(paintId: $paintId, ownerId: $ownerId) {
       badgeId
       paintId
     }
