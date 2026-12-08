@@ -12,7 +12,7 @@
   import Meter from '$lib/components/Meter.svelte';
   import { ApiError, gql } from '$lib/api';
   import type { SetEmotesQuery } from '$lib/gql/graphql';
-  import { REMOVE_SET_EMOTE, SET_EMOTES, UPDATE_SET_EMOTE } from '$lib/queries';
+  import { ADD_SET_EMOTE, REMOVE_SET_EMOTE, SET_EMOTES, UPDATE_SET_EMOTE } from '$lib/queries';
   import { nameProblem } from '$lib/rules';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import LoadMore from '$lib/components/LoadMore.svelte';
@@ -263,15 +263,28 @@
     if (e.clientX === 0 && e.clientY === 0 && indexOf(e.target as Element) >= 0) e.preventDefault();
   }
 
+  let settleUntil = 0;
+  async function undoRemove(m: Member) {
+    try {
+      await gql(ADD_SET_EMOTE, { setId, emoteId: m.emote.id, input: { name: m.name, zeroWidth: m.zeroWidth } });
+      await onchange({ kind: 'add', id: m.emote.id, name: m.name });
+      await read(true);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   async function remove(m: Member, viaKeyboard = false) {
     const id = m.emote.id;
-    if (removing.has(id)) return;
+    // One remove at a time, and a beat after it: the grid closes the gap under the pointer, so a
+    // double-click would otherwise remove the emote that slid into place.
+    if (removing.size || Date.now() < settleUntil) return;
     removing = new Set([...removing, id]);
     // Focus goes to the row that takes this one's place (the next, or the last), not the page.
     const at = tiles.findIndex((t) => t.id === id);
     try {
       await gql(REMOVE_SET_EMOTE, { setId, emoteId: id });
-      notify(`${iso(m.name)} removed.`);
+      notify(`${iso(m.name)} removed.`, false, { ms: 6000, action: { label: 'Undo', run: () => void undoRemove(m) } });
       items = items.filter((x) => x.emote.id !== id);
       total = Math.max(0, total - 1);
       removedSince += 1;
@@ -288,6 +301,7 @@
     } catch (err) {
       fail(err);
     } finally {
+      settleUntil = Date.now() + 500;
       const left = new Set(removing);
       left.delete(id);
       removing = left;
@@ -347,7 +361,7 @@
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" /></svg>
             </button>
             <button class="ui-icon danger" type="button" tabindex="-1" aria-label="Remove {iso(m.name)}" title="Remove"
-              aria-disabled={removing.has(m.emote.id) ? 'true' : undefined} onclick={() => remove(m)}>
+              aria-disabled={removing.size ? 'true' : undefined} onclick={() => remove(m)}>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
             </button>
           {/if}

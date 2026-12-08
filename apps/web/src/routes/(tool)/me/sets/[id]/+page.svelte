@@ -14,6 +14,7 @@
   import FactRows from '$lib/components/FactRows.svelte';
   import MeFrame from '$lib/profile/MeFrame.svelte';
   import Capacity from '$lib/components/Capacity.svelte';
+  import { target as setStore } from '$lib/components/browse/target.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { ApiError, gql } from '$lib/api';
@@ -126,6 +127,10 @@
   let sinceRead: MemberChange[] = [];
   function track(change: MemberChange) {
     sinceRead.push(change);
+    // The rail's counts (Your sets, 7/1,000) read the shared sets list: keep its member ids in step.
+    const shared = set ? setStore.byId(set.id) : undefined;
+    if (shared && change.kind === 'add') shared.held.add(change.id);
+    else if (shared && change.kind === 'remove') shared.held.delete(change.id);
     members = applyChange(members, change);
   }
   /** The set the lists were asked for. */
@@ -281,6 +286,7 @@
           <input id="set-name" class="ui-input" bind:value={name} maxlength="100" />
           <button class="ui-btn secondary" type="submit" disabled={saving || !name.trim() || name.trim() === set.name}>Rename</button>
         </form>
+        {#if !name.trim()}<p class="ui-error" role="alert">Enter a name.</p>{/if}
       </PanelBlock>
     {/if}
     {#if set.kind === 'PERSONAL'}
