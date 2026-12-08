@@ -1,6 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import { describe, expect, it } from 'vitest';
-import { handle } from './hooks.server';
+import { describe, expect, it, vi } from 'vitest';
+import { handle, handleError } from './hooks.server';
 
 const run = (url: string, response: Response) =>
   handle({
@@ -39,5 +39,28 @@ describe('hooks.server security headers', () => {
     expect((await run('https://cyex.tv/', new Response('ok'))).headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
     const own = new Response('ok', { headers: { 'Strict-Transport-Security': 'max-age=1' } });
     expect((await run('https://cyex.tv/', own)).headers.get('Strict-Transport-Security')).toBe('max-age=1');
+  });
+});
+
+describe('hooks.server handleError', () => {
+  const call = (status: number, error: unknown) =>
+    handleError({ error, event: { route: { id: '/emotes/[id]' }, url: new URL('http://localhost/emotes/1') }, status, message: 'x' } as Parameters<typeof handleError>[0]);
+
+  it('logs the error with the route and a short id, and tells the visitor nothing else', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const boom = new Error('db password is hunter2');
+    const out = (await call(500, boom)) as { message: string };
+    expect(out).toEqual({ message: 'Internal Error' });
+    const [head, logged] = log.mock.calls[0];
+    expect(head).toMatch(/^\[[0-9a-f]{8}\] \/emotes\/\[id\] 500$/);
+    expect(logged).toBe(boom);
+    log.mockRestore();
+  });
+
+  it('answers a missing page plainly without logging it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await call(404, new Error('Not found: /x'))).toEqual({ message: 'Not Found' });
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 });
