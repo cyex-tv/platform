@@ -9,9 +9,8 @@
   import RetryNote from '$lib/components/RetryNote.svelte';
   import Section from '$lib/components/Section.svelte';
   import State from '$lib/components/State.svelte';
-  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { clean, date, dateTime } from '$lib/format';
+  import HubCosmetic from './HubCosmetic.svelte';
+  import { date, dateTime } from '$lib/format';
   import Confirm from '$lib/tool/Confirm.svelte';
   import CampaignOffer from '$lib/campaigns/CampaignOffer.svelte';
   import { cancel, changePlan, keepPlan, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
@@ -177,15 +176,7 @@
           <Section title="This month’s cosmetics" count={p.currentCosmetics.length} lead="Yours while you’re subscribed.">
             <ul class="cos">
               {#each p.currentCosmetics as c (`${c.kind}:${c.id}`)}
-                <li>
-                  {#if c.kind === 'BADGE' && c.badge}
-                    <BadgeIcon badge={c.badge} size={24} /><span class="nm"><bdi>{clean(c.name)}</bdi></span><span class="kind">Badge</span>
-                  {:else if c.paint}
-                    <span class="sw" aria-hidden="true"><Icon name="brush" size={16} /></span><span class="nm"><PaintedName name={c.name} paint={c.paint} /></span><span class="kind">Paint</span>
-                  {:else}
-                    <span class="nm"><bdi>{clean(c.name)}</bdi></span><span class="kind">{c.kind === 'BADGE' ? 'Badge' : 'Paint'}</span>
-                  {/if}
-                </li>
+                <li><HubCosmetic {c} size={24} /></li>
               {/each}
             </ul>
           </Section>
@@ -225,7 +216,4 @@
   .cos { list-style: none; margin: 0; padding: 0; display: grid; }
   .cos li { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--border); font-size: var(--t-ui); }
   .cos li:first-child { border-top: 0; }
-  .sw { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; color: var(--muted); }
-  .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .kind { flex: none; font-size: var(--t-fine); color: var(--muted); }
 </style>

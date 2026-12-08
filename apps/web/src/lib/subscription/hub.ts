@@ -183,12 +183,15 @@ const stepText = (months: number) => (months <= 0 ? 'Every subscriber' : months 
 /**
  * The ladder from the progress the API sends: only two steps ever show. The one you have is
  * `reachedStep` (the every-subscriber step when you are below the first one), the other is
- * `nextStep`. Their cosmetics come from the API with the hidden ones already left out.
+ * `nextStep`. Their cosmetics come from the API with the hidden ones already left out; what
+ * "This month's cosmetics" already shows is not listed again under the step you have.
  */
-export function ladder(p: Pick<HubProgress, 'nextStep' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'>): Ladder {
+export function ladder(p: Pick<HubProgress, 'nextStep' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'> & { currentCosmetics?: CurrentCosmetic[] }): Ladder {
   const months = p.reachedStep ?? 0;
+  const shown = new Set((p.currentCosmetics ?? []).map((c) => `${c.kind}:${c.id}`));
+  const have = p.reachedCosmetics.filter((c) => !shown.has(`${c.kind}:${c.id}`));
   return {
-    have: { months, label: stepText(months), reached: true, cosmetics: p.reachedCosmetics },
+    have: { months, label: stepText(months), reached: true, cosmetics: have },
     next: p.nextStep == null ? null : { months: p.nextStep, label: stepText(p.nextStep), reached: false, cosmetics: p.nextCosmetics },
   };
 }

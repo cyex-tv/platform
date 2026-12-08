@@ -135,6 +135,11 @@ describe('the month ladder', () => {
     expect(ladder(progress({ reachedStep: 0, nextStep: 1 })).have.label).toBe('Every subscriber');
     expect(ladder(progress({ reachedStep: 0, nextStep: 1 })).next?.label).toBe('1 month');
   });
+  it('does not list again under the step you have what this month already shows', () => {
+    const l = ladder({ ...progress({ reachedStep: 0, nextStep: 1, reachedCosmetics: [cos('a'), cos('b')], nextCosmetics: [cos('c')] }), currentCosmetics: [cos('a')] });
+    expect(l.have.cosmetics.map((c) => c.id)).toEqual(['b']);
+    expect(l.next?.cosmetics.map((c) => c.id)).toEqual(['c']);
+  });
   it('has no next row once every step is reached', () => {
     const l = ladder(progress({ months: 20, steps: [0, 12], nextStep: null, reachedStep: 12, reachedCosmetics: [cos('a')] }));
     expect(l.next).toBeNull();

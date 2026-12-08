@@ -35,6 +35,15 @@ export const ENTRIES: Entry[] = [
     staff: ['Accounts with All cosmetics turned on can wear subscriber-only cosmetics without a subscription.'],
   },
   {
+    id: '2026-12-08-subscription-cosmetics',
+    date: '2026-12-08',
+    title: 'Subscription page cosmetics',
+    items: [
+      'Click a badge or paint on the subscription page to see it large, on your own name.',
+      'The month ladder no longer repeats the cosmetics listed under This month’s cosmetics.',
+    ],
+  },
+  {
     id: '2026-12-08-codes',
     date: '2026-12-08',
     title: 'Shareable codes',
