@@ -115,23 +115,23 @@
   .badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-pill);
     background: var(--primary); color: var(--primary-ink); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center;
     font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bg); }
-  .title { margin: 0; font-size: var(--menu-text); font-weight: 600; line-height: 18px; }
-  /* Mark all read: a 24px text button, in the panel's title row and in the sheet's title bar. */
-  .markall { height: 24px; padding: 0 6px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font: inherit;
-    font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: color var(--fast), background-color var(--fast); }
+  .title { margin: 0; font-size: var(--t-nav); font-weight: 600; line-height: 20px; }
+  /* Mark all read: a 32px (--ctl-s) text button, in the panel's title row and in the sheet's title bar. */
+  .markall { height: var(--ctl-s); padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font: inherit;
+    font-size: var(--t-fine); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .markall[aria-disabled='true'] { color: var(--dim); opacity: .55; cursor: default; }
   .markall:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .markall:active:not([aria-disabled='true']) { opacity: .6; transition: none; }
   /* Nothing there, or it couldn't load: one line, 96px. */
   .none { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 96px; margin: 0; padding: 0 12px; color: var(--dim);
-    font-size: var(--menu-text); line-height: 18px; text-align: center; }
-  .retry { height: 24px; padding: 0 6px; border: 0; border-radius: var(--radius); background: none; color: var(--accent-text); font: inherit; font-weight: 500;
+    font-size: var(--t-nav); line-height: 20px; text-align: center; }
+  .retry { height: var(--ctl-s); padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--accent-text); font: inherit; font-weight: 500;
     cursor: pointer; }
   .retry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .phone { border-color: transparent; }
   .phone .badge { top: 0; right: 0; }
-  .all { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 24px; padding: 0 var(--menu-row-pad);
-    border-radius: var(--radius); color: var(--accent-text); font-size: var(--menu-text); font-weight: 500; text-decoration: none;
+  .all { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ctl-s); padding: 0 var(--menu-row-pad);
+    border-radius: var(--radius); color: var(--accent-text); font-size: var(--t-nav); font-weight: 500; text-decoration: none;
     transition: background-color var(--fast); }
   .all:focus-visible { outline-offset: -2px; }
   @media (hover: hover) {

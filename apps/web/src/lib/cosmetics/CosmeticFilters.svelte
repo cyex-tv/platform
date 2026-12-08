@@ -125,14 +125,13 @@
   .sw:active { opacity: .6; transition: none; }
   .sw:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-size: var(--t-small); cursor: pointer; }
-  .line .ui-switch { height: 32px; }
-  .line .ui-switch::before { top: 6px; }
-  .line .ui-switch::after { top: 9px; }
+  .line .ui-switch { --ctl-h: var(--ctl-s); }
   .row { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 8px; }
   .row label { font-size: var(--t-fine); color: var(--muted); }
   .problem { margin: 0; font-size: var(--t-fine); color: var(--red); }
   .sec .ui-check { min-height: 32px; font-size: var(--t-small); }
   .n { margin-right: auto; font-size: var(--t-fine); color: var(--dim); }
+  :global(html[data-input='touch']) .line .ui-switch { --ctl-h: 44px; }
   :global(html[data-input='touch']) .sw { width: 44px; height: 44px; }
   @media (max-width: 719.98px) {
     .row input, .sec select { font-size: 16px; min-height: 44px; }

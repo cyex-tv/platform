@@ -82,15 +82,15 @@
 {/if}
 
 <style>
-  /* Every size here is whole pixels (an 18px line, 40 and 54px rows): a list of fractional rows
+  /* Every size here is whole pixels (a 20px line, 40px rows, 60px for two lines): a list of fractional rows
      has its text snapped differently once it scrolls. */
   .nrow { position: relative; display: flex; }
   .main { flex: 1; min-width: 0; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 10px;
-    min-height: 40px; padding: 9px 32px 9px var(--menu-row-pad); border: 0; border-radius: var(--radius); background: none; color: var(--muted);
-    font: inherit; font-size: var(--menu-text); line-height: 18px; text-align: left; text-decoration: none; cursor: pointer;
+    min-height: 40px; padding: 10px 36px 10px var(--menu-row-pad); border: 0; border-radius: var(--radius); background: none; color: var(--muted);
+    font: inherit; font-size: var(--t-nav); line-height: 20px; text-align: left; text-decoration: none; cursor: pointer;
     transition: background-color var(--fast); }
   /* A fixed 20px box for the icon, an emote or an avatar: nothing moves when the picture arrives, and the
-     row stays as tall as its text (content area 22px). */
+     row stays as tall as its text. */
   .ico { display: grid; place-items: center; width: 20px; height: 20px; color: var(--dim); overflow: hidden; }
   .ico :global(.pic) { width: 20px; height: 20px; object-fit: contain; }
   /* One line, two at most: the whole sentence is the row's tooltip and on the profile tab. */
@@ -102,12 +102,12 @@
   .main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .main:active { opacity: .6; transition: none; }
   .picked .main { background: var(--row-hover); box-shadow: inset 2px 0 0 var(--accent-text); }
-  /* The end slot: always there, 28px, over the row's own right padding. */
-  .end { position: absolute; top: 0; right: 2px; bottom: 0; width: 28px; display: grid; place-items: center; pointer-events: none; }
+  /* The end slot: always there, 32px, over the row's own right padding. */
+  .end { position: absolute; top: 0; right: 4px; bottom: 0; width: var(--ctl-s); display: grid; place-items: center; pointer-events: none; }
   .end > * { grid-area: 1 / 1; }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; transition: opacity var(--fast); }
   .unread .dot { background: var(--accent-text); }
-  .mark { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius); background: none;
+  .mark { display: grid; place-items: center; width: var(--ctl-s); height: var(--ctl-s); padding: 0; border: 0; border-radius: var(--radius); background: none;
     color: var(--muted); cursor: pointer; opacity: 0; pointer-events: auto; transition: opacity var(--fast), color var(--fast), background-color var(--fast); }
   .mark:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; color: var(--text); }
   .mark:active { opacity: .6; transition: none; }
@@ -121,7 +121,7 @@
     .mark:hover { color: var(--text); background: var(--surface-hover); }
   }
   /* Fingers: 48px rows; the dot stays and is the button (44px wide, the row's height). */
-  :global(html[data-input='touch']) .main { min-height: 48px; padding-right: 44px; font-size: var(--t-small); line-height: 20px; }
+  :global(html[data-input='touch']) .main { min-height: 48px; padding-right: 44px; }
   :global(html[data-input='touch']) .ico, :global(html[data-input='touch']) .when { height: 20px; line-height: 20px; }
   :global(html[data-input='touch']) .end { right: 0; width: 44px; }
   :global(html[data-input='touch']) .mark { width: 44px; height: 100%; min-height: 44px; }

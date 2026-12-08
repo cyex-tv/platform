@@ -327,7 +327,7 @@
   .msg :global(.token) { display: inline-block; vertical-align: middle; line-height: 0; user-select: none; -webkit-user-select: none; }
   .msg :global(.inline) { display: block; height: 28px; width: auto; }
   .tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
-  .tool { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--radius-btn);
+  .tool { display: inline-grid; place-items: center; width: var(--ctl-s); height: var(--ctl-s); padding: 0; border: 0; border-radius: var(--radius-btn);
     background: none; color: var(--muted); cursor: pointer; }
   .tool.on { color: var(--text); }
   .tool:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

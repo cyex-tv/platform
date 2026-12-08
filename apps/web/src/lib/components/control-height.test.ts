@@ -171,3 +171,37 @@ describe('one control height', () => {
     expect(src('../../routes/(tool)/admin/audit/+page.svelte')).not.toMatch(/\.filters[^{]*\{[^}]*height:/);
   });
 });
+
+describe('menu rows, small buttons and tabs share the scale', () => {
+  const css = (f: string) => src(f).match(/<style>[\s\S]*<\/style>/)?.[0] ?? '';
+  it('the notification rows are at least 40px at the menu text size (two lines at most), with 32px buttons', () => {
+    const row = css('../account/NotificationRow.svelte');
+    expect(row).toMatch(/\.main \{[^}]*height: 40px;[^}]*font-size: var\(--t-nav\)/);
+    expect(row).toMatch(/line-clamp: 2/);
+    expect(row).toMatch(/\.mark \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+    const bell = css('../account/NotificationBell.svelte');
+    expect(bell).toMatch(/\.markall \{ height: var\(--ctl-s\)/);
+    expect(bell).toMatch(/\.retry \{ height: var\(--ctl-s\)/);
+    expect(bell).not.toMatch(/height: 24px|min-height: 24px/);
+  });
+  it('the tile add and more buttons and the chat tool buttons are --ctl-s', () => {
+    const grid = css('./browse/BrowseGrid.svelte');
+    expect(grid).toMatch(/\.more \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+    expect(grid).toMatch(/\.add \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+    expect(css('./emote/EmoteChatLine.svelte')).toMatch(/\.tool \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+  });
+  it('tabs and switches read the row height; chips are 32px with the button radius', () => {
+    expect(css('./emote/EmoteView.svelte')).toMatch(/\.tabbtn \{[^}]*height: var\(--ctl-h\)/);
+    const tool = src('../../tool.css');
+    expect(tool).toMatch(/\.ui-switch \{[^}]*width: 40px; height: var\(--ctl-h\)/);
+    expect(tool).toMatch(/\.ui-switch::before \{[^}]*top: calc\(50% - 10px\)/);
+    expect(css('./Chip.svelte')).toMatch(/height: 32px[^}]*border-radius: var\(--radius-btn\)/);
+    for (const f of ['../admin/subscribers/StepCard.svelte', '../../routes/(tool)/admin/events/[id]/GiftGoalsTab.svelte']) {
+      expect(css(f)).toMatch(/\.chip \{[^}]*min-height: var\(--ctl-s, 32px\)[^}]*border-radius: var\(--radius-btn\)/);
+    }
+  });
+  it('no 7px paddings are left in the segmented control', () => {
+    expect(css('./Segmented.svelte')).not.toMatch(/7px/);
+  });
+});
+
