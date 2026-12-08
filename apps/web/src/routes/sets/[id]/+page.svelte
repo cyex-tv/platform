@@ -454,8 +454,8 @@
   .find { position: relative; display: block; flex: 0 1 280px; min-width: 0; }
   .find :global(svg) { position: absolute; left: 12px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
   .find .input { width: 100%; height: 36px; padding-left: 36px; }
-  .tools :global(.sort) { height: 36px; width: auto; }
-  :global(html[data-input='touch']) .tools :global(.sort) { height: 44px; }
+  .tools :global(.sort) { flex: none; width: auto; height: var(--ctl-h); font-size: var(--t-nav); }
+  :global(html[data-input='touch']) .tools :global(.sort) { height: 44px; font-size: 16px; }
   :global(html[data-input='touch']) .find .input { height: 44px; }
   @media (max-width: 639.98px) { .find { flex-basis: 100%; } }
   .more { margin-top: 24px; }
