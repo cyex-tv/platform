@@ -33,7 +33,7 @@
   import Avatar from '$lib/components/Avatar.svelte';
   import Name from '$lib/components/Name.svelte';
   import State from '$lib/components/State.svelte';
-  import { count, date, iso } from '$lib/format';
+  import { clean, count, date, iso } from '$lib/format';
   import AccountActivity from '$lib/admin/AccountActivity.svelte';
   import AccountReports from '$lib/admin/AccountReports.svelte';
   import AccountUploads from '$lib/admin/AccountUploads.svelte';
@@ -233,7 +233,7 @@
               {#if status?.bugReportsBlocked}<li class="warn"><Icon name="bug" size={13} />Bug reports restricted</li>{/if}
               {#if status && !status.uploadsBlocked && !status.ticketsBlocked && !status.bugReportsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
             {/if}
-            {#each roles as r (r.id)}<li class="on"><Icon name="shield" size={13} /><Name value={r.name} /></li>{/each}
+            {#each roles as r (r.id)}<li class="on role"><Icon name="shield" size={13} /><Name class="rn" value={r.name} title={clean(r.name)} /></li>{/each}
           </ul>
         </section>
         <section class="adm-sec">
@@ -273,7 +273,7 @@
             {#if status?.bugReportsBlocked}<li class="warn"><Icon name="bug" size={13} />Bug reports restricted</li>{/if}
             {#if status && !status.uploadsBlocked && !status.ticketsBlocked && !status.bugReportsBlocked}<li class="ok"><Icon name="check" size={13} />Active</li>{/if}
           {/if}
-          {#each roles.slice(0, 2) as r (r.id)}<li class="on"><Icon name="shield" size={13} /><Name value={r.name} /></li>{/each}
+          {#each roles.slice(0, 2) as r (r.id)}<li class="on role"><Icon name="shield" size={13} /><Name class="rn" value={r.name} title={clean(r.name)} /></li>{/each}
           {#if roles.length > 2}<li>+{count(roles.length - 2)}</li>{/if}
           {#if account.createdAt}<li class="since">Joined {date(account.createdAt)}</li>{/if}
         </ul>
@@ -313,7 +313,7 @@
             {#each roles as r (r.id)}
               <div class="adm-lv rl">
                 <span class="l"><strong class="rn"><Name value={r.name} /></strong><small>{#if r.invisible}<Icon name="eye-off" size={12} />{'Invisible · '}{/if}{r.builtIn === 'ROOT' ? 'Every permission' : r.permissions.map(permissionLabel).join(', ') || 'No permissions'}{#if r.denies.length}{' · '}<span class="dn">Denies {r.denies.map(permissionLabel).join(', ')}</span>{/if}</small></span>
-                <div class="v">{#if manageRoles && r.assignable}<button class="ui-btn ghost small" type="button" onclick={() => unassign(r)}>Remove</button>{/if}</div>
+                <div class="v">{#if manageRoles && r.assignable}<button class="ui-btn ghost small" type="button" aria-label="Remove {clean(r.name)}" onclick={() => unassign(r)}>Remove</button>{/if}</div>
               </div>
             {:else}
               <p class="box-none">No roles assigned.</p>
@@ -369,6 +369,9 @@
 
   /* The person, in the panel. */
   .who { justify-items: start; }
+  /* A long role name is cut with an ellipsis (its title has all of it), so the page never scrolls sideways. */
+  .adm-flags li.role { min-width: 0; max-width: 100%; }
+  .adm-flags li.role :global(.rn) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ident { display: grid; justify-items: end; }
   .ident a { display: inline-flex; align-items: center; min-height: 22px; }
   .mid { font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 500; color: var(--muted); word-break: break-all; }

@@ -230,6 +230,8 @@
       if (openAfterLoad && list.length) {
         cur = (openAfterLoad === 'first' ? list[0] : list[list.length - 1]).id;
         openAfterLoad = null;
+        // The card that had focus left before the next page came: focus the one shown now.
+        if (!document.activeElement || document.activeElement === document.body) tick().then(() => !drawerOpen && view !== 'focus' && cur && focusCard(cur));
       } else if (!list.some((e) => e.id === cur)) cur = list[0]?.id ?? null;
     });
   });
@@ -337,6 +339,13 @@
   const UNDO_MS = 5000;
   let batchSeq = 0;
 
+  /** The queue is empty: focus the page's heading (made focusable here), so it isn't lost on the page body. */
+  function focusHeading() {
+    const h = document.querySelector<HTMLElement>('h1');
+    if (!h) return;
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  }
   /** Uploads leaving the view: the current one moves on to what follows. */
   function advance(gone: string[]) {
     const out = new Set(gone);
@@ -353,7 +362,7 @@
     } else {
       drawerOpen = false;
       cur = null;
-      tick().then(() => document.querySelector<HTMLElement>('h1')?.focus());
+      tick().then(focusHeading);
     }
   }
   /** Whether a verdict takes the upload out of the tab shown. */

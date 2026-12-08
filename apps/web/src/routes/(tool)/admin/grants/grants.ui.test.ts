@@ -1,0 +1,65 @@
+// Bulk grant: two logins of one account are one recipient (counted once, granted once), the
+// counts add up to the lines entered, and Check with an empty box says what is missing.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const calls: { op: string; vars: any }[] = [];
+const acct = (id: string, name: string) => ({ id, displayName: name, avatar: null });
+
+vi.mock('$env/dynamic/public', () => ({ env: {} }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn(), afterNavigate: vi.fn(), invalidateAll: vi.fn() }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/grants'), params: {}, route: { id: '/' } } }));
+vi.mock('$lib/cosmetics/store.svelte', async (orig) => ({
+  ...(await orig<typeof import('$lib/cosmetics/store.svelte')>()),
+  loadCatalog: async () => ({ badges: new Map([['b1', { id: 'b1', name: 'Early' }]]), paints: new Map() }),
+}));
+vi.mock('$lib/api', async (orig) => ({
+  ...(await orig<typeof import('$lib/api')>()),
+  onSignedOut: () => () => {},
+  gql: vi.fn(async (doc: unknown, vars: any) => {
+    const op = String(doc).match(/(?:query|mutation)\s+(\w+)/)?.[1] ?? '';
+    calls.push({ op, vars });
+    switch (op) {
+      case 'AccountsByLogin':
+        return { accountsByLogin: (vars.logins as string[]).map((login) => (login.includes('ghost') ? { login, account: null, problem: 'NOT_FOUND' } : { login, account: acct('A1', 'nora_byte'), problem: null })) };
+      case 'AllRoles': return { roles: [] };
+      default: return {};
+    }
+  }),
+}));
+vi.mock('$lib/tool/session.svelte', () => ({
+  session: { me: { id: 'ME', permissions: [] } },
+  can: (k: string) => k === 'cosmetics.grant',
+}));
+
+import Page from './+page.svelte';
+
+beforeEach(() => {
+  calls.length = 0;
+});
+
+describe('bulk grant', () => {
+  it('merges two logins of one account and counts every line once', async () => {
+    render(Page);
+    const box = await screen.findByRole('textbox', { name: /Logins/ });
+    await fireEvent.input(box, { target: { value: 'nora_byte\ntwitch:nora_byte\nghost' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Check logins' }));
+    await waitFor(() => expect(calls.some((c) => c.op === 'AccountsByLogin')).toBe(true));
+    const panel = await screen.findByRole('complementary', { name: 'Summary' });
+    await within(panel).findByText('Repeated logins');
+    // 3 lines = 1 account + 1 repeat + 1 not found.
+    expect(within(panel).getByText('Logins entered').nextElementSibling!.textContent).toBe('3');
+    expect(within(panel).getByText('Accounts found').nextElementSibling!.textContent).toBe('1');
+    expect(within(panel).getByText('Repeated logins').nextElementSibling!.textContent).toBe('1');
+    expect(within(panel).getByText('Not found').nextElementSibling!.textContent).toBe('1');
+    expect(within(panel).getByRole('button', { name: 'Grant to 1' })).toBeTruthy();
+  });
+
+  it('asks for a login when the box is empty', async () => {
+    render(Page);
+    await screen.findByRole('textbox', { name: /Logins/ });
+    await fireEvent.click(screen.getByRole('button', { name: 'Check logins' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter at least one login.');
+    expect(calls.some((c) => c.op === 'AccountsByLogin')).toBe(false);
+  });
+});

@@ -90,8 +90,8 @@
     problem = '';
   });
   type Patch = { status?: BugReportStatus; priority?: BugReportPriority; clearPriority?: boolean; assigneeId?: string; unassign?: boolean };
-  async function save(b: Bug, patch: Patch) {
-    if (saving) return;
+  async function save(b: Bug, patch: Patch): Promise<boolean> {
+    if (saving) return false;
     saving = true;
     problem = '';
     try {
@@ -101,15 +101,24 @@
       void counts.reload();
       shared?.reload();
       void L.reload();
+      return true;
     } catch (e) {
       problem = e instanceof Error && e.message ? e.message : 'Couldn’t save that. Try again.';
+      return false;
     } finally {
       saving = false;
     }
   }
-  const setStatus = (b: Bug, v: string) => save(b, { status: v as BugReportStatus });
-  const setPriority = (b: Bug, v: string) => save(b, v ? { priority: v as BugReportPriority } : { clearPriority: true });
-  const setAssignee = (b: Bug, v: string) => save(b, v ? { assigneeId: v } : { unassign: true });
+  // A failed save puts the control back on the value the server kept.
+  const setStatus = async (b: Bug, el: HTMLSelectElement) => {
+    if (!(await save(b, { status: el.value as BugReportStatus }))) el.value = b.status;
+  };
+  const setPriority = async (b: Bug, el: HTMLSelectElement) => {
+    if (!(await save(b, el.value ? { priority: el.value as BugReportPriority } : { clearPriority: true }))) el.value = b.priority ?? '';
+  };
+  const setAssignee = async (b: Bug, el: HTMLSelectElement) => {
+    if (!(await save(b, el.value ? { assigneeId: el.value } : { unassign: true }))) el.value = b.assignee?.id ?? '';
+  };
 
   // The assignee select lists everyone assignable, and the current assignee even if they no longer are.
   function assigneeOptions(b: Bug) {
@@ -157,7 +166,7 @@
         {#if !r.items.length}
           <State title={filtered ? 'No bug reports match.' : `No ${statusLabel(status).toLowerCase()} bug reports.`}>
             {filtered ? 'Try another priority or assignee.' : 'Bugs people report from the site’s header show up here.'}
-            {#snippet actions()}{#if pageNo > 1}<button class="ui-btn secondary" type="button" onclick={() => go({ page: 1 })}>First page</button>{/if}{/snippet}
+            {#snippet actions()}{#if filtered}<button class="ui-btn secondary" type="button" onclick={() => go({ priority: '', assignee: '', page: 1 })}>Clear filters</button>{/if}{#if pageNo > 1}<button class="ui-btn secondary" type="button" onclick={() => go({ page: 1 })}>First page</button>{/if}{/snippet}
           </State>
         {:else}
           {@const rg = pageRange(pageNo, PER, r.total, r.items.length)}
@@ -239,27 +248,27 @@
               <h3 class="adm-label">Manage</h3>
               <label class="ui-field">
                 <span class="ui-label">Status</span>
-                <select class="ui-input" value={b.status} disabled={saving} onchange={(e) => setStatus(b, e.currentTarget.value)}>
+                <select class="ui-input" value={b.status} disabled={saving} onchange={(e) => setStatus(b, e.currentTarget)}>
                   {#each STATUSES as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
                 </select>
               </label>
               <label class="ui-field">
                 <span class="ui-label">Priority</span>
-                <select class="ui-input" value={b.priority ?? ''} disabled={saving} onchange={(e) => setPriority(b, e.currentTarget.value)}>
+                <select class="ui-input" value={b.priority ?? ''} disabled={saving} onchange={(e) => setPriority(b, e.currentTarget)}>
                   <option value="">Not set</option>
                   {#each PRIORITIES as p (p.value)}<option value={p.value}>{p.label}</option>{/each}
                 </select>
               </label>
               <label class="ui-field">
                 <span class="ui-label">Assignee</span>
-                <select class="ui-input" value={b.assignee?.id ?? ''} disabled={saving} onchange={(e) => setAssignee(b, e.currentTarget.value)}>
+                <select class="ui-input" value={b.assignee?.id ?? ''} disabled={saving} onchange={(e) => setAssignee(b, e.currentTarget)}>
                   <option value="">Unassigned</option>
                   {#each assigneeOptions(b) as p (p.id)}<option value={p.id}>{clean(p.displayName)}</option>{/each}
                 </select>
               </label>
               {#if mine && b.assignee?.id !== mine}
                 <div class="adm-acts row">
-                  <button class="ui-btn secondary small" type="button" disabled={saving} onclick={() => setAssignee(b, mine)}>Assign to me</button>
+                  <button class="ui-btn secondary small" type="button" disabled={saving} onclick={() => save(b, { assigneeId: mine })}>Assign to me</button>
                 </div>
               {/if}
               {#if problem}<p class="ui-error" role="alert">{problem}</p>{/if}
