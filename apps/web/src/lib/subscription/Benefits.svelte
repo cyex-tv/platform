@@ -58,7 +58,6 @@
   /* The stage: the piece on the page's ground, under a soft pool of the accent's light. */
   .stage { position: relative; display: block; min-height: 200px; border-right: 1px solid var(--border);
     background: radial-gradient(60% 55% at 50% 52%, var(--accent-wash), transparent 70%), var(--bg); }
-  .stage::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: 14%; height: 1px; background: linear-gradient(90deg, transparent, var(--border-strong), transparent); }
   .text { display: grid; align-content: center; gap: 6px; padding: 24px 24px 22px; }
   .t { font-size: var(--t-h3); font-weight: 600; letter-spacing: -.015em; line-height: 1.3; text-wrap: balance; }
   .d { font-size: var(--t-small); line-height: 1.55; color: var(--muted); text-wrap: pretty; }

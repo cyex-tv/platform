@@ -86,6 +86,8 @@
 <style>
   p { margin: 0; }
   :global(.ui-dialog.cos-pv) { width: min(560px, calc(100vw - 24px)); }
+  /* The preview fades in and out without the dialogs' scale: a cosmetic that grows into place reads as a bounce. */
+  :global(.ui-dialog.cos-pv), :global(.ui-dialog.cos-pv[open]) { scale: 1; }
   /* The render: a fixed-height stage, so nothing under it moves whichever cosmetic it holds. */
   .stage { display: grid; place-items: center; height: 220px; padding: 16px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
   .big { max-width: 100%; font-size: 52px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; text-align: center; overflow-wrap: anywhere; }

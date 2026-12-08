@@ -300,7 +300,7 @@
             </div>
             <div class="tk-stub">
               <button class="btn btn-primary go" type="submit" disabled={busy || locked}>{busy ? 'Checking…' : 'Redeem'}{#if !busy}<span class="arrow"><Icon name="arrow-right" size={16} /></span>{/if}</button>
-              <span class="tk-state">{locked ? `Locked ${Math.max(1, Math.ceil((lockedUntil - now) / 60_000))} min` : 'Ready'}</span>
+              <span class="tk-state" class:on={ready && !locked && !problem}><span class="dot" aria-hidden="true"></span>{locked ? `Locked ${Math.max(1, Math.ceil((lockedUntil - now) / 60_000))} min` : ready && !problem ? 'Ready to redeem' : 'Waiting for a code'}</span>
             </div>
             {#if won}<span class="stamp" aria-hidden="true"><Icon name="check" size={16} stroke={2.6} />Redeemed</span>{/if}
           </form>
@@ -410,7 +410,7 @@
   .ring { position: absolute; z-index: -1; left: 70%; top: 50%; border: 1px solid var(--border); border-radius: 50%; translate: -50% -50%; pointer-events: none;
     transition: border-color var(--slow) var(--ease), scale .6s var(--ease); }
   .r1 { width: 520px; height: 520px; }
-  .r2 { width: 760px; height: 760px; border-style: dashed; }
+  .r2 { width: 760px; height: 760px; opacity: .6; }
   .stage.won .ring { border-color: var(--accent-border); scale: 1.04; }
   .float { position: absolute; z-index: -1; pointer-events: none; }
   .f-badge { left: 41%; top: 3%; width: 120px; height: 120px; opacity: .9; }
@@ -422,36 +422,39 @@
   .intro .btn { margin-top: 6px; }
   .intro .btn :global(svg) { color: var(--muted); }
 
-  /* The ticket: a card with a half-round notch in each side and at both ends of its tear line, the
-     code printed large on it, and the Redeem button on its stub. The notches are cut with masks, so
-     the stage shows through them. */
-  .tk-wrap { position: relative; min-width: 0; filter: drop-shadow(0 30px 40px rgb(0 0 0 / .35)); }
-  .ticket { --stub: 200px; --n: 14px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 220px;
-    border: 1px solid var(--border-strong); border-radius: 14px; background: linear-gradient(150deg, var(--elevated-2), var(--surface) 55%, var(--surface));
-    transition: border-color var(--dur-hover) var(--ease), box-shadow var(--slow) var(--ease);
-    -webkit-mask: radial-gradient(circle var(--n) at 0 50%, #0000 98%, #000) , radial-gradient(circle var(--n) at 100% 50%, #0000 98%, #000),
-      radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
-    -webkit-mask-composite: source-in, source-in, source-in;
-    mask: radial-gradient(circle var(--n) at 0 50%, #0000 98%, #000), radial-gradient(circle var(--n) at 100% 50%, #0000 98%, #000),
-      radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
+  /* The ticket: the page's own card (a raised surface, a hairline, the card radius) with a small
+     half-round notch at both ends of its perforation, cut with masks so the stage shows through.
+     The code is typed into a recessed slot, the Redeem button sits on the stub. Lit only by state:
+     an accent hairline when a code is ready, red when it was wrong. */
+  .tk-wrap { position: relative; min-width: 0; filter: drop-shadow(0 24px 36px rgb(0 0 0 / .28)); }
+  .ticket { --stub: 208px; --n: 10px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 208px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--elevated);
+    transition: border-color var(--dur-hover) var(--ease);
+    -webkit-mask: radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
+    -webkit-mask-composite: source-in;
+    mask: radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
     mask-composite: intersect; }
-  .ticket.ready { border-color: var(--accent-border); box-shadow: inset 0 0 0 1px var(--accent-border), inset 0 0 80px -30px var(--accent-glow); }
+  .ticket.ready { border-color: var(--accent-border); }
   .ticket.wrong { border-color: var(--red); }
   .ticket.locked { opacity: .7; }
-  .tk-main { display: grid; align-content: center; gap: 12px; min-width: 0; padding: 28px 32px 28px 40px; }
-  .tk-kicker { display: flex; align-items: center; gap: 10px; font-size: var(--t-small); font-weight: 500; color: var(--muted); }
+  .tk-main { display: grid; align-content: center; gap: 10px; min-width: 0; padding: 28px 32px; }
+  .tk-kicker { display: flex; align-items: center; gap: 8px; font-size: var(--t-label); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .tk-kicker .rl { font: inherit; color: inherit; }
-  /* The printed code: large mono, spaced, on a dashed line, and the field it is. */
-  .tk-code { width: 100%; min-width: 0; height: auto; margin: 0; padding: 6px 0 10px; border: 0; border-bottom: 1px dashed var(--border-strong); border-radius: 0; background: none;
-    color: var(--text); font-family: var(--font-mono); font-size: clamp(28px, 2.6vw, 46px); font-weight: 600; letter-spacing: .16em; line-height: 1.1; text-transform: uppercase; }
-  .tk-code::placeholder { color: var(--dim); opacity: .55; }
-  .tk-code:focus { outline: none; }
-  .tk-code:focus-visible { border-bottom: 2px solid var(--focus-ring); padding-bottom: 9px; }
+  /* The code: large mono in a recessed slot, the field it is; focus lights the slot's edge. */
+  .tk-code { box-sizing: border-box; width: 100%; min-width: 0; height: 64px; margin: 0; padding: 0 18px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--bg);
+    color: var(--text); font-family: var(--font-mono); font-size: clamp(24px, 2.2vw, 34px); font-weight: 600; letter-spacing: .18em; line-height: 1; text-transform: uppercase;
+    transition: border-color var(--fast); }
+  .tk-code::placeholder { color: var(--dim); opacity: .5; }
+  .tk-code:focus { outline: none; border-color: var(--accent-border); }
+  .tk-code:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .tk-code:disabled { color: var(--dim); }
-  .tk-code.ghost { color: var(--dim); opacity: .55; }
-  .tk-stub { display: grid; align-content: center; justify-items: stretch; gap: 10px; padding: 24px; border-left: 2px dashed var(--border-strong); text-align: center; }
-  .go { justify-content: center; height: 52px; font-size: var(--t-ui); }
-  .tk-state { font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .tk-code.ghost { display: flex; align-items: center; color: var(--dim); opacity: .55; }
+  .tk-stub { display: grid; align-content: center; justify-items: stretch; gap: 12px; padding: 24px; border-left: 1px dashed var(--border-strong); background: var(--surface); text-align: center; }
+  .go { justify-content: center; height: 48px; font-size: var(--t-ui); }
+  .tk-state { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .tk-state .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); transition: background-color var(--fast); }
+  .tk-state.on { color: var(--muted); }
+  .tk-state.on .dot { background: var(--accent); }
   /* A code that gave something is stamped. */
   .stamp { position: absolute; right: calc(var(--stub) + 24px); top: 18px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
     border: 2px solid var(--accent-text); border-radius: var(--radius-btn); color: var(--accent-text); font-size: var(--t-small); font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
@@ -463,7 +466,8 @@
   @container (max-width: 899.98px) {
     .stage { grid-template-columns: minmax(0, 1fr); padding: 40px; }
     .ring { left: 50%; top: 62%; }
-    .f-badge { left: auto; right: 34%; top: 4%; }
+    /* Stacked, the copy runs under where the badge floated: it goes, the coin and the paint stay clear of the text. */
+    .f-badge { display: none; }
   }
   @media (max-width: 719.98px) {
     .stage { min-height: 0; padding: 24px 16px; gap: 24px; }
@@ -475,7 +479,7 @@
       mask: radial-gradient(circle var(--n) at 0 calc(100% - var(--sh)), #0000 98%, #000), radial-gradient(circle var(--n) at 100% calc(100% - var(--sh)), #0000 98%, #000);
       mask-composite: intersect; }
     .tk-main { padding: 22px 24px 16px; }
-    .tk-stub { box-sizing: border-box; height: var(--sh); padding: 16px 24px; border-left: 0; border-top: 2px dashed var(--border-strong); }
+    .tk-stub { box-sizing: border-box; height: var(--sh); padding: 16px 24px; border-left: 0; border-top: 1px dashed var(--border-strong); }
     .stamp { right: 18px; top: 14px; }
   }
   /* Flat sections: an uppercase label on a hairline, label/value rows, no boxes. */

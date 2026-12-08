@@ -300,23 +300,25 @@
   .line { max-width: 46ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
   .hcopy .btn { margin-top: 6px; }
   .hcopy .btn :global(svg) { color: var(--muted); }
-  .stage { position: relative; min-height: 268px; overflow: hidden;
+  /* The three pieces sit in a row, sized from the stage's width (cqi), so they never run into
+     each other however narrow the stage gets; the gift in the middle, the other two a little higher. */
+  .stage { position: relative; container-type: inline-size; display: flex; align-items: center; justify-content: center; gap: 2cqi; min-height: 268px; padding-bottom: 54px; overflow: hidden;
     background: radial-gradient(46% 60% at 52% 46%, var(--accent-wash), transparent 72%); }
-  .piece { position: absolute; }
-  .p-gift { left: 50%; top: 40%; width: 180px; height: 180px; translate: -50% -50%; }
-  .p-badge { left: 12%; top: 10%; width: 96px; height: 96px; opacity: .85; }
-  .p-paint { right: 8%; top: 18%; width: 124px; height: 96px; opacity: .9; }
+  .piece { position: relative; flex: none; }
+  .p-gift { order: 2; width: clamp(110px, 40cqi, 180px); aspect-ratio: 1; }
+  .p-badge { order: 1; width: clamp(52px, 22cqi, 96px); aspect-ratio: 1; translate: 0 -24%; opacity: .85; }
+  .p-paint { order: 3; width: clamp(68px, 28cqi, 124px); aspect-ratio: 124 / 96; translate: 0 -14%; opacity: .9; }
   /* A real item on your name, as chat shows it: a mount at the stage's foot. */
   .preview { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: inline-flex; align-items: center; max-width: calc(100% - 32px); padding: 8px 14px;
     border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); box-shadow: var(--shadow); font-size: var(--t-small); font-weight: 700; white-space: nowrap; overflow: hidden; }
   .preview .msg { font-weight: 400; color: var(--text); }
   @media (max-width: 719.98px) {
     .head { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-    .stage { order: -1; min-height: 168px; border-bottom: 1px solid var(--border); }
+    .stage { order: -1; min-height: 168px; padding-bottom: 40px; border-bottom: 1px solid var(--border); }
     .hcopy { padding: 16px 0 20px; }
-    .p-gift { width: 120px; height: 120px; top: 40%; }
-    .p-badge { width: 64px; height: 64px; left: 8%; }
-    .p-paint { width: 84px; height: 64px; right: 6%; }
+    .p-gift { width: 120px; }
+    .p-badge { width: 64px; }
+    .p-paint { width: 84px; }
     .preview { bottom: 10px; }
   }
 

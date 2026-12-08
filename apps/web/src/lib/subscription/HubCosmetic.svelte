@@ -51,11 +51,12 @@
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: inherit; min-height: inherit; }
   .btn-row { margin: 0 -6px; padding: 0 6px; border: 0; border-radius: var(--radius-btn); background: none; color: inherit; font: inherit;
     text-align: left; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
-    transition: background-color var(--dur-color), transform var(--dur-press) ease-out; }
-  .btn-row:active { transform: scale(var(--press)); }
+    transition: background-color var(--dur-color); }
+  /* Press feedback is a colour step, not a shrink: the preview opens straight after, and a row that
+     shrinks and springs back under it read as a bounce. */
+  .btn-row:active { background: var(--surface-2); transition: none; }
   .btn-row:focus-visible { outline-offset: -2px; }
   @media (hover: hover) { .btn-row:hover { background: var(--surface-2); } }
-  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .btn-row { transition: background-color var(--dur-color); } }
   .sw { flex: none; display: inline-grid; place-items: center; width: var(--s); height: var(--s); color: var(--muted); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .kind { flex: none; font-size: var(--t-fine); color: var(--muted); }

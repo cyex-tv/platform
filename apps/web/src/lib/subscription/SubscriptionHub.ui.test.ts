@@ -163,24 +163,28 @@ describe('the subscription page, state by state', () => {
   it('the ladder lists two steps only: the one you have and the next', () => {
     const c = (id: string, name: string) => ({ kind: 'BADGE' as const, id, name, badge: null, paint: null });
     show(billing(active), progress({ subscribed: true, months: 4, steps: [0, 3, 6, 12], nextStep: 6, reachedStep: 3, reachedCosmetics: [c('r', 'Spring badge')], nextCosmetics: [c('n', 'Summer badge')] }));
-    const have = screen.getByRole('region', { name: '3 months' });
-    expect(within(have).getByText('Reached')).toBeTruthy();
+    const have = screen.getByRole('region', { name: 'You have: 3 months' });
+    expect(within(have).getByText('You have')).toBeTruthy();
     expect(within(have).getByText('Spring badge')).toBeTruthy();
-    const next = screen.getByRole('region', { name: '6 months' });
+    const next = screen.getByRole('region', { name: 'Next: 6 months' });
     expect(within(next).getByText('Next')).toBeTruthy();
     expect(within(next).getByText('Summer badge')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: '12 months' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Every subscriber' })).toBeNull();
+    expect(screen.queryByRole('region', { name: /12 months/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: /Every subscriber/ })).toBeNull();
     expect(screen.getByText('2 months to go')).toBeTruthy();
   });
 
-  it('a paint shows once: in this month’s cosmetics, not again under the step you have', () => {
+  it('this month’s cosmetics leave out the streak badge: it shows under the step you have, the paint once', () => {
     const paint = { id: 'p1', name: 'Rose Ember', kind: 'LINEAR', requiresSubscription: true, createdAt: '2026-12-01T00:00:00Z', angle: 90, repeat: false, shape: 'CIRCLE', color: null, stops: [{ at: 0, color: '#f00' }, { at: 1, color: '#00f' }], shadows: [], image: null };
     const rose = { kind: 'PAINT' as const, id: 'p1', name: 'Rose Ember', badge: null, paint: paint as never };
-    const next = { kind: 'BADGE' as const, id: 'b1', name: 'Subscriber - 1 Month', badge: null, paint: null };
-    show(billing(active), progress({ subscribed: true, months: 0, steps: [0, 1], nextStep: 1, reachedStep: 0, currentCosmetics: [rose], reachedCosmetics: [rose], nextCosmetics: [next] }));
+    const one = { kind: 'BADGE' as const, id: 'b1', name: 'Subscriber - 1 Month', badge: null, paint: null };
+    const two = { kind: 'BADGE' as const, id: 'b2', name: 'Subscriber - 2 Months', badge: null, paint: null };
+    show(billing(active), progress({ subscribed: true, months: 1, steps: [1, 2], nextStep: 2, reachedStep: 1, currentCosmetics: [rose, one], reachedCosmetics: [one], nextCosmetics: [two] }));
+    const month = screen.getByRole('heading', { name: /This month’s cosmetics/ }).closest('section') as HTMLElement;
+    expect(within(month).queryByText('Subscriber - 1 Month')).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Preview paint: Rose Ember' })).toHaveLength(1);
-    expect(within(screen.getByRole('region', { name: '1 month' })).getByText('Subscriber - 1 Month')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'You have: 1 month' })).getByText('Subscriber - 1 Month')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Next: 2 months' })).getByText('Subscriber - 2 Months')).toBeTruthy();
   });
 
   it('clicking a paint opens the large preview', async () => {
@@ -195,11 +199,11 @@ describe('the subscription page, state by state', () => {
 
   it('the ladder says "Every subscriber" below the first step, and ends at the last one', () => {
     show(billing(active), progress({ subscribed: true, months: 0, steps: [3], nextStep: 3, reachedStep: null }));
-    expect(screen.getByRole('region', { name: 'Every subscriber' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '3 months' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'You have: Every subscriber' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Next: 3 months' })).toBeTruthy();
     cleanup();
     show(billing(active), progress({ subscribed: true, months: 9, steps: [0, 6], nextStep: null, reachedStep: 6 }));
-    expect(screen.getByRole('region', { name: '6 months' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'You have: 6 months' })).toBeTruthy();
     expect(screen.queryByText('Next')).toBeNull();
     expect(has('You have reached every step.')).toBe(true);
   });
