@@ -55,6 +55,6 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
     uploadsPage,
     uploadsPerPage,
     error: null as string | null,
-    meta: accountProfile ? profileMeta(accountProfile, searchEmotes.total) : missingMeta(`/users/${encodeURIComponent(params.id)}`, 'Profile not found'),
+    meta: accountProfile ? profileMeta(accountProfile, searchEmotes.total, look) : missingMeta(`/users/${encodeURIComponent(params.id)}`, 'Profile not found'),
   };
 };

@@ -1,7 +1,8 @@
 <script lang="ts">
   // An emote's actions, kept together: Add to set (the sets on your own channels first, marked "On
   // your channel"), Edit for the owner and for staff (`onedit` opens the edit pop-up; a personal
-  // set is disabled, with the reason, until the emote is approved for personal use), and a More menu with Copy link, Hide for me and
+  // set is disabled, with the reason, until the emote is approved for personal use), and a More menu with Copy link, Copy image link
+  // (the CDN file by format and size, in the same panel), Hide for me and
   // Hide everything by the creator (signed in; Show again once hidden), Report (opens in the same
   // panel), Merge for staff and Delete emote for who may delete it (confirmed in a bubble). Download is its own
   // icon button beside More.
@@ -21,6 +22,7 @@
   import SwapIcon from './SwapIcon.svelte';
   import Popover from './Popover.svelte';
   import EmoteDownload from './emote/EmoteDownload.svelte';
+  import EmoteLinks from './emote/EmoteLinks.svelte';
   import type { PageEmote } from './emote/emote-page';
   import MergeEmoteDialog from './emote/MergeEmoteDialog.svelte';
   import ReportForm from './emote/ReportForm.svelte';
@@ -63,7 +65,7 @@
 
   let addOpen = $state(false);
   let moreOpen = $state(false);
-  let mode = $state<'menu' | 'report'>('menu');
+  let mode = $state<'menu' | 'report' | 'links'>('menu');
   const linkCopy = useCopied();
   const shown = $derived(clean(name));
   const canMerge = $derived(can('emotes.merge'));
@@ -115,7 +117,7 @@
       deleting = false;
     }
   }
-  const moreWidth = $derived(mode === 'report' ? '340px' : signedIn && canHideCreator ? '280px' : canMerge ? '260px' : '220px');
+  const moreWidth = $derived(mode === 'report' ? '340px' : mode === 'links' ? '248px' : signedIn && canHideCreator ? '280px' : canMerge ? '260px' : '220px');
 </script>
 
 <div class="actions-row {variant}">
@@ -188,6 +190,13 @@
             <SwapIcon a="link" b="check" on={linkCopy.copied} />{linkCopy.copied ? 'Link copied' : linkCopy.failed ? 'Couldn’t copy' : 'Copy link'}
           </button>
         </li>
+        {#if canDownload && picture}
+          <li>
+            <button type="button" class="item" onclick={() => (mode = 'links')}>
+              <Icon name="image" /><span class="lbl">Copy image link</span><Icon name="chevron-right" size={14} />
+            </button>
+          </li>
+        {/if}
         {#if signedIn}
           <li>
             {#if hidden}
@@ -228,6 +237,8 @@
           </li>
         {/if}
       </ul>
+    {:else if mode === 'links' && picture}
+      <EmoteLinks emote={picture} onback={() => (mode = 'menu')} />
     {:else}
       <ReportForm {viewer} {name} oncancel={() => (moreOpen = false)} />
     {/if}
@@ -241,7 +252,7 @@
   .btn :global(.icon) { flex: none; }
   .btn { gap: 8px; }
   .more { gap: 6px; padding-right: 10px; }
-  .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .more :global(.icon) { color: var(--muted); }
 
   .bar { flex-wrap: nowrap; justify-content: stretch; }

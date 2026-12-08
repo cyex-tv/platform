@@ -193,7 +193,8 @@
 </svelte:head>
 
 <!-- Link previews: the page's own card (from its load) or the site's. -->
-<Meta meta={(page.data.meta as PageMeta | undefined) ?? siteMeta(page.url.pathname)} />
+<!-- A page whose load sets `meta: null` (the redeem page) has no link preview at all. -->
+{#if page.data.meta !== null}<Meta meta={(page.data.meta as PageMeta | undefined) ?? siteMeta(page.url.pathname)} />{/if}
 
 <a class="skip" href="#main">Skip to content</a>
 {#if page.data.skipTo}<a class="skip" href="#{page.data.skipTo}">Skip to contents</a>{/if}
