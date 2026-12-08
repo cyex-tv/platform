@@ -86,3 +86,21 @@ async fn the_feeder_delivers_late_commits_and_passes_rolled_back_ids() {
     drop(r_conn);
     db.close().await;
 }
+
+#[tokio::test]
+async fn the_feeder_keeps_retrying_when_the_database_is_down_at_start() {
+    // Nothing listens on port 1, so every connection attempt fails at once.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(100))
+        .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+        .unwrap();
+    let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+    let run = tokio::spawn(cyex_tv_hub::feeder::run(pool, Hub::new(), async move {
+        let _ = stop_rx.wait_for(|stopping| *stopping).await;
+    }));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!run.is_finished(), "the feeder gave up instead of retrying");
+    stop_tx.send(true).unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(2), run).await;
+    assert!(matches!(ended, Ok(Ok(Ok(())))), "the feeder didn't stop cleanly");
+}

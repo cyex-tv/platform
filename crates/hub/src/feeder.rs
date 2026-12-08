@@ -24,6 +24,8 @@ pub const POLL: Duration = Duration::from_secs(1);
 pub const GAP_WAIT: Duration = Duration::from_secs(5);
 /// Events read per query.
 pub const BATCH: i64 = 1000;
+/// How long to wait before trying to start again when the database can't be reached.
+pub const START_RETRY: Duration = Duration::from_secs(2);
 
 pub struct Feeder {
     watermark: i64,
@@ -96,15 +98,34 @@ impl Feeder {
     }
 }
 
-/// Runs until `shutdown`: wakes on `NOTIFY cyex_tv_events` or every [`POLL`].
-pub async fn run(db: PgPool, hub: Hub, shutdown: impl Future<Output = ()>) -> Result<(), DbError> {
+/// Finds where to start and opens the listener.
+async fn start(db: &PgPool) -> Result<(i64, PgListener), DbError> {
     let mut conn = db.acquire().await?;
     let start = outbox::latest_id(&mut conn).await?;
     drop(conn);
-    let mut feeder = Feeder::new(start);
-    let mut listener = PgListener::connect_with(&db).await?;
+    let mut listener = PgListener::connect_with(db).await?;
     listener.listen(outbox::NOTIFY_CHANNEL).await?;
+    Ok((start, listener))
+}
+
+/// Runs until `shutdown`: wakes on `NOTIFY cyex_tv_events` or every [`POLL`]. A database that
+/// can't be reached at start is retried every [`START_RETRY`], so a blip during boot doesn't
+/// leave live updates off until the next restart.
+pub async fn run(db: PgPool, hub: Hub, shutdown: impl Future<Output = ()>) -> Result<(), DbError> {
     tokio::pin!(shutdown);
+    let (start, mut listener) = loop {
+        match start(&db).await {
+            Ok(started) => break started,
+            Err(err) => {
+                tracing::warn!(error = %err, "event feeder couldn't start; retrying");
+                tokio::select! {
+                    () = &mut shutdown => return Ok(()),
+                    () = tokio::time::sleep(START_RETRY) => {}
+                }
+            }
+        }
+    };
+    let mut feeder = Feeder::new(start);
     tracing::info!(from = start, "event feeder started");
     loop {
         loop {
