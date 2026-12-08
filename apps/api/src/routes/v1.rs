@@ -195,6 +195,15 @@ async fn callback(
         linked = finished.linked,
         "signed in"
     );
+    // Campaign trigger rules on `account.created` and `account.linked` (ADR 0060).
+    crate::campaign_rules::after_sign_in(
+        &state,
+        finished.account_id,
+        &platform.to_string(),
+        finished.created,
+        finished.linked,
+    )
+    .await;
     found(&finished.location, &finished.set_cookies)
 }
 
@@ -525,7 +534,7 @@ async fn file_field(
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG.", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), or `bad_dimensions`; emotes also `blocked`.", body = ErrorBody),
-        (status = 429, description = "`rate_limited`: the per-account or per-IP limit.", body = ErrorBody),
+        (status = 429, description = "`rate_limited`: the per-account cosmetics limit (300 changes an hour).", body = ErrorBody),
         (status = 503, description = "`unavailable`: storage isn't reachable.", body = ErrorBody)
     )
 )]
@@ -536,6 +545,16 @@ async fn upload_cosmetic_image(
 ) -> ApiResult<(StatusCode, Json<CosmeticImageUploaded>)> {
     let caller = caller.ok_or_else(|| ApiError::from(AuthError::SignedOut))?;
     no_app_scope(&caller)?;
+    // Staff only, and no per-IP limit here: refuse anyone else before reading the body.
+    {
+        let mut conn = crate::errors::conn(&state).await?;
+        crate::catalog::require_any(
+            &mut conn,
+            &caller,
+            &[cyex_tv_shared::permissions::COSMETICS_MANAGE],
+        )
+        .await?;
+    }
     let own = state.limits.load(&state.db, caller.account_id).await;
     let (badge_limits, paint_limits) = (own.media(MediaKind::Badge), own.media(MediaKind::Paint));
     let bad_form = |message: &str| ApiError::new(StatusCode::BAD_REQUEST, "bad_form", message);

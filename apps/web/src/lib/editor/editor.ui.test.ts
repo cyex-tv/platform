@@ -17,6 +17,8 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/') } }));
 vi.mock('$lib/api', async (orig) => ({
   ...(await orig<typeof import('$lib/api')>()),
   gql: () => new Promise(() => {}),
+  // The public limits too: the built-in numbers stand, whatever API this machine can reach.
+  gqlPublic: () => new Promise(() => {}),
   onSignedOut: () => () => {},
 }));
 // The browser's decoders: an MP4 is 30 frames of 96 × 64 at 30 fps; a GIF 4 frames of 1200 × 300.
@@ -161,7 +163,7 @@ describe('the upload dialog’s modes', () => {
     expect(imports.n).toBe(1);
   });
 
-  it('stretches freely to any shape and blocks Continue outside 1:3 to 4:1, saying why', async () => {
+  it('stretches freely to any shape and blocks Continue outside 1:8 to 4:1, saying why', async () => {
     const d = await dialog();
     await fireEvent.click(mode('Editor'));
     await screen.findByText('Drop a picture or video here');
@@ -172,16 +174,16 @@ describe('the upload dialog’s modes', () => {
     // Proportions are free by default: the height changes alone.
     expect(screen.getByRole('button', { name: 'Lock proportions' }).getAttribute('aria-pressed')).toBe('false');
     const height = screen.getByRole('textbox', { name: 'Height in px' });
-    await fireEvent.input(height, { target: { value: '300' } });
+    await fireEvent.input(height, { target: { value: '769' } });
     await fireEvent.blur(height);
     expect((screen.getByRole('textbox', { name: 'Width in px' }) as HTMLInputElement).value).toBe('96');
     expect(rule('aspect').classList.contains('fail')).toBe(true);
-    expect(rule('aspect').textContent).toContain('too tall: at most 1:3');
+    expect(rule('aspect').textContent).toContain('too tall: at most 1:8');
     expect(screen.getByTestId('shape-line').textContent).toContain('can’t upload');
     expect(cont().disabled).toBe(true);
     expect(document.querySelector('.end .state')?.textContent).toContain('Fix 1 issue to continue');
-    // 96 × 288 is exactly 1:3: it passes.
-    await fireEvent.input(height, { target: { value: '288' } });
+    // 96 × 768 is exactly 1:8: it passes.
+    await fireEvent.input(height, { target: { value: '768' } });
     await fireEvent.blur(height);
     expect(rule('aspect').classList.contains('pass')).toBe(true);
     await waitFor(() => expect(cont().disabled).toBe(false), { timeout: 3000 });

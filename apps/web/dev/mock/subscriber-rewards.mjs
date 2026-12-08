@@ -60,7 +60,7 @@ if (MODE === 'empty') rewards.length = 0;
 const find = (list, id) => list.find((c) => c.id === id);
 const badgeOf = (id) => find(BADGES, id);
 const paintOf = (id) => find(PAINTS, id);
-const itemOut = (i) => ({ ...i, badge: i.kind === 'BADGE' ? badgeOf(i.id) ?? null : null, paint: i.kind === 'PAINT' ? paintOf(i.id) ?? null : null });
+const itemOut = (i) => ({ hiddenInHub: false, ...i, badge: i.kind === 'BADGE' ? badgeOf(i.id) ?? null : null, paint: i.kind === 'PAINT' ? paintOf(i.id) ?? null : null });
 const ended = (r) => !!r.endsAt && Date.parse(r.endsAt) <= Date.now();
 const giving = (r) => !!r.launchedAt && !ended(r);
 const stateOf = (r) => (ended(r) && (r.launchedAt || Date.parse(r.endsAt) <= Date.now()) ? 'ENDED' : r.launchedAt ? 'LIVE' : r.launchAt ? 'SCHEDULED' : 'DRAFT');
@@ -145,7 +145,7 @@ const apply = (r, input) => {
   }
   r.minMonths = input.minMonths;
   r.note = (input.note ?? '').trim() || null;
-  r.items = (input.items ?? []).map((i) => ({ kind: i.kind, id: i.id, name: nameOf(i) }));
+  r.items = (input.items ?? []).map((i) => ({ kind: i.kind, id: i.id, name: nameOf(i), hiddenInHub: r.items.some((x) => x.kind === i.kind && x.id === i.id && x.hiddenInHub) }));
   if (input.launch === 'NOW') Object.assign(r, { launchedAt: new Date().toISOString(), launchAt: null, waiting: Math.round(SUBSCRIBERS / (2 + r.minMonths)) });
   else if (input.launch === 'AT') Object.assign(r, { launchAt: input.launchAt });
   else if (input.launch === 'DRAFT') r.launchAt = null;
@@ -169,7 +169,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
     case 'MySubscriberProgress': {
       const live = [...new Set(rewards.filter(giving).map((r) => r.minMonths))].sort((a, b) => a - b);
       const months = 4;
-      return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null } } };
+      return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [] } } };
     }
     case 'HubProgress': {
       // The subscription page's read: months and days from the mock subscription (./subscription.mjs), every
@@ -179,8 +179,13 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       const steps = [...new Set(rewards.filter((r) => !ended(r)).map((r) => r.minMonths))].sort((a, b) => a - b);
       const reached = rewards.filter((r) => giving(r) && r.minMonths <= f.months);
       const top = reached.filter((r) => r.minMonths > 0).sort((a, b) => b.minMonths - a.minMonths)[0];
-      const mine = f.subscribed ? [...reached.filter((r) => r.minMonths === 0), ...(top ? [top] : [])].flatMap((r) => r.items.map(itemOut)) : [];
-      return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep: steps.find((s) => s > f.months) ?? null, totalDays: f.totalDays, currentCosmetics: mine } } };
+      // Hidden items stay out of every hub list (the reward still gives them).
+      const shown = (list) => list.flatMap((r) => r.items.filter((i) => !i.hiddenInHub).map(itemOut));
+      const mine = f.subscribed ? shown([...reached.filter((r) => r.minMonths === 0), ...(top ? [top] : [])]) : [];
+      const nextStep = steps.find((s) => s > f.months) ?? null;
+      const reachedStep = [...steps].reverse().find((s) => s <= f.months) ?? null;
+      const of = (step) => (step == null ? [] : shown(rewards.filter((r) => giving(r) && r.minMonths === step)));
+      return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep, totalDays: f.totalDays, currentCosmetics: mine, reachedStep, reachedCosmetics: of(reachedStep), nextCosmetics: of(nextStep) } } };
     }
     case 'CreateSubscriberReward': {
       const denied = need() ?? check(v.input);
@@ -226,6 +231,15 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       if (!r) return err('Not found.', 'not_found');
       if (!ended(r)) r.endsAt = new Date().toISOString();
       return { data: { endSubscriberReward: rewardOut(r) } };
+    }
+    case 'SetSubscriberRewardItemHidden': {
+      const denied = need();
+      if (denied) return denied;
+      const r = find(rewards, v.rewardId);
+      const i = r?.items.find((x) => x.kind === v.kind && x.id === v.cosmeticId);
+      if (!i) return err('Not found.', 'not_found');
+      i.hiddenInHub = !!v.hidden;
+      return { data: { setSubscriberRewardItemHidden: rewardOut(r) } };
     }
     case 'RunSubscriberRewards': {
       const denied = needRun();

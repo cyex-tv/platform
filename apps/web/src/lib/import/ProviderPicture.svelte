@@ -38,9 +38,10 @@
 </span>
 
 <style>
-  .pp { position: relative; display: inline-grid; place-items: center; width: var(--pp); height: var(--pp); flex: none; }
-  /* Fitted to the square (a small picture grows, a wide one shrinks), its shape kept, centred. */
-  img { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; }
+  .pp { position: relative; display: inline-grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: var(--pp); height: var(--pp); flex: none; overflow: hidden; }
+  /* Fitted to the square (a small picture grows, a wide or tall one shrinks), its shape kept, centred.
+     The track is definite and both sides are capped, so a tall picture never grows past the box. */
+  img { grid-area: 1 / 1; width: 100%; height: 100%; max-width: var(--pp); max-height: var(--pp); object-fit: contain; }
   canvas { grid-area: 1 / 1; max-width: 100%; max-height: 100%; }
   img.gone { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .letter { display: grid; place-items: center; width: 70%; height: 70%; border: 1px solid var(--border); border-radius: var(--radius);

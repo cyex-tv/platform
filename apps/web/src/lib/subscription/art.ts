@@ -43,9 +43,16 @@ import {
   type Material,
   type Texture,
 } from 'three';
+import { BARS, CENTER } from '$lib/home/logo';
 
-export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint';
-export type Art = { dispose(): void };
+export type ArtKind = 'star' | 'emotes' | 'picture' | 'badge' | 'paint' | 'coin' | 'gift';
+export type Art = {
+  dispose(): void;
+  /** How brightly the neon burns: 1 at rest, more when something is ready, less when it can't be used. */
+  level(n: number): void;
+  /** A success: one quick turn and a flash of light that fades (only the light under reduced motion). */
+  burst(): void;
+};
 type Options = { still?: boolean; onReady?: () => void; onFail?: () => void };
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -300,6 +307,8 @@ const DEPTH = 0.5;
 type Build = {
   /** Polymer parts, drawn with the ink material. */
   ink: (g: BufferGeometry) => Mesh;
+  /** A matte ground for relief (the coin's face): dark on dark, pale on light, as the mark's own ground. */
+  matte: (g: BufferGeometry) => Mesh;
   /** A neon part: gives light, in the accent (or its own colours when the geometry carries them). */
   neon: (g: BufferGeometry, own?: boolean) => Mesh;
   /** The neon's light on the polymer around it, and its haze behind. */
@@ -418,15 +427,79 @@ function paint(b: Build): Parts {
   return {};
 }
 
-const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint };
+function circle<T extends Path>(p: T, r: number, clockwise = false): T {
+  p.absarc(0, 0, r, 0, Math.PI * 2, clockwise);
+  return p;
+}
+
+function coin(b: Build): Parts {
+  // The subscription's emblem: a coin's rim around a recessed face, and on the face the cyex mark in
+  // low relief, drawn as the site's own mark draws it (components/Mark.svelte, logo.ts): three open,
+  // square-cornered bars on the 32 grid, the middle one offset right and lit, with clear gaps
+  // between them. The relief is shallow, so seen at an angle no side wall closes those gaps.
+  b.root.add(b.ink(frame(circle(new Shape(), 1.66), circle(new Path(), 1.3, true), DEPTH + 0.14, 0.1)));
+  const face = new ExtrudeGeometry(circle(new Shape(), 1.34), { depth: 0.08, bevelEnabled: false, curveSegments: 48 });
+  face.translate(0, 0, -0.3);
+  // The face is a matte ground, so the polished bars stand out on it as the mark's bars do on the page.
+  b.root.add(b.matte(face));
+  const s = 0.074; // grid units to scene units: the mark is 25 units wide, 1,85 here
+  const wall = 1.4 * s; // the mark's outline at full size (Mark.svelte: 1,4 grid units)
+  const rect = <T extends Path>(p: T, w: number, h: number) => polygon(p, [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]);
+  const relief = 0.09;
+  for (const bar of BARS) {
+    const w = bar.w * s;
+    const h = bar.h * s;
+    const g = new ExtrudeGeometry(withHole(rect(new Shape(), w, h), rect(new Path(), w - wall * 2, h - wall * 2)), { depth: relief, bevelEnabled: false });
+    const m = bar.lit ? b.neon(g) : b.ink(g);
+    m.position.set((bar.x + bar.w / 2 - CENTER.x) * s, -(bar.y + bar.h / 2 - CENTER.y) * s, -0.22);
+    b.root.add(m);
+    if (bar.lit) b.lamp(m.position.x, m.position.y, -0.1, 2.6);
+  }
+  return {};
+}
+
+function withHole(outline: Shape, hole: Path): Shape {
+  outline.holes.push(hole);
+  return outline;
+}
+
+function gift(b: Build): Parts {
+  // A gift box: a metal box and its lid, a neon ribbon round the front and a bow on top.
+  const body = new ExtrudeGeometry(roundRect(new Shape(), 1.9, 1.5, 0.1), { depth: 1.5, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 6 });
+  body.translate(0, -0.35, -0.75);
+  const lid = new ExtrudeGeometry(roundRect(new Shape(), 2.16, 0.42, 0.08), { depth: 1.74, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 6 });
+  lid.translate(0, 0.66, -0.87);
+  b.root.add(b.ink(body), b.ink(lid));
+  b.root.add(b.neon(line([[0, -1.14], [0, 0.4]], 0.05, false, 0.84)));
+  b.root.add(b.neon(line([[0, 0.48], [0, 0.88]], 0.05, false, 0.97)));
+  b.root.add(b.neon(line([[-1.02, 0.66], [1.02, 0.66]], 0.045, false, 0.97)));
+  const bow = new Group();
+  bow.position.set(0, 0.98, 0.2);
+  // Two loops leaning out from a knot, each a teardrop: wide at the far end, pinched at the knot.
+  const loop = (side: number): Pt[] =>
+    Array.from({ length: 25 }, (_, i) => {
+      const a = (i / 24) * Math.PI * 2;
+      const r = 0.36 * Math.sin(a / 2);
+      return [side * r * (1 + Math.cos(a - Math.PI)) * 0.9, 0.05 + r * Math.sin(a) * 0.55 + r * 0.35] as const;
+    });
+  bow.add(b.neon(line(loop(1), 0.05, true)), b.neon(line(loop(-1), 0.05, true)));
+  b.root.add(bow);
+  b.lamp(0, 0.6, 0.9, 3.6);
+  return { orbit: bow as Group };
+}
+
+const PIECES: Record<ArtKind, (b: Build) => Parts> = { star, emotes, picture, badge, paint, coin, gift };
 /** How large each piece is drawn, so all of them fill their box alike. */
-const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16 };
+const FIT: Record<ArtKind, number> = { star: 0.92, emotes: 1.14, picture: 1.04, badge: 1.2, paint: 1.16, coin: 1.02, gift: 0.96 };
+
+const BURST = 1.1; // seconds a success takes
+const easeOut = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 
 export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = false, onReady, onFail }: Options = {}): Art {
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     onFail?.();
-    return { dispose() {} };
+    return { dispose() {}, level() {}, burst() {} };
   }
   const s = open();
   const scene = new Scene();
@@ -443,11 +516,26 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   // shows in it as crisp highlights along the rounded edges. Caps and sides share one material.
   const ink = own(new MeshPhysicalMaterial({ metalness: 1, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 }));
   ink.envMap = s.env;
+  const matte = own(new MeshPhysicalMaterial({ metalness: 0.2, roughness: 0.62 }));
+  matte.envMap = s.env;
   // Not tone mapped: AgX would pull the accent toward cyan.
   const glow = own(new MeshBasicMaterial({ toneMapped: false }));
   const glowOwn = own(new MeshBasicMaterial({ toneMapped: false, vertexColors: true }));
   const hazeMat = own(new SpriteMaterial({ map: s.haze, transparent: true, depthWrite: false, toneMapped: false }));
 
+  // The neon's brightness: `level` set by the page, `burstAt` the moment of a success (seconds).
+  let level = 1;
+  let burstAt = -1e9;
+  let lampBase = 7;
+  let hazeBase = 0.42;
+  const glowBase = new Color();
+  const white = new Color(0xffffff);
+  const boost = () => {
+    const since = performance.now() / 1000 - burstAt;
+    const flash = since < BURST * 2 ? 1.4 * (1 - easeOut(since / (BURST * 2))) : 0;
+    // Under reduced motion a success stays lit instead of flashing.
+    return level + (still && since < 1e8 ? 0.6 : flash);
+  };
   const ambient = new AmbientLight(0xffffff, 0.05);
   const key = new DirectionalLight(0xfff6ec, 1.6);
   key.position.set(-14, 26, 18);
@@ -464,6 +552,7 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   const parts = PIECES[kind]({
     root,
     ink: (g) => new Mesh(keep(g), ink),
+    matte: (g) => new Mesh(keep(g), matte),
     neon: (g, mine = false) => new Mesh(keep(g), mine ? glowOwn : glow),
     lamp: (x, y, z, size) => {
       const lamp = new PointLight(0xffffff, 0, 0, 2);
@@ -501,24 +590,36 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       ink.color.copy(markInk).multiplyScalar(light ? 2.4 : 0.82);
       ink.roughness = light ? 0.2 : 0.16;
       ink.envMapIntensity = 1;
+      matte.color.set(light ? 0xdfe1e6 : 0x16171c);
+      matte.envMapIntensity = light ? 0.8 : 0.35;
       scene.environmentIntensity = light ? 1.25 : 1;
       key.intensity = light ? 1.2 : 0.6;
       rim.intensity = light ? 1 : 1.2;
       ambient.intensity = light ? 0.15 : 0.05;
       // The line itself is the accent lifted toward white, as a lit tube reads.
-      glow.color.copy(accent).lerp(new Color(0xffffff), light ? 0.1 : 0.3);
+      glowBase.copy(accent).lerp(white, light ? 0.1 : 0.3);
+      glow.color.copy(glowBase);
       hazeMat.color.copy(accent);
-      hazeMat.opacity = light ? 0.2 : 0.42;
+      hazeBase = light ? 0.2 : 0.42;
+      lampBase = light ? 1.4 : 7;
+      hazeMat.opacity = hazeBase;
       for (const l of lamps) {
         l.color.copy(accent);
-        l.intensity = light ? 1.4 : 7;
+        l.intensity = lampBase;
       }
     },
     pose(t) {
-      // From above and to the side; a slow sway and float around that.
-      root.rotation.set(0.3 + Math.sin(t * 0.5) * 0.05, -0.52 + Math.sin(t * 0.36) * 0.26, Math.sin(t * 0.27) * 0.03);
+      // From above and to the side; a slow sway and float around that. The coin swings wider, so its
+      // rim catches the light; a success turns the piece once.
+      const k = boost();
+      glow.color.copy(glowBase).lerp(white, Math.min(0.6, Math.max(0, k - 1) * 0.4));
+      hazeMat.opacity = Math.min(0.9, hazeBase * k);
+      for (const l of lamps) l.intensity = lampBase * k;
+      const turn = still ? 0 : easeOut((performance.now() / 1000 - burstAt) / BURST) * Math.PI * 2;
+      const swing = kind === 'coin' ? 0.42 : 0.26;
+      root.rotation.set(0.3 + Math.sin(t * 0.5) * 0.05, -0.52 + Math.sin(t * 0.36) * swing + (turn < Math.PI * 2 ? turn : 0), Math.sin(t * 0.27) * 0.03);
       root.position.y = Math.sin(t * 0.7) * 0.07;
-      if (parts.orbit) parts.orbit.rotation.z = kind === 'picture' ? -t * 0.5 : Math.sin(t * 0.22) * 0.2;
+      if (parts.orbit) parts.orbit.rotation.z = kind === 'picture' ? -t * 0.5 : kind === 'gift' ? Math.sin(t * 0.8) * 0.06 : Math.sin(t * 0.22) * 0.2;
       parts.turn?.forEach((m, i) => (m.rotation.z = (i ? -0.4 : 0.3) + Math.sin(t * 0.4 + i * 2) * 0.25));
     },
   };
@@ -545,7 +646,21 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   s.views.add(view);
   kick();
 
+  const redraw = () => {
+    view.dirty = true;
+    kick();
+  };
   return {
+    level(n) {
+      if (n === level) return;
+      level = n;
+      redraw();
+    },
+    burst() {
+      burstAt = performance.now() / 1000;
+      redraw();
+      // A still piece is drawn once more when the flash would have ended (it stays lit: see boost).
+    },
     dispose() {
       view.stop();
       s.views.delete(view);

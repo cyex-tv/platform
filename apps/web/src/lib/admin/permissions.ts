@@ -123,6 +123,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('codes.view', 'View redeem codes', 'See redeem code batches and their codes. View only.'),
       p('codes.create', 'Create code batches', 'Create redeem code batches. Includes seeing batches and codes.'),
       p('codes.disable', 'Disable codes', 'Disable redeem code batches and single codes. Includes seeing batches and codes.'),
+      p('codes.reveal', 'Reveal codes', 'See generated codes again in full in the batch panel (codes made since they are kept encrypted). Not part of Manage redeem codes. Audited.'),
       p('campaigns.manage', 'Manage campaigns', 'See, create, change, switch on and off, and remove campaigns that give a free subscription trial for something people did.'),
     ],
   },
@@ -251,4 +252,4 @@ export const USER_PAGE_PERMISSIONS = [
 /** Each broad permission with its finer ones: any one opens the page (each action checks its own). */
 export const EVENT_PERMISSIONS = ['events.manage', 'events.view', 'events.edit', 'events.delete', 'events.gift_goals', 'events.grant', 'events.revoke'];
 export const ITEM_PERMISSIONS = ['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete'];
-export const CODE_PERMISSIONS = ['codes.manage', 'codes.view', 'codes.create', 'codes.disable'];
+export const CODE_PERMISSIONS = ['codes.manage', 'codes.view', 'codes.create', 'codes.disable', 'codes.reveal'];

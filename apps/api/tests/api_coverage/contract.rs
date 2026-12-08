@@ -819,6 +819,17 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "platform": "TWITCH", "userIds": [OWNER] }),
     )
     .await;
+    let data = c
+        .op(
+            As::Nobody,
+            "CosmeticCollection",
+            json!({ "accountId": tid }),
+        )
+        .await;
+    c.check(
+        data["cosmeticCollection"]["badges"].is_array(),
+        format!("CosmeticCollection: {data}"),
+    );
     c.op(
         As::Nobody,
         "AccountCosmetics",
@@ -875,6 +886,15 @@ async fn every_site_operation_runs_against_the_real_api() {
         data["subscriberRewards"]["rewards"][0]["state"] == "LIVE",
         format!("SubscriberRewards: the step is live: {data}"),
     );
+    // Kept off the hub's lists, then shown again.
+    for hidden in [true, false] {
+        c.op(
+            os,
+            "SetSubscriberRewardItemHidden",
+            json!({ "rewardId": step, "kind": "BADGE", "cosmeticId": badge, "hidden": hidden }),
+        )
+        .await;
+    }
     c.op(os, "RunSubscriberRewards", json!({})).await;
     // No worker here: the queued run is finished by hand so the push can queue its own.
     {
@@ -917,6 +937,25 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "campaignId": campaign }),
     )
     .await;
+    // Its trigger rules (ADR 0060): checked, imported, listed, switched and deleted.
+    let rule = json!({ "version": 1, "id": "contract-rule", "name": "Contract rule",
+        "event": "emotes.uploaded", "when": [{ "field": "uploads_total", "op": "gte", "value": 1 }],
+        "gives": { "campaign": campaign }, "once_per_account": true, "enabled": false })
+    .to_string();
+    c.op(os, "CampaignRuleCatalog", json!({})).await;
+    c.op(os, "ValidateCampaignRule", json!({ "json": rule }))
+        .await;
+    c.op(os, "ImportCampaignRule", json!({ "json": rule }))
+        .await;
+    c.op(os, "CampaignRules", json!({})).await;
+    c.op(
+        os,
+        "SetCampaignRuleEnabled",
+        json!({ "id": "contract-rule", "enabled": true }),
+    )
+    .await;
+    c.op(os, "DeleteCampaignRule", json!({ "id": "contract-rule" }))
+        .await;
     c.op(os, "DeleteCampaign", json!({ "id": campaign })).await;
 
     // The shop.
@@ -1154,6 +1193,20 @@ async fn every_site_operation_runs_against_the_real_api() {
             "/redeemCodes/items/1/id",
         )
         .await;
+    // Generated codes are sealed with the server key, so codes.reveal shows them (ADR 0059).
+    let data = c
+        .op(
+            os,
+            "RevealRedeemCodes",
+            json!({ "batchId": batch, "page": 1, "perPage": 50 }),
+        )
+        .await;
+    c.check(
+        data["revealRedeemCodes"]["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|i| i["code"] == code.as_str())),
+        format!("RevealRedeemCodes: {data}"),
+    );
     c.op(
         os,
         "SetRedeemCodeDisabled",

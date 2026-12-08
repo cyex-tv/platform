@@ -2,8 +2,8 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
-    SubscriberProgress, SubscriberReward, SubscriberRewardBoard, SubscriberRewardInput,
-    SubscriberRewardItemRef, SubscriberRewardPreview, SubscriberRewardRun,
+    CosmeticKind, SubscriberProgress, SubscriberReward, SubscriberRewardBoard,
+    SubscriberRewardInput, SubscriberRewardItemRef, SubscriberRewardPreview, SubscriberRewardRun,
 };
 
 use super::{api_error, caller, state};
@@ -89,6 +89,29 @@ impl SubscriberRewardMutation {
         subscriber_rewards::end_now(state(ctx), caller, &id)
             .await
             .map_err(api_error)
+    }
+
+    /// Hides one badge or paint of a reward from "This month's cosmetics" on the subscription
+    /// hub, or shows it again. The reward still gives it. Needs `cosmetics.subscriber_rewards`.
+    async fn set_subscriber_reward_item_hidden(
+        &self,
+        ctx: &Context<'_>,
+        reward_id: String,
+        kind: CosmeticKind,
+        cosmetic_id: String,
+        hidden: bool,
+    ) -> Result<SubscriberReward> {
+        let caller = caller(ctx)?;
+        subscriber_rewards::set_item_hidden(
+            state(ctx),
+            caller,
+            &reward_id,
+            kind,
+            &cosmetic_id,
+            hidden,
+        )
+        .await
+        .map_err(api_error)
     }
 
     /// Removes a reward; whoever got its cosmetics keeps them. Needs

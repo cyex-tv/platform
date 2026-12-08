@@ -20,7 +20,11 @@ let rows: ReturnType<typeof make>[] = [];
 beforeEach(() => {
   denied.clear();
   rows = [make(1, { started: 96, claimed: 71 }), make(2, { enabled: false, startsAt: iso(26), endsAt: iso(57) }), make(3, { startsAt: iso(-40), endsAt: iso(-10) })];
-  gql.mockReset().mockImplementation(async (_q: unknown, vars?: Record<string, unknown>) => {
+  gql.mockReset().mockImplementation(async (q: unknown, vars?: Record<string, unknown>) => {
+    // The trigger rules below the list (ADR 0060) load on their own; their own test covers them.
+    const op = String(q).match(/(?:query|mutation)\s+(\w+)/)?.[1];
+    if (op === 'CampaignRules') return { campaignRules: [] };
+    if (op === 'CampaignRuleCatalog') return { campaignRuleCatalog: { version: 1, events: [] } };
     if (!vars || !Object.keys(vars).length) return { campaigns: rows };
     if ('input' in vars && 'id' in vars) return { updateCampaign: { ...rows.find((r) => r.id === vars.id)!, ...(vars.input as object) } };
     if ('input' in vars) return { createCampaign: make(9, vars.input as Record<string, unknown>) };
@@ -35,7 +39,7 @@ beforeEach(() => {
   };
 });
 
-const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
+const dialog = () => document.querySelector('dialog.campaign-dialog') as HTMLDialogElement;
 const field = (label: string) => [...dialog().querySelectorAll('.adm-lv')].find((l) => l.textContent?.startsWith(label))!.querySelector('input,select,textarea') as HTMLInputElement;
 
 describe('campaigns page', () => {
@@ -65,7 +69,8 @@ describe('campaigns page', () => {
     unmount();
     gql.mockReset().mockRejectedValue(new Error('boom'));
     render(Page);
-    expect(await screen.findByRole('alert')).toBeTruthy();
+    // The campaigns and the triggers below them each say so.
+    expect((await screen.findAllByRole('alert')).length).toBe(2);
   });
 
   it('is closed without the permission', async () => {

@@ -238,6 +238,16 @@ pub struct AccountCosmetics {
     pub name_color: Option<String>,
 }
 
+/// Every badge and paint an account owns, for anyone to see on its profile (owner rule
+/// 2026/12/07): what is collected, not how or since when.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CosmeticCollection {
+    pub account_id: String,
+    pub badges: Vec<Badge>,
+    pub paints: Vec<Paint>,
+}
+
 /// An account's cosmetics: what it owns and what it shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -330,8 +340,9 @@ pub struct EntitlementPage {
 pub struct CreateBadge {
     /// 1 to 32 characters, unique.
     pub name: String,
-    /// 1 to 64 characters.
-    pub tooltip: String,
+    /// Up to 64 characters. Left out or empty: the badge's name.
+    #[serde(default)]
+    pub tooltip: Option<String>,
     /// A ready badge image from `POST /v1/cosmetics/images`.
     pub image_id: String,
     /// Only a subscriber can show it (ADR 0047). Default false.
@@ -464,6 +475,10 @@ pub struct SubscriberRewardItem {
     pub badge: Option<Badge>,
     /// The paint, for its swatch (`kind` paint).
     pub paint: Option<Paint>,
+    /// Kept out of "This month's cosmetics" on the subscription hub (a founder badge, say). The
+    /// reward still gives it. Lists on the hub never carry hidden items.
+    #[serde(default)]
+    pub hidden_in_hub: bool,
 }
 
 /// A bundle of badges and paints given to subscribers with at least `minMonths` of subscribed
@@ -653,6 +668,15 @@ pub struct SubscriberProgress {
     /// step reached's (launched ones only). Empty when not subscribed.
     #[serde(default)]
     pub current_cosmetics: Vec<SubscriberRewardItem>,
+    /// The highest launched step at or below `months`; null below the first step.
+    #[serde(default)]
+    pub reached_step: Option<u32>,
+    /// The cosmetics of `reachedStep`, items kept out of the hub left out.
+    #[serde(default)]
+    pub reached_cosmetics: Vec<SubscriberRewardItem>,
+    /// The cosmetics of `nextStep`, items kept out of the hub left out.
+    #[serde(default)]
+    pub next_cosmetics: Vec<SubscriberRewardItem>,
 }
 
 // Event gift goals (ADR 0053)

@@ -7,20 +7,25 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "snake_case")]
 pub enum CampaignTrigger {
-    /// Imported at least one of its own emotes from 7TV, BTTV or FFZ.
+    /// Imported at least one of its own emotes from 7TV, BTTV or FFZ (the seeded rule
+    /// `emote-import`, and any rule giving `campaigns_with_trigger: "emote_import"`; ADR 0060).
     EmoteImport,
+    /// Only the trigger rules that name this campaign by id (ADR 0060).
+    Rules,
 }
 
 impl CampaignTrigger {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::EmoteImport => "emote_import",
+            Self::Rules => "rules",
         }
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
             "emote_import" => Some(Self::EmoteImport),
+            "rules" => Some(Self::Rules),
             _ => None,
         }
     }

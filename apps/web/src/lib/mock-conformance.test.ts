@@ -323,6 +323,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CodeBatch: (c) => ({ id: c.batchId }),
   RedeemCodes: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
   CodeRedemptions: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
+  RevealRedeemCodes: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
   SetRedeemCodeDisabled: (c) => ({ id: c.redeemCodeId, disabled: false }),
   // Subscriber rewards (ADR 0050): a step over the badge the earlier operations made.
   // Event gift goals (dev/mock/admin-events.mjs): the live staff event has two goals already (3 and 10 gifts).
@@ -338,11 +339,17 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   DeleteSubscriberReward: (c) => ({ id: c.newRewardId }),
   // Drop windows and campaigns (ADR 0056): end the sample welcome step; campaigns made here or seeded.
   EndSubscriberReward: () => ({ id: '01JD8XSRW00000000000000001' }),
+  SetSubscriberRewardItemHidden: () => ({ rewardId: '01JD8XSRW00000000000000001', kind: 'BADGE', cosmeticId: '01JD8XBDG000000000000000001', hidden: false }),
   CreateCampaign: () => ({ input: { name: 'Conformance campaign', title: 'A mock title', trigger: 'EMOTE_IMPORT', trialDays: 30, autoRenew: false, enabled: false } }),
   UpdateCampaign: (c) => ({ id: c.newCampaignId, input: { name: 'Conformance campaign 2', title: 'A mock title', trigger: 'EMOTE_IMPORT', trialDays: 14 } }),
   DeleteCampaign: (c) => ({ id: c.newCampaignId }),
   ClaimCampaignOffer: (c) => ({ campaignId: c.campaignId }),
   DismissCampaignOffer: (c) => ({ campaignId: c.campaignId }),
+  // Campaign trigger rules (ADR 0060): one rule imported, switched and deleted here; the seeded one is checked.
+  ValidateCampaignRule: () => ({ json: RULE_JSON }),
+  ImportCampaignRule: () => ({ json: RULE_JSON }),
+  SetCampaignRuleEnabled: () => ({ id: 'conformance', enabled: true }),
+  DeleteCampaignRule: () => ({ id: 'conformance' }),
   SetCosmeticRequiresSubscription: (c) => ({ kind: 'PAINT', id: c.paintId, required: false }),
   CreateAnnouncement: () => ({ input: { kind: 'CAMPAIGN', text: 'Conformance announcement', linkUrl: '/shop' } }),
   UpdateAnnouncement: (c) => ({ id: c.announcementId, input: { kind: 'INFO', text: 'Conformance announcement 2' } }),
@@ -385,6 +392,10 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   HideCreator: (c) => ({ accountId: c.otherAccount }),
   UnhideCreator: (c) => ({ accountId: c.otherAccount }),
 };
+const RULE_JSON = JSON.stringify({
+  version: 1, id: 'conformance', name: 'Conformance rule', event: 'emotes.uploaded',
+  when: [{ field: 'uploads_total', op: 'gte', value: 1 }], gives: { campaigns_with_trigger: 'emote_import' }, enabled: false,
+});
 const PAINT_INPUT = (name: string) => ({
   name,
   kind: 'LINEAR_GRADIENT',

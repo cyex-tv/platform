@@ -2,8 +2,9 @@
 
 use async_graphql::{Context, MaybeUndefined, Object, Result};
 use cyex_tv_shared::model::{
-    Badge, CosmeticCatalog, CosmeticImage, CosmeticKind, CreateBadge, Entitlement, EntitlementPage,
-    GrantCosmetic, OwnedCosmetics, Paint, PaintInput, Platform, UpdateBadge, UserCosmetics,
+    Badge, CosmeticCatalog, CosmeticCollection, CosmeticImage, CosmeticKind, CreateBadge,
+    Entitlement, EntitlementPage, GrantCosmetic, OwnedCosmetics, Paint, PaintInput, Platform,
+    UpdateBadge, UserCosmetics,
 };
 
 use super::{api_error, caller, caller_opt, state};
@@ -37,8 +38,20 @@ impl CosmeticQuery {
             .map_err(api_error)
     }
 
+    /// Every badge and paint an account owns, for its profile. Public: what it collected, not
+    /// how or since when. An unknown or deleted account owns none.
+    async fn cosmetic_collection(
+        &self,
+        ctx: &Context<'_>,
+        account_id: String,
+    ) -> Result<CosmeticCollection> {
+        cosmetics::collection(state(ctx), &account_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// The cosmetics you own and show; with `accountId`, those of an account you edit with
-    /// `PROFILE`.
+    /// `PROFILE`, or any account for staff with `cosmetics.grant`.
     async fn my_cosmetics(
         &self,
         ctx: &Context<'_>,
@@ -94,7 +107,7 @@ impl CosmeticMutation {
     /// Pick the badge and paint you show, from what you own (ADR 0015). Leave a field out to keep
     /// it; send null or an empty string to show none. A subscriber-only one needs a subscription
     /// (`subscription_required`, ADR 0047). With `ownerId`, for an account you edit
-    /// with `PROFILE`.
+    /// with `PROFILE`, or any account for staff with `cosmetics.grant`.
     async fn select_cosmetics(
         &self,
         ctx: &Context<'_>,

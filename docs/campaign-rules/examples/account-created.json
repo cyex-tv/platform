@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "kick-welcome",
+  "name": "Signed up with Kick",
+  "event": "account.created",
+  "when": [{ "field": "platform", "op": "eq", "value": "kick" }],
+  "gives": { "campaign": "PASTECAMPAIGNIDHERE0000000" },
+  "once_per_account": true,
+  "starts_at": null,
+  "ends_at": null,
+  "enabled": false
+}

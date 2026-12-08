@@ -236,6 +236,7 @@ export const CREATE_CODE_BATCH = graphql(`
         ...CodeBatchFields
       }
       codes
+      revealable
     }
   }
 `);
@@ -275,6 +276,21 @@ export const REDEEM_CODES = graphql(`
         pending
         disabledAt
         createdAt
+        revealable
+      }
+    }
+  }
+`);
+
+/** A page of a batch's codes in full (codes.reveal, ADR 0059): null for codes that weren't kept. Audited. */
+export const REVEAL_REDEEM_CODES = graphql(`
+  mutation RevealRedeemCodes($batchId: String!, $page: Int, $perPage: Int) {
+    revealRedeemCodes(batchId: $batchId, page: $page, perPage: $perPage) {
+      total
+      items {
+        id
+        hint
+        code
       }
     }
   }
@@ -289,6 +305,7 @@ export const SET_REDEEM_CODE_DISABLED = graphql(`
       pending
       disabledAt
       createdAt
+      revealable
     }
   }
 `);

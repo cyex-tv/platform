@@ -1320,7 +1320,7 @@ fn the_4_to_1_rule_is_the_uploads_and_an_original_is_made_again_at_any_shape() {
     assert_eq!(
         Limits {
             max_aspect: Some(4),
-            max_tall: Some(3),
+            max_tall: Some(EmoteRules::MAX_TALL),
             ..l
         },
         Limits::emote()
@@ -1380,18 +1380,18 @@ fn an_emote_is_at_most_4_to_1_wide() {
 }
 
 #[test]
-fn an_emote_is_at_most_1_to_3_tall() {
-    assert_eq!(EmoteRules::MAX_TALL, 3);
+fn an_emote_is_at_most_1_to_8_tall() {
+    assert_eq!(EmoteRules::MAX_TALL, 8);
     let l = Limits::emote();
-    assert_eq!(l.max_tall, Some(3));
-    // Exactly 1:3 passes.
-    assert!(probe(&png(100, 300), &l).is_ok());
-    assert!(probe(&png(333, 999), &l).is_ok());
-    for (w, h) in [(100, 301), (10, 1000), (1, 4)] {
+    assert_eq!(l.max_tall, Some(8));
+    // Exactly 1:8 passes.
+    assert!(probe(&png(100, 800), &l).is_ok());
+    assert!(probe(&png(125, 1000), &l).is_ok());
+    for (w, h) in [(100, 801), (10, 1000), (1, 9)] {
         let Err(MediaError::BadShape(message)) = probe(&png(w, h), &l) else {
             panic!("{w}x{h} is refused as too tall");
         };
-        assert!(message.contains("1:3"), "{message}");
+        assert!(message.contains("1:8"), "{message}");
         assert!(message.contains(&format!("{w}×{h} px")), "{message}");
     }
     // An emote stored before the rule is made again at its shape.

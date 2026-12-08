@@ -138,6 +138,10 @@ pub const CODES_VIEW: &str = "codes.view";
 pub const CODES_CREATE: &str = "codes.create";
 /// Disable a redeem code batch or a single code (part of `codes.manage`). Audited.
 pub const CODES_DISABLE: &str = "codes.disable";
+/// See generated redeem codes again, in full, in the batch panel (ADR 0059): only codes made since
+/// they are kept sealed with the server key. Also sees batches. Not part of `codes.manage`; no role
+/// gets it by a migration, the owners add it. Audited.
+pub const CODES_REVEAL: &str = "codes.reveal";
 /// See shop items as staff, hidden ones included (`shop.manage` still does).
 pub const SHOP_ITEMS_VIEW: &str = "shop.items_view";
 /// Create and change shop items (part of `shop.manage`). Audited.
@@ -249,6 +253,7 @@ pub const ALL: &[&str] = &[
     CODES_VIEW,
     CODES_CREATE,
     CODES_DISABLE,
+    CODES_REVEAL,
     SHOP_ITEMS_VIEW,
     SHOP_ITEMS_EDIT,
     SHOP_ITEMS_DELETE,

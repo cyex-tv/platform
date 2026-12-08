@@ -518,13 +518,37 @@ pub enum CodeBatchStatus {
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct RedeemCodeEntry {
     pub id: String,
-    /// A custom code in full; the last four characters of a generated one.
+    /// A custom code in full; a hint of the last characters of a generated one (ADR 0059).
     pub hint: String,
     pub uses: u32,
     /// Uses held by open checkouts.
     pub pending: u32,
     pub disabled_at: Option<String>,
     pub created_at: String,
+    /// The code is kept sealed with the server key, so `revealRedeemCodes` can show it to staff
+    /// with `codes.reveal` (ADR 0059). False for codes made before, without a key, and custom
+    /// codes (whose `hint` is the code).
+    #[serde(default)]
+    pub revealable: bool,
+}
+
+/// A generated code shown again to staff with `codes.reveal` (ADR 0059).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct RevealedCode {
+    /// The code's ID, as in `redeemCodes`.
+    pub id: String,
+    pub hint: String,
+    /// The code as it was made; null when it was never kept (made before ADR 0059 or without a
+    /// key) or can't be opened with the server's key.
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct RevealedCodePage {
+    pub items: Vec<RevealedCode>,
+    pub total: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -596,12 +620,17 @@ pub struct CodeBatchPage {
     pub total: u64,
 }
 
-/// A new batch and its codes in plain text. This is the only time they are shown.
+/// A new batch and its codes in plain text. Without `revealable` this is the only time they are
+/// shown.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct CreatedCodeBatch {
     pub batch: CodeBatch,
     pub codes: Vec<String>,
+    /// The generated codes are also kept sealed with the server key, so staff with `codes.reveal`
+    /// can see them again (ADR 0059). False without a key, and for a custom code.
+    #[serde(default)]
+    pub revealable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -610,7 +639,8 @@ pub struct CreatedCodeBatch {
 pub struct CodeBatchInput {
     /// For staff, 1 to 64 characters.
     pub name: String,
-    /// Up to 12 letters or digits (upper-cased), put before generated codes. Ignored with `code`.
+    /// Letters or digits (upper-cased) a generated code starts with, counted in its `length` and
+    /// leaving at least 6 random characters (ADR 0059): up to 6. Empty: none. Ignored with `code`.
     pub prefix: String,
     /// 1 to 1000 codes; 1 with `code`.
     pub count: u32,
@@ -618,13 +648,14 @@ pub struct CodeBatchInput {
     pub uses_per_code: Option<u32>,
     /// RFC 3339, in the future and after `startsAt`.
     pub expires_at: Option<String>,
-    /// One code of your own instead of generated ones (ADR 0047): 4 to 32 letters, digits and
-    /// dashes. Case, spaces and dashes don't matter when it is redeemed, and O reads as 0, I and L
-    /// as 1. `code_taken` when it exists.
+    /// One code of your own instead of generated ones (ADR 0047, ADR 0059): 6 to 12 letters and
+    /// digits, one string. Case, spaces and dashes don't matter when it is redeemed, and O reads as
+    /// 0, I and L as 1. `code_taken` when it exists.
     #[serde(default)]
     pub code: Option<String>,
-    /// Random characters in each generated code: 8 to 32, default 16, from
-    /// `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1, I, L or O).
+    /// Characters in each generated code, prefix included: 6 to 12, default 10 (ADR 0059). One
+    /// string without dashes, random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1,
+    /// I, L or O).
     #[serde(default)]
     pub length: Option<u32>,
     /// Most uses over every code of the batch, 1 to 1000000; none: no such limit.

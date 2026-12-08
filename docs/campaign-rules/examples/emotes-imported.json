@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "big-7tv-import",
+  "name": "Imported 25 or more emotes from 7TV",
+  "event": "emotes.imported",
+  "when": [
+    { "field": "provider", "op": "eq", "value": "7tv" },
+    { "field": "imported_total", "op": "gte", "value": 25 }
+  ],
+  "gives": { "campaign": "PASTECAMPAIGNIDHERE0000000" },
+  "once_per_account": true,
+  "starts_at": null,
+  "ends_at": null,
+  "enabled": false
+}

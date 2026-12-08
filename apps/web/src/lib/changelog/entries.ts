@@ -15,6 +15,83 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-08-codes',
+    date: '2026-12-08',
+    title: 'Shareable codes',
+    items: [
+      'Redeem codes are shorter and in one piece, without dashes. Older codes still work.',
+      'A /redeem?code= link fills in the code for you; nothing is redeemed until you press Redeem.',
+    ],
+    staff: [
+      'A new code creator with a live preview of the code.',
+      'New codes are kept encrypted, and staff with the new Reveal codes permission can show them again.',
+      'API callers can no longer send lengths over 12 or custom codes with dashes.',
+    ],
+  },
+  {
+    id: '2026-12-07-profile-cosmetics',
+    date: '2026-12-07',
+    title: 'See every badge someone owns',
+    items: [
+      'A profile’s Cosmetics tab lists every badge and paint the account owns, not just the ones it wears.',
+      'Emotes in a set show who added them.',
+      'The Subscription, Shop and Redeem pages have a new look, and the subscriber ladder shows the step you have and the next one.',
+      'Your Subscriber role and name colour show as soon as a subscription or trial starts.',
+      'Long badge names wrap to a second line instead of being cut off.',
+      'Emotes can now be up to 8 times as tall as they are wide (it was 3), and tall emotes stay inside their tiles when importing.',
+    ],
+    staff: [
+      'Staff who can grant cosmetics can change what any account wears from its profile, and Open in admin moved into the profile header.',
+      'Badge tooltips are optional and use the badge’s name when left empty.',
+    ],
+  },
+  {
+    id: '2026-12-05-richer-cosmetics',
+    date: '2026-12-05',
+    title: 'Richer animated badges and paints',
+    items: [
+      'Animated badges and paints can be longer and smoother, and still load light.',
+      'Subscribing unlocks more emote slots: 50 more for every month, up to 2.500.',
+    ],
+  },
+  {
+    id: '2026-12-03-drops-and-trial',
+    date: '2026-12-03',
+    title: 'Subscriber drops and a free first month',
+    items: [
+      'Subscribers get timed drops: badges and paints given out for a limited time.',
+      'Bring your emotes over with the importer and your first month of subscription can be on us.',
+      'Switch between monthly and yearly, starting at your next renewal.',
+      'Badge and paint previews open larger, and holding a tile no longer puts it on.',
+      'A new look for the written logo.',
+    ],
+  },
+  {
+    id: '2026-11-30-subscriptions',
+    date: '2026-11-30',
+    title: 'Subscriptions are here',
+    items: [
+      'Subscribe monthly or yearly from the new subscription page, or gift a subscription to someone else.',
+      'Subscribers earn badges and paints for the months they’ve subscribed and can upload their own profile picture.',
+      'Preview a badge or paint before you wear it.',
+      'Codes that include subscription days start a free trial.',
+      'Profile pictures can be reported, and a removed picture can’t be uploaded again.',
+    ],
+  },
+  {
+    id: '2026-11-27-faster-pages',
+    date: '2026-11-27',
+    title: 'Faster pages and a better profile',
+    items: [
+      'Pages show up faster, and still emotes load in a smaller format where one exists.',
+      'Animated WebP emotes no longer leave ghost trails between frames.',
+      'Profiles get an Active tab with the emotes a channel uses, and a set picker.',
+      'Activate a set in a channel from any account you manage.',
+      'Importing emotes fits on one screen, and every emote grid uses the same cards.',
+      'Slimmer scroll bars in the page’s own colours.',
+    ],
+  },
+  {
     id: '2026-11-22-owner-only-transfers',
     date: '2026-11-22',
     title: 'Only emote owners can transfer emotes',

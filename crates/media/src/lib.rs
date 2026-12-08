@@ -65,7 +65,7 @@ pub struct Limits {
     pub max_duration_ms: u64,
     /// A picture wider than this many times its height is refused (emotes, 4); `None`: no rule.
     pub max_aspect: Option<u32>,
-    /// A picture taller than this many times its width is refused (emotes, 3, so 1:3); `None`:
+    /// A picture taller than this many times its width is refused (emotes, 8, so 1:8); `None`:
     /// no rule.
     pub max_tall: Option<u32>,
 }
@@ -98,7 +98,7 @@ impl Limits {
     }
 
     /// The limits an *existing* emote original is decoded under again (the worker's transcodes):
-    /// [`Self::emote`] without the shape rules (4:1 wide, 1:3 tall). They are checked only when a
+    /// [`Self::emote`] without the shape rules (4:1 wide, 1:8 tall). They are checked only when a
     /// file is uploaded (the API), so an original that is already stored, whatever its shape, can
     /// always be made again; the other rules stay.
     pub const fn emote_original() -> Self {
@@ -169,9 +169,9 @@ impl EmoteRules {
     pub const MIN_FRAME_MS: u32 = 1000 / Self::MAX_FPS;
     /// Width is at most this many times the height (4:1).
     pub const MAX_ASPECT: u32 = 4;
-    /// Height is at most this many times the width (1:3). Checked for new uploads only: an
+    /// Height is at most this many times the width (1:8). Checked for new uploads only: an
     /// emote stored before the rule keeps its shape and is made again as it is.
-    pub const MAX_TALL: u32 = 3;
+    pub const MAX_TALL: u32 = 8;
 
     /// The limits an emote is decoded under. The cap on width × height × frames is exactly what
     /// the rules allow (1000 × 1000 px, 1000 frames), so no sixth rule hides behind them.
@@ -237,7 +237,7 @@ pub enum MediaError {
     /// Over a limit.
     #[error("{0}")]
     TooLarge(String),
-    /// The wrong shape: wider than the emote rule's 4:1 or taller than its 1:3.
+    /// The wrong shape: wider than the emote rule's 4:1 or taller than its 1:8.
     #[error("{0}")]
     BadShape(String),
     /// Says it is an image but doesn't decode.

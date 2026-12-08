@@ -10,14 +10,14 @@ const badge = (id: string, name: string) => ({ id, name, tooltip: name, requires
 const paint = (id: string, name: string) => ({ id, name, kind: 'LINEAR_GRADIENT', requiresSubscription: false, angle: 90, repeat: false, shape: 'CIRCLE', color: '#336699', stops: [{ at: 0, color: '#336699' }, { at: 1, color: '#993366' }], shadows: [], image: null });
 const BADGES = [badge('B1', 'Early'), badge('B2', 'Helper'), badge('B3', 'Frost')];
 const PAINTS = [paint('P1', 'Sunset')];
-const item = (kind: 'BADGE' | 'PAINT', id: string) => ({ kind, id, name: kind === 'BADGE' ? BADGES.find((b) => b.id === id)!.name : PAINTS.find((p) => p.id === id)!.name, badge: kind === 'BADGE' ? BADGES.find((b) => b.id === id) : null, paint: kind === 'PAINT' ? PAINTS.find((p) => p.id === id) : null });
+const item = (kind: 'BADGE' | 'PAINT', id: string, hiddenInHub = false) => ({ kind, id, hiddenInHub, name: kind === 'BADGE' ? BADGES.find((b) => b.id === id)!.name : PAINTS.find((p) => p.id === id)!.name, badge: kind === 'BADGE' ? BADGES.find((b) => b.id === id) : null, paint: kind === 'PAINT' ? PAINTS.find((p) => p.id === id) : null });
 const reward = (o: Record<string, unknown>) => ({ note: null, launchAt: null, launchedAt: null, holders: 0, waiting: 0, createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z', ...o });
 const run = (o: Record<string, unknown>) => ({ trigger: 'SCHEDULE', state: 'DONE', rewardId: null, requestedBy: null, launched: 0, given: 0, accounts: 0, error: null, createdAt: '2026-12-03T10:00:00Z', startedAt: '2026-12-03T10:00:01Z', finishedAt: '2026-12-03T10:00:06Z', ...o });
 
 let board: any;
 const makeBoard = (over: Record<string, unknown> = {}) => ({
   rewards: [
-    reward({ id: 'R0', minMonths: 0, state: 'LIVE', launchedAt: '2026-12-03T10:00:00Z', holders: 1234, waiting: 57, items: [item('BADGE', 'B1'), item('PAINT', 'P1')] }),
+    reward({ id: 'R0', minMonths: 0, state: 'LIVE', launchedAt: '2026-12-03T10:00:00Z', holders: 1234, waiting: 57, items: [item('BADGE', 'B1', true), item('PAINT', 'P1')] }),
     reward({ id: 'R1', minMonths: 1, state: 'LIVE', launchedAt: '2026-12-03T10:00:00Z', holders: 900, items: [item('BADGE', 'B2')] }),
     reward({ id: 'R6', minMonths: 6, state: 'SCHEDULED', launchAt: '2026-12-24T11:00:00Z', items: [item('BADGE', 'B3')] }),
     reward({ id: 'R12', minMonths: 12, state: 'DRAFT', items: [] }),
@@ -49,6 +49,7 @@ vi.mock('$lib/api', async (orig) => ({
       case 'SubscriberRewards': return { subscriberRewards: board };
       case 'SubscriberRewardPreview': return { subscriberRewardPreview: { accounts: 1234, cosmetics: vars.items.length } };
       case 'CreateSubscriberReward': return { createSubscriberReward: reward({ id: 'NEW', minMonths: vars.input.minMonths, state: 'DRAFT', items: [] }) };
+      case 'SetSubscriberRewardItemHidden': return { setSubscriberRewardItemHidden: reward({ id: vars.rewardId, minMonths: 0, state: 'LIVE', items: [] }) };
       case 'RunSubscriberRewards': return { runSubscriberRewards: run({ id: 'U2', state: 'RUNNING' }) };
       case 'PushSubscriberReward': return { pushSubscriberReward: run({ id: 'U3', state: 'RUNNING', trigger: 'PUSH' }) };
       default: return {};
@@ -90,6 +91,22 @@ describe('the ladder', () => {
     // Chips link to the editors.
     expect(within(first).getByRole('link', { name: /Early/ }).getAttribute('href')).toBe('/admin/cosmetics/badges?badge=B1');
     expect(within(first).getByRole('link', { name: /Sunset/ }).getAttribute('href')).toBe('/admin/cosmetics/paints?paint=P1');
+  });
+
+  it('marks an item kept out of This month’s cosmetics and toggles it', async () => {
+    render(Page);
+    const first = await screen.findByRole('article', { name: 'Every subscriber' });
+    // Early is hidden: marked, with the button that shows it again; Sunset is shown, with the one that hides it.
+    expect(within(first).getByText('Hidden')).toBeTruthy();
+    const show = within(first).getByRole('button', { name: 'Show in This month’s cosmetics' });
+    expect(show.getAttribute('aria-pressed')).toBe('true');
+    const hide = within(first).getByRole('button', { name: 'Hide from This month’s cosmetics' });
+    expect(hide.getAttribute('aria-pressed')).toBe('false');
+    const user = userEvent.setup();
+    await user.click(hide);
+    await waitFor(() => expect(sent('SetSubscriberRewardItemHidden')).toEqual({ rewardId: 'R0', kind: 'PAINT', cosmeticId: 'P1', hidden: true }));
+    await user.click(show);
+    await waitFor(() => expect(sent('SetSubscriberRewardItemHidden')).toEqual({ rewardId: 'R0', kind: 'BADGE', cosmeticId: 'B1', hidden: false }));
   });
 
   it('shows the summary strip with the next run in Berlin time', async () => {
@@ -182,6 +199,7 @@ describe('permissions', () => {
     await screen.findByRole('article', { name: '1 month' });
     expect(screen.queryByRole('button', { name: /New step/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /This month’s cosmetics/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     // Live steps can be pushed; the draft and the scheduled one can't (that launches them).
     expect(screen.getAllByRole('button', { name: 'Push now' })).toHaveLength(2);

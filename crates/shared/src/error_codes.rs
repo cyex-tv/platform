@@ -828,7 +828,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Cosmetics",
         "bad_dimensions",
         "Invalid picture dimensions.",
-        "A badge or paint picture outside the allowed dimensions or aspect ratio, or an emote wider than 4:1 or taller than 1:3 (422).",
+        "A badge or paint picture outside the allowed dimensions or aspect ratio, or an emote wider than 4:1 or taller than 1:8 (422).",
     ),
     e(
         "Cosmetics",
@@ -1086,7 +1086,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "bad_prefix",
         "Invalid prefix.",
-        "Prefixes must be 1 to 12 letters or digits.",
+        "Prefixes are up to 6 letters or digits and leave a generated code at least 6 random characters.",
     ),
     e(
         "Codes",
@@ -1122,13 +1122,19 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Codes",
         "bad_custom_code",
         "Invalid custom code.",
-        "A custom code must be 4 to 32 letters, digits or dashes, and needs a count of 1.",
+        "A custom code must be 6 to 12 letters or digits (one string, no spaces or dashes), and needs a count of 1.",
     ),
     e(
         "Codes",
         "bad_length",
         "Code length is out of range.",
-        "Generated codes have 8 to 32 random characters.",
+        "Codes have 6 to 12 characters, a prefix included.",
+    ),
+    e(
+        "Codes",
+        "reveal_unavailable",
+        "Codes can't be shown.",
+        "Revealing a batch's codes (`codes.reveal`) while the server has no codes key configured (503).",
     ),
     e(
         "Codes",
@@ -1315,6 +1321,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "bad_body",
         "That text can't be used.",
         "A campaign text longer than 300 characters or with hidden characters (400).",
+    ),
+    e(
+        "Shop",
+        "bad_rule",
+        "That campaign trigger rule can't be used.",
+        "Importing a trigger rule that isn't valid JSON, breaks the rule schema or names no campaign (400). The message lists each problem as `path: reason`; `validateCampaignRule` returns them as a list.",
+    ),
+    e(
+        "Shop",
+        "rule_in_use",
+        "That campaign trigger rule has already given rewards.",
+        "Deleting a trigger rule that has fired (turn it off instead), or importing over one that has fired with a different event or reward (make a new rule) (400).",
     ),
     e(
         "Admin",

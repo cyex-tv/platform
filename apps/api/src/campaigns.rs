@@ -192,7 +192,7 @@ async fn views(conn: &mut PgConnection, rows: &[CampaignRow]) -> ApiResult<Vec<C
         .iter()
         .map(|r| {
             let (s, c) = claims.get(&r.id).copied().unwrap_or_default();
-            view(r, triggered.get(&r.trigger).copied().unwrap_or(0), s, c)
+            view(r, triggered.get(&r.id).copied().unwrap_or(0), s, c)
         })
         .collect())
 }
@@ -329,11 +329,7 @@ async fn offer_of(
     claim: Option<&db::ClaimRow>,
 ) -> ApiResult<Option<CampaignOffer>> {
     let claimed = claim.is_some_and(|c| c.claimed_at.is_some());
-    if !claimed
-        && !db::triggered(conn, account, &row.trigger)
-            .await
-            .map_err(db_error)?
-    {
+    if !claimed && !db::triggered(conn, account, row).await.map_err(db_error)? {
         return Ok(None);
     }
     let had = !claimed
@@ -466,13 +462,17 @@ pub async fn claim(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Sub
             "You've claimed this offer already.",
         ));
     }
-    if !db::triggered(&mut conn, account, &row.trigger)
+    if !db::triggered(&mut conn, account, &row)
         .await
         .map_err(db_error)?
     {
         return Err(conflict(
             "campaign_not_eligible",
-            "This offer is for people who imported their emotes. Import yours first.",
+            if trigger_of(&row.trigger) == CampaignTrigger::EmoteImport {
+                "This offer is for people who imported their emotes. Import yours first."
+            } else {
+                "This offer isn't open to your account."
+            },
         ));
     }
     if db::had_subscription(&mut conn, account, id)

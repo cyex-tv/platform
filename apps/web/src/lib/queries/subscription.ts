@@ -114,6 +114,20 @@ export const KEEP_SUBSCRIPTION_PLAN = graphql(`
   }
 `);
 
+export const HUB_COSMETIC_FIELDS = graphql(`
+  fragment HubCosmeticFields on SubscriberRewardItem {
+    kind
+    id
+    name
+    badge {
+      ...BadgeFields
+    }
+    paint {
+      ...PaintFields
+    }
+  }
+`);
+
 export const HUB_PROGRESS = graphql(`
   query HubProgress {
     mySubscriberProgress {
@@ -123,15 +137,14 @@ export const HUB_PROGRESS = graphql(`
       nextStep
       totalDays
       currentCosmetics {
-        kind
-        id
-        name
-        badge {
-          ...BadgeFields
-        }
-        paint {
-          ...PaintFields
-        }
+        ...HubCosmeticFields
+      }
+      reachedStep
+      reachedCosmetics {
+        ...HubCosmeticFields
+      }
+      nextCosmetics {
+        ...HubCosmeticFields
       }
     }
   }

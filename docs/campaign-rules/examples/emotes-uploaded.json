@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "first-animated-upload",
+  "name": "First animated upload",
+  "event": "emotes.uploaded",
+  "when": [
+    { "field": "animated", "op": "eq", "value": true },
+    { "any": [
+      { "field": "uploads_total", "op": "lte", "value": 3 },
+      { "field": "account_age_days", "op": "lt", "value": 7 }
+    ] }
+  ],
+  "gives": { "campaign": "PASTECAMPAIGNIDHERE0000000" },
+  "once_per_account": true,
+  "starts_at": "2027-01-01T00:00:00Z",
+  "ends_at": "2027-02-01T00:00:00Z",
+  "enabled": false
+}

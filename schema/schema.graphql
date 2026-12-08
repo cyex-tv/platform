@@ -1165,13 +1165,108 @@ enum CampaignReward {
 }
 
 """
+A trigger rule, as staff see it.
+"""
+type CampaignRule {
+	id: String!
+	name: String!
+	event: String!
+	enabled: Boolean!
+	oncePerAccount: Boolean!
+	startsAt: String
+	endsAt: String
+	"""
+	The campaign it opens (`gives.campaign`).
+	"""
+	givesCampaignId: String
+	"""
+	The campaigns it opens by their trigger (`gives.campaigns_with_trigger`).
+	"""
+	givesTrigger: CampaignTrigger
+	"""
+	The rule, normalised, as pretty JSON: what Edit and Copy JSON start from.
+	"""
+	json: String!
+	"""
+	Accounts it fired for.
+	"""
+	fired: Int!
+	lastFiredAt: String
+	createdAt: String!
+	updatedAt: String!
+}
+
+"""
+What rules can be written against.
+"""
+type CampaignRuleCatalog {
+	version: Int!
+	events: [CampaignRuleEvent!]!
+}
+
+"""
+A dry run of a rule.
+"""
+type CampaignRuleCheck {
+	"""
+	No problems: it can be imported.
+	"""
+	ok: Boolean!
+	problems: [RuleProblem!]!
+	"""
+	The rule normalised, when it reads.
+	"""
+	json: String
+	"""
+	Things that don't stop the import (a campaign that doesn't exist yet, an id that
+	replaces a rule).
+	"""
+	notes: [String!]!
+}
+
+"""
+An event in the catalog.
+"""
+type CampaignRuleEvent {
+	name: String!
+	description: String!
+	fields: [CampaignRuleField!]!
+	"""
+	A rule to start from, as JSON; its campaign id is `PASTE_CAMPAIGN_ID`.
+	"""
+	template: String!
+}
+
+"""
+A payload field in the catalog.
+"""
+type CampaignRuleField {
+	name: String!
+	kind: FieldKind!
+	description: String!
+	"""
+	The operators it takes.
+	"""
+	ops: [String!]!
+	"""
+	The only values it takes (text); empty: any.
+	"""
+	values: [String!]!
+}
+
+"""
 What an account has to have done.
 """
 enum CampaignTrigger {
 	"""
-	Imported at least one of its own emotes from 7TV, BTTV or FFZ.
+	Imported at least one of its own emotes from 7TV, BTTV or FFZ (the seeded rule
+	`emote-import`, and any rule giving `campaigns_with_trigger: "emote_import"`; ADR 0060).
 	"""
 	EMOTE_IMPORT
+	"""
+	Only the trigger rules that name this campaign by id (ADR 0060).
+	"""
+	RULES
 }
 
 type Channel {
@@ -1387,7 +1482,8 @@ input CodeBatchInput {
 	"""
 	name: String!
 	"""
-	Up to 12 letters or digits (upper-cased), put before generated codes. Ignored with `code`.
+	Letters or digits (upper-cased) a generated code starts with, counted in its `length` and
+	leaving at least 6 random characters (ADR 0059): up to 6. Empty: none. Ignored with `code`.
 	"""
 	prefix: String!
 	"""
@@ -1403,14 +1499,15 @@ input CodeBatchInput {
 	"""
 	expiresAt: String
 	"""
-	One code of your own instead of generated ones (ADR 0047): 4 to 32 letters, digits and
-	dashes. Case, spaces and dashes don't matter when it is redeemed, and O reads as 0, I and L
-	as 1. `code_taken` when it exists.
+	One code of your own instead of generated ones (ADR 0047, ADR 0059): 6 to 12 letters and
+	digits, one string. Case, spaces and dashes don't matter when it is redeemed, and O reads as
+	0, I and L as 1. `code_taken` when it exists.
 	"""
 	code: String
 	"""
-	Random characters in each generated code: 8 to 32, default 16, from
-	`ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1, I, L or O).
+	Characters in each generated code, prefix included: 6 to 12, default 10 (ADR 0059). One
+	string without dashes, random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1,
+	I, L or O).
 	"""
 	length: Int
 	"""
@@ -1603,6 +1700,16 @@ type CosmeticCatalog {
 }
 
 """
+Every badge and paint an account owns, for anyone to see on its profile (owner rule
+2026/12/07): what is collected, not how or since when.
+"""
+type CosmeticCollection {
+	accountId: String!
+	badges: [Badge!]!
+	paints: [Paint!]!
+}
+
+"""
 A badge's or an image paint's picture, served at `{host}/{name}` like emote files.
 """
 type CosmeticImage {
@@ -1646,9 +1753,9 @@ input CreateBadgeInput {
 	"""
 	name: String!
 	"""
-	1 to 64 characters.
+	Up to 64 characters. Left out or empty: the badge's name.
 	"""
-	tooltip: String!
+	tooltip: String
 	"""
 	A ready badge image from `POST /v1/cosmetics/images`.
 	"""
@@ -1761,11 +1868,17 @@ type CreatedApiKey {
 }
 
 """
-A new batch and its codes in plain text. This is the only time they are shown.
+A new batch and its codes in plain text. Without `revealable` this is the only time they are
+shown.
 """
 type CreatedCodeBatch {
 	batch: CodeBatch!
 	codes: [String!]!
+	"""
+	The generated codes are also kept sealed with the server key, so staff with `codes.reveal`
+	can see them again (ADR 0059). False without a key, and for a custom code.
+	"""
+	revealable: Boolean!
 }
 
 """
@@ -2864,6 +2977,24 @@ enum EventType {
 }
 
 """
+A payload field's type.
+"""
+enum FieldKind {
+	"""
+	A whole number.
+	"""
+	INTEGER
+	"""
+	True or false.
+	"""
+	BOOLEAN
+	"""
+	Text; some fields take only a fixed set of values.
+	"""
+	TEXT
+}
+
+"""
 Where the caller stands on one goal.
 """
 type GiftGoalProgress {
@@ -3516,7 +3647,7 @@ type MediaLimits {
 	"""
 	maxAspect: Int
 	"""
-	How many times as tall as wide a picture may be (emotes 3, so 1:3); null for no rule at
+	How many times as tall as wide a picture may be (emotes 8, so 1:8); null for no rule at
 	upload (badges and paints have their own shape rules).
 	"""
 	maxTall: Int
@@ -3664,7 +3795,7 @@ type Mutation {
 	Pick the badge and paint you show, from what you own (ADR 0015). Leave a field out to keep
 	it; send null or an empty string to show none. A subscriber-only one needs a subscription
 	(`subscription_required`, ADR 0047). With `ownerId`, for an account you edit
-	with `PROFILE`.
+	with `PROFILE`, or any account for staff with `cosmetics.grant`.
 	"""
 	selectCosmetics(badgeId: String, paintId: String, ownerId: String): OwnedCosmetics!
 	"""
@@ -3738,6 +3869,11 @@ type Mutation {
 	"""
 	endSubscriberReward(id: String!): SubscriberReward!
 	"""
+	Hides one badge or paint of a reward from "This month's cosmetics" on the subscription
+	hub, or shows it again. The reward still gives it. Needs `cosmetics.subscriber_rewards`.
+	"""
+	setSubscriberRewardItemHidden(rewardId: String!, kind: CosmeticKind!, cosmeticId: String!, hidden: Boolean!): SubscriberReward!
+	"""
 	Removes a reward; whoever got its cosmetics keeps them. Needs
 	`cosmetics.subscriber_rewards`.
 	"""
@@ -3776,6 +3912,21 @@ type Mutation {
 	Hides a campaign's pop-up for you. The offer stays on your subscription page.
 	"""
 	dismissCampaignOffer(campaignId: String!): Boolean!
+	"""
+	Imports a trigger rule from its JSON: makes it, or replaces the rule with its `id` (its
+	fires stay). `bad_rule` lists every problem as `path: reason`; `rule_in_use` when a rule
+	that has fired would change its event or what it gives. Needs `campaigns.manage`.
+	"""
+	importCampaignRule(json: String!): CampaignRule!
+	"""
+	Switches a trigger rule on or off. Needs `campaigns.manage`.
+	"""
+	setCampaignRuleEnabled(id: String!, enabled: Boolean!): CampaignRule!
+	"""
+	Deletes a trigger rule that never fired; one that has is refused with `rule_in_use`
+	(switch it off instead). False when it didn't exist. Needs `campaigns.manage`.
+	"""
+	deleteCampaignRule(id: String!): Boolean!
 	"""
 	Make a shop item: a bundle of 1 to 10 badges and paints. Needs `shop.manage`. Audited.
 	"""
@@ -3921,6 +4072,13 @@ type Mutation {
 	`codes.manage`. Audited.
 	"""
 	enableCodeBatch(id: String!): CodeBatch!
+	"""
+	A page of a batch's codes in full, in the order of `redeemCodes` (ADR 0059): generated
+	codes made since they are kept sealed with the server key; `code` is null for older ones.
+	Needs `codes.reveal` (not part of `codes.manage`). `reveal_unavailable` (503) when the
+	server has no codes key. `perPage` is 1 to 100, default 50. Audited.
+	"""
+	revealRedeemCodes(batchId: String!, page: Int, perPage: Int): RevealedCodePage!
 	"""
 	Turn one code off (revoke it) or back on, by its ID from `redeemCodes`. What it gave
 	stays given. Needs `codes.manage`. Audited.
@@ -5373,8 +5531,13 @@ type Query {
 	"""
 	userCosmetics(platform: Platform!, userIds: [String!]!): [UserCosmetics!]!
 	"""
+	Every badge and paint an account owns, for its profile. Public: what it collected, not
+	how or since when. An unknown or deleted account owns none.
+	"""
+	cosmeticCollection(accountId: String!): CosmeticCollection!
+	"""
 	The cosmetics you own and show; with `accountId`, those of an account you edit with
-	`PROFILE`.
+	`PROFILE`, or any account for staff with `cosmetics.grant`.
 	"""
 	myCosmetics(accountId: String): OwnedCosmetics!
 	"""
@@ -5414,6 +5577,22 @@ type Query {
 	(with the reason).
 	"""
 	myCampaignOffers: [CampaignOffer!]!
+	"""
+	Every campaign trigger rule, oldest first, with how many accounts it fired for and when
+	it last did (ADR 0060). Needs `campaigns.manage`.
+	"""
+	campaignRules: [CampaignRule!]!
+	"""
+	What trigger rules can be written against: each event, its payload fields with their
+	types and operators, and a template. Needs `campaigns.manage`.
+	"""
+	campaignRuleCatalog: CampaignRuleCatalog!
+	"""
+	Checks a trigger rule without saving it: every problem with its path, or the rule
+	normalised with notes (what it replaces, a campaign that doesn't exist yet). Needs
+	`campaigns.manage`.
+	"""
+	validateCampaignRule(json: String!): CampaignRuleCheck!
 	"""
 	Your developer API keys, oldest first, each with its requests per day for the last 30
 	days. Never the keys themselves.
@@ -5510,8 +5689,8 @@ type Query {
 	codeBatch(id: String!): CodeBatch
 	"""
 	The codes of a batch in the order they were made: each one's hint (a custom code in
-	full, the last four characters of a generated one), uses and whether it is turned off.
-	Generated codes themselves are never shown again. Needs `codes.manage`. `perPage` is 1
+	full, up to the last four characters of a generated one), uses, whether it is turned off, and
+	whether `revealRedeemCodes` can show it (ADR 0059). Needs `codes.manage`. `perPage` is 1
 	to 100, default 50.
 	"""
 	redeemCodes(batchId: String!, page: Int, perPage: Int): RedeemCodeEntryPage!
@@ -5861,7 +6040,7 @@ One code of a batch, as staff see it: never the code itself, unless staff typed 
 type RedeemCodeEntry {
 	id: String!
 	"""
-	A custom code in full; the last four characters of a generated one.
+	A custom code in full; a hint of the last characters of a generated one (ADR 0059).
 	"""
 	hint: String!
 	uses: Int!
@@ -5871,6 +6050,12 @@ type RedeemCodeEntry {
 	pending: Int!
 	disabledAt: String
 	createdAt: String!
+	"""
+	The code is kept sealed with the server key, so `revealRedeemCodes` can show it to staff
+	with `codes.reveal` (ADR 0059). False for codes made before, without a key, and custom
+	codes (whose `hint` is the code).
+	"""
+	revealable: Boolean!
 }
 
 type RedeemCodeEntryPage {
@@ -6059,6 +6244,27 @@ enum RestrictionKind {
 	The whole account: no sign-in, sessions ended (`users.block`).
 	"""
 	ACCOUNT
+}
+
+"""
+A generated code shown again to staff with `codes.reveal` (ADR 0059).
+"""
+type RevealedCode {
+	"""
+	The code's ID, as in `redeemCodes`.
+	"""
+	id: String!
+	hint: String!
+	"""
+	The code as it was made; null when it was never kept (made before ADR 0059 or without a
+	key) or can't be opened with the server's key.
+	"""
+	code: String
+}
+
+type RevealedCodePage {
+	items: [RevealedCode!]!
+	total: Int!
 }
 
 """
@@ -6330,6 +6536,14 @@ input RoleLimitInput {
 	1 up to the limit's `max` (1,000,000 for a count); null keeps the default.
 	"""
 	value: Int
+}
+
+"""
+One problem with a rule: where (`when[0].op`; empty for the whole document) and why.
+"""
+type RuleProblem {
+	path: String!
+	message: String!
 }
 
 type SearchResults {
@@ -6812,6 +7026,18 @@ type SubscriberProgress {
 	step reached's (launched ones only). Empty when not subscribed.
 	"""
 	currentCosmetics: [SubscriberRewardItem!]!
+	"""
+	The highest launched step at or below `months`; null below the first step.
+	"""
+	reachedStep: Int
+	"""
+	The cosmetics of `reachedStep`, items kept out of the hub left out.
+	"""
+	reachedCosmetics: [SubscriberRewardItem!]!
+	"""
+	The cosmetics of `nextStep`, items kept out of the hub left out.
+	"""
+	nextCosmetics: [SubscriberRewardItem!]!
 }
 
 """
@@ -6956,6 +7182,11 @@ type SubscriberRewardItem {
 	The paint, for its swatch (`kind` paint).
 	"""
 	paint: Paint
+	"""
+	Kept out of "This month's cosmetics" on the subscription hub (a founder badge, say). The
+	reward still gives it. Lists on the hub never carry hidden items.
+	"""
+	hiddenInHub: Boolean!
 }
 
 """
@@ -7467,7 +7698,7 @@ type UploadQuota {
 	"""
 	maxAspect: Int!
 	"""
-	How many times as tall as wide an emote may be (3, so 1:3). Fixed; checked for new
+	How many times as tall as wide an emote may be (8, so 1:8). Fixed; checked for new
 	uploads only.
 	"""
 	maxTall: Int!

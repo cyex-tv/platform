@@ -182,7 +182,7 @@
                 tabindex={(pickedId && shown.some((x) => x.id === pickedId) ? p.id === pickedId : i === 0) ? 0 : -1} onclick={() => pick(p.id)}>
                 <span class="tick"><Icon name="check" size={14} /></span>
                 <span class="pic"><PaintedName name={sample} paint={p} /></span>
-                <span class="nm"><bdi>{clean(p.name)}</bdi></span>
+                <span class="nm" title={clean(p.name)}><bdi>{clean(p.name)}</bdi></span>
                 <span class="sub">
                   <span>{kindLabel(p)}</span>
                   {#if grant && owners[p.id] !== undefined}<span class="adm-num">{count(owners[p.id])}</span>{/if}

@@ -4,7 +4,7 @@ use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     Checkout, CodeBatch, CodeBatchInput, CodeBatchPage, CodeRedemptionPage, CreatedCodeBatch,
     Order, OrderPage, OrderStatus, Recipient, RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult,
-    ShopItem, ShopItemInput, SubscriptionBilling, SubscriptionCheckout,
+    RevealedCodePage, ShopItem, ShopItemInput, SubscriptionBilling, SubscriptionCheckout,
 };
 use cyex_tv_shared::model::{GiftKind, ReceivedGift, SentGift, SubscriptionPlan};
 
@@ -145,8 +145,8 @@ impl ShopQuery {
     }
 
     /// The codes of a batch in the order they were made: each one's hint (a custom code in
-    /// full, the last four characters of a generated one), uses and whether it is turned off.
-    /// Generated codes themselves are never shown again. Needs `codes.manage`. `perPage` is 1
+    /// full, up to the last four characters of a generated one), uses, whether it is turned off, and
+    /// whether `revealRedeemCodes` can show it (ADR 0059). Needs `codes.manage`. `perPage` is 1
     /// to 100, default 50.
     async fn redeem_codes(
         &self,
@@ -471,6 +471,23 @@ impl ShopMutation {
     async fn enable_code_batch(&self, ctx: &Context<'_>, id: String) -> Result<CodeBatch> {
         let caller = caller(ctx)?;
         codes::enable_batch(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// A page of a batch's codes in full, in the order of `redeemCodes` (ADR 0059): generated
+    /// codes made since they are kept sealed with the server key; `code` is null for older ones.
+    /// Needs `codes.reveal` (not part of `codes.manage`). `reveal_unavailable` (503) when the
+    /// server has no codes key. `perPage` is 1 to 100, default 50. Audited.
+    async fn reveal_redeem_codes(
+        &self,
+        ctx: &Context<'_>,
+        batch_id: String,
+        page: Option<u32>,
+        per_page: Option<u32>,
+    ) -> Result<RevealedCodePage> {
+        let caller = caller(ctx)?;
+        codes::reveal(state(ctx), caller, &batch_id, page, per_page)
             .await
             .map_err(api_error)
     }

@@ -40,7 +40,7 @@
   import { count } from '$lib/format';
   import type { PageEmote } from '$lib/components/emote/emote-page';
   import Icon from '$lib/components/Icon.svelte';
-  import AdminLink from '$lib/profile/AdminLink.svelte';
+  import { adminUserHref, canOpenInAdmin } from '$lib/profile/admin-link';
   import { canProfile, canSets, holdsDefaultTab, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
   import { activeHref, channelsOf, pickChannel } from '$lib/profile/active';
@@ -59,7 +59,7 @@
   const section = $derived<SectionKey>(sectionFrom(page.url.searchParams, allowed));
   // The section's chunk: the page's own Uploaded emotes is null; the rest load when first asked for
   // (the page's load already fetched the one in the address) and ahead of time on tab hover or focus.
-  const lazyView = $derived({ mine: relation.mine, canProfile: canProfile(relation), manage: relation.perms.has('EMOTE_MANAGE'), signedIn: !!session.me, staff: staffEditors(relation) });
+  const lazyView = $derived({ mine: relation.mine, canProfile: canProfile(relation), manage: relation.perms.has('EMOTE_MANAGE'), signedIn: !!session.me, staff: staffEditors(relation), grant: can('cosmetics.grant') });
   const notes = $derived(section === 'notifications' && relation.mine);
   const lazyKey = $derived(lazyKeyFor(section, lazyView));
   const Lazy = $derived(lazyKey ? lazySection(lazyKey) : undefined);
@@ -208,6 +208,10 @@
   {:else if chan?.set}
     <a class="btn btn-s set-btn" href={activeHref(data.id, chan.platform)} aria-current={section === 'active' ? 'page' : undefined} title="Active emotes"><Icon name="zap" size={15} /><span class="set-name"><bdi>{clean(chan.set.name)}</bdi></span></a>
   {/if}
+  {#if canOpenInAdmin(session.me)}
+    <!-- Staff: straight to this account's admin page, from every tab. -->
+    <IconButton icon="wrench" label="Open in admin" size="s" variant="outline" href={adminUserHref(data.id)} />
+  {/if}
   {#if relation.mine}
     <a class="btn btn-s" href="/me/settings"><Icon name="settings" size={15} />Settings</a>
   {:else if data.creator}
@@ -288,7 +292,6 @@
           <Uploads id={data.id} {name} first={data.items} total={data.total} firstPage={data.uploadsPage} firstPerPage={data.uploadsPerPage} />
         {/key}
       {/if}
-      <AdminLink accountId={data.id} />
     </div>
 
     {#snippet panelActions()}

@@ -3,6 +3,7 @@
   // paint), its state, how many hold it and wait for it, and Edit, Push now and Remove (a Confirm bubble, as on the shop pages).
   // One compact row that wraps on a phone. The rail and its dot belong to the page's list.
   import Icon from '$lib/components/Icon.svelte';
+  import IconButton from '$lib/components/IconButton.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { clean, count } from '$lib/format';
@@ -21,12 +22,15 @@
     /** The page clock, for "Ends in 3 d". */
     now?: number;
     ending?: boolean;
+    /** The item (`BADGE:id`) whose hide toggle is saving. */
+    hiding?: string | null;
+    onhide?: (item: SubscriberRewardFieldsFragment['items'][number], hidden: boolean) => void;
     onedit: () => void;
     onpush: () => void;
     onend: () => void;
     onremove: () => void;
   };
-  let { reward: r, canEdit, canRun, running, marked = false, removing = false, now = Date.now(), ending = false, onedit, onpush, onend, onremove }: Props = $props();
+  let { reward: r, canEdit, canRun, running, marked = false, removing = false, now = Date.now(), ending = false, hiding = null, onhide = () => {}, onedit, onpush, onend, onremove }: Props = $props();
 
   // Pushing a step that isn't live launches it first, which needs the edit permission too.
   // aria-disabled, not disabled: focus stays on the button when a run starts from its dialog.
@@ -63,11 +67,15 @@
   {#if r.items.length}
     <ul class="chips" aria-label="Gives">
       {#each r.items as i (i.kind + i.id)}
-        <li>
-          <a class="chip" href={href(i)} title="Open {clean(i.name)}">
+        <li class="item">
+          <a class="chip" class:hidden={i.hiddenInHub} href={href(i)} title="Open {clean(i.name)}">
             {#if i.kind === 'BADGE' && i.badge}<BadgeIcon badge={i.badge} size={20} />{/if}
             {#if i.kind === 'PAINT' && i.paint}<PaintedName name={clean(i.name)} paint={i.paint} />{:else}<span class="cn"><bdi>{clean(i.name)}</bdi></span>{/if}
+            {#if i.hiddenInHub}<span class="tag">Hidden</span>{/if}
           </a>
+          {#if canEdit}
+            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={i.hiddenInHub ? 'Show in This month’s cosmetics' : 'Hide from This month’s cosmetics'} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
+          {/if}
         </li>
       {/each}
     </ul>
@@ -96,6 +104,9 @@
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
   .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 10px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated); color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
+  .item { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; }
+  .chip.hidden { color: var(--muted); border-style: dashed; }
+  .tag { flex: none; font-size: var(--t-fine); font-weight: 500; color: var(--dim); }
   .chip .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip :global(.paint), .chip :global(bdi) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

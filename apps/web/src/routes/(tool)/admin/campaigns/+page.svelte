@@ -3,8 +3,10 @@
   // imported emotes) a free subscription trial through Polar. The list shows each campaign's state,
   // window (Berlin time), trial and how many people were triggered, started a checkout and claimed;
   // create and edit open a dialog; the switch turns one on or off; one nobody started claiming can be removed.
+  // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
   import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowText, type Form } from '$lib/admin/campaigns';
+  import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -179,6 +181,8 @@
     {/snippet}
   </LoadGate>
 
+  <div class="triggers"><TriggerRules campaigns={L.data ?? []} /></div>
+
   <Dialog bind:this={dialog} title={editing ? 'Edit campaign' : 'New campaign'} wide class="campaign-dialog" busy={saving} guard={dirty} onsubmit={save}>
     <label class="adm-lv">
       <span class="l">Name<small>For staff</small></span>
@@ -237,6 +241,7 @@
 
 <style>
   .stack { table-layout: fixed; }
+  .triggers { margin-top: 32px; }
   .txt { display: grid; line-height: 1.25; min-width: 0; }
   .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); font-weight: 400; color: var(--dim); }

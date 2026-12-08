@@ -8,7 +8,7 @@ import { session } from '$lib/tool/session.svelte';
 const { gql, openPolar, pageUrl } = vi.hoisted(() => ({ gql: vi.fn(), openPolar: vi.fn(), pageUrl: { url: new URL('http://localhost/redeem') } }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/state', () => ({ page: pageUrl }));
-vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(), afterNavigate: () => {} }));
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(), afterNavigate: () => {}, replaceState: vi.fn() }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadOwned: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('$lib/shop/polar', () => ({ openPolar: (...a: unknown[]) => openPolar(...a) }));

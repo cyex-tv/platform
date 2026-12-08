@@ -2329,6 +2329,16 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("code_batches", "created_by", "who made a code batch"),
         ("campaigns", "created_by", "who made a campaign"),
         (
+            "campaign_rules",
+            "created_by",
+            "who made a campaign trigger rule (ADR 0060)",
+        ),
+        (
+            "campaign_rule_fires",
+            "account_id",
+            "a trigger rule fired for the account; kept with its campaign claims (ADR 0060)",
+        ),
+        (
             "campaign_claims",
             "account_id",
             "a campaign is claimed once per account; the record stays (ADR 0056)",
@@ -3119,4 +3129,75 @@ async fn refund_permissions_follow_shop_orders() {
     assert!(permissions::is_known(permissions::SHOP_REFUND));
     assert!(permissions::is_known(permissions::SUBSCRIPTIONS_REFUND));
     assert!(permissions::is_known(permissions::SUBSCRIPTIONS_GRANT));
+}
+
+/// A running subscription period (a code, staff, a purchase) shows the Subscriber role on the
+/// profile and colours the name, as if the role were held; a revoked one stops.
+#[tokio::test]
+async fn a_running_subscription_shows_the_subscriber_role() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let mut c = db.conn().await;
+    let fan = account(&mut c, "7301").await;
+    let sub_role: Uuid =
+        sqlx::query_scalar("SELECT id FROM roles WHERE lower(name) = 'subscriber'")
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+    sqlx::query(
+        "UPDATE roles SET public = true, invisible = false, color = '#c084fc' WHERE id = $1",
+    )
+    .bind(sub_role)
+    .execute(&mut *c)
+    .await
+    .unwrap();
+    let shows = |roles: &[roles::Role]| roles.iter().any(|r| r.id == sub_role);
+
+    assert!(!shows(&roles::public_roles_of(&mut c, fan).await.unwrap()));
+    assert!(
+        !roles::name_colors(&mut c, &[fan])
+            .await
+            .unwrap()
+            .contains_key(&fan)
+    );
+
+    let period = cyex_tv_db::subscriptions::grant(
+        &mut c,
+        fan,
+        7,
+        cyex_tv_db::subscriptions::Source {
+            kind: "code",
+            code_id: None,
+            batch_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(shows(&roles::public_roles_of(&mut c, fan).await.unwrap()));
+    assert!(shows(&roles::shown_roles_of(&mut c, fan).await.unwrap()));
+    // Held roles alone (permissions, exports) don't change.
+    assert!(!shows(&roles::roles_of(&mut c, fan).await.unwrap()));
+    assert_eq!(
+        roles::name_colors(&mut c, &[fan])
+            .await
+            .unwrap()
+            .get(&fan)
+            .map(String::as_str),
+        Some("#c084fc")
+    );
+
+    cyex_tv_db::subscriptions::revoke_period(&mut c, period.id)
+        .await
+        .unwrap();
+    assert!(!shows(&roles::public_roles_of(&mut c, fan).await.unwrap()));
+    assert!(
+        !roles::name_colors(&mut c, &[fan])
+            .await
+            .unwrap()
+            .contains_key(&fan)
+    );
+
+    drop(c);
+    db.close().await;
 }

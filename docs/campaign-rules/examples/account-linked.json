@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "linked-both-platforms",
+  "name": "Linked Twitch and Kick",
+  "event": "account.linked",
+  "when": [{ "field": "identities_total", "op": "gte", "value": 2 }],
+  "gives": { "campaign": "PASTECAMPAIGNIDHERE0000000" },
+  "once_per_account": true,
+  "starts_at": null,
+  "ends_at": null,
+  "enabled": false
+}

@@ -22,10 +22,10 @@ use cyex_tv_media::encode::Profile;
 use cyex_tv_media::{Limits, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, AllCosmetics, Badge, CosmeticCatalog, CosmeticImage, CosmeticKind, CreateBadge,
-    EmoteFile, Entitlement, EntitlementPage, EntitlementSource, EventType, GrantCosmetic,
-    ImageFormat, OwnedCosmetics, Paint, PaintInput, PaintKind, PaintShadow, PaintShape, PaintStop,
-    Platform, UpdateBadge, UserCosmetics,
+    AccountSummary, AllCosmetics, Badge, CosmeticCatalog, CosmeticCollection, CosmeticImage,
+    CosmeticKind, CreateBadge, EmoteFile, Entitlement, EntitlementPage, EntitlementSource,
+    EventType, GrantCosmetic, ImageFormat, OwnedCosmetics, Paint, PaintInput, PaintKind,
+    PaintShadow, PaintShape, PaintStop, Platform, UpdateBadge, UserCosmetics,
 };
 use cyex_tv_shared::{permissions, text};
 use cyex_tv_storage::{Put, cosmetic_original_key, cosmetic_prefix, sigv4};
@@ -95,6 +95,14 @@ pub fn tooltip(raw: &str) -> ApiResult<String> {
         return Err(bad("bad_tooltip", "Tooltips must be 1 to 64 characters."));
     }
     Ok(tip.to_owned())
+}
+
+/// A badge's tooltip, or its name when none is given (tooltips are optional).
+pub fn tooltip_or(raw: Option<&str>, name: &str) -> ApiResult<String> {
+    match raw.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(tip) => tooltip(tip),
+        None => Ok(name.to_owned()),
+    }
 }
 
 /// Grant reasons: 1 to 500 characters; new lines allowed.
@@ -709,7 +717,9 @@ async fn subject(conn: &mut PgConnection, caller: &Caller, raw: Option<&str>) ->
         return Ok(caller.account_id);
     };
     let owner = parse_id(raw)?;
+    // Staff who grant cosmetics may also pick what any account shows (from its profile).
     if owner == caller.account_id
+        || crate::catalog::holds_any(conn, caller, &[permissions::COSMETICS_GRANT]).await?
         || has_flag(
             conn,
             owner,
@@ -721,7 +731,7 @@ async fn subject(conn: &mut PgConnection, caller: &Caller, raw: Option<&str>) ->
         return Ok(owner);
     }
     Err(forbidden(
-        "Only the account owner and editors with the profile permission can do this.",
+        "Only the account owner, editors with the profile permission and staff with cosmetics.grant can do this.",
     ))
 }
 
@@ -784,6 +794,40 @@ pub async fn my_cosmetics(
     let mut conn = errors::conn(state).await?;
     let account = subject(&mut conn, caller, account_id).await?;
     owned_of(state, &mut conn, account).await
+}
+
+/// Every badge and paint `account_id` owns (public). An unknown or deleted account owns none.
+pub async fn collection(state: &AppState, account_id: &str) -> ApiResult<CosmeticCollection> {
+    let account = parse_id(account_id)?;
+    let mut conn = errors::conn(state).await?;
+    let live = accounts::get(&mut conn, account)
+        .await
+        .map_err(db_error)?
+        .is_some_and(|a| a.deleted_at.is_none());
+    let (badge_ids, paint_ids) = if live {
+        (
+            db::owned(&mut conn, CosmeticKind::Badge, account)
+                .await
+                .map_err(db_error)?,
+            db::owned(&mut conn, CosmeticKind::Paint, account)
+                .await
+                .map_err(db_error)?,
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let (badges, paints) = build(
+        &mut conn,
+        &state.cdn_url,
+        Some(&badge_ids),
+        Some(&paint_ids),
+    )
+    .await?;
+    Ok(CosmeticCollection {
+        account_id: ids::to_text(account),
+        badges,
+        paints,
+    })
 }
 
 /// What a selection field does.
@@ -1227,7 +1271,7 @@ pub async fn create_badge(
     input: &CreateBadge,
 ) -> ApiResult<Badge> {
     let name = clean_cosmetic_name(&input.name)?;
-    let tip = tooltip(&input.tooltip)?;
+    let tip = tooltip_or(input.tooltip.as_deref(), &name)?;
     let image_id = parse_id(&input.image_id)?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
@@ -1270,13 +1314,20 @@ pub async fn update_badge(
 ) -> ApiResult<Badge> {
     let id = parse_id(id)?;
     let name = input.name.as_deref().map(clean_cosmetic_name).transpose()?;
-    let tip = input.tooltip.as_deref().map(tooltip).transpose()?;
     let image_id = input.image_id.as_deref().map(parse_id).transpose()?;
     let mut conn = errors::conn(state).await?;
     require_any(&mut conn, caller, &[permissions::COSMETICS_MANAGE]).await?;
     rate_limited(state, caller)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let before = one_badge(&mut tx, &state.cdn_url, id).await?;
+    // An emptied tooltip becomes the badge's name (the new one when it is renamed too).
+    let tip = match input.tooltip.as_deref() {
+        Some(raw) => Some(tooltip_or(
+            Some(raw),
+            name.as_deref().unwrap_or(&before.name),
+        )?),
+        None => None,
+    };
     if let Some(image_id) = image_id {
         ready_image(&mut tx, CosmeticKind::Badge, image_id).await?;
     }
@@ -1859,6 +1910,14 @@ mod tests {
             );
         }
         assert!(tooltip(&"t".repeat(64)).is_ok());
+        // Optional: none or blank is the name; a given one is checked as before.
+        assert_eq!(tooltip_or(None, "Owner").unwrap(), "Owner");
+        assert_eq!(tooltip_or(Some("  "), "Owner").unwrap(), "Owner");
+        assert_eq!(tooltip_or(Some(" Hi "), "Owner").unwrap(), "Hi");
+        assert_eq!(
+            tooltip_or(Some(&"t".repeat(65)), "Owner").unwrap_err().code,
+            "bad_tooltip"
+        );
         assert_eq!(tooltip(&"t".repeat(65)).unwrap_err().code, "bad_tooltip");
         assert_eq!(reason("line one\nline two").unwrap(), "line one\nline two");
         assert_eq!(reason("").unwrap_err().code, "bad_reason");

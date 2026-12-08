@@ -28,7 +28,7 @@
   import { importFlow } from '$lib/import/import.svelte';
 
   let { children } = $props();
-  // One shell for every route: AppHeader, main, Footer. Pages (and the signed-in group's layout)
+  // One shell for every route: AppHeader, main, Footer (left out where a page's data says `footer: 'none'`). Pages (and the signed-in group's layout)
   // only fill main, with RailLayout or ColumnLayout. A page's load may return `footer: 'slim'`
   // (the docs) to end the page without the gap above the footer.
 
@@ -203,7 +203,7 @@
 <main id="main" tabindex="-1">
   {@render children()}
 </main>
-<Footer slim={page.data.footer === 'slim'} />
+{#if page.data.footer !== 'none'}<Footer slim={page.data.footer === 'slim'} />{/if}
 <Toasts />
 {#if ShortcutSheet}<ShortcutSheet />{/if}
 {#if session.me && UploadDialog}<UploadDialog />{/if}
