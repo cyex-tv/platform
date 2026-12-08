@@ -62,7 +62,8 @@ const SHARED_CODE = 'cyexRedeemCode';
 
 /** Keeps a shared code for this tab, tidied like a typed one; returns it. */
 export function keepSharedCode(raw: string): string {
-  const code = tidyCode(raw.trim());
+  // A generous cap for a link's code (a pasted one is kept whole): still long enough to say "too long".
+  const code = tidyCode(raw.trim().slice(0, CODE_MAX * 4));
   try {
     sessionStorage.setItem(SHARED_CODE, code);
   } catch {

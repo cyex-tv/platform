@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import {
   centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, codeProblem, plausibleCode, price,
-  redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput,
+  redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput, keepSharedCode, CODE_MAX,
 } from './shop';
 
 describe('price', () => {
@@ -281,5 +281,14 @@ describe('item order (the toolbar sort)', () => {
     const copy = [...it3];
     sortItems(it3, 'price');
     expect(it3).toEqual(copy);
+  });
+});
+
+describe('keepSharedCode', () => {
+  it('caps a code from a link, still past the longest real code so it reads as too long', () => {
+    const kept = keepSharedCode('A'.repeat(100_000));
+    expect(kept.length).toBe(CODE_MAX * 4);
+    expect(codeProblem(normaliseCode(kept))).toMatch(/too long/);
+    expect(keepSharedCode(' k7qx-9mpa ')).toBe('K7QX-9MPA');
   });
 });
