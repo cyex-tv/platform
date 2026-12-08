@@ -146,7 +146,7 @@
   .x:active { opacity: .6; transition: none; }
   .x:focus-visible { outline-offset: 0; }
   input { flex: 1 1 96px; min-width: 96px; height: calc(var(--ctl-h, 36px) - 10px); padding: 0 4px; border: 0; background: none; color: var(--text);
-    font: inherit; font-size: 16px; outline: none; }
+    font: inherit; font-size: var(--t-nav); outline: none; }
   input::placeholder { color: var(--dim); }
   input:disabled { cursor: default; }
   .note { margin: 0; font-size: var(--t-fine); color: var(--dim); }

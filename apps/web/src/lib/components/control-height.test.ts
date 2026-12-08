@@ -150,6 +150,12 @@ describe('one control height', () => {
     expect(src('./Segmented.svelte')).not.toMatch(/font-size:\s*14\.5px/);
     expect(src('../../app.css')).toMatch(/\.btn-s > svg \{ width: 16px; height: 16px; \}/);
   });
+  it('fields read the field text size on a mouse; touch gets 16px from app.css', () => {
+    expect(src('../../app.css')).toMatch(/html\[data-input='touch'\] input:not\([^)]*\)[^{]*\{[^}]*font-size: 16px !important/);
+    for (const f of ['./browse/SearchField.svelte', './Pagination.svelte', './TagInput.svelte']) {
+      expect(src(f).match(/<style>[\s\S]*<\/style>/)?.[0]).not.toMatch(/font-size:\s*16px/);
+    }
+  });
   it('the person picker, the date button and the range button follow it', () => {
     const uf = src('./UserFilter.svelte');
     expect(uf).not.toMatch(/height:\s*3[46]px/);
