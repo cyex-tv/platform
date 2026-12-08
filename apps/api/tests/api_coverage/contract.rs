@@ -937,6 +937,25 @@ async fn every_site_operation_runs_against_the_real_api() {
         json!({ "campaignId": campaign }),
     )
     .await;
+    // Its trigger rules (ADR 0060): checked, imported, listed, switched and deleted.
+    let rule = json!({ "version": 1, "id": "contract-rule", "name": "Contract rule",
+        "event": "emotes.uploaded", "when": [{ "field": "uploads_total", "op": "gte", "value": 1 }],
+        "gives": { "campaign": campaign }, "once_per_account": true, "enabled": false })
+    .to_string();
+    c.op(os, "CampaignRuleCatalog", json!({})).await;
+    c.op(os, "ValidateCampaignRule", json!({ "json": rule }))
+        .await;
+    c.op(os, "ImportCampaignRule", json!({ "json": rule }))
+        .await;
+    c.op(os, "CampaignRules", json!({})).await;
+    c.op(
+        os,
+        "SetCampaignRuleEnabled",
+        json!({ "id": "contract-rule", "enabled": true }),
+    )
+    .await;
+    c.op(os, "DeleteCampaignRule", json!({ "id": "contract-rule" }))
+        .await;
     c.op(os, "DeleteCampaign", json!({ "id": campaign })).await;
 
     // The shop.
