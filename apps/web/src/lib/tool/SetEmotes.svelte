@@ -25,6 +25,8 @@
   import { session } from './session.svelte';
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
+  import SetSort from '$lib/sets/SetSort.svelte';
+  import { sortMembers, type SetSort as Sort } from '$lib/sets/sort';
   import { SET_PAGE, appendPage, pagesAfter, pagesFor, type MemberChange } from './set-paging';
 
   type Member = SetEmotesQuery['setEmotes']['items'][number];
@@ -149,9 +151,11 @@
     return !!m && (alias !== m.name || zeroWidth !== m.zeroWidth);
   });
   const aliasFor = $derived(clean(byId.get(editing ?? '')?.emote.name ?? ''));
+  // View only: the sort changes the order drawn here, never what is saved.
+  let sortBy = $state<Sort>('default');
   /** An emote as this set shows it: its set name when renamed, zero-width as set here. */
   const tiles = $derived<CardEmote[]>(
-    items.map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, flags: { ...m.emote.flags, zeroWidth: m.zeroWidth } })),
+    sortMembers(items, sortBy).map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, flags: { ...m.emote.flags, zeroWidth: m.zeroWidth } })),
   );
 
   function edit(m: Member) {
@@ -316,6 +320,7 @@
     <h2 class="lbl" bind:this={heading} tabindex="-1">In this set</h2>
     <span class="cap ui-mono"><Capacity {used} {capacity} /></span>
     <span class="mtr"><Meter used={used} capacity={capacity} /></span>
+    <SetSort class="ui-input sort" value={sortBy} onchange={(by) => (sortBy = by)} />
     <label class="find">
       <Icon name="search" size={15} />
       <input class="ui-input filter" type="search" bind:value={filter} placeholder="Filter this set…" aria-label="Filter emotes in this set" />
@@ -418,10 +423,11 @@
   .lbl:focus { outline: none; }
   .cap { font-size: 12px; color: var(--muted); }
   .mtr { display: block; width: 120px; }
-  .find { position: relative; display: block; flex: 0 1 260px; min-width: 0; margin-left: auto; }
+  .bar-row :global(.sort) { height: var(--ctl-h); min-height: var(--ctl-h); width: auto; margin-left: auto; }
+  .find { position: relative; display: block; flex: 0 1 260px; min-width: 0; }
   .find :global(svg) { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--dim); pointer-events: none; }
   .filter { width: 100%; height: var(--ctl-h); min-height: var(--ctl-h); padding-left: 34px; }
-  @media (max-width: 639.98px) { .find { flex-basis: 100%; margin-left: 0; } }
+  @media (max-width: 639.98px) { .find { flex-basis: 100%; } .bar-row :global(.sort) { margin-left: 0; } }
   .grid :global(.below) { min-height: 36px; }
   .grid :global(li) { position: relative; }
   /* ⋯ on the tile that has keyboard focus: the menu's button, in the tile's top-right corner (the pointer has the buttons under it). */
