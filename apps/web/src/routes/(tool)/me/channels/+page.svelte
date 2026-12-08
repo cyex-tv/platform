@@ -90,6 +90,11 @@
         onchange={(e) => { const el = e.currentTarget; update(ch, { activeSetId: el.value }, () => (el.value = ch.activeSetId ?? '')); }}>
         <option value="">None</option>
         {#each options as s}<option value={s.id}>{iso(s.name)}</option>{/each}
+        <!-- The active set may not be one of the options (an editor's channel can show the owner's personal set): keep it selected, by name. -->
+        {#if ch.activeSetId && !options.some((o) => o.id === ch.activeSetId)}
+          {@const other = setName(ch.activeSetId)}
+          <option value={ch.activeSetId} disabled>{owner && other ? `${iso(owner)}: ${iso(other)}` : other ? iso(other) : 'Another set'}</option>
+        {/if}
       </select>
     </Row>
     {#if options.length === 0}
