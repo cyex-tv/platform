@@ -102,5 +102,8 @@ async fn the_feeder_keeps_retrying_when_the_database_is_down_at_start() {
     assert!(!run.is_finished(), "the feeder gave up instead of retrying");
     stop_tx.send(true).unwrap();
     let ended = tokio::time::timeout(Duration::from_secs(2), run).await;
-    assert!(matches!(ended, Ok(Ok(Ok(())))), "the feeder didn't stop cleanly");
+    assert!(
+        matches!(ended, Ok(Ok(Ok(())))),
+        "the feeder didn't stop cleanly"
+    );
 }
