@@ -15,6 +15,26 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-09-polish',
+    date: '2026-12-09',
+    title: 'Sorting, copying and a lot of polish',
+    items: [
+      'Sort a set’s emotes by name or by when they were added, on the set page and in the set editor. It only changes what you see, never the set.',
+      'Copy an emote’s ID or name, or a set’s ID, from their menus. On an emote page, C copies its link.',
+      'Removing an emote from a set offers Undo, and renaming a set shows the new name everywhere straight away.',
+      'Upload asks before Discard clears your form, and says when a picture is so small it will look soft.',
+      'The redeem page says what is wrong with a code (too short, too long, or the wrong characters) and accepts full-width letters.',
+      'Name fields say when you reach their character limit, and the emote edit page warns before you leave with unsaved changes.',
+      'Buttons beside a field are the same height as the field, and controls on touch screens are easier to hit.',
+      'On a phone, the picked sort option is easier to see, and profile tabs stay where you scroll them.',
+    ],
+    staff: [
+      'The review queue remembers its sort and filters on this device, and closing the reason dialog puts focus back on the card.',
+      'Cancelling a global set schedule asks first, deleting a role names it, and the campaigns table fits a tablet.',
+      'Prices accept 1.000,00, a paste cut off by a field’s limit says so, and admin pages name your time zone the same way.',
+    ],
+  },
+  {
     id: '2026-12-08-bug-reports',
     date: '2026-12-08',
     title: 'Report a bug',
