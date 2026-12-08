@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { campaignMessage, campaignState, canDelete, parseDays, problems, trialText, windowText, type Form } from './campaigns';
+import { campaignMessage, campaignState, canDelete, parseDays, problems, trialText, windowParts, type Form } from './campaigns';
 
 const NOW = Date.parse('2026-12-06T12:00:00Z');
 const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
@@ -18,9 +18,9 @@ describe('campaignState', () => {
 });
 
 describe('words', () => {
-  it('shows the window in Berlin time', () => {
-    expect(windowText({ startsAt: '2026-12-01T09:00:00Z', endsAt: '2026-12-31T22:30:00Z' })).toBe('2026/12/01 10:00 → 2026/12/31 23:30');
-    expect(windowText({ startsAt: '2026-12-01T09:00:00Z', endsAt: null })).toBe('2026/12/01 10:00 → no end');
+  it('shows the window in Berlin time, start and end apart', () => {
+    expect(windowParts({ startsAt: '2026-12-01T09:00:00Z', endsAt: '2026-12-31T22:30:00Z' })).toEqual(['2026/12/01 10:00', '→ 2026/12/31 23:30']);
+    expect(windowParts({ startsAt: '2026-12-01T09:00:00Z', endsAt: null })).toEqual(['2026/12/01 10:00', '→ no end']);
   });
   it('counts trial days', () => {
     expect(trialText(1)).toBe('1 day');

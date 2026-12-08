@@ -15,6 +15,7 @@
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
   import { clampLength, codeBits, defaultLength, codeGroups, customCode, customProblem, daysProblem, daysText, exampleCode, LENGTH_DEFAULT, redeemLink, LENGTH_MAX, LENGTH_MIN, PREFIX_MAX, prefixProblem, RANDOM_MIN, renewalApplies } from '$lib/admin/shop-codes';
+  import { zoneLabel } from '$lib/admin/zone';
   import { copy } from '$lib/clipboard.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -101,14 +102,6 @@
   let saving = $state(false);
   let problem = $state<string | null>(null);
   let clock = $state(Date.now());
-
-  const timeZone = (() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
-    } catch {
-      return '';
-    }
-  })();
 
   /** Opens the creator, empty, with these choices (and `eventId` already picked when it is one of them). */
   export async function open(d: { catalog: Catalog; shopItems: { id: string; name: string }[]; events: { id: string; title: string }[] }, eventId: string | null = null) {
@@ -541,7 +534,7 @@
       <section class="fc" aria-labelledby="cc-valid-h">
         <div class="fc-h">
           <h3 id="cc-valid-h">Valid</h3>
-          <span class="fact" id="cc-zone">{timeZone ? `${timeZone} time` : 'Your time zone'}</span>
+          <span class="fact" id="cc-zone">{zoneLabel()}</span>
         </div>
         <div class="fc-b">
           <div class="sub">
@@ -674,7 +667,7 @@
           </dl>
           <div class="tk-foot" aria-hidden="true">
             <span>{redeemLink('').replace(/^https?:\/\//, '').replace(/\?.*$/, '')}</span>
-            {#if timeZone}<span>{timeZone} time</span>{/if}
+            <span>{zoneLabel()}</span>
           </div>
         </div>
         <p class="sr-only" aria-live="polite">This creates: {spoken}</p>

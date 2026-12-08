@@ -5,7 +5,7 @@
   // create and edit open a dialog; the switch turns one on or off; one nobody started claiming can be removed.
   // Under it, the trigger rules (ADR 0060) that open campaigns: JSON staff import, edit and switch.
   import { gql } from '$lib/api';
-  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowText, type Form } from '$lib/admin/campaigns';
+  import { BODY_MAX, campaignMessage, campaignState, canDelete, DAYS_MAX, DEFAULT_DAYS, NAME_MAX, NOTE_MAX, parseDays, problems as formProblems, TITLE_MAX, TRIGGERS, triggerLabel, trialText, windowParts, type Form } from '$lib/admin/campaigns';
   import TriggerRules from '$lib/admin/campaigns/TriggerRules.svelte';
   import { fromBerlinInput, toBerlinInput } from '$lib/admin/subscriber-rewards';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -148,7 +148,7 @@
             <tr>
               <th>Campaign</th>
               <th style="width:80px">State</th>
-              <th style="width:150px">Window (Berlin)</th>
+              <th style="width:164px">Window (Berlin)</th>
               <th style="width:120px">Trial</th>
               <th class="num" style="width:80px">Triggered</th>
               <th class="num" style="width:70px">Started</th>
@@ -162,7 +162,7 @@
               <tr data-row data-item={c.id}>
                 <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(c.name)}</bdi></span><span class="sub"><bdi>{clean(c.title)}</bdi> · {triggerLabel(c.trigger)}</span></span></td>
                 <td data-l="State"><span class="adm-flags"><span class:ok={st === 'Active'}>{st}</span></span></td>
-                <td class="dim mono win" data-l="Window">{windowText(c)}</td>
+                <td class="dim mono win" data-l="Window">{#each windowParts(c) as part (part)}<span>{part}</span>{/each}</td>
                 <td data-l="Trial"><span class="txt"><span>{trialText(c.trialDays)}</span><span class="sub">{c.autoRenew ? 'Auto-renews' : 'No auto-renew'}</span></span></td>
                 <td class="num" data-l="Triggered">{count(c.triggered)}</td>
                 <td class="num" data-l="Started">{count(c.started)}</td>
@@ -248,9 +248,11 @@
   .pk { font-weight: 600; }
   .dim { color: var(--dim); }
   .mono { font-family: var(--font-mono); font-size: var(--t-fine); }
-  /* The window wraps at its arrow: start on one line, end on the next. */
-  .win { white-space: normal; }
-  .acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  /* The window is two lines, start then end; neither breaks inside. */
+  .win { line-height: 1.3; }
+  .win span { display: block; white-space: nowrap; }
+  /* From the left, so the switch and buttons line up down the column. */
+  .acts { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .problem { margin: 0; font-size: var(--t-small); color: var(--red); }
   .ui-check { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--t-small); }

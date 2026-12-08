@@ -6,7 +6,7 @@
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import { DEFAULT_DAYS, defaultWindow, goalLabel, goalMessage, goalPhrase, NEEDED_MAX, NOTE_MAX } from '$lib/admin/gift-goals';
-  import { zoneName } from '$lib/admin/events';
+  import { zoneLabel } from '$lib/admin/zone';
   import CosmeticPicker from '$lib/admin/subscribers/CosmeticPicker.svelte';
   import { holders, type Item } from '$lib/admin/subscriber-rewards';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -154,7 +154,7 @@
       </div>
       {#if windowError}<p class="ui-error" id="gg-w-err" role="alert">{windowError}</p>{/if}
       <p class="ui-hint">
-        Gifts paid inside this window count. Times in your time zone ({zoneName()}).
+        Gifts paid inside this window count. Times are in {zoneLabel()}.
         {#if claimWindow}<button class="link" type="button" onclick={useClaim}>Use the claim window</button>{:else}No claim window is set; it starts now and runs {DEFAULT_DAYS} days.{/if}
       </p>
     </section>

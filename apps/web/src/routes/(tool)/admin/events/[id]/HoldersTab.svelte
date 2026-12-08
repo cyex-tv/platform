@@ -121,7 +121,10 @@
   <LoadGate source={L} label="Loading holders…">
     {#snippet children(d)}
       {#if !d.items.length}
-        <State title={applied ? 'No holder matches.' : 'Nobody holds this set yet.'}>Grant it on the Grant tab, or open the claim.</State>
+        <State title={applied ? 'No holder matches.' : 'Nobody holds this set yet.'}>
+          {applied ? 'Try another login or name.' : 'Grant it on the Grant tab, or open the claim.'}
+          {#snippet actions()}{#if applied}<button class="ui-btn secondary" type="button" onclick={() => { search = ''; applied = ''; pageNo = 1; }}>Clear filters</button>{/if}{/snippet}
+        </State>
       {:else}
         <table class="adm-table stack">
           <thead>

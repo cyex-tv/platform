@@ -263,7 +263,7 @@
               {#each rows as b, n (b.id)}
                 {@const st = batchState(b)}
                 {@const u = batchUsage(b)}
-                <tr data-row data-item={b.id} aria-selected={b.id === pickedId} tabindex={(pickedBatch ? b.id === pickedId : n === 0) ? 0 : -1}
+                <tr data-row data-item={b.id} aria-current={b.id === pickedId ? 'true' : undefined} tabindex={(pickedBatch ? b.id === pickedId : n === 0) ? 0 : -1}
                   onclick={() => pick(b.id)} onkeydown={(e) => rowKey(e, b.id)}>
                   <td class="ell pk"><span class="txt"><span class="nm"><bdi>{clean(b.name)}</bdi><span class="pre">{codeLabel(b)}</span>{#if b.requiresCheckout}<span class="tag">Checkout</span>{:else if daysKind(b)}<span class="tag kind">{daysKind(b)}</span>{/if}{#if noRenew(b)}<span class="tag kind">No auto-renew</span>{/if}</span><span class="sub"><bdi>{gives(b)}</bdi></span></span></td>
                   <td class="num" data-l="Codes">{count(b.codeCount)}</td>
@@ -411,7 +411,7 @@
 
 <style>
   .stack { table-layout: fixed; }
-  tr[aria-selected='true'] .pk { font-weight: 700; }
+  tr[aria-current='true'] .pk { font-weight: 700; }
   .txt { display: grid; line-height: 1.25; }
   .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); font-weight: 400; color: var(--dim); }
   .none, .hint { margin: 0; padding: 8px 0; font-size: var(--t-small); color: var(--dim); }

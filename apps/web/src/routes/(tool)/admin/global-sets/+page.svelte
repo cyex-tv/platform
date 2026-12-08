@@ -7,6 +7,7 @@
   // active set's emotes. Every change is audited by the API.
   import { gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
+  import { zoneLabel } from '$lib/admin/zone';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
@@ -237,11 +238,11 @@
 
   <Dialog bind:this={schedDialog} title={`Schedule ${schedTarget ? clean(schedTarget.name) : ''}`} {busy} guard={!!(starts || ends)} onsubmit={schedule}>
         <label class="adm-lv">
-          <span class="l">Starts at<small>Becomes active</small></span>
+          <span class="l">Starts at<small>Becomes active · {zoneLabel()}</small></span>
           <span class="v"><input class="ui-input" type="datetime-local" bind:value={starts} aria-invalid={schedErrors.starts ? 'true' : undefined} />{#if schedErrors.starts}<span class="ui-error" role="alert">{schedErrors.starts}</span>{/if}</span>
         </label>
         <label class="adm-lv">
-          <span class="l">Switch back at<small>Empty: it stays</small></span>
+          <span class="l">Switch back at<small>Empty: it stays · {zoneLabel()}</small></span>
           <span class="v"><input class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={schedErrors.ends ? 'true' : undefined} />{#if schedErrors.ends}<span class="ui-error" role="alert">{schedErrors.ends}</span>{/if}</span>
         </label>
         <p class="hint">Scheduling replaces a pending schedule. Switching back returns to the set that is active when you schedule.</p>

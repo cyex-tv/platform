@@ -1,4 +1,4 @@
-// The admin events pages' pure parts: the slug suggested from a title, the reader's time zone,
+// The admin events pages' pure parts: the slug suggested from a title,
 // the words for each error code and each way a set was earned.
 import { ApiError } from '$lib/api';
 
@@ -21,14 +21,6 @@ export function slugify(title: string): string {
 
 export const validSlug = (s: string): boolean => s.length >= 1 && s.length <= SLUG_MAX && /^[a-z0-9]+(?:-+[a-z0-9]+)*$/.test(s);
 
-/** The reader's time zone (`Europe/Berlin`), which the claim window's times are read and shown in. */
-export function zoneName(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
-  } catch {
-    return 'local time';
-  }
-}
 const MESSAGES: Record<string, string> = {
   bad_slug: 'The address is 1 to 48 lowercase letters, digits and dashes, not starting or ending with a dash.',
   slug_taken: 'Another event uses that address.',

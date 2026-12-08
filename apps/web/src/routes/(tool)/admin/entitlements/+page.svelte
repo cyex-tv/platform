@@ -376,7 +376,7 @@
   .who { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; font-size: var(--t-small); }
   .who bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-  .fix { display: flex; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--muted); cursor: pointer; }
+  .fix { display: flex; align-items: center; gap: 6px; min-height: var(--ctl-h, 32px); font-size: var(--t-small); color: var(--muted); cursor: pointer; }
   .fix input { accent-color: var(--accent); }
   .size { display: flex; align-items: center; gap: 8px; font-size: var(--t-small); color: var(--muted); }
   .size input { width: 64px; min-height: var(--ctl-h); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
