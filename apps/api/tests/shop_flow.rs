@@ -5802,7 +5802,8 @@ impl World {
             .await;
     }
 
-    /// The event an upload to `account` raises (ADR 0060), as the upload does.
+    /// The event an upload to `account` raises (ADR 0060), as the upload does. No emote is
+    /// stored, so `uploads_total` reads 0.
     async fn uploaded(&self, account: Uuid) -> Vec<String> {
         let mut conn = self.db.conn().await;
         cyex_tv_api::campaign_rules::emotes_uploaded(&mut conn, account, false, false).await
@@ -6055,8 +6056,8 @@ async fn an_imported_rule_fires_on_its_event_and_a_disabled_one_doesnt() {
         "{r}"
     );
     for (rule, id, min, on) in [
-        ("uploads", &ids[0], 1, true),
-        ("later", &ids[1], 1, false),
+        ("uploads", &ids[0], 0, true),
+        ("later", &ids[1], 0, false),
         ("busy", &ids[2], 5, true),
     ] {
         let r = w

@@ -536,11 +536,28 @@ async fn a_failing_campaign_rule_never_fails_the_import() {
         return;
     };
     let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
-    // Every fire fails (ADR 0060): the seeded rule on `emotes.imported` errors for each emote.
+    // A test-only rule on `emotes.imported` whose fire always fails (ADR 0060): only its own id
+    // is refused, in this test's own database.
     {
         let mut conn = bounded("a database connection", w.db.conn()).await;
+        let doc = json!({
+            "version": 1, "id": "failing-import", "name": "Failing import",
+            "event": "emotes.imported",
+            "when": [{ "field": "imported_total", "op": "gte", "value": 1 }],
+            "gives": { "campaigns_with_trigger": "emote_import" },
+            "once_per_account": true, "starts_at": null, "ends_at": null, "enabled": true,
+        });
         sqlx::query(
-            "ALTER TABLE campaign_rule_fires ADD CONSTRAINT test_no_fires CHECK (false) NOT VALID",
+            "INSERT INTO campaign_rules (id, name, event, doc, enabled, gives_trigger)
+             VALUES ('failing-import', 'Failing import', 'emotes.imported', $1, true, 'emote_import')",
+        )
+        .bind(&doc)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        sqlx::query(
+            "ALTER TABLE campaign_rule_fires ADD CONSTRAINT test_failing_import
+             CHECK (rule_id <> 'failing-import') NOT VALID",
         )
         .execute(&mut *conn)
         .await
@@ -557,11 +574,14 @@ async fn a_failing_campaign_rule_never_fails_the_import() {
             .await
             .unwrap();
     assert_eq!(emotes, 1, "the emote came in");
-    let fires: i64 = sqlx::query_scalar("SELECT count(*) FROM campaign_rule_fires")
-        .fetch_one(&mut *conn)
-        .await
-        .unwrap();
-    assert_eq!(fires, 0, "the rule's savepoint was rolled back");
+    // The rules of the event share one savepoint: the seeded rule's fire went with it.
+    let fires: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM campaign_rule_fires WHERE account_id = $1")
+            .bind(alice.id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(fires, 0, "the rules' savepoint was rolled back");
     drop(conn);
     finish(w).await;
 }

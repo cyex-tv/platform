@@ -346,7 +346,7 @@ async fn a_failing_campaign_rule_never_fails_the_upload() {
     };
     let alice = w.user("2").await;
     let doc = json!({
-        "version": 1, "id": "any-upload", "name": "Any upload", "event": "emotes.uploaded",
+        "version": 1, "id": "failing-upload", "name": "Failing upload", "event": "emotes.uploaded",
         "when": [{ "field": "animated", "op": "eq", "value": false }],
         "gives": { "campaigns_with_trigger": "emote_import" },
         "once_per_account": true, "starts_at": null, "ends_at": null, "enabled": true,
@@ -355,15 +355,16 @@ async fn a_failing_campaign_rule_never_fails_the_upload() {
         let mut conn = w.db.conn().await;
         sqlx::query(
             "INSERT INTO campaign_rules (id, name, event, doc, enabled, gives_trigger)
-             VALUES ('any-upload', 'Any upload', 'emotes.uploaded', $1, true, 'emote_import')",
+             VALUES ('failing-upload', 'Failing upload', 'emotes.uploaded', $1, true, 'emote_import')",
         )
         .bind(&doc)
         .execute(&mut *conn)
         .await
         .unwrap();
-        // Every fire fails (ADR 0060).
+        // Only this test-only rule's fire fails (ADR 0060), in this test's own database.
         sqlx::query(
-            "ALTER TABLE campaign_rule_fires ADD CONSTRAINT test_no_fires CHECK (false) NOT VALID",
+            "ALTER TABLE campaign_rule_fires ADD CONSTRAINT test_failing_upload
+             CHECK (rule_id <> 'failing-upload') NOT VALID",
         )
         .execute(&mut *conn)
         .await
