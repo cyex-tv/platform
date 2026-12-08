@@ -196,7 +196,7 @@ describe('the page headline', () => {
     const ended = b({ state: 'ENDED' });
     expect(headline(hubOf(ended, null, []), ended, NOW).title).toBe('Your subscription has ended');
     const off = b({ available: false, offers: [] });
-    expect(headline(hubOf(off, null, []), off, NOW).title).toBe('Not available right now');
+    expect(headline(hubOf(off, null, []), off, NOW).title).toBe('Payments aren’t available');
   });
 
   it('a free trial says when the first payment comes, and that cancelling ends it without one', () => {

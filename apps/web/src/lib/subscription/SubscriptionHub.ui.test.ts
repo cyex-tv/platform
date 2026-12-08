@@ -42,7 +42,7 @@ afterEach(() => cleanup());
 describe('the subscription page, state by state', () => {
   it('Polar not set up: one calm sentence and the shop link', () => {
     show(billing({ available: false, offers: [] }), progress());
-    expect(has('Subscriptions aren’t available right now')).toBe(true);
+    expect(has('Payments aren’t available')).toBe(true);
     expect(screen.getByRole('link', { name: 'Browse the shop' })).toBeTruthy();
     expect(screen.queryByText('Your subscription')).toBeNull();
   });
@@ -96,6 +96,13 @@ describe('the subscription page, state by state', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
     const bubble = await screen.findByRole('alertdialog');
     expect(within(bubble).getByRole('button', { name: 'Cancel subscription' })).toBeTruthy();
+  });
+
+  it('the cancel bubble says what happens, not just the label again', async () => {
+    show(billing(active), progress({ subscribed: true }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    const bubble = await screen.findByRole('alertdialog');
+    expect(within(bubble).getByText(/You keep it until .*It won’t renew after that\./)).toBeTruthy();
   });
 
   it('yearly: says a year', () => {
