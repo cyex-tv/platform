@@ -27,7 +27,6 @@
     </div>
   </div>
   <div class="stage" aria-hidden="true">
-    <span class="ring"></span>
     <div class="piece coin"><SubArt kind="coin" icon="star" iconSize={44} /></div>
   </div>
 </section>
@@ -49,7 +48,6 @@
 
   .stage { position: relative; min-height: 268px; border-left: 1px solid var(--border); overflow: hidden;
     background: radial-gradient(50% 50% at 50% 50%, var(--accent-wash), transparent 72%), var(--bg); }
-  .ring { position: absolute; left: 50%; top: 50%; width: 250px; height: 250px; border: 1px dashed var(--border); border-radius: 50%; translate: -50% -50%; }
   .piece { position: absolute; }
   .coin { left: 50%; top: 50%; width: 230px; height: 230px; translate: -50% -50%; }
   @media (max-width: 719.98px) {
@@ -57,7 +55,6 @@
     .copy { padding: 20px; }
     .stage { order: -1; min-height: 176px; border-left: 0; border-bottom: 1px solid var(--border); }
     .coin { width: 150px; height: 150px; }
-    .ring { width: 170px; height: 170px; }
   }
   /* A phone: the line says it; the list of names would make the banner taller than the screen's half. */
   @media (max-width: 639.98px) { ul { display: none; } }

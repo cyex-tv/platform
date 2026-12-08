@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
-import { daysText, giftDays, slotsText, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, offerOf, offerPrice, planName, stepProgress, untilText, yearlyDeal } from './hub';
+import { daysText, giftDays, slotsText, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, monthCosmetics, offerOf, offerPrice, planName, stepProgress, untilText, yearlyDeal } from './hub';
 
 const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
@@ -135,10 +135,11 @@ describe('the month ladder', () => {
     expect(ladder(progress({ reachedStep: 0, nextStep: 1 })).have.label).toBe('Every subscriber');
     expect(ladder(progress({ reachedStep: 0, nextStep: 1 })).next?.label).toBe('1 month');
   });
-  it('does not list again under the step you have what this month already shows', () => {
-    const l = ladder({ ...progress({ reachedStep: 0, nextStep: 1, reachedCosmetics: [cos('a'), cos('b')], nextCosmetics: [cos('c')] }), currentCosmetics: [cos('a')] });
-    expect(l.have.cosmetics.map((c) => c.id)).toEqual(['b']);
-    expect(l.next?.cosmetics.map((c) => c.id)).toEqual(['c']);
+  it("keeps the step's streak badge out of this month's cosmetics and under the step you have", () => {
+    const paint = { ...cos('p'), kind: 'PAINT' as const };
+    const p = progress({ reachedStep: 1, nextStep: 2, currentCosmetics: [paint, cos('a')], reachedCosmetics: [cos('a')], nextCosmetics: [cos('c')] });
+    expect(monthCosmetics(p).map((c) => c.id)).toEqual(['p']);
+    expect(ladder(p).have.cosmetics.map((c) => c.id)).toEqual(['a']);
   });
   it('has no next row once every step is reached', () => {
     const l = ladder(progress({ months: 20, steps: [0, 12], nextStep: null, reachedStep: 12, reachedCosmetics: [cos('a')] }));

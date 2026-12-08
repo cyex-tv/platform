@@ -146,7 +146,7 @@
     background: radial-gradient(48% 46% at 50% 50%, var(--accent-wash), transparent 72%), var(--bg); }
   .ring { position: absolute; left: 50%; top: 50%; border: 1px solid var(--border); border-radius: 50%; translate: -50% -50%; }
   .r1 { width: 300px; height: 300px; }
-  .r2 { width: 430px; height: 430px; border-style: dashed; opacity: .7; }
+  .r2 { width: 430px; height: 430px; opacity: .5; }
   .piece { position: absolute; }
   .main { left: 50%; top: 50%; width: 280px; height: 280px; translate: -50% -50%; }
   /* Further back: smaller, and a little dimmer. */

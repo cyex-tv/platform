@@ -131,6 +131,12 @@ function line(pts: readonly Pt[], radius: number, closed: boolean, z = 0, sharp 
   return new TubeGeometry(curve, Math.max(48, pts.length * (sharp ? 14 : 6)), radius, 12, closed);
 }
 
+/** A straight neon run between points in space (for bands that wrap a solid, not lie in one plane). */
+function run(pts: readonly (readonly [number, number, number])[], radius: number, closed = false): TubeGeometry {
+  const curve = new CatmullRomCurve3(pts.map(([x, y, z]) => new Vector3(x, y, z)), closed, 'catmullrom', 0.02);
+  return new TubeGeometry(curve, Math.max(48, pts.length * 14), radius, 12, closed);
+}
+
 /** A soft round light, white with the light in its alpha: the neon's haze. */
 function hazeTexture(n = 64): DataTexture {
   const data = new Uint8Array(n * n * 4);
@@ -464,17 +470,25 @@ function withHole(outline: Shape, hole: Path): Shape {
 }
 
 function gift(b: Build): Parts {
-  // A gift box: a metal box and its lid, a neon ribbon round the front and a bow on top.
+  // A gift box: a metal box and its lid, a neon ribbon wrapped round it both ways (so it reads as a
+  // ribbon from every side the box turns to, not a stripe lit through one face), a band round the
+  // lid, and a bow where the ribbons cross on top.
   const body = new ExtrudeGeometry(roundRect(new Shape(), 1.9, 1.5, 0.1), { depth: 1.5, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 6 });
   body.translate(0, -0.35, -0.75);
   const lid = new ExtrudeGeometry(roundRect(new Shape(), 2.16, 0.42, 0.08), { depth: 1.74, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 6 });
   lid.translate(0, 0.66, -0.87);
   b.root.add(b.ink(body), b.ink(lid));
-  b.root.add(b.neon(line([[0, -1.14], [0, 0.4]], 0.05, false, 0.84)));
-  b.root.add(b.neon(line([[0, 0.48], [0, 0.88]], 0.05, false, 0.97)));
-  b.root.add(b.neon(line([[-1.02, 0.66], [1.02, 0.66]], 0.045, false, 0.97)));
+  // The box's faces sit at x ±1.01 and z ±0.81, the lid's at x ±1.13, z ±0.92 and y 0.92 on top.
+  for (const s of [1, -1]) {
+    b.root.add(b.neon(run([[0, -1.14, s * 0.84], [0, 0.4, s * 0.84]], 0.05))); // front and back
+    b.root.add(b.neon(run([[0, 0.48, s * 0.95], [0, 0.9, s * 0.95]], 0.05)));
+    b.root.add(b.neon(run([[s * 1.04, -1.14, 0], [s * 1.04, 0.4, 0]], 0.05))); // the sides
+    b.root.add(b.neon(run([[s * 1.16, 0.48, 0], [s * 1.16, 0.9, 0]], 0.05)));
+  }
+  b.root.add(b.neon(run([[0, 0.95, -0.95], [0, 0.95, 0.95]], 0.05)), b.neon(run([[-1.16, 0.95, 0], [1.16, 0.95, 0]], 0.05)));
+  b.root.add(b.neon(run([[-1.16, 0.66, 0.95], [1.16, 0.66, 0.95], [1.16, 0.66, -0.95], [-1.16, 0.66, -0.95]], 0.045, true)));
   const bow = new Group();
-  bow.position.set(0, 0.98, 0.2);
+  bow.position.set(0, 0.98, 0);
   // Two loops leaning out from a knot, each a teardrop: wide at the far end, pinched at the knot.
   const loop = (side: number): Pt[] =>
     Array.from({ length: 25 }, (_, i) => {

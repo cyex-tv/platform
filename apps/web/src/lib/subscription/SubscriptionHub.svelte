@@ -16,7 +16,7 @@
   import { cancel, changePlan, keepPlan, loadHub, openPortal, resume, subscribe, subscription as sub } from '$lib/shop/subscription.svelte';
   import type { HubBilling } from '$lib/queries';
   import { session } from '$lib/tool/session.svelte';
-  import { daysText, hasPrice, hubOf, offerOf, offerPrice, planName, slotsText } from './hub';
+  import { daysText, hasPrice, hubOf, monthCosmetics, offerOf, offerPrice, planName, slotsText } from './hub';
   import LadderProgress from './LadderProgress.svelte';
   import PlanOffer from './PlanOffer.svelte';
   import ReceivedGifts from './ReceivedGifts.svelte';
@@ -82,8 +82,11 @@
   );
 
   const showOffer = $derived(hub.canSubscribe && hub.key !== 'unavailable');
+  // This month's cosmetics without the step's own (the streak badge): the ladder shows those.
+  const month = $derived(hub.running && p ? monthCosmetics(p) : []);
   // The second column: this month's cosmetics and the gifts, when there are any.
-  const aside = $derived((hub.running && !!p?.currentCosmetics.length) || !!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
+  const aside = $derived(month.length > 0 || !!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
+  const showLadder = $derived(!!p && p.steps.length > 0 && (hub.running || hub.key === 'lapsed'));
   const offerNote = $derived(hub.key === 'gifted' ? 'Your own subscription starts after the gifted time ends.' : null);
 </script>
 
@@ -152,14 +155,6 @@
       </div>
     {/if}
 
-    {#if p && p.steps.length && (hub.running || hub.key === 'lapsed')}
-      <div class="card">
-        <Section title="Month ladder" lead="Stay subscribed and more unlocks.">
-          <LadderProgress progress={p} />
-        </Section>
-      </div>
-    {/if}
-
     {#if hub.key === 'gifted' && showOffer}
       <div class="card">
         <Section title="Keep it going" id="subscribe-h">
@@ -171,11 +166,11 @@
 
   {#if aside}
     <div class="col">
-      {#if hub.running && p?.currentCosmetics.length}
+      {#if month.length}
         <div class="card">
-          <Section title="This month’s cosmetics" count={p.currentCosmetics.length} lead="Yours while you’re subscribed.">
+          <Section title="This month’s cosmetics" count={month.length} lead="Yours while you’re subscribed.">
             <ul class="cos">
-              {#each p.currentCosmetics as c (`${c.kind}:${c.id}`)}
+              {#each month as c (`${c.kind}:${c.id}`)}
                 <li><HubCosmetic {c} size={24} /></li>
               {/each}
             </ul>
@@ -197,12 +192,23 @@
   {/if}
 </div>
 
+{#if showLadder && p}
+  <div class="card ladder-card">
+    <Section title="Month ladder" lead="What your months give you now, and what the next step adds.">
+      <LadderProgress progress={p} />
+    </Section>
+  </div>
+{/if}
+
 <style>
-  /* Two columns of cards: the plan and the ladder, and beside them what you hold right now. One column
-     when there is nothing for the second, and under 900px. */
-  .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  /* Two columns of cards: the plan, and beside it what you hold right now. The columns end level:
+     each column's last card grows to the taller one's height. One column when there is nothing for
+     the second, and under 900px. The month ladder runs under both, the full width. */
+  .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
   .cols.one { grid-template-columns: minmax(0, 1fr); }
-  .col { display: grid; gap: 16px; min-width: 0; }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .col > .card:last-child { flex: 1; }
+  .ladder-card { margin-top: 16px; }
   .card { min-width: 0; padding: 0 20px 8px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
   .card.flat { padding: 24px 20px; }
   @media (max-width: 899.98px) { .cols { grid-template-columns: minmax(0, 1fr); } }

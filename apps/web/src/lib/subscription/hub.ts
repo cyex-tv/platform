@@ -180,18 +180,28 @@ export type Ladder = { have: LadderRow; next: LadderRow | null };
 
 const stepText = (months: number) => (months <= 0 ? 'Every subscriber' : months === 1 ? '1 month' : `${count(months)} months`);
 
+const key = (c: Pick<CurrentCosmetic, 'kind' | 'id'>) => `${c.kind}:${c.id}`;
+
+/**
+ * "This month's cosmetics": what the every-subscriber reward gives this month (paints, mostly).
+ * The month step's own cosmetics (the streak badge) are left out: the ladder shows them, under
+ * the step you have.
+ */
+export function monthCosmetics(p: Pick<HubProgress, 'currentCosmetics' | 'reachedCosmetics'>): CurrentCosmetic[] {
+  const step = new Set(p.reachedCosmetics.map(key));
+  return p.currentCosmetics.filter((c) => !step.has(key(c)));
+}
+
 /**
  * The ladder from the progress the API sends: only two steps ever show. The one you have is
- * `reachedStep` (the every-subscriber step when you are below the first one), the other is
- * `nextStep`. Their cosmetics come from the API with the hidden ones already left out; what
- * "This month's cosmetics" already shows is not listed again under the step you have.
+ * `reachedStep` (the every-subscriber step when you are below the first one), with what it gives
+ * you now, the other is `nextStep`, with what it will give. Their cosmetics come from the API with
+ * the hidden ones already left out.
  */
-export function ladder(p: Pick<HubProgress, 'nextStep' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'> & { currentCosmetics?: CurrentCosmetic[] }): Ladder {
+export function ladder(p: Pick<HubProgress, 'nextStep' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'>): Ladder {
   const months = p.reachedStep ?? 0;
-  const shown = new Set((p.currentCosmetics ?? []).map((c) => `${c.kind}:${c.id}`));
-  const have = p.reachedCosmetics.filter((c) => !shown.has(`${c.kind}:${c.id}`));
   return {
-    have: { months, label: stepText(months), reached: true, cosmetics: have },
+    have: { months, label: stepText(months), reached: true, cosmetics: p.reachedCosmetics },
     next: p.nextStep == null ? null : { months: p.nextStep, label: stepText(p.nextStep), reached: false, cosmetics: p.nextCosmetics },
   };
 }

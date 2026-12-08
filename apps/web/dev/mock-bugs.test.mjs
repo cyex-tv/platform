@@ -1,11 +1,25 @@
 // The mock's bug reports (ADR 0062): the staff queue and its filters, filing with the one-per-ten-minutes
 // limit, the account hold (MOCK_BUGS_BLOCKED=1), and a change replacing the report.
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+/** A port nothing listens on: the system picks it. A random pick from a small range could land on
+    a mock this file already started, and the new one then failed to listen while the test talked to
+    the old one (a held account answering where a fresh one was meant). */
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once('error', reject);
+    srv.listen(0, () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
 
 const children = [];
 async function start(env = {}) {
-  const port = 19950 + Math.floor(Math.random() * 40);
+  const port = await freePort();
   const base = `http://localhost:${port}`;
   children.push(spawn(process.execPath, ['dev/mock-api.mjs'], { env: { ...process.env, PORT: String(port), ...env }, stdio: 'ignore' }));
   for (let i = 0; i < 100; i++) {

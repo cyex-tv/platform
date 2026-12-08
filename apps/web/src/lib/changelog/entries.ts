@@ -47,7 +47,10 @@ export const ENTRIES: Entry[] = [
     title: 'Subscription page cosmetics',
     items: [
       'Click a badge or paint on the subscription page to see it large, on your own name.',
-      'The month ladder no longer repeats the cosmetics listed under This month’s cosmetics.',
+      'This month’s cosmetics lists the month’s paints; your month badge now sits in the ladder, beside the step it comes from.',
+      'The month ladder runs the full width: what you have now, how far you are, and what the next step adds.',
+      'Badge and paint previews open without bouncing.',
+      'A cleaner code box on the redeem page, and the shop’s gift box has its ribbon all the way round.',
       'The 3D pieces on the redeem and subscription pages now move on their own instead of in step.',
       'Redeem links with a code in them load again instead of stopping on a grey ticket.',
     ],
