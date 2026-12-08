@@ -103,7 +103,7 @@
   /* On a narrow card the buttons wrap onto their own line, still on the right. */
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 10px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated); color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: var(--ctl-s, 32px); padding: 2px 10px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--elevated); color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
   .item { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; }
   .chip.hidden { color: var(--muted); border-style: dashed; }
   .tag { flex: none; font-size: var(--t-fine); font-weight: 500; color: var(--dim); }

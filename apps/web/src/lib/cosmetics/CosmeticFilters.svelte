@@ -104,7 +104,7 @@
   </div>
   {#snippet footer()}
     <span class="n ui-num" aria-live="polite">{shown} of {total}</span>
-    <button class="btn btn-s" type="button" disabled={!set && !filter.timeframe} onclick={() => onchange(NO_FILTER)}>Reset</button>
+    <button class="ui-btn secondary" type="button" disabled={!set && !filter.timeframe} onclick={() => onchange(NO_FILTER)}>Reset</button>
   {/snippet}
 </Popover>
 

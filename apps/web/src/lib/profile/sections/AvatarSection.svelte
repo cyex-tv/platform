@@ -241,7 +241,7 @@
     background: var(--primary); color: var(--primary-ink); }
   .foot { display: flex; align-items: center; gap: 2px; max-width: 100%; }
   .when { font-size: var(--t-fine); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .del { width: 32px; padding: 0; flex: none; }
+  .ui-btn.del { width: 32px; padding: 0; flex: none; }
   .when.bad { color: var(--red); }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .bar { transition: none; } }
 </style>

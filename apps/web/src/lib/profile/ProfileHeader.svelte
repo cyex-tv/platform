@@ -242,7 +242,7 @@
   .name { display: flex; align-items: center; gap: .35em; margin: 0; min-width: 0; max-width: 100%; font-size: 24px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; overflow-wrap: anywhere; }
   .nm { margin: 0; min-width: 0; font: inherit; letter-spacing: inherit; }
   /* The badge and the painted name open their preview (CosmeticPreview): plain buttons that look like what they hold. */
-  .cos { position: relative; display: inline-flex; align-items: center; max-width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm);
+  .cos { position: relative; display: inline-flex; align-items: center; max-width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-btn);
     background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; transition: background-color var(--fast); }
   .cos::after { content: ''; position: absolute; inset: -9px -4px; }
   .cos:active { opacity: .6; transition: none; }
