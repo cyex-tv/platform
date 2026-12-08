@@ -97,6 +97,11 @@ describe('square tiles', () => {
     // Still named wide for screen readers.
     expect(items[1].textContent).toContain('wide');
   });
+
+  it('loads an emote page on press, not on hover, like the search grid (no API calls per tile swept over)', () => {
+    render(EmoteGrid, { items: [emote('A')], label: 'Emotes' });
+    expect(screen.getByRole('list', { name: 'Emotes' }).getAttribute('data-sveltekit-preload-data')).toBe('tap');
+  });
 });
 
 describe('tile menu, per viewer', () => {
