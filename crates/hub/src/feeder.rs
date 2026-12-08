@@ -114,7 +114,13 @@ async fn start(db: &PgPool) -> Result<(i64, PgListener), DbError> {
 pub async fn run(db: PgPool, hub: Hub, shutdown: impl Future<Output = ()>) -> Result<(), DbError> {
     tokio::pin!(shutdown);
     let (start, mut listener) = loop {
-        match start(&db).await {
+        // A database that doesn't answer can hold an attempt for the pool's acquire timeout:
+        // shutdown doesn't wait for it.
+        let attempt = tokio::select! {
+            () = &mut shutdown => return Ok(()),
+            attempt = start(&db) => attempt,
+        };
+        match attempt {
             Ok(started) => break started,
             Err(err) => {
                 tracing::warn!(error = %err, "event feeder couldn't start; retrying");
