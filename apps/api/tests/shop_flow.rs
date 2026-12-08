@@ -6014,7 +6014,11 @@ async fn an_imported_rule_fires_on_its_event_and_a_disabled_one_doesnt() {
         .iter()
         .map(|p| p["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths, ["color", "when[0].op", "gives"], "{r}");
+    assert_eq!(
+        paths,
+        ["color", "when[0].op", "when[0].value", "gives"],
+        "{r}"
+    );
     let r = w
         .gql(
             Some(&staff),
