@@ -135,6 +135,9 @@ export function sectionFrom(want: string | null, allowed: readonly SectionKey[])
  */
 export const holdsDefaultTab = (asked: string | null, sessionKnown: boolean): boolean => !asked && !sessionKnown;
 
+/** The owner's own tabs (Overview first) arrive with the session, so a device that was signed in keeps the strip's row but draws nothing in it until then. */
+export const holdsTabStrip = (sessionKnown: boolean): boolean => !sessionKnown;
+
 /** Which rail row a /me page belongs to. */
 export function railKeyForPath(path: string): RailKey {
   if (path.startsWith('/me/sets')) return 'sets';

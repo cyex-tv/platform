@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterOf, relative, toItem } from './activity';
-import { askedTab, canonicalProfile, tabOfPath, holdsDefaultTab, ownerTabs, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
+import { askedTab, canonicalProfile, tabOfPath, holdsDefaultTab, holdsTabStrip, ownerTabs, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
 
 const now = Date.UTC(2026, 10, 17, 12, 0, 0);
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
@@ -97,6 +97,10 @@ describe('profile rows', () => {
     expect(holdsDefaultTab(null, false)).toBe(true);
     expect(holdsDefaultTab(null, true)).toBe(false);
     expect(holdsDefaultTab('sets', false)).toBe(false);
+  });
+  it('holds the tab strip until the session answers, whatever tab is open', () => {
+    expect(holdsTabStrip(false)).toBe(true);
+    expect(holdsTabStrip(true)).toBe(false);
   });
   it('falls back to the first tab for sections the viewer lacks', () => {
     expect(sectionFrom('overview', sectionsFor(NOBODY, true))).toBe('active');
