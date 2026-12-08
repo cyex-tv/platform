@@ -1,16 +1,16 @@
 <script lang="ts">
   // The month ladder, two rows only: the step you have (ticked, "Reached") and the one you are
   // working towards ("Next"), each with its cosmetics, and between them the bar and how many
-  // months are left. Text and a tick carry the state, never colour alone.
+  // months are left. Text and a tick carry the state, never colour alone. Cosmetics that "This
+  // month's cosmetics" already shows are not listed again.
   import Icon from '$lib/components/Icon.svelte';
   import Meter from '$lib/components/Meter.svelte';
-  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { clean, count } from '$lib/format';
+  import HubCosmetic from './HubCosmetic.svelte';
+  import { count } from '$lib/format';
   import type { HubProgress } from '$lib/queries';
   import { ladder, type LadderRow } from './hub';
 
-  type Progress = Pick<HubProgress, 'months' | 'steps' | 'nextStep' | 'totalDays' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'>;
+  type Progress = Pick<HubProgress, 'months' | 'steps' | 'nextStep' | 'totalDays' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'> & Partial<Pick<HubProgress, 'currentCosmetics'>>;
   let { progress }: { progress: Progress } = $props();
   const rows = $derived(ladder(progress));
   const before = $derived(Math.max(0, ...progress.steps.filter((s) => s <= progress.months)));
@@ -30,16 +30,7 @@
     {#if r.cosmetics.length}
       <ul class="cos">
         {#each r.cosmetics as c (`${c.kind}:${c.id}`)}
-          <li>
-            {#if c.kind === 'BADGE' && c.badge}
-              <BadgeIcon badge={c.badge} size={20} /><span class="nm"><bdi>{clean(c.name)}</bdi></span>
-            {:else if c.paint}
-              <span class="sw" aria-hidden="true"><Icon name="brush" size={14} /></span><span class="nm"><PaintedName name={c.name} paint={c.paint} /></span>
-            {:else}
-              <span class="nm"><bdi>{clean(c.name)}</bdi></span>
-            {/if}
-            <span class="kind">{c.kind === 'BADGE' ? 'Badge' : 'Paint'}</span>
-          </li>
+          <li><HubCosmetic {c} size={20} /></li>
         {/each}
       </ul>
     {/if}
@@ -74,7 +65,4 @@
   .reached .st { color: var(--muted); }
   .cos { list-style: none; margin: 0; padding: 0 0 0 26px; display: grid; }
   .cos li { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: var(--t-small); color: var(--text); }
-  .sw { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--muted); }
-  .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .kind { flex: none; font-size: var(--t-fine); color: var(--muted); }
 </style>

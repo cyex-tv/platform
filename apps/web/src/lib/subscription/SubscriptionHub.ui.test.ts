@@ -174,6 +174,25 @@ describe('the subscription page, state by state', () => {
     expect(screen.getByText('2 months to go')).toBeTruthy();
   });
 
+  it('a paint shows once: in this month’s cosmetics, not again under the step you have', () => {
+    const paint = { id: 'p1', name: 'Rose Ember', kind: 'LINEAR', requiresSubscription: true, createdAt: '2026-12-01T00:00:00Z', angle: 90, repeat: false, shape: 'CIRCLE', color: null, stops: [{ at: 0, color: '#f00' }, { at: 1, color: '#00f' }], shadows: [], image: null };
+    const rose = { kind: 'PAINT' as const, id: 'p1', name: 'Rose Ember', badge: null, paint: paint as never };
+    const next = { kind: 'BADGE' as const, id: 'b1', name: 'Subscriber - 1 Month', badge: null, paint: null };
+    show(billing(active), progress({ subscribed: true, months: 0, steps: [0, 1], nextStep: 1, reachedStep: 0, currentCosmetics: [rose], reachedCosmetics: [rose], nextCosmetics: [next] }));
+    expect(screen.getAllByRole('button', { name: 'Preview paint: Rose Ember' })).toHaveLength(1);
+    expect(within(screen.getByRole('region', { name: '1 month' })).getByText('Subscriber - 1 Month')).toBeTruthy();
+  });
+
+  it('clicking a paint opens the large preview', async () => {
+    const paint = { id: 'p1', name: 'Rose Ember', kind: 'LINEAR', requiresSubscription: true, createdAt: '2026-12-01T00:00:00Z', angle: 90, repeat: false, shape: 'CIRCLE', color: null, stops: [{ at: 0, color: '#f00' }, { at: 1, color: '#00f' }], shadows: [], image: null };
+    show(billing(active), progress({ subscribed: true, months: 1, currentCosmetics: [{ kind: 'PAINT', id: 'p1', name: 'Rose Ember', badge: null, paint: paint as never }] }));
+    const open = screen.getByRole('button', { name: 'Preview paint: Rose Ember' });
+    expect(open.getAttribute('aria-haspopup')).toBe('dialog');
+    await fireEvent.click(open);
+    expect(open.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('dialog.cos-pv, .cos-pv')).toBeTruthy();
+  });
+
   it('the ladder says "Every subscriber" below the first step, and ends at the last one', () => {
     show(billing(active), progress({ subscribed: true, months: 0, steps: [3], nextStep: 3, reachedStep: null }));
     expect(screen.getByRole('region', { name: 'Every subscriber' })).toBeTruthy();
