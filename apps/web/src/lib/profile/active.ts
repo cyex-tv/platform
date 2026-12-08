@@ -37,8 +37,8 @@ export function pickChannel(list: readonly ProfileChannel[], search: URLSearchPa
   return list.find((c) => platformParam(c.platform) === want) ?? list[0] ?? null;
 }
 
-/** `/users/<id>?s=active`, with `&c=kick` for a Kick channel. */
+/** `/users/<id>/active`, with `?c=kick` for a Kick channel. */
 export function activeHref(accountId: string, platform?: Platform | null): string {
-  const base = `/users/${encodeURIComponent(accountId)}?s=active`;
-  return platform === 'KICK' ? `${base}&c=kick` : base;
+  const base = `/users/${encodeURIComponent(accountId)}/active`;
+  return platform === 'KICK' ? `${base}?c=kick` : base;
 }

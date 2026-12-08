@@ -4,6 +4,7 @@ import { ApiError, gql } from '$lib/api';
 import type { Look } from '$lib/cosmetics/store.svelte';
 import { legacyRedirect } from '$lib/ids';
 import { missingMeta, profileMeta } from '$lib/meta';
+import { canonicalProfile } from '$lib/profile/rows';
 import { preloadFor } from '$lib/profile/sections/lazy.svelte';
 import { ACCOUNT_COSMETICS, ACCOUNT_PROFILE, SEARCH_BY_OWNER } from '$lib/queries';
 import { DEFAULT_COLUMNS, MAX_COLUMNS, perPageFor, UPLOAD_ROWS, uploadColumns } from '$lib/components/browse/params';
@@ -11,15 +12,14 @@ import { readPage } from '$lib/components/pagination';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
-  // The Collection tab is gone: its old links open Cosmetics. Read without tracking, so switching
-  // tabs (?s=) never loads the page again.
-  if (untrack(() => url.searchParams.get('s')) === 'collection') {
-    redirect(308, `/users/${encodeURIComponent(params.id)}?s=cosmetics`);
-  }
-  // Profile picture moved to Settings (owner rule 2026/12/04): its old tab opens that page.
-  if (untrack(() => url.searchParams.get('s')) === 'avatar') redirect(308, '/me/settings/picture');
+  // Old ?s=<tab> addresses (and the removed Collection and Profile picture tabs) go to their path, and a
+  // tab the profile doesn't have goes to the bare address. Read without tracking, so switching tabs
+  // never loads the page again.
+  const fixed = untrack(() => canonicalProfile(url));
+  if (fixed) redirect(308, fixed);
   // The section the address asks for loads with the page, so it renders at once (server and browser).
-  const preload = preloadFor(untrack(() => url.searchParams.get('s')), !browser);
+  const tab = untrack(() => params.tab ?? null);
+  const preload = preloadFor(tab, !browser);
   // The uploads page in the address renders at once; changing it later is the grid's own fetch.
   const uploadsPage = readPage(untrack(() => url.searchParams.get('page')));
   // UPLOAD_ROWS whole rows of the columns the grid makes. The first page doesn't know them yet (unless the grid measured before): it loads the
@@ -40,7 +40,7 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   const [{ searchEmotes }, { accountProfile }, { accountCosmetics }] = loaded;
   await preload;
   // An old link with the account's ULID goes to its snowflake address (the query stays; the browser keeps the #hash).
-  const moved = legacyRedirect('users', params.id, accountProfile?.account.id, untrack(() => url.search));
+  const moved = legacyRedirect('users', params.id, accountProfile?.account.id, `${tab ? `/${encodeURIComponent(tab)}` : ''}${untrack(() => url.search)}`);
   if (moved) redirect(308, moved);
   // Unknown, deleted or blocked: the API has no profile, so there is no page (whatever emotes remain).
   const shown = accountCosmetics.find((c) => c.accountId === params.id);

@@ -131,7 +131,7 @@ const ULID = '01JD8X0000000000000000MEME';
 
 describe('/users/[id]', () => {
   const page = async () => {
-    const { load } = await import('./users/[id]/+page');
+    const { load } = await import('./users/[id]/[[tab]]/+page');
     // SvelteKit's event: the address and untrack, which these loads read.
     return (e: Record<string, unknown>) => (load as (e: unknown) => unknown)({ url: at(`/users/${(e.params as { id: string }).id}`), untrack: (f: () => unknown) => f(), ...e });
   };
@@ -141,9 +141,29 @@ describe('/users/[id]', () => {
       await call(await page(), { params: { id: 'U 1' }, url: at('/users/U%201?s=collection') });
       expect.unreachable();
     } catch (e) {
-      expect(e).toMatchObject({ status: 308, location: '/users/U%201?s=cosmetics' });
+      expect(e).toMatchObject({ status: 308, location: '/users/U%201/cosmetics' });
     }
     expect(gql).not.toHaveBeenCalled();
+  });
+
+  it('an old ?s=<tab> link redirects to the tab’s path, keeping the other parameters', async () => {
+    await expect(call(await page(), { params: { id: 'U1' }, url: at('/users/U1?s=sets&page=2&c=kick') })).rejects.toMatchObject({ status: 308, location: '/users/U1/sets?page=2&c=kick' });
+    await expect(call(await page(), { params: { id: 'U1' }, url: at('/users/U1?s=avatar') })).rejects.toMatchObject({ status: 308, location: '/me/settings/picture' });
+    expect(gql).not.toHaveBeenCalled();
+  });
+
+  it('an unknown tab, in the path or in ?s=, goes to the bare address', async () => {
+    await expect(call(await page(), { params: { id: 'U1', tab: 'nope' }, url: at('/users/U1/nope?page=2') })).rejects.toMatchObject({ status: 308, location: '/users/U1?page=2' });
+    await expect(call(await page(), { params: { id: 'U1' }, url: at('/users/U1?s=nope') })).rejects.toMatchObject({ status: 308, location: '/users/U1' });
+    expect(gql).not.toHaveBeenCalled();
+  });
+
+  it('a direct load of /users/<id>/<tab> loads the page and stays', async () => {
+    gql.mockImplementation(async (doc: unknown) =>
+      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } } : doc === ACCOUNT_PROFILE ? { accountProfile: null } : { accountCosmetics: [] },
+    );
+    const out = await call(await page(), { params: { id: 'U1', tab: 'sets' }, url: at('/users/U1/sets') });
+    expect(out.id).toBe('U1');
   });
 
   it('asks for five rows: the widest first page, then the measured columns', async () => {
@@ -195,7 +215,7 @@ describe('/users/[id]', () => {
         : doc === ACCOUNT_PROFILE ? { accountProfile: { account: { id: SNOW, displayName: 'nora' }, identities: [], activeSets: [] } }
         : { accountCosmetics: [] },
     );
-    await expect(call(await page(), { params: { id: ULID }, url: at(`/users/${ULID}?s=sets`) })).rejects.toMatchObject({ status: 308, location: `/users/${SNOW}?s=sets` });
+    await expect(call(await page(), { params: { id: ULID, tab: 'sets' }, url: at(`/users/${ULID}/sets?page=2`) })).rejects.toMatchObject({ status: 308, location: `/users/${SNOW}/sets?page=2` });
   });
 
   it('a snowflake address stays, and the look is found by that id', async () => {

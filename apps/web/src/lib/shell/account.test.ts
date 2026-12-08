@@ -8,10 +8,10 @@ describe('account menu links', () => {
     const links = menuLinks('a1');
     expect(links.map((l) => l.label)).toEqual(['Cosmetics', 'Active emotes', 'Account']);
     const account = links.find((l) => l.label === 'Account')!;
-    expect(account.href).toBe('/users/a1?s=account');
-    expect(account.match('/users/a1', new URLSearchParams('s=account'))).toBe(true);
-    expect(account.match('/users/a1', new URLSearchParams('s=editors'))).toBe(true);
-    expect(account.match('/users/a1', new URLSearchParams('s=sets'))).toBe(false);
+    expect(account.href).toBe('/users/a1/account');
+    expect(account.match('/users/a1/account')).toBe(true);
+    expect(account.match('/users/a1/editors')).toBe(true);
+    expect(account.match('/users/a1/sets')).toBe(false);
   });
 
   it('sends Active emotes to the one active set, else to the Emote sets tab', () => {
@@ -20,11 +20,11 @@ describe('account menu links', () => {
     expect(activeEmotesHref('a1', ['s1', 's1', null])).toBe('/sets/s1');
     expect(activeEmotesHref('a1', ['s 1'])).toBe('/sets/s%201');
     // Different sets per platform, none, or not loaded yet: the sets tab.
-    expect(activeEmotesHref('a1', ['s1', 's2'])).toBe('/users/a1?s=sets');
-    expect(activeEmotesHref('a1', [null])).toBe('/users/a1?s=sets');
-    expect(activeEmotesHref('a1', [])).toBe('/users/a1?s=sets');
-    expect(activeEmotesHref('a1')).toBe('/users/a1?s=sets');
-    expect(activeEmotesHref('a1', null)).toBe('/users/a1?s=sets');
+    expect(activeEmotesHref('a1', ['s1', 's2'])).toBe('/users/a1/sets');
+    expect(activeEmotesHref('a1', [null])).toBe('/users/a1/sets');
+    expect(activeEmotesHref('a1', [])).toBe('/users/a1/sets');
+    expect(activeEmotesHref('a1')).toBe('/users/a1/sets');
+    expect(activeEmotesHref('a1', null)).toBe('/users/a1/sets');
   });
 
   it('marks Active emotes on its set page or the sets tab', () => {
@@ -32,7 +32,7 @@ describe('account menu links', () => {
     expect(one.match('/sets/s1')).toBe(true);
     expect(one.match('/sets/s2')).toBe(false);
     const none = menuLinks('a1').find((l) => l.label === 'Active emotes')!;
-    expect(none.match('/users/a1', new URLSearchParams('s=sets'))).toBe(true);
+    expect(none.match('/users/a1/sets')).toBe(true);
   });
 
   it('marks Settings on /me/settings pages only', () => {

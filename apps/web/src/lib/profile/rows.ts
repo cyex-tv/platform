@@ -5,21 +5,22 @@
 //   standing, Emote sets (the listed ones, ADR 0017) and Activity (public, ADR 0016, when the API
 //   has it), in that order.
 // Sections that are not for everyone stay openable by address but live off the rail:
-//   - Overview (?s=overview), the owner's dashboard: the account menu opens it, and it is the
+//   - Overview (/overview), the owner's dashboard: the account menu opens it, and it is the
 //     owner's first tab. It links on to Active emotes and Channels.
-//   - Account (?s=account: display name, connections, sign out everywhere, your data, deleting the
-//     account) and Editors (?s=editors: your editors and the accounts you edit), owner rule
+//   - Account (/account: display name, connections, sign out everywhere, your data, deleting the
+//     account) and Editors (/editors: your editors and the accounts you edit), owner rule
 //     2026/11/22: they moved here from Settings. Owner-only tabs after the public ones
 //     (ownerTabs); nobody else ever sees them, so the public profile is unchanged.
 //   - Profile picture is not a tab here: it is Settings → Profile picture (owner rule 2026/12/04),
-//     so nothing about it is on the profile page. The old ?s=avatar opens that page.
-//   - Notifications (?s=notifications: the filters, the list and the picked one in the panel),
+//     so nothing about it is on the profile page. The old ?s=avatar address opens that page.
+//   - Notifications (/notifications: the filters, the list and the picked one in the panel),
 //     owner rule 2026/11/22: it was /me/notifications (which now opens this tab). The first of
 //     the owner-only tabs; private like the others.
 // What a section shows can still depend on who looks (the owner's Uploaded emotes lists pending
 // ones, the owner's Cosmetics tab is the picker), but the rows never do.
-// Sections are query-param tabs on /users/<id> (?s=sets). With no parameter the page opens the first
+// Sections are paths under /users/<id> (/users/<id>/sets). With no tab in the address the page opens the first
 // tab the viewer has (Overview for the owner and staff, else Active emotes), so exactly one tab is current.
+// The old ?s=sets addresses redirect to the path form (canonicalProfile).
 // The /me management pages keep their routes and mark the row they belong to. Pure, so it is tested.
 import type { EditorPermission } from '$lib/gql/graphql';
 import type { RailGroup, RailItem } from '$lib/shell/rail';
@@ -59,9 +60,51 @@ export const canProfile = (r: Relation) => r.mine || r.perms.has('PROFILE');
 export const canEditors = (r: Relation) => r.mine || r.perms.has('EDITORS');
 export const canSets = (r: Relation) => r.mine || r.perms.has('SETS');
 
-/** `/users/<id>?s=<key>`: every tab has its own address (a bare `/users/<id>` opens the first tab, whichever that is for the viewer). */
+/** `/users/<id>/<key>`: every tab has its own address (a bare `/users/<id>` opens the first tab, whichever that is for the viewer). */
 export function sectionHref(accountId: string, key: SectionKey): string {
-  return `/users/${encodeURIComponent(accountId)}?s=${key}`;
+  return `/users/${encodeURIComponent(accountId)}/${key}`;
+}
+
+const decode = (v: string) => {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+};
+const isSection = (k: string | null | undefined): k is SectionKey => !!k && (SECTIONS as readonly string[]).includes(k);
+
+/** The tab segment of a profile path (`/users/<id>/sets` is `sets`), or null for the bare profile address. */
+export function tabOfPath(pathname: string): string | null {
+  const m = /^\/users\/[^/]+\/([^/]+)\/?$/.exec(pathname);
+  return m ? decode(m[1]) : null;
+}
+
+/** The profile tab the address names, if it is one the profile has; null for the bare address or an unknown tab. */
+export const askedTab = (pathname: string): SectionKey | null => {
+  const t = tabOfPath(pathname);
+  return isSection(t) ? t : null;
+};
+
+/**
+ * Where a profile address should be instead, or null when it is already right: the old
+ * `?s=<tab>` form becomes `/users/<id>/<tab>` (other parameters kept as written; the browser keeps
+ * the #hash), the removed Collection tab opens Cosmetics, the removed Profile picture tab opens
+ * Settings, and a tab the profile doesn't have falls back to the bare address.
+ */
+export function canonicalProfile(url: URL): string | null {
+  const m = /^(\/users\/[^/]+)(?:\/([^/]+))?\/?$/.exec(url.pathname);
+  if (!m) return null;
+  const [, base, seg] = m;
+  const parts = url.search.replace(/^\?/, '').split('&').filter(Boolean);
+  const old = parts.find((p) => p === 's' || p.startsWith('s='));
+  const rest = parts.filter((p) => p !== old);
+  const legacy = old === undefined ? null : decode(old.slice(2).replace(/\+/g, ' '));
+  if (!seg && legacy === 'avatar') return '/me/settings/picture';
+  let tab: string | null = seg === undefined ? null : decode(seg);
+  if (tab === null && legacy) tab = legacy === 'collection' ? 'cosmetics' : legacy;
+  const target = `${base}${isSection(tab) ? `/${tab}` : ''}${rest.length ? `?${rest.join('&')}` : ''}`;
+  return target === `${url.pathname}${url.search}` ? null : target;
 }
 
 /** The sections this viewer may open on this account (the rail lists the public ones only). */
@@ -81,13 +124,12 @@ export function sectionsFor(r: Relation, activity: boolean): SectionKey[] {
 }
 
 /** The section the address asks for, if the viewer has it; otherwise the first tab they have (Overview, else Active emotes). */
-export function sectionFrom(search: URLSearchParams, allowed: readonly SectionKey[]): SectionKey {
-  const want = search.get('s') as SectionKey | null;
-  return want && allowed.includes(want) ? want : (allowed[0] ?? 'active');
+export function sectionFrom(want: string | null, allowed: readonly SectionKey[]): SectionKey {
+  return isSection(want) && allowed.includes(want) ? want : (allowed[0] ?? 'active');
 }
 
 /**
- * The default tab (no `?s=`) depends on who looks (Overview for the owner and staff), and only the
+ * The default tab (no tab in the address) depends on who looks (Overview for the owner and staff), and only the
  * browser knows who that is. Until the session answers, a bare address holds its tab area back
  * instead of drawing Active emotes and flipping; an address that names a tab never waits.
  */
@@ -156,7 +198,7 @@ export function stripExtra(path: string, section?: SectionKey | null): RailItem 
   if (at('/me/upload')) return { href: '/me/upload', label: 'Upload', icon: 'upload', current: true };
   if (at('/me/channels')) return { href: '/me/channels', label: 'Channels', icon: 'tv', current: true };
   if (path.startsWith('/users/') && (section === 'overview' || section === 'notifications'))
-    return { href: `${path}?s=${section}`, label: LABEL[section], name: NAME[section], icon: ICON[section], current: true };
+    return { href: `${path.split('/').slice(0, 3).join('/')}/${section}`, label: LABEL[section], name: NAME[section], icon: ICON[section], current: true };
   return null;
 }
 

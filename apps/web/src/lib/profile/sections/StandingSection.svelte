@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A profile → Upload standing (?s=standing; ADR 0041, amendments 1 and 2): public, on every
+  // A profile → Upload standing (/standing; ADR 0041, amendments 1 and 2): public, on every
   // profile (the API leaves private emotes unnamed for anyone but the owner and staff with
   // users.karma, and never says who did what). While staff have granted instant approval the rating is paused: the tab shows it
   // greyed out under "Paused: instant approval granted by staff". In layers, the most

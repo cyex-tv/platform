@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Your profile → Notifications (?s=notifications, owner only; it was /me/notifications until
+  // Your profile → Notifications (/notifications, owner only; it was /me/notifications until
   // 2026/11/22, which now opens this tab). Every notification (the API keeps the latest 100),
   // newest first, 20 at a time. A slim toolbar: All, Unread and one filter per group of kinds (the
   // address keeps it, ?f=), the unread count and Mark all read. Dense hairline rows; a row marks

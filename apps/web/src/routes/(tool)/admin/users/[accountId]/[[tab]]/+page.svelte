@@ -1,9 +1,9 @@
 <script lang="ts">
   // One account as staff see it, the Inspector shape of the public profile: a compact head that stays
   // at the top while the page scrolls (avatar, name, standing, then the tabs), the person's details in
-  // the panel on the right (after the content under 1100px). The tabs (?s=): overview (the default, the
+  // the panel on the right (after the content under 1100px). The tabs (paths: /admin/users/<id>/<tab>): overview (the default, the
   // account at a glance), moderation (restrictions, staff notes, sessions), access (roles, cosmetics:
-  // grants, "all cosmetics" and how each item is attached; the old ?s=roles and ?s=cosmetics open it
+  // grants, "all cosmetics" and how each item is attached; the old ?s=roles and ?s=cosmetics (and /roles, /cosmetics) redirect to it
   // at that part), billing (orders, subscriptions, payments and gifts; only with billing.view or
   // shop.orders), content (uploads, sets, reports about and by them) and activity (the audit log). Each part
   // shows only what your permissions allow, and a failure in one part never takes the others down.
@@ -24,10 +24,10 @@
   import BlockedPictures from '$lib/admin/BlockedPictures.svelte';
   import AccountOverview from '$lib/admin/AccountOverview.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import { accessParts, knownSections, resolveSection, userTabs, type UserParts } from '$lib/admin/user-tabs';
+  import { accessParts, adminTabOfPath, canonicalAdminUser, knownSections, resolveSection, userTabs, type UserParts } from '$lib/admin/user-tabs';
   import Split from '$lib/admin/ui/Split.svelte';
   import Box from '$lib/admin/ui/Box.svelte';
-  import { withParam } from '$lib/admin/ui/pick';
+  import { goto } from '$app/navigation';
   import { arrowNav } from '$lib/shell/rail';
   import { permissionLabel } from '$lib/admin/permissions';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -146,7 +146,7 @@
   // Sessions end when the account is blocked: ask again after a change.
   const sessionKey = $derived(status ? `${status.blocked}` : '');
 
-  // The tabs this viewer has something in (?s=), the first one when none is asked for. Roles and
+  // The tabs this viewer has something in, the first one when none is asked for. Roles and
   // cosmetics are parts of one tab, Access; their old addresses still open it there. Billing is its
   // own tab, there only with billing.view or shop.orders (the API checks the same).
   const parts = $derived<UserParts>({
@@ -159,10 +159,18 @@
   });
   const groups = $derived(userTabs(parts));
   const access = $derived(accessParts(parts));
-  const asked = $derived(resolveSection(page.url.searchParams.get('s'), parts));
+  const asked = $derived(resolveSection(adminTabOfPath(page.url.pathname), parts));
   const section = $derived(asked.tab);
-  const tabHref = (id: string) => withParam(page.url, 's', id === groups[0]?.id ? null : id);
-  const partHref = (id: string) => `${withParam(page.url, 's', 'access')}#${id}`;
+  // Each tab is a path under the account (the first one is the bare address); other parameters stay.
+  const base = $derived(page.url.pathname.split('/').slice(0, 4).join('/'));
+  const tabHref = (id: string) => `${base}${id === groups[0]?.id ? '' : `/${id}`}${page.url.search}`;
+  const partHref = (id: string) => `${base}/access${page.url.search}#${id}`;
+  // The load redirects an old ?s= address or a part path on a fresh load; following one inside the app
+  // doesn't run it again, so the address is put right here.
+  $effect(() => {
+    const to = canonicalAdminUser(page.url);
+    if (to) void goto(to, { replaceState: true, noScroll: true, keepFocus: true });
+  });
 
   // An old part address (?s=roles) or a part link: bring that part under the head. The parts above
   // it load on their own and grow, so it is brought back until the page settles or the person scrolls.

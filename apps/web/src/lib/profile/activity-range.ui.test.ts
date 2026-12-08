@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ActivityFeed from './sections/ActivityFeed.svelte';
 import { lastDays, rangeOf } from './range';
 
-const { gql, goto, state } = vi.hoisted(() => ({ gql: vi.fn(), goto: vi.fn(), state: { url: new URL('http://x/users/A1?s=activity') } }));
+const { gql, goto, state } = vi.hoisted(() => ({ gql: vi.fn(), goto: vi.fn(), state: { url: new URL('http://x/users/A1/activity') } }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/navigation', () => ({ goto: (...a: unknown[]) => goto(...a), invalidateAll: vi.fn() }));
 vi.mock('$app/state', () => ({ page: state }));
@@ -38,7 +38,7 @@ const feedCalls = () => gql.mock.calls.filter((c) => String(c[0]).includes('acco
 
 describe('profile Activity for a visitor', () => {
   it('shows the latest 100, all time, with no date control, and stops paging there', async () => {
-    state.url = new URL('http://x/users/A1?s=activity&from=2026-11-01&d=2026-11-19');
+    state.url = new URL('http://x/users/A1/activity?from=2026-11-01&d=2026-11-19');
     render(ActivityFeed, { accountId: 'A1', name: 'Ana' });
     expect(await screen.findByTestId('activity-cap')).toBeTruthy();
     expect(screen.getByTestId('activity-cap').textContent).toBe('Latest 100');
@@ -57,7 +57,7 @@ describe('profile Activity for a visitor', () => {
 
 describe('profile Activity for the owner', () => {
   it('gets numbered pages of 100 past the first and a date range instead of Day / Month', async () => {
-    state.url = new URL('http://x/users/A1?s=activity');
+    state.url = new URL('http://x/users/A1/activity');
     const user = userEvent.setup();
     render(ActivityFeed, { accountId: 'A1', name: 'Ana', full: true });
     const trigger = await screen.findByTestId('activity-range');
@@ -87,7 +87,7 @@ describe('profile Activity for the owner', () => {
   });
 
   it('asks the API for the range in the address', async () => {
-    state.url = new URL('http://x/users/A1?s=activity&from=2026-11-01&to=2026-11-10');
+    state.url = new URL('http://x/users/A1/activity?from=2026-11-01&to=2026-11-10');
     render(ActivityFeed, { accountId: 'A1', name: 'Ana', full: true });
     await vi.waitFor(() => expect(feedCalls().length).toBe(1));
     expect(feedCalls()[0].filter).toMatchObject(rangeOf({ from: '2026-11-01', to: '2026-11-10' }));
@@ -95,7 +95,7 @@ describe('profile Activity for the owner', () => {
   });
 
   it('refuses a backwards range in words and keeps the address', async () => {
-    state.url = new URL('http://x/users/A1?s=activity');
+    state.url = new URL('http://x/users/A1/activity');
     const user = userEvent.setup();
     render(ActivityFeed, { accountId: 'A1', name: 'Ana', full: true });
     await user.click(await screen.findByTestId('activity-range'));

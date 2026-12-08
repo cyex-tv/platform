@@ -30,7 +30,7 @@ describe('a profile’s channels', () => {
   });
 
   it('links the tab, with the channel for Kick', () => {
-    expect(activeHref('a1')).toBe('/users/a1?s=active');
-    expect(activeHref('a1', 'KICK')).toBe('/users/a1?s=active&c=kick');
+    expect(activeHref('a1')).toBe('/users/a1/active');
+    expect(activeHref('a1', 'KICK')).toBe('/users/a1/active?c=kick');
   });
 });

@@ -72,7 +72,7 @@ describe('profile head', () => {
   it('has no Copy link, on the head or anywhere on the profile page', () => {
     head();
     expect(screen.queryByRole('button', { name: /Copy link/ })).toBeNull();
-    const page = readFileSync(`${process.cwd()}/src/routes/users/[id]/+page.svelte`, 'utf8');
+    const page = readFileSync(`${process.cwd()}/src/routes/users/[id]/[[tab]]/+page.svelte`, 'utf8');
     expect(page).not.toMatch(/CopyLink|Copy link/);
     // The flat head still gets its roles (the facts chips are what moved to the About panel).
     expect(page).toMatch(/<ProfileHeader [^>]*facts=\{false\} flat \/>/);

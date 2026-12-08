@@ -1,12 +1,12 @@
-// A profile page's sections are query-param tabs (?s=chat): shareable, and back/forward work.
-// The first section is the default and has no parameter.
+// A profile page's sections are paths (/users/1/chat): shareable, and back/forward work.
+// The first section is the default and has no tab segment.
 import type { RailGroup, RailItem } from '$lib/shell/rail';
 
 export type Section<K extends string> = Omit<RailItem, 'href' | 'current'> & { key: K };
 
 /** The section the address asks for; anything unknown is the first. */
-export function currentSection<K extends string>(sections: Section<K>[], search: URLSearchParams): K {
-  const want = search.get('s');
+export function currentSection<K extends string>(sections: Section<K>[], tab: string | null): K {
+  const want = tab;
   return sections.find((s) => s.key === want)?.key ?? sections[0].key;
 }
 
@@ -17,7 +17,7 @@ export function sectionRail<K extends string>(sections: Section<K>[], path: stri
       caption,
       items: sections.map(({ key, ...rest }, i) => ({
         ...rest,
-        href: i === 0 ? path : `${path}?s=${key}`,
+        href: i === 0 ? path : `${path}/${key}`,
         current: key === current,
       })),
     },

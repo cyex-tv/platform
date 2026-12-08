@@ -194,7 +194,7 @@ check('the studio preview and the site draw with the same declarations (one rend
 const surfaces = [
   ['band', `/users/${ME}`, `document.querySelector('h1 .painted')`],
   ['menu', `/users/${ME}`, `(document.querySelector('header .who')?.click(), null)`],
-  ['picker', `/users/${ME}?s=cosmetics`, `[...document.querySelectorAll('section[aria-labelledby="paint-h"] .painted')].find((e) => e.textContent.includes(${JSON.stringify(paintName)}))`],
+  ['picker', `/users/${ME}/cosmetics`, `[...document.querySelectorAll('section[aria-labelledby="paint-h"] .painted')].find((e) => e.textContent.includes(${JSON.stringify(paintName)}))`],
   ['admin-paints', '/admin/cosmetics/paints', `[...document.querySelectorAll('.tile')].find((t) => t.querySelector('.nm')?.textContent.includes(${JSON.stringify(paintName)}))?.querySelector('.painted')`],
 ];
 for (const t of ['dark', 'light']) {
@@ -211,7 +211,7 @@ for (const t of ['dark', 'light']) {
     const fromUpload = typeof m.bg === 'string' && m.bg.includes(paintRow.image.host) && paintRow.image.host.includes('/cosmetics/uploads/');
     check(`${t} ${name}: draws the studio render`, m.ok !== false && fromUpload && m.cover >= 0.08 && m.hues + m.lums >= 3, m.ok === false ? m.why : `cover=${m.cover} hues=${m.hues} lums=${m.lums}`);
   }
-  await go(`/users/${ME}?s=cosmetics`, t);
+  await go(`/users/${ME}/cosmetics`, t);
   await shot(`picker-${t}`);
   check(`${t} picker: no grid/list switch`, !(await ev(`!!document.querySelector('[aria-label="Grid"], [aria-label="List"]')`)));
 }

@@ -8,13 +8,13 @@ const sections: Section<'a' | 'b'>[] = [
 
 describe('profile sections', () => {
   it('defaults to the first, ignores unknown values', () => {
-    expect(currentSection(sections, new URLSearchParams(''))).toBe('a');
-    expect(currentSection(sections, new URLSearchParams('s=zzz'))).toBe('a');
-    expect(currentSection(sections, new URLSearchParams('s=b'))).toBe('b');
+    expect(currentSection(sections, null)).toBe('a');
+    expect(currentSection(sections, 'zzz')).toBe('a');
+    expect(currentSection(sections, 'b')).toBe('b');
   });
-  it('links the first section without a parameter and marks the current one', () => {
+  it('links the first section without a tab segment and marks the current one', () => {
     const [g] = sectionRail(sections, '/users/1', 'b');
-    expect(g.items.map((i) => i.href)).toEqual(['/users/1', '/users/1?s=b']);
+    expect(g.items.map((i) => i.href)).toEqual(['/users/1', '/users/1/b']);
     expect(g.items.map((i) => i.current)).toEqual([false, true]);
   });
 });

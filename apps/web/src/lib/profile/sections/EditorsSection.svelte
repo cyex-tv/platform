@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Your profile → Editors (?s=editors, owner only; it was Settings → Editors, /me/editors, until
+  // Your profile → Editors (/editors, owner only; it was Settings → Editors, /me/editors, until
   // 2026/11/22). Account editors (ADR 0014): the people who work on your sets and channels, with
   // what each one may do and on which sets, and the accounts you edit yourself (Editing for). Find
   // someone by name, pick them, and choose their permissions in the dialog; changing an editor
