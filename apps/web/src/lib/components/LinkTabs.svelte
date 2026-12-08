@@ -21,8 +21,9 @@
     if (!el || at < 0) return;
     const a = el.children[at] as HTMLElement | undefined;
     if (!a || el.scrollWidth <= el.clientWidth) return;
-    // Instant, nearest: no travel when it is already visible, never a smooth glide on load.
-    a.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    // The row only, never the page: scrollIntoView could move the window too.
+    const left = a.offsetLeft - el.offsetLeft;
+    if (left < el.scrollLeft || left + a.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, left - 16);
     edges();
   });
 

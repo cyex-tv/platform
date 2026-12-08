@@ -75,14 +75,14 @@ describe('LinkTabs with icons', () => {
 });
 
 describe('LinkTabs overflow', () => {
-  it('scrolls the current tab into view when the row overflows, and fades the end it can scroll to', () => {
+  it('fades the end the row can still scroll to, and scrolls only the row (never the page) to the current tab', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => 900);
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 300);
     const into = vi.fn();
     (HTMLElement.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = into;
     try {
       render(LinkTabs, { label: 'Sections', items });
-      expect(into).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      expect(into).not.toHaveBeenCalled();
       const nav = screen.getByRole('navigation');
       expect(nav.classList.contains('fade-end')).toBe(true);
       expect(nav.classList.contains('fade-start')).toBe(false);
