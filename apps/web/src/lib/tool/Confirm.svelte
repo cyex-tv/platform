@@ -20,6 +20,7 @@
 
   let {
     label,
+    name = '',
     confirm,
     busy = false,
     small = false,
@@ -29,6 +30,8 @@
     trigger,
   }: {
     label: string;
+    /** What the button acts on: the accessible name becomes "label name" when a page repeats the button. */
+    name?: string;
     confirm: string;
     busy?: boolean;
     small?: boolean;
@@ -191,7 +194,7 @@
   {#if trigger}
     {@render trigger(triggerProps)}
   {:else}
-    <button class="ui-btn danger" class:small type="button" disabled={busy} {...triggerProps}>{label}</button>
+    <button class="ui-btn danger" class:small type="button" disabled={busy} aria-label={name ? `${label} ${name}` : undefined} {...triggerProps}>{label}</button>
   {/if}
   {#if open}
     <div class="bubble" class:wide class:above={side === 'above'} class:wing-left={wing === 'left'} class:wing-right={wing === 'right'} class:bare={!text.note} {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"

@@ -223,9 +223,9 @@
                 <td><span class="acts">
                   <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(r.name)} on`} checked={r.enabled} disabled={busy === r.id}
                     onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = r.enabled; void toggle(r, on); }} />
-                  <button class="ui-btn secondary small" type="button" onclick={() => open(r)}>Edit</button>
+                  <button class="ui-btn secondary small" type="button" aria-label="Edit {clean(r.name)}" onclick={() => open(r)}>Edit</button>
                   <button class="ui-btn secondary small" type="button" onclick={() => copyJson(r)} aria-label={`Copy JSON of ${clean(r.name)}`}>Copy JSON</button>
-                  {#if r.fired === 0}<Confirm small label="Delete" confirm="Click again to delete it" wide busy={busy === r.id} onconfirm={() => remove(r)} />{/if}
+                  {#if r.fired === 0}<Confirm small label="Delete" name={clean(r.name)} confirm="Click again to delete it" wide busy={busy === r.id} onconfirm={() => remove(r)} />{/if}
                 </span></td>
               </tr>
             {/each}

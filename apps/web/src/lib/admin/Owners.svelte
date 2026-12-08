@@ -71,7 +71,7 @@
             <a href="/users/{encodeURIComponent(r.account.id)}"><bdi>{clean(r.account.displayName)}</bdi></a>
             <span class="ui-hint">{dateTime(r.grantedAt)}{#if r.grantedBy}{' · by '}<bdi>{clean(r.grantedBy.displayName)}</bdi>{/if}{#if r.reason}{' · '}<bdi>{clean(r.reason)}</bdi>{/if}</span>
           </span>
-          <button class="ui-btn ghost small" type="button" onclick={() => { target = r; dlg?.open(); }}>Revoke</button>
+          <button class="ui-btn ghost small" type="button" aria-label="Revoke {clean(r.account.displayName)}" onclick={() => { target = r; dlg?.open(); }}>Revoke</button>
         </li>
       {/each}
     </ul>

@@ -170,8 +170,8 @@
                 <td><span class="acts">
                   <input class="ui-switch" type="checkbox" role="switch" aria-label={`${clean(c.name)} on`} checked={c.enabled} disabled={busy === c.id}
                     onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = c.enabled; void toggle(c, on); }} />
-                  <button class="ui-btn secondary small" type="button" onclick={() => open(c)}>Edit</button>
-                  {#if canDelete(c)}<Confirm small label="Delete" confirm="Click again to delete" busy={busy === c.id} onconfirm={() => remove(c)} />{/if}
+                  <button class="ui-btn secondary small" type="button" aria-label="Edit {clean(c.name)}" onclick={() => open(c)}>Edit</button>
+                  {#if canDelete(c)}<Confirm small label="Delete" name={clean(c.name)} confirm="Click again to delete" busy={busy === c.id} onconfirm={() => remove(c)} />{/if}
                 </span></td>
               </tr>
             {/each}
@@ -217,7 +217,7 @@
     </div>
     <div class="adm-lv">
       <span class="l">Status</span>
-      <span class="v"><label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={f.enabled} />On</label></span>
+      <span class="v"><label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={f.enabled} />Active</label></span>
     </div>
     <label class="adm-lv">
       <span class="l">Starts<small>Berlin time</small></span>

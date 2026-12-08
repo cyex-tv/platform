@@ -206,7 +206,7 @@
                     <button class="ui-btn secondary small" type="button" disabled={busy} aria-label="Schedule {clean(s.name)}" onclick={() => askSchedule(s)}>Schedule</button>
                   {/if}
                   {#if mayEdit && !locked(d, s)}
-                    <Confirm small label="Delete" confirm="Click again to delete" {busy} onconfirm={() => remove(s)} />
+                    <Confirm small label="Delete" name={clean(s.name)} confirm="Click again to delete" {busy} onconfirm={() => remove(s)} />
                   {/if}
                 </td>
               </tr>

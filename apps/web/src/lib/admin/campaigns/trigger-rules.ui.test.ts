@@ -100,7 +100,7 @@ describe('trigger rules', () => {
   it('opens a rule’s JSON for editing, and switches it', async () => {
     render(TriggerRules, { campaigns });
     const row = (await screen.findByText('Imported emotes')).closest('tr')!;
-    await fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    await fireEvent.click(within(row).getByRole('button', { name: /^Edit/ }));
     expect(area().value).toBe(SEEDED.json);
     await waitFor(() => expect(dialog().textContent).toContain('Save replaces the trigger “emote-import”.'));
     await fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
@@ -112,9 +112,9 @@ describe('trigger rules', () => {
   it('offers Delete only for a rule that never fired (one that did is switched off instead)', async () => {
     render(TriggerRules, { campaigns });
     const fired = (await screen.findByText('Imported emotes')).closest('tr')!;
-    expect(within(fired).queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(within(fired).queryByRole('button', { name: /^Delete/ })).toBeNull();
     const unfired = screen.getByText('Signed up with Kick').closest('tr')!;
-    await fireEvent.click(within(unfired).getByRole('button', { name: 'Delete' }));
+    await fireEvent.click(within(unfired).getByRole('button', { name: /^Delete/ }));
     const bubble = await screen.findByRole('alertdialog', { hidden: true });
     await fireEvent.click(within(bubble).getByRole('button', { name: 'Delete it', hidden: true }));
     await waitFor(() => expect(calls.find((c) => c.op === 'DeleteCampaignRule')?.vars).toEqual({ id: 'kick-welcome' }));

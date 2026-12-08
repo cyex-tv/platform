@@ -56,12 +56,12 @@
     {/if}
     <span class="gap"></span>
     <div class="acts">
-      {#if canEdit}<button class="ui-btn secondary small" type="button" onclick={onedit}><Icon name="pencil" size={14} />Edit</button>{/if}
-      {#if mayEnd}<Confirm small tone="plain" label="End now" confirm="Click again: Stops giving it now" busy={ending} onconfirm={onend} />{/if}
+      {#if canEdit}<button class="ui-btn secondary small" type="button" aria-label="Edit {stepLabel(r.minMonths)}" onclick={onedit}><Icon name="pencil" size={14} />Edit</button>{/if}
+      {#if mayEnd}<Confirm small tone="plain" label="End now" name={stepLabel(r.minMonths)} confirm="Click again: Stops giving it now" busy={ending} onconfirm={onend} />{/if}
       {#if mayPush && !over}
-        <button class="ui-btn secondary small" class:idle={blocked} type="button" aria-disabled={blocked} title={running ? 'A run is going' : !r.items.length ? 'Nothing to give yet' : undefined} onclick={() => !blocked && onpush()}><Icon name="zap" size={14} />Push now</button>
+        <button class="ui-btn secondary small" class:idle={blocked} type="button" aria-disabled={blocked} aria-label="Push now {stepLabel(r.minMonths)}" title={running ? 'A run is going' : !r.items.length ? 'Nothing to give yet' : undefined} onclick={() => !blocked && onpush()}><Icon name="zap" size={14} />Push now</button>
       {/if}
-      {#if canEdit}<Confirm small label="Delete" confirm="Click again: Keeps what was given" busy={removing} onconfirm={onremove} />{/if}
+      {#if canEdit}<Confirm small label="Delete" name={stepLabel(r.minMonths)} confirm="Click again: Keeps what was given" busy={removing} onconfirm={onremove} />{/if}
     </div>
   </div>
   {#if r.items.length}
@@ -74,7 +74,7 @@
             {#if i.hiddenInHub}<span class="tag">Hidden</span>{/if}
           </a>
           {#if canEdit}
-            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={i.hiddenInHub ? 'Show in This month’s cosmetics' : 'Hide from This month’s cosmetics'} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
+            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={`${i.hiddenInHub ? 'Show in This month’s cosmetics' : 'Hide from This month’s cosmetics'}: ${clean(i.name)}`} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
           {/if}
         </li>
       {/each}

@@ -58,8 +58,8 @@ describe('campaigns page', () => {
   it('offers Delete only when nobody started', async () => {
     render(Page);
     const row1 = (await screen.findByText('Campaign 1')).closest('tr')!;
-    expect(within(row1).queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(within(screen.getByText('Campaign 2').closest('tr')!).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(within(row1).queryByRole('button', { name: /^Delete/ })).toBeNull();
+    expect(within(screen.getByText('Campaign 2').closest('tr')!).getByRole('button', { name: /^Delete/ })).toBeTruthy();
   });
 
   it('says so when there are none, and when the load fails', async () => {
@@ -116,7 +116,7 @@ describe('campaigns page', () => {
   it('shows the server’s message when a campaign can’t be removed', async () => {
     render(Page);
     const row2 = (await screen.findByText('Campaign 2')).closest('tr')!;
-    await fireEvent.click(within(row2).getByRole('button', { name: 'Delete' }));
+    await fireEvent.click(within(row2).getByRole('button', { name: /^Delete/ }));
     const bubble = await screen.findByRole('alertdialog', { hidden: true });
     await fireEvent.click(within(bubble).getByRole('button', { hidden: true }));
     await vi.waitFor(() => expect(gql.mock.calls.some((c) => (c[1] as { id?: string; input?: unknown })?.id === 'C2' && !(c[1] as { input?: unknown }).input)).toBe(true));

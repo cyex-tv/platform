@@ -375,7 +375,7 @@
                     {:else if c.disabledAt}
                       <button class="ui-btn secondary small" type="button" disabled={codeBusy === c.id} onclick={() => revoke(c.id, false)}>Restore</button>
                     {:else}
-                      <Confirm small label="Revoke" confirm="Click again to revoke" busy={codeBusy === c.id} onconfirm={() => revoke(c.id, true)} />
+                      <Confirm small label="Revoke" name={c.hint} confirm="Click again to revoke" busy={codeBusy === c.id} onconfirm={() => revoke(c.id, true)} />
                     {/if}
                   </li>
                 {/each}
