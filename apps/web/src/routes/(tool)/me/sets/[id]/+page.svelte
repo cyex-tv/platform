@@ -158,6 +158,7 @@
     try {
       const r = await gql(UPDATE_SET, { id: set.id, input: { name: name.trim() } });
       set.name = r.updateSet.name;
+      setStore.rename(set.id, r.updateSet.name);
       notify('Renamed.');
     } catch (err) {
       fail(err);
@@ -323,7 +324,7 @@
               {#if on}
                 <span class="live"><Icon name="check" size={15} />Active</span>
               {:else}
-                <button class="ui-btn secondary small" type="button" disabled={switching !== null} onclick={() => useOn(c)}
+                <button class="ui-btn secondary" type="button" disabled={switching !== null} onclick={() => useOn(c)}
                   aria-label="Use this set on {platformName(c.platform)} {c.login}">{switching === channelKey(c) ? 'Switching…' : 'Use here'}</button>
               {/if}
             </li>
