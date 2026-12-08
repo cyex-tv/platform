@@ -41,6 +41,7 @@ export const ENTRIES: Entry[] = [
     items: [
       'Click a badge or paint on the subscription page to see it large, on your own name.',
       'The month ladder no longer repeats the cosmetics listed under This month’s cosmetics.',
+      'The 3D pieces on the redeem and subscription pages now move on their own instead of in step.',
     ],
   },
   {
