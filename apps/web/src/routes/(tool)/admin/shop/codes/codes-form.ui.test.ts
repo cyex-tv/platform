@@ -102,7 +102,9 @@ describe('the code creator', () => {
     expect(errors(d)).toMatch(/Add what the code gives/);
     expect(errors(d)).toMatch(/Enter a name/);
     expect(sent()).toBeUndefined();
-    await vi.waitFor(() => expect(document.activeElement).toBe(byLabel(d, 'Name')));
+    // The first mistake in the dialog's order: the missing reward (its Add buttons), before the name.
+    await vi.waitFor(() => expect(document.activeElement).toBe(d.querySelector('.add button')));
+    for (const e of d.querySelectorAll('.ui-error')) expect(e.getAttribute('role')).toBe('alert');
   });
 
   it('sends one generated code of 10 characters by default, with no prefix', async () => {

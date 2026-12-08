@@ -20,7 +20,7 @@
   }
 </script>
 
-<svelte:head><title>{editing ? 'Edit paint' : 'New paint'} - cyex.tv</title></svelte:head>
+<svelte:head><title>{editing ? 'Edit paint' : 'New paint'} - Paints - Admin - cyex.tv</title></svelte:head>
 
 {#if !can('cosmetics.manage')}
   <State level={1} role="status" title="No access here.">
