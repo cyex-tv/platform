@@ -11,6 +11,7 @@ const SEEDED = {
   givesCampaignId: null, givesTrigger: 'EMOTE_IMPORT', fired: 412, lastFiredAt: '2026-12-06T10:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
   json: '{\n  "version": 1,\n  "id": "emote-import"\n}',
 };
+const UNFIRED = { ...SEEDED, id: 'kick-welcome', name: 'Signed up with Kick', event: 'account.created', enabled: false, givesTrigger: null, givesCampaignId: 'CIMPORT', fired: 0, lastFiredAt: null };
 const CATALOG = {
   version: 1,
   events: [
@@ -28,7 +29,7 @@ beforeEach(() => {
     const op = String(q).match(/(?:query|mutation)\s+(\w+)/)?.[1] ?? '';
     calls.push({ op, vars });
     switch (op) {
-      case 'CampaignRules': return { campaignRules: [SEEDED] };
+      case 'CampaignRules': return { campaignRules: [SEEDED, UNFIRED] };
       case 'CampaignRuleCatalog': return { campaignRuleCatalog: CATALOG };
       case 'ValidateCampaignRule': {
         const json = String(vars.json);
@@ -106,5 +107,17 @@ describe('trigger rules', () => {
 
     await fireEvent.click(within(row).getByRole('switch'));
     await waitFor(() => expect(calls.find((c) => c.op === 'SetCampaignRuleEnabled')?.vars).toEqual({ id: 'emote-import', enabled: false }));
+  });
+
+  it('offers Delete only for a rule that never fired (one that did is switched off instead)', async () => {
+    render(TriggerRules, { campaigns });
+    const fired = (await screen.findByText('Imported emotes')).closest('tr')!;
+    expect(within(fired).queryByRole('button', { name: 'Delete' })).toBeNull();
+    const unfired = screen.getByText('Signed up with Kick').closest('tr')!;
+    await fireEvent.click(within(unfired).getByRole('button', { name: 'Delete' }));
+    const bubble = await screen.findByRole('alertdialog', { hidden: true });
+    await fireEvent.click(within(bubble).getByRole('button', { name: 'Delete it', hidden: true }));
+    await waitFor(() => expect(calls.find((c) => c.op === 'DeleteCampaignRule')?.vars).toEqual({ id: 'kick-welcome' }));
+    await waitFor(() => expect(screen.queryByText('Signed up with Kick')).toBeNull());
   });
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Admin, Campaigns: the trigger rules (ADR 0060). Each rule is JSON staff import: which event, under
   // which conditions, opens which campaign. The list shows its name, event, what it opens and how often
-  // it fired, with an on/off switch, Edit, Copy JSON and Delete. "Import JSON" and Edit open one dialog:
+  // it fired, with an on/off switch, Edit, Copy JSON, and Delete while it never fired. "Import JSON" and Edit open one dialog:
   // a monospace editor checked live by the API (every problem with its path), a template per event with
   // a campaign filled in, the event's fields for reference, and Save (also Ctrl+Enter).
   import { gql } from '$lib/api';
@@ -225,7 +225,7 @@
                     onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = r.enabled; void toggle(r, on); }} />
                   <button class="ui-btn secondary small" type="button" onclick={() => open(r)}>Edit</button>
                   <button class="ui-btn secondary small" type="button" onclick={() => copyJson(r)} aria-label={`Copy JSON of ${clean(r.name)}`}>Copy JSON</button>
-                  <Confirm small label="Delete" confirm={`Click again: people it opened a campaign for lose the offer unless they claimed it`} wide busy={busy === r.id} onconfirm={() => remove(r)} />
+                  {#if r.fired === 0}<Confirm small label="Delete" confirm="Click again to delete it" wide busy={busy === r.id} onconfirm={() => remove(r)} />{/if}
                 </span></td>
               </tr>
             {/each}
@@ -248,8 +248,8 @@
       </select>
     </label>
     <span class="btns">
-      <button class="ui-btn secondary small" type="button" onclick={insertTemplate} disabled={!pickEvent}>Template</button>
-      <button class="ui-btn secondary small" type="button" onclick={copyId} disabled={!pickCampaign}>Copy ID</button>
+      <button class="ui-btn secondary" type="button" onclick={insertTemplate} disabled={!pickEvent}>Template</button>
+      <button class="ui-btn secondary" type="button" onclick={copyId} disabled={!pickCampaign}>Copy ID</button>
     </span>
   </div>
   <label class="editor">
@@ -328,7 +328,7 @@
     .rules .cut { white-space: normal; }
     .rules .acts { flex-wrap: wrap; justify-content: flex-start; }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 639.98px) {
     .problems li, .ref li { grid-template-columns: minmax(0, 1fr); }
     .btns { flex: 1 1 100%; }
     .btns .ui-btn { flex: 1; }

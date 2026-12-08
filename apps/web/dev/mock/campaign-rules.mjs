@@ -134,6 +134,15 @@ const out = (r) => ({
 });
 let seq = 1;
 
+/** As the API: a rule that fired keeps its event and what it gives. The problems a change would have. */
+function fixedChanges(old, rule) {
+  if (!old || !old.fired) return [];
+  const out = [];
+  if (old.doc.event !== rule.event) out.push({ path: 'event', message: `This rule has already fired, so its event stays "${old.doc.event}". Make a new rule for a different reward.` });
+  if (JSON.stringify(old.doc.gives) !== JSON.stringify(rule.gives)) out.push({ path: 'gives', message: 'This rule has already fired, so what it gives stays. Make a new rule for a different reward.' });
+  return out;
+}
+
 /** Answers the trigger rule operations by name, or null for any other. */
 export function signedInCampaignRules(op, v, ADMIN, campaigns) {
   const need = () => (ADMIN ? null : err('Requires campaigns.manage.', 'forbidden'));
@@ -149,7 +158,10 @@ export function signedInCampaignRules(op, v, ADMIN, campaigns) {
       if (!rule) return { data: { validateCampaignRule: { ok: false, problems, json: null, notes: [] } } };
       const notes = [];
       const old = rule.id && RULES.find((r) => r.id === rule.id);
+      const fixed = fixedChanges(old, rule);
+      if (fixed.length) return { data: { validateCampaignRule: { ok: false, problems: fixed, json: null, notes: [] } } };
       if (old) notes.push(`Replaces the rule "${old.doc.name}" (id ${old.id}); the ${old.fired} accounts it fired for keep their fires.`);
+      if (old?.fired) notes.push('It has fired, so its event and what it gives stay; make a new rule for a different reward.');
       if (rule.gives.campaign && !campaigns.some((c) => c.id === rule.gives.campaign)) notes.push('No campaign has this id yet: the rule gives nothing until one does.');
       if (!rule.enabled) notes.push('The rule is off ("enabled": false): it fires once switched on.');
       return { data: { validateCampaignRule: { ok: true, problems: [], json: pretty(rule), notes } } };
@@ -162,6 +174,8 @@ export function signedInCampaignRules(op, v, ADMIN, campaigns) {
       rule.id ??= `mockrule${String(seq++).padStart(4, '0')}`;
       const doc = { version: 1, id: rule.id, ...rule };
       const old = RULES.find((r) => r.id === rule.id);
+      const fixed = fixedChanges(old, rule);
+      if (fixed.length) return err(fixed.map((p) => `${p.path}: ${p.message}`).join('\n'), 'rule_in_use');
       if (old) Object.assign(old, { doc, updatedAt: iso(Date.now()) });
       else RULES.push(row(doc, { createdAt: iso(Date.now()), updatedAt: iso(Date.now()) }));
       return { data: { importCampaignRule: out(RULES.find((r) => r.id === rule.id)) } };
@@ -180,6 +194,7 @@ export function signedInCampaignRules(op, v, ADMIN, campaigns) {
       if (denied) return denied;
       const i = RULES.findIndex((x) => x.id === v.id);
       if (i < 0) return { data: { deleteCampaignRule: false } };
+      if (RULES[i].fired) return err('Turn it off instead; it has already given rewards.', 'rule_in_use');
       RULES.splice(i, 1);
       return { data: { deleteCampaignRule: true } };
     }
