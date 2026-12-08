@@ -26,5 +26,8 @@
   .chip { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--radius); background: var(--neutral-chip);
     font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
   .cc { font-family: var(--font-mono); font-weight: 500; letter-spacing: .02em; }
-  .compact .chip { height: 18px; font-size: 11px; }
+  /* One line in a queue card: the country code stays, longer chips end in an ellipsis (each keeps its title) instead of wrapping. */
+  .compact { flex-wrap: nowrap; overflow: hidden; }
+  .compact .chip { display: block; flex: 0 1 auto; min-width: 0; height: 18px; line-height: 18px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .compact .cc { flex-shrink: 0; }
 </style>

@@ -74,13 +74,13 @@
 <style>
   .queue { --cell: 172px; }
   @media (max-width: 639.98px) { .queue { --cell: 150px; } }
-  .card { display: flex; flex-direction: column; height: 172px; padding: 8px 10px; gap: 1px; content-visibility: auto; contain-intrinsic-size: auto 172px; cursor: pointer; }
+  .card { display: flex; flex-direction: column; height: 196px; padding: 8px 10px; gap: 1px; content-visibility: auto; contain-intrinsic-size: auto 196px; cursor: pointer; }
   .card :global(.tickbox) { position: absolute; top: 2px; left: 2px; z-index: 1; }
   .quick { position: absolute; top: 2px; right: 2px; z-index: 1; opacity: 0; transition: opacity var(--fast); }
   .card:hover .quick, .card:focus-within .quick, .card.cur .quick { opacity: 1; }
   @media (hover: none), (pointer: coarse) { .quick { opacity: 1; } }
-  /* The picture gives way when the chips need room; name, uploader, flags and footer keep their lines. */
-  .card .pic { flex: 0 1 72px; min-height: 0; overflow: hidden; margin: 22px 0 4px; }
+  /* 196px fits the picture plus name, uploader, flags and the one-line origin footer; nothing shrinks. */
+  .card .pic { flex: none; height: 72px; margin: 22px 0 4px; }
   .card .nm, .card .sub, .card .fl, .card .foot { flex-shrink: 0; }
   .card .pic img { max-height: 56px; }
   .sub { display: flex; min-width: 0; font-size: var(--t-fine); }
