@@ -210,6 +210,11 @@ impl KeyCache {
         let mut entries = self.lock();
         if entries.len() >= CACHE_SWEEP_AT {
             entries.retain(|_, (at, _)| now.duration_since(*at) < ttl);
+            // Still full of fresh entries (many unknown tokens at once): start over rather than
+            // grow past the cap. It's only a cache.
+            if entries.len() >= CACHE_SWEEP_AT {
+                entries.clear();
+            }
         }
         entries.insert(hash, (now, found));
     }
@@ -478,6 +483,17 @@ mod tests {
         assert!(name_of("  bot ").is_ok());
         assert!(name_of(" ").is_err() && name_of(&"x".repeat(65)).is_err());
         assert!(name_of("a\u{7}b").is_err());
+    }
+
+    #[test]
+    fn the_cache_stays_under_its_cap_when_full_of_fresh_entries() {
+        let c = KeyCache::new(Duration::from_secs(60));
+        for i in 0..=CACHE_SWEEP_AT {
+            let mut hash = [0; 32];
+            hash[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            c.put(hash, None);
+        }
+        assert!(c.lock().len() <= CACHE_SWEEP_AT);
     }
 
     #[test]
