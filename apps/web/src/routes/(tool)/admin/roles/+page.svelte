@@ -11,7 +11,8 @@
   import Icon from '$lib/components/Icon.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import { count, iso } from '$lib/format';
-  import { gql } from '$lib/api';
+  import { fetchWith, gql } from '$lib/api';
+  import { pool } from '$lib/pool';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -246,12 +247,16 @@
   let members = $state<Record<string, number>>({});
   $effect(() => {
     if (!roles || !mayHolders) return;
+    // Four at a time; leaving the page or a new list drops the rest.
+    const queue = pool(4);
     for (const r of roles) {
       if (r.builtIn === 'USER') continue;
-      gql(ENTITLEMENT_HOLDERS, { kind: 'ROLE', id: r.id })
+      queue
+        .run((signal) => gql(ENTITLEMENT_HOLDERS, { kind: 'ROLE', id: r.id }, fetchWith(signal)))
         .then((x) => (members[r.id] = x.entitlementHolders.filter((g) => g.active).length))
         .catch(() => {});
     }
+    return () => queue.abort();
   });
   let query = $state('');
   const visible = $derived.by(() => {
