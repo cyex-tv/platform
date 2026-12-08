@@ -232,3 +232,11 @@ describe('Row actions and touch targets share one size', () => {
     expect(read('./TagInput.svelte')).toMatch(/\.x \{ width: 28px; height: 28px; \}[\s\S]*\.x::after \{ inset: -8px; \}/);
   });
 });
+
+describe('icon-only segmented options', () => {
+  it('mark the picked one with the accent fill, since there is no label to turn bold', () => {
+    const seg = src('./Segmented.svelte');
+    expect(seg).toMatch(/\.compact button\[aria-checked='true'\] \{ background: var\(--accent-dim\); \}/);
+    expect(seg).toMatch(/\.iconly button\[aria-checked='true'\] \{ background: var\(--accent-dim\); \}/);
+  });
+});

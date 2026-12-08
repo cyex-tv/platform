@@ -99,8 +99,11 @@
   @media (max-width: 479.98px) {
     .compact .icon-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .compact button { gap: 0; padding: 0 12px; }
+    /* With no label to turn bold, the picked option gets the accent fill. */
+    .compact button[aria-checked='true'] { background: var(--accent-dim); }
   }
   .iconly .icon-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .iconly button[aria-checked='true'] { background: var(--accent-dim); }
   .iconly button { gap: 0; width: var(--seg-h, var(--ctl-s, 32px)); padding: 0; }
   .m.iconly button { width: var(--seg-h, 40px); }
   :global(html[data-input='touch']) button { min-height: 44px; min-width: 44px; }
