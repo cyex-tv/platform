@@ -159,7 +159,10 @@ describe('one control height', () => {
   it('the person picker, the date button and the range button follow it', () => {
     const uf = src('./UserFilter.svelte');
     expect(uf).not.toMatch(/height:\s*3[46]px/);
-    expect(uf.match(/height:\s*var\(--ctl-h, 32px\)/g)?.length).toBe(3);
+    expect(uf.match(/height:\s*var\(--ctl-h, 32px\)/g)?.length).toBe(4);
+    // The input is the row height too, not the field's height less its border (30px in a 32px toolbar).
+    expect(uf).toMatch(/\n  input \{[^}]*height: var\(--ctl-h, 32px\);[^}]*margin-block: -1px/);
+    expect(uf).not.toMatch(/\n  input \{[^}]*height: 100%/);
     expect(src('./DateField.svelte')).toMatch(/\.date\.ui-btn\s*\{\s*height:\s*var\(--ctl-h, 36px\)/);
     expect(src('../profile/DateRangePicker.svelte')).toMatch(/\.ui-btn\.trig\s*\{[^}]*height:\s*var\(--ctl-h, 32px\)/);
   });

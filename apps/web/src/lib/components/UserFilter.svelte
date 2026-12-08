@@ -417,7 +417,8 @@
     transition: border-color var(--dur-color), color var(--dur-color); }
   .field.on, .field:focus-within { border-color: var(--border-strong); color: var(--text); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .field :global(svg) { flex: none; }
-  input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small); }
+  /* Reads the row height itself: the field's 1px border would leave it 2px short, so it covers the border. */
+  input { flex: 1; min-width: 0; height: var(--ctl-h, 32px); margin-block: -1px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-small); }
   input:focus, input:focus-visible { outline: none; }
   input::placeholder { color: var(--muted); opacity: 1; }
   input::-webkit-search-cancel-button { display: none; }
