@@ -78,6 +78,8 @@ describe('HeaderSearch keyboard', () => {
     await search(user);
     await user.keyboard('{Escape}');
     expect(box().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    expect(document.querySelector('.drop')?.hasAttribute('hidden')).toBe(true);
     expect(box().value).toBe('pog');
     await user.keyboard('{Escape}');
     expect(box().value).toBe('');
