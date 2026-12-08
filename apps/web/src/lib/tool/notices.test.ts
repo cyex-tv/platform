@@ -116,3 +116,16 @@ describe('a toast held by the pointer or focus', () => {
     expect(toasts.some((t) => t.id === id)).toBe(false);
   });
 });
+
+describe('repeats', () => {
+  it('count once when fired together, and again when they come later', () => {
+    vi.useFakeTimers();
+    notify('Couldn’t reach cyex.tv.', true);
+    notify('Couldn’t reach cyex.tv.', true);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].count).toBe(1);
+    vi.advanceTimersByTime(1000);
+    notify('Couldn’t reach cyex.tv.', true);
+    expect(toasts[0].count).toBe(2);
+  });
+});

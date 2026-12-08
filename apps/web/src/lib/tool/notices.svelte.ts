@@ -13,6 +13,9 @@ let next = 1;
 /** The auto-dismiss timers of passive toasts, held while the pointer or focus is on one. */
 const timers = new Map<number, PausableTimer>();
 const holding = new Map<number, ReturnType<typeof holds>>();
+/** When each passive toast last showed or merged a repeat, so repeats fired together count once. */
+const stamped = new Map<number, number>();
+const TOGETHER_MS = 400;
 
 /** Holds a toast's auto-dismiss while it is hovered or focused. A toast with a live Undo (an action and a deadline) is never held: its send time must match its countdown line. */
 export function pauseToast(id: number, by: HoldReason = 'pointer') {
@@ -31,6 +34,7 @@ export function dismiss(id: number) {
   timers.get(id)?.cancel();
   timers.delete(id);
   holding.delete(id);
+  stamped.delete(id);
 }
 
 /**
@@ -40,11 +44,15 @@ export function dismiss(id: number) {
 export function notify(text: string, error = false, opts: { action?: Toast['action']; ms?: number; sticky?: boolean } = {}): number {
   const same = opts.action ? undefined : toasts.find((t) => t.text === text && t.error === error && !t.action);
   if (same) {
-    same.count += 1;
+    // The same failure reported by several callers at once is one event, not a repeat.
+    const now = Date.now();
+    if (now - (stamped.get(same.id) ?? 0) > TOGETHER_MS) same.count += 1;
+    stamped.set(same.id, now);
     return same.id;
   }
   const toast: Toast = { id: next++, text, error, count: 1, action: opts.action, ms: opts.action ? opts.ms : undefined };
   toasts.push(toast);
+  stamped.set(toast.id, Date.now());
   const passive = toasts.filter((t) => t.error === error && !t.action);
   if (passive.length > 3) dismiss(passive[0].id);
   if (!opts.sticky) {
