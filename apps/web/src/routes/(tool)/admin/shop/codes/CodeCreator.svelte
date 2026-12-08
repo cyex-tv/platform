@@ -736,6 +736,8 @@
   .rw { display: grid; gap: 8px; padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); min-width: 0; }
   .rw-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .add { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* The dialog's small buttons (the reward kinds, quick picks, Regenerate, Copy) share its fields' height and text size. */
+  .body.cc .ui-btn.small { height: var(--ctl-h); font-size: var(--t-small); }
   .gives > .ui-error { margin-top: 8px; }
   .gate { display: grid; gap: 6px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
   .evs { display: grid; gap: 2px; }

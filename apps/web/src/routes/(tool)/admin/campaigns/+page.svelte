@@ -143,7 +143,7 @@
           {#snippet actions()}<button class="ui-btn primary" type="button" onclick={() => open(null)}>New campaign</button>{/snippet}
         </State>
       {:else}
-        <table class="adm-table stack">
+        <table class="adm-table stack lg">
           <thead>
             <tr>
               <th>Campaign</th>
