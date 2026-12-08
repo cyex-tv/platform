@@ -897,9 +897,25 @@ pub async fn select(
         }
     }
     if after != before {
+        // A pick can release a cosmetic nobody holds (one worn through All cosmetics): chat
+        // clients hear about it before the pick that shows it, so they can draw it.
+        let now = chrono::Utc::now();
+        let mut unreleased = Vec::new();
+        for (kind, id) in newly {
+            let Some(id) = id else { continue };
+            if !db::is_released(&mut tx, kind, id, now)
+                .await
+                .map_err(db_error)?
+            {
+                unreleased.push((kind, id));
+            }
+        }
         db::select(&mut tx, account, after.0, after.1)
             .await
             .map_err(db_error)?;
+        for (kind, id) in unreleased {
+            announce_release(&mut tx, &state.cdn_url, kind, id, false).await?;
+        }
         publish_selection(&mut tx, account).await?;
         // The owner's own picks are audited too: they are on their public activity feed, so it
         // records what shows (a locked pick as none), like the event.

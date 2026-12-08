@@ -1203,6 +1203,68 @@ async fn all_cosmetics_is_a_computed_source_that_leaves_other_sources_alone() {
 }
 
 #[tokio::test]
+async fn a_cosmetic_worn_through_all_cosmetics_is_in_the_public_catalog() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let fan = w.user("41").await;
+    // Nobody holds it and it is not for sale: unreleased.
+    let crest = w.badge(&owner, "Unheld crest").await;
+    let names = |v: &Value| -> Vec<String> {
+        v["data"]["cosmetics"]["badges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let r = w.gql(None, CATALOG, json!({})).await;
+    assert!(!names(&r).contains(&"Unheld crest".to_owned()), "{r}");
+
+    // Worn through All cosmetics, it shows in chat, so chat clients must be able to draw it.
+    w.gql(Some(&owner), SET_ALL, json!({ "a": fan.tid(), "e": true }))
+        .await;
+    let after_events = w.events().await.len();
+    let r = w.gql(Some(&fan), SELECT_BADGE, json!({ "b": crest })).await;
+    assert_eq!(
+        r["data"]["selectCosmetics"]["badgeId"],
+        crest.as_str(),
+        "{r}"
+    );
+    let r = w.gql(None, CATALOG, json!({})).await;
+    assert!(names(&r).contains(&"Unheld crest".to_owned()), "{r}");
+    let users = w
+        .get("/v1/cosmetics/users?platform=twitch&ids=41", None)
+        .await;
+    assert_eq!(users.status, StatusCode::OK);
+    assert!(
+        users.body.to_string().contains(crest.as_str()),
+        "{}",
+        users.body
+    );
+    // Announced on the public topic before the pick that shows it.
+    let events = w.events().await;
+    let told: Vec<&str> = events[after_events..]
+        .iter()
+        .map(|e| e.event_type.as_str())
+        .collect();
+    let released = told.iter().position(|t| *t == "cosmetic.updated");
+    let picked = told.iter().position(|t| *t == "user.cosmetics_updated");
+    assert!(
+        matches!((released, picked), (Some(a), Some(b)) if a < b),
+        "{told:?}"
+    );
+
+    // Taken off again, it is unreleased again.
+    let r = w.gql(Some(&fan), SELECT_BADGE, json!({ "b": null })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let r = w.gql(None, CATALOG, json!({})).await;
+    assert!(!names(&r).contains(&"Unheld crest".to_owned()), "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn all_cosmetics_lifts_every_lock() {
     let Some(w) = World::new().await else {
         return;
