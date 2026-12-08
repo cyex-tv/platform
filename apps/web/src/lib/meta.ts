@@ -4,7 +4,8 @@
 // The root layout renders whichever the page has with <Meta>.
 import { siteUrl } from './api';
 import { ready, src, type Picture } from './emote';
-import { clean, count } from './format';
+import { badgeOriginal, badgeFiles } from './cosmetics/badgeFile';
+import { clean, count, date } from './format';
 
 export type MetaImage = { url: string; alt: string; width?: number; height?: number };
 
@@ -42,11 +43,19 @@ export function missingMeta(path: string, title: string): Meta {
   return { ...siteMeta(path, true), title };
 }
 
-/** The still first frame at 4x (the biggest), or nothing while it is still processing. */
-function still(e: Picture & { name: string }): MetaImage | null {
+/**
+ * The picture at 4x (the biggest), moving when the emote moves (Discord and others play an
+ * animated WebP), with its size when the files say it. Nothing while it is still processing.
+ */
+function picture(e: Picture & { name: string }): MetaImage | null {
   if (!ready(e)) return null;
-  return { url: src(e, 4, true), alt: clean(e.name) };
+  const file = e.files.find((f) => f.name === '4x.webp') as { width?: number; height?: number } | undefined;
+  const sized = file?.width && file?.height ? { width: file.width, height: file.height } : {};
+  return { url: src(e, 4), alt: clean(e.name), ...sized };
 }
+
+/** An emote's review state in a word or two; nothing for a state the reader needn't know. */
+const STATE: Record<string, string> = { APPROVED: 'Approved', PENDING: 'Waiting for review', REJECTED: 'Rejected' };
 
 type EmoteLike = Picture & {
   id: string;
@@ -56,22 +65,27 @@ type EmoteLike = Picture & {
   channelCount?: number | null;
   flags: { private: boolean; zeroWidth: boolean };
   owner?: { displayName: string } | null;
+  createdAt?: string | null;
 };
 
-/** `/emotes/<id>`: its picture, what kind it is, who made it, how many channels use it. */
+/**
+ * `/emotes/<id>`: the emote itself, big and moving if it moves, then what kind it is, who
+ * uploaded it and when, its review state and how many channels use it.
+ */
 export function emoteMeta(e: EmoteLike): Meta {
   const name = clean(e.name);
   const kind = `${e.animated ? 'Animated' : 'Still'}${e.flags.zeroWidth ? ' zero-width' : ''} emote`;
   const by = e.owner ? ` by ${clean(e.owner.displayName)}` : '';
-  const used = e.channelCount ? ` Used in ${many(e.channelCount, 'channel')}.` : '';
-  const pic = still(e);
+  const when = e.createdAt ? `, uploaded ${date(e.createdAt)}` : '';
+  const facts = [STATE[e.state], e.channelCount ? `used in ${many(e.channelCount, 'channel')}` : 'in no channels yet'].filter(Boolean).join(', ');
+  const pic = picture(e);
   const hidden = e.state !== 'APPROVED' || e.flags.private || (e.visibility != null && e.visibility !== 'PUBLIC');
   return {
     title: name,
-    description: `${kind}${by} for Twitch and Kick chat.${used}`,
+    description: `${kind}${by}${when}. ${facts.charAt(0).toUpperCase()}${facts.slice(1)}.`,
     url: canonical(`/emotes/${encodeURIComponent(e.id)}`),
     images: pic ? [pic] : [siteImage()],
-    card: pic ? 'summary' : 'summary_large_image',
+    card: 'summary_large_image',
     type: 'website',
     noindex: hidden,
   };
@@ -90,13 +104,13 @@ type SetLike = {
 /** How many emotes a set's card shows: the first one leads, the rest follow for crawlers that take several. */
 export const SET_IMAGES = 4;
 
-/** `/sets/<id>`: its first emotes (in set order), owner, how full it is. */
+/** `/sets/<id>`: its first emotes (in set order, moving ones moving), owner, how full it is. */
 export function setMeta(s: SetLike): Meta {
   const name = clean(s.name);
   const by = s.owner ? ` by ${clean(s.owner.displayName)}` : '';
   const used = Math.max(s.slotsUsed, s.emotes.length);
   const pics = s.emotes
-    .map((m) => still({ ...m.emote, name: m.name }))
+    .map((m) => picture({ ...m.emote, name: m.name }))
     .filter((p): p is MetaImage => !!p)
     .slice(0, SET_IMAGES);
   const first = s.emotes.slice(0, 3).map((m) => clean(m.name));
@@ -120,20 +134,40 @@ type ProfileLike = {
 
 const PLATFORM: Record<string, string> = { TWITCH: 'Twitch', KICK: 'Kick' };
 
-/** `/users/<id>`: avatar, name, where they stream, how many emotes they made. */
-export function profileMeta(p: ProfileLike, emotes: number): Meta {
+type BadgeImage = { host: string; ready: boolean; files: { name: string; width: number; height: number }[] };
+/** What a profile wears: its badge and paint, by name, and the badge's picture. */
+export type ProfileLook = { badge: { name: string; image?: BadgeImage | null } | null; paint: { name: string } | null };
+
+/** A badge's picture at its biggest (its original, else the top of the ladder), moving if it moves. */
+function badgePicture(b: { name: string; image?: BadgeImage | null }): MetaImage | null {
+  const img = b.image;
+  if (!img?.ready || !img.host) return null;
+  const top = badgeFiles(img.files.map((f) => f.name), false).at(-1);
+  const file = badgeOriginal(img.files) ?? (top ? img.files.find((f) => f.name === top.name) : undefined);
+  return file ? { url: `${img.host}/${file.name}`, alt: clean(b.name), width: file.width, height: file.height } : null;
+}
+
+/**
+ * `/users/<id>`: avatar (else the badge they wear), name, where they stream, the badge and
+ * paint they wear, how many emotes they made.
+ */
+export function profileMeta(p: ProfileLike, emotes: number, look: ProfileLook | null = null): Meta {
   const name = clean(p.account.displayName);
   const on = [...new Set(p.identities.map((i) => PLATFORM[i.platform]).filter(Boolean))];
   const where = on.length ? ` on ${on.join(' and ')}` : '';
+  const worn = [look?.badge && `the ${clean(look.badge.name)} badge`, look?.paint && `the ${clean(look.paint.name)} paint`].filter(Boolean);
+  const wears = worn.length ? ` Wears ${worn.join(' and ')}.` : '';
   const made = emotes ? ` ${many(emotes, 'emote')} made.` : ' No emotes yet.';
   const channels = p.activeSets.length ? ` Uses cyex.tv in ${many(p.activeSets.length, 'channel')}.` : '';
   const avatar = p.account.avatar ? [{ url: p.account.avatar, alt: name }] : [];
+  const badge = look?.badge ? badgePicture(look.badge) : null;
+  const pics = avatar.length ? avatar : badge ? [badge] : [];
   return {
     title: name,
-    description: `${name}${where}.${made}${channels}`,
+    description: `${name}${where}.${wears}${made}${channels}`,
     url: canonical(`/users/${encodeURIComponent(p.account.id)}`),
-    images: avatar.length ? avatar : [siteImage()],
-    card: avatar.length ? 'summary' : 'summary_large_image',
+    images: pics.length ? pics : [siteImage()],
+    card: pics.length ? 'summary' : 'summary_large_image',
     type: 'profile',
     noindex: false,
   };

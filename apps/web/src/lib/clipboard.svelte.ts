@@ -14,15 +14,22 @@ export async function copy(text: string): Promise<boolean> {
   }
   if (typeof document === 'undefined') return false;
   try {
+    // Next to the control that copied, and focus back on it after: a menu or popover that closes
+    // when focus leaves it stays open.
+    const from = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.setAttribute('readonly', '');
+    ta.setAttribute('aria-hidden', 'true');
+    ta.tabIndex = -1;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
-    document.body.append(ta);
+    ta.style.pointerEvents = 'none';
+    (from?.parentElement ?? document.body).append(ta);
     ta.select();
     const ok = document.execCommand('copy');
     ta.remove();
+    from?.focus({ preventScroll: true });
     return ok;
   } catch {
     return false;

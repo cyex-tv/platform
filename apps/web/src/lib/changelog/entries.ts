@@ -23,6 +23,18 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-08-link-previews',
+    date: '2026-12-08',
+    title: 'Better link previews',
+    items: [
+      'Emote links show the emote big, moving if it moves, with who uploaded it, when, whether it’s approved and how many channels use it.',
+      'Set links show their first emotes moving, and profile links show the badge and paint someone wears, on every profile tab.',
+      'More → Copy image link copies the emote’s own file at any size, so a link pasted in Discord shows just the emote.',
+      'Redeem links no longer show a preview, so a shared code isn’t shown off.',
+    ],
+    staff: ['Accounts with All cosmetics turned on can wear subscriber-only cosmetics without a subscription.'],
+  },
+  {
     id: '2026-12-08-codes',
     date: '2026-12-08',
     title: 'Shareable codes',
