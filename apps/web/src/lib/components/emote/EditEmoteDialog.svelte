@@ -22,6 +22,7 @@
   import { TOO_WIDE_FOR_PERSONAL, tooWideForPersonal } from '$lib/admin/queue';
   import { accountIdFromLink, approvalWord, approvalTone, type Approvals } from './approvals';
   import type { PageEmote } from './emote-page';
+  import LimitNote from '$lib/components/LimitNote.svelte';
 
   type Props = { emote: PageEmote; canEdit: boolean };
   let { emote, canEdit }: Props = $props();
@@ -182,7 +183,7 @@
           <span class="k">Name</span>
           <input id="{uid}-name" class="ui-input" bind:value={name} maxlength="100" spellcheck="false" autocomplete="off" aria-invalid={nameError ? 'true' : undefined} />
         </label>
-        {#if nameError}<p class="ui-error">{nameError}</p>{/if}
+        {#if nameError}<p class="ui-error">{nameError}</p>{:else}<LimitNote value={name} max={100} />{/if}
         <div class="field">
           <span class="k">Tags</span>
           <TagInput label="Tags" {tags} onchange={(t) => (tags = t)} max={TAG_MAX} clean={cleanTag} placeholder="cat, dance" id="{uid}-tags" disabled={saving} />

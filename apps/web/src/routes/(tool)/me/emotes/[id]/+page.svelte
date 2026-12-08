@@ -37,6 +37,7 @@
   import { scaleFiles } from '$lib/components/emote/emote-page';
   import PageHead from '$lib/tool/PageHead.svelte';
   import EmoteFlags from '$lib/tool/EmoteFlags.svelte';
+  import LimitNote from '$lib/components/LimitNote.svelte';
   import { personalBlock, PERSONAL_NOT_APPROVED } from '$lib/components/emote/approvals';
 
   let emote = $state<EmoteFieldsFragment | null>(null);
@@ -307,7 +308,7 @@
               <input id="edit-name" class="ui-input name-in" bind:value={name} maxlength="100" spellcheck="false" aria-invalid={nameError ? 'true' : undefined} />
               <button class="ui-btn secondary small" type="submit" disabled={saving || name.trim() === emote.name || !!nameError || !!tagError}>Rename</button>
             </Row>
-            {#if nameError}<p class="ui-error err">{nameError}</p>{/if}
+            {#if nameError}<p class="ui-error err">{nameError}</p>{:else}<LimitNote value={name} max={100} />{/if}
           </Section>
           <Section title="Tags">
             <Row label="Tags" hint="Press Enter or comma to add a tag. Up to {TAG_MAX}.">

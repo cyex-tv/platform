@@ -12,6 +12,7 @@
   import { session } from '$lib/tool/session.svelte';
   import { bugReport, closeBugReport } from './bug-report.svelte';
   import { currentClient, reportPage } from './bug-report';
+  import LimitNote from '$lib/components/LimitNote.svelte';
 
   const SUMMARY_MIN = 3;
   const SUMMARY_MAX = 120;
@@ -89,6 +90,7 @@
       <input class="ui-input" type="text" bind:this={summaryEl} bind:value={summary} maxlength={SUMMARY_MAX} autocomplete="off" aria-required="true" aria-invalid={touched && !ready ? 'true' : undefined} aria-describedby={touched && !ready ? `${uid}-min` : undefined} onblur={() => (touched = true)} placeholder="What went wrong, in a few words" />
     </label>
     {#if touched && !ready}<p class="ui-error" id="{uid}-min">At least {SUMMARY_MIN} characters.</p>{/if}
+    <LimitNote value={summary} max={SUMMARY_MAX} />
     <label class="ui-field">
       <span class="ui-label">What happened</span>
       <textarea class="ui-input" rows="5" bind:value={details} maxlength={DETAILS_MAX} aria-describedby="{uid}-count" placeholder="What you did, what you expected and what you saw (optional)"></textarea>
