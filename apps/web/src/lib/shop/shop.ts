@@ -43,6 +43,39 @@ export function tidyCode(raw: string): string {
   return raw.toUpperCase().replace(/\s+/g, '-').replace(/-{2,}/g, '-');
 }
 
+// A code from a shared link (/redeem?code=, ADR 0059) waits in this tab's sessionStorage, out of the address,
+// so signing in (or any other detour) comes back to plain /redeem with the field still filled.
+const SHARED_CODE = 'cyexRedeemCode';
+
+/** Keeps a shared code for this tab, tidied like a typed one; returns it. */
+export function keepSharedCode(raw: string): string {
+  const code = tidyCode(raw.trim().slice(0, 80));
+  try {
+    sessionStorage.setItem(SHARED_CODE, code);
+  } catch {
+    // Storage off: the field is still filled on this page.
+  }
+  return code;
+}
+
+/** The shared code this tab keeps, or ''. */
+export function sharedCode(): string {
+  try {
+    return sessionStorage.getItem(SHARED_CODE) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** Forgets the shared code, once it has been redeemed. */
+export function forgetSharedCode(): void {
+  try {
+    sessionStorage.removeItem(SHARED_CODE);
+  } catch {
+    // Nothing kept.
+  }
+}
+
 // The site's one wording for a dropped network and an unplaceable failure (problem.ts), with the shop's own reassurance.
 const SERVER = COPY.server.title;
 

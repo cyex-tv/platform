@@ -4229,7 +4229,7 @@
             "code": "bad_dimensions",
             "group": "Cosmetics",
             "meaning": "Invalid picture dimensions.",
-            "when": "A badge or paint picture outside the allowed dimensions or aspect ratio, or an emote wider than 4:1 or taller than 1:8 (422)."
+            "when": "A badge or paint picture outside the allowed dimensions or aspect ratio, or an emote wider than 4:1 or taller than 1:3 (422)."
           },
           {
             "code": "image_not_ready",
@@ -5123,7 +5123,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "How many times as tall as wide a picture may be (emotes 8, so 1:8); null for no rule at\nupload (badges and paints have their own shape rules)."
+            "description": "How many times as tall as wide a picture may be (emotes 3, so 1:3); null for no rule at\nupload (badges and paints have their own shape rules)."
           },
           "max_total_pixels": {
             "type": "integer",

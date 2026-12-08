@@ -3534,7 +3534,7 @@ type MediaLimits {
 	"""
 	maxAspect: Int
 	"""
-	How many times as tall as wide a picture may be (emotes 8, so 1:8); null for no rule at
+	How many times as tall as wide a picture may be (emotes 3, so 1:3); null for no rule at
 	upload (badges and paints have their own shape rules).
 	"""
 	maxTall: Int
@@ -5545,7 +5545,7 @@ type Query {
 	codeBatch(id: String!): CodeBatch
 	"""
 	The codes of a batch in the order they were made: each one's hint (a custom code in
-	full, the last four characters of a generated one), uses, whether it is turned off, and
+	full, up to the last four characters of a generated one), uses, whether it is turned off, and
 	whether `revealRedeemCodes` can show it (ADR 0059). Needs `codes.manage`. `perPage` is 1
 	to 100, default 50.
 	"""
@@ -5896,7 +5896,7 @@ One code of a batch, as staff see it: never the code itself, unless staff typed 
 type RedeemCodeEntry {
 	id: String!
 	"""
-	A custom code in full; the last four characters of a generated one.
+	A custom code in full; a hint of the last characters of a generated one (ADR 0059).
 	"""
 	hint: String!
 	uses: Int!
@@ -7546,7 +7546,7 @@ type UploadQuota {
 	"""
 	maxAspect: Int!
 	"""
-	How many times as tall as wide an emote may be (8, so 1:8). Fixed; checked for new
+	How many times as tall as wide an emote may be (3, so 1:3). Fixed; checked for new
 	uploads only.
 	"""
 	maxTall: Int!
