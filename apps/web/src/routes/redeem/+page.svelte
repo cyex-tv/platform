@@ -227,7 +227,8 @@
 
 <svelte:head>
   <title>Redeem a code - cyex.tv</title>
-  <meta name="description" content="Redeem a cyex.tv code for chat badges and name paints." />
+  <!-- No link preview (the layout leaves it out for `meta: null`): a shared link may carry a code. -->
+  <meta name="robots" content="noindex" />
 </svelte:head>
 
 {#snippet facts()}

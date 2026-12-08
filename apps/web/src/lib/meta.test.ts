@@ -18,24 +18,25 @@ const emote = (over: Record<string, unknown> = {}) => ({
   channelCount: 1234,
   flags: { private: false, zeroWidth: false },
   owner: { displayName: 'lumen_fox' },
+  createdAt: '2026-11-02T12:00:00Z',
   ...pic('E1', true),
   ...over,
 });
 
 describe('emote card', () => {
-  it('names the emote, its kind, creator and channels in cyex numbers, with the still at 4x', () => {
+  it('names the emote, its kind, uploader, date, state and channels, shown big and moving at 4x', () => {
     const m = emoteMeta(emote());
     expect(m.title).toBe('catJam');
-    expect(m.description).toBe('Animated emote by lumen_fox for Twitch and Kick chat. Used in 1.234 channels.');
+    expect(m.description).toBe('Animated emote by lumen_fox, uploaded 2026/11/02. Approved, used in 1.234 channels.');
     expect(m.url).toBe('https://cyex.tv/emotes/E1');
-    expect(m.images).toEqual([{ url: 'https://cdn.cyex.tv/emote/E1/4x_static.webp', alt: 'catJam' }]);
-    expect(m.card).toBe('summary');
+    expect(m.images).toEqual([{ url: 'https://cdn.cyex.tv/emote/E1/4x.webp', alt: 'catJam', width: 32, height: 32 }]);
+    expect(m.card).toBe('summary_large_image');
     expect(m.noindex).toBe(false);
   });
 
   it('a still, zero-width emote in no channel says so plainly', () => {
     const m = emoteMeta(emote({ ...pic('E1'), channelCount: 0, flags: { private: false, zeroWidth: true } }));
-    expect(m.description).toBe('Still zero-width emote by lumen_fox for Twitch and Kick chat.');
+    expect(m.description).toBe('Still zero-width emote by lumen_fox, uploaded 2026/11/02. Approved, in no channels yet.');
     expect(m.images[0].url).toBe('https://cdn.cyex.tv/emote/E1/4x.webp');
   });
 
@@ -44,6 +45,7 @@ describe('emote card', () => {
     expect(emoteMeta(emote({ visibility: 'PRIVATE' })).noindex).toBe(true);
     expect(emoteMeta(emote({ flags: { private: true, zeroWidth: false } })).noindex).toBe(true);
     expect(emoteMeta(emote({ state: 'PENDING' })).noindex).toBe(true);
+    expect(emoteMeta(emote({ state: 'PENDING', channelCount: 0 })).description).toBe('Animated emote by lumen_fox, uploaded 2026/11/02. Waiting for review, in no channels yet.');
   });
 
   it('a picture still processing falls back to the site card', () => {
@@ -68,9 +70,15 @@ describe('set card', () => {
   it('leads with its first emotes (as named in the set) and says how full it is', () => {
     const m = setMeta(set(7));
     expect(m.images).toHaveLength(SET_IMAGES);
-    expect(m.images[0]).toEqual({ url: 'https://cdn.cyex.tv/emote/X0/4x.webp', alt: 'e0' });
+    expect(m.images[0]).toEqual({ url: 'https://cdn.cyex.tv/emote/X0/4x.webp', alt: 'e0', width: 32, height: 32 });
     expect(m.description).toBe('Emote set by quietoak, 7 of 1.000 slots used. Includes e0, e1, e2 and more.');
     expect(m.url).toBe('https://cyex.tv/sets/S1');
+  });
+
+  it('an animated emote in a set moves in the preview', () => {
+    const s = set(2);
+    s.emotes[0].emote = { name: 'own0', ...pic('X0', true) };
+    expect(setMeta(s).images[0].url).toBe('https://cdn.cyex.tv/emote/X0/4x.webp');
   });
 
   it('an empty set gets the site card; unlisted and private ones are not indexed', () => {
@@ -95,6 +103,31 @@ describe('profile and channel cards', () => {
     expect(m.images[0].url).toBe('https://static-cdn.jtvnw.net/a.png');
     expect(m.type).toBe('profile');
     expect(m.url).toBe('https://cyex.tv/users/A1');
+  });
+
+  const badgeImage = (animated: boolean) => ({
+    host: 'https://cdn.cyex.tv/badge/B1',
+    ready: true,
+    files: [
+      { name: '1x.webp', width: 18, height: 18 },
+      { name: '4x.webp', width: 72, height: 72 },
+      { name: 'original.webp', width: 112, height: 112 },
+      ...(animated ? [{ name: 'original_static.webp', width: 112, height: 112 }] : []),
+    ],
+  });
+
+  it('a profile names the badge and paint it wears', () => {
+    const m = profileMeta(profile, 2, { badge: { name: 'Crest', image: badgeImage(true) }, paint: { name: 'Aurora' } });
+    expect(m.description).toBe('nora_byte on Twitch and Kick. Wears the Crest badge and the Aurora paint. 2 emotes made. Uses cyex.tv in 1 channel.');
+    expect(m.images[0].url).toBe('https://static-cdn.jtvnw.net/a.png');
+  });
+
+  it('without an avatar, the badge it wears is the picture, at its original size and moving', () => {
+    const noAvatar = { ...profile, account: { ...profile.account, avatar: null } };
+    const m = profileMeta(noAvatar, 0, { badge: { name: 'Crest', image: badgeImage(true) }, paint: null });
+    expect(m.images).toEqual([{ url: 'https://cdn.cyex.tv/badge/B1/original.webp', alt: 'Crest', width: 112, height: 112 }]);
+    expect(m.card).toBe('summary');
+    expect(m.description).toBe('nora_byte on Twitch and Kick. Wears the Crest badge. No emotes yet. Uses cyex.tv in 1 channel.');
   });
 
   it('a profile with nothing yet, no avatar', () => {
