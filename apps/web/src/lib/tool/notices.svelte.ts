@@ -45,9 +45,12 @@ export function notify(text: string, error = false, opts: { action?: Toast['acti
   const same = opts.action ? undefined : toasts.find((t) => t.text === text && t.error === error && !t.action);
   if (same) {
     // The same failure reported by several callers at once is one event, not a repeat.
+    // The window starts at the last counted one, so a steady stream of repeats still counts up.
     const now = Date.now();
-    if (now - (stamped.get(same.id) ?? 0) > TOGETHER_MS) same.count += 1;
-    stamped.set(same.id, now);
+    if (now - (stamped.get(same.id) ?? 0) > TOGETHER_MS) {
+      same.count += 1;
+      stamped.set(same.id, now);
+    }
     return same.id;
   }
   const toast: Toast = { id: next++, text, error, count: 1, action: opts.action, ms: opts.action ? opts.ms : undefined };

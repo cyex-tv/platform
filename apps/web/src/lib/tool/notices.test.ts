@@ -128,4 +128,12 @@ describe('repeats', () => {
     notify('Couldn’t reach cyex.tv.', true);
     expect(toasts[0].count).toBe(2);
   });
+  it('a steady stream of repeats still counts up', () => {
+    vi.useFakeTimers();
+    for (let i = 0; i < 5; i++) {
+      notify('Couldn’t save.', true);
+      vi.advanceTimersByTime(300);
+    }
+    expect(toasts.find((t) => t.text === 'Couldn’t save.')?.count).toBeGreaterThan(1);
+  });
 });
