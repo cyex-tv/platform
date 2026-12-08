@@ -5,6 +5,7 @@
   // switches at a set time and optionally back, Edit opens the normal set editor, Delete removes
   // one that is neither active nor scheduled. New global set makes an empty one or a copy of the
   // active set's emotes. Every change is audited by the API.
+  import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import { zoneLabel } from '$lib/admin/zone';
@@ -103,16 +104,23 @@
       busy = false;
     }
   }
-  async function cancelSchedule() {
+  async function cancelSchedule(setId: string) {
     busy = true;
+    let cancelled = false;
     try {
       take((await gql(CANCEL_GLOBAL_SET_SCHEDULE, {})).cancelGlobalSetSchedule as Sets);
       notify('Schedule cancelled.');
+      cancelled = true;
     } catch (e) {
       notify(staffMessage(e), true);
     } finally {
       busy = false;
     }
+    if (!cancelled) return;
+    // The Cancel button is gone: focus goes to the set's own Schedule button (or the first row action).
+    await tick();
+    const row = document.querySelector<HTMLElement>(`tr[data-item="${CSS.escape(setId)}"]`);
+    (row?.querySelector<HTMLElement>('button[aria-label^="Schedule "]') ?? document.querySelector<HTMLElement>('table.adm-table .acts .ui-btn'))?.focus();
   }
 
   async function remove(s: Entry) {
@@ -179,7 +187,7 @@
           <p>
             <bdi>{nameOf(d, d.schedule.setId)}</bdi> becomes active on <span class="mono">{dateTime(d.schedule.startsAt)}</span>{#if d.schedule.endsAt}, then <bdi>{nameOf(d, d.schedule.revertSetId)}</bdi> comes back on <span class="mono">{dateTime(d.schedule.endsAt)}</span>{/if}.
           </p>
-          {#if maySwitch}<button class="ui-btn secondary small" type="button" disabled={busy} onclick={cancelSchedule}>Cancel schedule</button>{/if}
+          {#if maySwitch}<Confirm small tone="plain" label="Cancel schedule" name={nameOf(d, d.schedule.setId)} confirm="Click again to cancel the schedule" {busy} onconfirm={() => cancelSchedule(d.schedule!.setId)} />{/if}
         </section>
       {/if}
       {#if !d.sets.length}

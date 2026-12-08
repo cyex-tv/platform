@@ -24,6 +24,7 @@ vi.mock('$lib/api', async (orig) => ({
       case 'AccountRoles': return { accountRoles: [] };
       case 'RoleLimits': case 'LimitDefaults': return { roleLimits: [], limitDefaults: [] };
       case 'UpdateRole': return { updateRole: { id: vars.id } };
+      case 'DeleteRole': ROLES.splice(0, 1); return { deleteRole: true };
       case 'CreateRole': return { createRole: { id: 'NEW' } };
       default: return { entitlementHolders: [] };
     }
@@ -35,6 +36,7 @@ vi.mock('$lib/tool/session.svelte', () => ({
   can: (k: string) => perms.has.includes(k),
 }));
 
+import { goto } from '$app/navigation';
 import Page from './+page.svelte';
 
 const sent = (op: string) => calls.filter((c) => c.op === op).at(-1)?.vars;
@@ -104,6 +106,17 @@ describe('the role editor sends allows, denies and invisible', () => {
     const dialog = await screen.findByRole('dialog', { name: /Edit .*User/ });
     expect(within(dialog).queryByRole('radio', { name: 'Deny' })).toBeNull();
     expect(within(dialog).getByText(/Deny isn’t available here/)).toBeTruthy();
+  });
+
+  it('deleting the picked role names it in the confirm, clears ?role and focuses the next role', async () => {
+    const user = userEvent.setup();
+    state.url = new URL('http://localhost/admin/roles?role=R1');
+    render(Page);
+    await user.click(await screen.findByRole('button', { name: 'Delete Moderator' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sent('DeleteRole')).toEqual({ id: 'R1' }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/admin/roles', expect.anything()));
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-item="RU"]')));
   });
 });
 

@@ -10,7 +10,7 @@
   import Name from '$lib/components/Name.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
-  import { count, iso } from '$lib/format';
+  import { clean, count, iso } from '$lib/format';
   import { fetchWith, gql } from '$lib/api';
   import { pool } from '$lib/pool';
   import Split from '$lib/admin/ui/Split.svelte';
@@ -192,7 +192,17 @@
     try {
       await gql(DELETE_ROLE, { id: role.id });
       notify(`${iso(role.name)} deleted.`);
+      // The deleted role was the picked one: drop it from the address, focus the role next to it.
+      const wasPicked = role.id === pickedId;
+      const at = visible.findIndex((r) => r.id === role.id);
+      const nextId = (visible[at + 1] ?? visible[at - 1])?.id;
       await load();
+      if (wasPicked) {
+        pick(null);
+        await tick();
+        const rows = grid?.querySelectorAll<HTMLElement>('[data-item]');
+        ((nextId ? grid?.querySelector<HTMLElement>(`[data-item="${CSS.escape(nextId)}"]`) : null) ?? rows?.[0])?.focus();
+      }
     } catch (err) {
       fail(err);
     }
@@ -412,7 +422,7 @@
           {#if r.editable}
             <div class="adm-acts row">
               <button class="ui-btn secondary small" type="button" onclick={() => open(r)}><Icon name="pencil" size={14} />Edit</button>
-              {#if !r.builtIn}<Confirm small label="Delete" confirm="Click again to delete" onconfirm={() => remove(r)} />{/if}
+              {#if !r.builtIn}<Confirm small label="Delete" name={clean(r.name)} confirm="Click again to delete" onconfirm={() => remove(r)} />{/if}
             </div>
           {:else}
             {#if limitsOnlyFor(r)}
