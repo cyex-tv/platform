@@ -6,7 +6,7 @@ import { session } from '$lib/tool/session.svelte';
 
 const { gql, goto } = vi.hoisted(() => ({ gql: vi.fn(), goto: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
-vi.mock('$app/state', () => ({ page: { url: new URL('http://x/users/ME?s=sets') } }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://x/users/ME/sets') } }));
 vi.mock('$app/navigation', () => ({ goto, invalidateAll: vi.fn(), afterNavigate: vi.fn() }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a) }));
 

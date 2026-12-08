@@ -38,7 +38,7 @@ describe('channels page frame', () => {
     const rail = (await screen.findAllByRole('navigation', { name: 'Your account' }))[0];
     const current = rail.querySelector('[aria-current="page"]');
     expect(current?.textContent).toContain('Channels');
-    expect(rail.querySelector('a[href="/users/ME?s=overview"]')).toBeTruthy();
+    expect(rail.querySelector('a[href="/users/ME/overview"]')).toBeTruthy();
     const panel = screen.getByRole('complementary', { name: 'About your channels' });
     expect(panel.textContent).toContain('Active sets');
     session.me = null;

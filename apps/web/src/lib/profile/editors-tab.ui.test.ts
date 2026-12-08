@@ -10,7 +10,7 @@ import { session } from '$lib/tool/session.svelte';
 const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
-vi.mock('$app/state', () => ({ page: { url: new URL('http://x/users/ME?s=editors') } }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://x/users/ME/editors') } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 
 const acc = (id: string, displayName: string) => ({ id, displayName, avatar: null });

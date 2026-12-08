@@ -6,14 +6,13 @@ export type ShellLink = { href: string; label: string; icon: IconName; match: (p
 
 const under = (base: string) => (p: string) => p === base || p.startsWith(`${base}/`);
 
-/** Your profile is your dashboard (/users/<id>): its sections are ?s= tabs. */
-const profile = (id: string, s = '') => `/users/${encodeURIComponent(id)}${s ? `?s=${s}` : ''}`;
-const on = (id: string, s: string | null) => (p: string, q?: URLSearchParams) =>
-  p === profile(id) && (q?.get('s') ?? null) === s;
+/** Your profile is your dashboard (/users/<id>): its sections are /<tab> paths. */
+const profile = (id: string, s = '') => `/users/${encodeURIComponent(id)}${s ? `/${s}` : ''}`;
+const on = (id: string, s: string | null) => (p: string) => p === profile(id, s ?? '');
 
 /** Your profile's dashboard (Overview): the account menu's name row opens it. */
 export function profileLink(id: string): ShellLink {
-  return { href: profile(id, 'overview'), label: 'Profile', icon: 'circle-user', match: (p, q) => on(id, 'overview')(p, q) || on(id, null)(p, q) };
+  return { href: profile(id, 'overview'), label: 'Profile', icon: 'circle-user', match: (p) => on(id, 'overview')(p) || on(id, null)(p) };
 }
 
 /**
@@ -37,9 +36,9 @@ export function menuLinks(id: string, activeSetIds?: readonly (string | null | u
       href,
       label: 'Active emotes',
       icon: 'smile',
-      match: (p, q) => (href.startsWith('/sets/') ? p === href : on(id, 'sets')(p, q)),
+      match: (p) => (href.startsWith('/sets/') ? p === href : on(id, 'sets')(p)),
     },
-    { href: profile(id, 'account'), label: 'Account', icon: 'user', match: (p, q) => on(id, 'account')(p, q) || on(id, 'editors')(p, q) },
+    { href: profile(id, 'account'), label: 'Account', icon: 'user', match: (p) => on(id, 'account')(p) || on(id, 'editors')(p) },
   ];
 }
 

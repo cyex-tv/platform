@@ -9,7 +9,7 @@ import MyUploads from './MyUploads.svelte';
 const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
-vi.mock('$app/state', () => ({ page: { url: new URL('http://x/users/U1?s=uploads'), state: {} } }));
+vi.mock('$app/state', () => ({ page: { url: new URL('http://x/users/U1/uploads'), state: {} } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), afterNavigate: vi.fn(), replaceState: vi.fn() }));
 
 const OWNER = { id: 'OWN', displayName: 'quietoak' };

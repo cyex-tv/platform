@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Someone else's profile → Editors (?s=editors), for staff. With editors.manage_any it is the
+  // Someone else's profile → Editors (/editors), for staff. With editors.manage_any it is the
   // admin account page's editors panel (list, add, change permissions, remove, each audited by
   // the API as a staff action). With only accounts.view_private it is read-only: who edits the
   // account and what each may do (accountEditors, which the API allows with that permission), no

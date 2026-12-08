@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Your profile → Account (?s=account, owner only; it was Settings → Account until 2026/11/22):
+  // Your profile → Account (/account, owner only; it was Settings → Account until 2026/11/22):
   // the name you go by (with more than one connection, pick which login is your name and picture
   // on cyex.tv; every login still finds you), your connections (Disconnect while more than one is
   // linked; the last one always stays, and the API refuses it too), Sign out everywhere (the one

@@ -99,7 +99,7 @@
       {#if touch}
         <!-- Upload opens the dialog (there is no upload page). -->
         <button type="button" role={item} aria-haspopup="dialog" onclick={() => { onpick?.(); openUpload(); }}><Icon name="upload" /><span>Upload</span></button>
-        <a href={notificationsHref(me.id)} role={item} aria-current={page.url.searchParams.get('s') === 'notifications' && path === `/users/${encodeURIComponent(me.id)}` ? 'page' : undefined} onclick={() => onpick?.()}>
+        <a href={notificationsHref(me.id)} role={item} aria-current={path === notificationsHref(me.id) ? 'page' : undefined} onclick={() => onpick?.()}>
           <Icon name="bell" /><span>Notifications</span>{#if badge(inbox.count)}<span class="value" aria-label="{inbox.count} unread">{badge(inbox.count)}</span>{/if}
         </a>
       {/if}

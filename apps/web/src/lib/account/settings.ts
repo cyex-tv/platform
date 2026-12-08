@@ -1,7 +1,7 @@
 // Settings (opened from the account menu, like 7TV's): the profile's head and tab row, with the
 // tabs Appearance / Profile picture / Notifications / Hidden / Billing. Account and Editors moved to your profile (owner rule, 2026/11/22: owner-only
-// tabs ?s=account and ?s=editors); their old addresses (/me/settings/account, /me/account,
-// /me/editors) open those tabs (movedToProfile), and so does /me/notifications (?s=notifications). Pure, so it is tested.
+// tabs /account and /editors); their old addresses (/me/settings/account, /me/account,
+// /me/editors) open those tabs (movedToProfile), and so does /me/notifications (/notifications). Pure, so it is tested.
 import { markCurrent, type RailItem } from '$lib/shell/rail';
 import { sectionHref } from '$lib/profile/rows';
 
@@ -31,15 +31,15 @@ const MOVED: { base: string; tab: 'account' | 'editors' | 'notifications' }[] = 
 const KEPT = ['f', 'n'];
 
 /**
- * The profile tab an old address opens (`/users/<you>?s=account`, the hash kept; for
+ * The profile tab an old address opens (`/users/<you>/account`, the hash kept; for
  * /me/notifications its `?f=` and `?n=` too), or null.
  */
 export function movedToProfile(path: string, me: string, hash = '', search = ''): string | null {
   const hit = MOVED.find((m) => under(path, m.base));
   if (!hit) return null;
   const from = new URLSearchParams(search);
-  const kept = hit.tab === 'notifications' ? KEPT.filter((k) => from.get(k)).map((k) => `&${k}=${encodeURIComponent(from.get(k)!)}`).join('') : '';
-  return `${sectionHref(me, hit.tab)}${kept}${hash}`;
+  const kept = hit.tab === 'notifications' ? KEPT.filter((k) => from.get(k)).map((k) => `${k}=${encodeURIComponent(from.get(k)!)}`).join('&') : '';
+  return `${sectionHref(me, hit.tab)}${kept ? `?${kept}` : ''}${hash}`;
 }
 
 /** Whether a path is one of the Settings pages (their rail, not the profile's). */

@@ -10,13 +10,13 @@
   // and Escape, the close button or back return to About; ← → step through the grid. Under 1100px
   // About sits under the person and tiles open the emote page as anywhere else. The server renders the public
   // page (Uploaded emotes; Emote sets, Cosmetics and Activity are a tab away). In the browser the
-  // owner also opens Overview (?s=overview, the dashboard: the account menu and the first of the
+  // owner also opens Overview (/overview, the dashboard: the account menu and the first of the
   // owner's tabs), the owner and the account's editors Active emotes (from the dashboard, or
   // the band's button for editors), and the Cosmetics tab becomes the picker for the owner and
-  // editors with PROFILE. The owner alone also has Account and Editors (?s=account, ?s=editors;
-  // they moved here from Settings, owner rule 2026/11/22) and Notifications (?s=notifications, the
+  // editors with PROFILE. The owner alone also has Account and Editors (/account, /editors;
+  // they moved here from Settings, owner rule 2026/11/22) and Notifications (/notifications, the
   // old /me/notifications: the list on the left, the picked one or the numbers in the panel), tabs
-  // nobody else is shown. Sections are ?s= tabs; the old ?s=collection opens Cosmetics.
+  // nobody else is shown. Sections are paths (/users/<id>/<tab>); the old ?s=<tab> addresses redirect to them (the old ?s=collection to Cosmetics).
   import { setContext } from 'svelte';
   import { afterNavigate, goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
@@ -41,7 +41,7 @@
   import type { PageEmote } from '$lib/components/emote/emote-page';
   import Icon from '$lib/components/Icon.svelte';
   import { adminUserHref, canOpenInAdmin } from '$lib/profile/admin-link';
-  import { canProfile, canSets, holdsDefaultTab, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
+  import { askedTab, canonicalProfile, canProfile, canSets, holdsDefaultTab, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
   import { activeHref, channelsOf, pickChannel } from '$lib/profile/active';
   import SwapSetDialog from '$lib/profile/SwapSetDialog.svelte';
@@ -55,8 +55,15 @@
   const rel = relationState(() => data.id);
   const relation = $derived(rel.value);
   const allowed = $derived(sectionsFor(relation, ACTIVITY_READY));
-  const asked = $derived(page.url.searchParams.get('s'));
-  const section = $derived<SectionKey>(sectionFrom(page.url.searchParams, allowed));
+  // The tab in the address (/users/<id>/<tab>); null for the bare address and for a tab the profile doesn't have.
+  const asked = $derived(askedTab(page.url.pathname));
+  const section = $derived<SectionKey>(sectionFrom(asked, allowed));
+  // The load redirects an old ?s= address or an unknown tab on a fresh load; following one inside the app
+  // doesn't run it again, so the address is put right here (replacing the entry, nothing scrolls).
+  $effect(() => {
+    const to = canonicalProfile(page.url);
+    if (to) void goto(to, { replaceState: true, noScroll: true, keepFocus: true });
+  });
   // The section's chunk: the page's own Uploaded emotes is null; the rest load when first asked for
   // (the page's load already fetched the one in the address) and ahead of time on tab hover or focus.
   const lazyView = $derived({ mine: relation.mine, canProfile: canProfile(relation), manage: relation.perms.has('EMOTE_MANAGE'), signedIn: !!session.me, staff: staffEditors(relation), grant: can('cosmetics.grant') });
@@ -73,7 +80,7 @@
   function ahead(ev: Event) {
     const a = (ev.target as Element | null)?.closest?.('nav[aria-label$="profile"] a');
     if (!(a instanceof HTMLAnchorElement)) return;
-    const want = sectionFrom(new URL(a.href, page.url).searchParams, allowed);
+    const want = sectionFrom(askedTab(new URL(a.href, page.url).pathname), allowed);
     const key = lazyKeyFor(want, lazyView);
     if (key) void loadSection(key);
   }

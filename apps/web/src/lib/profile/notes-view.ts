@@ -1,4 +1,4 @@
-// Your profile → Notifications (?s=notifications, owner only; it was /me/notifications until
+// Your profile → Notifications (/notifications, owner only; it was /me/notifications until
 // 2026/11/22): what the list and the panel both read from the address. `?f=` is the filter (All,
 // Unread or one group of kinds), `?n=` the picked notification. Pure, so it is tested.
 import type { Note } from '$lib/account/inbox.svelte';

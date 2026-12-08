@@ -26,11 +26,11 @@ const ME = '01JD8X0000000000000000MEME';
 const ROUTES = process.env.ROUTES
   ? process.env.ROUTES.split(',')
   : [
-      `/users/${ME}?s=overview`,
-      `/users/${ME}?s=activity`,
-      `/users/${ME}?s=uploads`,
-      `/users/${ME}?s=sets`,
-      `/users/${ME}?s=cosmetics`,
+      `/users/${ME}/overview`,
+      `/users/${ME}/activity`,
+      `/users/${ME}/uploads`,
+      `/users/${ME}/sets`,
+      `/users/${ME}/cosmetics`,
       '/me/notifications',
       '/me/channels',
       '/me/settings',

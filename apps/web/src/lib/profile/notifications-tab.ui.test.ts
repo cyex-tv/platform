@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Section from './sections/NotificationsSection.svelte';
 import Panel from './NotificationsPanel.svelte';
 
-const { gql, goto, url } = vi.hoisted(() => ({ gql: vi.fn(), goto: vi.fn(), url: { current: new URL('http://x/users/A1?s=notifications&f=editors') } }));
+const { gql, goto, url } = vi.hoisted(() => ({ gql: vi.fn(), goto: vi.fn(), url: { current: new URL('http://x/users/A1/notifications?f=editors') } }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 vi.mock('$app/state', () => ({ page: { get url() { return url.current; } } }));
@@ -18,7 +18,7 @@ const NOTES = [note('1', 'emote.approved'), note('2', 'editor.added'), note('3',
 afterEach(() => {
   cleanup();
   goto.mockReset();
-  url.current = new URL('http://x/users/A1?s=notifications&f=editors');
+  url.current = new URL('http://x/users/A1/notifications?f=editors');
 });
 
 describe('the Notifications tab', () => {
@@ -30,9 +30,9 @@ describe('the Notifications tab', () => {
     await waitFor(() => expect(within(list).getAllByRole('listitem').length).toBe(2));
     expect(screen.getByRole('radio', { name: /Editors/ }).getAttribute('aria-checked')).toBe('true');
     await user.click(screen.getByRole('radio', { name: /Cosmetics/ }));
-    expect(goto).toHaveBeenCalledWith('/users/A1?s=notifications&f=cosmetics', expect.objectContaining({ replaceState: true }));
+    expect(goto).toHaveBeenCalledWith('/users/A1/notifications?f=cosmetics', expect.objectContaining({ replaceState: true }));
     await user.click(screen.getByRole('radio', { name: /^All/ }));
-    expect(goto).toHaveBeenLastCalledWith('/users/A1?s=notifications', expect.anything());
+    expect(goto).toHaveBeenLastCalledWith('/users/A1/notifications', expect.anything());
   });
 
   it('counts what is kept in the panel and links to the settings', async () => {
@@ -44,13 +44,13 @@ describe('the Notifications tab', () => {
   });
 
   it('shows the picked one (?n=) in the panel, and Close drops the pick', async () => {
-    url.current = new URL('http://x/users/A1?s=notifications&n=2');
+    url.current = new URL('http://x/users/A1/notifications?n=2');
     gql.mockImplementation(async (doc: string) => (doc.includes('myNotifications') ? { myNotifications: NOTES } : { unreadNotificationCount: 2 }));
     const user = userEvent.setup();
     render(Section);
     const { container } = render(Panel);
     await waitFor(() => expect(container.querySelector('.pick')).not.toBeNull());
     await user.click(within(container).getByRole('button', { name: 'Close' }));
-    expect(goto).toHaveBeenLastCalledWith('/users/A1?s=notifications', expect.anything());
+    expect(goto).toHaveBeenLastCalledWith('/users/A1/notifications', expect.anything());
   });
 });

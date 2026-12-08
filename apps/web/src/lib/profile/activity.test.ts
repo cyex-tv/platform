@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterOf, relative, toItem } from './activity';
-import { holdsDefaultTab, ownerTabs, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
+import { askedTab, canonicalProfile, tabOfPath, holdsDefaultTab, ownerTabs, profileRail, profileTabs, railKeyForPath, stripExtra, stripTabs, sectionFrom, sectionHref, sectionsFor, NOBODY, RAIL_SECTIONS, type Relation } from './rows';
 
 const now = Date.UTC(2026, 10, 17, 12, 0, 0);
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
@@ -66,24 +66,24 @@ describe('profile rows', () => {
   it('gives the owner alone Overview (private, never in the rail), and nobody Favourites', () => {
     for (const r of [NOBODY, editor, profiler]) expect(sectionsFor(r, true)).not.toContain('overview');
     for (const r of [NOBODY, editor, profiler, mine]) expect(sectionsFor(r, true)).not.toContain('favourites');
-    expect(sectionHref('a1', 'overview')).toBe('/users/a1?s=overview');
+    expect(sectionHref('a1', 'overview')).toBe('/users/a1/overview');
     expect(railKeyForPath('/me/favourites')).toBeNull();
   });
   it('the rail is the same public rows for every viewer: active emotes, cosmetics, uploads, standing, sets, activity', () => {
     const rows = profileRail('a1', null, true).flatMap((g) => g.items);
     expect(rows.map((r) => r.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
-    expect(rows.map((r) => r.href)).toEqual(['/users/a1?s=active', '/users/a1?s=cosmetics', '/users/a1?s=uploads', '/users/a1?s=standing', '/users/a1?s=sets', '/users/a1?s=activity']);
+    expect(rows.map((r) => r.href)).toEqual(['/users/a1/active', '/users/a1/cosmetics', '/users/a1/uploads', '/users/a1/standing', '/users/a1/sets', '/users/a1/activity']);
     expect(RAIL_SECTIONS.every((k) => sectionsFor(NOBODY, true).includes(k))).toBe(true);
     // Nothing that only the owner may open: no /me page, no Overview, Active emotes or Channels.
     expect(rows.some((r) => r.href.startsWith('/me'))).toBe(false);
     expect(profileRail('a1', null, false).flatMap((g) => g.items).map((r) => r.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets']);
   });
   it('gives every tab its own address, Uploaded emotes included', () => {
-    expect(sectionHref('a1', 'uploads')).toBe('/users/a1?s=uploads');
-    expect(sectionHref('a1', 'sets')).toBe('/users/a1?s=sets');
+    expect(sectionHref('a1', 'uploads')).toBe('/users/a1/uploads');
+    expect(sectionHref('a1', 'sets')).toBe('/users/a1/sets');
   });
   it('opens the first tab the viewer has when the address names none: Overview for the owner and staff, else Active emotes', () => {
-    const none = new URLSearchParams();
+    const none = null;
     expect(sectionFrom(none, sectionsFor(NOBODY, true))).toBe('active');
     expect(sectionFrom(none, sectionsFor(editor, true))).toBe('active');
     expect(sectionFrom(none, sectionsFor(mine, true))).toBe('overview');
@@ -99,9 +99,9 @@ describe('profile rows', () => {
     expect(holdsDefaultTab('sets', false)).toBe(false);
   });
   it('falls back to the first tab for sections the viewer lacks', () => {
-    expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(NOBODY, true))).toBe('active');
-    expect(sectionFrom(new URLSearchParams('s=sets'), sectionsFor(mine, false))).toBe('sets');
-    expect(sectionFrom(new URLSearchParams('s=cosmetics'), sectionsFor(NOBODY, false))).toBe('cosmetics');
+    expect(sectionFrom('overview', sectionsFor(NOBODY, true))).toBe('active');
+    expect(sectionFrom('sets', sectionsFor(mine, false))).toBe('sets');
+    expect(sectionFrom('cosmetics', sectionsFor(NOBODY, false))).toBe('cosmetics');
   });
   it('puts the /me pages under their row', () => {
     expect(railKeyForPath('/me/sets/x')).toBe('sets');
@@ -129,7 +129,7 @@ describe('the phone strip on pages without a rail row', () => {
     expect(stripExtra('/me/editors')).toBeNull();
     expect(stripExtra('/me/channels')?.label).toBe('Channels');
     expect(stripExtra('/me/favourites')).toBeNull();
-    expect(stripExtra('/users/a1', 'overview')).toMatchObject({ label: 'Overview', href: '/users/a1?s=overview', current: true });
+    expect(stripExtra('/users/a1', 'overview')).toMatchObject({ label: 'Overview', href: '/users/a1/overview', current: true });
     expect(stripExtra('/users/a1', 'active')).toBeNull();
     expect(stripExtra('/users/a1', 'sets')).toBeNull();
     expect(stripExtra('/me/sets')).toBeNull();
@@ -147,25 +147,25 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
   const visitors: Relation[] = [NOBODY, editor, profiler, { mine: false, perms: new Set(['EDITORS', 'EMOTES', 'SETS', 'PROFILE', 'CHANNELS']) }];
   it('opens Notifications, Account and Editors for the owner only', () => {
     expect(sectionsFor(mine, true)).toEqual(expect.arrayContaining(['notifications', 'account', 'editors']));
-    expect(sectionFrom(new URLSearchParams('s=notifications'), sectionsFor(mine, true))).toBe('notifications');
+    expect(sectionFrom('notifications', sectionsFor(mine, true))).toBe('notifications');
     for (const r of visitors) {
       expect(sectionsFor(r, true)).not.toContain('notifications');
-      expect(sectionFrom(new URLSearchParams('s=notifications'), sectionsFor(r, true))).toBe('active');
+      expect(sectionFrom('notifications', sectionsFor(r, true))).toBe('active');
       expect(sectionsFor(r, true)).not.toContain('account');
       expect(sectionsFor(r, true)).not.toContain('editors');
       // Asked for by address, someone else gets the public default.
-      expect(sectionFrom(new URLSearchParams('s=account'), sectionsFor(r, true))).toBe('active');
-      expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(r, true))).toBe('active');
+      expect(sectionFrom('account', sectionsFor(r, true))).toBe('active');
+      expect(sectionFrom('editors', sectionsFor(r, true))).toBe('active');
     }
-    expect(sectionFrom(new URLSearchParams('s=account'), sectionsFor(mine, true))).toBe('account');
-    expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(mine, true))).toBe('editors');
+    expect(sectionFrom('account', sectionsFor(mine, true))).toBe('account');
+    expect(sectionFrom('editors', sectionsFor(mine, true))).toBe('editors');
   });
   it('puts the owner tabs between Emote sets and Activity for the owner, and nothing for anyone else', () => {
     const own = profileTabs('a1', mine, 'uploads', '/users/a1', true);
     expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Activity']);
     expect(own.find((t) => t.label === 'Notifications')).toBeUndefined();
-    expect(own.find((t) => t.label === 'Account')?.href).toBe('/users/a1?s=account');
-    expect(own.find((t) => t.label === 'Editors')?.href).toBe('/users/a1?s=editors');
+    expect(own.find((t) => t.label === 'Account')?.href).toBe('/users/a1/account');
+    expect(own.find((t) => t.label === 'Editors')?.href).toBe('/users/a1/editors');
     const pub = profileTabs('a1', NOBODY, 'uploads', '/users/a1', true);
     expect(pub.map((t) => t.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     // The public rows are the same for every viewer.
@@ -183,7 +183,7 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     expect(cur('sets')).toEqual(['Sets']);
     // Overview leads the owner's row on every section, not only when opened from the account menu.
     for (const k of ['uploads', 'sets', 'cosmetics', 'activity', 'overview', 'notifications'] as const)
-      expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1?s=overview', icon: 'gauge' });
+      expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1/overview', icon: 'gauge' });
     expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Activity']);
     // The off-row sections still show while you are on them, after Emote sets.
     expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Activity']);
@@ -211,9 +211,9 @@ describe('staff on someone else\'s profile', () => {
     expect(labels({ ...viewer, staff: { view: true, editors: false, karma: true } })).toEqual(labels(viewer));
   });
   it('asked by address, staff without the permission fall back to the first tab', () => {
-    expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(NOBODY, true))).toBe('active');
-    expect(sectionFrom(new URLSearchParams('s=editors'), sectionsFor(viewer, true))).toBe('editors');
-    expect(sectionFrom(new URLSearchParams('s=overview'), sectionsFor(managerOnly, true))).toBe('active');
+    expect(sectionFrom('editors', sectionsFor(NOBODY, true))).toBe('active');
+    expect(sectionFrom('editors', sectionsFor(viewer, true))).toBe('editors');
+    expect(sectionFrom('overview', sectionsFor(managerOnly, true))).toBe('active');
   });
   it('is not applied on your own account', () => {
     expect(sectionsFor({ ...mine, staff: { view: true, editors: true } }, true)).toEqual(sectionsFor(mine, true));
@@ -235,5 +235,33 @@ describe('the Upload standing tab', () => {
     expect(labels.indexOf('Standing')).toBe(labels.indexOf('Uploads') + 1);
     expect(profileTabs('a1', mine, 'standing', '/users/a1', true).filter((t) => t.current).map((t) => t.label)).toEqual(['Standing']);
     expect(profileTabs('a1', NOBODY, 'uploads', '/users/a1', true).some((t) => t.label === 'Standing')).toBe(true);
+  });
+});
+
+describe('profile tab addresses', () => {
+  const to = (u: string) => canonicalProfile(new URL(`http://x${u}`));
+  it('reads the tab from the path, and only a tab the profile has', () => {
+    expect(tabOfPath('/users/a1/sets')).toBe('sets');
+    expect(tabOfPath('/users/a1')).toBeNull();
+    expect(askedTab('/users/a1/sets')).toBe('sets');
+    expect(askedTab('/users/a1/nope')).toBeNull();
+  });
+  it('leaves a right address alone', () => {
+    expect(to('/users/a1')).toBeNull();
+    expect(to('/users/a1/sets?page=2')).toBeNull();
+  });
+  it('turns ?s=<tab> into the path and keeps every other parameter', () => {
+    expect(to('/users/a1?s=sets')).toBe('/users/a1/sets');
+    expect(to('/users/a1?page=2&s=activity&from=2026-11-01')).toBe('/users/a1/activity?page=2&from=2026-11-01');
+    expect(to('/users/a%201?s=collection')).toBe('/users/a%201/cosmetics');
+    expect(to('/users/a1?s=avatar')).toBe('/me/settings/picture');
+  });
+  it('sends an unknown tab to the default, in the path or in ?s=', () => {
+    expect(to('/users/a1/nope')).toBe('/users/a1');
+    expect(to('/users/a1/nope?c=kick')).toBe('/users/a1?c=kick');
+    expect(to('/users/a1?s=nope')).toBe('/users/a1');
+  });
+  it('lets the path win over a leftover ?s=', () => {
+    expect(to('/users/a1/sets?s=uploads')).toBe('/users/a1/sets');
   });
 });
