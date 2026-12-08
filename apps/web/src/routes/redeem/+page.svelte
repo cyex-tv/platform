@@ -405,7 +405,7 @@
      light inside two hairline orbits. Its height is fixed by its content, never by the 3D, so
      nothing moves when the pieces arrive. */
   .stage { position: relative; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: 32px 56px; min-height: 460px;
-    margin: var(--rail-gap) 0 32px; padding: 48px 56px; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; isolation: isolate;
+    margin: var(--rail-gap) 0 32px; padding: 48px 56px; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: clip; isolation: isolate;
     background: radial-gradient(42% 70% at 70% 50%, var(--accent-wash), transparent 72%), radial-gradient(120% 120% at 100% 0%, var(--surface), var(--bg) 70%); }
   .ring { position: absolute; z-index: -1; left: 70%; top: 50%; border: 1px solid var(--border); border-radius: 50%; translate: -50% -50%; pointer-events: none;
     transition: border-color var(--slow) var(--ease), scale .6s var(--ease); }
