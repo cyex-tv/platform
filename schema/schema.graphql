@@ -3534,7 +3534,7 @@ type MediaLimits {
 	"""
 	maxAspect: Int
 	"""
-	How many times as tall as wide a picture may be (emotes 3, so 1:3); null for no rule at
+	How many times as tall as wide a picture may be (emotes 8, so 1:8); null for no rule at
 	upload (badges and paints have their own shape rules).
 	"""
 	maxTall: Int
@@ -7546,7 +7546,7 @@ type UploadQuota {
 	"""
 	maxAspect: Int!
 	"""
-	How many times as tall as wide an emote may be (3, so 1:3). Fixed; checked for new
+	How many times as tall as wide an emote may be (8, so 1:8). Fixed; checked for new
 	uploads only.
 	"""
 	maxTall: Int!
