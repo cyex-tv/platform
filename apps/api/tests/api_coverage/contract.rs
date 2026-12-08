@@ -1174,6 +1174,20 @@ async fn every_site_operation_runs_against_the_real_api() {
             "/redeemCodes/items/1/id",
         )
         .await;
+    // Generated codes are sealed with the server key, so codes.reveal shows them (ADR 0059).
+    let data = c
+        .op(
+            os,
+            "RevealRedeemCodes",
+            json!({ "batchId": batch, "page": 1, "perPage": 50 }),
+        )
+        .await;
+    c.check(
+        data["revealRedeemCodes"]["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|i| i["code"] == code.as_str())),
+        format!("RevealRedeemCodes: {data}"),
+    );
     c.op(
         os,
         "SetRedeemCodeDisabled",

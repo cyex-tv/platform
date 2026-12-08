@@ -1031,10 +1031,12 @@ async fn codes_are_redeemed_once_and_stored_hashed() {
     let made = &r["data"]["createCodeBatch"];
     let codes: Vec<String> = serde_json::from_value(made["codes"].clone()).unwrap();
     assert_eq!(codes.len(), 3, "{r}");
+    // One string (ADR 0059): the prefix and 6 random characters, 12 in all.
     assert!(
         codes
             .iter()
-            .all(|c| c.starts_with("LAUNCH-") && c.len() == 26)
+            .all(|c| c.starts_with("LAUNCH") && c.len() == 12 && !c.contains('-')),
+        "{codes:?}"
     );
     assert_eq!(made["batch"]["prefix"], "LAUNCH");
     let batch = made["batch"]["id"].as_str().unwrap().to_owned();
@@ -1052,15 +1054,18 @@ async fn codes_are_redeemed_once_and_stored_hashed() {
     .unwrap();
     drop(conn);
     for c in &codes {
-        let body = c.trim_start_matches("LAUNCH-").replace('-', "");
+        let body = c.trim_start_matches("LAUNCH");
         assert!(
-            !dump.contains(&body) && !dump.contains(c.as_str()),
+            !dump.contains(body) && !dump.contains(c.as_str()),
             "{c} stored in plain text"
         );
     }
 
     // Happy path, typed sloppily.
-    let sloppy = codes[0].to_lowercase().replace('-', " ");
+    let sloppy = {
+        let c = codes[0].to_lowercase();
+        format!("{} {}-{}", &c[..4], &c[4..8], &c[8..])
+    };
     let r = w.gql(Some(&alice), REDEEM, json!({ "code": sloppy })).await;
     assert_eq!(r["data"]["redeemCode"]["name"], "Launch", "{r}");
     assert_eq!(r["data"]["redeemCode"]["badges"][0]["id"], badge.as_str());

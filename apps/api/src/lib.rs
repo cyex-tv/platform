@@ -16,6 +16,7 @@ pub mod catalog;
 pub mod cdn_purge;
 pub mod check_gate;
 pub mod codes;
+pub mod codes_key;
 pub mod console_token;
 pub mod cors;
 pub mod cosmetics;

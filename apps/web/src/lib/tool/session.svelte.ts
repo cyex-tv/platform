@@ -112,6 +112,7 @@ export const ADMIN_PERMISSIONS = [
   'codes.view',
   'codes.create',
   'codes.disable',
+  'codes.reveal',
   'campaigns.manage',
   'roles.assign',
   'reports.manage',

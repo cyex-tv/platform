@@ -1387,7 +1387,8 @@ input CodeBatchInput {
 	"""
 	name: String!
 	"""
-	Up to 12 letters or digits (upper-cased), put before generated codes. Ignored with `code`.
+	Letters or digits (upper-cased) a generated code starts with, counted in its `length` and
+	leaving at least 6 random characters (ADR 0059): up to 6. Empty: none. Ignored with `code`.
 	"""
 	prefix: String!
 	"""
@@ -1403,14 +1404,15 @@ input CodeBatchInput {
 	"""
 	expiresAt: String
 	"""
-	One code of your own instead of generated ones (ADR 0047): 4 to 32 letters, digits and
-	dashes. Case, spaces and dashes don't matter when it is redeemed, and O reads as 0, I and L
-	as 1. `code_taken` when it exists.
+	One code of your own instead of generated ones (ADR 0047, ADR 0059): 6 to 12 letters and
+	digits, one string. Case, spaces and dashes don't matter when it is redeemed, and O reads as
+	0, I and L as 1. `code_taken` when it exists.
 	"""
 	code: String
 	"""
-	Random characters in each generated code: 8 to 32, default 16, from
-	`ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1, I, L or O).
+	Characters in each generated code, prefix included: 6 to 12, default 10 (ADR 0059). One
+	string without dashes, random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1,
+	I, L or O).
 	"""
 	length: Int
 	"""
@@ -1771,11 +1773,17 @@ type CreatedApiKey {
 }
 
 """
-A new batch and its codes in plain text. This is the only time they are shown.
+A new batch and its codes in plain text. Without `revealable` this is the only time they are
+shown.
 """
 type CreatedCodeBatch {
 	batch: CodeBatch!
 	codes: [String!]!
+	"""
+	The generated codes are also kept sealed with the server key, so staff with `codes.reveal`
+	can see them again (ADR 0059). False without a key, and for a custom code.
+	"""
+	revealable: Boolean!
 }
 
 """
@@ -3937,6 +3945,13 @@ type Mutation {
 	"""
 	enableCodeBatch(id: String!): CodeBatch!
 	"""
+	A page of a batch's codes in full, in the order of `redeemCodes` (ADR 0059): generated
+	codes made since they are kept sealed with the server key; `code` is null for older ones.
+	Needs `codes.reveal` (not part of `codes.manage`). `reveal_unavailable` (503) when the
+	server has no codes key. `perPage` is 1 to 100, default 50. Audited.
+	"""
+	revealRedeemCodes(batchId: String!, page: Int, perPage: Int): RevealedCodePage!
+	"""
 	Turn one code off (revoke it) or back on, by its ID from `redeemCodes`. What it gave
 	stays given. Needs `codes.manage`. Audited.
 	"""
@@ -5530,8 +5545,8 @@ type Query {
 	codeBatch(id: String!): CodeBatch
 	"""
 	The codes of a batch in the order they were made: each one's hint (a custom code in
-	full, the last four characters of a generated one), uses and whether it is turned off.
-	Generated codes themselves are never shown again. Needs `codes.manage`. `perPage` is 1
+	full, up to the last four characters of a generated one), uses, whether it is turned off, and
+	whether `revealRedeemCodes` can show it (ADR 0059). Needs `codes.manage`. `perPage` is 1
 	to 100, default 50.
 	"""
 	redeemCodes(batchId: String!, page: Int, perPage: Int): RedeemCodeEntryPage!
@@ -5881,7 +5896,7 @@ One code of a batch, as staff see it: never the code itself, unless staff typed 
 type RedeemCodeEntry {
 	id: String!
 	"""
-	A custom code in full; the last four characters of a generated one.
+	A custom code in full; a hint of the last characters of a generated one (ADR 0059).
 	"""
 	hint: String!
 	uses: Int!
@@ -5891,6 +5906,12 @@ type RedeemCodeEntry {
 	pending: Int!
 	disabledAt: String
 	createdAt: String!
+	"""
+	The code is kept sealed with the server key, so `revealRedeemCodes` can show it to staff
+	with `codes.reveal` (ADR 0059). False for codes made before, without a key, and custom
+	codes (whose `hint` is the code).
+	"""
+	revealable: Boolean!
 }
 
 type RedeemCodeEntryPage {
@@ -6079,6 +6100,27 @@ enum RestrictionKind {
 	The whole account: no sign-in, sessions ended (`users.block`).
 	"""
 	ACCOUNT
+}
+
+"""
+A generated code shown again to staff with `codes.reveal` (ADR 0059).
+"""
+type RevealedCode {
+	"""
+	The code's ID, as in `redeemCodes`.
+	"""
+	id: String!
+	hint: String!
+	"""
+	The code as it was made; null when it was never kept (made before ADR 0059 or without a
+	key) or can't be opened with the server's key.
+	"""
+	code: String
+}
+
+type RevealedCodePage {
+	items: [RevealedCode!]!
+	total: Int!
 }
 
 """

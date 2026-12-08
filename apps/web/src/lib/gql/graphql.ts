@@ -235,9 +235,9 @@ export type CodeBatchInput = {
   /** The Paddle price (`pri_…`) of that checkout; needed with `requiresCheckout`. */
   checkoutPriceId?: string | null | undefined;
   /**
-   * One code of your own instead of generated ones (ADR 0047): 4 to 32 letters, digits and
-   * dashes. Case, spaces and dashes don't matter when it is redeemed, and O reads as 0, I and L
-   * as 1. `code_taken` when it exists.
+   * One code of your own instead of generated ones (ADR 0047, ADR 0059): 6 to 12 letters and
+   * digits, one string. Case, spaces and dashes don't matter when it is redeemed, and O reads as
+   * 0, I and L as 1. `code_taken` when it exists.
    */
   code?: string | null | undefined;
   /** 1 to 1000 codes; 1 with `code`. */
@@ -249,8 +249,9 @@ export type CodeBatchInput = {
   /** A shop item whose cosmetics a code gives. */
   itemId?: string | null | undefined;
   /**
-   * Random characters in each generated code: 8 to 32, default 16, from
-   * `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1, I, L or O).
+   * Characters in each generated code, prefix included: 6 to 12, default 10 (ADR 0059). One
+   * string without dashes, random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, 1,
+   * I, L or O).
    */
   length?: number | null | undefined;
   /** Most uses over every code of the batch, 1 to 1000000; none: no such limit. */
@@ -262,7 +263,10 @@ export type CodeBatchInput = {
   paintIds?: Array<string>;
   /** Most codes of this batch one account may redeem, 1 to 1000; none: any number. */
   perAccountLimit?: number | null | undefined;
-  /** Up to 12 letters or digits (upper-cased), put before generated codes. Ignored with `code`. */
+  /**
+   * Letters or digits (upper-cased) a generated code starts with, counted in its `length` and
+   * leaving at least 6 random characters (ADR 0059): up to 6. Empty: none. Ignored with `code`.
+   */
   prefix: string;
   /**
    * Redeeming goes through a Paddle checkout of `checkoutPriceId` first; the rewards come
@@ -2923,7 +2927,7 @@ export type CreateCodeBatchMutationVariables = Exact<{
 }>;
 
 
-export type CreateCodeBatchMutation = { createCodeBatch: { codes: Array<string>, batch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, autoRenew: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } } };
+export type CreateCodeBatchMutation = { createCodeBatch: { codes: Array<string>, revealable: boolean, batch: { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, autoRenew: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null } } };
 
 export type DisableCodeBatchMutationVariables = Exact<{
   id: string;
@@ -2953,7 +2957,16 @@ export type RedeemCodesQueryVariables = Exact<{
 }>;
 
 
-export type RedeemCodesQuery = { redeemCodes: { total: number, items: Array<{ id: string, hint: string, uses: number, pending: number, disabledAt: string | null, createdAt: string }> } };
+export type RedeemCodesQuery = { redeemCodes: { total: number, items: Array<{ id: string, hint: string, uses: number, pending: number, disabledAt: string | null, createdAt: string, revealable: boolean }> } };
+
+export type RevealRedeemCodesMutationVariables = Exact<{
+  batchId: string;
+  page?: number | null | undefined;
+  perPage?: number | null | undefined;
+}>;
+
+
+export type RevealRedeemCodesMutation = { revealRedeemCodes: { total: number, items: Array<{ id: string, hint: string, code: string | null }> } };
 
 export type SetRedeemCodeDisabledMutationVariables = Exact<{
   id: string;
@@ -2961,7 +2974,7 @@ export type SetRedeemCodeDisabledMutationVariables = Exact<{
 }>;
 
 
-export type SetRedeemCodeDisabledMutation = { setRedeemCodeDisabled: { id: string, hint: string, uses: number, pending: number, disabledAt: string | null, createdAt: string } };
+export type SetRedeemCodeDisabledMutation = { setRedeemCodeDisabled: { id: string, hint: string, uses: number, pending: number, disabledAt: string | null, createdAt: string, revealable: boolean } };
 
 export type CodeRedemptionsQueryVariables = Exact<{
   batchId: string;
@@ -10392,6 +10405,7 @@ export const CreateCodeBatchDocument = new TypedDocumentString(`
       ...CodeBatchFields
     }
     codes
+    revealable
   }
 }
     fragment CodeBatchFields on CodeBatch {
@@ -10563,10 +10577,23 @@ export const RedeemCodesDocument = new TypedDocumentString(`
       pending
       disabledAt
       createdAt
+      revealable
     }
   }
 }
     `) as unknown as TypedDocumentString<RedeemCodesQuery, RedeemCodesQueryVariables>;
+export const RevealRedeemCodesDocument = new TypedDocumentString(`
+    mutation RevealRedeemCodes($batchId: String!, $page: Int, $perPage: Int) {
+  revealRedeemCodes(batchId: $batchId, page: $page, perPage: $perPage) {
+    total
+    items {
+      id
+      hint
+      code
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<RevealRedeemCodesMutation, RevealRedeemCodesMutationVariables>;
 export const SetRedeemCodeDisabledDocument = new TypedDocumentString(`
     mutation SetRedeemCodeDisabled($id: String!, $disabled: Boolean!) {
   setRedeemCodeDisabled(id: $id, disabled: $disabled) {
@@ -10576,6 +10603,7 @@ export const SetRedeemCodeDisabledDocument = new TypedDocumentString(`
     pending
     disabledAt
     createdAt
+    revealable
   }
 }
     `) as unknown as TypedDocumentString<SetRedeemCodeDisabledMutation, SetRedeemCodeDisabledMutationVariables>;

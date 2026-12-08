@@ -115,6 +115,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     tracing::info!(env = polar.env.as_str(), "polar");
     state = state.with_polar(cyex_tv_api::polar::Polar::new(polar)?);
+    // Generated redeem codes are sealed with this key so staff with codes.reveal can see them
+    // again (ADR 0059). Unset: codes are made as before and can't be revealed.
+    match cyex_tv_api::codes_key::CodesKey::from_source(|name| std::env::var(name).ok())? {
+        Some(key) => state = state.with_codes_key(key),
+        None => tracing::warn!(
+            "CYEX_TV_CODES_KEY not set; new redeem codes are stored hash-only and can't be revealed"
+        ),
+    }
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
     tracing::info!(provider = provider.as_str(), "new shop checkouts go to");

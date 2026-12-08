@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { noRenew, renewalApplies } from './shop-codes';
-import { BATCH_STEPS, batchState, batchUsage, codeBits, codeShape, codesCsv, customCode, daysKind, daysProblem, daysText, firstBadStep, FORMAT_FIELDS, formatLine, givesText, shownProblems, stepOf } from './shop-codes';
+import { batchState, batchUsage, clampLength, codeBits, defaultLength, codeGroups, codesCsv, customCode, customProblem, daysKind, daysProblem, daysText, exampleCode, givesText, prefixProblem, redeemLink } from './shop-codes';
 
 const now = Date.parse('2026-11-21T12:00:00Z');
 
@@ -22,14 +22,54 @@ describe('batchUsage', () => {
 });
 
 describe('the generator', () => {
-  it('shows the shape', () => {
-    expect(codeShape('gift', 12)).toBe('GIFT-XXXX-XXXX-XXXX');
-    expect(codeShape('', 10)).toBe('XXXX-XXXX-XX');
+  it('makes examples of one string, 6 to 12 characters, from the readable alphabet', () => {
+    for (let n = 6; n <= 12; n++) {
+      const c = exampleCode('', n);
+      expect(c).toMatch(new RegExp(`^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{${n}}$`));
+    }
+    const g = exampleCode('gift', 10);
+    expect(g).toHaveLength(10);
+    expect(g.startsWith('GIFT')).toBe(true);
+    // Bytes of 248 and over are drawn again.
+    let calls = 0;
+    const bytes = (out: Uint8Array<ArrayBuffer>) => out.fill(calls++ === 0 ? 255 : 0);
+    expect(exampleCode('', 6, bytes)).toBe('AAAAAA');
   });
-  it('counts bits', () => expect(codeBits(12)).toBe(59));
-  it('checks custom codes', () => {
-    expect(customCode(' stream-2026 ')).toBe('STREAM-2026');
-    for (const bad of ['abc', 'has space', 'a_b_c_d', 'x'.repeat(33), '----a']) expect(customCode(bad)).toBeNull();
+  it('keeps the length between 6 and 12', () => {
+    expect([clampLength(2), clampLength(9.4), clampLength(40), clampLength(Number.NaN)]).toEqual([6, 9, 12, 10]);
+    // As the API: 10 without a prefix, else the prefix and 8 random characters, up to 12.
+    expect([defaultLength(0), defaultLength(2), defaultLength(4), defaultLength(6)]).toEqual([10, 10, 12, 12]);
+  });
+  it('groups a code only for reading it', () => {
+    expect(codeGroups('ABCDEFGHJK')).toEqual(['ABCDE', 'FGHJK']);
+    expect(codeGroups('ABCDEFGHJKMN')).toEqual(['ABCD', 'EFGH', 'JKMN']);
+    expect(codeGroups('ABCDEF')).toEqual(['ABC', 'DEF']);
+  });
+  it('counts random bits after the prefix', () => {
+    expect(codeBits(10)).toBe(49);
+    expect(codeBits(10, 4)).toBe(29);
+  });
+  it('checks custom codes: 6 to 12 letters and digits, one string', () => {
+    expect(customCode(' spring26 ')).toBe('SPRING26');
+    for (const bad of ['abcde', 'has space', 'stream-2026', 'a_b_c_d', 'x'.repeat(13)]) expect(customCode(bad)).toBeNull();
+    expect(customProblem('stream-2026')).toMatch(/spaces and dashes/);
+    expect(customProblem('ab$cdef')).toMatch(/Take out “\$”/);
+    expect(customProblem('abc')).toMatch(/at least 6/);
+    expect(customProblem('abc', true)).toBeNull();
+    expect(customProblem('', true)).toBeNull();
+    expect(customProblem('x'.repeat(13), true)).toMatch(/12 characters or shorter/);
+    expect(customProblem('SPRING26')).toBeNull();
+  });
+  it('checks a prefix against the length', () => {
+    expect(prefixProblem('gift', 10)).toBeNull();
+    expect(prefixProblem('gift', 9)).toMatch(/10 characters or longer/);
+    expect(prefixProblem('abcdefg', 12)).toMatch(/6 characters/);
+    expect(prefixProblem('a-b', 12)).toMatch(/letters and digits/);
+  });
+  it('builds the share link on the site address', () => {
+    expect(redeemLink('K7PX2QMWRT', 'https://cyex.tv/')).toBe('https://cyex.tv/redeem?code=K7PX2QMWRT');
+    expect(redeemLink('OLD-CODE 1', 'http://localhost:5291')).toBe('http://localhost:5291/redeem?code=OLD-CODE%201');
+    expect(redeemLink('ABCDEF')).toMatch(/^https?:\/\/[^/]+\/redeem\?code=ABCDEF$/);
   });
   it('says days', () => expect([daysText(1), daysText(30)]).toEqual(['1 day', '30 days']));
 });
@@ -52,35 +92,6 @@ describe('codesCsv', () => {
     expect(lines[1]).toBe('GW-AAAA,"Launch, ""big""",B1,1 badge,1,,2027-01-01T00:00:00Z,yes');
     expect(lines[2].startsWith("'=SUM(1)")).toBe(true);
     expect(lines).toHaveLength(3);
-  });
-});
-
-describe('the two-step form', () => {
-  const none = { name: null, days: null, gives: null, price: null, prefix: null, amount: null, uses: null, expires: null };
-  it('puts what a code gives on the first step and its format, limits and dates on the second', () => {
-    expect(['name', 'days', 'gives', 'price'].map(stepOf)).toEqual([0, 0, 0, 0]);
-    expect(['own', 'prefix', 'amount', 'length', 'uses', 'maxUses', 'perAccount', 'starts', 'expires', 'note'].map(stepOf)).toEqual(Array(10).fill(1));
-    // A field nobody listed is checked on the last step, never skipped.
-    expect(stepOf('somethingNew')).toBe(BATCH_STEPS.length - 1);
-  });
-  it('shows a step’s mistakes only once that step was tried', () => {
-    const all = { ...none, name: 'Enter a name.', amount: 'Enter between 1 and 1.000 codes.' };
-    expect(shownProblems(all, [false, false])).toEqual(none);
-    expect(shownProblems(all, [true, false])).toEqual({ ...none, name: 'Enter a name.' });
-    expect(shownProblems(all, [true, true])).toEqual(all);
-  });
-  it('finds the first step with a mistake, looking no further than asked', () => {
-    expect(firstBadStep(none)).toBe(-1);
-    expect(firstBadStep({ ...none, uses: 'x' }, 0)).toBe(-1);
-    expect(firstBadStep({ ...none, uses: 'x' })).toBe(1);
-    expect(firstBadStep({ ...none, uses: 'x', gives: 'y' })).toBe(0);
-  });
-  it('sums the code format up in one line', () => {
-    expect(formatLine(false, 'WIN-XXXX-XXXX', 1000, 8)).toBe('WIN-XXXX-XXXX · 1.000 codes · 39 random bits each');
-    expect(formatLine(false, 'XXXX', 1, 8)).toBe('XXXX · 1 code · 39 random bits each');
-    expect(formatLine(false, 'XXXX', Number.NaN, 0)).toBe('XXXX · 0 codes · 0 random bits each');
-    expect(formatLine(true, 'SUMMER', 1, 12)).toBe('SUMMER · one code, typed by you');
-    expect(FORMAT_FIELDS.every((f) => stepOf(f) === 1)).toBe(true);
   });
 });
 

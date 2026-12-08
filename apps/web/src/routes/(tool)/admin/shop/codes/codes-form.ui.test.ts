@@ -10,12 +10,15 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/shop
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 vi.mock('$lib/tool/session.svelte', async (orig) => ({ ...(await orig<typeof import('$lib/tool/session.svelte')>()), can: (p: string) => (only.has ? only.has.has(p) : !denied.has(p)) }));
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadCatalog: async () => ({ badges: new Map(), paints: new Map() }) }));
+const { copied } = vi.hoisted(() => ({ copied: [] as string[] }));
+vi.mock('$lib/clipboard.svelte', () => ({ copy: async (t: string) => (copied.push(t), true) }));
 
 beforeEach(() => {
   denied.clear();
   only.has = null;
+  copied.length = 0;
   gql.mockReset().mockImplementation(async (_q: unknown, vars: Record<string, unknown>) => {
-    if (vars && 'input' in vars) return { createCodeBatch: { batch: { id: 'K', name: 'x', prefix: 'X' }, codes: ['X-1'] } };
+    if (vars && 'input' in vars) return { createCodeBatch: { batch: { id: 'K', name: 'x', prefix: '' }, codes: ['K7PX2QMWRT'], revealable: true } };
     return { codeBatches: { items: [], total: 0 }, shopItems: [] };
   });
   HTMLDialogElement.prototype.showModal = function () {
@@ -31,192 +34,216 @@ async function open() {
   render(Page);
   const [btn] = await screen.findAllByRole('button', { name: /New batch/ });
   await fireEvent.click(btn);
-  return document.querySelectorAll('dialog')[0] as HTMLDialogElement;
+  const d = document.querySelectorAll('dialog')[0] as HTMLDialogElement;
+  return d;
 }
-const field = (d: HTMLElement, label: string) => [...d.querySelectorAll('.adm-lv')].find((l) => l.textContent?.startsWith(label))!.querySelector('input,select') as HTMLInputElement;
-
-const next = (d: HTMLElement) => fireEvent.click(within(d).getByRole('button', { name: 'Next', hidden: true }));
-/** Fills step one (a name and days of subscription) and goes on to step two. */
-async function toLimits(d: HTMLElement) {
-  await fireEvent.input(field(d, 'Name'), { target: { value: 'Prize' } });
-  await fireEvent.click(within(d).getByRole('radio', { name: '30 days', hidden: true }));
-  await next(d);
-  await within(d).findByRole('button', { name: 'Create codes', hidden: true });
+const sent = () => (gql.mock.calls.find((c) => (c[1] as { input?: unknown })?.input)?.[1] as { input: Record<string, unknown> } | undefined)?.input;
+const errors = (d: HTMLElement) => [...d.querySelectorAll('.ui-error')].map((e) => e.textContent).join(' ');
+const byLabel = (d: HTMLElement, label: string | RegExp) => within(d).getByLabelText(label, { selector: 'input,select' }) as HTMLInputElement;
+const button = (d: HTMLElement, name: string | RegExp) => within(d).getByRole('button', { name, hidden: true });
+const box = (d: HTMLElement, name: string | RegExp) => within(d).getByRole('checkbox', { name, hidden: true }) as HTMLInputElement;
+const preview = (d: HTMLElement) => d.querySelector('.tk-code')!.textContent!.replace(/\s+/g, '');
+const dayPick = (d: HTMLElement, name: string) => within(within(d).getByRole('group', { name: 'Quick picks', hidden: true })).getByRole('button', { name, hidden: true });
+/** Names the batch and gives 30 days: the least a valid batch needs. */
+async function minimal(d: HTMLElement) {
+  await fireEvent.input(byLabel(d, 'Name'), { target: { value: 'Prize' } });
+  await fireEvent.click(button(d, 'Subscription days'));
+  await fireEvent.click(dayPick(d, '30 days'));
 }
+const create = (d: HTMLElement) => fireEvent.submit(d.querySelector('form')!);
 
-describe('make-a-batch form', () => {
-  it('focuses the first invalid field on the first submit, and announces the errors', async () => {
+describe('the code creator', () => {
+  it('has the deck’s cards and a preview with an example of 10 characters', async () => {
     const d = await open();
-    await fireEvent.submit(d.querySelector('form')!);
-    const name = field(d, 'Name');
-    await vi.waitFor(() => expect(document.activeElement).toBe(name));
-    expect(d.querySelector('.ui-error')?.getAttribute('role')).toBe('alert');
+    expect([...d.querySelectorAll('.fc-h h3')].map((h) => h.textContent)).toEqual(['Code', 'Gives', 'Valid', 'For staff']);
+    expect(preview(d)).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$/);
+    expect(d.querySelector('.tk-note')?.textContent).toMatch(/Example/);
+    expect(button(d, 'Create code')).toBeTruthy();
+    expect(button(d, 'Cancel')).toBeTruthy();
   });
 
-  it('is two steps: Next checks only what the first one asks, and nothing is sent before Create', async () => {
+  it('the length follows the slider and the number; Regenerate draws a new example', async () => {
     const d = await open();
-    expect(d.querySelector('[aria-current="step"]')?.textContent).toContain('What it grants');
-    await next(d);
-    // Still on step one: a name and something to give are missing; the limits are not asked yet.
-    expect(d.querySelector('[aria-current="step"]')?.textContent).toContain('What it grants');
-    expect([...d.querySelectorAll('.ui-error')].map((e) => e.textContent).join(' ')).toMatch(/Enter a name/);
-    await toLimits(d);
-    expect(d.querySelector('[aria-current="step"]')?.textContent).toContain('Limits and dates');
-    expect(d.querySelectorAll('.ui-error')).toHaveLength(0);
-    expect(gql.mock.calls.some((c) => (c[1] as { input?: unknown })?.input)).toBe(false);
-    // Back keeps what was typed.
-    await fireEvent.click(within(d).getByRole('button', { name: 'Back', hidden: true }));
-    expect(field(d, 'Name').value).toBe('Prize');
-    expect(field(d, 'Subscription').value).toBe('30');
-  });
-
-  it('the subscription quick pick fills the field in its row, and the expiry pick the date', async () => {
-    const d = await open();
-    await fireEvent.click(within(d).getByRole('radio', { name: '7 days', hidden: true }));
-    expect(field(d, 'Subscription').value).toBe('7');
-    expect(within(d).getByRole('radio', { name: '7 days', hidden: true }).getAttribute('aria-checked')).toBe('true');
-    await toLimits(d);
-    const never = within(d).getByRole('radio', { name: 'Never', hidden: true });
-    expect(never.getAttribute('aria-checked')).toBe('true');
-    await fireEvent.click(within(d).getByRole('radio', { name: '1 day', hidden: true }));
-    expect(field(d, 'Expires').value).not.toBe('');
-    await fireEvent.click(never);
-    expect(field(d, 'Expires').value).toBe('');
-  });
-
-  it('code format is one line that opens, and a mistake inside opens it', async () => {
-    const d = await open();
-    await toLimits(d);
-    expect(d.querySelector('.fmt code')?.textContent).toBe('XXXX-XXXX-XXXX · 10 codes · 59 random bits each');
-    expect(within(d).queryByRole('radiogroup', { name: 'Kind', hidden: true })).toBeNull();
-    await fireEvent.click(within(d).getByRole('button', { name: 'Change', hidden: true }));
-    expect(within(d).getByRole('radiogroup', { name: 'Kind', hidden: true })).toBeTruthy();
-    expect(field(d, 'Prefix')).toBeTruthy();
-  });
-
-  it('accepts 1.000 and 1000 as a count, refuses 1.00 and 1001', async () => {
-    const d = await open();
-    await toLimits(d);
-    await fireEvent.click(within(d).getByRole('button', { name: 'Change', hidden: true }));
-    const amount = field(d, 'How many codes');
-    for (const [v, bad] of [['1.00', true], ['1001', true], ['1.000', false], ['1000', false]] as const) {
-      gql.mockClear();
-      await fireEvent.input(amount, { target: { value: v } });
-      await fireEvent.submit(d.querySelector('form')!);
-      await vi.waitFor(() => {
-        const msg = [...d.querySelectorAll('.ui-error')].some((e) => /Enter between 1 and 1\.000 codes/.test(e.textContent ?? ''));
-        const sent = gql.mock.calls.some((c) => (c[1] as { input?: unknown })?.input);
-        expect(msg || sent, v).toBe(true);
-        expect(msg, v).toBe(bad);
-      });
-      if (!bad) break; // the first good value creates the batch and closes the form
+    await fireEvent.input(byLabel(d, 'Length', ), { target: { value: '12' } });
+    expect(preview(d)).toHaveLength(12);
+    const n = d.querySelector('#cc-len') as HTMLInputElement;
+    await fireEvent.input(n, { target: { value: '6' } });
+    expect(preview(d)).toHaveLength(6);
+    await fireEvent.keyDown(n, { key: 'ArrowDown' });
+    expect(preview(d)).toHaveLength(6);
+    await fireEvent.input(n, { target: { value: '40' } });
+    await fireEvent.blur(n);
+    expect(preview(d)).toHaveLength(12);
+    const before = preview(d);
+    let changed = false;
+    for (let i = 0; i < 5 && !changed; i++) {
+      await fireEvent.click(button(d, 'Regenerate the example'));
+      changed = preview(d) !== before;
     }
+    expect(changed).toBe(true);
+  });
+
+  it('a prefix counts in the length and must leave 6 random characters', async () => {
+    const d = await open();
+    await fireEvent.click(box(d, 'Start every code with a prefix'));
+    await fireEvent.input(byLabel(d, 'Prefix'), { target: { value: 'gift' } });
+    // Untouched, the length follows the prefix: 8 random characters after it, up to 12.
+    expect(preview(d)).toMatch(/^GIFT[A-Z2-9]{8}$/);
+    await fireEvent.input(d.querySelector('#cc-len') as HTMLInputElement, { target: { value: '9' } });
+    await minimal(d);
+    await create(d);
+    expect(errors(d)).toMatch(/10 characters or longer/);
+    expect(sent()).toBeUndefined();
+  });
+
+  it('nothing is sent with mistakes: they show next to their fields and the first is focused', async () => {
+    const d = await open();
+    await create(d);
+    expect(errors(d)).toMatch(/Add what the code gives/);
+    expect(errors(d)).toMatch(/Enter a name/);
+    expect(sent()).toBeUndefined();
+    await vi.waitFor(() => expect(document.activeElement).toBe(byLabel(d, 'Name')));
+  });
+
+  it('sends one generated code of 10 characters by default, with no prefix', async () => {
+    const d = await open();
+    await minimal(d);
+    await create(d);
+    await vi.waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()).toMatchObject({ name: 'Prize', count: 1, length: 10, prefix: '', code: null, subscriptionDays: 30, usesPerCode: 1, perAccountLimit: 1, maxUses: null, startsAt: null, expiresAt: null, badgeIds: [], paintIds: [], eventIds: [], itemId: null });
+  });
+
+  it('accepts 1.000 and 1000 codes, refuses 1001', async () => {
+    const d = await open();
+    await minimal(d);
+    await fireEvent.input(byLabel(d, 'How many'), { target: { value: '1001' } });
+    await create(d);
+    expect(errors(d)).toMatch(/Enter between 1 and 1\.000 codes/);
+    await fireEvent.input(byLabel(d, 'How many'), { target: { value: '1.000' } });
+    expect(button(d, 'Create codes')).toBeTruthy();
+    expect(d.querySelector('.tk-note')?.textContent).toMatch(/Example of 1\.000 codes like this/);
+    await create(d);
+    await vi.waitFor(() => expect(sent()).toMatchObject({ count: 1000 }));
+  });
+
+  it('“Use my own code” takes 6 to 12 letters and digits, says what is wrong as it is typed, and copies the code and its link', async () => {
+    const d = await open();
+    await fireEvent.click(box(d, 'Use my own code'));
+    const own = byLabel(d, 'Your code');
+    await fireEvent.input(own, { target: { value: 'spring-26' } });
+    expect(d.querySelector('#cc-own-check')?.textContent).toMatch(/spaces and dashes/);
+    await fireEvent.input(own, { target: { value: 'spring26' } });
+    expect(own.value).toBe('SPRING26');
+    expect(d.querySelector('#cc-own-check')?.textContent).toBe('8 characters');
+    expect(preview(d)).toBe('SPRING26');
+    await fireEvent.click(button(d, 'Copy link'));
+    expect(copied.at(-1)).toMatch(/^https?:\/\/[^/]+\/redeem\?code=SPRING26$/);
+    await fireEvent.click(button(d, /^Copy$/));
+    expect(copied.at(-1)).toBe('SPRING26');
+    await minimal(d);
+    await create(d);
+    await vi.waitFor(() => expect(sent()).toMatchObject({ code: 'SPRING26', count: 1, length: null, prefix: '' }));
+  });
+
+  it('Valid: each limit shows behind its tick box, and the expiry picks fill the date', async () => {
+    const d = await open();
+    expect(within(d).queryByLabelText('Expires', { selector: 'input[type="datetime-local"]' })).toBeNull();
+    await fireEvent.click(box(d, 'Expires'));
+    await fireEvent.click(within(within(d).getByRole('group', { name: 'Expire after', hidden: true })).getByRole('button', { name: '7 days', hidden: true }));
+    expect((d.querySelector('#cc-expires') as HTMLInputElement).value).not.toBe('');
+    await fireEvent.click(box(d, 'Limit uses over all codes to'));
+    await fireEvent.input(byLabel(d, 'Total uses'), { target: { value: '50' } });
+    await fireEvent.click(box(d, 'Limit codes per account to'));
+    await minimal(d);
+    await create(d);
+    await vi.waitFor(() => expect(sent()).toBeTruthy());
+    expect(sent()).toMatchObject({ maxUses: 50, perAccountLimit: null });
+    expect(typeof sent()!.expiresAt).toBe('string');
   });
 });
 
 describe('days and the payment step', () => {
-  const sent = () => (gql.mock.calls.find((c) => (c[1] as { input?: unknown })?.input)?.[1] as { input: Record<string, unknown> } | undefined)?.input;
   const skip = (d: HTMLElement) => within(d).queryByRole('checkbox', { name: 'Skip the payment step', hidden: true }) as HTMLInputElement | null;
-  const errors = (d: HTMLElement) => [...d.querySelectorAll('.ui-error')].map((e) => e.textContent).join(' ');
+  const days = (d: HTMLElement) => byLabel(d, 'Days of subscription');
 
-  it('says what redeeming does once days are entered, and that it is a free trial', async () => {
+  it('says what redeeming does once days are entered: a free trial', async () => {
     const d = await open();
-    expect(d.textContent).not.toMatch(/0\$ Polar checkout/);
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
-    expect(d.textContent).toContain('Redeeming opens a 0$ Polar checkout.');
+    await fireEvent.click(button(d, 'Subscription days'));
+    await fireEvent.input(days(d), { target: { value: '30' } });
+    expect(d.textContent).toContain('Redeeming opens a 0$ Polar checkout');
+    expect(d.querySelector('.tk-gives')?.textContent).toContain('30 days, as a free trial');
   });
 
   it('with subscriptions.grant the payment step can be skipped, once there are days', async () => {
     const d = await open();
+    await fireEvent.click(button(d, 'Subscription days'));
     expect(skip(d)!.disabled).toBe(true);
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    await fireEvent.input(days(d), { target: { value: '30' } });
     expect(skip(d)!.disabled).toBe(false);
     await fireEvent.click(skip(d)!);
-    expect(d.textContent).toContain('The days are given at once, with no checkout and no renewal.');
-    expect(d.textContent).not.toMatch(/0\$ Polar checkout/);
-    await fireEvent.input(field(d, 'Name'), { target: { value: 'Prize' } });
-    await next(d);
-    await within(d).findByRole('button', { name: 'Create codes', hidden: true });
-    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
+    expect(d.textContent).toContain('Given at once, with no checkout and no renewal.');
+    await fireEvent.input(byLabel(d, 'Name'), { target: { value: 'Prize' } });
+    await create(d);
     await vi.waitFor(() => expect(sent()).toBeTruthy());
     expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: true, requiresCheckout: false });
+    expect(sent()).not.toHaveProperty('autoRenew');
   });
 
-  it('is not offered without subscriptions.grant, and then nothing is skipped', async () => {
+  it('is not offered without subscriptions.grant', async () => {
     denied.add('subscriptions.grant');
     const d = await open();
+    await minimal(d);
     expect(skip(d)).toBeNull();
-    await toLimits(d);
-    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
-    await vi.waitFor(() => expect(sent()).toBeTruthy());
-    expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: false });
+    await create(d);
+    await vi.waitFor(() => expect(sent()).toMatchObject({ subscriptionDays: 30, skipCheckout: false, autoRenew: true }));
   });
 
   it('a Paddle checkout and the skip exclude each other', async () => {
     const d = await open();
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    await minimal(d);
     await fireEvent.click(skip(d)!);
-    await fireEvent.click(within(d).getByRole('checkbox', { name: /Paddle checkout/, hidden: true }));
+    await fireEvent.click(box(d, /Paddle checkout/));
     expect(skip(d)!.disabled).toBe(true);
-    await fireEvent.input(within(d).getByPlaceholderText('pri_01h…'), { target: { value: 'pri_01abc' } });
-    await fireEvent.input(field(d, 'Name'), { target: { value: 'Prize' } });
-    await next(d);
-    await within(d).findByRole('button', { name: 'Create codes', hidden: true });
-    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
-    await vi.waitFor(() => expect(sent()).toBeTruthy());
-    expect(sent()).toMatchObject({ requiresCheckout: true, skipCheckout: false });
+    await fireEvent.input(byLabel(d, 'Paddle price'), { target: { value: 'pri_01abc' } });
+    await create(d);
+    await vi.waitFor(() => expect(sent()).toMatchObject({ requiresCheckout: true, skipCheckout: false, checkoutPriceId: 'pri_01abc' }));
   });
 
   it('a free trial takes at most 1.000 days; skipping the step allows up to 3.650', async () => {
     const d = await open();
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '1001' } });
-    await next(d);
+    await fireEvent.click(button(d, 'Subscription days'));
+    await fireEvent.input(days(d), { target: { value: '1001' } });
+    await create(d);
     expect(errors(d)).toMatch(/at most 1\.000 days/);
     await fireEvent.click(skip(d)!);
     await vi.waitFor(() => expect(errors(d)).not.toMatch(/at most 1\.000 days/));
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '3651' } });
+    await fireEvent.input(days(d), { target: { value: '3651' } });
     expect(errors(d)).toMatch(/1 to 3\.650/);
+  });
+
+  it('removing the row takes its days out', async () => {
+    const d = await open();
+    await minimal(d);
+    await fireEvent.click(button(d, 'Remove subscription days'));
+    expect(within(d).queryByLabelText('Days of subscription')).toBeNull();
+    await create(d);
+    expect(errors(d)).toMatch(/Add what the code gives/);
   });
 });
 
 describe('renewal after the trial', () => {
-  const sent = () => (gql.mock.calls.find((c) => (c[1] as { input?: unknown })?.input)?.[1] as { input: Record<string, unknown> } | undefined)?.input;
   const renew = (d: HTMLElement) => within(d).queryByRole('switch', { name: 'Auto-renew after the trial', hidden: true }) as HTMLInputElement | null;
-  const create = async (d: HTMLElement) => {
-    await fireEvent.input(field(d, 'Name'), { target: { value: 'Prize' } });
-    await next(d);
-    await within(d).findByRole('button', { name: 'Create codes', hidden: true });
-    await fireEvent.click(within(d).getByRole('button', { name: 'Create codes', hidden: true }));
-    await vi.waitFor(() => expect(sent()).toBeTruthy());
-  };
 
-  it('shows the switch, on, only for a free trial', async () => {
+  it('shows the switch, on, only for a free trial, and sends false once switched off', async () => {
     const d = await open();
+    await fireEvent.click(button(d, 'Subscription days'));
     expect(renew(d)).toBeNull();
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
+    await fireEvent.click(dayPick(d, '30 days'));
     expect(renew(d)!.checked).toBe(true);
-    await fireEvent.click(within(d).getByRole('checkbox', { name: 'Skip the payment step', hidden: true }));
-    expect(renew(d)).toBeNull();
-    await fireEvent.click(within(d).getByRole('checkbox', { name: 'Skip the payment step', hidden: true }));
-    await fireEvent.click(within(d).getByRole('checkbox', { name: /Paddle checkout/, hidden: true }));
-    expect(renew(d)).toBeNull();
-  });
-
-  it('sends autoRenew only for a trial, and false once switched off', async () => {
-    const d = await open();
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
     await fireEvent.click(renew(d)!);
+    await fireEvent.input(byLabel(d, 'Name'), { target: { value: 'Prize' } });
     await create(d);
-    expect(sent()).toMatchObject({ subscriptionDays: 30, autoRenew: false });
-  });
-
-  it('leaves autoRenew out when there is no trial', async () => {
-    const d = await open();
-    await fireEvent.input(field(d, 'Subscription'), { target: { value: '30' } });
-    await fireEvent.click(renew(d)!);
-    await fireEvent.click(within(d).getByRole('checkbox', { name: 'Skip the payment step', hidden: true }));
-    await create(d);
-    expect(sent()).not.toHaveProperty('autoRenew');
+    await vi.waitFor(() => expect(sent()).toMatchObject({ subscriptionDays: 30, autoRenew: false }));
   });
 
   it('marks a batch that does not renew', async () => {
@@ -226,6 +253,58 @@ describe('renewal after the trial', () => {
     render(Page);
     expect((await screen.findByText('Batch N')).closest('tr')!.textContent).toContain('No auto-renew');
     expect(screen.getByText('Batch Y').closest('tr')!.textContent).not.toContain('No auto-renew');
+  });
+});
+
+describe('the made codes', () => {
+  it('show once with Copy link, which gives /redeem?code= links', async () => {
+    const d = await open();
+    await minimal(d);
+    await create(d);
+    const shown = await vi.waitFor(() => {
+      const el = [...document.querySelectorAll('dialog')].find((x) => x.querySelector('textarea')?.value.includes('K7PX2QMWRT'));
+      if (!el) throw new Error('not shown');
+      return el as HTMLElement;
+    });
+    expect(shown.textContent).toMatch(/kept encrypted/);
+    await fireEvent.click(within(shown).getByRole('button', { name: 'Copy link', hidden: true }));
+    expect(copied.at(-1)).toMatch(/^https?:\/\/[^/]+\/redeem\?code=K7PX2QMWRT$/);
+  });
+});
+
+describe('revealing codes in the batch panel', () => {
+  const batch = { id: 'B1', name: 'Batch B1', prefix: '', codeCount: 2, usesPerCode: 1, redemptions: 0, custom: false, codeLength: 10, status: 'ACTIVE', badgeIds: [], paintIds: [], eventIds: [], createdAt: '2026-12-01T10:00:00Z' };
+  const items = [
+    { id: 'C1', hint: '\u2026MWRT', uses: 0, pending: 0, disabledAt: null, createdAt: batch.createdAt, revealable: true },
+    { id: 'C2', hint: '\u2026WRZT', uses: 0, pending: 0, disabledAt: null, createdAt: batch.createdAt, revealable: false },
+  ];
+  async function panel() {
+    const mod = await import('$app/state');
+    (mod.page as { url: URL }).url = new URL('http://localhost/admin/shop/codes?batch=B1');
+    gql.mockImplementation(async (_q: unknown, vars: Record<string, unknown>) => {
+      if (vars && 'batchId' in vars && String(_q).includes('revealRedeemCodes')) return { revealRedeemCodes: { total: 2, items: [{ id: 'C1', hint: '\u2026MWRT', code: 'K7PX2QMWRT' }, { id: 'C2', hint: '\u2026WRZT', code: null }] } };
+      if (vars && 'batchId' in vars && String(_q).includes('codeRedemptions')) return { codeRedemptions: { total: 0, items: [] } };
+      if (vars && 'batchId' in vars) return { redeemCodes: { total: 2, items } };
+      return { shopItems: [], codeBatches: { total: 1, items: [batch] } };
+    });
+    render(Page);
+  }
+
+  it('with codes.reveal shows kept codes in full, and copies a code’s link', async () => {
+    await panel();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Show codes' }));
+    expect(await screen.findByText('K7PX2QMWRT')).toBeTruthy();
+    expect(screen.getByText('\u2026WRZT')).toBeTruthy();
+    expect(gql.mock.calls.some((c) => String(c[0]).includes('revealRedeemCodes'))).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy link to K7PX2QMWRT' }));
+    expect(copied.at(-1)).toMatch(/\/redeem\?code=K7PX2QMWRT$/);
+  });
+
+  it('without codes.reveal offers nothing to show', async () => {
+    denied.add('codes.reveal');
+    await panel();
+    expect(await screen.findByText('\u2026MWRT')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show codes' })).toBeNull();
   });
 });
 
@@ -249,7 +328,7 @@ describe('events in a batch', () => {
     const mod = await import('$app/state');
     (mod.page as { url: URL }).url = new URL('http://localhost/admin/shop/codes?event=E1');
     gql.mockImplementation(async (_q: unknown, vars: Record<string, unknown>) => {
-      if (vars && 'input' in vars) return { createCodeBatch: { batch: { id: 'K', name: 'x', prefix: 'X', eventIds: ['E1'] }, codes: ['X-1'] } };
+      if (vars && 'input' in vars) return { createCodeBatch: { batch: { id: 'K', name: 'x', prefix: 'WINTER', eventIds: ['E1'] }, codes: ['WINTERK7PX2Q'], revealable: true } };
       if (vars && 'state' in vars) return { events: [{ id: 'E1', title: 'Winter fest', state: 'LIVE' }, { id: 'E2', title: 'Old', state: 'ENDED' }] };
       return { codeBatches: { items: [], total: 0 }, shopItems: [] };
     });
@@ -263,14 +342,14 @@ describe('events in a batch', () => {
     const group = within(d).getByRole('group', { name: 'Events' });
     expect(within(group).queryByLabelText('Old')).toBeNull();
     expect((within(group).getByLabelText('Winter fest') as HTMLInputElement).checked).toBe(true);
-    await user.type(field(d, 'Name'), 'Prize');
-    await user.click(within(d).getByRole('button', { name: 'Next' }));
-    await user.click(await within(d).findByRole('button', { name: 'Change' }));
-    await user.type(field(d, 'Prefix'), 'WINTER');
-    await user.click(within(d).getByRole('button', { name: 'Create codes' }));
+    expect(within(d).getByRole('group', { name: 'Event sets' })).toBeTruthy();
+    await user.type(byLabel(d, 'Name'), 'Prize');
+    await user.click(box(d, 'Start every code with a prefix'));
+    await user.type(byLabel(d, 'Prefix'), 'WINTER');
+    await user.click(within(d).getByRole('button', { name: 'Create code' }));
     await vi.waitFor(() => expect(gql.mock.calls.some((c) => (c[1] as any)?.input)).toBe(true));
     const input = (gql.mock.calls.find((c) => (c[1] as any)?.input)![1] as any).input;
-    expect(input).toMatchObject({ eventIds: ['E1'], badgeIds: [], paintIds: [], itemId: null });
+    expect(input).toMatchObject({ eventIds: ['E1'], badgeIds: [], paintIds: [], itemId: null, prefix: 'WINTER', length: 12 });
   });
 });
 

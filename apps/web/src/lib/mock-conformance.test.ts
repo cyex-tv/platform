@@ -323,6 +323,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   CodeBatch: (c) => ({ id: c.batchId }),
   RedeemCodes: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
   CodeRedemptions: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
+  RevealRedeemCodes: (c) => ({ batchId: c.batchId, page: 1, perPage: 5 }),
   SetRedeemCodeDisabled: (c) => ({ id: c.redeemCodeId, disabled: false }),
   // Subscriber rewards (ADR 0050): a step over the badge the earlier operations made.
   // Event gift goals (dev/mock/admin-events.mjs): the live staff event has two goals already (3 and 10 gifts).

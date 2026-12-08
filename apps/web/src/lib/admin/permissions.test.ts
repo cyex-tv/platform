@@ -45,7 +45,7 @@ describe('finer permissions', () => {
 
   it('sit in the broad permission’s group, after it', () => {
     const finer: Record<string, string[]> = {
-      'codes.manage': ['codes.view', 'codes.create', 'codes.disable'],
+      'codes.manage': ['codes.view', 'codes.create', 'codes.disable', 'codes.reveal'],
       'shop.manage': ['shop.items_view', 'shop.items_edit', 'shop.items_delete'],
       'cosmetics.manage': ['cosmetics.delete'],
       'users.notes': ['users.notes_view', 'users.notes_add', 'users.notes_delete'],
@@ -65,7 +65,7 @@ describe('finer permissions', () => {
   });
 
   it('lists each area’s broad and finer names for its page', () => {
-    expect(CODE_PERMISSIONS).toEqual(['codes.manage', 'codes.view', 'codes.create', 'codes.disable']);
+    expect(CODE_PERMISSIONS).toEqual(['codes.manage', 'codes.view', 'codes.create', 'codes.disable', 'codes.reveal']);
     expect(ITEM_PERMISSIONS).toEqual(['shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete']);
     expect(EVENT_PERMISSIONS).toContain('events.gift_goals');
   });

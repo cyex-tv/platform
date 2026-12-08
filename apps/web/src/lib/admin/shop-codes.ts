@@ -1,5 +1,7 @@
 // What the shop admin's code batches say about themselves, pure so it is tested (ADR 0016, ADR 0047).
 
+import { siteUrl } from '$lib/api';
+
 type Batch = {
   codeCount: number;
   usesPerCode: number;
@@ -37,26 +39,89 @@ export function batchUsage(b: Pick<Batch, 'codeCount' | 'usesPerCode' | 'redempt
 
 /** The generator's readable alphabet, as the API's: no 0, 1, I, L or O. */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-export const LENGTH_MIN = 8;
-export const LENGTH_MAX = 32;
+/** A code, generated or typed, is one string of 6 to 12 characters (ADR 0059); a prefix counts in it. */
+export const LENGTH_MIN = 6;
+export const LENGTH_MAX = 12;
+export const LENGTH_DEFAULT = 10;
+/** Random characters a generated code keeps whatever its prefix, so the longest prefix is 6. */
+export const RANDOM_MIN = 6;
+export const PREFIX_MAX = LENGTH_MAX - RANDOM_MIN;
+/** Random characters after a prefix by default (the API's own default, ADR 0059). */
+export const RANDOM_AFTER_PREFIX = 8;
+/** The length a code gets by default: 10 without a prefix, else the prefix and 8 random characters, up to 12. */
+export const defaultLength = (prefixLength: number): number => (prefixLength ? Math.min(LENGTH_MAX, prefixLength + RANDOM_AFTER_PREFIX) : LENGTH_DEFAULT);
 
-/** What a generated code looks like, for the form's preview: `PREFIX-XXXX-XXXX-XXXX`. */
-export function codeShape(prefix: string, length: number): string {
-  const n = Math.max(0, Math.min(LENGTH_MAX, Math.floor(length) || 0));
-  const body = 'X'.repeat(n).match(/.{1,4}/g)?.join('-') ?? '';
-  const p = prefix.trim().toUpperCase();
-  return p ? `${p}-${body}` : body;
+/** A length dragged or typed, made whole and kept between 6 and 12. */
+export const clampLength = (n: number): number => (Number.isFinite(n) ? Math.max(LENGTH_MIN, Math.min(LENGTH_MAX, Math.round(n))) : LENGTH_DEFAULT);
+
+/** Fills `out` with random bytes: the browser's (and node's) crypto. */
+export type RandomBytes = (out: Uint8Array<ArrayBuffer>) => Uint8Array;
+const cryptoBytes: RandomBytes = (out) => globalThis.crypto.getRandomValues(out);
+
+/**
+ * An example of what the generator makes, for the creator's preview: the prefix, then random characters from
+ * the alphabet up to `length`. The real codes are made by the server when the batch is created. Bytes of 248
+ * and over are drawn again (248 = 8 × 31), so every character is equally likely.
+ */
+export function exampleCode(prefix: string, length: number, random: RandomBytes = cryptoBytes): string {
+  const p = prefix.trim().toUpperCase().slice(0, PREFIX_MAX);
+  const n = Math.max(0, clampLength(length) - p.length);
+  let out = '';
+  while (out.length < n) {
+    for (const b of random(new Uint8Array(n * 2))) {
+      if (b >= 248) continue;
+      out += CODE_ALPHABET[b % 31];
+      if (out.length === n) break;
+    }
+  }
+  return p + out;
 }
 
-/** Random bits in a generated code of `length` characters. */
-export function codeBits(length: number): number {
-  return Math.floor(length * Math.log2(CODE_ALPHABET.length));
+/** The link that shares a code: /redeem?code=XXXX on the site's own address (PUBLIC_SITE_URL). Opening it fills the code in; nothing is redeemed until Redeem is pressed. */
+export function redeemLink(code: string, origin: string = siteUrl()): string {
+  return `${origin.replace(/\/+$/, '')}/redeem?code=${encodeURIComponent(code.trim())}`;
 }
 
-/** A custom code as staff type it: upper case; null when it isn't 4 to 32 letters, digits or dashes. */
+/** A code cut into groups for reading it out (10 -> 5 5, 12 -> 4 4 4, 6 -> 3 3). Only for showing: the code has no spaces or dashes. */
+export function codeGroups(code: string): string[] {
+  const n = code.length;
+  if (n <= 5) return [code];
+  const size = n % 4 === 0 ? 4 : n % 5 === 0 ? 5 : n % 3 === 0 ? 3 : 4;
+  const out: string[] = [];
+  for (let i = 0; i < n; i += size) out.push(code.slice(i, i + size));
+  return out;
+}
+
+/** Random bits in a generated code of `length` characters after a prefix of `prefixLength`. */
+export function codeBits(length: number, prefixLength = 0): number {
+  return Math.floor(Math.max(0, length - prefixLength) * Math.log2(CODE_ALPHABET.length));
+}
+
+/** A custom code as staff type it, upper-cased; null unless it is 6 to 12 letters and digits, one string. */
 export function customCode(raw: string): string | null {
   const c = raw.trim().toUpperCase();
-  return /^[A-Z0-9-]{4,32}$/.test(c) && c.replace(/-/g, '').length >= 4 ? c : null;
+  return /^[A-Z0-9]{6,12}$/.test(c) ? c : null;
+}
+
+/** What is wrong with a typed code, saying how to fix it; null when it is fine. `live`: only what typing more can't fix. */
+export function customProblem(raw: string, live = false): string | null {
+  const c = raw.trim().toUpperCase();
+  if (!c) return live ? null : 'Type a code, or untick “Use my own code” to generate them.';
+  if (/[\s-]/.test(c)) return 'Take out spaces and dashes: a code is one string.';
+  const bad = [...new Set(c.replace(/[A-Z0-9]/g, ''))];
+  if (bad.length) return `Take out ${bad.map((x) => `“${x}”`).join(' ')}. Use letters A to Z and digits only.`;
+  if (c.length > LENGTH_MAX) return `Make it ${LENGTH_MAX} characters or shorter.`;
+  if (c.length < LENGTH_MIN) return live ? null : `Make it at least ${LENGTH_MIN} characters long.`;
+  return null;
+}
+
+/** What is wrong with a prefix for codes of `length` characters; null when it is fine (empty is fine). */
+export function prefixProblem(raw: string, length: number): string | null {
+  const p = raw.trim();
+  if (!/^[A-Za-z0-9]*$/.test(p)) return 'Use letters and digits only.';
+  if (p.length > PREFIX_MAX) return `Keep the prefix to ${PREFIX_MAX} characters.`;
+  if (p.length + RANDOM_MIN > length) return `Make the codes ${p.length + RANDOM_MIN} characters or longer: a prefix leaves ${RANDOM_MIN} random ones.`;
+  return null;
 }
 
 /** "30 days", "1 day". */
@@ -121,39 +186,4 @@ export function codesCsv(b: CsvBatch, codes: readonly string[]): string {
   const head = ['code', 'batch', 'batch_id', 'gives', 'uses_per_code', 'starts_at', 'expires_at', 'checkout'];
   const rows = codes.map((c) => [c, b.name, b.id, givesText(b), b.usesPerCode, b.startsAt ?? '', b.expiresAt ?? '', b.requiresCheckout ? 'yes' : 'no']);
   return `${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
-}
-
-// The make-a-batch form in two steps: what the codes give, then how they look, how often they
-// work and when. Each field belongs to one step; a step's mistakes show once that step was tried.
-export const BATCH_STEPS = [
-  { label: 'What it grants', fields: ['name', 'days', 'gives', 'price'] },
-  { label: 'Limits and dates', fields: ['own', 'prefix', 'amount', 'length', 'uses', 'maxUses', 'perAccount', 'starts', 'expires', 'note'] },
-] as const;
-/** The fields behind the collapsed "Code format" line: a mistake in one opens it. */
-export const FORMAT_FIELDS: readonly string[] = ['own', 'prefix', 'amount', 'length'];
-
-type Problems = Record<string, string | null>;
-
-/** Which step a field is on (the last one for a field nobody listed, so it is never skipped). */
-export function stepOf(field: string): number {
-  const i = BATCH_STEPS.findIndex((s) => (s.fields as readonly string[]).includes(field));
-  return i < 0 ? BATCH_STEPS.length - 1 : i;
-}
-
-/** The mistakes to show: only those on steps already tried (Next or Create pressed there). */
-export function shownProblems<T extends Problems>(all: T, tried: readonly boolean[]): T {
-  return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, tried[stepOf(k)] ? v : null])) as T;
-}
-
-/** The first step with a mistake up to and including `upTo`, or -1 when they are all fine. */
-export function firstBadStep(all: Problems, upTo = BATCH_STEPS.length - 1): number {
-  for (let i = 0; i <= upTo; i++) if (Object.entries(all).some(([k, v]) => v && stepOf(k) === i)) return i;
-  return -1;
-}
-
-/** The collapsed "Code format" line: the shape, how many, and how hard to guess. */
-export function formatLine(custom: boolean, shape: string, amount: number, length: number): string {
-  if (custom) return `${shape} · one code, typed by you`;
-  const n = Number.isFinite(amount) && amount > 0 ? amount : 0;
-  return `${shape} · ${n === 1 ? '1 code' : `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} codes`} · ${codeBits(length || 0)} random bits each`;
 }

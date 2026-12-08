@@ -3391,6 +3391,7 @@
           "code_taken",
           "bad_custom_code",
           "bad_length",
+          "reveal_unavailable",
           "bad_max_uses",
           "bad_account_limit",
           "bad_days",
@@ -4486,7 +4487,7 @@
             "code": "bad_prefix",
             "group": "Codes",
             "meaning": "Invalid prefix.",
-            "when": "Prefixes must be 1 to 12 letters or digits."
+            "when": "Prefixes are up to 6 letters or digits and leave a generated code at least 6 random characters."
           },
           {
             "code": "bad_uses",
@@ -4522,13 +4523,19 @@
             "code": "bad_custom_code",
             "group": "Codes",
             "meaning": "Invalid custom code.",
-            "when": "A custom code must be 4 to 32 letters, digits or dashes, and needs a count of 1."
+            "when": "A custom code must be 6 to 12 letters or digits (one string, no spaces or dashes), and needs a count of 1."
           },
           {
             "code": "bad_length",
             "group": "Codes",
             "meaning": "Code length is out of range.",
-            "when": "Generated codes have 8 to 32 random characters."
+            "when": "Codes have 6 to 12 characters, a prefix included."
+          },
+          {
+            "code": "reveal_unavailable",
+            "group": "Codes",
+            "meaning": "Codes can't be shown.",
+            "when": "Revealing a batch's codes (`codes.reveal`) while the server has no codes key configured (503)."
           },
           {
             "code": "bad_max_uses",

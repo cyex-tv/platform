@@ -64,6 +64,9 @@ pub struct AppState {
     /// Who shows most in a public activity feed (`top_people::activity_top_actors`), kept after
     /// the feed's own visibility checks. Public data. Off like `trending_ranks`.
     pub top_actors: Arc<crate::short_cache::ShortCache<Vec<cyex_tv_shared::model::PersonCount>>>,
+    /// The server key new generated redeem codes are sealed with, so staff with `codes.reveal`
+    /// can see them again (ADR 0059). `None`: codes are made as before and can't be revealed.
+    pub codes_key: Option<Arc<crate::codes_key::CodesKey>>,
 }
 
 impl AppState {
@@ -89,6 +92,7 @@ impl AppState {
             quick_searches: Arc::default(),
             trending_ranks: Arc::default(),
             top_actors: Arc::default(),
+            codes_key: None,
         }
     }
 
@@ -180,6 +184,11 @@ impl AppState {
 
     pub fn with_imports(mut self, imports: crate::import::Imports) -> Self {
         self.imports = Arc::new(imports);
+        self
+    }
+
+    pub fn with_codes_key(mut self, key: crate::codes_key::CodesKey) -> Self {
+        self.codes_key = Some(Arc::new(key));
         self
     }
 

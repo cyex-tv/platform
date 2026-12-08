@@ -15,8 +15,12 @@
   // only, a lit plate otherwise): its neon burns brighter once the field holds a whole code, it
   // gives a short shake at a wrong one, and it turns once and flashes when a code gives something;
   // the answer's tick and rows settle in with it. Under reduced motion only the light changes.
-  import { onDestroy } from 'svelte';
+  // A code can be shared as a link, /redeem?code=XXXX (ADR 0059): the code goes into this tab's sessionStorage
+  // and out of the address at once, and fills the field. Nothing is redeemed until Redeem is pressed; signing in
+  // comes back to plain /redeem and the field fills again from storage; a redeem that worked forgets it.
+  import { onDestroy, onMount } from 'svelte';
   import { page } from '$app/state';
+  import { replaceState } from '$app/navigation';
   import { ApiError, gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
@@ -30,7 +34,7 @@
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
-  import { lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, tidyCode } from '$lib/shop/shop';
+  import { forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
   import { openPaddle } from '$lib/shop/paddle';
   import { openPolar, type PolarEvent } from '$lib/shop/polar';
   import { watchTrial } from '$lib/shop/trial';
@@ -42,6 +46,20 @@
   import Mark from '$lib/components/Mark.svelte';
 
   let code = $state('');
+
+  // A shared link's code: kept for this tab, taken out of the address, and put in the field. Never sent on its own.
+  const linkCode = $derived(page.url.searchParams.get('code'));
+  $effect(() => {
+    if (linkCode === null) return;
+    code = keepSharedCode(linkCode);
+    const url = new URL(page.url);
+    url.searchParams.delete('code');
+    replaceState(url, page.state);
+  });
+  // Back from signing in (or a reload): the kept code fills an empty field.
+  onMount(() => {
+    if (!code) code = sharedCode();
+  });
   let busy = $state(false);
   let problem = $state<string | null>(null);
   let result = $state<RedeemCodeMutation['redeemCode'] | null>(null);
@@ -101,6 +119,7 @@
       result = (await gql(REDEEM_CODE, { code: normalised, idempotencyKey: keys.key(normalised) })).redeemCode;
       keys.done();
       code = '';
+      forgetSharedCode();
       pay = 'idle';
       if (result.checkout?.provider === 'polar') {
         trialClosed = false;
