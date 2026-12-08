@@ -33,6 +33,19 @@ async function redeem() {
   await screen.findByText('Start your free trial');
 }
 
+describe('a code that can not be one', () => {
+  it('says too long for 80 characters, too short for 3', async () => {
+    render(Page);
+    await fireEvent.input(screen.getByLabelText('Code'), { target: { value: 'A'.repeat(80) } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/too long/);
+    await fireEvent.input(screen.getByLabelText('Code'), { target: { value: 'ABC' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/too short/);
+    expect(gql).not.toHaveBeenCalled();
+  });
+});
+
 describe('redeeming a free-trial code', () => {
   it('explains the trial first and opens nothing', async () => {
     render(Page);

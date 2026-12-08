@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import {
-  centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, plausibleCode, price,
+  centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, codeProblem, plausibleCode, price,
   redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput,
 } from './shop';
 
@@ -43,6 +43,13 @@ describe('redeem codes', () => {
     expect(normaliseCode(' Sample Code 0001 ')).toBe('SAMPLECODE0001');
     expect(normaliseCode('SAMPLE–CODE—0001')).toBe('SAMPLECODE0001');
     expect(normaliseCode('sample\t code\n0001')).toBe('SAMPLECODE0001');
+  });
+  it('names the real problem with a code', () => {
+    expect(codeProblem('')).toBe('Enter a code.');
+    expect(codeProblem('ABC')).toMatch(/too short/);
+    expect(codeProblem('A'.repeat(80))).toMatch(/too long/);
+    expect(codeProblem('SAMPLE_CODE')).toMatch(/letters and numbers/);
+    expect(codeProblem('SAMPLECODE0001')).toBeNull();
   });
   it('knows a plausible code', () => {
     expect(plausibleCode('SAMPLECODE0001')).toBe(true);

@@ -33,9 +33,21 @@ export function normaliseCode(raw: string): string {
   return raw.toUpperCase().replace(/[\s\-‐-―−]/g, '');
 }
 
+export const CODE_MIN = 6;
+export const CODE_MAX = 64;
+
 /** Whether a normalised code can be a code at all: letters and digits, 6 to 64 of them. */
 export function plausibleCode(normalised: string): boolean {
-  return /^[A-Z0-9]{6,64}$/.test(normalised);
+  return new RegExp(`^[A-Z0-9]{${CODE_MIN},${CODE_MAX}}$`).test(normalised);
+}
+
+/** Why a normalised code can't be one (null when it can): the message names the real problem. */
+export function codeProblem(normalised: string): string | null {
+  if (!normalised) return 'Enter a code.';
+  if (plausibleCode(normalised)) return null;
+  if (normalised.length < CODE_MIN) return 'That code is too short. Check for typos and try again.';
+  if (normalised.length > CODE_MAX) return `That code is too long. Codes are up to ${CODE_MAX} characters.`;
+  return 'Codes use only letters and numbers. Check for typos and try again.';
 }
 
 /** A code as shown while typing: upper case, spaces turned into dashes. Nothing is dropped. */

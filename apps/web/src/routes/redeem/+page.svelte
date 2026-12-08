@@ -34,7 +34,7 @@
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
-  import { forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
+  import { codeProblem, forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
   import { openPaddle } from '$lib/shop/paddle';
   import { openPolar, type PolarEvent } from '$lib/shop/polar';
   import { watchTrial } from '$lib/shop/trial';
@@ -118,7 +118,7 @@
     trial = null;
     stopWatch?.();
     if (!ready) {
-      problem = normalised ? 'That code is too short. Check for typos and try again.' : 'Enter a code.';
+      problem = codeProblem(normalised);
       input?.focus();
       return;
     }
