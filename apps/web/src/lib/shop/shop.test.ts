@@ -61,6 +61,21 @@ describe('redeem codes', () => {
   it('tidies what is typed without losing characters', () => {
     expect(tidyCode('sample code  0001')).toBe('SAMPLE-CODE-0001');
   });
+  it('turns blank input into nothing, not a dash, and drops leading blanks', () => {
+    expect(tidyCode('   ')).toBe('');
+    expect(tidyCode(' 	 ')).toBe('');
+    expect(tidyCode('  abc')).toBe('ABC');
+  });
+  it('reads full-width letters and digits as plain ones', () => {
+    expect(tidyCode('ａｂｃ１２３')).toBe('ABC123');
+    expect(normaliseCode('ＡＢＣ１２３ｘ')).toBe('ABC123X');
+    expect(codeProblem(normaliseCode('ＳＡＭＰＬＥ１２３'))).toBeNull();
+  });
+  it('a long paste is kept whole and judged as too long', () => {
+    expect(tidyCode('A'.repeat(200))).toHaveLength(200);
+    expect(codeProblem('A'.repeat(65))).toMatch(/up to 64/);
+    expect(codeProblem('A'.repeat(64))).toBeNull();
+  });
 });
 
 describe('error messages', () => {

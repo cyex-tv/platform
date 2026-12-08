@@ -28,9 +28,9 @@ export function centsText(cents: number): string {
   return `${Math.floor(cents / 100)},${String(cents % 100).padStart(2, '0')}`;
 }
 
-/** A code as the API wants it: upper case, no spaces, no dashes (case, spaces and dashes don't matter). */
+/** A code as the API wants it: upper case, no spaces, no dashes (case, spaces and dashes don't matter; full-width letters count as plain ones). */
 export function normaliseCode(raw: string): string {
-  return raw.toUpperCase().replace(/[\s\-‐-―−]/g, '');
+  return raw.normalize('NFKC').toUpperCase().replace(/[\s\-‐-―−]/g, '');
 }
 
 export const CODE_MIN = 6;
@@ -50,9 +50,10 @@ export function codeProblem(normalised: string): string | null {
   return `That code is too long. Codes are up to ${CODE_MAX} characters.`;
 }
 
-/** A code as shown while typing: upper case, spaces turned into dashes. Nothing is dropped. */
+/** A code as shown while typing: full-width letters made plain, upper case, spaces turned into dashes. Nothing but blank space is dropped. */
 export function tidyCode(raw: string): string {
-  return raw.toUpperCase().replace(/\s+/g, '-').replace(/-{2,}/g, '-');
+  if (!raw.trim()) return '';
+  return raw.normalize('NFKC').toUpperCase().replace(/^\s+/, '').replace(/\s+/g, '-').replace(/-{2,}/g, '-');
 }
 
 // A code from a shared link (/redeem?code=, ADR 0059) waits in this tab's sessionStorage, out of the address,
@@ -61,7 +62,7 @@ const SHARED_CODE = 'cyexRedeemCode';
 
 /** Keeps a shared code for this tab, tidied like a typed one; returns it. */
 export function keepSharedCode(raw: string): string {
-  const code = tidyCode(raw.trim().slice(0, 80));
+  const code = tidyCode(raw.trim());
   try {
     sessionStorage.setItem(SHARED_CODE, code);
   } catch {

@@ -294,8 +294,12 @@
           <form class="ticket form" class:ready={ready && !locked && !problem} class:wrong={!!problem} class:locked onsubmit={submit} novalidate>
             <div class="tk-main">
               <p class="tk-kicker"><Mark size={18} lit="middle" /><label class="rl" for="redeem-code">Code</label></p>
-              <input id="redeem-code" class="tk-code" bind:this={input} value={code} oninput={(e) => (code = tidyCode(e.currentTarget.value))} autocomplete="off" autocapitalize="characters"
-                spellcheck="false" maxlength="80" placeholder="K7QX9MPA" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
+              <input id="redeem-code" class="tk-code" bind:this={input} value={code} oninput={(e) => {
+                code = tidyCode(e.currentTarget.value);
+                // Blank input tidies to '' (no change for the state): the field itself must drop it.
+                if (e.currentTarget.value !== code) e.currentTarget.value = code;
+              }} autocomplete="off" autocapitalize="characters"
+                spellcheck="false" placeholder="K7QX9MPA" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
               {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">Items will be added to {clean(me.identities[0]?.displayName) || 'your account'} immediately.</p>{/if}
             </div>
             <div class="tk-stub">
