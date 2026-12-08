@@ -64,8 +64,9 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       p('users.restrict_uploads', 'Restrict uploads', 'Temporarily or permanently prevent a user from uploading emotes.'),
       p('users.restrict_tickets', 'Restrict reports', 'Temporarily or permanently prevent a user from filing reports and tickets.'),
+      p('users.restrict_bug_reports', 'Restrict bug reports', 'Temporarily or permanently prevent a user from sending bug reports.'),
       p('users.block', 'Block accounts', 'Block a user from signing in and end all active sessions.'),
-      p('users.restrict', 'All restrictions', 'Includes all moderation restrictions: restrict uploads, restrict reports, and block accounts.'),
+      p('users.restrict', 'All restrictions', 'Includes all moderation restrictions: restrict uploads, restrict reports, restrict bug reports, and block accounts.'),
       p('avatars.remove', 'Remove profile pictures', "Remove a user’s custom profile picture. Its file is deleted and the user gets a short note."),
       p('avatars.restrict', 'Restrict picture uploads', 'Temporarily or permanently prevent a user from uploading custom profile pictures.'),
     ],
@@ -76,6 +77,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       p('reports.file', 'File reports', 'Report emotes and open tickets. Granted to everyone through the User role; deny on a higher role to revoke it for members of that role.'),
       p('reports.manage', 'Manage reports', 'View the report queue and dismiss or act on reports.'),
+    ],
+  },
+  {
+    id: 'bugs',
+    label: 'Bug reports',
+    items: [
+      p('bugs.view', 'View bug reports', 'See the bug report queue and every report people sent. View only.'),
+      p('bugs.manage', 'Manage bug reports', 'Assign bug reports, set their priority and mark them done or closed. Includes seeing them. The accounts holding it can be assigned reports.'),
     ],
   },
   {
@@ -223,6 +232,7 @@ export const USER_PAGE_PERMISSIONS = [
   'users.restrict',
   'users.restrict_uploads',
   'users.restrict_tickets',
+  'users.restrict_bug_reports',
   'users.block',
   'users.sessions',
   'users.notes',

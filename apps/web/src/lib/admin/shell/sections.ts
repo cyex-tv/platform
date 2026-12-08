@@ -6,7 +6,7 @@ import type { RailGroup } from '$lib/shell/rail';
 import { markCurrent } from '$lib/shell/rail';
 import { CODE_PERMISSIONS, EVENT_PERMISSIONS, ITEM_PERMISSIONS, USER_PAGE_PERMISSIONS } from '../permissions';
 
-export type CountKey = 'review' | 'reports' | 'items' | 'orders' | 'codes';
+export type CountKey = 'review' | 'reports' | 'bugs' | 'items' | 'orders' | 'codes';
 export type Counts = Partial<Record<CountKey, number>>;
 export type Section = {
   href: string;
@@ -33,6 +33,7 @@ export const SECTIONS: SectionGroup[] = [
     items: [
       { href: '/admin/review', label: 'Review', icon: 'inbox', text: 'Pending emote uploads, subscribers first.', any: ['emotes.review', 'emotes.review_personal'], count: 'review', urgent: true },
       { href: '/admin/reports', label: 'Reports', icon: 'flag', text: 'Open reports grouped by emote. Dismiss or take down.', any: TICKETS, count: 'reports', urgent: true },
+      { href: '/admin/bugs', label: 'Bug reports', icon: 'bug', text: 'Bugs people reported. Assign, prioritise and close them.', any: ['bugs.view', 'bugs.manage'], count: 'bugs', urgent: true },
     ],
   },
   {

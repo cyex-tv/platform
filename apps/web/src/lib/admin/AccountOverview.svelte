@@ -12,7 +12,7 @@
   import { platformName } from '$lib/shell/account';
   import AccountKarma from './AccountKarma.svelte';
   import Box from './ui/Box.svelte';
-  import { HOLDS, timeLeft } from './restrictions';
+  import { HOLDS, holdOn, holdUntil, timeLeft } from './restrictions';
   import type { Status } from './Restrictions.svelte';
 
   type Props = {
@@ -60,9 +60,8 @@
   const held = $derived(
     status
       ? HOLDS.flatMap((h) => {
-          const on = h.kind === 'UPLOADS' ? status.uploadsBlocked : h.kind === 'TICKETS' ? status.ticketsBlocked : status.blocked;
-          const end = h.kind === 'UPLOADS' ? status.uploadsBlockedUntil : h.kind === 'TICKETS' ? status.ticketsBlockedUntil : status.blockedUntil;
-          return on ? [{ label: h.label, left: end ? `ends in ${timeLeft(Date.parse(end) - now)}` : 'permanent' }] : [];
+          const end = holdUntil(status, h.kind);
+          return holdOn(status, h.kind) ? [{ label: h.label, left: end ? `ends in ${timeLeft(Date.parse(end) - now)}` : 'permanent' }] : [];
         })
       : [],
   );

@@ -21,9 +21,11 @@ export const USER_DETAILS = graphql(`
     accountStatus(accountId: $accountId) @include(if: $status) {
       uploadsBlocked
       ticketsBlocked
+      bugReportsBlocked
       blocked
       uploadsBlockedUntil
       ticketsBlockedUntil
+      bugReportsBlockedUntil
       blockedUntil
     }
     accountRoles(accountId: $accountId) @include(if: $roles) {
@@ -59,9 +61,11 @@ export const PLACE_RESTRICTION = graphql(`
     placeRestriction(accountId: $accountId, input: $input) {
       uploadsBlocked
       ticketsBlocked
+      bugReportsBlocked
       blocked
       uploadsBlockedUntil
       ticketsBlockedUntil
+      bugReportsBlockedUntil
       blockedUntil
     }
   }
@@ -72,9 +76,11 @@ export const LIFT_RESTRICTION = graphql(`
     liftRestriction(accountId: $accountId, kind: $kind, reason: $reason) {
       uploadsBlocked
       ticketsBlocked
+      bugReportsBlocked
       blocked
       uploadsBlockedUntil
       ticketsBlockedUntil
+      bugReportsBlockedUntil
       blockedUntil
     }
   }

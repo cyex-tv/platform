@@ -49,6 +49,9 @@ pub const REPORTS_MANAGE: &str = "reports.manage";
 pub const USERS_RESTRICT_UPLOADS: &str = "users.restrict_uploads";
 /// Stop an account from filing reports and tickets (part of `users.restrict`).
 pub const USERS_RESTRICT_TICKETS: &str = "users.restrict_tickets";
+/// Stop an account from filing bug reports, for a time or for good (part of `users.restrict`,
+/// ADR 0062).
+pub const USERS_RESTRICT_BUG_REPORTS: &str = "users.restrict_bug_reports";
 /// Block an account outright: no sign-in, sessions ended (part of `users.restrict`).
 pub const USERS_BLOCK: &str = "users.block";
 /// See where an account is signed in.
@@ -179,6 +182,13 @@ pub const ROLES_LIMITS: &str = "roles.limits";
 /// Run the AVIF backfill (part of `roles.manage`). Audited.
 pub const SITE_BACKFILL: &str = "site.backfill";
 
+// Bug reports (ADR 0062). No role gets them by a migration; the owners add them.
+
+/// See the bug report queue and every report.
+pub const BUGS_VIEW: &str = "bugs.view";
+/// Assign bug reports and set their status and priority; also sees them (`bugs.view`). Audited.
+pub const BUGS_MANAGE: &str = "bugs.manage";
+
 // Everyday permissions (ADR 0010, amendment 2026/11/22). The built-in User role allows them, so
 // every account has them until a more senior role denies them (a "Muted" role, say).
 
@@ -271,6 +281,9 @@ pub const ALL: &[&str] = &[
     SETS_CAPACITY,
     ROLES_LIMITS,
     SITE_BACKFILL,
+    USERS_RESTRICT_BUG_REPORTS,
+    BUGS_VIEW,
+    BUGS_MANAGE,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

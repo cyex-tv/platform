@@ -3226,6 +3226,7 @@
           "owner_protected",
           "owner_only",
           "bad_request",
+          "invalid_input",
           "rate_limited",
           "locked_out",
           "too_many",
@@ -3443,6 +3444,9 @@
           "bad_report_action",
           "not_open",
           "tickets_blocked",
+          "bug_reports_blocked",
+          "bug_report_too_soon",
+          "invalid_assignee",
           "api_key_invalid",
           "api_key_read_only",
           "too_many_api_keys",
@@ -3542,6 +3546,12 @@
             "group": "General",
             "meaning": "Couldn't read the request.",
             "when": "A `GET /v1/gql` whose `variables` or `extensions` parameter isn't valid JSON (400)."
+          },
+          {
+            "code": "invalid_input",
+            "group": "General",
+            "meaning": "A field is empty, too short or too long.",
+            "when": "`reportBug` with a summary under 3 or over 120 characters or details over 4.000, or `updateBugReport` and `bugReports` with values that contradict each other or name nothing (400)."
           },
           {
             "code": "rate_limited",
@@ -4844,6 +4854,24 @@
             "group": "Reports",
             "meaning": "You can't file reports.",
             "when": "The account is restricted from filing reports."
+          },
+          {
+            "code": "bug_reports_blocked",
+            "group": "Reports",
+            "meaning": "You can't send bug reports.",
+            "when": "`reportBug` while the account is restricted from filing bug reports (403, ADR 0062). The message says until when."
+          },
+          {
+            "code": "bug_report_too_soon",
+            "group": "Reports",
+            "meaning": "You sent a bug report a moment ago.",
+            "when": "`reportBug` less than 10 minutes after the account's last bug report (429, with Retry-After). The message says how many minutes are left."
+          },
+          {
+            "code": "invalid_assignee",
+            "group": "Reports",
+            "meaning": "That account can't be assigned bug reports.",
+            "when": "`updateBugReport` with an `assigneeId` that doesn't hold `bugs.view` or `bugs.manage` (400)."
           },
           {
             "code": "api_key_invalid",

@@ -21,6 +21,7 @@
   import { notificationsHref } from '$lib/profile/rows';
   import { leave } from './signout';
   import { theme, toggleTheme } from './theme.svelte';
+  import { reportABug } from './bug-report.svelte';
   import { whatsNew } from '$lib/changelog/seen.svelte';
   import { openUpload } from '$lib/upload/upload.svelte';
 
@@ -114,6 +115,8 @@
       {#if me}<hr />{/if}
     {/if}
     {#if touch}
+    <!-- The header's bug button is an icon on desktop; phones list it here. -->
+    <button type="button" role={item} aria-haspopup="dialog" onclick={() => { onpick?.(); reportABug(!!me, path + page.url.search); }}><Icon name="bug" /><span>Report a bug</span></button>
     <button type="button" class="theme-row" role={item} onclick={toggleTheme} aria-label={theme.light ? 'Theme: light. Switch to dark' : 'Theme: dark. Switch to light'}>
       <Icon name={theme.light ? 'sun' : 'moon'} /><span>Theme</span><span class="value">{theme.light ? 'Light' : 'Dark'}</span>
     </button>

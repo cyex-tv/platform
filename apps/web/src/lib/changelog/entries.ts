@@ -15,6 +15,13 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-08-bug-reports',
+    date: '2026-12-08',
+    title: 'Report a bug',
+    items: ['Found something broken? The bug button in the header sends a short report with the page you were on, once every 10 minutes.'],
+    staff: ['Admin has a new Bug reports section to assign, prioritise and close them, and Bug reports can be restricted per account like uploads.'],
+  },
+  {
     id: '2026-12-08-subscriber-months',
     date: '2026-12-08',
     title: 'Month badges from day one',

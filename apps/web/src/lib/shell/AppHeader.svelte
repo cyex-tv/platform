@@ -6,7 +6,7 @@
   // plain words (Emotes; signed in also Shop, Subscription for subscribers and Admin for staff:
   // nav.ts; the current one bold, no bar or fill); everything else sits together on the right:
   // the search field, which is the search itself (HeaderSearch: results drop down under it, no
-  // popup), Upload (signed in) or Sign in, the theme toggle, the notification bell and the
+  // popup), Upload (signed in) or Sign in, Report a bug (an icon: the sign-in pop-up when signed out), the theme toggle, the notification bell and the
   // AccountMenu (avatar and painted name). "/" outside a field
   // focuses the search (a page's own field marked data-page-search takes it instead); no hint.
   // 720px and narrower: the mark, a search button that turns the bar into the field (no
@@ -34,6 +34,7 @@
   import { headerSearch } from './search.svelte';
   import { whatsNew } from '$lib/changelog/seen.svelte';
   import { openUpload } from '$lib/upload/upload.svelte';
+  import { reportABug } from './bug-report.svelte';
 
   let { account = $bindable(false) }: { account?: boolean } = $props();
 
@@ -45,6 +46,8 @@
   const links = $derived(headerLinks(me, isAdmin(me)));
   // Back to where you were after signing in (the sign-in page itself sends you to /me).
   const signin = $derived(path === '/signin' ? '/signin' : `/signin?back=${encodeURIComponent(path)}`);
+
+  const reportBug = () => reportABug(!!me, path + page.url.search);
 
   // Keep the unread count fresh while signed in (the bell and the toasts read it).
   $effect(() => (me ? watchInbox() : undefined));
@@ -115,6 +118,7 @@
         <!-- Not known yet: a neutral slot while the first answer is on its way. -->
         <span class="hb-hold" aria-hidden="true"></span>
       {/if}
+      <IconButton icon="bug" label="Report a bug" aria-haspopup={me ? 'dialog' : undefined} data-testid="header-bug" onclick={reportBug} />
       <ThemeToggle />
       {#if me}<NotificationBell />{/if}
       <AccountMenu bind:open={account} />

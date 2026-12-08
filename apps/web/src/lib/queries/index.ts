@@ -35,3 +35,4 @@ export * from './avatars';
 export * from './admin';
 export * from './subscription';
 export * from './campaigns';
+export * from './bugs';

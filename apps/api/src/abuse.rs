@@ -12,8 +12,9 @@
 //!   notified, open reports on it are closed, and the worker deletes the files and purges the CDN
 //!   (`files.delete`). All in one transaction, audited.
 //! - **Restrict:** staff stop an account from uploading (`users.restrict_uploads`), from filing
-//!   reports and tickets (`users.restrict_tickets`), or block it outright (`users.block`: no
-//!   sign-in, sessions ended); `users.restrict` does all three. Each restriction has a reason and
+//!   reports and tickets (`users.restrict_tickets`), from filing bug reports
+//!   (`users.restrict_bug_reports`, ADR 0062), or block it outright (`users.block`: no sign-in,
+//!   sessions ended); `users.restrict` does them all. Each restriction has a reason and
 //!   lasts for good or until a time; the API treats one whose time has passed as gone. Every one
 //!   placed or lifted is kept in `account_restrictions` and audited. The owner can't be
 //!   restricted, and nobody restricts an account whose highest role is at or above their own.
@@ -643,6 +644,7 @@ fn hold_of(kind: RestrictionKind) -> Hold {
     match kind {
         RestrictionKind::Uploads => Hold::Uploads,
         RestrictionKind::Tickets => Hold::Tickets,
+        RestrictionKind::BugReports => Hold::BugReports,
         RestrictionKind::Account => Hold::Account,
     }
 }
@@ -651,25 +653,28 @@ fn kind_of(hold: Hold) -> RestrictionKind {
     match hold {
         Hold::Uploads => RestrictionKind::Uploads,
         Hold::Tickets => RestrictionKind::Tickets,
+        Hold::BugReports => RestrictionKind::BugReports,
         Hold::Account => RestrictionKind::Account,
     }
 }
 
-/// The permission that places or lifts `hold`, besides `users.restrict` (which does all three).
+/// The permission that places or lifts `hold`, besides `users.restrict` (which does them all).
 fn permission_for(hold: Hold) -> &'static str {
     match hold {
         Hold::Uploads => permissions::USERS_RESTRICT_UPLOADS,
         Hold::Tickets => permissions::USERS_RESTRICT_TICKETS,
+        Hold::BugReports => permissions::USERS_RESTRICT_BUG_REPORTS,
         Hold::Account => permissions::USERS_BLOCK,
     }
 }
 
 /// Every permission that can see an account's restrictions.
-const SEE_RESTRICTIONS: [&str; 5] = [
+const SEE_RESTRICTIONS: [&str; 6] = [
     permissions::USERS_VIEW,
     permissions::USERS_RESTRICT,
     permissions::USERS_RESTRICT_UPLOADS,
     permissions::USERS_RESTRICT_TICKETS,
+    permissions::USERS_RESTRICT_BUG_REPORTS,
     permissions::USERS_BLOCK,
 ];
 
@@ -687,6 +692,8 @@ pub(crate) fn status_of(account: &accounts::Account) -> AccountStatus {
         uploads_blocked_until: account.restricted_until.map(views::time),
         blocked_until: account.blocked_until.map(views::time),
         tickets_blocked_until: account.tickets_blocked_until.map(views::time),
+        bug_reports_blocked: account.bug_reports_blocked_at.is_some(),
+        bug_reports_blocked_until: account.bug_reports_blocked_until.map(views::time),
     }
 }
 
@@ -781,6 +788,8 @@ fn snapshot(a: &accounts::Account) -> Value {
         "uploads_blocked_until": a.restricted_until.map(views::time),
         "tickets_blocked": a.tickets_blocked_at.is_some(),
         "tickets_blocked_until": a.tickets_blocked_until.map(views::time),
+        "bug_reports_blocked": a.bug_reports_blocked_at.is_some(),
+        "bug_reports_blocked_until": a.bug_reports_blocked_until.map(views::time),
         "blocked": a.blocked_at.is_some(),
         "blocked_until": a.blocked_until.map(views::time),
     })
@@ -1082,6 +1091,8 @@ pub async fn admin_account(
         uploads_blocked_until: account.restricted_until.map(views::time),
         blocked_until: account.blocked_until.map(views::time),
         tickets_blocked_until: account.tickets_blocked_until.map(views::time),
+        bug_reports_blocked: account.bug_reports_blocked_at.is_some(),
+        bug_reports_blocked_until: account.bug_reports_blocked_until.map(views::time),
     })
 }
 

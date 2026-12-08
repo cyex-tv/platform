@@ -120,6 +120,10 @@ pub struct Me {
     #[serde(default)]
     #[schema(required = false)]
     pub set_slots: SetSlots,
+    /// You can't file bug reports now (ADR 0062): the site says so before you write one.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub bug_reports_blocked: bool,
 }
 
 /// Emote slots unlocked by subscribed time (ADR 0057): 1.000 for everyone, 50 more the moment
@@ -2226,6 +2230,11 @@ pub struct AdminAccount {
     pub blocked_until: Option<String>,
     #[serde(default)]
     pub tickets_blocked_until: Option<String>,
+    /// No bug reports (ADR 0062).
+    #[serde(default)]
+    pub bug_reports_blocked: bool,
+    #[serde(default)]
+    pub bug_reports_blocked_until: Option<String>,
 }
 
 /// Something the platform tells you, such as a takedown of your emote.
@@ -2265,6 +2274,11 @@ pub struct AccountStatus {
     pub blocked_until: Option<String>,
     #[serde(default)]
     pub tickets_blocked_until: Option<String>,
+    /// No bug reports (ADR 0062).
+    #[serde(default)]
+    pub bug_reports_blocked: bool,
+    #[serde(default)]
+    pub bug_reports_blocked_until: Option<String>,
 }
 
 /// What a restriction stops.
@@ -2276,6 +2290,9 @@ pub enum RestrictionKind {
     Uploads,
     /// Filing reports and tickets (`users.restrict_tickets`).
     Tickets,
+    /// Filing bug reports (`users.restrict_bug_reports`, ADR 0062).
+    #[serde(rename = "bug_reports")]
+    BugReports,
     /// The whole account: no sign-in, sessions ended (`users.block`).
     Account,
 }

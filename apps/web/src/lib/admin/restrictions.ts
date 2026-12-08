@@ -1,4 +1,4 @@
-// Restrictions on an account (uploads, reports and tickets, the whole account), as the staff
+// Restrictions on an account (uploads, reports and tickets, bug reports, the whole account), as the staff
 // account page shows and places them. The API ends a timed one on its own.
 import type { RestrictionKind } from '$lib/gql/graphql';
 
@@ -7,8 +7,25 @@ export type HoldKind = `${RestrictionKind}`;
 export const HOLDS: { kind: HoldKind; label: string; stopped: string; hint: string; permission: string }[] = [
   { kind: 'UPLOADS', label: 'Uploads', stopped: 'Uploads restricted', hint: 'Can still sign in and manage emote sets.', permission: 'users.restrict_uploads' },
   { kind: 'TICKETS', label: 'Reports and tickets', stopped: 'Reports restricted', hint: 'Can’t report emotes or open tickets.', permission: 'users.restrict_tickets' },
+  { kind: 'BUG_REPORTS', label: 'Bug reports', stopped: 'Bug reports restricted', hint: 'Can’t send bug reports.', permission: 'users.restrict_bug_reports' },
   { kind: 'ACCOUNT', label: 'Whole account', stopped: 'Blocked', hint: 'Signs the user out everywhere and blocks sign-in.', permission: 'users.block' },
 ];
+
+/** What an account's status says about each hold: the flag and, for a timed one, when it ends. */
+export type HoldStatus = Partial<Record<'uploadsBlocked' | 'ticketsBlocked' | 'bugReportsBlocked' | 'blocked', boolean>> &
+  Partial<Record<'uploadsBlockedUntil' | 'ticketsBlockedUntil' | 'bugReportsBlockedUntil' | 'blockedUntil', string | null>>;
+
+const FIELDS: Record<HoldKind, readonly ['uploadsBlocked' | 'ticketsBlocked' | 'bugReportsBlocked' | 'blocked', 'uploadsBlockedUntil' | 'ticketsBlockedUntil' | 'bugReportsBlockedUntil' | 'blockedUntil']> = {
+  UPLOADS: ['uploadsBlocked', 'uploadsBlockedUntil'],
+  TICKETS: ['ticketsBlocked', 'ticketsBlockedUntil'],
+  BUG_REPORTS: ['bugReportsBlocked', 'bugReportsBlockedUntil'],
+  ACCOUNT: ['blocked', 'blockedUntil'],
+};
+
+/** Whether `kind` is on for this account now. */
+export const holdOn = (status: HoldStatus, kind: HoldKind): boolean => !!status[FIELDS[kind][0]];
+/** When `kind` ends, or null for no end (or not on). */
+export const holdUntil = (status: HoldStatus, kind: HoldKind): string | null | undefined => status[FIELDS[kind][1]];
 
 export type Duration = '1h' | '1d' | '7d' | '30d' | 'custom' | 'permanent';
 

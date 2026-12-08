@@ -13,6 +13,13 @@ describe('admin sections', () => {
     expect(rows(adminRail(only('emotes.takedown'), {}, '/admin'))).toEqual(['/admin', '/admin/reports']);
     expect(rows(adminRail(only('emotes.review'), {}, '/admin'))).toEqual(['/admin', '/admin/review', '/admin/reports']);
   });
+  it('lists Bug reports for bugs.view or bugs.manage, with its own count', () => {
+    for (const p of ['bugs.view', 'bugs.manage']) expect(rows(adminRail(only(p), {}, '/admin'))).toEqual(['/admin', '/admin/bugs']);
+    expect(rows(adminRail(only('reports.manage'), {}, '/admin'))).not.toContain('/admin/bugs');
+    const g = adminRail(only('bugs.view'), { bugs: 7 }, '/admin');
+    expect(g.flatMap((x) => x.items).find((i) => i.href === '/admin/bugs')).toMatchObject({ label: 'Bug reports', count: 7 });
+    expect(SECTIONS.find((s) => s.label === 'Tickets')?.items.find((i) => i.href === '/admin/bugs')).toMatchObject({ count: 'bugs', urgent: true });
+  });
   it('lists Campaigns for campaigns.manage only', () => {
     expect(rows(adminRail(only('campaigns.manage'), {}, '/admin'))).toEqual(['/admin', '/admin/campaigns']);
     expect(rows(adminRail(only('codes.manage'), {}, '/admin'))).not.toContain('/admin/campaigns');

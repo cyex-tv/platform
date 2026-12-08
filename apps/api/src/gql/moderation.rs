@@ -145,8 +145,9 @@ impl ModerationMutation {
     }
 
     /// Restrict an account with a reason, for good or `until` a time: no uploads
-    /// (`users.restrict_uploads`), no reports or tickets (`users.restrict_tickets`), or a full
-    /// block that ends its sessions (`users.block`); `users.restrict` does all three. A running
+    /// (`users.restrict_uploads`), no reports or tickets (`users.restrict_tickets`), no bug
+    /// reports (`users.restrict_bug_reports`), or a full block that ends its sessions
+    /// (`users.block`); `users.restrict` does them all. A running
     /// restriction of the same kind is replaced. The owner, and accounts whose highest role is at
     /// or above yours, are protected. Audited.
     async fn place_restriction(

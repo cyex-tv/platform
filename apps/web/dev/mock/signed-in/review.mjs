@@ -5,6 +5,7 @@ import { CLOSED_REPORTS, FILE_EMOTES, INSTANT_FLAG, KARMA, KARMA_EVENTS, NSFW_RE
 import { NOTES } from '../account.mjs';
 import { noteOff } from '../site.mjs';
 import { anyEmote, err } from '../sets.mjs';
+import { bugsWaiting } from '../bugs.mjs';
 import { reportedPicture, removePictureOf } from '../avatars.mjs';
 
 /** A report as the API answers it: a picture report names the picture its account shows now (null once none shows). */
@@ -41,6 +42,7 @@ export function signedInReview(op, body, v, ADMIN) {
           ...(v.review === false ? {} : { reviewQueue: { total: PENDING.length, counts: { personal: personalPending().length } } }),
           ...(v.personal ? { personalQueue: { total: personalPending().length } } : {}),
           reportQueue: { total: openReports().length },
+          ...(v.bugs ? { bugReportCounts: bugsWaiting() } : {}),
           globalSet: { id: GLOBAL.id },
         },
       };

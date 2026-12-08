@@ -24,6 +24,9 @@ pub struct Account {
     /// Can't file reports or tickets.
     pub tickets_blocked_at: Option<DateTime<Utc>>,
     pub tickets_blocked_until: Option<DateTime<Utc>>,
+    /// Can't file bug reports (ADR 0062).
+    pub bug_reports_blocked_at: Option<DateTime<Utc>>,
+    pub bug_reports_blocked_until: Option<DateTime<Utc>>,
     /// Set while a deletion is pending (with `deleted_at`): the account is hidden, and signing in
     /// before this time can restore it; after it, the worker erases it (ADR 0019).
     pub erase_after: Option<DateTime<Utc>>,
@@ -35,33 +38,42 @@ impl Account {
         self.deleted_at.is_some() && self.erase_after.is_some_and(|t| t > now)
     }
 
-    /// Any hold at all (uploads, tickets or the whole account).
+    /// Any hold at all (uploads, tickets, bug reports or the whole account).
     pub fn held(&self) -> bool {
         self.restricted_at.is_some()
             || self.blocked_at.is_some()
             || self.tickets_blocked_at.is_some()
+            || self.bug_reports_blocked_at.is_some()
     }
 }
 
-/// One of an account's three holds (migration `timed_restrictions`).
+/// One of an account's holds (migrations `timed_restrictions` and `bug_reports`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     /// No uploads (`restricted_at`).
     Uploads,
     /// No reports or tickets (`tickets_blocked_at`).
     Tickets,
+    /// No bug reports (`bug_reports_blocked_at`, ADR 0062).
+    BugReports,
     /// No sign-in, no sessions (`blocked_at`).
     Account,
 }
 
 impl Hold {
-    pub const ALL: [Hold; 3] = [Hold::Uploads, Hold::Tickets, Hold::Account];
+    pub const ALL: [Hold; 4] = [
+        Hold::Uploads,
+        Hold::Tickets,
+        Hold::BugReports,
+        Hold::Account,
+    ];
 
     /// The `account_restrictions.kind` value.
     pub fn kind(self) -> &'static str {
         match self {
             Self::Uploads => "uploads",
             Self::Tickets => "tickets",
+            Self::BugReports => "bug_reports",
             Self::Account => "account",
         }
     }
@@ -74,6 +86,7 @@ impl Hold {
         match self {
             Self::Uploads => ("restricted_at", "restricted_until"),
             Self::Tickets => ("tickets_blocked_at", "tickets_blocked_until"),
+            Self::BugReports => ("bug_reports_blocked_at", "bug_reports_blocked_until"),
             Self::Account => ("blocked_at", "blocked_until"),
         }
     }
@@ -83,6 +96,10 @@ impl Hold {
         match self {
             Self::Uploads => (account.restricted_at, account.restricted_until),
             Self::Tickets => (account.tickets_blocked_at, account.tickets_blocked_until),
+            Self::BugReports => (
+                account.bug_reports_blocked_at,
+                account.bug_reports_blocked_until,
+            ),
             Self::Account => (account.blocked_at, account.blocked_until),
         }
     }
@@ -126,6 +143,8 @@ const ACCOUNT: &str = "id, created_at, deleted_at,
     CASE WHEN blocked_until > now() THEN blocked_until END AS blocked_until,
     CASE WHEN tickets_blocked_until IS NULL OR tickets_blocked_until > now() THEN tickets_blocked_at END AS tickets_blocked_at,
     CASE WHEN tickets_blocked_until > now() THEN tickets_blocked_until END AS tickets_blocked_until,
+    CASE WHEN bug_reports_blocked_until IS NULL OR bug_reports_blocked_until > now() THEN bug_reports_blocked_at END AS bug_reports_blocked_at,
+    CASE WHEN bug_reports_blocked_until > now() THEN bug_reports_blocked_until END AS bug_reports_blocked_until,
     erase_after";
 const IDENTITY: &str =
     "platform, platform_user_id, account_id, login, display_name, avatar, linked_at, refreshed_at";
@@ -309,16 +328,19 @@ async fn apply_hold(
     profile: Profile<'_>,
 ) -> DbResult<Account> {
     type Time = Option<DateTime<Utc>>;
-    let hold: Option<(Time, Time, Time, Time, Time, Time)> = sqlx::query_as(
+    // Start and end of each hold: uploads, account, tickets, bug reports.
+    type Held = (Time, Time, Time, Time, Time, Time, Time, Time);
+    let hold: Option<Held> = sqlx::query_as(
         "DELETE FROM identity_holds WHERE platform = $1 AND platform_user_id = $2
          RETURNING restricted_at, restricted_until, blocked_at, blocked_until,
-                   tickets_blocked_at, tickets_blocked_until",
+                   tickets_blocked_at, tickets_blocked_until,
+                   bug_reports_blocked_at, bug_reports_blocked_until",
     )
     .bind(profile.platform)
     .bind(profile.platform_user_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((r_at, r_until, b_at, b_until, t_at, t_until)) = hold else {
+    let Some((r_at, r_until, b_at, b_until, t_at, t_until, g_at, g_until)) = hold else {
         return Ok(account);
     };
     let mut out = account;
@@ -326,6 +348,7 @@ async fn apply_hold(
         (Hold::Uploads, r_at, r_until),
         (Hold::Account, b_at, b_until),
         (Hold::Tickets, t_at, t_until),
+        (Hold::BugReports, g_at, g_until),
     ] {
         let Some(at) = at else { continue };
         if until.is_some_and(|u| u <= Utc::now()) {
