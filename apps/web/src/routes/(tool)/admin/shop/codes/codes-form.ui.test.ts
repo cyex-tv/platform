@@ -87,7 +87,8 @@ describe('the code creator', () => {
     const d = await open();
     await fireEvent.click(box(d, 'Start every code with a prefix'));
     await fireEvent.input(byLabel(d, 'Prefix'), { target: { value: 'gift' } });
-    expect(preview(d)).toMatch(/^GIFT[A-Z2-9]{6}$/);
+    // Untouched, the length follows the prefix: 8 random characters after it, up to 12.
+    expect(preview(d)).toMatch(/^GIFT[A-Z2-9]{8}$/);
     await fireEvent.input(d.querySelector('#cc-len') as HTMLInputElement, { target: { value: '9' } });
     await minimal(d);
     await create(d);

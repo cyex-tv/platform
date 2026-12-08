@@ -145,7 +145,7 @@ impl ShopQuery {
     }
 
     /// The codes of a batch in the order they were made: each one's hint (a custom code in
-    /// full, the last four characters of a generated one), uses, whether it is turned off, and
+    /// full, up to the last four characters of a generated one), uses, whether it is turned off, and
     /// whether `revealRedeemCodes` can show it (ADR 0059). Needs `codes.manage`. `perPage` is 1
     /// to 100, default 50.
     async fn redeem_codes(

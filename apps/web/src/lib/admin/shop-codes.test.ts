@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { noRenew, renewalApplies } from './shop-codes';
-import { batchState, batchUsage, clampLength, codeBits, codeGroups, codesCsv, customCode, customProblem, daysKind, daysProblem, daysText, exampleCode, givesText, prefixProblem, redeemLink } from './shop-codes';
+import { batchState, batchUsage, clampLength, codeBits, defaultLength, codeGroups, codesCsv, customCode, customProblem, daysKind, daysProblem, daysText, exampleCode, givesText, prefixProblem, redeemLink } from './shop-codes';
 
 const now = Date.parse('2026-11-21T12:00:00Z');
 
@@ -37,6 +37,8 @@ describe('the generator', () => {
   });
   it('keeps the length between 6 and 12', () => {
     expect([clampLength(2), clampLength(9.4), clampLength(40), clampLength(Number.NaN)]).toEqual([6, 9, 12, 10]);
+    // As the API: 10 without a prefix, else the prefix and 8 random characters, up to 12.
+    expect([defaultLength(0), defaultLength(2), defaultLength(4), defaultLength(6)]).toEqual([10, 10, 12, 12]);
   });
   it('groups a code only for reading it', () => {
     expect(codeGroups('ABCDEFGHJK')).toEqual(['ABCDE', 'FGHJK']);

@@ -1,8 +1,8 @@
 //! Redeem codes (ADR 0016, ADR 0047). Staff with `codes.manage` make one custom code or a batch of
 //! up to 1000 generated ones. A code gives any mix of a shop item's cosmetics, chosen badges and
 //! paints, event sets (ADR 0044) and days of subscription. Generated codes are shown in full in
-//! the answer that makes them; they are looked up by their sha256 (plus their last four
-//! characters, so staff can tell them apart), and from ADR 0059 on also kept sealed with the
+//! the answer that makes them; they are looked up by their sha256 (plus a hint of their last
+//! characters, so staff can tell them apart, see [`hint`]), and from ADR 0059 on also kept sealed with the
 //! server key (`CYEX_TV_CODES_KEY`) so staff with `codes.reveal` can see them again. Anyone signed
 //! in redeems a code; entitlements get source `code`.
 //!
@@ -18,8 +18,10 @@
 //! the subscription then renews at the regular price unless it was cancelled. Only a batch made
 //! with `skipCheckout` (staff with `subscriptions.grant`) gives its days at once.
 //!
-//! Guessing is held back three ways: generated codes carry at least 29 random bits (6 of 31
-//! characters; 10 by default, 49 bits); tries are limited per account; and wrong codes lock an
+//! Guessing is held back three ways: generated codes carry at least 6 random characters of 31
+//! (29.7 bits), 10 by default without a prefix (49.5 bits) and 8 after a prefix (39.6 bits, up
+//! to the 12-character cap), and the hint never shows more than the random characters past those
+//! 6; tries are limited per account; and wrong codes lock an
 //! account (5 in 15 minutes) and an IP (20 in 15 minutes) out for the rest of that window. A
 //! request whose IP isn't known can't redeem (it would share one lockout with every other such
 //! request). Codes are looked up by their sha256, so no comparison of the code itself takes place.
@@ -57,12 +59,17 @@ use crate::views::time;
 
 pub const BATCH_MAX: u32 = 1000;
 pub const USES_MAX: u32 = 1_000_000;
-/// Characters of a code, generated or custom, prefix included: 6 to 12, 10 by default (ADR 0059).
+/// Characters of a code, generated or custom, prefix included: 6 to 12 (ADR 0059). Without a
+/// length a code has 10, or its prefix and [`RANDOM_AFTER_PREFIX`] more, up to 12.
 pub const LENGTH_MIN: u32 = 6;
 pub const LENGTH_MAX: u32 = 12;
 pub const LENGTH_DEFAULT: u32 = 10;
 /// Random characters a generated code keeps at least, whatever its prefix.
 pub const RANDOM_MIN: u32 = 6;
+/// Random characters after a prefix when no length is given (capped by [`LENGTH_MAX`]).
+pub const RANDOM_AFTER_PREFIX: u32 = 8;
+/// How many times a batch makes its clashing codes again before it gives up.
+const CLASH_ROUNDS: usize = 8;
 /// The longest prefix: it leaves [`RANDOM_MIN`] random characters in the longest code.
 pub const PREFIX_MAX: usize = (LENGTH_MAX - RANDOM_MIN) as usize;
 /// What redeeming accepts once normalized: codes made before ADR 0059 had 4 to 44 characters
@@ -123,11 +130,30 @@ pub fn hash(normalized: &str) -> [u8; 32] {
     Sha256::digest(normalized.as_bytes()).into()
 }
 
-/// What staff see of a generated code: its last four characters.
-pub fn hint(code: &str) -> String {
+/// What staff see of a generated code: up to its last four characters, but never more than leave
+/// [`RANDOM_MIN`] random ones hidden (`random - 6`), so a short code doesn't give itself away. With
+/// none to show it is the prefix and "…" (ADR 0059).
+pub fn hint(code: &str, prefix: &str) -> String {
     let chars: Vec<char> = code.chars().filter(char::is_ascii_alphanumeric).collect();
-    let from = chars.len().saturating_sub(4);
-    format!("…{}", chars[from..].iter().collect::<String>())
+    let random = chars.len().saturating_sub(prefix.len());
+    let shown = random.saturating_sub(RANDOM_MIN as usize).min(4);
+    if shown == 0 {
+        return format!("{prefix}…");
+    }
+    format!(
+        "…{}",
+        chars[chars.len() - shown..].iter().collect::<String>()
+    )
+}
+
+/// The length of a generated code when none is given: 10 without a prefix, else the prefix and 8
+/// random characters, up to 12 (never fewer than 6 random: a prefix is at most 6).
+pub fn default_length(prefix: &str) -> u32 {
+    if prefix.is_empty() {
+        LENGTH_DEFAULT
+    } else {
+        (prefix.len() as u32 + RANDOM_AFTER_PREFIX).min(LENGTH_MAX)
+    }
 }
 
 /// A prefix: up to 6 letters or digits, upper-cased; empty is allowed (ADR 0047, ADR 0059).
@@ -221,10 +247,7 @@ pub fn batch_input(input: &CodeBatchInput, now: DateTime<Utc>) -> ApiResult<Chec
             "A custom code is one code: make the count 1.",
         ));
     }
-    // Without a length a prefix still leaves its random characters: 10, or up to 12 for a long one.
-    let length = input
-        .length
-        .unwrap_or(LENGTH_DEFAULT.max(prefix.len() as u32 + RANDOM_MIN));
+    let length = input.length.unwrap_or_else(|| default_length(&prefix));
     if !(LENGTH_MIN..=LENGTH_MAX).contains(&length) {
         return Err(bad("bad_length", "Codes have 6 to 12 characters."));
     }
@@ -534,6 +557,57 @@ async fn require_view(conn: &mut sqlx::PgConnection, caller: &Caller) -> ApiResu
     .await
 }
 
+/// `count` generated codes that clash neither with each other nor with any code there is: those
+/// that do are made again, for up to [`CLASH_ROUNDS`] rounds (ADR 0059). Short codes with a long
+/// prefix have the fewest to choose from; if a round still clashes the batch answers `code_taken`.
+async fn fresh_codes(
+    conn: &mut PgConnection,
+    prefix: &str,
+    length: u32,
+    count: u32,
+) -> ApiResult<Vec<String>> {
+    fresh_codes_with(conn, count, || generate(prefix, length as usize)).await
+}
+
+/// [`fresh_codes`] with its generator given, so a test can make it clash.
+#[doc(hidden)]
+pub async fn fresh_codes_with(
+    conn: &mut PgConnection,
+    count: u32,
+    mut make: impl FnMut() -> String,
+) -> ApiResult<Vec<String>> {
+    let mut seen = HashSet::new();
+    let mut codes: Vec<String> = Vec::with_capacity(count as usize);
+    for _ in 0..CLASH_ROUNDS {
+        let mut tries = 0usize;
+        while codes.len() < count as usize && tries < count as usize * 4 + 16 {
+            tries += 1;
+            let code = make();
+            if seen.insert(normalize(&code).unwrap_or_default()) {
+                codes.push(code);
+            }
+        }
+        let hashes: Vec<[u8; 32]> = codes
+            .iter()
+            .map(|c| hash(&normalize(c).unwrap_or_default()))
+            .collect();
+        let taken: HashSet<[u8; 32]> = db::taken_hashes(conn, &hashes)
+            .await
+            .map_err(db_error)?
+            .into_iter()
+            .collect();
+        // A clashing code stays in `seen`, so it isn't drawn again.
+        codes.retain(|c| !taken.contains(&hash(&normalize(c).unwrap_or_default())));
+        if codes.len() == count as usize {
+            return Ok(codes);
+        }
+    }
+    Err(conflict(
+        "code_taken",
+        "Couldn't make enough new codes: make them longer or the prefix shorter.",
+    ))
+}
+
 /// Makes a batch and answers with its codes in plain text, the only time generated ones are
 /// shown.
 pub async fn create_batch(
@@ -585,14 +659,8 @@ pub async fn create_batch(
             )
         }
         None => {
-            let mut seen = HashSet::new();
-            let mut codes = Vec::new();
-            while codes.len() < checked.count as usize {
-                let code = generate(&checked.prefix, checked.length as usize);
-                if seen.insert(normalize(&code).unwrap_or_default()) {
-                    codes.push(code);
-                }
-            }
+            let codes =
+                fresh_codes(&mut tx, &checked.prefix, checked.length, checked.count).await?;
             let key = state.codes_key.as_deref();
             let new_codes = codes
                 .iter()
@@ -601,7 +669,7 @@ pub async fn create_batch(
                     NewCode {
                         id,
                         hash: hash(&normalize(c).unwrap_or_default()),
-                        hint: hint(c),
+                        hint: hint(c, &checked.prefix),
                         sealed: key.map(|k| k.seal(id, c)),
                     }
                 })
@@ -1976,10 +2044,18 @@ mod tests {
     }
 
     #[test]
-    fn hints_show_the_last_four() {
-        assert_eq!(hint("GIFT-ABCD-EFGH-JKMN"), "…JKMN");
-        assert_eq!(hint("GIFTK7PX2Q"), "…PX2Q");
-        assert_eq!(hint("AB"), "…AB");
+    fn hints_leave_six_random_characters_hidden() {
+        // Old codes (no prefix known) keep their last four.
+        assert_eq!(hint("GIFT-ABCD-EFGH-JKMN", ""), "…JKMN");
+        // 10 random characters: 4 shown, 6 hidden.
+        assert_eq!(hint("K7PX2QMWRT", ""), "…MWRT");
+        // A prefix and 8 random: only 2 shown.
+        assert_eq!(hint("GIFTK7PX2QMW", "GIFT"), "…MW");
+        // 6 or 7 random characters: nothing or one.
+        assert_eq!(hint("GIFTK7PX2Q", "GIFT"), "GIFT…");
+        assert_eq!(hint("K7PX2Q", ""), "…");
+        assert_eq!(hint("K7PX2QM", ""), "…M");
+        assert_eq!(hint("AB", ""), "…");
     }
 
     #[test]
@@ -2034,13 +2110,19 @@ mod tests {
         let ok = batch_input(&input(), now).unwrap();
         assert_eq!(
             (ok.prefix.as_str(), ok.length, ok.uses_per_code),
-            ("GIFT", 10, 1)
+            ("GIFT", 12, 1)
         );
         assert!(!ok.requires_checkout && ok.custom.is_none());
-        // A long prefix without a length gets room for its random characters.
+        // Without a length: 10, or the prefix and 8 random characters, up to 12.
         let mut i = input();
         i.prefix = "SWEEP".into();
-        assert_eq!(batch_input(&i, now).unwrap().length, 11);
+        assert_eq!(batch_input(&i, now).unwrap().length, 12);
+        i.prefix = "GO".into();
+        assert_eq!(batch_input(&i, now).unwrap().length, 10);
+        i.prefix = String::new();
+        assert_eq!(batch_input(&i, now).unwrap().length, 10);
+        i.prefix = "ABCDEF".into();
+        assert_eq!(batch_input(&i, now).unwrap().length, 12);
 
         let mut i = input();
         i.code = Some("mycode".into());

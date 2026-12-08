@@ -46,6 +46,10 @@ export const LENGTH_DEFAULT = 10;
 /** Random characters a generated code keeps whatever its prefix, so the longest prefix is 6. */
 export const RANDOM_MIN = 6;
 export const PREFIX_MAX = LENGTH_MAX - RANDOM_MIN;
+/** Random characters after a prefix by default (the API's own default, ADR 0059). */
+export const RANDOM_AFTER_PREFIX = 8;
+/** The length a code gets by default: 10 without a prefix, else the prefix and 8 random characters, up to 12. */
+export const defaultLength = (prefixLength: number): number => (prefixLength ? Math.min(LENGTH_MAX, prefixLength + RANDOM_AFTER_PREFIX) : LENGTH_DEFAULT);
 
 /** A length dragged or typed, made whole and kept between 6 and 12. */
 export const clampLength = (n: number): number => (Number.isFinite(n) ? Math.max(LENGTH_MIN, Math.min(LENGTH_MAX, Math.round(n))) : LENGTH_DEFAULT);

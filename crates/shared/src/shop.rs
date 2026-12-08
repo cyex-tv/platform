@@ -518,7 +518,7 @@ pub enum CodeBatchStatus {
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct RedeemCodeEntry {
     pub id: String,
-    /// A custom code in full; the last four characters of a generated one.
+    /// A custom code in full; a hint of the last characters of a generated one (ADR 0059).
     pub hint: String,
     pub uses: u32,
     /// Uses held by open checkouts.

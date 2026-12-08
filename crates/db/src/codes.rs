@@ -177,6 +177,21 @@ pub async fn code_exists(conn: &mut PgConnection, hash: &[u8; 32]) -> DbResult<b
     )
 }
 
+/// Which of `hashes` belong to codes already (ADR 0059): a new batch makes those again before it
+/// is written, instead of failing on one clash.
+pub async fn taken_hashes(conn: &mut PgConnection, hashes: &[[u8; 32]]) -> DbResult<Vec<[u8; 32]>> {
+    let all: Vec<Vec<u8>> = hashes.iter().map(|h| h.to_vec()).collect();
+    let found: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT code_hash FROM redeem_codes WHERE code_hash = ANY($1)")
+            .bind(&all)
+            .fetch_all(conn)
+            .await?;
+    Ok(found
+        .into_iter()
+        .filter_map(|h| <[u8; 32]>::try_from(h.as_slice()).ok())
+        .collect())
+}
+
 /// Whether the subscription a code's free trial starts renews (its batch's `auto_renew`, ADR
 /// 0056). `None` when the code or its batch is gone.
 pub async fn auto_renew_of_code(conn: &mut PgConnection, code: Uuid) -> DbResult<Option<bool>> {

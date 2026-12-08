@@ -48,9 +48,12 @@ const normCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]/g, '').repl
 let codeSeq = 0;
 // One code of a batch: its normalized text (the mock keeps it; the API keeps only a hash), what staff see of it, and whether it is off.
 // `sealed`: kept as made, as the API keeps generated codes since ADR 0059 (with a server key), so codes.reveal can show it.
-const codeRow = (shown, custom = false, sealed = false) => {
+// A generated code's hint shows at most min(4, random - 6) of its last characters (ADR 0059), so 6 random ones stay hidden.
+const codeRow = (shown, custom = false, sealed = false, prefix = '') => {
   const alnum = shown.replace(/[^A-Z0-9]/gi, '').toUpperCase();
-  return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint: custom ? shown : `\u2026${alnum.slice(-4)}`, sealed: sealed && !custom ? shown : null, disabledAt: null, createdAt: C_TIME };
+  const n = Math.min(4, Math.max(0, alnum.length - prefix.length - 6));
+  const hint = custom ? shown : n ? `\u2026${alnum.slice(-n)}` : `${prefix}\u2026`;
+  return { id: shopId('01JD8XCOD', ++codeSeq), code: normCode(shown), hint, sealed: sealed && !custom ? shown : null, disabledAt: null, createdAt: C_TIME };
 };
 const mkBatch = (n, rest) => ({ id: shopId('01JD8XCBT', n), itemId: null, expiresAt: null, disabledAt: null, createdBy: ME_SUMMARY, createdAt: C_TIME,
   custom: false, codeLength: 16, maxUses: null, perAccountLimit: null, startsAt: null, note: '', subscriptionDays: null, requiresCheckout: false, skipCheckout: false, autoRenew: true,
@@ -289,8 +292,8 @@ export function shopAnswer(q, v, session, admin) {
       case 'createCodeBatch': {
         const custom = typeof input.code === 'string' && input.code.trim() ? input.code.trim().toUpperCase() : null;
         const prefix = custom ? '' : String(input.prefix ?? '').toUpperCase();
-        // One string of 6 to 12 characters, a prefix included (ADR 0059); without a length a prefix keeps 6 random ones.
-        const length = input.length ?? Math.max(10, prefix.length + 6);
+        // One string of 6 to 12 characters, a prefix included (ADR 0059); without a length: 10, or the prefix and 8 random, up to 12.
+        const length = input.length ?? (prefix ? Math.min(12, prefix.length + 8) : 10);
         const now = Date.now();
         if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 64) return err('Names are 1 to 64 characters.', 'bad_name');
         if (custom && !/^[A-Z0-9]{6,12}$/.test(custom)) return err('A custom code must be 6 to 12 letters or digits, without spaces or dashes.', 'bad_custom_code');
@@ -329,7 +332,7 @@ export function shopAnswer(q, v, session, admin) {
           if (!taken.has(normCode(code))) { taken.add(normCode(code)); shown.push(code); }
         }
         const batch = mkBatch(100 + CODE_BATCHES.length, { name: input.name.trim(), prefix, usesPerCode: uses, itemId: input.itemId ?? null,
-          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom), true)), createdAt: new Date().toISOString(),
+          expiresAt: input.expiresAt ?? null, badgeIds, paintIds, eventIds, codes: shown.map((c) => codeRow(c, Boolean(custom), true, custom ? '' : prefix)), createdAt: new Date().toISOString(),
           custom: Boolean(custom), codeLength: length, maxUses: input.maxUses ?? null, perAccountLimit: input.perAccountLimit ?? null, startsAt: input.startsAt ?? null,
           note: (input.note ?? '').trim(), subscriptionDays: input.subscriptionDays ?? null, requiresCheckout: Boolean(input.requiresCheckout), skipCheckout: Boolean(input.skipCheckout), autoRenew,
           checkoutPriceId: input.requiresCheckout ? input.checkoutPriceId : null });

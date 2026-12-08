@@ -376,7 +376,8 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
         assert!(body.chars().all(|ch| ALPHABET.contains(ch)), "{c}");
         assert!(!body.contains(['0', '1', 'I', 'L', 'O', '-']), "{c}");
     }
-    // Staff see each code's last four characters, never the code (no key here: not revealable).
+    // Staff see each code's last two characters (8 random ones keep 6 hidden), never the code (no
+    // key here: not revealable).
     // Three pages of 100 (the most a page holds).
     let mut hints: HashSet<String> = HashSet::new();
     let mut listed = Value::Null;
@@ -389,14 +390,11 @@ async fn batches_are_unique_readable_and_custom_codes_work() {
         hints.extend(items.iter().map(|c| c["hint"].as_str().unwrap().to_owned()));
         assert!(!listed.to_string().contains(&codes[0]));
     }
-    let last4 = |c: &str| {
-        let chars: Vec<char> = c.chars().filter(char::is_ascii_alphanumeric).collect();
-        chars[chars.len() - 4..].iter().collect::<String>()
-    };
+    let last2 = |c: &str| c[c.len() - 2..].to_owned();
     assert!(
         codes
             .iter()
-            .all(|c| hints.contains(&format!("…{}", last4(c))))
+            .all(|c| hints.contains(&format!("…{}", last2(c))))
     );
     assert!(!listed.is_null());
 
@@ -1268,4 +1266,44 @@ async fn without_a_key_codes_stay_hash_only() {
         "forbidden"
     );
     w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_batch_makes_codes_that_clash_with_existing_ones_again() {
+    let Some(w) = World::new(false).await else {
+        return;
+    };
+    let maker = w.staff("1301", &["codes.manage"]).await;
+    let badge = w.badge("Clash").await;
+    // A code there is already.
+    w.batch(
+        &maker,
+        json!({ "name": "Old", "prefix": "", "code": "CLASH777", "count": 1, "badgeIds": [badge] }),
+    )
+    .await;
+    let mut conn = w.db.conn().await;
+    // The generator draws the taken code first (in any spelling), then fresh ones: only the clash is made again.
+    let mut drawn = vec!["clash777", "NEWONE22", "NEWONE33", "NEWONE44"].into_iter();
+    let made = cyex_tv_api::codes::fresh_codes_with(&mut conn, 3, || {
+        drawn.next().unwrap_or("NEWONE99").to_owned()
+    })
+    .await
+    .expect("fresh codes");
+    assert_eq!(made, ["NEWONE22", "NEWONE33", "NEWONE44"]);
+    // A generator that only clashes gives up after its rounds, as code_taken.
+    let err = cyex_tv_api::codes::fresh_codes_with(&mut conn, 2, || "CLASH777".to_owned())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "code_taken");
+    drop(conn);
+    // A custom code that clashes still says so.
+    let r = w
+        .gql(
+            &maker,
+            CREATE,
+            json!({ "input": { "name": "Again", "prefix": "", "code": "clash777", "count": 1, "badgeIds": [badge] } }),
+        )
+        .await;
+    assert_eq!(code(&r), "code_taken");
+    assert!(r.to_string().contains("That code exists already"), "{r}");
 }

@@ -14,7 +14,7 @@
   // Mistakes show after the first Create, next to their field, and the first one is focused.
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
-  import { clampLength, codeBits, codeGroups, customCode, customProblem, daysProblem, daysText, exampleCode, LENGTH_DEFAULT, redeemLink, LENGTH_MAX, LENGTH_MIN, PREFIX_MAX, prefixProblem, RANDOM_MIN, renewalApplies } from '$lib/admin/shop-codes';
+  import { clampLength, codeBits, defaultLength, codeGroups, customCode, customProblem, daysProblem, daysText, exampleCode, LENGTH_DEFAULT, redeemLink, LENGTH_MAX, LENGTH_MIN, PREFIX_MAX, prefixProblem, RANDOM_MIN, renewalApplies } from '$lib/admin/shop-codes';
   import { copy } from '$lib/clipboard.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -118,6 +118,7 @@
     own = false;
     length = LENGTH_DEFAULT;
     lenText = String(LENGTH_DEFAULT);
+    lengthSet = false;
     custom = '';
     prefixOn = false;
     prefix = '';
@@ -169,7 +170,10 @@
     await tick();
     said = `New example: ${codeGroups(example).join(' ')}`;
   }
-  function setLength(n: number) {
+  // Whether the length was picked by hand (slider, number), so a prefix no longer moves it.
+  let lengthSet = false;
+  function setLength(n: number, byHand = true) {
+    if (byHand) lengthSet = true;
     const next = clampLength(n);
     lenText = String(next);
     length = next;
@@ -202,9 +206,12 @@
     const el = e.currentTarget as HTMLInputElement;
     prefix = el.value.toUpperCase();
     el.value = prefix;
-    // A longer prefix makes the codes longer, so 6 random characters stay (up to 12).
+    // A prefix makes the codes longer: 8 random characters after it, up to 12 (as the API's default),
+    // unless the length was set by hand; never fewer than 6 random ones.
     const p = prefix.trim().length;
-    if (p <= PREFIX_MAX && /^[A-Z0-9]*$/.test(prefix.trim()) && length < p + RANDOM_MIN) setLength(p + RANDOM_MIN);
+    if (p > PREFIX_MAX || !/^[A-Z0-9]*$/.test(prefix.trim())) return;
+    if (!lengthSet) setLength(defaultLength(p), false);
+    else if (length < p + RANDOM_MIN) setLength(p + RANDOM_MIN, false);
   }
 
   // ---- gives
@@ -414,7 +421,7 @@
                 {@render picks(AMOUNT_PICKS.map((n) => ({ value: String(n), label: count(n) })), String(num(amount)), (v) => (amount = v), 'How many codes')}
               </div>
               {#if errors.amount}<p class="ui-error" id="cc-amount-p">{errors.amount}</p>{/if}
-              <label class="ui-check"><input type="checkbox" bind:checked={prefixOn} onchange={(e) => reveal(e, 'cc-prefix')} />Start every code with a prefix</label>
+              <label class="ui-check"><input type="checkbox" bind:checked={prefixOn} onchange={(e) => { if (!lengthSet) setLength(defaultLength(e.currentTarget.checked ? prefix.trim().length : 0), false); reveal(e, 'cc-prefix'); }} />Start every code with a prefix</label>
               {#if prefixOn}
                 <div class="ln" transition:slide={fold()}>
                   <input id="cc-prefix" class="ui-input mono pre" type="text" maxlength={PREFIX_MAX} autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Prefix" placeholder="GIFT" value={prefix} oninput={typedPrefix} aria-invalid={errors.prefix ? 'true' : undefined} aria-describedby="cc-prefix-h" />
