@@ -306,7 +306,7 @@
           <Section title="Name">
             <Row label="Name" for="edit-name" hint={nameError ? undefined : 'Shown on the emote’s page and typed in chat.'}>
               <input id="edit-name" class="ui-input name-in" bind:value={name} maxlength="100" spellcheck="false" aria-invalid={nameError ? 'true' : undefined} />
-              <button class="ui-btn secondary small" type="submit" disabled={saving || name.trim() === emote.name || !!nameError || !!tagError}>Rename</button>
+              <button class="ui-btn secondary" type="submit" disabled={saving || name.trim() === emote.name || !!nameError || !!tagError}>Rename</button>
             </Row>
             {#if nameError}<p class="ui-error err">{nameError}</p>{:else}<LimitNote value={name} max={100} />{/if}
           </Section>
@@ -332,7 +332,7 @@
       {#if canDelete}
         <Section title="Danger zone" tone="danger">
           <Row label="Delete this emote" hint="Removes it from every set it’s in. This can’t be undone.">
-            <Confirm small label="Delete emote" confirm="Click again to delete" busy={deleting} onconfirm={remove} />
+            <Confirm label="Delete emote" confirm="Click again to delete" busy={deleting} onconfirm={remove} />
           </Row>
         </Section>
       {/if}

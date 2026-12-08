@@ -125,8 +125,8 @@
       <Row label={clean(ed.account.displayName)}>
         {#snippet media()}<Avatar src={ed.account.avatar} name={ed.account.displayName} size={24} tone="tool" />{/snippet}
         {#snippet hint()}{effectiveLabels(ed)} · {scopeText(ed, ownSets)}{#if ed.grantedBy && ed.grantedBy.id !== session.me?.id} · added by <bdi>{clean(ed.grantedBy.displayName)}</bdi>{/if}{/snippet}
-        <IconButton icon="pencil" size="s" label="Edit permissions for {iso(ed.account.displayName)}" onclick={() => change(ed)} />
-        <Confirm small label="Remove" confirm="Click again to remove" busy={busyId === ed.account.id} onconfirm={() => remove(ed)} />
+        <IconButton icon="pencil" label="Edit permissions for {iso(ed.account.displayName)}" onclick={() => change(ed)} />
+        <Confirm label="Remove" confirm="Click again to remove" busy={busyId === ed.account.id} onconfirm={() => remove(ed)} />
       </Row>
     {:else}
       <State bare title="No editors yet">Find a moderator or manager below and choose their permissions.</State>
@@ -152,18 +152,18 @@
         {#snippet media()}<Avatar src={acc.account.avatar} name={acc.account.displayName} size={24} tone="tool" />{/snippet}
         {#snippet hint()}You can {effectivePhrase(acc)}{acc.allSets ? '' : ` · ${acc.setIds.length === 1 ? '1 set' : `${acc.setIds.length} sets`}`}{emotePermissionsIdle(acc) ? '. Uploads and emote management require access to all sets, so they’re disabled' : ''}{/snippet}
         {#if acc.permissions.includes('EMOTES') || acc.permissions.includes('SETS') || acc.permissions.includes('EDITORS')}
-          <a class="ui-btn secondary small" href={ownerSetsHref(acc.account.id)}>Sets</a>
+          <a class="ui-btn secondary" href={ownerSetsHref(acc.account.id)}>Sets</a>
         {/if}
         {#if acc.permissions.includes('CHANNELS') || acc.permissions.includes('SETS')}
-          <a class="ui-btn secondary small" href="/me/channels#of-{acc.account.id}">Channels</a>
+          <a class="ui-btn secondary" href="/me/channels#of-{acc.account.id}">Channels</a>
         {/if}
         {#if can.includes('EMOTE_MANAGE')}
-          <a class="ui-btn secondary small" href="/users/{encodeURIComponent(acc.account.id)}">Emotes</a>
+          <a class="ui-btn secondary" href="/users/{encodeURIComponent(acc.account.id)}">Emotes</a>
         {/if}
         {#if can.includes('EMOTE_UPLOAD')}
-          <a class="ui-btn secondary small" href="/me/upload?for={encodeURIComponent(acc.account.id)}">Upload</a>
+          <a class="ui-btn secondary" href="/me/upload?for={encodeURIComponent(acc.account.id)}">Upload</a>
         {/if}
-        <Confirm small label="Leave" confirm="Click again to leave" busy={busyId === acc.account.id}
+        <Confirm label="Leave" confirm="Click again to leave" busy={busyId === acc.account.id}
           onconfirm={() => leave(acc.account.id, acc.account.displayName)} />
       </Row>
     {:else}

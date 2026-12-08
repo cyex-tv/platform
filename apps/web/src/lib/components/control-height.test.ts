@@ -208,3 +208,27 @@ describe('menu rows, small buttons and tabs share the scale', () => {
   });
 });
 
+describe('Row actions and touch targets share one size', () => {
+  const read = (f: string) => src(f);
+  const classes = (f: string) => elements(read(f)).filter((e) => e.classes.includes('ui-btn') || e.tag === 'Confirm');
+  it('the account, editors, channel, emote and set rows use 36px buttons, never .small', () => {
+    const files = [
+      '../account/ApiTokenPanel.svelte', '../account/DataPanel.svelte', '../account/DeleteAccount.svelte', '../profile/sections/AccountSection.svelte',
+      '../profile/sections/EditorsSection.svelte',
+    ];
+    for (const f of files) expect(classes(f).filter((e) => e.classes.includes('small')).map((e) => `${f}:${e.line}`), f).toEqual([]);
+    expect(read('../account/DeveloperKeysPanel.svelte')).not.toMatch(/ui-btn (?:secondary|ghost) small/);
+    expect(read('../account/ChannelWebhooks.svelte')).not.toMatch(/class="ui-btn secondary small" type="button" aria-expanded=\{open\}/);
+    expect(read('../../routes/(tool)/me/emotes/[id]/+page.svelte')).not.toMatch(/ui-btn secondary small" type="submit"|<Confirm small label="Delete emote"/);
+    expect(read('../../routes/(tool)/me/sets/[id]/+page.svelte')).not.toMatch(/ui-btn secondary small"[^>]*useOn/);
+    expect(read('../profile/sections/EditorsSection.svelte')).not.toMatch(/<IconButton icon="pencil" size="s"/);
+  });
+  it('touch gives small buttons, the related links, the page back link and the tag remove button a 44px hit area', () => {
+    const tool = src('../../tool.css');
+    expect(tool).toMatch(/html\[data-input='touch'\] \.ui-btn \{ min-height: 44px; \}/);
+    expect(tool).toMatch(/html\[data-input='touch'\] \.ui-btn\.small::after \{ inset: -6px 0; \}/);
+    expect(read('../../routes/(tool)/me/subscription/+page.svelte')).toMatch(/html\[data-input='touch'\]\) \.more a \{ min-height: 44px; \}/);
+    expect(read('../tool/PageHead.svelte')).toMatch(/html\[data-input='touch'\]\) \.back \{ min-height: 44px; \}/);
+    expect(read('./TagInput.svelte')).toMatch(/\.x \{ width: 28px; height: 28px; \}[\s\S]*\.x::after \{ inset: -8px; \}/);
+  });
+});

@@ -110,7 +110,7 @@
 </script>
 
 <Row label="Webhooks" hint={hooks ? `${count(hooks.length)} of ${MAX_WEBHOOKS}. Send signed channel events to your server.` : 'Send signed channel events to your server.'}>
-  <button class="ui-btn secondary small" type="button" aria-expanded={open} aria-controls="wh-{key}" onclick={toggle}>{open ? 'Close' : 'Manage'}</button>
+  <button class="ui-btn secondary" type="button" aria-expanded={open} aria-controls="wh-{key}" onclick={toggle}>{open ? 'Close' : 'Manage'}</button>
 </Row>
 
 {#if open}
@@ -137,8 +137,8 @@
               <p>Copy the signing secret now; it won’t be shown again. After New secret, the old one keeps signing for 24 hours.</p>
               <div class="tok">
                 <input class="ui-input ui-mono" type="text" readonly aria-label="Signing secret" value={secret.value} onfocus={(e) => e.currentTarget.select()} />
-                <button class="ui-btn secondary small" type="button" onclick={() => secret && copied.copy(secret.value)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
-                <button class="ui-btn ghost small" type="button" onclick={() => (secret = null)}>Done</button>
+                <button class="ui-btn secondary" type="button" onclick={() => secret && copied.copy(secret.value)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
+                <button class="ui-btn ghost" type="button" onclick={() => (secret = null)}>Done</button>
               </div>
             </div>
           {/if}
@@ -171,7 +171,7 @@
               <label class="chk"><input type="checkbox" checked={picked.includes(e.id)} onchange={(ev) => pick(e.id, ev.currentTarget.checked)} /> {e.label}</label>
             {/each}
           </fieldset>
-          <div class="acts"><button class="ui-btn secondary small" type="submit" disabled={gate.busy}>Add webhook</button></div>
+          <div class="acts"><button class="ui-btn secondary" type="submit" disabled={gate.busy}>Add webhook</button></div>
         </form>
       {:else}
         <p class="empty">This channel has reached the limit of {MAX_WEBHOOKS} webhooks.</p>

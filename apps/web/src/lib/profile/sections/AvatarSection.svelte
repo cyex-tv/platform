@@ -91,7 +91,7 @@
   {#if !mine.subscribed}
     <p class="note" role="status" data-testid="avatar-subscribe">
       <Icon name="star" size={14} /><span>Custom profile pictures are for subscribers. Your pictures are kept and show again when you subscribe.</span>
-      <a class="ui-btn primary small" href="/me/subscription">Subscribe</a>
+      <a class="ui-btn primary" href="/me/subscription">Subscribe</a>
     </p>
   {:else if blockedLine}
     <p class="note" role="status" data-testid="avatar-blocked"><Icon name="lock" size={14} /><span>{blockedLine} You can still switch between your pictures below.</span></p>
@@ -156,7 +156,7 @@
         {#if !mine.pictures.length}
           <div class="empty" data-testid="avatar-empty">
             <p>No pictures yet.{mayUpload ? ' Upload one and it shows everywhere at once.' : ''}</p>
-            {#if mayUpload}<button class="ui-btn secondary small" type="button" disabled={!!up} onclick={() => input?.click()}>Upload picture</button>{/if}
+            {#if mayUpload}<button class="ui-btn secondary" type="button" disabled={!!up} onclick={() => input?.click()}>Upload picture</button>{/if}
           </div>
         {:else}
           <ul class="grid" class:off={!mine.subscribed} bind:this={grid} tabindex="-1" aria-label="Recent pictures">

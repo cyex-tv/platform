@@ -36,6 +36,7 @@
   .back { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin: -4px 0 0 -2px; font-size: var(--t-small);
     color: var(--muted); text-decoration: none; }
   @media (hover: hover) { .back:hover { color: var(--text); } }
+  :global(html[data-input='touch']) .back { min-height: 44px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
   .text { min-width: 0; flex: 1 1 280px; }
   .title { margin: 0; font-size: var(--t-page); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; overflow-wrap: anywhere; text-wrap: balance; }

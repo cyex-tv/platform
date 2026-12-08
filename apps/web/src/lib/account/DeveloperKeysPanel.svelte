@@ -88,7 +88,7 @@
           <span class="use" role="img" aria-label={usageLine(k.usage)} title={usageLine(k.usage)}>
             {#each bars as b (b.day)}<span class="bar" style:height="{Math.max(b.requests ? 12 : 4, Math.round((b.requests / top) * 100))}%" class:zero={!b.requests}></span>{/each}
           </span>
-          <Confirm small label="Revoke" confirm="Click again to revoke" busy={revoking === k.id} onconfirm={() => revoke(k)} />
+          <Confirm label="Revoke" confirm="Click again to revoke" busy={revoking === k.id} onconfirm={() => revoke(k)} />
         </div>
       </Row>
       <p class="use-line ui-mono">{usageLine(k.usage)}</p>
@@ -100,15 +100,15 @@
         <p>Copy your new key now; it won’t be shown again.</p>
         <div class="tok">
           <input class="ui-input ui-mono" type="text" readonly aria-label="New API key" value={made} onfocus={(e) => e.currentTarget.select()} />
-          <button class="ui-btn secondary small" type="button" onclick={() => copied.copy(made)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
-          <button class="ui-btn ghost small" type="button" onclick={() => (made = '')}>Done</button>
+          <button class="ui-btn secondary" type="button" onclick={() => copied.copy(made)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
+          <button class="ui-btn ghost" type="button" onclick={() => (made = '')}>Done</button>
         </div>
       </div>
     {/if}
     <form class="new" onsubmit={create}>
       <label class="sr" for="key-name">Key name</label>
       <input id="key-name" class="ui-input" type="text" maxlength="64" placeholder="Key name, such as my-chat-bot" bind:value={name} disabled={full} />
-      <button class="ui-btn secondary small" type="submit" disabled={gate.busy || full}>Create key</button>
+      <button class="ui-btn secondary" type="submit" disabled={gate.busy || full}>Create key</button>
     </form>
     {#if full}<p class="hint">You’ve reached the limit of {MAX_KEYS} keys. Revoke one to create another.</p>{/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}

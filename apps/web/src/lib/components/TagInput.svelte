@@ -153,7 +153,7 @@
   .disabled .box { opacity: .6; cursor: default; }
   :global(html[data-input='touch']) .chip { height: 32px; }
   :global(html[data-input='touch']) .x { width: 28px; height: 28px; }
-  :global(html[data-input='touch']) .x::after { inset: -6px -2px; }
+  :global(html[data-input='touch']) .x::after { inset: -8px; }
   @media (hover: hover) {
     .box:hover { border-color: var(--muted); }
     .x:hover { color: var(--text); background: var(--surface-2); }
