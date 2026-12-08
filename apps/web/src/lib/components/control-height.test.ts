@@ -240,3 +240,10 @@ describe('icon-only segmented options', () => {
     expect(seg).toMatch(/\.iconly button\[aria-checked='true'\] \{ background: var\(--accent-dim\); \}/);
   });
 });
+
+describe('the emote page tab row', () => {
+  it('pages with 36px icon buttons, the height of the tabs beside them', () => {
+    expect(src('./emote/Pager.svelte')).not.toMatch(/size="s"/);
+    expect(src('./emote/EmoteView.svelte')).toMatch(/\.tabbtn \{[^}]*height: var\(--ctl-h\)/);
+  });
+});
