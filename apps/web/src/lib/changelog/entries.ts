@@ -44,6 +44,7 @@ export const ENTRIES: Entry[] = [
       'The 3D pieces on the redeem and subscription pages now move on their own instead of in step.',
       'Redeem links with a code in them load again instead of stopping on a grey ticket.',
     ],
+    staff: ['Badges and paints worn through All cosmetics now show in chat clients, even when nobody else holds them yet.'],
   },
   {
     id: '2026-12-08-codes',

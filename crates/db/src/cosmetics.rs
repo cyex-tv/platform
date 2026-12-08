@@ -370,11 +370,12 @@ pub async fn paints(conn: &mut PgConnection, ids: Option<&[Uuid]>) -> DbResult<V
     .await?)
 }
 
-// Released: held or for sale
+// Released: held, worn or for sale
 
-/// The cosmetics of `kind` that are public: held by at least one account, or in a shop item on
-/// sale at `now` (visible, not deleted, inside its window). The rest are unreleased: staff
-/// see them, nobody else does.
+/// The cosmetics of `kind` that are public: held by at least one account, worn by one (an account
+/// with All cosmetics holds nothing, yet what it wears shows in chat, so chat clients must know
+/// it), or in a shop item on sale at `now` (visible, not deleted, inside its window). The rest
+/// are unreleased: staff see them, nobody else does.
 pub async fn released_ids(
     conn: &mut PgConnection,
     kind: CosmeticKind,
@@ -388,6 +389,9 @@ pub async fn released_ids(
     Ok(sqlx::query_scalar(&format!(
         "SELECT c.id FROM {parent} c
          WHERE EXISTS (SELECT 1 FROM {table} e WHERE e.{column} = c.id)
+            OR EXISTS (SELECT 1 FROM cosmetic_selections w
+                       JOIN accounts a ON a.id = w.account_id AND a.deleted_at IS NULL
+                       WHERE w.{column} = c.id)
             OR EXISTS (SELECT 1 FROM shop_item_cosmetics s
                        JOIN shop_items i ON i.id = s.item_id
                        WHERE s.{column} = c.id AND i.deleted_at IS NULL AND i.visible
