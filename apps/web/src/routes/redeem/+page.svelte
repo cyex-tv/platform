@@ -20,7 +20,7 @@
   // comes back to plain /redeem and the field fills again from storage; a redeem that worked forgets it.
   import { onDestroy, onMount } from 'svelte';
   import { page } from '$app/state';
-  import { replaceState } from '$app/navigation';
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { ApiError, gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
@@ -48,13 +48,22 @@
   let code = $state('');
 
   // A shared link's code: kept for this tab, taken out of the address, and put in the field. Never sent on its own.
-  const linkCode = $derived(page.url.searchParams.get('code'));
-  $effect(() => {
+  // On a first load the router can't replace the address until it has started (an effect, or even
+  // afterNavigate, runs before that, and the throw stopped the page): the field fills at once, and
+  // the address loses the code a moment later.
+  afterNavigate(() => {
+    const linkCode = page.url.searchParams.get('code');
     if (linkCode === null) return;
     code = keepSharedCode(linkCode);
     const url = new URL(page.url);
     url.searchParams.delete('code');
-    replaceState(url, page.state);
+    setTimeout(() => {
+      try {
+        replaceState(url, page.state);
+      } catch {
+        /* the address keeps the code; the field is filled either way */
+      }
+    });
   });
   // Back from signing in (or a reload): the kept code fills an empty field.
   onMount(() => {

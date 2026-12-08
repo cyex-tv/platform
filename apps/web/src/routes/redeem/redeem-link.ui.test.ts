@@ -14,7 +14,8 @@ const { gql, replaceState, pageUrl } = vi.hoisted(() => ({
 }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 vi.mock('$app/state', () => ({ page: pageUrl }));
-vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(), afterNavigate: () => {}, replaceState: (...a: unknown[]) => replaceState(...a) }));
+// The page reads the link's code once the router is ready (afterNavigate), here at once.
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(), afterNavigate: (fn: () => void) => fn(), replaceState: (...a: unknown[]) => replaceState(...a) }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), onSignedOut: () => () => {} }));
 vi.mock('$lib/cosmetics/store.svelte', () => ({ loadOwned: vi.fn().mockResolvedValue(undefined) }));
 
@@ -35,7 +36,7 @@ describe('a shared code link', () => {
     render(Page);
     await vi.waitFor(() => expect(field().value).toBe('K7PX2QMWRT'));
     expect(sessionStorage.getItem(KEY)).toBe('K7PX2QMWRT');
-    expect(replaceState).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(replaceState).toHaveBeenCalledTimes(1));
     expect(String(replaceState.mock.calls[0][0])).toBe('http://localhost/redeem?from=chat');
     await new Promise((r) => setTimeout(r, 20));
     expect(gql).not.toHaveBeenCalled();

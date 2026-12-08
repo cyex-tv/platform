@@ -502,6 +502,8 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
     return { dispose() {}, level() {}, burst() {} };
   }
   const s = open();
+  const phase = Math.random() * 120;
+  const pace = 0.85 + Math.random() * 0.3;
   const scene = new Scene();
   scene.environment = s.env;
   const camera = new PerspectiveCamera(FOV, 1, 1, 40);
@@ -608,9 +610,11 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
         l.intensity = lampBase;
       }
     },
-    pose(t) {
+    pose(now) {
       // From above and to the side; a slow sway and float around that. The coin swings wider, so its
-      // rim catches the light; a success turns the piece once.
+      // rim catches the light; a success turns the piece once. Each piece keeps its own clock (a random
+      // start and a slightly different pace), so pieces side by side never move in step.
+      const t = now === 0 ? 0 : now * pace + phase;
       const k = boost();
       glow.color.copy(glowBase).lerp(white, Math.min(0.6, Math.max(0, k - 1) * 0.4));
       hazeMat.opacity = Math.min(0.9, hazeBase * k);
