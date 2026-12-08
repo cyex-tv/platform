@@ -270,9 +270,9 @@
   /* In from the corner (opacity and a small scale), as CSS on entering the top layer. A script
      transition started before showPopover() moved the panel there stayed on its first frame (97%
      wide, see-through) until the page next repainted, so the panel jumped on the first scroll. */
-  .pop { transition: opacity var(--dur-pop, 150ms) cubic-bezier(.215, .61, .355, 1), scale var(--dur-pop, 150ms) cubic-bezier(.215, .61, .355, 1); }
+  .pop { transition: opacity var(--dur-pop, 150ms) var(--ease), scale var(--dur-pop, 150ms) var(--ease); }
   @starting-style { .pop:popover-open { opacity: 0; scale: .97; } }
-  @media (prefers-reduced-motion: reduce) { .pop { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .pop { transition: none; } }
   :global(html[data-motion='reduce']) .pop { transition: none; }
   .start { transform-origin: 0 0; }
   .end { transform-origin: 100% 0; }

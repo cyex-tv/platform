@@ -421,8 +421,7 @@
   input:focus, input:focus-visible { outline: none; }
   input::placeholder { color: var(--muted); opacity: 1; }
   input::-webkit-search-cancel-button { display: none; }
-  .spin { flex: none; width: 12px; height: 12px; border: 2px solid var(--border-strong); border-top-color: var(--muted); border-radius: 50%; animation: ui-spin .7s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
+  .spin { flex: none; width: 12px; height: 12px; border: 2px solid var(--border-strong); border-top-color: var(--muted); border-radius: 50%; animation: ui-spin .8s linear infinite; }
 
   /* The picked person: a 3px chip with the painted name; the name reopens the search, × removes it. */
   .chip { display: inline-flex; align-items: center; max-width: var(--uf-w); height: var(--ctl-h, 32px); border: 1px solid var(--border-strong);

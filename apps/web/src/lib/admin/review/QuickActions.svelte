@@ -62,9 +62,9 @@
   .qa.text { gap: 4px; }
   .qa :global(.qa-ok) { color: var(--text); }
   .qa :global(.qa-quiet) { color: var(--dim); }
-  .qa :global(.qa-no:not(:disabled):hover) { color: var(--red); }
+  @media (hover: hover) { .qa :global(.qa-no:not(:disabled):hover) { color: var(--red); } }
   .qa :global(.ib:disabled) { opacity: .4; cursor: not-allowed; }
   .neg { color: var(--muted); }
-  .neg:not(:disabled):hover { color: var(--red); }
+  @media (hover: hover) { .neg:not(:disabled):hover { color: var(--red); } }
   .pos :global(svg) { color: var(--green); }
 </style>

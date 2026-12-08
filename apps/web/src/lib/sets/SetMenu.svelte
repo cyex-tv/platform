@@ -154,7 +154,7 @@
   .quiet { font-size: var(--t-small); }
   .spin { flex: none; width: 12px; height: 12px; border: 2px solid var(--border-strong); border-top-color: var(--muted); border-radius: 50%;
     animation: ui-spin .8s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .spin { animation: none; } }
   .danger { color: var(--red); }
   .danger :global(svg) { color: var(--red); }
   hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }

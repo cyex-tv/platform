@@ -75,5 +75,5 @@
   .cam:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
   .cam:disabled { cursor: progress; color: var(--muted); }
   @media (hover: hover) { .cam:not(:disabled):hover { color: var(--bg); } .cam:not(:disabled):hover::before { background: var(--text); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .bar { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .spin { animation: none; } :global(html:not([data-motion='full'])) .bar { transition: none; } }
 </style>

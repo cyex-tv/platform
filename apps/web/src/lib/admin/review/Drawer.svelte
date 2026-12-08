@@ -45,18 +45,30 @@
   .drawer { position: fixed; inset: 0 0 0 auto; width: min(600px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0;
     border: 0; border-left: 1px solid var(--border-strong); border-radius: 0; background: var(--surface); color: var(--text); box-shadow: var(--shadow-dialog);
     overscroll-behavior: contain; }
-  .drawer[open] { animation: in-right var(--slow) var(--ease); }
-  .drawer::backdrop { background: var(--overlay); }
+  /* In from the side over --base, out a little faster; allow-discrete on display and overlay lets the exit
+     play before the dialog leaves the top layer, and the backdrop fades with it. */
+  .drawer, .drawer::backdrop { --out: calc(var(--base) * .7);
+    transition: opacity var(--out) ease-out, translate var(--out) ease-out, overlay var(--out) allow-discrete, display var(--out) allow-discrete; }
+  .drawer { opacity: 0; translate: 24px 0; }
+  .drawer::backdrop { background: var(--overlay); opacity: 0; }
+  .drawer[open], .drawer[open]::backdrop { opacity: 1; transition-duration: var(--slow); }
+  .drawer[open] { translate: 0 0; transition-timing-function: var(--ease), var(--ease), linear, linear; }
+  @starting-style {
+    .drawer[open] { opacity: 0; translate: 24px 0; }
+    .drawer[open]::backdrop { opacity: 0; }
+  }
   .body { height: 100%; overflow: auto; overscroll-behavior: contain; }
   /* The inspector's head sticks to the drawer's top, not under the site header. */
   .body :global(.adm-ip-head) { top: 0; background: var(--surface); }
-  @keyframes in-right { from { transform: translateX(24px); opacity: 0; } }
-  @keyframes in-up { from { transform: translateY(24px); opacity: 0; } }
   @media (max-width: 719.98px) {
     .drawer { inset: auto 0 0 0; width: 100vw; height: min(92dvh, 100dvh - 24px); border-left: 0; border-top: 1px solid var(--border-strong);
       border-radius: var(--radius-card) var(--radius-card) 0 0; }
-    .drawer[open] { animation-name: in-up; }
+    .drawer { translate: 0 24px; }
+    @starting-style { .drawer[open] { translate: 0 24px; } }
   }
-  @media (prefers-reduced-motion: reduce) { .drawer[open] { animation: fade var(--base) ease-out; } }
-  @keyframes fade { from { opacity: 0; } }
+  /* Reduced motion: no travel, just the fade. */
+  @media (prefers-reduced-motion: reduce) {
+    :global(html:not([data-motion='full'])) .drawer, :global(html:not([data-motion='full'])) .drawer[open] { translate: 0 0; transition-duration: var(--base); }
+    :global(html:not([data-motion='full'])) .drawer::backdrop { transition-duration: var(--base); }
+  }
 </style>

@@ -145,7 +145,8 @@
   .actions { margin-top: 28px; }
   .actions .btn { height: 44px; }
   /* The logo carries the page's one glow, so the call to action stays flat. */
-  .flat, .flat:hover { box-shadow: none; }
+  .flat { box-shadow: none; }
+  @media (hover: hover) { .flat:hover { box-shadow: none; } }
   .art { position: relative; z-index: 1; width: 100%; justify-self: end; }
   .copy { position: relative; z-index: 1; }
   /* The 3D backdrop (HeroField): the hero's full height across the whole window, behind the copy

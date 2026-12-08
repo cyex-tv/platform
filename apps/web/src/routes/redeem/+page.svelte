@@ -538,5 +538,5 @@
   :global(html[data-motion='reduce']) .won :is(.label :global(svg), .rows li, .sub, .actions) { animation: none; }
   :global(html[data-motion='reduce']) .ring { transition: none; }
   :global(html[data-motion='reduce']) .stamp { animation: none; }
-  @media (prefers-reduced-motion: reduce) { .stamp { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .stamp { animation: none; } }
 </style>

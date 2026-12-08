@@ -153,7 +153,7 @@
   .wait { color: var(--dim); }
   .by { display: grid; min-width: 0; font-size: var(--t-fine); }
   .by a { min-width: 0; overflow: hidden; text-decoration: none; }
-  .by a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  @media (hover: hover) { .by a:hover { text-decoration: underline; text-underline-offset: 2px; } }
   .by time { font-size: 12px; color: var(--dim); }
   .sys { color: var(--muted); }
   .why { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--t-fine); color: var(--muted); overflow-wrap: anywhere; }
