@@ -129,7 +129,8 @@ export function addSubscription(id, days) {
 // picker while it isn't subscribed: the Helper badge (1 month step) and the Aurora paint (every subscriber step).
 export const REWARD_HELD = { BADGE: ['01JD8XBDG000000000000000002'], PAINT: ['01JD8XPNT000000000000000002'] };
 const rewardLocked = (kind, id, accountId) => accountId === ME_ID && REWARD_HELD[kind].includes(id);
-const locked = (kind, id, accountId) => rewardLocked(kind, id, accountId) || Boolean((kind === 'BADGE' ? BADGES : PAINTS).find((c) => c.id === id)?.requiresSubscription);
+// "All cosmetics" lifts every lock, subscriber-only included.
+const locked = (kind, id, accountId) => !ALL_FLAG.has(accountId) && (rewardLocked(kind, id, accountId) || Boolean((kind === 'BADGE' ? BADGES : PAINTS).find((c) => c.id === id)?.requiresSubscription));
 /** What an account shows: a subscriber-only pick shows as none without a subscription. */
 export const shown = (accountId) => {
   const sel = C_SELECTED[accountId] ?? { badgeId: null, paintId: null };

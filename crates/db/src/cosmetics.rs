@@ -742,19 +742,21 @@ pub async fn selection(
 /// Whether `account` can't show or pick the cosmetic `id` of a kind now, as SQL (both are SQL
 /// expressions). Two reasons: a subscriber-only one (ADR 0047) while the account isn't a
 /// subscriber, and one held only through a subscriber reward (ADR 0050, source `subscriber`)
-/// while the account has no running subscription and "all cosmetics" is off. Worked out on
-/// every read from the periods, so a lapse or a new period shows at once.
+/// while the account has no running subscription. "All cosmetics" lifts every lock: such an
+/// account shows anything, with or without a subscription. Worked out on every read from the
+/// periods, so a lapse or a new period shows at once.
 fn locked_sql(kind: CosmeticKind, account: &str, id: &str) -> String {
     let (table, column) = table(kind);
     let parent = parent(kind);
     format!(
-        "(coalesce((SELECT c.requires_subscription FROM {parent} c WHERE c.id = {id}), false)
-           AND NOT account_is_subscriber({account}))
-         OR (EXISTS (SELECT 1 FROM {table} le
-                      WHERE le.account_id = {account} AND le.{column} = {id} AND le.source = 'subscriber')
-             AND NOT account_has_subscription({account})
-             AND NOT EXISTS (SELECT 1 FROM accounts la
-                              WHERE la.id = {account} AND la.all_cosmetics_at IS NOT NULL))"
+        "(NOT EXISTS (SELECT 1 FROM accounts la
+                       WHERE la.id = {account} AND la.all_cosmetics_at IS NOT NULL)
+          AND ((coalesce((SELECT c.requires_subscription FROM {parent} c WHERE c.id = {id}), false)
+                AND NOT account_is_subscriber({account}))
+               OR (EXISTS (SELECT 1 FROM {table} le
+                            WHERE le.account_id = {account} AND le.{column} = {id}
+                              AND le.source = 'subscriber')
+                   AND NOT account_has_subscription({account}))))"
     )
 }
 
