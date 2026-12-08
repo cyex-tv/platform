@@ -10,6 +10,7 @@
   import type { AdminCountsQuery } from '$lib/gql/graphql';
   import { ADMIN_COUNTS } from '$lib/queries';
   import { adminCountVars, asksForCounts, reviewWaiting } from '$lib/admin/review-count';
+  import { cutByLimit } from '$lib/admin/paste-limit';
   import AdminShell from '$lib/admin/shell/AdminShell.svelte';
   import { provideAdminCounts } from '$lib/admin/shell/counts';
   import { adminRail as adminRailFor } from '$lib/admin/shell/sections';
@@ -17,7 +18,9 @@
   import State from '$lib/components/State.svelte';
   import ToolSkeleton from '$lib/tool/ToolSkeleton.svelte';
   import type { RailGroup } from '$lib/shell/rail';
+  import { count } from '$lib/format';
   import { loadShopCounts, shopCounts } from '$lib/shop/counts.svelte';
+  import { notify } from '$lib/tool/notices.svelte';
   import { can, isAdmin, session } from '$lib/tool/session.svelte';
 
   let { children } = $props();
@@ -52,6 +55,14 @@
     if (admin) loadShopCounts();
   });
 
+  // A field cuts a paste past its limit silently: say so when it happens, on any admin field.
+  function onpaste(e: ClipboardEvent) {
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) return;
+    const cut = cutByLimit(t, e.clipboardData?.getData('text') ?? '');
+    if (cut) notify(`This field takes ${count(t.maxLength)} characters, so ${count(cut)} of what you pasted was left out.`, true);
+  }
+
   const adminRail = $derived.by<RailGroup[]>(() => {
     void session.me; // permissions come from the account
     const c = { review: reviewWaiting(counts, can), reports: counts?.reportQueue?.total, bugs: counts?.bugReportCounts ? counts.bugReportCounts.open + counts.bugReportCounts.inProgress : undefined, items: shopCounts.items, orders: shopCounts.orders, codes: shopCounts.codes };
@@ -62,7 +73,7 @@
 {#if admin || !session.me}
   <!-- Before the account is known the frame is already there (the path decides), and its rows fill in. -->
   <AdminShell groups={adminRail} loading={!session.me}>
-    <div class="ui-page adm-page" class:pending={!session.me}>
+    <div class="ui-page adm-page" class:pending={!session.me} onpastecapture={onpaste} role="presentation">
       {#if !session.me}
         <PageTitle title="Loading… - cyex.tv" />
         <ToolSkeleton />

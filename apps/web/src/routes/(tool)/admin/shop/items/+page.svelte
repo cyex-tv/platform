@@ -11,6 +11,8 @@
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import Split from '$lib/admin/ui/Split.svelte';
+  import { priceCents } from '$lib/admin/price';
+  import { zoneLabel } from '$lib/admin/zone';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
   import IconButton from '$lib/components/IconButton.svelte';
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
@@ -23,7 +25,7 @@
   import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
   import { loadShopCounts } from '$lib/shop/counts.svelte';
   import {
-    centsFrom, centsText, fromLocalInput, ITEM_STATE_TEXT, itemState, price, staffMessage, toLocalInput,
+    centsText, fromLocalInput, ITEM_STATE_TEXT, itemState, price, staffMessage, toLocalInput,
   } from '$lib/shop/shop';
   import Gate from '$lib/shop/Gate.svelte';
   import { ITEM_PERMISSIONS } from '$lib/admin/permissions';
@@ -68,7 +70,7 @@
   let saving = $state(false);
   let problem = $state<string | null>(null);
 
-  const cents = $derived(centsFrom(priceText));
+  const cents = $derived(priceCents(priceText));
   const stockN = $derived(stock.trim() === '' ? null : /^\d{1,9}$/.test(stock.trim()) ? Number(stock.trim()) : NaN);
   const errors = $derived({
     name: tried && (!name.trim() || name.trim().length > 64) ? 'Enter a name (1 to 64 characters).' : null,
@@ -222,7 +224,10 @@
           {#snippet actions()}{#if mayEdit}<button class="ui-btn primary" type="button" onclick={() => edit(null, d.catalog)}>New item</button>{/if}{/snippet}
         </State>
       {:else if !rows.length}
-        <State title="Nothing matches.">No items match that name.</State>
+        <State title="Nothing matches.">
+          No items match that name.
+          {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={() => (query = '')}>Clear filters</button>{/snippet}
+        </State>
       {:else}
         <ul class="adm-sheet tiles" style="--cell: 170px" bind:this={body} use:gridKeys aria-label="Shop items">
           {#each rows as i, n (i.id)}
@@ -343,11 +348,11 @@
   <h3 class="adm-label sect">Availability</h3>
   <div>
     <label class="adm-lv">
-      <span class="l">Available from<small>Empty: now</small></span>
+      <span class="l">Available from<small>Empty: now · {zoneLabel()}</small></span>
       <span class="v"><input class="ui-input" type="datetime-local" bind:value={from} /></span>
     </label>
     <label class="adm-lv">
-      <span class="l">Available until<small>Empty: no end</small></span>
+      <span class="l">Available until<small>Empty: no end · {zoneLabel()}</small></span>
       <span class="v"><input class="ui-input" type="datetime-local" bind:value={to} aria-invalid={errors.window ? 'true' : undefined} />{#if errors.window}<span class="ui-error">{errors.window}</span>{/if}</span>
     </label>
     <label class="adm-lv">
