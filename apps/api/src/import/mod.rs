@@ -1011,6 +1011,16 @@ async fn import_one(
     )
     .await
     .map_err(|e| internal(&e))?;
+    // Campaign trigger rules on `emotes.imported` (ADR 0060), in a savepoint of this emote's
+    // transaction: a failing rule is logged and rolled back, and the import carries on.
+    crate::campaign_rules::emotes_imported(
+        &mut tx,
+        account,
+        job_id,
+        provider.as_str(),
+        probe.animated,
+    )
+    .await;
     // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3).
     crate::karma::import_made(&mut tx, account, emote.id)
         .await

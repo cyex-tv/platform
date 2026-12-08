@@ -95,3 +95,88 @@ export const DISMISS_CAMPAIGN_OFFER = graphql(`
     dismissCampaignOffer(campaignId: $campaignId)
   }
 `);
+
+// Campaign trigger rules (ADR 0060): JSON rules staff import, the event catalog they are written
+// against, a dry run, and switching or deleting a rule.
+export const CAMPAIGN_RULE_FIELDS = graphql(`
+  fragment CampaignRuleFields on CampaignRule {
+    id
+    name
+    event
+    enabled
+    oncePerAccount
+    startsAt
+    endsAt
+    givesCampaignId
+    givesTrigger
+    json
+    fired
+    lastFiredAt
+    createdAt
+    updatedAt
+  }
+`);
+
+export const CAMPAIGN_RULES = graphql(`
+  query CampaignRules {
+    campaignRules {
+      ...CampaignRuleFields
+    }
+  }
+`);
+
+export const CAMPAIGN_RULE_CATALOG = graphql(`
+  query CampaignRuleCatalog {
+    campaignRuleCatalog {
+      version
+      events {
+        name
+        description
+        template
+        fields {
+          name
+          kind
+          description
+          ops
+          values
+        }
+      }
+    }
+  }
+`);
+
+export const VALIDATE_CAMPAIGN_RULE = graphql(`
+  query ValidateCampaignRule($json: String!) {
+    validateCampaignRule(json: $json) {
+      ok
+      problems {
+        path
+        message
+      }
+      json
+      notes
+    }
+  }
+`);
+
+export const IMPORT_CAMPAIGN_RULE = graphql(`
+  mutation ImportCampaignRule($json: String!) {
+    importCampaignRule(json: $json) {
+      ...CampaignRuleFields
+    }
+  }
+`);
+
+export const SET_CAMPAIGN_RULE_ENABLED = graphql(`
+  mutation SetCampaignRuleEnabled($id: String!, $enabled: Boolean!) {
+    setCampaignRuleEnabled(id: $id, enabled: $enabled) {
+      ...CampaignRuleFields
+    }
+  }
+`);
+
+export const DELETE_CAMPAIGN_RULE = graphql(`
+  mutation DeleteCampaignRule($id: String!) {
+    deleteCampaignRule(id: $id)
+  }
+`);

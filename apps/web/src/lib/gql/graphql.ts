@@ -213,8 +213,13 @@ export type CampaignReward =
 
 /** What an account has to have done. */
 export type CampaignTrigger =
-  /** Imported at least one of its own emotes from 7TV, BTTV or FFZ. */
-  | 'EMOTE_IMPORT';
+  /**
+   * Imported at least one of its own emotes from 7TV, BTTV or FFZ (the seeded rule
+   * `emote-import`, and any rule giving `campaigns_with_trigger: "emote_import"`; ADR 0060).
+   */
+  | 'EMOTE_IMPORT'
+  /** Only the trigger rules that name this campaign by id (ADR 0060). */
+  | 'RULES';
 
 /** Who you are on a channel you can manage, highest first. */
 export type ChannelRole =
@@ -580,6 +585,15 @@ export type EventType =
   | 'SET_EMOTE_RENAMED'
   /** The badge or paint a user shows changed (their `user:` topics). */
   | 'USER_COSMETICS_UPDATED';
+
+/** A payload field's type. */
+export type FieldKind =
+  /** True or false. */
+  | 'BOOLEAN'
+  /** A whole number. */
+  | 'INTEGER'
+  /** Text; some fields take only a fixed set of values. */
+  | 'TEXT';
 
 /**
  * A gifted subscription: one month (30 days) or one year (365 days, counted as 12 for event
@@ -1727,6 +1741,47 @@ export type DismissCampaignOfferMutationVariables = Exact<{
 
 
 export type DismissCampaignOfferMutation = { dismissCampaignOffer: boolean };
+
+export type CampaignRuleFieldsFragment = { id: string, name: string, event: string, enabled: boolean, oncePerAccount: boolean, startsAt: string | null, endsAt: string | null, givesCampaignId: string | null, givesTrigger: CampaignTrigger | null, json: string, fired: number, lastFiredAt: string | null, createdAt: string, updatedAt: string };
+
+export type CampaignRulesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CampaignRulesQuery = { campaignRules: Array<{ id: string, name: string, event: string, enabled: boolean, oncePerAccount: boolean, startsAt: string | null, endsAt: string | null, givesCampaignId: string | null, givesTrigger: CampaignTrigger | null, json: string, fired: number, lastFiredAt: string | null, createdAt: string, updatedAt: string }> };
+
+export type CampaignRuleCatalogQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CampaignRuleCatalogQuery = { campaignRuleCatalog: { version: number, events: Array<{ name: string, description: string, template: string, fields: Array<{ name: string, kind: FieldKind, description: string, ops: Array<string>, values: Array<string> }> }> } };
+
+export type ValidateCampaignRuleQueryVariables = Exact<{
+  json: string;
+}>;
+
+
+export type ValidateCampaignRuleQuery = { validateCampaignRule: { ok: boolean, json: string | null, notes: Array<string>, problems: Array<{ path: string, message: string }> } };
+
+export type ImportCampaignRuleMutationVariables = Exact<{
+  json: string;
+}>;
+
+
+export type ImportCampaignRuleMutation = { importCampaignRule: { id: string, name: string, event: string, enabled: boolean, oncePerAccount: boolean, startsAt: string | null, endsAt: string | null, givesCampaignId: string | null, givesTrigger: CampaignTrigger | null, json: string, fired: number, lastFiredAt: string | null, createdAt: string, updatedAt: string } };
+
+export type SetCampaignRuleEnabledMutationVariables = Exact<{
+  id: string;
+  enabled: boolean;
+}>;
+
+
+export type SetCampaignRuleEnabledMutation = { setCampaignRuleEnabled: { id: string, name: string, event: string, enabled: boolean, oncePerAccount: boolean, startsAt: string | null, endsAt: string | null, givesCampaignId: string | null, givesTrigger: CampaignTrigger | null, json: string, fired: number, lastFiredAt: string | null, createdAt: string, updatedAt: string } };
+
+export type DeleteCampaignRuleMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteCampaignRuleMutation = { deleteCampaignRule: boolean };
 
 export type ChannelQueryVariables = Exact<{
   platform: Platform;
@@ -3768,6 +3823,24 @@ export const CampaignOfferFieldsFragmentDoc = new TypedDocumentString(`
   reason
 }
     `, {"fragmentName":"CampaignOfferFields"}) as unknown as TypedDocumentString<CampaignOfferFieldsFragment, unknown>;
+export const CampaignRuleFieldsFragmentDoc = new TypedDocumentString(`
+    fragment CampaignRuleFields on CampaignRule {
+  id
+  name
+  event
+  enabled
+  oncePerAccount
+  startsAt
+  endsAt
+  givesCampaignId
+  givesTrigger
+  json
+  fired
+  lastFiredAt
+  createdAt
+  updatedAt
+}
+    `, {"fragmentName":"CampaignRuleFields"}) as unknown as TypedDocumentString<CampaignRuleFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
     fragment WebhookFields on Webhook {
   id
@@ -6155,6 +6228,109 @@ export const DismissCampaignOfferDocument = new TypedDocumentString(`
   dismissCampaignOffer(campaignId: $campaignId)
 }
     `) as unknown as TypedDocumentString<DismissCampaignOfferMutation, DismissCampaignOfferMutationVariables>;
+export const CampaignRulesDocument = new TypedDocumentString(`
+    query CampaignRules {
+  campaignRules {
+    ...CampaignRuleFields
+  }
+}
+    fragment CampaignRuleFields on CampaignRule {
+  id
+  name
+  event
+  enabled
+  oncePerAccount
+  startsAt
+  endsAt
+  givesCampaignId
+  givesTrigger
+  json
+  fired
+  lastFiredAt
+  createdAt
+  updatedAt
+}`) as unknown as TypedDocumentString<CampaignRulesQuery, CampaignRulesQueryVariables>;
+export const CampaignRuleCatalogDocument = new TypedDocumentString(`
+    query CampaignRuleCatalog {
+  campaignRuleCatalog {
+    version
+    events {
+      name
+      description
+      template
+      fields {
+        name
+        kind
+        description
+        ops
+        values
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<CampaignRuleCatalogQuery, CampaignRuleCatalogQueryVariables>;
+export const ValidateCampaignRuleDocument = new TypedDocumentString(`
+    query ValidateCampaignRule($json: String!) {
+  validateCampaignRule(json: $json) {
+    ok
+    problems {
+      path
+      message
+    }
+    json
+    notes
+  }
+}
+    `) as unknown as TypedDocumentString<ValidateCampaignRuleQuery, ValidateCampaignRuleQueryVariables>;
+export const ImportCampaignRuleDocument = new TypedDocumentString(`
+    mutation ImportCampaignRule($json: String!) {
+  importCampaignRule(json: $json) {
+    ...CampaignRuleFields
+  }
+}
+    fragment CampaignRuleFields on CampaignRule {
+  id
+  name
+  event
+  enabled
+  oncePerAccount
+  startsAt
+  endsAt
+  givesCampaignId
+  givesTrigger
+  json
+  fired
+  lastFiredAt
+  createdAt
+  updatedAt
+}`) as unknown as TypedDocumentString<ImportCampaignRuleMutation, ImportCampaignRuleMutationVariables>;
+export const SetCampaignRuleEnabledDocument = new TypedDocumentString(`
+    mutation SetCampaignRuleEnabled($id: String!, $enabled: Boolean!) {
+  setCampaignRuleEnabled(id: $id, enabled: $enabled) {
+    ...CampaignRuleFields
+  }
+}
+    fragment CampaignRuleFields on CampaignRule {
+  id
+  name
+  event
+  enabled
+  oncePerAccount
+  startsAt
+  endsAt
+  givesCampaignId
+  givesTrigger
+  json
+  fired
+  lastFiredAt
+  createdAt
+  updatedAt
+}`) as unknown as TypedDocumentString<SetCampaignRuleEnabledMutation, SetCampaignRuleEnabledMutationVariables>;
+export const DeleteCampaignRuleDocument = new TypedDocumentString(`
+    mutation DeleteCampaignRule($id: String!) {
+  deleteCampaignRule(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteCampaignRuleMutation, DeleteCampaignRuleMutationVariables>;
 export const ChannelDocument = new TypedDocumentString(`
     query Channel($platform: Platform!, $login: String!) {
   channelByLogin(platform: $platform, login: $login) {

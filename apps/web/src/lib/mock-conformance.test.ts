@@ -345,6 +345,11 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   DeleteCampaign: (c) => ({ id: c.newCampaignId }),
   ClaimCampaignOffer: (c) => ({ campaignId: c.campaignId }),
   DismissCampaignOffer: (c) => ({ campaignId: c.campaignId }),
+  // Campaign trigger rules (ADR 0060): one rule imported, switched and deleted here; the seeded one is checked.
+  ValidateCampaignRule: () => ({ json: RULE_JSON }),
+  ImportCampaignRule: () => ({ json: RULE_JSON }),
+  SetCampaignRuleEnabled: () => ({ id: 'conformance', enabled: true }),
+  DeleteCampaignRule: () => ({ id: 'conformance' }),
   SetCosmeticRequiresSubscription: (c) => ({ kind: 'PAINT', id: c.paintId, required: false }),
   CreateAnnouncement: () => ({ input: { kind: 'CAMPAIGN', text: 'Conformance announcement', linkUrl: '/shop' } }),
   UpdateAnnouncement: (c) => ({ id: c.announcementId, input: { kind: 'INFO', text: 'Conformance announcement 2' } }),
@@ -387,6 +392,10 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   HideCreator: (c) => ({ accountId: c.otherAccount }),
   UnhideCreator: (c) => ({ accountId: c.otherAccount }),
 };
+const RULE_JSON = JSON.stringify({
+  version: 1, id: 'conformance', name: 'Conformance rule', event: 'emotes.uploaded',
+  when: [{ field: 'uploads_total', op: 'gte', value: 1 }], gives: { campaigns_with_trigger: 'emote_import' }, enabled: false,
+});
 const PAINT_INPUT = (name: string) => ({
   name,
   kind: 'LINEAR_GRADIENT',

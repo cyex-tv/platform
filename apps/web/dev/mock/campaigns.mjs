@@ -8,6 +8,7 @@
 // MOCK_CAMPAIGN_ABANDON=1: the first claim's checkout is never finished (as if the person backed out of
 // Polar), so the offer reads PENDING; the next claim finishes after PADDLE_DELAY ms, as the webhook would.
 // MOCK_CAMPAIGNS=off: no campaign runs.
+import { signedInCampaignRules } from './campaign-rules.mjs';
 import { ME_SUMMARY } from './config.mjs';
 import { JOBS } from './imports.mjs';
 import { err } from './sets.mjs';
@@ -131,7 +132,8 @@ export function signedInCampaigns(op, body, v, ADMIN) {
       return { data: { claimCampaignOffer: { transactionId: `checkout_mock_campaign_${k.checkouts}`, checkoutUrl: 'https://buy.polar.sh/mock-campaign-checkout', provider: 'polar' } } };
     }
     default:
-      return null;
+      // Trigger rules (ADR 0060).
+      return signedInCampaignRules(op, v, ADMIN, CAMPAIGNS);
   }
 }
 

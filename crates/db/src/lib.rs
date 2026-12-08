@@ -11,6 +11,7 @@ pub mod app_auth;
 pub mod audit;
 pub mod avatars;
 pub mod blocklist;
+pub mod campaign_rules;
 pub mod campaigns;
 pub mod channel_counts;
 pub mod channels;

@@ -1,8 +1,9 @@
 //! Campaigns (ADR 0056): staff reward accounts that did something (a trigger, for now "imported
 //! emotes") with something (a reward, for now a free trial of the subscription through Polar).
 //!
-//! - Eligibility is worked out on every read from the trigger ([`triggered`]) and the
-//!   anti-abuse rule ([`had_subscription`]); nothing is stored until the account acts.
+//! - Eligibility is worked out on every read from the trigger rules' fires ([`triggered`], ADR
+//!   0060) and the anti-abuse rule ([`had_subscription`]); nothing else is stored until the
+//!   account acts.
 //! - `campaign_claims` holds one row per account and campaign once it dismisses the offer or
 //!   starts a checkout; the webhook marks it claimed when Polar says the trial started.
 
@@ -15,8 +16,6 @@ use uuid::Uuid;
 use crate::error::DbResult;
 use crate::ids::new_id;
 
-/// The only trigger so far: the account imported at least one emote from another platform.
-pub const TRIGGER_EMOTE_IMPORT: &str = "emote_import";
 /// The only reward so far: a free trial of the monthly subscription, through Polar.
 pub const REWARD_TRIAL: &str = "subscription_trial";
 
@@ -197,20 +196,14 @@ pub async fn delete(conn: &mut PgConnection, id: Uuid) -> DbResult<Deleted> {
 
 // Eligibility
 
-/// Whether the account did a campaign's trigger. `emote_import`: at least one emote of an
-/// import of its own came in (any time; the import record stays when the emote is deleted).
-pub async fn triggered(conn: &mut PgConnection, account: Uuid, trigger: &str) -> DbResult<bool> {
-    match trigger {
-        TRIGGER_EMOTE_IMPORT => Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM emote_imports i
-                              JOIN emote_import_items it ON it.import_id = i.id
-                             WHERE i.account_id = $1 AND it.outcome = 'imported')",
-        )
-        .bind(account)
-        .fetch_one(conn)
-        .await?),
-        _ => Ok(false),
-    }
+/// Whether the account did a campaign's trigger: a rule that opens it fired for the account
+/// (ADR 0060; the trigger `emote_import` became the seeded rule `emote-import`).
+pub async fn triggered(
+    conn: &mut PgConnection,
+    account: Uuid,
+    campaign: &CampaignRow,
+) -> DbResult<bool> {
+    crate::campaign_rules::opens(conn, account, campaign.id, &campaign.trigger).await
 }
 
 /// The anti-abuse rule: whether the account has or had subscription time or a Polar
@@ -234,16 +227,9 @@ pub async fn had_subscription(
     .await?)
 }
 
-/// Accounts that did each trigger (for the admin counts).
-pub async fn triggered_counts(conn: &mut PgConnection) -> DbResult<HashMap<String, i64>> {
-    let imported: i64 = sqlx::query_scalar(
-        "SELECT count(DISTINCT i.account_id) FROM emote_imports i
-           JOIN emote_import_items it ON it.import_id = i.id
-          WHERE it.outcome = 'imported'",
-    )
-    .fetch_one(conn)
-    .await?;
-    Ok(HashMap::from([(TRIGGER_EMOTE_IMPORT.to_owned(), imported)]))
+/// Per campaign: the accounts that did its trigger (for the admin counts).
+pub async fn triggered_counts(conn: &mut PgConnection) -> DbResult<HashMap<Uuid, i64>> {
+    crate::campaign_rules::opened_counts(conn).await
 }
 
 // Claims

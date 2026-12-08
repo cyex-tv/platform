@@ -520,7 +520,68 @@ async fn only_your_own_emotes_are_offered_and_imported() {
         .await
         .unwrap();
     assert_eq!(named, 0);
+    // The import raised `emotes.imported`: the seeded campaign rule fired for her (ADR 0060).
+    let fired = cyex_tv_db::campaign_rules::fired_count(&mut conn, "emote-import", alice.id)
+        .await
+        .unwrap();
+    assert_eq!(fired, 1);
     // The pool waits for checked-out connections when it closes.
+    drop(conn);
+    finish(w).await;
+}
+
+#[tokio::test]
+async fn a_failing_campaign_rule_never_fails_the_import() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user(Platform::Twitch, ALICE, "alice", &[]).await;
+    // A test-only rule on `emotes.imported` whose fire always fails (ADR 0060): only its own id
+    // is refused, in this test's own database.
+    {
+        let mut conn = bounded("a database connection", w.db.conn()).await;
+        let doc = json!({
+            "version": 1, "id": "failing-import", "name": "Failing import",
+            "event": "emotes.imported",
+            "when": [{ "field": "imported_total", "op": "gte", "value": 1 }],
+            "gives": { "campaigns_with_trigger": "emote_import" },
+            "once_per_account": true, "starts_at": null, "ends_at": null, "enabled": true,
+        });
+        sqlx::query(
+            "INSERT INTO campaign_rules (id, name, event, doc, enabled, gives_trigger)
+             VALUES ('failing-import', 'Failing import', 'emotes.imported', $1, true, 'emote_import')",
+        )
+        .bind(&doc)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        sqlx::query(
+            "ALTER TABLE campaign_rule_fires ADD CONSTRAINT test_failing_import
+             CHECK (rule_id <> 'failing-import') NOT VALID",
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let job = w.import(&alice, "SEVEN_TV", Some(&[S_LISTED])).await;
+    assert_eq!(job["state"], "DONE", "{job}");
+    assert_eq!(item(&job, S_LISTED)["outcome"], "IMPORTED", "{job}");
+    let mut conn = bounded("a database connection", w.db.conn()).await;
+    let emotes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM imported_emotes WHERE external_id = $1")
+            .bind(S_LISTED)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(emotes, 1, "the emote came in");
+    // The rules of the event share one savepoint: the seeded rule's fire went with it.
+    let fires: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM campaign_rule_fires WHERE account_id = $1")
+            .bind(alice.id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(fires, 0, "the rules' savepoint was rolled back");
     drop(conn);
     finish(w).await;
 }

@@ -1165,13 +1165,108 @@ enum CampaignReward {
 }
 
 """
+A trigger rule, as staff see it.
+"""
+type CampaignRule {
+	id: String!
+	name: String!
+	event: String!
+	enabled: Boolean!
+	oncePerAccount: Boolean!
+	startsAt: String
+	endsAt: String
+	"""
+	The campaign it opens (`gives.campaign`).
+	"""
+	givesCampaignId: String
+	"""
+	The campaigns it opens by their trigger (`gives.campaigns_with_trigger`).
+	"""
+	givesTrigger: CampaignTrigger
+	"""
+	The rule, normalised, as pretty JSON: what Edit and Copy JSON start from.
+	"""
+	json: String!
+	"""
+	Accounts it fired for.
+	"""
+	fired: Int!
+	lastFiredAt: String
+	createdAt: String!
+	updatedAt: String!
+}
+
+"""
+What rules can be written against.
+"""
+type CampaignRuleCatalog {
+	version: Int!
+	events: [CampaignRuleEvent!]!
+}
+
+"""
+A dry run of a rule.
+"""
+type CampaignRuleCheck {
+	"""
+	No problems: it can be imported.
+	"""
+	ok: Boolean!
+	problems: [RuleProblem!]!
+	"""
+	The rule normalised, when it reads.
+	"""
+	json: String
+	"""
+	Things that don't stop the import (a campaign that doesn't exist yet, an id that
+	replaces a rule).
+	"""
+	notes: [String!]!
+}
+
+"""
+An event in the catalog.
+"""
+type CampaignRuleEvent {
+	name: String!
+	description: String!
+	fields: [CampaignRuleField!]!
+	"""
+	A rule to start from, as JSON; its campaign id is `PASTE_CAMPAIGN_ID`.
+	"""
+	template: String!
+}
+
+"""
+A payload field in the catalog.
+"""
+type CampaignRuleField {
+	name: String!
+	kind: FieldKind!
+	description: String!
+	"""
+	The operators it takes.
+	"""
+	ops: [String!]!
+	"""
+	The only values it takes (text); empty: any.
+	"""
+	values: [String!]!
+}
+
+"""
 What an account has to have done.
 """
 enum CampaignTrigger {
 	"""
-	Imported at least one of its own emotes from 7TV, BTTV or FFZ.
+	Imported at least one of its own emotes from 7TV, BTTV or FFZ (the seeded rule
+	`emote-import`, and any rule giving `campaigns_with_trigger: "emote_import"`; ADR 0060).
 	"""
 	EMOTE_IMPORT
+	"""
+	Only the trigger rules that name this campaign by id (ADR 0060).
+	"""
+	RULES
 }
 
 type Channel {
@@ -2882,6 +2977,24 @@ enum EventType {
 }
 
 """
+A payload field's type.
+"""
+enum FieldKind {
+	"""
+	A whole number.
+	"""
+	INTEGER
+	"""
+	True or false.
+	"""
+	BOOLEAN
+	"""
+	Text; some fields take only a fixed set of values.
+	"""
+	TEXT
+}
+
+"""
 Where the caller stands on one goal.
 """
 type GiftGoalProgress {
@@ -3799,6 +3912,21 @@ type Mutation {
 	Hides a campaign's pop-up for you. The offer stays on your subscription page.
 	"""
 	dismissCampaignOffer(campaignId: String!): Boolean!
+	"""
+	Imports a trigger rule from its JSON: makes it, or replaces the rule with its `id` (its
+	fires stay). `bad_rule` lists every problem as `path: reason`; `rule_in_use` when a rule
+	that has fired would change its event or what it gives. Needs `campaigns.manage`.
+	"""
+	importCampaignRule(json: String!): CampaignRule!
+	"""
+	Switches a trigger rule on or off. Needs `campaigns.manage`.
+	"""
+	setCampaignRuleEnabled(id: String!, enabled: Boolean!): CampaignRule!
+	"""
+	Deletes a trigger rule that never fired; one that has is refused with `rule_in_use`
+	(switch it off instead). False when it didn't exist. Needs `campaigns.manage`.
+	"""
+	deleteCampaignRule(id: String!): Boolean!
 	"""
 	Make a shop item: a bundle of 1 to 10 badges and paints. Needs `shop.manage`. Audited.
 	"""
@@ -5450,6 +5578,22 @@ type Query {
 	"""
 	myCampaignOffers: [CampaignOffer!]!
 	"""
+	Every campaign trigger rule, oldest first, with how many accounts it fired for and when
+	it last did (ADR 0060). Needs `campaigns.manage`.
+	"""
+	campaignRules: [CampaignRule!]!
+	"""
+	What trigger rules can be written against: each event, its payload fields with their
+	types and operators, and a template. Needs `campaigns.manage`.
+	"""
+	campaignRuleCatalog: CampaignRuleCatalog!
+	"""
+	Checks a trigger rule without saving it: every problem with its path, or the rule
+	normalised with notes (what it replaces, a campaign that doesn't exist yet). Needs
+	`campaigns.manage`.
+	"""
+	validateCampaignRule(json: String!): CampaignRuleCheck!
+	"""
 	Your developer API keys, oldest first, each with its requests per day for the last 30
 	days. Never the keys themselves.
 	"""
@@ -6392,6 +6536,14 @@ input RoleLimitInput {
 	1 up to the limit's `max` (1,000,000 for a count); null keeps the default.
 	"""
 	value: Int
+}
+
+"""
+One problem with a rule: where (`when[0].op`; empty for the whole document) and why.
+"""
+type RuleProblem {
+	path: String!
+	message: String!
 }
 
 type SearchResults {

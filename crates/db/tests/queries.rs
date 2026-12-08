@@ -2329,6 +2329,16 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("code_batches", "created_by", "who made a code batch"),
         ("campaigns", "created_by", "who made a campaign"),
         (
+            "campaign_rules",
+            "created_by",
+            "who made a campaign trigger rule (ADR 0060)",
+        ),
+        (
+            "campaign_rule_fires",
+            "account_id",
+            "a trigger rule fired for the account; kept with its campaign claims (ADR 0060)",
+        ),
+        (
             "campaign_claims",
             "account_id",
             "a campaign is claimed once per account; the record stays (ADR 0056)",
