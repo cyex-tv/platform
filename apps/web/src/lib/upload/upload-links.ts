@@ -74,7 +74,8 @@ export function uploadRedirect(url: URL, referer: string | null): string {
   }
   back.searchParams.set('upload', url.searchParams.get('for') || '1');
   back.hash = '';
-  return back.pathname + back.search;
+  // A path like `//evil.example/x` (a page on this site) would read as another host in Location.
+  return '/' + back.pathname.replace(/^\/+/, '') + back.search;
 }
 
 /** What `?upload` in an address asks for: null (nothing), or the account to upload as (null = you). */
