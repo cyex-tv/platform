@@ -4,8 +4,10 @@
 //! An animated one also gets animated AVIF at each size where it beats the animated WebP (no
 //! larger, at least as close to the source; ADR 0012, amended), within a work and time cap.
 //!
-//! The original is decoded frame by frame; each frame is resized to every scale at once and fed
-//! to that scale's WebP encoder, so the full animation is never held in memory.
+//! The original is decoded frame by frame; each frame is resized to every scale and fed to that
+//! scale's WebP encoder, so the full animation is never held in memory. Every scale is made on a
+//! thread of its own, side by side, while the next frames are decoded (a few at most are held);
+//! the files are the same as when the scales were made one after another.
 //!
 //! Badges follow the cyex badge size ladder ([`Profile::BADGE`]): 18, 36 and 72 px (`1x`, `2x`,
 //! `4x`), then `128`, `256` and `512`, each scaled from one 512 px master of the frame, and
@@ -16,7 +18,12 @@
 //! the speed and the loop length stay the same. A chat size over its cap is made again at 20 fps,
 //! then at a lower quality, before the picture is refused. Larger sizes keep every frame.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Arc, OnceLock};
+use std::thread::ScopedJoinHandle;
+use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 use image::imageops::FilterType;
@@ -340,8 +347,12 @@ pub const AVIF_ANIMATED_SPEED: u8 = 9;
 /// animation stays well inside the worker's time limit per job (ADR 0012: about 10 s for flat
 /// art and 30 s for noise, on one core).
 pub const ANIMATED_AVIF_MAX_PIXELS: u64 = 8_000_000;
-/// And the most time it may take, whatever the work: past it no animated AVIF is kept.
-pub const ANIMATED_AVIF_MAX_TIME: std::time::Duration = std::time::Duration::from_secs(30);
+/// A backstop for a stalled machine, not a budget: once a pass has run this long (wall time, from
+/// its first frame) no animated AVIF is kept, so the job still ends inside the worker's 120 s limit.
+/// What is made must not depend on the machine, its cores or its load, so the work is capped by
+/// [`ANIMATED_AVIF_MAX_PIXELS`] alone: that comes to about 30 s on one core for noise, well under
+/// this, so no upload within the limits gets near it on a working machine.
+pub const ANIMATED_AVIF_MAX_TIME: std::time::Duration = std::time::Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -418,17 +429,37 @@ fn encode_err(err: impl std::fmt::Debug) -> MediaError {
 ///
 /// A frame that is resized to several sizes: it is premultiplied to f32 once, on the first
 /// resize that needs it, and every size is filtered from that copy.
+///
+/// The sizes are made on threads of their own, so the copy is made by whichever comes first and
+/// shared.
 pub(crate) struct Source<'a> {
-    frame: &'a RgbaImage,
-    pre: std::cell::OnceCell<image::Rgba32FImage>,
+    frame: Cow<'a, RgbaImage>,
+    pre: OnceLock<image::Rgba32FImage>,
 }
 
 impl<'a> Source<'a> {
     pub(crate) fn new(frame: &'a RgbaImage) -> Self {
         Self {
-            frame,
-            pre: std::cell::OnceCell::new(),
+            frame: Cow::Borrowed(frame),
+            pre: OnceLock::new(),
         }
+    }
+
+    /// A source that holds its frame.
+    pub(crate) fn owned(frame: RgbaImage) -> Source<'static> {
+        Source {
+            frame: Cow::Owned(frame),
+            pre: OnceLock::new(),
+        }
+    }
+
+    /// The frame as it is.
+    pub(crate) fn frame(&self) -> &RgbaImage {
+        &self.frame
+    }
+
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        self.frame.dimensions()
     }
 
     /// Drops the premultiplied copy (16 bytes a pixel), for a source nothing will resize any more.
@@ -437,17 +468,16 @@ impl<'a> Source<'a> {
         self.pre.take();
     }
 
-    /// Whether the premultiplied copy is alive (tests).
-    #[cfg(test)]
+    /// Whether the premultiplied copy is alive.
     pub(crate) fn holds_copy(&self) -> bool {
         self.pre.get().is_some()
     }
 
     pub(crate) fn resize(&self, (w, h): (u32, u32)) -> RgbaImage {
         if self.frame.dimensions() == (w, h) {
-            return self.frame.clone();
+            return self.frame.clone().into_owned();
         }
-        let pre = self.pre.get_or_init(|| premultiplied(self.frame));
+        let pre = self.pre.get_or_init(|| premultiplied(&self.frame));
         let small = image::imageops::resize(pre, w, h, FilterType::Lanczos3);
         let mut out = RgbaImage::new(w, h);
         for (src, dst) in small.pixels().zip(out.pixels_mut()) {
@@ -548,25 +578,24 @@ fn avif_still(frame: &RgbaImage) -> Result<Vec<u8>, MediaError> {
     Ok(out.avif_file)
 }
 
-struct Scale {
-    step: Step,
-    encoder: Encoder,
-    /// The animated AVIF at this size, made once a second frame is kept.
-    avis: Option<AvisEncoder>,
-    /// The last kept frame at this size and when it starts (ms), held until the next kept frame
-    /// (or the end) says how long it shows.
-    held: Option<(RgbaImage, i32)>,
-    /// Stopped for the work budget, or failed: no animated AVIF at this size.
-    avis_dropped: bool,
-    /// The frame-time slot of the last frame kept, for a light size.
-    slot: Option<i32>,
-}
-
 /// How one pass makes the light sizes: their frame time and the quality of the chat sizes.
 #[derive(Clone, Copy, Debug)]
 struct Fit {
     frame_ms: u32,
     chat_quality: f32,
+}
+
+impl Fit {
+    /// Whether a light size keeps the frame starting at `start` ms: the first of each frame-time
+    /// slot is kept, and shows until the next kept one starts, so the timing stays the upload's.
+    fn keeps(self, slot: &mut Option<i32>, start: i32) -> bool {
+        let now = start / i32::try_from(self.frame_ms.max(1)).unwrap_or(i32::MAX);
+        if *slot == Some(now) {
+            return false;
+        }
+        *slot = Some(now);
+        true
+    }
 }
 
 /// The passes tried in order until every chat size fits its cap (ADR 0058).
@@ -585,13 +614,32 @@ const FITS: [Fit; 3] = [
     },
 ];
 
+/// A chat size over its cap: its size in bytes, its height and the cap.
+#[derive(Clone, Copy, Debug)]
+struct Over {
+    bytes: usize,
+    px: u32,
+    cap: usize,
+}
+
+/// What a pass found out about a later pass's chat sizes, from the copies it made of them.
+#[derive(Clone, Copy, Debug)]
+enum Later {
+    /// Every chat size fits: that pass will get past its caps.
+    Fits,
+    /// The first chat size over its cap: that pass would fail the same way.
+    Over(Over),
+    /// A copy failed: only that pass itself can say what happens.
+    Unknown,
+}
+
 /// Why one pass failed.
 enum PassError {
-    /// A chat size came out over its cap: the next pass may fit.
+    /// A chat size came out over its cap: the next pass may fit. `later` says how each later pass
+    /// would do at the chat sizes (empty when the pass didn't make copies for them).
     ChatTooLarge {
-        bytes: usize,
-        px: u32,
-        cap: usize,
+        over: Over,
+        later: Vec<Later>,
     },
     Other(MediaError),
 }
@@ -613,14 +661,7 @@ pub fn transcode_with(
     limits: &Limits,
     profile: &Profile,
 ) -> Result<Encoded, MediaError> {
-    run(
-        bytes,
-        limits,
-        profile,
-        false,
-        None,
-        ANIMATED_AVIF_MAX_PIXELS,
-    )
+    run(bytes, limits, profile, None, ANIMATED_AVIF_MAX_PIXELS)
 }
 
 /// [`transcode_with`] that stops with [`MediaError::Cancelled`] soon after `cancel` is set: it is
@@ -635,7 +676,6 @@ pub fn transcode_cancellable(
         bytes,
         limits,
         profile,
-        false,
         Some(cancel),
         ANIMATED_AVIF_MAX_PIXELS,
     )
@@ -650,7 +690,7 @@ pub fn check_animated_scales(
     limits: &Limits,
     profile: &Profile,
 ) -> Result<(), MediaError> {
-    run(bytes, limits, profile, true, None, 0).map(|_| ())
+    fitted(bytes, limits, profile, true, None, 0).map(|_| ())
 }
 
 fn kb(bytes: usize) -> usize {
@@ -665,25 +705,57 @@ pub(crate) fn transcode_with_avif_budget(
     profile: &Profile,
     avif_max_pixels: u64,
 ) -> Result<Encoded, MediaError> {
-    run(bytes, limits, profile, false, None, avif_max_pixels)
+    run(bytes, limits, profile, None, avif_max_pixels)
 }
 
 fn run(
     bytes: &[u8],
     limits: &Limits,
     profile: &Profile,
-    check_only: bool,
     cancel: Option<&AtomicBool>,
     avif_max_pixels: u64,
 ) -> Result<Encoded, MediaError> {
-    // A profile without light sizes has nothing to lower: one pass.
+    fitted(bytes, limits, profile, false, cancel, avif_max_pixels)?
+        .ok_or_else(|| encode_err("no pass made the files"))
+}
+
+/// Makes the files at the first pass whose chat sizes fit their cap. `None`: the upload check
+/// learnt that a pass fits without making it (its files aren't wanted).
+fn fitted(
+    bytes: &[u8],
+    limits: &Limits,
+    profile: &Profile,
+    check_only: bool,
+    cancel: Option<&AtomicBool>,
+    avif_max_pixels: u64,
+) -> Result<Option<Encoded>, MediaError> {
     let fits = if profile.light_up_to.is_some() {
         &FITS[..]
     } else {
         &FITS[..1]
     };
     let mut over = None;
-    for &fit in fits {
+    // What an earlier pass learnt about later ones: a pass whose chat sizes are known to be over
+    // their cap is not made at all, as it would end the same way.
+    let mut known: Vec<Option<Later>> = vec![None; fits.len()];
+    for (i, &fit) in fits.iter().enumerate() {
+        match known[i] {
+            Some(Later::Over(o)) => {
+                over = Some(o);
+                continue;
+            }
+            // The check wants only the answer, and it is known.
+            Some(Later::Fits) if check_only => return Ok(None),
+            _ => {}
+        }
+        // A pass also makes its chat sizes as the later passes would (they are small), so a
+        // picture over its cap is decoded and made in full only once more, at the pass that fits.
+        // The upload check makes only the one size and usually fits at once: it looks ahead only
+        // once the first pass is over.
+        let ahead = match (check_only, i) {
+            (false, 0) | (true, 1) if look_ahead() => &fits[i + 1..],
+            _ => &[][..],
+        };
         match pass(
             bytes,
             limits,
@@ -692,13 +764,23 @@ fn run(
             cancel,
             avif_max_pixels,
             fit,
+            ahead,
         ) {
-            Ok(encoded) => return Ok(encoded),
+            Ok(encoded) => return Ok(Some(encoded)),
             Err(PassError::Other(err)) => return Err(err),
-            Err(PassError::ChatTooLarge { bytes, px, cap }) => over = Some((bytes, px, cap)),
+            Err(PassError::ChatTooLarge { over: o, later }) => {
+                over = Some(o);
+                for (k, l) in later.into_iter().enumerate() {
+                    known[i + 1 + k] = Some(l);
+                }
+            }
         }
     }
-    let (bytes, px, cap) = over.unwrap_or_default();
+    let Over { bytes, px, cap } = over.unwrap_or(Over {
+        bytes: 0,
+        px: 0,
+        cap: 0,
+    });
     Err(MediaError::TooLarge(if fits.len() > 1 {
         format!(
             "The animation is {} KB at {} px once converted, even at 20 fps and a lower quality, over the {} KB a chat size can be. Use fewer colors or a simpler picture.",
@@ -716,7 +798,491 @@ fn run(
     }))
 }
 
+/// Whether a pass also makes the chat sizes as later passes would (always; tests switch it off
+/// to compare with the passes made one by one).
+fn look_ahead() -> bool {
+    #[cfg(test)]
+    {
+        hooks::LOOK_AHEAD.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        true
+    }
+}
+
+/// Switches for tests, per test thread (a pass coordinates on the caller's thread).
+#[cfg(test)]
+pub(crate) mod hooks {
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Passes made on this thread.
+        pub(crate) static PASSES: Cell<u32> = const { Cell::new(0) };
+        /// Whether the first pass looks ahead at the later ones.
+        pub(crate) static LOOK_AHEAD: Cell<bool> = const { Cell::new(true) };
+        /// Make this size's (by index) WebP fail at this frame (from 0).
+        pub(crate) static FAIL_AT: Cell<Option<(usize, u32)>> = const { Cell::new(None) };
+        /// Set the cancel flag once this frame (from 0) is decoded.
+        pub(crate) static CANCEL_AT: Cell<Option<u32>> = const { Cell::new(None) };
+        /// Passes on this thread act as if the machine had this many cores.
+        pub(crate) static CORES: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+}
+
+/// One decoded frame as every size reads it: the frame as uploaded, the master scaled from it, or
+/// both (the master for the scaled sizes, the upload for `original`). Each is premultiplied once
+/// and filtered to every size from that. A frame no size reads isn't kept.
+enum FrameSet {
+    Upload(Source<'static>),
+    Master(Source<'static>),
+    Both {
+        uploaded: Source<'static>,
+        mastered: Source<'static>,
+    },
+}
+
+impl FrameSet {
+    /// What `step` is cut from: the upload for `original`, else the master (or the upload).
+    fn source_for(&self, step: &Step) -> &Source<'static> {
+        match self {
+            Self::Upload(u) => u,
+            Self::Master(m) => m,
+            Self::Both { uploaded, .. } if step.from_original => uploaded,
+            Self::Both { mastered, .. } => mastered,
+        }
+    }
+
+    /// About how many bytes this frame holds: four a pixel, and sixteen more for a premultiplied
+    /// copy, which a source has (or will have) when a size read from it is scaled.
+    fn bytes(&self, steps: &[Step]) -> usize {
+        let of = |s: &Source<'static>| {
+            let (w, h) = s.dimensions();
+            let px = w as usize * h as usize;
+            let scaled = s.holds_copy()
+                || steps
+                    .iter()
+                    .any(|st| std::ptr::eq(self.source_for(st), s) && st.size != (w, h));
+            px * if scaled { 20 } else { 4 }
+        };
+        match self {
+            Self::Upload(s) | Self::Master(s) => of(s),
+            Self::Both { uploaded, mastered } => of(uploaded) + of(mastered),
+        }
+    }
+}
+
+/// The most decoded frames held at once, in bytes: the pass decodes ahead of the slowest size by
+/// as many frames as fit (at least one).
+const FRAMES_IN_FLIGHT_BYTES: usize = 64 * 1024 * 1024;
+
+/// The threads this machine runs at once (one if it can't tell).
+fn cores() -> usize {
+    #[cfg(test)]
+    if let Some(n) = hooks::CORES.with(std::cell::Cell::get) {
+        return n;
+    }
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+/// What the pass sends the thread making one size.
+enum Job {
+    /// The next decoded frame, starting at `start` ms. `avis_late`: the pass ran past
+    /// [`ANIMATED_AVIF_MAX_TIME`].
+    Frame {
+        set: Arc<FrameSet>,
+        start: i32,
+        avis_late: bool,
+    },
+    /// The animated AVIF at this size stops (the work budget); its WebP stands.
+    DropAvis,
+    /// Every frame is in and the loop ends at `end` ms: finish the WebP.
+    Finish { end: i32 },
+    /// Finish the animated AVIF too (`true`), or leave it.
+    FinishAvis(bool),
+}
+
+/// What a size's thread answers to a frame.
+struct FrameDone {
+    /// Which frame (from 0) this answers.
+    frame: u32,
+    failure: Option<MediaError>,
+    avis_dropped: bool,
+}
+
+/// What a size's thread answers to [`Job::Finish`]: its animated WebP's length, and the lengths of
+/// the copies made for later passes.
+struct WebpDone {
+    webp: Result<usize, MediaError>,
+    ahead: Vec<Result<usize, MediaError>>,
+}
+
+/// What a size's thread made.
+struct Made {
+    webp: Vec<u8>,
+    /// The finished animated AVIF: `None` when it wasn't finished, `Some(None)` if it failed.
+    avis: Option<Option<crate::avis::Finished>>,
+}
+
+/// A size's thread reports to the pass with these, tagged by its index.
+enum Report {
+    /// The thread's encoders are made (or failed to be): sent once, before any frame.
+    Ready(Result<(), MediaError>),
+    Frame(FrameDone),
+    Finish(WebpDone),
+}
+
+/// One size, made on its own thread (libwebp's encoder stays on the thread that made it).
+struct Scale {
+    step: Step,
+    /// Taken when the WebP is finished.
+    encoder: Option<Encoder>,
+    /// The animated AVIF at this size, made once a second frame is kept.
+    avis: Option<AvisEncoder>,
+    /// The tiles its animated AVIF is cut into (by its size alone) and the threads that encode
+    /// them (by the machine).
+    tiles: Tiles,
+    /// The last kept frame at this size and when it starts (ms), held until the next kept frame
+    /// (or the end) says how long it shows.
+    held: Option<(RgbaImage, i32)>,
+    /// Stopped for the work budget, or failed: no animated AVIF at this size.
+    avis_dropped: bool,
+    /// The frame-time slot of the last frame kept, for a light size.
+    slot: Option<i32>,
+    /// Copies of this chat size as later passes would make it.
+    ahead: Vec<Ahead>,
+}
+
+/// A chat size as a later pass would make it.
+struct Ahead {
+    fit: Fit,
+    encoder: Encoder,
+    slot: Option<i32>,
+    /// A frame didn't go in: what that pass makes is left to it.
+    failed: bool,
+}
+
+/// How a size's thread is set up.
+struct Lane<'a> {
+    index: usize,
+    step: Step,
+    fit: Fit,
+    ahead: Vec<Fit>,
+    avis_on: bool,
+    tiles: Tiles,
+    cancel: Option<&'a AtomicBool>,
+    /// A frame (from 0) whose WebP is made to fail (tests).
+    #[cfg(test)]
+    fail_at: Option<u32>,
+}
+
+/// The thread making one size: frames in, files out.
+fn lane(lane: Lane<'_>, jobs: &Receiver<Job>, reports: &Sender<(usize, Report)>) -> Option<Made> {
+    let Lane {
+        index,
+        step,
+        fit,
+        ahead,
+        avis_on,
+        tiles,
+        cancel,
+        #[cfg(test)]
+        fail_at,
+    } = lane;
+    let report = |r: Report| {
+        // The pass stopped listening only when it is ending anyway.
+        let _ = reports.send((index, r));
+    };
+    let quality = if step.required {
+        fit.chat_quality
+    } else {
+        WEBP_QUALITY
+    };
+    let made = webp_encoder(step.size, step.from_original, quality).and_then(|encoder| {
+        let ahead = ahead
+            .iter()
+            .map(|&fit| {
+                Ok(Ahead {
+                    fit,
+                    encoder: webp_encoder(step.size, false, fit.chat_quality)?,
+                    slot: None,
+                    failed: false,
+                })
+            })
+            .collect::<Result<Vec<_>, MediaError>>()?;
+        Ok((encoder, ahead))
+    });
+    let (encoder, ahead) = match made {
+        Ok(made) => {
+            report(Report::Ready(Ok(())));
+            made
+        }
+        Err(err) => {
+            // The pass stops before sending a frame.
+            report(Report::Ready(Err(err)));
+            return None;
+        }
+    };
+    let mut s = Scale {
+        step,
+        encoder: Some(encoder),
+        avis: None,
+        tiles,
+        held: None,
+        avis_dropped: false,
+        slot: None,
+        ahead,
+    };
+    let mut webp = None;
+    let mut frame: u32 = 0;
+    while let Ok(job) = jobs.recv() {
+        match job {
+            Job::Frame {
+                set,
+                start,
+                avis_late,
+            } => {
+                let mut done = lane_frame(&mut s, &set, start, avis_late, fit, avis_on);
+                // Let go of the frame before answering: the pass counts answered frames as freed.
+                drop(set);
+                #[cfg(test)]
+                if fail_at == Some(frame) {
+                    done.failure = Some(encode_err("a frame failed on purpose"));
+                }
+                done.frame = frame;
+                frame += 1;
+                report(Report::Frame(done));
+            }
+            Job::DropAvis => {
+                s.avis = None;
+                s.held = None;
+                s.avis_dropped = true;
+            }
+            Job::Finish { end } => {
+                // The last kept frame shows until the loop ends.
+                if let (Some(enc), Some((frame, start))) = (&mut s.avis, s.held.take()) {
+                    let shown = u32::try_from(end.saturating_sub(start)).unwrap_or(1).max(1);
+                    if enc.add_frame(&frame, shown).is_err() {
+                        s.avis = None;
+                    }
+                }
+                let bytes = s
+                    .encoder
+                    .take()
+                    .ok_or_else(|| encode_err("finished twice"))
+                    .and_then(|enc| enc.finalize(end.max(1)).map_err(encode_err))
+                    .map(|d| d.to_vec());
+                let ahead = std::mem::take(&mut s.ahead)
+                    .into_iter()
+                    .map(|copy| {
+                        if copy.failed {
+                            return Err(encode_err("a frame didn't go in"));
+                        }
+                        copy.encoder
+                            .finalize(end.max(1))
+                            .map(|d| d.len())
+                            .map_err(encode_err)
+                    })
+                    .collect();
+                let (len, bytes) = match bytes {
+                    Ok(bytes) => (Ok(bytes.len()), Some(bytes)),
+                    Err(err) => (Err(err), None),
+                };
+                report(Report::Finish(WebpDone { webp: len, ahead }));
+                webp = bytes;
+            }
+            Job::FinishAvis(go) => {
+                let webp = webp.take()?;
+                let cancelled = cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
+                let avis = s
+                    .avis
+                    .take()
+                    .filter(|_| go && !cancelled)
+                    .map(|enc| enc.finish(Some(&webp)).ok());
+                return Some(Made { webp, avis });
+            }
+        }
+    }
+    None
+}
+
+/// One decoded frame at one size: its WebP, its animated AVIF, and the copies for later passes.
+fn lane_frame(
+    s: &mut Scale,
+    set: &FrameSet,
+    start: i32,
+    avis_late: bool,
+    fit: Fit,
+    avis_on: bool,
+) -> FrameDone {
+    let source = set.source_for(&s.step);
+    // Resized once, for this size and its copies alike.
+    let mut small: Option<RgbaImage> = None;
+    for copy in &mut s.ahead {
+        if copy.failed || (s.step.light && !copy.fit.keeps(&mut copy.slot, start)) {
+            continue;
+        }
+        let frame = small.get_or_insert_with(|| source.resize(s.step.size));
+        copy.failed = copy.encoder.add_frame(frame.as_raw(), start).is_err();
+    }
+    let mut done = FrameDone {
+        frame: 0,
+        failure: None,
+        avis_dropped: s.avis_dropped,
+    };
+    if s.step.light && !fit.keeps(&mut s.slot, start) {
+        return done;
+    }
+    let small = small.unwrap_or_else(|| source.resize(s.step.size));
+    if let Some(encoder) = &mut s.encoder
+        && let Err(err) = encoder.add_frame(small.as_raw(), start)
+    {
+        done.failure = Some(encode_err(err));
+    }
+    // The `original` stays lossless WebP only: its pixels are the upload's.
+    if avis_on && !s.step.from_original && !s.avis_dropped {
+        if avis_late {
+            s.avis = None;
+            s.held = None;
+            s.avis_dropped = true;
+        } else {
+            avis_frame(s, small, start);
+        }
+    }
+    done.avis_dropped = s.avis_dropped;
+    done
+}
+
+/// What the sizes have answered about the frames sent so far.
+struct Answers {
+    /// Frames each size has answered for.
+    answered: Vec<u32>,
+    /// Whether each size's animated AVIF has stopped, as far as known.
+    dropped: Vec<bool>,
+    /// The failure of the latest frame (and, within it, of the largest size), as when the sizes
+    /// were made one after another.
+    failure: Option<((u32, usize), MediaError)>,
+}
+
+impl Answers {
+    fn new(count: usize) -> Self {
+        Self {
+            answered: vec![0; count],
+            dropped: vec![false; count],
+            failure: None,
+        }
+    }
+
+    fn take(&mut self, i: usize, report: Report) {
+        let Report::Frame(done) = report else {
+            return;
+        };
+        self.answered[i] += 1;
+        if let Some(err) = done.failure
+            && self
+                .failure
+                .as_ref()
+                .is_none_or(|(at, _)| *at < (done.frame, i))
+        {
+            self.failure = Some(((done.frame, i), err));
+        }
+        // Once stopped, an AVIF stays stopped.
+        self.dropped[i] |= done.avis_dropped;
+    }
+
+    /// Takes the answers already in, without waiting.
+    fn poll(&mut self, reports: &Receiver<(usize, Report)>) {
+        while let Ok((i, report)) = reports.try_recv() {
+            self.take(i, report);
+        }
+    }
+
+    /// Waits until every size has answered for the first `sent` frames.
+    fn wait(
+        &mut self,
+        reports: &Receiver<(usize, Report)>,
+        lanes: &[LaneHandle<'_>],
+        sent: u32,
+    ) -> Result<(), MediaError> {
+        while self.answered.iter().any(|&n| n < sent) {
+            let (i, report) = next_report(reports, lanes)?;
+            self.take(i, report);
+        }
+        Ok(())
+    }
+}
+
+/// A size's still files: the still WebP (an animation's first frame; `None` for a still picture,
+/// whose WebP is its animated-file slot) and the still AVIF.
+type Stills = (
+    Option<Result<Vec<u8>, MediaError>>,
+    Result<Vec<u8>, MediaError>,
+);
+
+/// A size's thread, and where its jobs go.
+type LaneHandle<'scope> = (SyncSender<Job>, ScopedJoinHandle<'scope, Option<Made>>);
+
+/// The next report from the sizes' threads. A thread that ended (it panicked: they end only when
+/// told) stops the pass instead of leaving it waiting; the scope then passes its panic on.
+fn next_report(
+    reports: &Receiver<(usize, Report)>,
+    lanes: &[LaneHandle<'_>],
+) -> Result<(usize, Report), MediaError> {
+    loop {
+        match reports.recv_timeout(Duration::from_millis(50)) {
+            Ok(report) => return Ok(report),
+            Err(RecvTimeoutError::Timeout) if lanes.iter().all(|(_, h)| !h.is_finished()) => {}
+            // A thread that answered and then ended: its answer is in.
+            Err(_) => {
+                return reports
+                    .try_recv()
+                    .map_err(|_| encode_err("a size's thread stopped"));
+            }
+        }
+    }
+}
+
+/// How a size's animated AVIF is cut into tiles, and how many threads encode them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tiles {
+    /// Part of the file: set by the size alone ([`crate::avis::tiles_for`]), so every machine
+    /// makes the same bytes.
+    tiles: usize,
+    /// Speed only: what the machine can spare.
+    threads: usize,
+}
+
+/// The tiles of each size's animated AVIF, and the threads for them, so the pass keeps to the
+/// machine's threads: one for each size's own thread and one for the decoding, and what is left
+/// shared out among the sizes cut into tiles. A small machine encodes the same tiles on fewer
+/// threads (one each with nothing spare).
+fn tile_plan(steps: &[Step], avis_on: bool, cores: usize) -> Vec<Tiles> {
+    let tiles_of = |s: &Step| {
+        if avis_on && !s.from_original {
+            crate::avis::tiles_for(s.size.0, s.size.1)
+        } else {
+            1
+        }
+    };
+    let tiled = steps.iter().filter(|s| tiles_of(s) > 1).count().max(1);
+    let spare = cores.saturating_sub(steps.len() + 1);
+    let each = 1 + spare / tiled;
+    steps
+        .iter()
+        .map(|s| {
+            let tiles = tiles_of(s);
+            Tiles {
+                tiles,
+                threads: tiles.min(each),
+            }
+        })
+        .collect()
+}
+
 /// One pass over the upload: every file at `profile`'s sizes, the light ones made with `fit`.
+/// The sizes are made side by side, one thread each, from one decode; frames are decoded while
+/// the sizes make the ones before. `ahead`: later passes whose chat sizes are made here too.
+#[allow(clippy::too_many_arguments)]
 fn pass(
     bytes: &[u8],
     limits: &Limits,
@@ -725,275 +1291,438 @@ fn pass(
     cancel: Option<&AtomicBool>,
     avif_max_pixels: u64,
     fit: Fit,
+    ahead: &[Fit],
 ) -> Result<Encoded, PassError> {
+    #[cfg(test)]
+    hooks::PASSES.with(|n| n.set(n.get() + 1));
     let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
-    let mut scales: Vec<Scale> = Vec::new();
-    let mut master: Option<(u32, u32)> = None;
-    let mut first: Option<RgbaImage> = None;
-    // The first frame as uploaded, kept when a master stands in for it (for `original`).
-    let mut first_raw: Option<RgbaImage> = None;
-    let mut timestamp: i32 = 0;
-    let mut failure: Option<MediaError> = None;
-    let mut index: u32 = 0;
-    // Animated AVIF is made only when converting, within its time.
+    // Animated AVIF is made only when converting.
     let avis_on = !check_only;
-    let mut avis_time = std::time::Duration::ZERO;
+    let cores = cores();
+    // The backstop's clock (see [`ANIMATED_AVIF_MAX_TIME`]); nothing else here reads the time.
+    let started = Instant::now();
+    let late = || started.elapsed() > ANIMATED_AVIF_MAX_TIME;
+    std::thread::scope(|scope| {
+        let (report_tx, reports) = mpsc::channel::<(usize, Report)>();
+        let mut steps: Vec<Step> = Vec::new();
+        let mut lanes: Vec<LaneHandle<'_>> = Vec::new();
+        let mut answers = Answers::new(0);
+        let mut master: Option<(u32, u32)> = None;
+        // Whether a size is cut from the upload itself while a master stands in for the rest.
+        let mut wants_upload = false;
+        // The first frame (the master's when there is one) and, beside a master, the upload's.
+        let mut first: Option<RgbaImage> = None;
+        let mut first_raw: Option<RgbaImage> = None;
+        // Frames held at once, at most.
+        let mut in_flight: u32 = 1;
+        let mut timestamp: i32 = 0;
+        let mut index: u32 = 0;
 
-    let (canvas, frames) = decode_frames(bytes, limits, &mut |_, frame, delay| {
-        if cancelled() {
-            return Err(MediaError::Cancelled);
-        }
-        // A profile that wants squares gets the centred square of every frame.
-        let frame = square_of(profile, &frame).unwrap_or(frame);
-        let (cw, ch) = frame.dimensions();
-        if scales.is_empty() {
-            // The check resizes straight from the original: the 72 px file comes out the same
-            // size in bytes, without scaling every frame to the master first.
-            master = profile.master_size(cw, ch).filter(|_| !check_only);
-            let mut steps = profile.steps(cw, ch);
-            if check_only {
-                steps.retain(|s| s.required);
-                steps.drain(..steps.len().saturating_sub(1));
+        let decoded = decode_frames(bytes, limits, &mut |_, frame, delay| {
+            if cancelled() {
+                return Err(MediaError::Cancelled);
             }
-            for step in steps {
-                let quality = if step.required {
-                    fit.chat_quality
-                } else {
-                    WEBP_QUALITY
-                };
-                let encoder = webp_encoder(step.size, step.from_original, quality)?;
-                scales.push(Scale {
-                    step,
-                    encoder,
-                    avis: None,
-                    held: None,
-                    avis_dropped: false,
-                    slot: None,
-                });
+            #[cfg(test)]
+            if hooks::CANCEL_AT.with(std::cell::Cell::get) == Some(index)
+                && let Some(flag) = cancel
+            {
+                flag.store(true, Ordering::Relaxed);
             }
-        }
-        // With a master, the frame as uploaded is kept beside it for the `original` size.
-        // Each of the two frames is premultiplied once and filtered to every size from that.
-        let uploaded = frame;
-        let mut uploaded_src = Source::new(&uploaded);
-        let mastered = master.map(|size| uploaded_src.resize(size));
-        // The master was filtered from the upload's f32 copy. If no step resizes the original
-        // (the `original` step at the upload's own size copies it), drop that copy now, before
-        // the master's own is made, so the peak is one copy and not both.
-        if !scales
-            .iter()
-            .any(|s| s.step.from_original && s.step.size != uploaded.dimensions())
-        {
-            uploaded_src.release();
-        }
-        let main_src = Source::new(mastered.as_ref().unwrap_or(&uploaded));
-        let shown = crate::shown_ms(delay);
-        if avis_on && index > 0 {
-            // Over the budget once this frame is in: the largest size still making an animated
-            // AVIF stops (its WebP stands), until the rest fit. The chat sizes go last.
-            loop {
-                let live = scales
-                    .iter()
-                    .filter(|s| !s.avis_dropped && !s.step.from_original);
-                let per_frame: u64 = live
-                    .map(|s| u64::from(s.step.size.0) * u64::from(s.step.size.1))
-                    .sum();
-                if per_frame * u64::from(index + 1) <= avif_max_pixels {
-                    break;
+            // A profile that wants squares gets the centred square of every frame.
+            let frame = square_of(profile, &frame).unwrap_or(frame);
+            let (cw, ch) = frame.dimensions();
+            let first_frame = lanes.is_empty();
+            if first_frame {
+                // The check resizes straight from the original: the 72 px file comes out the same
+                // size in bytes, without scaling every frame to the master first.
+                master = profile.master_size(cw, ch).filter(|_| !check_only);
+                steps = profile.steps(cw, ch);
+                if check_only {
+                    steps.retain(|s| s.required);
+                    steps.drain(..steps.len().saturating_sub(1));
                 }
-                let Some(largest) = scales
-                    .iter_mut()
-                    .filter(|s| !s.avis_dropped && !s.step.from_original)
-                    .max_by_key(|s| u64::from(s.step.size.0) * u64::from(s.step.size.1))
-                else {
-                    break;
-                };
-                largest.avis = None;
-                largest.held = None;
-                largest.avis_dropped = true;
-            }
-        }
-        for s in &mut scales {
-            // A light size keeps the first frame of each frame-time slot; the frame it keeps
-            // shows until the next kept one starts, so the timing stays the upload's.
-            if s.step.light {
-                let slot = timestamp / i32::try_from(fit.frame_ms.max(1)).unwrap_or(i32::MAX);
-                if s.slot == Some(slot) {
-                    continue;
-                }
-                s.slot = Some(slot);
-            }
-            let source = if mastered.is_some() && s.step.from_original {
-                &uploaded_src
+                wants_upload = steps.iter().any(|s| s.from_original);
             } else {
-                &main_src
+                answers.poll(&reports);
+                // A size's WebP failed: the pass ends now rather than at the last frame.
+                if let Some((_, err)) = &answers.failure {
+                    return Err(err.clone());
+                }
+            }
+            // With a master, the frame as uploaded is kept beside it for the `original` size, and
+            // only then.
+            let set = match master {
+                None => FrameSet::Upload(Source::owned(frame)),
+                Some(size) => {
+                    let mut uploaded = Source::owned(frame);
+                    let mastered = Source::owned(uploaded.resize(size));
+                    if wants_upload {
+                        // The master was filtered from the upload's f32 copy. If no step resizes
+                        // the original (the `original` step at the upload's own size copies it),
+                        // drop that copy now, so the peak is one copy and not both.
+                        if !steps
+                            .iter()
+                            .any(|s| s.from_original && s.size != uploaded.dimensions())
+                        {
+                            uploaded.release();
+                        }
+                        FrameSet::Both { uploaded, mastered }
+                    } else {
+                        FrameSet::Master(mastered)
+                    }
+                }
             };
-            let small = source.resize(s.step.size);
-            if let Err(err) = s.encoder.add_frame(small.as_raw(), timestamp) {
-                failure = Some(encode_err(err));
-            }
-            // The `original` stays lossless WebP only: its pixels are the upload's.
-            if avis_on && !s.step.from_original && !s.avis_dropped {
-                if avis_time > ANIMATED_AVIF_MAX_TIME {
-                    s.avis = None;
-                    s.held = None;
-                    s.avis_dropped = true;
-                } else {
-                    let started = std::time::Instant::now();
-                    avis_frame(s, small, timestamp);
-                    avis_time += started.elapsed();
+            if first.is_none() {
+                match &set {
+                    FrameSet::Upload(u) => first = Some(u.frame().clone()),
+                    FrameSet::Master(m) => first = Some(m.frame().clone()),
+                    FrameSet::Both { uploaded, mastered } => {
+                        first_raw = Some(uploaded.frame().clone());
+                        first = Some(mastered.frame().clone());
+                    }
                 }
             }
-        }
-        index += 1;
-        timestamp = timestamp.saturating_add(i32::try_from(shown).unwrap_or(i32::MAX));
-        if first.is_none() {
-            match mastered {
-                Some(m) => {
-                    first_raw = Some(uploaded);
-                    first = Some(m);
+            if first_frame {
+                // As many frames in flight as fit the memory bound.
+                let each = set.bytes(&steps).max(1);
+                in_flight = u32::try_from((FRAMES_IN_FLIGHT_BYTES / each).max(1)).unwrap_or(1);
+                let tiles = tile_plan(&steps, avis_on, cores);
+                for (i, step) in steps.iter().enumerate() {
+                    let queue = usize::try_from(in_flight).unwrap_or(1) + steps.len();
+                    let (tx, rx) = mpsc::sync_channel::<Job>(queue);
+                    let reports = report_tx.clone();
+                    let setup = Lane {
+                        index: i,
+                        step: step.clone(),
+                        fit,
+                        ahead: if step.required && step.max_animated_bytes.is_some() {
+                            ahead.to_vec()
+                        } else {
+                            Vec::new()
+                        },
+                        avis_on,
+                        tiles: tiles[i],
+                        cancel,
+                        #[cfg(test)]
+                        fail_at: hooks::FAIL_AT
+                            .with(std::cell::Cell::get)
+                            .filter(|&(lane, _)| lane == i)
+                            .map(|(_, frame)| frame),
+                    };
+                    let handle = std::thread::Builder::new()
+                        .name(format!("encode-{}", step.stem))
+                        .spawn_scoped(scope, move || lane(setup, &rx, &reports))
+                        .map_err(encode_err)?;
+                    lanes.push((tx, handle));
                 }
-                None => first = Some(uploaded),
+                answers = Answers::new(lanes.len());
+                // Every size's encoders are made before a frame goes out; the first that failed,
+                // smallest size first, stops the pass, as when they were made in turn.
+                let mut ready: Vec<Option<Result<(), MediaError>>> = vec![None; lanes.len()];
+                while ready.iter().any(Option::is_none) {
+                    let (i, report) = next_report(&reports, &lanes)?;
+                    if let Report::Ready(r) = report {
+                        ready[i] = Some(r);
+                    }
+                }
+                for r in ready.into_iter().flatten() {
+                    r?;
+                }
             }
+            let set = Arc::new(set);
+            // Keep to the memory bound: wait for the slowest size to let go of older frames.
+            if index + 1 > in_flight {
+                answers.wait(&reports, &lanes, index + 1 - in_flight)?;
+            }
+            let shown = crate::shown_ms(delay);
+            // The work of the sizes still making an animated AVIF, per frame. A size whose AVIF
+            // failed in a frame not yet answered still counts here, so this is the most it can be.
+            let per_frame = |dropped: &[bool]| -> u64 {
+                steps
+                    .iter()
+                    .zip(dropped)
+                    .filter(|(s, d)| !**d && !s.from_original)
+                    .map(|(s, _)| u64::from(s.size.0) * u64::from(s.size.1))
+                    .sum()
+            };
+            if avis_on
+                && index > 0
+                && per_frame(&answers.dropped) * u64::from(index + 1) > avif_max_pixels
+            {
+                // Over the budget once this frame is in: the largest size still making an animated
+                // AVIF stops (its WebP stands), until the rest fit. The chat sizes go last. Decided
+                // on every size's state after the frame before, as when they were made in turn.
+                answers.wait(&reports, &lanes, index)?;
+                let dropped = &mut answers.dropped;
+                loop {
+                    let live = || {
+                        steps
+                            .iter()
+                            .zip(dropped.iter())
+                            .enumerate()
+                            .filter(|(_, (s, d))| !**d && !s.from_original)
+                            .map(|(i, (s, _))| (i, u64::from(s.size.0) * u64::from(s.size.1)))
+                    };
+                    let per_frame: u64 = live().map(|(_, px)| px).sum();
+                    if per_frame * u64::from(index + 1) <= avif_max_pixels {
+                        break;
+                    }
+                    let Some((largest, _)) = live().max_by_key(|&(_, px)| px) else {
+                        break;
+                    };
+                    dropped[largest] = true;
+                    let _ = lanes[largest].0.send(Job::DropAvis);
+                }
+            }
+            let avis_late = avis_on && late();
+            for (tx, _) in &lanes {
+                tx.send(Job::Frame {
+                    set: Arc::clone(&set),
+                    start: timestamp,
+                    avis_late,
+                })
+                .map_err(|_| encode_err("a size's thread stopped"))?;
+            }
+            index += 1;
+            timestamp = timestamp.saturating_add(i32::try_from(shown).unwrap_or(i32::MAX));
+            Ok(())
+        });
+        let (canvas, frames) = decoded?;
+        answers.wait(&reports, &lanes, index)?;
+        if let Some((_, err)) = answers.failure {
+            return Err(err.into());
         }
-        Ok(())
-    })?;
-    if let Some(err) = failure {
-        return Err(err.into());
-    }
-    let first = first.ok_or_else(|| MediaError::Invalid("no frames".into()))?;
-    let animated = frames > 1;
-    let steps: Vec<Step> = scales.iter().map(|s| s.step.clone()).collect();
-
-    let mut webp = Vec::new();
-    let mut animated_avif = Vec::new();
-    for mut s in scales {
+        let first = first.ok_or_else(|| MediaError::Invalid("no frames".into()))?;
+        let animated = frames > 1;
         if cancelled() {
             return Err(MediaError::Cancelled.into());
         }
-        // The last kept frame shows until the loop ends.
-        if let (Some(enc), Some((frame, start))) = (&mut s.avis, s.held.take()) {
-            let shown = u32::try_from(timestamp.saturating_sub(start))
-                .unwrap_or(1)
-                .max(1);
-            if enc.add_frame(&frame, shown).is_err() {
-                s.avis = None;
-            }
-        }
-        let bytes = s
-            .encoder
-            .finalize(timestamp.max(1))
-            .map_err(encode_err)?
-            .to_vec();
-        // Listed only when no larger than the animated WebP at this size and at least as close
-        // to the source (luma PSNR), and only if the whole AVIF work kept to its time.
-        let avis = s
-            .avis
-            .filter(|_| avis_time <= ANIMATED_AVIF_MAX_TIME)
-            .and_then(|enc| {
-                let started = std::time::Instant::now();
-                let done = enc.finish(Some(&bytes)).ok();
-                avis_time += started.elapsed();
-                done
-            })
-            .filter(|done| avis_time <= ANIMATED_AVIF_MAX_TIME && done.beats_webp())
-            .map(|done| done.bytes);
-        if animated
-            && let Some(cap) = s.step.max_animated_bytes
-            && bytes.len() > cap
-        {
-            if s.step.required {
-                return Err(PassError::ChatTooLarge {
-                    bytes: bytes.len(),
-                    px: s.step.size.1,
-                    cap,
-                });
-            }
-            // Too heavy to animate at this size: its still frame stands in.
-            continue;
-        }
-        webp.push(Variant {
-            name: name(&s.step.stem, Kind::Webp, false),
-            kind: Kind::Webp,
-            scale: s.step.scale,
-            width: s.step.size.0,
-            height: s.step.size.1,
-            is_static: false,
-            bytes,
-        });
-        if animated && let Some(bytes) = avis {
-            animated_avif.push(Variant {
-                name: name(&s.step.stem, Kind::Avif, false),
-                kind: Kind::Avif,
-                scale: s.step.scale,
-                width: s.step.size.0,
-                height: s.step.size.1,
-                is_static: false,
-                bytes,
-            });
-        }
-    }
-    if check_only {
-        return Ok(Encoded {
-            canvas,
-            frames,
-            animated,
-            webp,
-            avif: Vec::new(),
-        });
-    }
 
-    let mut avif = animated_avif;
-    let first_src = Source::new(&first);
-    let raw_src = first_raw.as_ref().map(Source::new);
-    for step in &steps {
-        if cancelled() {
-            return Err(MediaError::Cancelled.into());
+        // Every size finishes its WebP; the caps are checked smallest first.
+        for (tx, _) in &lanes {
+            let _ = tx.send(Job::Finish { end: timestamp });
         }
-        let source = match (&raw_src, step.from_original) {
-            (Some(raw), true) => raw,
-            _ => &first_src,
-        };
-        let small = source.resize(step.size);
-        if animated {
+        let mut finished: Vec<Option<WebpDone>> = (0..lanes.len()).map(|_| None).collect();
+        for _ in 0..lanes.len() {
+            let (i, report) = next_report(&reports, &lanes)?;
+            if let Report::Finish(done) = report {
+                finished[i] = Some(done);
+            }
+        }
+        let mut kept = vec![true; lanes.len()];
+        for (i, (step, done)) in steps.iter().zip(&finished).enumerate() {
+            let done = done
+                .as_ref()
+                .ok_or_else(|| encode_err("a size didn't finish"))?;
+            let len = *done.webp.as_ref().map_err(MediaError::clone)?;
+            if animated
+                && let Some(cap) = step.max_animated_bytes
+                && len > cap
+            {
+                if step.required {
+                    return Err(PassError::ChatTooLarge {
+                        over: Over {
+                            bytes: len,
+                            px: step.size.1,
+                            cap,
+                        },
+                        later: later_passes(&steps, &finished, ahead.len()),
+                    });
+                }
+                // Too heavy to animate at this size: its still frame stands in.
+                kept[i] = false;
+            }
+        }
+
+        // The animated AVIF of every size is finished side by side, and listed smallest first,
+        // as they were made one by one.
+        let go = !late();
+        for (tx, _) in &lanes {
+            let _ = tx.send(Job::FinishAvis(go));
+        }
+        let mut made_all = Vec::with_capacity(lanes.len());
+        for (_, handle) in lanes {
+            match handle.join() {
+                Ok(made) => made_all.push(made.ok_or_else(|| encode_err("a size made no file"))?),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        // Past the backstop while finishing: none is kept.
+        let in_time = !late();
+        let mut webp = Vec::new();
+        let mut animated_avif = Vec::new();
+        for (i, made) in made_all.into_iter().enumerate() {
+            let step = &steps[i];
+            // Listed only when no larger than the animated WebP at this size and at least as
+            // close to the source (luma PSNR).
+            let avis = made
+                .avis
+                .flatten()
+                .filter(|done| in_time && done.beats_webp())
+                .map(|done| done.bytes);
+            if !kept[i] {
+                continue;
+            }
             webp.push(Variant {
-                name: name(&step.stem, Kind::Webp, true),
+                name: name(&step.stem, Kind::Webp, false),
                 kind: Kind::Webp,
                 scale: step.scale,
                 width: step.size.0,
                 height: step.size.1,
-                is_static: true,
-                bytes: webp_still(&small, step.from_original)?,
+                is_static: false,
+                bytes: made.webp,
+            });
+            if animated && let Some(bytes) = avis {
+                animated_avif.push(Variant {
+                    name: name(&step.stem, Kind::Avif, false),
+                    kind: Kind::Avif,
+                    scale: step.scale,
+                    width: step.size.0,
+                    height: step.size.1,
+                    is_static: false,
+                    bytes,
+                });
+            }
+        }
+        if cancelled() {
+            return Err(MediaError::Cancelled.into());
+        }
+        if check_only {
+            return Ok(Encoded {
+                canvas,
+                frames,
+                animated,
+                webp,
+                avif: Vec::new(),
             });
         }
-        let bytes = avif_still(&small)?;
-        // The still WebP at this size (the picture itself, or an animation's first frame).
-        let webp_name = name(&step.stem, Kind::Webp, animated);
-        let webp_len = webp
-            .iter()
-            .find(|v| v.name == webp_name)
-            .map(|v| v.bytes.len());
-        if !avif_still_pays(bytes.len(), webp_len) {
-            continue;
-        }
-        avif.push(Variant {
-            name: name(&step.stem, Kind::Avif, animated),
-            kind: Kind::Avif,
-            scale: step.scale,
-            width: step.size.0,
-            height: step.size.1,
-            is_static: animated,
-            bytes,
-        });
-    }
 
-    Ok(Encoded {
-        canvas,
-        frames,
-        animated,
-        webp,
-        avif,
+        // The still files of every size, side by side on at most one thread per core.
+        let first_src = Source::new(&first);
+        let raw_src = first_raw.as_ref().map(Source::new);
+        let stills = still_files(&steps, animated, &first_src, raw_src.as_ref(), cancel);
+        let mut avif = animated_avif;
+        for (step, (still_webp, still_avif)) in steps.iter().zip(stills) {
+            if let Some(bytes) = still_webp {
+                webp.push(Variant {
+                    name: name(&step.stem, Kind::Webp, true),
+                    kind: Kind::Webp,
+                    scale: step.scale,
+                    width: step.size.0,
+                    height: step.size.1,
+                    is_static: true,
+                    bytes: bytes?,
+                });
+            }
+            let bytes = still_avif?;
+            // The still WebP at this size (the picture itself, or an animation's first frame).
+            let webp_name = name(&step.stem, Kind::Webp, animated);
+            let webp_len = webp
+                .iter()
+                .find(|v| v.name == webp_name)
+                .map(|v| v.bytes.len());
+            if !avif_still_pays(bytes.len(), webp_len) {
+                continue;
+            }
+            avif.push(Variant {
+                name: name(&step.stem, Kind::Avif, animated),
+                kind: Kind::Avif,
+                scale: step.scale,
+                width: step.size.0,
+                height: step.size.1,
+                is_static: animated,
+                bytes,
+            });
+        }
+
+        Ok(Encoded {
+            canvas,
+            frames,
+            animated,
+            webp,
+            avif,
+        })
     })
+}
+
+/// The still files of every size (see [`Stills`]), in size order, made on at most one thread per
+/// core. Each is cut from the first frame (`raw`, the upload's, for `original` beside a master).
+/// A size not started once `cancel` is set comes back [`MediaError::Cancelled`].
+fn still_files(
+    steps: &[Step],
+    animated: bool,
+    first: &Source<'_>,
+    raw: Option<&Source<'_>>,
+    cancel: Option<&AtomicBool>,
+) -> Vec<Stills> {
+    let next = AtomicUsize::new(0);
+    let one = |step: &Step| -> Stills {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return (
+                animated.then_some(Err(MediaError::Cancelled)),
+                Err(MediaError::Cancelled),
+            );
+        }
+        let source = match (raw, step.from_original) {
+            (Some(raw), true) => raw,
+            _ => first,
+        };
+        let small = source.resize(step.size);
+        let webp = animated.then(|| webp_still(&small, step.from_original));
+        (webp, avif_still(&small))
+    };
+    // ravif still splits each AVIF over rayon's shared pool (one thread per core), as it always
+    // did: one thread each would change its bytes. So for this short step up to twice the cores
+    // can be busy.
+    let threads = cores().min(steps.len()).max(1);
+    let mut out: Vec<(usize, Stills)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut made = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(step) = steps.get(i) else {
+                            return made;
+                        };
+                        made.push((i, one(step)));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+            .collect()
+    });
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, s)| s).collect()
+}
+
+/// How each later pass would do at the chat sizes, from the copies this pass made of them: the
+/// first chat size over its cap, smallest first, as that pass would report it.
+fn later_passes(steps: &[Step], finished: &[Option<WebpDone>], count: usize) -> Vec<Later> {
+    (0..count)
+        .map(|k| {
+            for (step, done) in steps.iter().zip(finished) {
+                let (Some(cap), true) = (step.max_animated_bytes, step.required) else {
+                    continue;
+                };
+                match done.as_ref().and_then(|d| d.ahead.get(k)) {
+                    Some(Ok(len)) if *len > cap => {
+                        return Later::Over(Over {
+                            bytes: *len,
+                            px: step.size.1,
+                            cap,
+                        });
+                    }
+                    Some(Ok(_)) => {}
+                    _ => return Later::Unknown,
+                }
+            }
+            Later::Fits
+        })
+        .collect()
 }
 
 /// The largest centred square of `frame` when `profile` crops to squares and the frame isn't one.
@@ -1017,7 +1746,16 @@ fn avis_frame(s: &mut Scale, small: RgbaImage, start: i32) {
             .max(1);
         if s.avis.is_none() {
             let (w, h) = s.step.size;
-            s.avis = AvisEncoder::new(w, h, AVIF_ANIMATED_QUALITY, AVIF_ANIMATED_SPEED).ok();
+            let Tiles { tiles, threads } = s.tiles;
+            s.avis = AvisEncoder::new_tiled(
+                w,
+                h,
+                AVIF_ANIMATED_QUALITY,
+                AVIF_ANIMATED_SPEED,
+                tiles,
+                threads,
+            )
+            .ok();
         }
         let added = s
             .avis
