@@ -1,7 +1,7 @@
 <script lang="ts">
   // Admin: Cosmetics, Subscribers (ADR 0050). A "reward" bundles existing badges and paints and
-  // gives them to subscribers from N months of total subscribed time (a month is 30 days, not in a
-  // row); one reward per month step. From the top: a summary strip (running subscribers, the next
+  // gives them to subscribers in their Nth month of total subscribed time (a month is 30 days, not
+  // in a row; subscribing starts month 1, ADR 0061); one reward per month step. From the top: a summary strip (running subscribers, the next
   // and last run, who waits, Run now), the ladder of steps, and the last 10 runs. Badges and
   // paints are made with their own tools; this page only picks, bundles and gives them out.
   import { onMount, tick, untrack } from 'svelte';

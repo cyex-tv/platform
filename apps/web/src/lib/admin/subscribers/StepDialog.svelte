@@ -212,7 +212,7 @@
         </div>
       {/if}
       {#if monthsError}<p class="ui-error" id="sd-months-err" role="alert">{monthsError}</p>{/if}
-      <p class="ui-hint">A month is 30 days of subscription in total. It doesn’t need to be in a row.</p>
+      <p class="ui-hint">The 1 month step is given when someone subscribes, the 2 months step once they’re 30 days in, and so on. A month is 30 days of subscription in total. It doesn’t need to be in a row.</p>
     </section>
 
     <section aria-labelledby="sd-what">

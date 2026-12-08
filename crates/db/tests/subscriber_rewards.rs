@@ -160,7 +160,8 @@ async fn months_are_total_time_without_refunds_and_match_the_rust_rule() {
     period(&mut c, a, 140, -110, true).await;
     period(&mut c, a, 100, -40, false).await;
     period(&mut c, a, 45, 10, false).await;
-    assert_eq!(rewards::months_of_account(&mut c, a).await.unwrap(), 6);
+    // 6 finished months, running: the reward steps count month 7 (ADR 0061).
+    assert_eq!(rewards::months_of_account(&mut c, a).await.unwrap(), 7);
     let rows = subscriptions::of_account(&mut c, a).await.unwrap();
     let periods: Vec<Period> = rows
         .iter()
@@ -173,6 +174,7 @@ async fn months_are_total_time_without_refunds_and_match_the_rust_rule() {
     let secs = rewards::subscribed_seconds(&periods, Utc::now());
     assert!((secs - 200 * 86_400).abs() < 60, "{secs}");
     assert_eq!(rewards::months_of(secs), 6);
+    assert_eq!(rewards::reward_months(secs, true), 7);
     let none = account(&mut c, "9002").await;
     assert_eq!(rewards::months_of_account(&mut c, none).await.unwrap(), 0);
     drop(c);
@@ -856,6 +858,7 @@ async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
     let loyal = account(&mut c, "9902").await; // honest time, one reward revoked by staff
     let mixed = account(&mut c, "9903").await; // 10 honest days, then gifted time
     let b0 = badge(&mut c, "every").await;
+    // The 2 months step (month 2 starts 30 days in, ADR 0061).
     let b1 = badge(&mut c, "month").await;
     let p1 = paint(&mut c, "monthpaint").await;
     let shared = badge(&mut c, "shared").await; // in a reward, but held through a grant
@@ -864,7 +867,7 @@ async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
     reward(
         &mut c,
         staff,
-        1,
+        2,
         true,
         None,
         &[
@@ -889,7 +892,7 @@ async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
             .unwrap()
         );
     }
-    // The alt: a gifted period running for 31 days, so the one-month step too.
+    // The alt: a gifted period running for 31 days, so it is in month 2 and gets that step too.
     period(&mut c, alt, 31, 10, false).await;
     period(&mut c, loyal, 100, 10, false).await;
     period(&mut c, mixed, 50, -40, false).await;
@@ -947,7 +950,7 @@ async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
             .is_empty()
     );
 
-    // Ten honest days left: the "every subscriber" badge stays, the month step goes.
+    // Ten honest days left (month 1): the "every subscriber" badge stays, the 2 months step goes.
     let id = running_period(&mut c, mixed).await;
     subscriptions::revoke_period(&mut c, id)
         .await
@@ -955,7 +958,7 @@ async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
         .unwrap();
     let taken = rewards::take_back_unearned(&mut c, mixed).await.unwrap();
     assert_eq!(taken.len(), 3, "{taken:?}");
-    assert!(taken.iter().all(|t| t.min_months == 1));
+    assert!(taken.iter().all(|t| t.min_months == 2));
     assert!(owns(&mut c, CosmeticKind::Badge, mixed, b0).await);
     assert!(!owns(&mut c, CosmeticKind::Badge, mixed, b1).await);
     // Someone who still earns everything loses nothing.
@@ -966,7 +969,7 @@ async fn a_refunded_gift_takes_back_what_it_earned_until_earned_again() {
             .is_empty()
     );
 
-    // The alt subscribes honestly for a month: the run gives the rewards again; the staff revoke
+    // The alt subscribes honestly into its second month: the run gives the rewards again; the staff revoke
     // stays.
     period(&mut c, alt, 35, 5, false).await;
     drop(c);

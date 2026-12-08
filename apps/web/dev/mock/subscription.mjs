@@ -97,8 +97,13 @@ export const setSlotsOut = () => {
   const nextAt = next != null && subscribedNow() ? iso(Date.now() + ((months + 1) * 30 - SUB.days) * DAY) : null;
   return { unlocked, max: 2500, step: 50, next, nextAt };
 };
-/** What HubProgress needs: whole months, days and whether something runs. */
-export const progressFacts = () => ({ subscribed: subscribedNow(), totalDays: SUB.days, months: Math.floor(SUB.days / 30) });
+/** What HubProgress needs: the month the steps count (ADR 0061: the month you're in while
+ * subscribed, the months reached otherwise), days and whether something runs. */
+export const progressFacts = () => {
+  const subscribed = subscribedNow();
+  const months = subscribed ? Math.floor(SUB.days / 30) + 1 : Math.ceil(SUB.days / 30);
+  return { subscribed, totalDays: SUB.days, months };
+};
 
 // Gifts you bought.
 const SENT = [];

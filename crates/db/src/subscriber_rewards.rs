@@ -3,8 +3,11 @@
 //! new subscriber when their payment or code is handled.
 //!
 //! - A month is 30 days of subscribed time in total ([`MONTH_SECONDS`]): the union of the
-//!   account's periods, each clipped to now, refunded (revoked) ones left out. SQL:
-//!   `account_subscribed_months`; the same rule in Rust: [`subscribed_seconds`].
+//!   account's periods, each clipped to now, refunded (revoked) ones left out
+//!   ([`subscribed_seconds`]).
+//! - A step counts the month the account is in (ADR 0061), [`reward_months`]: subscribing
+//!   starts month 1, so the 1 month step comes at once; 30 days in, month 2 starts and the next
+//!   run gives the 2 months step. SQL: `account_reward_months`.
 //! - Giving is one set-based insert per reward ([`give`]): a record in `subscriber_reward_grants`
 //!   where there is none, and an entitlement with source `subscriber` where the account doesn't
 //!   own the cosmetic otherwise. Idempotent; each new entitlement notifies its account once.
@@ -88,8 +91,22 @@ pub fn months_of(seconds: i64) -> u32 {
     u32::try_from(seconds.max(0) / MONTH_SECONDS).unwrap_or(u32::MAX)
 }
 
+/// The month an account is in, as the reward steps count it (ADR 0061): with a running period,
+/// its finished months + 1 (subscribing starts month 1); without one, the months its time
+/// reached, a started one included (so a lapse right at a month's end doesn't count the next
+/// one); no time and no period, 0. The same rule as SQL `account_reward_months`.
+pub fn reward_months(seconds: i64, running: bool) -> u32 {
+    let seconds = seconds.max(0);
+    let months = if running {
+        seconds / MONTH_SECONDS + 1
+    } else {
+        (seconds + MONTH_SECONDS - 1) / MONTH_SECONDS
+    };
+    u32::try_from(months).unwrap_or(u32::MAX)
+}
+
 /// Whether an account gets a reward: it is launched, the account has a running subscription,
-/// and its months reach the step.
+/// and the month it is in ([`reward_months`]) reaches the step.
 pub fn qualifies(launched: bool, running: bool, months: u32, min_months: u32) -> bool {
     launched && running && months >= min_months
 }
@@ -525,9 +542,9 @@ pub async fn launch_due(conn: &mut PgConnection) -> DbResult<Vec<Uuid>> {
 
 // Who qualifies
 
-/// Live accounts with a running subscription period, with their months (`$1`: one account or
-/// all). The SQL every count and every give starts from.
-const ELIGIBLE: &str = "SELECT a.id AS account_id, account_subscribed_months(a.id) AS months
+/// Live accounts with a running subscription period, with the month they are in
+/// ([`reward_months`]; `$1`: one account or all). The SQL every count and every give starts from.
+const ELIGIBLE: &str = "SELECT a.id AS account_id, account_reward_months(a.id) AS months
        FROM accounts a
       WHERE a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
         AND ($1::uuid IS NULL OR a.id = $1)
@@ -536,7 +553,7 @@ const ELIGIBLE: &str = "SELECT a.id AS account_id, account_subscribed_months(a.i
 
 /// One page of [`ELIGIBLE`] for a run, by account ID after `$1` (none: from the start), at most
 /// `$2` accounts. Months are worked out only for the accounts of the page.
-const ELIGIBLE_PAGE: &str = "SELECT p.id AS account_id, account_subscribed_months(p.id) AS months
+const ELIGIBLE_PAGE: &str = "SELECT p.id AS account_id, account_reward_months(p.id) AS months
        FROM (SELECT a.id FROM accounts a
               WHERE a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
                 AND ($1::uuid IS NULL OR a.id > $1)
@@ -641,9 +658,9 @@ pub async fn preview(
     .await?)
 }
 
-/// An account's subscribed months now.
+/// The month an account is in now, as the reward steps count it ([`reward_months`]).
 pub async fn months_of_account(conn: &mut PgConnection, account: Uuid) -> DbResult<u32> {
-    let months: i32 = sqlx::query_scalar("SELECT account_subscribed_months($1)")
+    let months: i32 = sqlx::query_scalar("SELECT account_reward_months($1)")
         .bind(account)
         .fetch_one(conn)
         .await?;
@@ -881,7 +898,7 @@ pub async fn take_back_unearned(
     account: Uuid,
 ) -> DbResult<Vec<TakenBack>> {
     let (months, seconds, running): (i32, i64, bool) = sqlx::query_as(
-        "SELECT account_subscribed_months($1), account_subscribed_seconds($1, now()),
+        "SELECT account_reward_months($1), account_subscribed_seconds($1, now()),
                 EXISTS (SELECT 1 FROM account_subscriptions s
                          WHERE s.account_id = $1 AND s.revoked_at IS NULL
                            AND s.starts_at <= now() AND s.ends_at > now())",
@@ -1290,6 +1307,24 @@ mod tests {
         refunded.revoked = true;
         let periods = [p("2027-01-01T00:00:00Z", "2027-01-31T00:00:00Z"), refunded];
         assert_eq!(subscribed_seconds(&periods, now), 30 * 86_400);
+    }
+
+    #[test]
+    fn a_step_counts_the_month_someone_is_in() {
+        // Subscribing starts month 1: the 1 month step comes at once.
+        assert_eq!(reward_months(0, true), 1);
+        assert_eq!(reward_months(MONTH_SECONDS - 1, true), 1);
+        // 30 days in (the first renewal), month 2; 60 days, month 3.
+        assert_eq!(reward_months(MONTH_SECONDS, true), 2);
+        assert_eq!(reward_months(2 * MONTH_SECONDS + 86_400, true), 3);
+        assert!(qualifies(true, true, reward_months(0, true), 1));
+        assert!(!qualifies(true, true, reward_months(0, true), 2));
+        // Lapsed: the months the time reached, a started one included, never the next one.
+        assert_eq!(reward_months(86_400, false), 1);
+        assert_eq!(reward_months(MONTH_SECONDS, false), 1);
+        assert_eq!(reward_months(MONTH_SECONDS + 1, false), 2);
+        // No time and no period: none.
+        assert_eq!(reward_months(0, false), 0);
     }
 
     #[test]
