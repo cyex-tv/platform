@@ -142,20 +142,28 @@
   let detail = $state<{ id: string; codes: Codes | null; uses: Uses | null; error: string | null } | null>(null);
   // Codes shown in full (codes.reveal, ADR 0059), by code ID, for the batch in `detail`.
   let revealed = $state<{ id: string; codes: Map<string, string> } | null>(null);
-  let revealing = $state(false);
+  let revealing = $state<string | null>(null);
   const mayReveal = $derived(can('codes.reveal'));
+  /** Shows every code of the batch: page by page (100 each, up to 1.000), each page audited by the API. */
   async function revealCodes(batchId: string) {
     if (revealing) return;
-    revealing = true;
+    revealing = 'Showing…';
     try {
-      const r = (await gql(REVEAL_REDEEM_CODES, { batchId, page: 1, perPage: 100 })).revealRedeemCodes;
-      const codes = new Map(r.items.filter((c) => c.code).map((c) => [c.id, c.code as string]));
+      const codes = new Map<string, string>();
+      let seen = 0;
+      for (let page = 1; page <= 10; page++) {
+        const r = (await gql(REVEAL_REDEEM_CODES, { batchId, page, perPage: 100 })).revealRedeemCodes;
+        for (const c of r.items) if (c.code) codes.set(c.id, c.code);
+        seen += r.items.length;
+        if (!r.items.length || seen >= r.total || detail?.id !== batchId) break;
+        revealing = `Showing… ${count(seen)} of ${count(r.total)}`;
+      }
       if (detail?.id === batchId) revealed = { id: batchId, codes };
       notify(codes.size ? `${count(codes.size)} ${codes.size === 1 ? 'code' : 'codes'} shown.` : 'None of these codes were kept, so none can be shown.', !codes.size);
     } catch (e) {
       notify(staffMessage(e), true);
     } finally {
-      revealing = false;
+      revealing = null;
     }
   }
   async function copyShown(codes: string[]) {
@@ -348,10 +356,10 @@
               {#if mayReveal && kept}
                 <div class="reveal">
                   {#if shown}
-                    <button class="ui-btn secondary small" type="button" onclick={() => copyShown([...shown.values()])} disabled={!shown.size}><Icon name="copy" size={14} />Copy shown codes</button>
+                    <button class="ui-btn secondary small" type="button" onclick={() => copyShown([...shown.values()])} disabled={!shown.size}><Icon name="copy" size={14} />{shown.size > detail.codes.items.length ? `Copy all ${count(shown.size)} codes` : 'Copy shown codes'}</button>
                     <button class="ui-btn secondary small" type="button" onclick={() => (revealed = null)}><Icon name="eye-off" size={14} />Hide</button>
                   {:else}
-                    <button class="ui-btn secondary small" type="button" disabled={revealing} onclick={() => revealCodes(b.id)}><Icon name="eye" size={14} />{revealing ? 'Showing…' : 'Show codes'}</button>
+                    <button class="ui-btn secondary small" type="button" disabled={Boolean(revealing)} onclick={() => revealCodes(b.id)}><Icon name="eye" size={14} />{revealing ?? (detail.codes.total > 100 ? `Show all ${count(detail.codes.total)} codes` : 'Show codes')}</button>
                     <span class="dim">Recorded in the audit log.</span>
                   {/if}
                 </div>
@@ -373,7 +381,7 @@
                 {/each}
               </ul>
               {#if detail.codes.total > detail.codes.items.length}<p class="none">First {count(detail.codes.items.length)} of {count(detail.codes.total)} codes.</p>{/if}
-              {#if !b.custom}<p class="hint">{kept ? (mayReveal ? 'Codes are kept encrypted: Show codes shows them in full.' : 'Codes show their last four characters. Staff with Reveal codes can show them in full.') : 'Generated codes made before they were kept encrypted show only their last four characters.'}</p>{/if}
+              {#if !b.custom}<p class="hint">{kept ? (mayReveal ? 'Codes are kept encrypted: Show codes shows them in full.' : 'Codes show only their last characters. Staff with Reveal codes can show them in full.') : 'Generated codes made before they were kept encrypted show only their last characters.'}</p>{/if}
             {:else if detail.uses}
               {#if !detail.uses.items.length}
                 <p class="none">Nobody has used these codes yet.</p>
