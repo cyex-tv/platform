@@ -36,6 +36,7 @@ use uuid::Uuid;
 
 use crate::admin::{actor, rule};
 use crate::catalog::{db_error, not_found, parse_id, require_any};
+use crate::cosmetics::reason;
 use crate::errors::{self, Audit, bad, record_audit, sqlx_error};
 use crate::state::AppState;
 use crate::views::time;
@@ -75,11 +76,6 @@ pub fn restricted(until: Option<chrono::DateTime<Utc>>) -> ApiError {
         None => "You can't upload profile pictures anymore.".to_owned(),
     };
     ApiError::new(StatusCode::FORBIDDEN, "avatar_restricted", message)
-}
-
-/// A staff reason: 1 to 500 characters, as cosmetics reasons.
-pub fn reason(raw: &str) -> ApiResult<String> {
-    crate::cosmetics::reason(raw)
 }
 
 /// A restriction's end: in the future and at most ten years out, or `None` for good.

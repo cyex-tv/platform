@@ -26,8 +26,8 @@ use cyex_tv_db::{DbError, accounts, ids, reads};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, Badge, Checkout, CosmeticKind, Order, OrderPage, OrderStatus, Paint, Recipient,
-    ShopItem, ShopItemInput,
+    Badge, Checkout, CosmeticKind, Order, OrderPage, OrderStatus, Paint, Recipient, ShopItem,
+    ShopItemInput,
 };
 use cyex_tv_shared::{permissions, text};
 use serde_json::{Value, json};
@@ -35,6 +35,7 @@ use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use crate::catalog::{db_error, holds, holds_any, not_found, parse_id, require_any};
+use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::paddle::{self, PaddleError, SignatureError};
@@ -445,19 +446,6 @@ async fn one_item(
         .await?
         .pop()
         .ok_or_else(ApiError::internal)
-}
-
-fn summary(map: &HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountSummary {
-    match map.get(&id) {
-        Some(s) => AccountSummary::from(s),
-        None => AccountSummary {
-            id: ids::to_text(id),
-            display_name: String::new(),
-            avatar: None,
-            avatar_custom: None,
-            avatar_platform: None,
-        },
-    }
 }
 
 /// Who is looking at an order.

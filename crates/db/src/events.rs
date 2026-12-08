@@ -321,29 +321,6 @@ pub async fn grant(
     Ok(done.rows_affected() > 0)
 }
 
-/// [`grant`] for many accounts in one statement. Returns the accounts that are new holders.
-pub async fn grant_many(
-    conn: &mut PgConnection,
-    accounts: &[Uuid],
-    set_id: Uuid,
-    g: Grant<'_>,
-) -> DbResult<Vec<Uuid>> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO event_set_holders (account_id, set_id, source, source_ref, reason, granted_by)
-         SELECT a, $2, $3, $4, $5, $6 FROM unnest($1::uuid[]) AS t (a)
-         ON CONFLICT DO NOTHING
-         RETURNING account_id",
-    )
-    .bind(accounts)
-    .bind(set_id)
-    .bind(g.source)
-    .bind(g.source_ref)
-    .bind(g.reason)
-    .bind(g.granted_by)
-    .fetch_all(conn)
-    .await?)
-}
-
 /// Takes the event set back. The row that was removed, if the account held it.
 pub async fn revoke(
     conn: &mut PgConnection,

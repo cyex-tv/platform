@@ -89,13 +89,6 @@ pub fn product_of(cfg: &crate::polar::PolarConfig, plan: Plan) -> Option<&str> {
     }
 }
 
-/// Which plan a Polar product is, when it is one of the configured subscription products.
-pub fn plan_of_product(cfg: &crate::polar::PolarConfig, product: &str) -> Option<Plan> {
-    [Plan::Monthly, Plan::Yearly]
-        .into_iter()
-        .find(|p| product_of(cfg, *p) == Some(product))
-}
-
 /// The plans set up, in order.
 fn plans(polar: &Polar) -> Vec<Plan> {
     [Plan::Monthly, Plan::Yearly]
