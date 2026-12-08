@@ -110,7 +110,7 @@
           <p>GraphQL and REST for bots, overlays, and chat clients. Public data needs no key, so you can make your first request right away.</p>
           <div class="foot">
             <a class="btn btn-s" href="/developers">Read the guide <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
-            <p class="fine"><a class="quiet" href="/developers/reference">API reference</a></p>
+            <p class="fine"><a class="quiet" href="/developers">API reference</a></p>
           </div>
         </div>
       </li>
