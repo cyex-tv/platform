@@ -1450,16 +1450,10 @@ pub async fn set_editors(
 
 pub async fn my_channels(state: &AppState, caller: &Caller) -> ApiResult<Vec<Channel>> {
     let mut conn = conn(state).await?;
-    let mut out = Vec::new();
-    for ch in channels::list_for_account(&mut conn, caller.account_id)
+    let chs = channels::list_for_account(&mut conn, caller.account_id)
         .await
-        .map_err(db_error)?
-    {
-        if let Some(view) = views::channel(&mut conn, &ch).await.map_err(db_error)? {
-            out.push(view);
-        }
-    }
-    Ok(out)
+        .map_err(db_error)?;
+    views::channels_of(&mut conn, &chs).await.map_err(db_error)
 }
 
 // Writes
