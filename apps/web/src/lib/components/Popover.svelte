@@ -260,12 +260,12 @@
 <style>
   .pop-root { position: relative; display: inline-flex; }
   /* Top layer (popover="manual"): reset the UA popover box, place it with fixed coordinates. */
-  /* A popover sits inside a compact filter row in the markup but is not part of it: its controls are full size. */
-  .pop { --ctl-h: 36px; position: fixed; inset: auto; margin: 0; padding: 0; overflow: visible; z-index: var(--z-pop);
+  /* A popover sits inside a compact filter row in the markup but is not part of it: its controls are full size (--ctl-d is the default height, tool.css). */
+  .pop { --ctl-h: var(--ctl-d, 36px); position: fixed; inset: auto; margin: 0; padding: 0; overflow: visible; z-index: var(--z-pop);
     max-width: calc(100vw - 32px); max-height: min(70dvh, var(--tallest, 560px)); display: flex; flex-direction: column;
     border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--elevated);
     box-shadow: var(--shadow-pop); color: var(--text); text-align: left; }
-  :global(html[data-input='touch']) .pop { --ctl-h: 44px; }
+  :global(html[data-input='touch']) .pop { --ctl-h: var(--ctl-d, 44px); }
   .pop:focus { outline: none; }
   /* In from the corner (opacity and a small scale), as CSS on entering the top layer. A script
      transition started before showPopover() moved the panel there stayed on its first frame (97%

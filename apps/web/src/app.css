@@ -15,7 +15,8 @@
 html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 body { min-height: 100svh; display: flex; flex-direction: column; } /* the app.html wrapper is display: contents */
 main { flex: 1; }
-input, textarea, select { font-size: 16px; }
+input, textarea, select { font-size: var(--t-nav); }
+@media (pointer: coarse) { input, textarea, select { font-size: 16px; } }
 a, button, summary, label, select, [role='button'], [role='option'], [role='radio'], [role='menuitem'] { touch-action: manipulation; }
 button, .btn, summary, [role='button'], [role='radio'], [role='menuitem'], .chip {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -46,6 +47,7 @@ kbd { font: inherit; }
   .btn-s.btn-primary:not(.btn-glow):hover { box-shadow: none; }
   .btn:hover .arrow { transform: translateX(3px); }
 }
+.btn-s > svg { width: 16px; height: 16px; } /* the same icon size as the default .ui-btn */
 .btn-s { height: var(--ctl-h); padding: 0 12px; }
 /* Variants of the one public button: .btn-primary above, plus a quiet one and a destructive one. */
 .btn-ghost { background: none; border-color: transparent; color: var(--muted); }
@@ -53,7 +55,7 @@ kbd { font: inherit; }
 @media (hover: hover) {
   .btn-ghost:hover { background: var(--surface-hover); border-color: transparent; color: var(--text); }
 }
-/* Touch: the small button keeps its 40px look, its hit area grows to 44px. */
+/* Touch: the small button keeps its 36px look, its hit area grows to 44px. */
 @media (pointer: coarse) { .btn-s { position: relative; } .btn-s::after { content: ''; position: absolute; inset: -2px 0; } }
 .btn[disabled] { opacity: 1; color: var(--muted); cursor: default; pointer-events: none; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }

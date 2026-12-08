@@ -30,7 +30,7 @@
 /* Buttons (web-tool density). The rule: the signed-in tool pages (/me, /admin) use .ui-btn, every public page uses
    .btn.btn-s (app.css), and a page never mixes them; see lib/components/btn.ts for shared components. */
 /* One button system with the site's .btn: same colours, weight, 3px corners and hover; only the
-   height is the tool's (40px, the web floor; 32px small with a 40px hit area) where .btn is the
+   height is the tool's (36px; 32px small with a 40px hit area) where .btn is the
    48px landing button. */
 .ui-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   height: var(--ctl-h); padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-btn);
@@ -38,6 +38,9 @@
   text-decoration: none; color: var(--text);
   transition: background-color var(--fast), border-color var(--fast), color var(--fast), filter var(--fast), transform var(--dur-press) ease-out; }
 .ui-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* One icon size per button size (the Icon call site may say otherwise): 16 in the default, 14 in the small. */
+.ui-btn > svg { width: 16px; height: 16px; }
+.ui-btn.small > svg { width: 14px; height: 14px; }
 .ui-btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .ui-btn.secondary { background: var(--surface); border-color: var(--border-strong); }
 .ui-btn.ghost { background: none; color: var(--muted); }
@@ -49,7 +52,7 @@
 }
 .ui-btn.danger.armed { background: color-mix(in srgb, var(--red) 14%, transparent); border-color: var(--red); }
 .ui-btn.small { height: var(--ctl-s); padding: 0 12px; font-size: var(--t-fine); }
-.ui-btn.small::after { content: ''; position: absolute; inset: -4px 0; } /* 40px to hit, 32px to see */
+.ui-btn.small::after { content: ''; position: absolute; inset: -4px 0; } /* 40px hit area, 32px to see */
 /* The site's one press for a labelled button (the same as .btn): it gives under the finger. Icon-only buttons and links keep the dim press. */
 .ui-btn:active { transform: scale(var(--press)); }
 .ui-btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -64,9 +67,9 @@ a.ui-btn { box-sizing: border-box; }
 .ui-icon svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Fields. */
-.ui-field { display: grid; gap: 7px; }
+.ui-field { display: grid; gap: 8px; }
 .ui-field > .ui-label { margin: 0; }
-/* Same field as the site's .input (the 3:1 field edge, 3px, accent focus ring); 40px, like .ui-btn. */
+/* Same field as the site's .input (the 3:1 field edge, 3px, accent focus ring); 36px, like .ui-btn. */
 .ui-input { width: 100%; min-width: 0; min-height: var(--ctl-h); padding: 6px 10px; font: inherit; font-size: var(--t-small); color: var(--text);
   background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius-btn); outline: none;
   transition: border-color var(--fast), background-color var(--fast); }
@@ -81,7 +84,7 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
 .ui-form { display: grid; gap: 16px; }
 
 /* Checkbox and switch. */
-.ui-check { display: inline-flex; align-items: center; gap: 7px; min-height: var(--ctl-h); cursor: pointer; }
+.ui-check { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-h); cursor: pointer; }
 /* A switch inside a check label keeps its own size. */
 .ui-check input:not(.ui-switch) { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 /* The switch is a 40px square to hit; ::before draws the 36x20 track (with an "on" bar when
@@ -100,11 +103,11 @@ select.ui-input { appearance: none; padding-right: 34px; cursor: pointer;
 .ui-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* Touch: 44px targets (cyex-design floor on the web, mobile-native). */
-/* One height with .ui-btn (40px), whatever the line height: a Find button beside it lines up. */
+/* One height with .ui-btn (36px), whatever the line height: a Find button beside it lines up. */
 /* The one control height: fields, selects, buttons and date and person pickers in a row all read --ctl-h, so a row
-   mixing them is level. 40px by default, 44px on touch; a compact row (.adm-toolbar) sets its own below that. */
-:root { --ctl-h: 36px; --ctl-s: 32px; }
-/* The two sizes of the whole site: 40px (default) and 32px (small). A compact row of filters (the admin toolbars,
+   mixing them is level. 36px by default, 44px on touch; a compact row (.adm-toolbar) sets its own below that. */
+:root { --ctl-d: 36px; --ctl-h: var(--ctl-d); --ctl-s: 32px; } /* --ctl-d is the default height, kept whole inside a compact row that lowers --ctl-h */
+/* The two sizes of the whole site: 36px (default) and 32px (small). A compact row of filters (the admin toolbars,
    the activity filter bar) is the small size, so a button, a field and a segmented control in it are level; 44px on touch. */
 .adm-toolbar, .ui-compact { --ctl-h: var(--ctl-s); }
 input.ui-input, select.ui-input { height: var(--ctl-h); }
@@ -113,7 +116,7 @@ input.ui-input, select.ui-input { height: var(--ctl-h); }
    A compact row already reads 32px for both. Small buttons that stand alone stay 32px. */
 .ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .ui-row .ui-btn.small, .ui-input ~ .ui-btn.small, .ui-input ~ * .ui-btn.small, .adm-lv > .v .ui-btn.small { height: var(--ctl-h); }
-html[data-input='touch'], html[data-input='touch'] .adm-toolbar, html[data-input='touch'] .ui-compact { --ctl-h: 44px; --ctl-s: 32px; }
+html[data-input='touch'], html[data-input='touch'] .adm-toolbar, html[data-input='touch'] .ui-compact { --ctl-d: 44px; --ctl-h: 44px; --ctl-s: 32px; }
 html[data-input='touch'] .ui-icon { width: 44px; height: 44px; }
 html[data-input='touch'] .ui-btn { min-height: 44px; }
 html[data-input='touch'] .ui-btn.small::after { inset: -6px 0; }

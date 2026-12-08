@@ -136,12 +136,19 @@ describe('rows cannot mix control heights', () => {
 describe('one control height', () => {
   it('tool.css defines it, with the compact and touch sizes, and fields and buttons read it', () => {
     const css = src('../../tool.css');
-    expect(css).toMatch(/:root\s*\{\s*--ctl-h:\s*36px;\s*--ctl-s:\s*32px/);
+    expect(css).toMatch(/:root\s*\{\s*--ctl-d:\s*36px;\s*--ctl-h:\s*var\(--ctl-d\);\s*--ctl-s:\s*32px/);
     expect(css).toMatch(/\.ui-btn\.small\s*\{\s*height:\s*var\(--ctl-s\)/);
     expect(css).toMatch(/\.adm-toolbar,\s*\.ui-compact\s*\{\s*--ctl-h:\s*var\(--ctl-s\)/);
     expect(css).toMatch(/\.ui-btn\s*\{[^}]*height:\s*var\(--ctl-h\)/);
     expect(css).toMatch(/input\.ui-input, select\.ui-input\s*\{\s*height:\s*var\(--ctl-h\)/);
-    expect(css).toMatch(/html\[data-input='touch'\], html\[data-input='touch'\] \.adm-toolbar, html\[data-input='touch'\] \.ui-compact \{ --ctl-h: 44px/);
+    expect(css).toMatch(/html\[data-input='touch'\], html\[data-input='touch'\] \.adm-toolbar, html\[data-input='touch'\] \.ui-compact \{ --ctl-d: 44px; --ctl-h: 44px/);
+  });
+  it('one font size and one icon size per button class', () => {
+    const css = src('../../tool.css');
+    expect(css).toMatch(/\.ui-btn > svg \{ width: 16px; height: 16px; \}/);
+    expect(css).toMatch(/\.ui-btn\.small > svg \{ width: 14px; height: 14px; \}/);
+    expect(src('./Segmented.svelte')).not.toMatch(/font-size:\s*14\.5px/);
+    expect(src('../../app.css')).toMatch(/\.btn-s > svg \{ width: 16px; height: 16px; \}/);
   });
   it('the person picker, the date button and the range button follow it', () => {
     const uf = src('./UserFilter.svelte');

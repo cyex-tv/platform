@@ -34,8 +34,8 @@
 </Popover>
 
 <style>
-  .win { display: inline-flex; align-items: center; gap: 7px; height: var(--ctl-s, 32px); padding: 0 8px 0 12px; border: 0; border-radius: var(--radius-btn);
-    background: none; color: var(--text); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  .win { display: inline-flex; align-items: center; gap: 8px; height: var(--ctl-s, 32px); padding: 0 8px 0 12px; border: 0; border-radius: var(--radius-btn);
+    background: none; color: var(--text); font: inherit; font-size: var(--t-nav); font-weight: 700; cursor: pointer; white-space: nowrap;
     transition: color var(--dur-color), transform var(--dur-press) ease-out; }
   .win :global(svg:first-child) { color: var(--accent-text); }
   .win :global(svg:last-child) { color: var(--dim); }

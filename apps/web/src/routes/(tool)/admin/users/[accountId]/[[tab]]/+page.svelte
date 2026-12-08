@@ -403,7 +403,7 @@
   /* The tabs: bold words with an accent icon for the current one, no bar or fill; the row scrolls sideways when it must. */
   .tabs { display: flex; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 -10px; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tabs a { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 10px; color: var(--muted);
+  .tabs a { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; color: var(--muted);
     font-size: var(--t-ui); font-weight: 500; white-space: nowrap; text-decoration: none; transition: color var(--fast); }
   .tabs a :global(svg) { color: var(--dim); }
   .tabs a[aria-current='page'] { color: var(--text); font-weight: 700; }

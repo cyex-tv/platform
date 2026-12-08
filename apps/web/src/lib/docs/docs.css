@@ -192,7 +192,7 @@ html:has(.docs) { scroll-behavior: smooth; }
 .docs .note strong { color: var(--text); }
 
 /* ---------- Endpoints ---------- */
-.docs .op-group-title { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 14px 0 0; padding: 0; border-bottom: 1px solid var(--border); line-height: 1.5; }
+.docs .op-group-title { font-size: var(--t-label); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 14px 0 0; padding: 0; border-bottom: 1px solid var(--border); line-height: 1.5; }
 .docs .op-group-title .group-toggle { min-height: 44px; padding: 0 2px; }
 .docs .op-group-title .group-count { margin-left: 0; padding-left: 4px; }
 .docs .op-group.guides .guide:first-child { padding-top: 22px; }
