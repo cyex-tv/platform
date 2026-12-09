@@ -297,8 +297,26 @@ async fn emote_with_file(w: &World, owner: &User, name: &str, n: u8, dhash: i64)
     w.db.public(e.id).await
 }
 
-#[tokio::test]
-async fn every_site_operation_runs_against_the_real_api() {
+// One test drives every site operation, so its future is large in debug builds: it runs boxed on
+// a thread with room to spare instead of the test thread's 2 MB stack.
+#[test]
+fn every_site_operation_runs_against_the_real_api() {
+    let run = std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime")
+                .block_on(Box::pin(every_site_operation()))
+        })
+        .expect("test thread");
+    if let Err(panic) = run.join() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+async fn every_site_operation() {
     let Some(w) = World::with_config(&[
         ("CYEX_TV_TWITCH_CLIENT_ID", "twitch-test-client"),
         ("CYEX_TV_TWITCH_CLIENT_SECRET", "twitch-test-secret"),
