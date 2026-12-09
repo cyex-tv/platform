@@ -20,6 +20,8 @@
   import type { RailGroup } from '$lib/shell/rail';
   import { count } from '$lib/format';
   import { loadShopCounts, shopCounts } from '$lib/shop/counts.svelte';
+  import { loadSeasonalCounts, seasonal } from '$lib/admin/seasonal/counts.svelte';
+  import { waiting as seasonalWaiting } from '$lib/admin/seasonal/links';
   import { notify } from '$lib/tool/notices.svelte';
   import { can, isAdmin, session } from '$lib/tool/session.svelte';
 
@@ -54,6 +56,9 @@
   $effect(() => {
     if (admin) loadShopCounts();
   });
+  $effect(() => {
+    if (admin) void loadSeasonalCounts();
+  });
 
   // A field cuts a paste past its limit silently: say so when it happens, on any admin field.
   function onpaste(e: ClipboardEvent) {
@@ -65,7 +70,7 @@
 
   const adminRail = $derived.by<RailGroup[]>(() => {
     void session.me; // permissions come from the account
-    const c = { review: reviewWaiting(counts, can), reports: counts?.reportQueue?.total, bugs: counts?.bugReportCounts ? counts.bugReportCounts.open + counts.bugReportCounts.inProgress : undefined, items: shopCounts.items, orders: shopCounts.orders, codes: shopCounts.codes };
+    const c = { review: reviewWaiting(counts, can), seasonal: seasonalWaiting(seasonal.counts), reports: counts?.reportQueue?.total, bugs: counts?.bugReportCounts ? counts.bugReportCounts.open + counts.bugReportCounts.inProgress : undefined, items: shopCounts.items, orders: shopCounts.orders, codes: shopCounts.codes };
     return adminRailFor(can, c, page.url.pathname);
   });
 </script>
