@@ -17,7 +17,9 @@
   import { goto } from '$app/navigation';
   import { fetchWith, gql } from '$lib/api';
   import type { Snippet } from 'svelte';
-  import { avifFailed, pictureFor, ready, size } from '$lib/emote';
+  import { avifFailed, hasStill, pictureFor, ready, size } from '$lib/emote';
+  import { reduced } from '$lib/cosmetics/reduced.svelte';
+  import { pauseEmotes } from './pause-emotes.svelte';
   import { avifSupported } from '$lib/avif-support';
   import { display } from '$lib/dpr.svelte';
   import { clean, count } from '$lib/format';
@@ -348,7 +350,7 @@
                 {#if r.kind === 'emote'}
                   <span class="art emote-art">
                     {#if ready(r.emote)}
-                      {@const pic = pictureFor(r.emote, display.dpr, false, emoteWidth(r.emote), avifSupported())}
+                      {@const pic = pictureFor(r.emote, display.dpr, hasStill(r.emote) && (reduced.on || pauseEmotes.on), emoteWidth(r.emote), avifSupported())}
                       <img src={pic.src} srcset={pic.srcset} sizes={pic.srcset ? `${emoteWidth(r.emote)}px` : undefined} width={emoteWidth(r.emote)} height="28" alt="" decoding="async" onerror={(ev) => avifFailed(ev, pic.fallback)} />
                     {/if}
                   </span>
