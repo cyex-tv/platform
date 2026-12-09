@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import adapter from '@sveltejs/adapter-node';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { loadEnv } from 'vite';
@@ -7,6 +7,9 @@ import { loadEnv } from 'vite';
 // The footer links the legal pages; until their routes land, prerendering a page that links
 // them must not fail the build. Every other broken link still does.
 const PENDING = new Set(['/contact']);
+// Fonts whose licence keeps them out of the repo: `npm run fonts` fetches them (the Docker build
+// does). A build without them (CI) skips their links instead of failing; the page falls back.
+const FETCHED = (path) => path.startsWith('/fonts/Panchang-') && !existsSync(new URL(`./static${path}`, import.meta.url));
 
 // `vite dev` (or plain `vite`); `vite build` and `vite preview` are not dev.
 const dev = !process.argv.includes('build') && !process.argv.includes('preview');
@@ -110,7 +113,7 @@ export default {
         throw new Error(message);
       },
       handleHttpError: ({ path, message }) => {
-        if (PENDING.has(path)) return;
+        if (PENDING.has(path) || FETCHED(path)) return;
         throw new Error(message);
       },
     },
