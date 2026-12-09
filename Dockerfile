@@ -5,7 +5,7 @@
 #   docker build --target worker -t cyex-tv-worker .
 # The images carry no secrets; configuration comes from the environment (see .env.example).
 
-FROM rust:1-bookworm AS build
+FROM rust:1.98.1-bookworm AS build
 WORKDIR /src
 # Only what the Rust build reads, so a change to the website, docs or CI doesn't rebuild it.
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./

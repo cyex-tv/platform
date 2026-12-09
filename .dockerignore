@@ -1,9 +1,15 @@
-target/
-.git/
-.github/
-.claude/
-.env
-.env.*
-!.env.example
-node_modules/
-*.log
+# Allow-list for the root Dockerfile (the Rust services): only what its COPY lines read.
+# The website's Dockerfile has its own list, apps/web/Dockerfile.dockerignore.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!apps/api
+!apps/events
+!apps/worker
+!crates
+**/target
+**/node_modules
+**/.env
+**/.env.*
+**/*.log
