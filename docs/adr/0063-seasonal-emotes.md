@@ -1,6 +1,6 @@
 # 0063: Seasonal emotes
 
-- Status: proposed (owner review)
+- Status: accepted (owner decision of 2026/12/09, after the clickable prototype)
 - Date: 2026/12/09
 - Builds on: 0017 (sets), 0005 (live updates), 0035 (lookups and caching), 0045 (switchable global sets)
 - See also: 0044 (event sets), the review queue
