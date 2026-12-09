@@ -50,6 +50,7 @@ pub mod restore;
 pub mod review;
 pub mod routes;
 pub mod search;
+pub mod seasonal;
 pub mod shop;
 pub mod short_cache;
 pub mod site;

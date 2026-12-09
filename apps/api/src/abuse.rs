@@ -206,9 +206,9 @@ async fn report_view(
 // Reports
 
 /// Whether the caller may file a report now: not stopped from filing reports and tickets, their
-/// roles allow `reports.file`, and under the hourly cap (emote and picture reports count
-/// together).
-async fn may_report(conn: &mut PgConnection, caller: &Caller) -> ApiResult<()> {
+/// roles allow `reports.file`, and under the hourly cap (emote, picture and seasonal link reports
+/// count together).
+pub(crate) async fn may_report(conn: &mut PgConnection, caller: &Caller) -> ApiResult<()> {
     let me = accounts::get(conn, caller.account_id)
         .await
         .map_err(db_error)?

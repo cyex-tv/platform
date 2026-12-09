@@ -512,6 +512,9 @@ pub struct Limits {
     /// Bug reports filed, per account and per IP: 5 an hour each.
     pub bug_reports_account: Limiter,
     pub bug_reports_ip: Limiter,
+    /// Seasonal versions suggested (ADR 0063): 10 an hour per account, 30 per IP.
+    pub seasonal_links_account: Limiter,
+    pub seasonal_links_ip: Limiter,
     pub set_clones: Limiter,
     pub data_export: Limiter,
     pub account_search: Limiter,
@@ -553,6 +556,12 @@ impl Limits {
             redeem: Limiter::new(rates.redeem),
             bug_reports_account: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
             bug_reports_ip: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
+            seasonal_links_account: Limiter::new(Rate::per_hour(
+                cyex_tv_shared::seasonal::LINKS_PER_HOUR_ACCOUNT,
+            )),
+            seasonal_links_ip: Limiter::new(Rate::per_hour(
+                cyex_tv_shared::seasonal::LINKS_PER_HOUR_IP,
+            )),
             set_clones: Limiter::new(rates.set_clones),
             data_export: Limiter::new(rates.data_export),
             account_search: Limiter::new(rates.account_search),

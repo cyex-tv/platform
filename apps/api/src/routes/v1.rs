@@ -334,6 +334,9 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
 /// asking for a public listing: the emote is usable at once, stays unlisted and out of review,
 /// and no listing verdict on it moves the owner's karma (a removal by staff still costs);
 /// `requestEmoteListing` asks later.
+/// `seasonal_season` (a season's key) with `seasonal_original` (an emote ID) uploads a seasonal
+/// version of that emote (ADR 0063): both are checked before the file is decoded, the link waits
+/// for its own review, and the upload never gets instant approval.
 #[utoipa::path(
     post,
     path = "/v1/emotes",
@@ -341,10 +344,10 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
     request_body(content = UploadEmote, content_type = "multipart/form-data"),
     responses(
         (status = 202, description = "Accepted. Files are processing and the emote is `pending`. `id`, `state`, `files`, and `limits_used` match the `POST /v1/cosmetics/images` response (`UploadResult`).", body = EmoteUploaded),
-        (status = 400, description = "`bad_form`, or for emotes `bad_name`, `bad_tag`, `too_many_tags` (with `details`), `bad_visibility` (`unlisted` without `emotes.flags`) or `nsfw_not_allowed`; for pictures `bad_kind` (kind is badge or paint).", body = ErrorBody),
+        (status = 400, description = "`bad_form`, or for emotes `bad_name`, `bad_tag`, `too_many_tags` (with `details`), `bad_visibility` (`unlisted` without `emotes.flags`), `nsfw_not_allowed`, `bad_seasonal_upload` (also when `seasonal_original` names no emote you can see) or `unknown_season`; for pictures `bad_kind` (kind is badge or paint).", body = ErrorBody),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
-        (status = 403, description = "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), or `bad_origin` for a cookie from another site.", body = ErrorBody),
-        (status = 409, description = "`too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`.", body = ErrorBody),
+        (status = 403, description = "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), `account_too_new` or `not_in_good_standing` (a seasonal version), or `bad_origin` for a cookie from another site.", body = ErrorBody),
+        (status = 409, description = "`too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG (AVIF isn't taken yet).", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), `blocked`, or for pictures `bad_dimensions`.", body = ErrorBody),
@@ -355,6 +358,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
 async fn upload_emote(
     State(state): State<AppState>,
     MaybeCaller(caller): MaybeCaller,
+    ip: Option<axum::Extension<crate::limits::ClientIp>>,
     headers: HeaderMap,
     mut form: Multipart,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
@@ -370,6 +374,8 @@ async fn upload_emote(
     let mut private: Option<bool> = None;
     let mut visibility: Option<EmoteVisibility> = None;
     let mut owner_id: Option<String> = None;
+    let mut seasonal_season: Option<String> = None;
+    let mut seasonal_original: Option<String> = None;
     let mut file: Option<Vec<u8>> = None;
     while let Some(mut field) = form
         .next_field()
@@ -423,6 +429,17 @@ async fn upload_emote(
                 let text = capped_text(&mut field, 64).await?;
                 owner_id = Some(crate::public_ids::canonical(&state, &text).await?);
             }
+            Some("seasonal_season") => {
+                seasonal_season = Some(capped_text(&mut field, 64).await?);
+            }
+            Some("seasonal_original") => {
+                let text = capped_text(&mut field, 64).await?;
+                seasonal_original = Some(if text.trim().is_empty() {
+                    text
+                } else {
+                    crate::public_ids::canonical(&state, &text).await?
+                });
+            }
             Some("visibility") => {
                 let text = capped_text(&mut field, 16).await?;
                 visibility = Some(
@@ -432,7 +449,7 @@ async fn upload_emote(
             }
             _ => {
                 return Err(bad_form(
-                    "Unknown form field. Allowed fields: name, tags, zero_width, private, keep_unlisted, visibility, owner_id, and file.",
+                    "Unknown form field. Allowed fields: name, tags, zero_width, private, keep_unlisted, visibility, owner_id, seasonal_season, seasonal_original, and file.",
                 ));
             }
         }
@@ -442,6 +459,12 @@ async fn upload_emote(
     (flags.private, flags.unlisted) = chosen.flags();
     let name = name.ok_or_else(|| bad_form("Enter a name for the emote."))?;
     let file = file.ok_or_else(|| bad_form("Attach the image as `file`."))?;
+    let seasonal = upload::seasonal_fields(
+        seasonal_season,
+        seasonal_original,
+        &flags,
+        ip.as_ref().map_or("", |axum::Extension(ip)| ip.0.as_str()),
+    )?;
     let emote = upload::upload(
         &state,
         &caller,
@@ -452,6 +475,7 @@ async fn upload_emote(
             owner_id,
             file: file.into(),
             country: upload::request_country(&state, &headers),
+            seasonal,
         },
     )
     .await?;

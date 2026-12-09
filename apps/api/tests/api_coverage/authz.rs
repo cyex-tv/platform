@@ -57,6 +57,8 @@ const PUBLIC: &[&str] = &[
     "accountKarmaHistory",
     "limits",
     "meta",
+    "seasons",
+    "emoteSeasonal",
 ];
 
 /// Fields only staff (a role with the right permission, or the owner) may use.
@@ -107,6 +109,11 @@ const STAFF: &[&str] = &[
     "bugReport",
     "bugReportCounts",
     "bugAssignees",
+    "seasonalQueue",
+    "seasonalLink",
+    "seasonalCounts",
+    "emoteFamily",
+    "emoteFamilySuggestions",
     // Mutations.
     "removeAccountAvatar",
     "restrictAvatarUploads",
@@ -180,6 +187,17 @@ const STAFF: &[&str] = &[
     "updateEventGiftGoal",
     "deleteEventGiftGoal",
     "updateBugReport",
+    "approveSeasonalLink",
+    "rejectSeasonalLink",
+    "updateSeasonalLink",
+    "keepSeasonalLink",
+    "addEmoteFamilyMember",
+    "removeEmoteFamilyMember",
+    "mergeEmoteFamilies",
+    "createSeason",
+    "updateSeason",
+    "setSeasonYear",
+    "clearSeasonYear",
 ];
 
 /// Staff mutations that check their input before the caller's permission (cheap checks first):

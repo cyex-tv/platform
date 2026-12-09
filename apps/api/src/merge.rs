@@ -16,6 +16,10 @@
 //!   lock, ADR 0035), then the member rows. The set part runs in `retrying!`'s savepoint like
 //!   every set write; a deadlock that still reaches here (`40P01`, `40001`) runs the whole
 //!   transaction again, at most three times in all.
+//! - **Seasonal links** (ADR 0063) move too: the target takes the source's place in its family
+//!   (families merge when both have one), links naming the source as original name the target,
+//!   and the source's own links as a version move to the target (back to review when its file
+//!   differs); a link that can't stand is rejected. Each is audited as `seasonal_link.merged`.
 //! - Audited as `emote.merged` on both emotes; both owners get `emote.merged` (not the one who
 //!   merged); every affected set gets its events (`set.emote_removed` for the source,
 //!   `set.emote_added` for the target where it moved).
@@ -358,6 +362,8 @@ async fn attempt(
         Ok(o) => o,
         Err(()) => return Ok(Try::Retry),
     };
+    // Seasonal links and families (ADR 0063) follow the source to the target.
+    crate::seasonal::emote_merged(&mut tx, caller, p.source.id, p.target.id).await?;
     audit(&mut tx, caller, &p, &outcome).await?;
     events(&mut tx, &p, &outcome).await?;
     notify(&mut tx, caller, &p, &outcome).await?;

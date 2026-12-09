@@ -109,6 +109,10 @@ async fn bad_inputs_answer_their_rule() {
     let many: Vec<String> = (0..101).map(|i| format!("{i}")).collect();
     let eleven: Vec<String> = (0..11).map(|i| format!("tag{i}")).collect();
     let stops1 = json!([{ "at": 0.0, "color": "#ff0000" }]);
+    let season = id_at(
+        &w.gql(os, "{ seasons { id key } }", json!({})).await,
+        "/data/seasons/0/id",
+    );
     let cases: Vec<(&str, &str, Value, &str)> = vec![
         (
             "updateBadge: tooltip over 64",
@@ -241,6 +245,54 @@ async fn bad_inputs_answer_their_rule() {
             "mutation { createRole(input: { name: \"\", position: 3, permissions: [] }) { id } }",
             json!({}),
             "bad_name",
+        ),
+        (
+            "createSeason: bad key",
+            "mutation { createSeason(input: { key: \"Not A Key\", name: \"Val\" }) { id } }",
+            json!({}),
+            "bad_season",
+        ),
+        (
+            "createSeason: one default day",
+            "mutation { createSeason(input: { key: \"valseason\", name: \"Val\", defaultStart: \"12-01\" }) { id } }",
+            json!({}),
+            "bad_season",
+        ),
+        (
+            "createSeason: February 29",
+            "mutation { createSeason(input: { key: \"valseason\", name: \"Val\", defaultStart: \"02-29\", defaultEnd: \"03-01\" }) { id } }",
+            json!({}),
+            "bad_season",
+        ),
+        (
+            "createSeason: name too long",
+            "mutation($n: String!) { createSeason(input: { key: \"valseason\", name: $n }) { id } }",
+            json!({ "n": "x".repeat(51) }),
+            "bad_season",
+        ),
+        (
+            "setSeasonYear: window too long",
+            "mutation($id: String!) { setSeasonYear(id: $id, year: 2027, startsOn: \"2027-01-01\", endsOn: \"2027-06-01\") { id } }",
+            json!({ "id": season }),
+            "bad_season",
+        ),
+        (
+            "setSeasonYear: not a date",
+            "mutation($id: String!) { setSeasonYear(id: $id, year: 2027, startsOn: \"soon\", endsOn: \"2027-01-02\") { id } }",
+            json!({ "id": season }),
+            "bad_season",
+        ),
+        (
+            "rejectSeasonalLink: reason too long",
+            "mutation($id: String!, $r: String!) { rejectSeasonalLink(id: $id, reason: $r) { id } }",
+            json!({ "id": ids::to_text(ids::new_id()), "r": "x".repeat(501) }),
+            "bad_reason",
+        ),
+        (
+            "updateSeasonalLink: nothing to change",
+            "mutation($id: String!) { updateSeasonalLink(id: $id, input: {}) { id } }",
+            json!({ "id": ids::to_text(ids::new_id()) }),
+            "invalid_input",
         ),
     ];
 

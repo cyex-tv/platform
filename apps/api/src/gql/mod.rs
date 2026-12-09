@@ -37,6 +37,7 @@ mod profile;
 mod review;
 mod roles;
 mod search;
+mod seasonal;
 mod sets;
 mod shop;
 mod site;
@@ -73,6 +74,7 @@ pub struct Query(
     site::SiteQuery,
     shop::ShopQuery,
     review::ReviewQuery,
+    seasonal::SeasonalQuery,
     roles::AccountRoleQuery,
     audit::AuditQuery,
     moderation::ModerationQuery,
@@ -97,6 +99,7 @@ pub struct Mutation(
     shop::ShopMutation,
     emotes::EmoteMutation,
     review::ReviewMutation,
+    seasonal::SeasonalMutation,
     moderation::ModerationMutation,
     bug_reports::BugReportMutation,
     personal::PersonalMutation,
