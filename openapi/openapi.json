@@ -3215,6 +3215,7 @@
           "internal",
           "unavailable",
           "busy",
+          "timeout",
           "not_implemented",
           "not_found",
           "forbidden",
@@ -3498,6 +3499,12 @@
             "group": "General",
             "meaning": "Too many uploads are being processed right now.",
             "when": "The upload timed out waiting for a free processing slot (503, with Retry-After). Nothing was stored; try uploading again."
+          },
+          {
+            "code": "timeout",
+            "group": "General",
+            "meaning": "The request took too long.",
+            "when": "The request ran past its route's time limit (504). Safe to try again."
           },
           {
             "code": "not_implemented",
