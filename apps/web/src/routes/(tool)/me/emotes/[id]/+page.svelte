@@ -19,6 +19,7 @@
   import RetryNote from '$lib/components/RetryNote.svelte';
   import { quiet } from '$lib/quiet';
   import TagInput from '$lib/components/TagInput.svelte';
+  import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
@@ -36,6 +37,7 @@
   import { scaleFiles } from '$lib/components/emote/emote-page';
   import PageHead from '$lib/tool/PageHead.svelte';
   import EmoteFlags from '$lib/tool/EmoteFlags.svelte';
+  import LimitNote from '$lib/components/LimitNote.svelte';
   import { personalBlock, PERSONAL_NOT_APPROVED } from '$lib/components/emote/approvals';
 
   let emote = $state<EmoteFieldsFragment | null>(null);
@@ -50,6 +52,8 @@
   let saving = $state(false);
   let deleting = $state(false);
   let adding = $state(false);
+  /** Sets this emote was added to here: they stay in the list, marked, so the picker doesn't jump to another set. */
+  let addedTo = $state(new Set<string>());
   let grants = $state<readonly Grant[] | null>(null);
   const nameError = $derived(nameProblem(name));
   const tagError = $derived(tagsProblem(tags));
@@ -125,6 +129,7 @@
     void quiet(
       gql(MY_SETS, {}).then((r) => {
         sets = r.mySets.filter((s) => s.kind !== 'GLOBAL' && !s.emotes.some((m) => m.emote.id === id));
+        addedTo = new Set();
         target = (sets.find((s) => !blocked(s.kind)) ?? sets[0])?.id ?? '';
       }),
       'your sets',
@@ -171,22 +176,22 @@
   const blocked = (kind: string) => (kind === 'PERSONAL' ? personalBlock(emote?.approvals) : null);
   // One short line per set: its name, its kind unless the name already says it ("Personal"), and
   // why it can't take the emote in two words (a hint under the picker says the rest).
-  function optionLabel(s: { name: string; kind: string }): string {
+  function optionLabel(s: { id: string; name: string; kind: string }): string {
     const kind = s.kind === 'PERSONAL' ? 'personal' : 'channel';
     const name = iso(s.name);
     const base = s.name.trim().toLowerCase() === kind ? name : `${name} (${kind})`;
+    if (addedTo.has(s.id)) return `${base} · added`;
     if (!blocked(s.kind)) return base;
     return `${base} · ${emote?.approvals?.personalUse === 'DENIED' ? 'not approved' : 'awaiting approval'}`;
   }
   async function addTo() {
-    if (!emote || !target || blocked(sets.find((s) => s.id === target)?.kind ?? '')) return;
+    if (!emote || !target || adding || addedTo.has(target) || blocked(sets.find((s) => s.id === target)?.kind ?? '')) return;
     adding = true;
     try {
       await gql(ADD_SET_EMOTE, { setId: target, emoteId: emote.id });
       const set = sets.find((s) => s.id === target);
       notify(`Added to ${set ? iso(set.name) : 'the set'}.`);
-      sets = sets.filter((s) => s.id !== target);
-      target = (sets.find((s) => !blocked(s.kind)) ?? sets[0])?.id ?? '';
+      addedTo = new Set([...addedTo, target]);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
       else fail(err);
@@ -226,9 +231,9 @@
         {#if sets.length}
           <div class="add">
             <select class="ui-input" bind:value={target} aria-label="Set">
-              {#each sets as s}<option value={s.id} disabled={!!blocked(s.kind)}>{optionLabel(s)}</option>{/each}
+              {#each sets as s}<option value={s.id} disabled={!!blocked(s.kind) || addedTo.has(s.id)}>{optionLabel(s)}</option>{/each}
             </select>
-            <button class="ui-btn secondary" type="button" disabled={adding || !!blocked(sets.find((s) => s.id === target)?.kind ?? '')} onclick={addTo}>Add</button>
+            <button class="ui-btn secondary" type="button" disabled={adding || addedTo.has(target) || !!blocked(sets.find((s) => s.id === target)?.kind ?? '')} onclick={addTo}>Add</button>
           </div>
           {#if sets.some((s) => blocked(s.kind))}<p class="pb-hint">Personal sets take it once it’s approved for personal use.</p>{/if}
         {:else if setsFailed}
@@ -254,6 +259,8 @@
     {/if}
   {/if}
 {/snippet}
+
+<LeaveGuard dirty={canEdit && changed && !saving && !deleting} what="your changes to this emote" />
 
 <LoadGate
   source={L}
@@ -299,9 +306,9 @@
           <Section title="Name">
             <Row label="Name" for="edit-name" hint={nameError ? undefined : 'Shown on the emote’s page and typed in chat.'}>
               <input id="edit-name" class="ui-input name-in" bind:value={name} maxlength="100" spellcheck="false" aria-invalid={nameError ? 'true' : undefined} />
-              <button class="ui-btn secondary small" type="submit" disabled={saving || name.trim() === emote.name || !!nameError || !!tagError}>Rename</button>
+              <button class="ui-btn secondary" type="submit" disabled={saving || name.trim() === emote.name || !!nameError || !!tagError}>Rename</button>
             </Row>
-            {#if nameError}<p class="ui-error err">{nameError}</p>{/if}
+            {#if nameError}<p class="ui-error err">{nameError}</p>{:else}<LimitNote value={name} max={100} />{/if}
           </Section>
           <Section title="Tags">
             <Row label="Tags" hint="Press Enter or comma to add a tag. Up to {TAG_MAX}.">
@@ -325,7 +332,7 @@
       {#if canDelete}
         <Section title="Danger zone" tone="danger">
           <Row label="Delete this emote" hint="Removes it from every set it’s in. This can’t be undone.">
-            <Confirm small label="Delete emote" confirm="Click again to delete" busy={deleting} onconfirm={remove} />
+            <Confirm label="Delete emote" confirm="Click again to delete" busy={deleting} onconfirm={remove} />
           </Row>
         </Section>
       {/if}

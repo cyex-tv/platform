@@ -159,6 +159,7 @@
   .more a :global(svg) { color: var(--dim); }
   .more a:active { opacity: .6; }
   @media (hover: hover) and (pointer: fine) { .more a:hover { color: var(--text); } }
+  :global(html[data-input='touch']) .more a { min-height: 44px; }
 
   @media (max-width: 899.98px) {
     .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }

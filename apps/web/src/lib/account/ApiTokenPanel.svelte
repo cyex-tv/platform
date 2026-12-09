@@ -47,12 +47,12 @@
 
 <Section title="API token" id="token-h" lead="A personal Bearer token that acts as your account in the API. Valid for 3 days, and invalidated when you sign out of any session.">
   <Row label="Current token" hint={expiry ? `Expires ${expiry}` : 'None'}>
-    <button class="ui-btn secondary small" type="button" disabled={gate.busy} onclick={make}>{expiresAt ? 'New token' : 'Create token'}</button>
+    <button class="ui-btn secondary" type="button" disabled={gate.busy} onclick={make}>{expiresAt ? 'New token' : 'Create token'}</button>
   </Row>
   {#if token}
     <div class="tok">
       <input class="ui-input ui-mono" type="text" readonly aria-label="API token" value={token} onfocus={(e) => e.currentTarget.select()} />
-      <button class="ui-btn secondary small" type="button" onclick={() => copied.copy(token)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
+      <button class="ui-btn secondary" type="button" onclick={() => copied.copy(token)}>{copied.copied ? 'Copied' : copied.failed ? 'Copy failed' : 'Copy'}</button>
     </div>
   {/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}

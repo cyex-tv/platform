@@ -38,9 +38,9 @@ use cyex_tv_db::subscriptions as subs;
 use cyex_tv_db::{ids, reads};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    AccountSummary, CodeBatch, CodeBatchInput, CodeBatchPage, CodeBatchStatus, CodeCheckout,
-    CodeRedemption, CodeRedemptionPage, CodeRedemptionStatus, CosmeticKind, CreatedCodeBatch,
-    RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult, RevealedCode, RevealedCodePage,
+    CodeBatch, CodeBatchInput, CodeBatchPage, CodeBatchStatus, CodeCheckout, CodeRedemption,
+    CodeRedemptionPage, CodeRedemptionStatus, CosmeticKind, CreatedCodeBatch, RedeemCodeEntry,
+    RedeemCodeEntryPage, RedeemResult, RevealedCode, RevealedCodePage,
 };
 use cyex_tv_shared::{permissions, text};
 use serde_json::{Value, json};
@@ -49,6 +49,7 @@ use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use crate::catalog::{db_error, not_found, parse_id, require_any};
+use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::shop::{
     Cosmetics, bundle, check_exist, checkout_unavailable, limited, paging, price_id,
@@ -505,19 +506,6 @@ async fn batch_views(conn: &mut PgConnection, rows: &[BatchRow]) -> ApiResult<Ve
         });
     }
     Ok(out)
-}
-
-fn summary(map: &std::collections::HashMap<Uuid, reads::Summary>, id: Uuid) -> AccountSummary {
-    match map.get(&id) {
-        Some(s) => AccountSummary::from(s),
-        None => AccountSummary {
-            id: ids::to_text(id),
-            display_name: String::new(),
-            avatar: None,
-            avatar_custom: None,
-            avatar_platform: None,
-        },
-    }
 }
 
 async fn one_batch(conn: &mut PgConnection, row: &BatchRow) -> ApiResult<CodeBatch> {

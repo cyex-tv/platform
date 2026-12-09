@@ -44,9 +44,13 @@ describe('Toasts', () => {
 
   it('a repeat bumps a count instead of stacking', async () => {
     render(Toasts);
+    // Repeats apart in time (several callers reporting one failure at once count once).
+    let t = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (t += 500));
     notify('Copied.');
     notify('Copied.');
     notify('Copied.');
+    clock.mockRestore();
     flushSync();
     await vi.waitFor(() => expect(screen.getAllByRole('status')).toHaveLength(1));
     expect(screen.getByRole('status').textContent).toContain('×3');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // Picking a channel's active set from the profile (owner rule 2026/12/02, ADR 0048): every set
   // you may put on this channel, grouped by the account that owns it (the channel owner's first,
   // then yours, then the accounts you edit), each group opening and closing on its own. Activate
@@ -13,7 +14,7 @@
   import type { ChannelActivatableSetsQuery, Platform } from '$lib/gql/graphql';
   import { CHANNEL, CHANNEL_ACTIVATABLE_SETS, UPDATE_CHANNEL } from '$lib/queries';
   import { notify } from '$lib/tool/notices.svelte';
-  import { platformName, type ProfileChannel } from './active';
+  import { type ProfileChannel } from './active';
 
   type Group = ChannelActivatableSetsQuery['channelActivatableSets'][number];
   let { name, channels, onchanged }: { name: string; channels: readonly ProfileChannel[]; onchanged: () => void } = $props();
@@ -68,7 +69,7 @@
     try {
       const r = (await gql(UPDATE_CHANNEL, { platform, id: channelId, input: { activeSetId: id } })).updateChannelSettings;
       activeId = r.activeSetId ?? null;
-      notify(`${clean(setName)} is now active in ${platformName(platform)} chat.`);
+      notify(`${clean(setName)} is now active in ${platformLabel(platform)} chat.`);
       onchanged();
       dlg.close();
     } catch (e) {
@@ -88,10 +89,10 @@
   {#snippet heading()}Active set · <bdi>{name}</bdi>{/snippet}
   <div class="top">
     {#if channels.length > 1}
-      <Segmented label="Channel" size="s" options={channels.map((c) => ({ value: c.platform, label: platformName(c.platform), icon: c.platform === 'KICK' ? ('kick' as const) : ('twitch' as const) }))}
+      <Segmented label="Channel" size="s" options={channels.map((c) => ({ value: c.platform, label: platformLabel(c.platform), icon: c.platform === 'KICK' ? ('kick' as const) : ('twitch' as const) }))}
         value={platform} onchange={(v) => ((platform = v), void load())} />
     {:else if chan}
-      <p class="ui-hint">For {platformName(chan.platform)} chat.</p>
+      <p class="ui-hint">For {platformLabel(chan.platform)} chat.</p>
     {/if}
     {#if total > 6}
       <label class="find">

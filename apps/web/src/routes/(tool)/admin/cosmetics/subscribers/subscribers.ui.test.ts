@@ -98,9 +98,9 @@ describe('the ladder', () => {
     const first = await screen.findByRole('article', { name: 'Every subscriber' });
     // Early is hidden: marked, with the button that shows it again; Sunset is shown, with the one that hides it.
     expect(within(first).getByText('Hidden')).toBeTruthy();
-    const show = within(first).getByRole('button', { name: 'Show in This month’s cosmetics' });
+    const show = within(first).getByRole('button', { name: /^Show in This month’s cosmetics/ });
     expect(show.getAttribute('aria-pressed')).toBe('true');
-    const hide = within(first).getByRole('button', { name: 'Hide from This month’s cosmetics' });
+    const hide = within(first).getByRole('button', { name: /^Hide from This month’s cosmetics/ });
     expect(hide.getAttribute('aria-pressed')).toBe('false');
     const user = userEvent.setup();
     await user.click(hide);
@@ -150,7 +150,7 @@ describe('Run now', () => {
     render(Page);
     const button = await screen.findByRole('button', { name: /Running…/ });
     expect(button.getAttribute('aria-disabled')).toBe('true');
-    const push = screen.getAllByRole('button', { name: 'Push now' })[0];
+    const push = screen.getAllByRole('button', { name: /^Push now/ })[0];
     expect(push.getAttribute('aria-disabled')).toBe('true');
   });
 });
@@ -160,15 +160,15 @@ describe('Push now', () => {
     const user = userEvent.setup();
     render(Page);
     const live = await screen.findByRole('article', { name: 'Every subscriber' });
-    await user.click(within(live).getByRole('button', { name: 'Push now' }));
+    await user.click(within(live).getByRole('button', { name: /^Push now/ }));
     expect(await screen.findByText(/Give 2 cosmetics to 57 subscribers now/)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     const sched = screen.getByRole('article', { name: '6 months' });
-    await user.click(within(sched).getByRole('button', { name: 'Push now' }));
+    await user.click(within(sched).getByRole('button', { name: /^Push now/ }));
     // A step that isn't live yet: the count comes from the preview (months and cosmetics).
     expect(await screen.findByText(/Give 1 cosmetic to 1\.234 subscribers now\. This also launches the step/)).toBeTruthy();
     expect(sent('SubscriberRewardPreview')).toEqual({ minMonths: 6, items: [{ kind: 'BADGE', id: 'B3' }] });
-    await user.click(within(await screen.findByRole('dialog', { name: 'Push 6 months' })).getByRole('button', { name: 'Push now' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Push 6 months' })).getByRole('button', { name: /^Push now/ }));
     await waitFor(() => expect(sent('PushSubscriberReward')).toEqual({ id: 'R6' }));
   });
 });
@@ -178,9 +178,9 @@ describe('Delete', () => {
     const user = userEvent.setup();
     render(Page);
     const card = await screen.findByRole('article', { name: '1 month' });
-    await user.click(within(card).getByRole('button', { name: 'Delete' }));
+    await user.click(within(card).getByRole('button', { name: /^Delete/ }));
     expect(sent('DeleteSubscriberReward')).toBeUndefined();
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Delete/ }));
     await waitFor(() => expect(sent('DeleteSubscriberReward')).toEqual({ id: 'R1' }));
   });
 });
@@ -191,18 +191,18 @@ describe('permissions', () => {
     const { unmount } = render(Page);
     await screen.findByRole('article', { name: '1 month' });
     expect(screen.queryByRole('button', { name: /Run now/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Push now' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Edit' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Push now/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Edit/ }).length).toBeGreaterThan(0);
     unmount();
     held.drop = ['cosmetics.subscriber_rewards'];
     render(Page);
     await screen.findByRole('article', { name: '1 month' });
     expect(screen.queryByRole('button', { name: /New step/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /This month’s cosmetics/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
     // Live steps can be pushed; the draft and the scheduled one can't (that launches them).
-    expect(screen.getAllByRole('button', { name: 'Push now' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Push now/ })).toHaveLength(2);
     expect(screen.getByRole('button', { name: /Run now/ })).toBeTruthy();
   });
 });

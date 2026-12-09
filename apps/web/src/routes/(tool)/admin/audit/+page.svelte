@@ -229,7 +229,9 @@
   <LoadGate source={L} label="Loading audit log…">
     {#snippet children()}
       {#if !entries || entries.length === 0}
-        <State title="No entries{page.url.search ? ' for this filter' : ''}." />
+        <State title="No entries{page.url.search ? ' for this filter' : ''}.">
+          {#snippet actions()}{#if page.url.search}<a class="ui-btn secondary" href="/admin/audit">Clear filters</a>{/if}{/snippet}
+        </State>
       {:else}
         <div bind:this={body}>
           <table class="adm-table stack log" aria-label="Audit entries">

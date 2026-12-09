@@ -34,7 +34,7 @@
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
-  import { forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
+  import { codeProblem, forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
   import { openPaddle } from '$lib/shop/paddle';
   import { openPolar, type PolarEvent } from '$lib/shop/polar';
   import { watchTrial } from '$lib/shop/trial';
@@ -118,7 +118,7 @@
     trial = null;
     stopWatch?.();
     if (!ready) {
-      problem = normalised ? 'That code is too short. Check for typos and try again.' : 'Enter a code.';
+      problem = codeProblem(normalised);
       input?.focus();
       return;
     }
@@ -294,8 +294,12 @@
           <form class="ticket form" class:ready={ready && !locked && !problem} class:wrong={!!problem} class:locked onsubmit={submit} novalidate>
             <div class="tk-main">
               <p class="tk-kicker"><Mark size={18} lit="middle" /><label class="rl" for="redeem-code">Code</label></p>
-              <input id="redeem-code" class="tk-code" bind:this={input} value={code} oninput={(e) => (code = tidyCode(e.currentTarget.value))} autocomplete="off" autocapitalize="characters"
-                spellcheck="false" maxlength="80" placeholder="K7QX9MPA" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
+              <input id="redeem-code" class="tk-code" bind:this={input} value={code} oninput={(e) => {
+                code = tidyCode(e.currentTarget.value);
+                // Blank input tidies to '' (no change for the state): the field itself must drop it.
+                if (e.currentTarget.value !== code) e.currentTarget.value = code;
+              }} autocomplete="off" autocapitalize="characters"
+                spellcheck="false" placeholder="K7QX9MPA" disabled={locked} aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? 'redeem-problem' : 'redeem-hint'} />
               {#if problem}<p class="problem" id="redeem-problem" role="alert">{problem}</p>{:else}<p class="hint" id="redeem-hint">Items will be added to {clean(me.identities[0]?.displayName) || 'your account'} immediately.</p>{/if}
             </div>
             <div class="tk-stub">
@@ -405,7 +409,7 @@
      light inside two hairline orbits. Its height is fixed by its content, never by the 3D, so
      nothing moves when the pieces arrive. */
   .stage { position: relative; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: 32px 56px; min-height: 460px;
-    margin: var(--rail-gap) 0 32px; padding: 48px 56px; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; isolation: isolate;
+    margin: var(--rail-gap) 0 32px; padding: 48px 56px; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: clip; isolation: isolate;
     background: radial-gradient(42% 70% at 70% 50%, var(--accent-wash), transparent 72%), radial-gradient(120% 120% at 100% 0%, var(--surface), var(--bg) 70%); }
   .ring { position: absolute; z-index: -1; left: 70%; top: 50%; border: 1px solid var(--border); border-radius: 50%; translate: -50% -50%; pointer-events: none;
     transition: border-color var(--slow) var(--ease), scale .6s var(--ease); }
@@ -538,5 +542,5 @@
   :global(html[data-motion='reduce']) .won :is(.label :global(svg), .rows li, .sub, .actions) { animation: none; }
   :global(html[data-motion='reduce']) .ring { transition: none; }
   :global(html[data-motion='reduce']) .stamp { animation: none; }
-  @media (prefers-reduced-motion: reduce) { .stamp { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .stamp { animation: none; } }
 </style>

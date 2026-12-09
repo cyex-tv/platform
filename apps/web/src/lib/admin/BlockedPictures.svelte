@@ -65,7 +65,7 @@
             <td class="pk lead mono" title={r.sha256}>{r.sha256.slice(0, 12)}</td>
             <td data-l="Removed" class="mono">{dateTime(r.createdAt)}</td>
             <td data-l="By">{#if r.createdBy}<AccountLink id={r.createdBy.id} name={r.createdBy.displayName} />{:else}Unknown{/if}</td>
-            <td class="act"><Confirm small tone="plain" label="Lift block" confirm="Click again to lift" busy={busy === r.sha256} onconfirm={() => lift(r)} /></td>
+            <td class="act"><Confirm small tone="plain" label="Lift block" name={r.sha256.slice(0, 12)} confirm="Click again to lift" busy={busy === r.sha256} onconfirm={() => lift(r)} /></td>
           </tr>
         {/each}
       </tbody>

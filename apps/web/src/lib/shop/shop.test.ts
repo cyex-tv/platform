@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import {
-  centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, plausibleCode, price,
-  redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput,
+  centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, codeProblem, plausibleCode, price,
+  redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput, keepSharedCode, CODE_MAX,
 } from './shop';
 
 describe('price', () => {
@@ -44,6 +44,14 @@ describe('redeem codes', () => {
     expect(normaliseCode('SAMPLE–CODE—0001')).toBe('SAMPLECODE0001');
     expect(normaliseCode('sample\t code\n0001')).toBe('SAMPLECODE0001');
   });
+  it('names the real problem with a code', () => {
+    expect(codeProblem('')).toBe('Enter a code.');
+    expect(codeProblem('ABC')).toMatch(/too short/);
+    expect(codeProblem('A'.repeat(80))).toMatch(/too long/);
+    expect(codeProblem('SAMPLE_CODE')).toMatch(/letters and numbers/);
+    expect(codeProblem('AB$')).toMatch(/letters and numbers/);
+    expect(codeProblem('SAMPLECODE0001')).toBeNull();
+  });
   it('knows a plausible code', () => {
     expect(plausibleCode('SAMPLECODE0001')).toBe(true);
     expect(plausibleCode('ABC')).toBe(false);
@@ -52,6 +60,21 @@ describe('redeem codes', () => {
   });
   it('tidies what is typed without losing characters', () => {
     expect(tidyCode('sample code  0001')).toBe('SAMPLE-CODE-0001');
+  });
+  it('turns blank input into nothing, not a dash, and drops leading blanks', () => {
+    expect(tidyCode('   ')).toBe('');
+    expect(tidyCode(' 	 ')).toBe('');
+    expect(tidyCode('  abc')).toBe('ABC');
+  });
+  it('reads full-width letters and digits as plain ones', () => {
+    expect(tidyCode('ａｂｃ１２３')).toBe('ABC123');
+    expect(normaliseCode('ＡＢＣ１２３ｘ')).toBe('ABC123X');
+    expect(codeProblem(normaliseCode('ＳＡＭＰＬＥ１２３'))).toBeNull();
+  });
+  it('a long paste is kept whole and judged as too long', () => {
+    expect(tidyCode('A'.repeat(200))).toHaveLength(200);
+    expect(codeProblem('A'.repeat(65))).toMatch(/up to 64/);
+    expect(codeProblem('A'.repeat(64))).toBeNull();
   });
 });
 
@@ -258,5 +281,14 @@ describe('item order (the toolbar sort)', () => {
     const copy = [...it3];
     sortItems(it3, 'price');
     expect(it3).toEqual(copy);
+  });
+});
+
+describe('keepSharedCode', () => {
+  it('caps a code from a link, still past the longest real code so it reads as too long', () => {
+    const kept = keepSharedCode('A'.repeat(100_000));
+    expect(kept.length).toBe(CODE_MAX * 4);
+    expect(codeProblem(normaliseCode(kept))).toMatch(/too long/);
+    expect(keepSharedCode(' k7qx-9mpa ')).toBe('K7QX-9MPA');
   });
 });

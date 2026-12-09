@@ -33,6 +33,30 @@ async function redeem() {
   await screen.findByText('Start your free trial');
 }
 
+describe('the code field', () => {
+  it('has no hidden length limit, and blank input stays empty', async () => {
+    render(Page);
+    const field = screen.getByLabelText('Code') as HTMLInputElement;
+    expect(field.hasAttribute('maxlength')).toBe(false);
+    await fireEvent.input(field, { target: { value: '   ' } });
+    expect(field.value).toBe('');
+  });
+});
+
+describe('a code that can not be one', () => {
+  it('says too long for 80 characters, too short for 3', async () => {
+    render(Page);
+    await fireEvent.input(screen.getByLabelText('Code'), { target: { value: 'A'.repeat(200) } });
+    expect((screen.getByLabelText('Code') as HTMLInputElement).value).toHaveLength(200);
+    await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/too long/);
+    await fireEvent.input(screen.getByLabelText('Code'), { target: { value: 'ABC' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/too short/);
+    expect(gql).not.toHaveBeenCalled();
+  });
+});
+
 describe('redeeming a free-trial code', () => {
   it('explains the trial first and opens nothing', async () => {
     render(Page);

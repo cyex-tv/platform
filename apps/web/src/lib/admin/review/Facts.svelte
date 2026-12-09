@@ -56,7 +56,7 @@
   .big { font-size: 24px; letter-spacing: -.02em; }
   .by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--t-small); color: var(--muted); min-width: 0; }
   .owner { font-weight: 700; text-decoration: none; min-width: 0; max-width: 100%; }
-  .owner:hover { text-decoration: underline; text-underline-offset: 2px; }
+  @media (hover: hover) { .owner:hover { text-decoration: underline; text-underline-offset: 2px; } }
   .when { white-space: nowrap; }
   .labels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .labels:empty { display: none; }

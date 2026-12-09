@@ -24,9 +24,6 @@ export const giftStatusTone = (g: GiftLike): 'bad' | 'muted' | 'normal' =>
 /** What the row says: a refund Polar hasn't confirmed yet reads "Refund requested". */
 export const giftStatusText = (g: GiftLike): string => (g.refundRequestedAt && g.status !== 'REFUNDED' ? 'Refund requested' : GIFT_STATUS[g.status]);
 
-/** Paid but nothing was given: staff are meant to refund these. */
-export const giftNeedsRefund = (g: GiftLike): boolean => (g.status === 'MISMATCH' || g.status === 'UNDELIVERABLE') && !g.refundRequestedAt;
-
 /** A payment Polar took, not refunded and not being refunded. Pending and expired gifts have none. */
 export const giftRefundable = (g: GiftLike): boolean => !!g.polarOrderId && g.status !== 'REFUNDED' && !g.refundRequestedAt;
 

@@ -376,7 +376,7 @@
   .who { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; font-size: var(--t-small); }
   .who bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-  .fix { display: flex; align-items: center; gap: 6px; font-size: var(--t-small); color: var(--muted); cursor: pointer; }
+  .fix { display: flex; align-items: center; gap: 6px; min-height: var(--ctl-h, 32px); font-size: var(--t-small); color: var(--muted); cursor: pointer; }
   .fix input { accent-color: var(--accent); }
   .size { display: flex; align-items: center; gap: 8px; font-size: var(--t-small); color: var(--muted); }
   .size input { width: 64px; min-height: var(--ctl-h); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -384,11 +384,11 @@
   .ground { position: relative; min-height: 0; overflow: hidden; }
   .ground :global(.state) { height: 100%; }
   .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 0; padding: 4px 8px; list-style: none; border-top: 1px solid var(--border); }
-  .legend button { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 8px; border: 0; background: none; border-radius: var(--radius); font: inherit; font-size: var(--t-small); color: var(--text); cursor: pointer; }
+  .legend button { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; background: none; border-radius: var(--radius); font: inherit; font-size: var(--t-small); color: var(--text); cursor: pointer; }
   .legend button[aria-pressed='false'] .k { color: var(--dim); text-decoration: line-through; }
   .legend button:disabled { cursor: default; }
   .legend .adm-num { color: var(--dim); font-size: var(--t-fine); }
-  .legend .key { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 0 8px; font-size: var(--t-fine); color: var(--dim); }
+  .legend .key { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; padding: 0 8px; font-size: var(--t-fine); color: var(--dim); }
   @media (hover: hover) { .legend button:not(:disabled):hover { background: var(--row-hover); } }
   .none { margin: 0; padding: 16px; font-size: var(--t-small); color: var(--dim); }
   .adm-sec .none { padding: 12px 0 0; }

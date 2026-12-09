@@ -93,8 +93,13 @@ describe('the global sets page', () => {
     expect(Date.parse(v.startsAt)).toBeGreaterThan(Date.now());
     expect(Date.parse(v.endsAt)).toBeGreaterThan(Date.parse(v.startsAt));
     const pending = await screen.findByRole('region', { name: 'Pending schedule' });
-    await user.click(within(pending).getByRole('button', { name: 'Cancel schedule' }));
+    await user.click(within(pending).getByRole('button', { name: /^Cancel schedule/ }));
+    // Asks first: nothing is sent until the bubble's button is pressed.
+    expect(calls.some((c) => c.op === 'CancelGlobalSetSchedule')).toBe(false);
+    await user.click(await screen.findByRole('button', { name: 'Cancel the schedule' }));
     await waitFor(() => expect(calls.some((c) => c.op === 'CancelGlobalSetSchedule')).toBe(true));
+    // Focus lands on the set's Schedule button, not the page body.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Schedule Global – Halloween' })));
   });
 
   it('a new global set can copy the active set', async () => {

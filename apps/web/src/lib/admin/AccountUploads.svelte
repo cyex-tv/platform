@@ -89,7 +89,7 @@
               <span class="sub ap"><span class="a {e.approvals.publicListing.toLowerCase()}" title="Public listing {WORD[e.approvals.publicListing]}">Listing {WORD[e.approvals.publicListing]}</span><span class="a {e.approvals.personalUse.toLowerCase()}" title="Personal use {WORD[e.approvals.personalUse]}">Personal {WORD[e.approvals.personalUse]}</span></span>
             {/if}
             {#if approvalsOk}
-              <button class="ui-btn ghost small fl" type="button" aria-expanded={open === e.id} aria-controls="up-ap-{e.id}" onclick={() => (open = open === e.id ? null : e.id)}>Approvals</button>
+              <button class="ui-btn ghost small fl" type="button" aria-expanded={open === e.id} aria-controls="up-ap-{e.id}" aria-label="Approvals for {clean(e.name)}" onclick={() => (open = open === e.id ? null : e.id)}>Approvals</button>
             {/if}
           </div>
         </li>

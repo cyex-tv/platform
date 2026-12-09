@@ -80,6 +80,12 @@ class Target {
     return this.sets?.find((s) => s.id === id);
   }
 
+  /** A set's new name, so the rail shows it without a reload. */
+  rename(id: string, name: string) {
+    const s = this.byId(id);
+    if (s) s.name = name;
+  }
+
   /** Loads once per page view (again after `refresh`); signed out, there is nothing to load. */
   ensure() {
     const me = session.me?.id ?? '';

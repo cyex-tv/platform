@@ -6,7 +6,7 @@
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import { DEFAULT_DAYS, defaultWindow, goalLabel, goalMessage, goalPhrase, NEEDED_MAX, NOTE_MAX } from '$lib/admin/gift-goals';
-  import { zoneName } from '$lib/admin/events';
+  import { zoneLabel } from '$lib/admin/zone';
   import CosmeticPicker from '$lib/admin/subscribers/CosmeticPicker.svelte';
   import { holders, type Item } from '$lib/admin/subscriber-rewards';
   import Dialog from '$lib/components/Dialog.svelte';
@@ -154,7 +154,7 @@
       </div>
       {#if windowError}<p class="ui-error" id="gg-w-err" role="alert">{windowError}</p>{/if}
       <p class="ui-hint">
-        Gifts paid inside this window count. Times in your time zone ({zoneName()}).
+        Gifts paid inside this window count. Times are in {zoneLabel()}.
         {#if claimWindow}<button class="link" type="button" onclick={useClaim}>Use the claim window</button>{:else}No claim window is set; it starts now and runs {DEFAULT_DAYS} days.{/if}
       </p>
     </section>
@@ -210,7 +210,7 @@
   .pick small { font-size: 11px; color: var(--dim); }
   .pick.on { border-color: var(--accent-border); color: var(--accent-text); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 4px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated-2); font-size: var(--t-small); font-weight: 500; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: var(--ctl-s, 32px); padding: 2px 4px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--elevated-2); font-size: var(--t-small); font-weight: 500; min-width: 0; }
   .chip .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .x { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
   .x:focus-visible, .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

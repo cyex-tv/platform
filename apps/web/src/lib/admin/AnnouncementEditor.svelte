@@ -5,6 +5,7 @@
   // link or ID, an end in the future and after the start).
   import { tick, untrack } from 'svelte';
   import { gql } from '$lib/api';
+  import { zoneLabel } from '$lib/admin/zone';
   import Segmented from '$lib/components/Segmented.svelte';
   import type { Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, fromLocalInput, toLocalInput } from '$lib/format';
@@ -147,11 +148,11 @@
   <section class="adm-sec">
     <h3 class="adm-label">Schedule</h3>
     <label class="adm-lv">
-      <span class="l">Starts<small>Empty: when saved</small></span>
+      <span class="l">Starts<small>Empty: when saved · {zoneLabel()}</small></span>
       <div class="v"><input class="ui-input" type="datetime-local" bind:value={starts} /></div>
     </label>
     <label class="adm-lv">
-      <span class="l">Ends<small>Empty: until you end it</small></span>
+      <span class="l">Ends<small>Empty: until you end it · {zoneLabel()}</small></span>
       <div class="v">
         <input class="ui-input" type="datetime-local" bind:value={ends} aria-invalid={errors.ends ? 'true' : undefined} />
         {#if errors.ends}<span class="ui-error">{errors.ends}</span>{/if}

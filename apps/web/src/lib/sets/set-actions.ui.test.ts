@@ -76,6 +76,7 @@ describe('set menu', () => {
     expect(items()).toEqual([
       'Rename',
       'Copy link',
+      'Copy set ID',
       'Set active on Twitch lumen_fox',
       'Change capacity…',
       'Open set page',
@@ -91,10 +92,19 @@ describe('set menu', () => {
     open({ ...SET, ownerId: 'SOMEONE' });
     try {
       await waitFor(() => expect(screen.queryByText('Checking what you can do…')).toBeNull());
-      expect(items()).toEqual(['Copy link', 'Open set page']);
+      expect(items()).toEqual(['Copy link', 'Copy set ID', 'Open set page']);
     } finally {
       MENU.setCapacityRange = RANGE;
     }
+  });
+
+  it('Copy set ID puts the set id on the clipboard', async () => {
+    const user = userEvent.setup();
+    const { open } = setup();
+    open();
+    await waitFor(() => expect(items()).toContain('Delete…'));
+    await user.click(screen.getByRole('menuitem', { name: 'Copy set ID' }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('S1'));
   });
 
   it('hands Rename back to the page, which renames in place', async () => {

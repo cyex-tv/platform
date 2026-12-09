@@ -642,17 +642,6 @@ pub async fn restrictions(conn: &mut PgConnection, account: Uuid) -> DbResult<Ve
     .await?)
 }
 
-/// Every restriction of an account (erase).
-pub async fn delete_restrictions(conn: &mut PgConnection, account: Uuid) -> DbResult<u64> {
-    Ok(
-        sqlx::query("DELETE FROM avatar_restrictions WHERE account_id = $1")
-            .bind(account)
-            .execute(conn)
-            .await?
-            .rows_affected(),
-    )
-}
-
 // Chat clients
 
 /// What a chatter shows, for `GET /v1/avatars/users`.

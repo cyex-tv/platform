@@ -41,7 +41,7 @@
   import type { PageEmote } from '$lib/components/emote/emote-page';
   import Icon from '$lib/components/Icon.svelte';
   import { adminUserHref, canOpenInAdmin } from '$lib/profile/admin-link';
-  import { askedTab, canonicalProfile, canProfile, canSets, holdsDefaultTab, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
+  import { askedTab, canonicalProfile, canProfile, canSets, holdsDefaultTab, holdsTabStrip, manages, profileTabs, sectionFrom, sectionHref, sectionsFor, staffEditors, type SectionKey } from '$lib/profile/rows';
   import { lazyFailed, lazyKeyFor, lazySection, loadSection } from '$lib/profile/sections/lazy.svelte';
   import { activeHref, channelsOf, pickChannel } from '$lib/profile/active';
   import SwapSetDialog from '$lib/profile/SwapSetDialog.svelte';
@@ -261,7 +261,7 @@
       <ProfileHeader {account} {relation} profile={data.profile} seed={data.look} {actions} facts={false} flat />
     {/snippet}
     {#snippet tabs()}
-      <div class="strip" class:deciding={holdsDefaultTab(asked, session.known)}><LinkTabs label="{name}’s profile" items={tabList} /></div>
+      <div class="strip" class:deciding={holdsTabStrip(session.known)}><LinkTabs label="{name}’s profile" items={tabList} /></div>
     {/snippet}
 
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -329,6 +329,8 @@
   /* The picked emote's tile is ringed in the accent while it shows in the panel. */
   .body :global(a.tile[aria-current='true']) { border-color: var(--accent-border); }
 
+  /* The owner's and staff's own tabs (Overview first) only exist once the session answers, so on a device that was signed in
+     the strip keeps its row but shows nothing until then, instead of swapping its tabs under the reader. */
   /* A bare address opens Overview for the owner and staff and Active emotes for everyone else, and only the browser
      knows which: for someone who was signed in last time (app.html's hint) the tab area waits, as a quiet block of
      the tab's usual size, until the session answers. Signed-out visitors can't be either, so they never wait. */

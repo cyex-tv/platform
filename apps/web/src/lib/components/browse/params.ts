@@ -259,5 +259,3 @@ export function apiVars(b: Browse, page: number, perPage: number) {
   };
 }
 
-/** The columns the table can sort by, and the sort each one stands for (the API has no other). */
-export const COLUMN_SORT = { channels: 'top', added: 'new' } as const;

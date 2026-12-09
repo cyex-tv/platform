@@ -151,14 +151,21 @@ pub struct BugReportCounts {
     pub mine: u64,
 }
 
-/// `raw` as one line: line breaks and tabs as spaces, other control characters taken out,
-/// trimmed and cut to `max` characters.
+/// Hidden characters that reorder or hide text (bidi controls, zero-width spaces), so a report
+/// can't spoof what staff read. The emoji joiner and emoji presentation selectors stay, or emoji
+/// typed in a report would fall apart.
+fn hides(c: char) -> bool {
+    crate::text::is_hidden(c) && !matches!(c, '\u{200D}' | '\u{FE0E}' | '\u{FE0F}')
+}
+
+/// `raw` as one line: line breaks and tabs as spaces, other control and hidden characters taken
+/// out, trimmed and cut to `max` characters.
 pub fn one_line(raw: &str, max: usize) -> String {
     let line: String = raw
         .chars()
         .filter_map(|c| match c {
             '\n' | '\r' | '\t' => Some(' '),
-            c if c.is_control() => None,
+            c if c.is_control() || hides(c) => None,
             c => Some(c),
         })
         .collect();
@@ -170,8 +177,8 @@ pub fn one_line(raw: &str, max: usize) -> String {
         .to_owned()
 }
 
-/// Details as stored: line breaks kept (as `\n`), tabs as spaces, other control characters
-/// taken out, trimmed. Not cut: too long is an error.
+/// Details as stored: line breaks kept (as `\n`), tabs as spaces, other control and hidden
+/// characters taken out, trimmed. Not cut: too long is an error.
 pub fn details_text(raw: &str) -> String {
     let text: String = raw
         .replace("\r\n", "\n")
@@ -179,7 +186,7 @@ pub fn details_text(raw: &str) -> String {
         .filter_map(|c| match c {
             '\n' => Some('\n'),
             '\r' | '\t' => Some(' '),
-            c if c.is_control() => None,
+            c if c.is_control() || hides(c) => None,
             c => Some(c),
         })
         .collect();
@@ -187,10 +194,11 @@ pub fn details_text(raw: &str) -> String {
 }
 
 /// The page as stored: one line, at most [`PAGE_MAX`] characters, and starting with `/` (a
-/// site-relative path); anything else is kept as `/`. `//host` is not a path on the site either.
+/// site-relative path); anything else is kept as `/`. `//host` and `/\host` are not paths on the
+/// site either: browsers read both as another host.
 pub fn page_path(raw: &str) -> String {
     let page = one_line(raw, PAGE_MAX);
-    if page.starts_with('/') && !page.starts_with("//") {
+    if page.starts_with('/') && !page.starts_with("//") && !page.starts_with("/\\") {
         page
     } else {
         "/".to_owned()
@@ -248,11 +256,21 @@ mod tests {
     }
 
     #[test]
+    fn hidden_characters_are_taken_out_but_emoji_stay_whole() {
+        assert_eq!(one_line("abc\u{202E}fed\u{200B}", 50), "abcfed");
+        assert_eq!(details_text("a\u{2066}b\nc\u{FEFF}"), "ab\nc");
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        assert_eq!(one_line(family, 50), family);
+        assert_eq!(details_text("\u{2764}\u{FE0F}"), "\u{2764}\u{FE0F}");
+    }
+
+    #[test]
     fn pages_are_site_paths() {
         assert_eq!(page_path("/emotes?q=pog"), "/emotes?q=pog");
         assert_eq!(page_path("  /admin/bugs \n"), "/admin/bugs");
         assert_eq!(page_path("https://evil.example/"), "/");
         assert_eq!(page_path("//evil.example/x"), "/");
+        assert_eq!(page_path("/\\evil.example/x"), "/");
         assert_eq!(page_path(""), "/");
         assert_eq!(page_path("/a\u{0}b\u{7}c"), "/abc");
         let long = format!("/{}", "x".repeat(900));

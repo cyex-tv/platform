@@ -62,3 +62,6 @@ export const EMOTES: ShellLink = {
 export function platformName(p: string | null | undefined): string | null {
   return p ? `${p.charAt(0)}${p.slice(1).toLowerCase()}` : null;
 }
+
+/** "KICK" → "Kick", anything else "Twitch". */
+export const platformLabel = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');

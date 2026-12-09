@@ -453,7 +453,7 @@
   .tabbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 44px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
   .tabbar > :global(:not(.tablist)) { margin-left: auto; }
   .tablist { display: flex; max-width: 100%; gap: 4px; padding: 3px; margin: -3px -3px -3px -13px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
-  .tabbtn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius-btn);
+  .tabbtn { display: inline-flex; align-items: center; gap: 8px; height: var(--ctl-h); padding: 0 10px; border: 0; border-radius: var(--radius-btn);
     background: none; color: var(--muted); font: inherit; font-size: var(--t-ui); font-weight: 500; white-space: nowrap; cursor: pointer;
     transition: color var(--fast); touch-action: manipulation; }
   .tabbtn[aria-selected='true'] { color: var(--text); font-weight: 600; }

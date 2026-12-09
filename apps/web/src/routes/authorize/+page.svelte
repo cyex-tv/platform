@@ -211,7 +211,7 @@
   .account-text .fine { margin: 0; }
   .link { flex: none; border: 0; background: none; padding: 4px 2px; color: var(--accent-text); font: inherit; font-size: var(--t-ui); cursor: pointer;
     border-radius: var(--radius); }
-  .link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  @media (hover: hover) { .link:hover { text-decoration: underline; text-underline-offset: 3px; } }
   .link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
   .ui-error { margin: 12px 0 0; }
   .choices { display: grid; gap: 10px; margin-top: 20px; }

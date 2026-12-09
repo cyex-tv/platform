@@ -47,7 +47,7 @@
 
 <Section title="Delete account" tone="danger" id="delete-h">
   <Row label="Delete account" hint="Your account will be hidden immediately and permanently deleted after 30 days. Sign in before then to restore it. Once deleted, your emotes, sets, channels, cosmetics, and notifications are removed; approved emotes used in other people’s sets remain, credited to “Deleted user”.">
-    <button class="ui-btn danger small" type="button" onclick={open}>Delete account</button>
+    <button class="ui-btn danger" type="button" onclick={open}>Delete account</button>
   </Row>
 </Section>
 

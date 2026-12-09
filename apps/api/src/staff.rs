@@ -25,7 +25,6 @@ use cyex_tv_shared::model::{
     StaffNote,
 };
 use cyex_tv_shared::permissions;
-use cyex_tv_shared::text;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
@@ -34,11 +33,10 @@ use crate::catalog::{db_error, forbidden, not_found, parse_id, require_any};
 use crate::cosmetics::cosmetic_display_name;
 use crate::errors::sqlx_error;
 use crate::errors::{Audit, record_audit};
+use crate::moderation::note_body;
 use crate::state::AppState;
 use crate::views;
 
-/// The longest note.
-pub const MAX_NOTE_LEN: usize = 2000;
 /// Notes, sessions and grants one read returns at most.
 const LIMIT: i64 = 200;
 
@@ -51,19 +49,6 @@ async fn live_account(conn: &mut PgConnection, id: Uuid) -> ApiResult<accounts::
 }
 
 // Notes
-
-fn note_body(raw: &str) -> ApiResult<String> {
-    let body = raw.trim();
-    let len = body.chars().count();
-    if len == 0 || len > MAX_NOTE_LEN || text::has_unsafe(body, true) {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "bad_note",
-            "Notes must be 1 to 2.000 characters.",
-        ));
-    }
-    Ok(body.to_owned())
-}
 
 fn note_view(n: &staff::Note) -> StaffNote {
     StaffNote {

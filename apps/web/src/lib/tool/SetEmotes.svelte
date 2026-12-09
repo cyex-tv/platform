@@ -12,7 +12,7 @@
   import Meter from '$lib/components/Meter.svelte';
   import { ApiError, gql } from '$lib/api';
   import type { SetEmotesQuery } from '$lib/gql/graphql';
-  import { REMOVE_SET_EMOTE, SET_EMOTES, UPDATE_SET_EMOTE } from '$lib/queries';
+  import { ADD_SET_EMOTE, REMOVE_SET_EMOTE, SET_EMOTES, UPDATE_SET_EMOTE } from '$lib/queries';
   import { nameProblem } from '$lib/rules';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import LoadMore from '$lib/components/LoadMore.svelte';
@@ -25,6 +25,8 @@
   import { session } from './session.svelte';
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
+  import SetSort from '$lib/sets/SetSort.svelte';
+  import { sortMembers, sortWhenLoaded, type SetSort as Sort } from '$lib/sets/sort';
   import { SET_PAGE, appendPage, pagesAfter, pagesFor, type MemberChange } from './set-paging';
 
   type Member = SetEmotesQuery['setEmotes']['items'][number];
@@ -149,9 +151,14 @@
     return !!m && (alias !== m.name || zeroWidth !== m.zeroWidth);
   });
   const aliasFor = $derived(clean(byId.get(editing ?? '')?.emote.name ?? ''));
+  // View only: the sort changes the order drawn here, never what is saved. It waits until every
+  // emote is loaded: sorting part of the set would put the wrong ones first.
+  let sortBy = $state<Sort>('default');
+  const shownSort = $derived(sortWhenLoaded(sortBy, items.length, total));
+  const allLoaded = $derived(items.length >= total);
   /** An emote as this set shows it: its set name when renamed, zero-width as set here. */
   const tiles = $derived<CardEmote[]>(
-    items.map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, flags: { ...m.emote.flags, zeroWidth: m.zeroWidth } })),
+    sortMembers(items, shownSort).map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, flags: { ...m.emote.flags, zeroWidth: m.zeroWidth } })),
   );
 
   function edit(m: Member) {
@@ -263,15 +270,28 @@
     if (e.clientX === 0 && e.clientY === 0 && indexOf(e.target as Element) >= 0) e.preventDefault();
   }
 
+  let settleUntil = 0;
+  async function undoRemove(m: Member) {
+    try {
+      await gql(ADD_SET_EMOTE, { setId, emoteId: m.emote.id, input: { name: m.name, zeroWidth: m.zeroWidth } });
+      await onchange({ kind: 'add', id: m.emote.id, name: m.name });
+      await read(true);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   async function remove(m: Member, viaKeyboard = false) {
     const id = m.emote.id;
-    if (removing.has(id)) return;
+    // One remove at a time, and a beat after it: the grid closes the gap under the pointer, so a
+    // double-click would otherwise remove the emote that slid into place.
+    if (removing.size || Date.now() < settleUntil) return;
     removing = new Set([...removing, id]);
     // Focus goes to the row that takes this one's place (the next, or the last), not the page.
     const at = tiles.findIndex((t) => t.id === id);
     try {
       await gql(REMOVE_SET_EMOTE, { setId, emoteId: id });
-      notify(`${iso(m.name)} removed.`);
+      notify(`${iso(m.name)} removed.`, false, { ms: 6000, action: { label: 'Undo', run: () => void undoRemove(m) } });
       items = items.filter((x) => x.emote.id !== id);
       total = Math.max(0, total - 1);
       removedSince += 1;
@@ -288,6 +308,7 @@
     } catch (err) {
       fail(err);
     } finally {
+      settleUntil = Date.now() + 500;
       const left = new Set(removing);
       left.delete(id);
       removing = left;
@@ -302,6 +323,7 @@
     <h2 class="lbl" bind:this={heading} tabindex="-1">In this set</h2>
     <span class="cap ui-mono"><Capacity {used} {capacity} /></span>
     <span class="mtr"><Meter used={used} capacity={capacity} /></span>
+    <SetSort class="ui-input sort" value={shownSort} disabled={!allLoaded} title={allLoaded ? undefined : 'Load every emote to sort them'} onchange={(by) => (sortBy = by)} />
     <label class="find">
       <Icon name="search" size={15} />
       <input class="ui-input filter" type="search" bind:value={filter} placeholder="Filter this set…" aria-label="Filter emotes in this set" />
@@ -347,7 +369,7 @@
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" /></svg>
             </button>
             <button class="ui-icon danger" type="button" tabindex="-1" aria-label="Remove {iso(m.name)}" title="Remove"
-              aria-disabled={removing.has(m.emote.id) ? 'true' : undefined} onclick={() => remove(m)}>
+              aria-disabled={removing.size ? 'true' : undefined} onclick={() => remove(m)}>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
             </button>
           {/if}
@@ -404,10 +426,11 @@
   .lbl:focus { outline: none; }
   .cap { font-size: 12px; color: var(--muted); }
   .mtr { display: block; width: 120px; }
-  .find { position: relative; display: block; flex: 0 1 260px; min-width: 0; margin-left: auto; }
+  .bar-row :global(.sort) { height: var(--ctl-h); min-height: var(--ctl-h); width: auto; margin-left: auto; }
+  .find { position: relative; display: block; flex: 0 1 260px; min-width: 0; }
   .find :global(svg) { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--dim); pointer-events: none; }
   .filter { width: 100%; height: var(--ctl-h); min-height: var(--ctl-h); padding-left: 34px; }
-  @media (max-width: 639.98px) { .find { flex-basis: 100%; margin-left: 0; } }
+  @media (max-width: 639.98px) { .find { flex-basis: 100%; } .bar-row :global(.sort) { margin-left: 0; } }
   .grid :global(.below) { min-height: 36px; }
   .grid :global(li) { position: relative; }
   /* ⋯ on the tile that has keyboard focus: the menu's button, in the tile's top-right corner (the pointer has the buttons under it). */

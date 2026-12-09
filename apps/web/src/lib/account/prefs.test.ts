@@ -6,7 +6,7 @@ const pref = (kind: string, required = false) => ({ kind, notify: true, toast: t
 describe('notification kinds in words', () => {
   it('names every kind the API lists today', () => {
     const api = [
-      'emote.approved', 'emote.rejected', 'emote.failed', 'emote.taken_down', 'emote.merged', 'emote.restored', 'emote.import_finished', 'emote.transfer_requested', 'emote.transferred', 'emote.transfer_declined',
+      'emote.approved', 'emote.approvals_changed', 'emote.visibility_changed', 'emote.rejected', 'emote.failed', 'emote.taken_down', 'emote.merged', 'emote.restored', 'emote.import_finished', 'emote.transfer_requested', 'emote.transferred', 'emote.transfer_declined',
       'emote.transfer_cancelled', 'editor.added', 'editor.changed', 'editor.removed', 'cosmetic.granted', 'cosmetic.revoked',
       'account.instant_approval', 'account.avatar_removed', 'event_set.earned', 'webhook.disabled', 'subscription.gift_received', 'subscription.gift_revoked',
     ];

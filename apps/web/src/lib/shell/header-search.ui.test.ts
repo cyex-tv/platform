@@ -78,10 +78,21 @@ describe('HeaderSearch keyboard', () => {
     await search(user);
     await user.keyboard('{Escape}');
     expect(box().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    expect(document.querySelector('.drop')?.hasAttribute('hidden')).toBe(true);
     expect(box().value).toBe('pog');
     await user.keyboard('{Escape}');
     expect(box().value).toBe('');
     expect(headerSearch.query).toBe('');
+  });
+
+  it('with nothing left to close or clear, Escape leaves the field', async () => {
+    const user = userEvent.setup();
+    await search(user);
+    await user.keyboard('{Escape}{Escape}');
+    expect(document.activeElement).toBe(box());
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).not.toBe(box());
   });
 
   it('typing again after Escape opens the list again', async () => {

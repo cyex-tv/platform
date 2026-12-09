@@ -110,7 +110,7 @@
           <p>GraphQL and REST for bots, overlays, and chat clients. Public data needs no key, so you can make your first request right away.</p>
           <div class="foot">
             <a class="btn btn-s" href="/developers">Read the guide <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
-            <p class="fine"><a class="quiet" href="/developers/reference">API reference</a></p>
+            <p class="fine"><a class="quiet" href="/developers">API reference</a></p>
           </div>
         </div>
       </li>
@@ -145,7 +145,8 @@
   .actions { margin-top: 28px; }
   .actions .btn { height: 44px; }
   /* The logo carries the page's one glow, so the call to action stays flat. */
-  .flat, .flat:hover { box-shadow: none; }
+  .flat { box-shadow: none; }
+  @media (hover: hover) { .flat:hover { box-shadow: none; } }
   .art { position: relative; z-index: 1; width: 100%; justify-self: end; }
   .copy { position: relative; z-index: 1; }
   /* The 3D backdrop (HeroField): the hero's full height across the whole window, behind the copy

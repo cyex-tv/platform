@@ -56,12 +56,12 @@
     {/if}
     <span class="gap"></span>
     <div class="acts">
-      {#if canEdit}<button class="ui-btn secondary small" type="button" onclick={onedit}><Icon name="pencil" size={14} />Edit</button>{/if}
-      {#if mayEnd}<Confirm small tone="plain" label="End now" confirm="Click again: Stops giving it now" busy={ending} onconfirm={onend} />{/if}
+      {#if canEdit}<button class="ui-btn secondary small" type="button" aria-label="Edit {stepLabel(r.minMonths)}" onclick={onedit}><Icon name="pencil" size={14} />Edit</button>{/if}
+      {#if mayEnd}<Confirm small tone="plain" label="End now" name={stepLabel(r.minMonths)} confirm="Click again: Stops giving it now" busy={ending} onconfirm={onend} />{/if}
       {#if mayPush && !over}
-        <button class="ui-btn secondary small" class:idle={blocked} type="button" aria-disabled={blocked} title={running ? 'A run is going' : !r.items.length ? 'Nothing to give yet' : undefined} onclick={() => !blocked && onpush()}><Icon name="zap" size={14} />Push now</button>
+        <button class="ui-btn secondary small" class:idle={blocked} type="button" aria-disabled={blocked} aria-label="Push now {stepLabel(r.minMonths)}" title={running ? 'A run is going' : !r.items.length ? 'Nothing to give yet' : undefined} onclick={() => !blocked && onpush()}><Icon name="zap" size={14} />Push now</button>
       {/if}
-      {#if canEdit}<Confirm small label="Delete" confirm="Click again: Keeps what was given" busy={removing} onconfirm={onremove} />{/if}
+      {#if canEdit}<Confirm small label="Delete" name={stepLabel(r.minMonths)} confirm="Click again: Keeps what was given" busy={removing} onconfirm={onremove} />{/if}
     </div>
   </div>
   {#if r.items.length}
@@ -74,7 +74,7 @@
             {#if i.hiddenInHub}<span class="tag">Hidden</span>{/if}
           </a>
           {#if canEdit}
-            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={i.hiddenInHub ? 'Show in This month’s cosmetics' : 'Hide from This month’s cosmetics'} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
+            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={`${i.hiddenInHub ? 'Show in This month’s cosmetics' : 'Hide from This month’s cosmetics'}: ${clean(i.name)}`} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
           {/if}
         </li>
       {/each}
@@ -103,7 +103,7 @@
   /* On a narrow card the buttons wrap onto their own line, still on the right. */
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 10px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated); color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: var(--ctl-s, 32px); padding: 2px 10px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--elevated); color: var(--text); font-size: var(--t-small); font-weight: 500; text-decoration: none; min-width: 0; }
   .item { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; }
   .chip.hidden { color: var(--muted); border-style: dashed; }
   .tag { flex: none; font-size: var(--t-fine); font-weight: 500; color: var(--dim); }

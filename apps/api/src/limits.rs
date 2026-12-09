@@ -487,6 +487,10 @@ impl AccountCache {
         if entries.len() >= ACCOUNTS_SWEEP_AT {
             let ttl = self.ttl;
             entries.retain(|_, (at, _)| now.duration_since(*at) < ttl);
+            // Still full of fresh entries: start over rather than grow past the cap.
+            if entries.len() >= ACCOUNTS_SWEEP_AT {
+                entries.clear();
+            }
         }
         entries.insert(account, (now, limits));
     }
@@ -976,6 +980,24 @@ fn publishes_quota(method: &Method, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_account_cache_stays_under_its_cap_when_full_of_fresh_entries() {
+        let cache = AccountCache {
+            ttl: ACCOUNT_TTL,
+            entries: Mutex::default(),
+        };
+        let limits = Arc::new(AccountLimits::defaults(&Rates::default()));
+        for i in 0..=ACCOUNTS_SWEEP_AT {
+            cache.put(Uuid::from_u128(i as u128), limits.clone());
+        }
+        let len = cache
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len();
+        assert!(len <= ACCOUNTS_SWEEP_AT);
+    }
 
     #[test]
     fn routes_fall_into_their_classes() {

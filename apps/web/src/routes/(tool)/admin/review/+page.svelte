@@ -45,7 +45,8 @@
   import { approveFailure, blockedReason, decisionOf, partsOf, settle, step, toEnd, tooWideForPersonal, withheld, after, approvalsInput, type Action, type Approvals, type Decision, type Mode, type Reviewer } from '$lib/admin/queue';
   import { actionOfKey, allOf, asksReason, reasonArg, reasonOrNone, verdictDone, verdictLabel, verdictsFor } from '$lib/admin/review/actions';
   import { facetOptions, originFilter } from '$lib/admin/review/origin';
-  import { loadView, saveView, type View } from '$lib/admin/review/view';
+  import { popoverOpen } from '$lib/components/popover-open';
+  import { keptFilters, loadFilters, loadView, restoredFilters, saveFilters, saveView, type View } from '$lib/admin/review/view';
   import FocusView from '$lib/admin/review/FocusView.svelte';
   import QueueGrid from '$lib/admin/review/QueueGrid.svelte';
   import QueueList from '$lib/admin/review/QueueList.svelte';
@@ -103,6 +104,15 @@
     drawerOpen = false;
     tick().then(() => cur && focusCard(cur));
   }
+  // The kept sort and filters come back once, when the address names none of its own.
+  let restored = false;
+  $effect(() => {
+    if (restored || !session.me) return;
+    restored = true;
+    const back = restoredFilters(page.url.searchParams, loadFilters(me), resolved);
+    // A page in the address stays (go() would drop it).
+    if (back) void go({ ...back, page: page.url.searchParams.get('page') }, true);
+  });
   // Resolved shows its decision list whatever the choice.
   const view = $derived<View | 'resolved'>(resolved ? 'resolved' : chosen);
 
@@ -110,6 +120,8 @@
     const q = new URLSearchParams(page.url.searchParams);
     for (const [k, v] of Object.entries(next)) if (v) q.set(k, v); else q.delete(k);
     if (!('page' in next)) q.delete('page');
+    // The sort and filters are kept for next time; a tab change resets them but isn't the reviewer's choice of them.
+    if (!('tab' in next) && ['sort', 'order', 'region', 'country', 'script'].some((k) => k in next)) saveFilters(me, keptFilters((k) => q.get(k)));
     const s = q.toString();
     return goto(s ? `?${s}` : '?', { keepFocus: true, noScroll: replace, replaceState: replace });
   }
@@ -230,6 +242,8 @@
       if (openAfterLoad && list.length) {
         cur = (openAfterLoad === 'first' ? list[0] : list[list.length - 1]).id;
         openAfterLoad = null;
+        // The card that had focus left before the next page came: focus the one shown now.
+        if (!document.activeElement || document.activeElement === document.body) tick().then(() => !drawerOpen && view !== 'focus' && cur && focusCard(cur));
       } else if (!list.some((e) => e.id === cur)) cur = list[0]?.id ?? null;
     });
   });
@@ -277,6 +291,8 @@
     if (ev.defaultPrevented || !items.length) return;
     const openDialog = document.querySelector('dialog[open]');
     if (openDialog && !openDialog.hasAttribute('data-drawer')) return;
+    // A popover (Filters) open: the keys are its, not the queue's.
+    if (popoverOpen()) return;
     const t = ev.target as HTMLElement | null;
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'a' && !resolved && !t?.closest(TYPING)) {
       ev.preventDefault();
@@ -337,6 +353,13 @@
   const UNDO_MS = 5000;
   let batchSeq = 0;
 
+  /** The queue is empty: focus the page's heading (made focusable here), so it isn't lost on the page body. */
+  function focusHeading() {
+    const h = document.querySelector<HTMLElement>('h1');
+    if (!h) return;
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+  }
   /** Uploads leaving the view: the current one moves on to what follows. */
   function advance(gone: string[]) {
     const out = new Set(gone);
@@ -353,7 +376,7 @@
     } else {
       drawerOpen = false;
       cur = null;
-      tick().then(() => document.querySelector<HTMLElement>('h1')?.focus());
+      tick().then(focusHeading);
     }
   }
   /** Whether a verdict takes the upload out of the tab shown. */
@@ -457,6 +480,12 @@
   function ask(es: Card[], action: Action) {
     asking = { es, action };
     reasonPicker.open();
+  }
+  /** Closed without a verdict (Escape, Cancel): focus goes back to the card it was opened from. */
+  function reasonClosed() {
+    // A verdict clears `asking` first; kept here, the title doesn't change while the dialog fades out.
+    if (!asking) return;
+    if (cur) tick().then(() => cur && focusCard(cur));
   }
   function submitReason(reason: string) {
     const a = asking;
@@ -629,7 +658,10 @@
       {#snippet children()}
         {#if items.length === 0}
           {#if p.get('q') || uploader || originSet}
-            <State title="Nothing matches.">No uploads in this tab match that search or those filters.</State>
+            <State title="Nothing matches.">
+              No uploads in this tab match that search or those filters.
+              {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={() => { search = ''; void go({ q: null, uploader: null, sort: null, order: null, region: null, country: null, script: null }); }}>Clear filters</button>{/snippet}
+            </State>
           {:else if resolved}
             <State title="No resolved uploads yet.">Approved and rejected uploads appear here.</State>
           {:else if tab === 'personal'}
@@ -686,7 +718,7 @@
 
 <Drawer bind:open={drawerOpen} label="Upload">{@render inspector(true)}</Drawer>
 
-<ReasonPicker bind:this={reasonPicker} title={reasonTitle} action={asking?.action === 'reject' ? 'Reject' : 'Deny'} presets={reasons}
+<ReasonPicker bind:this={reasonPicker} onclose={reasonClosed} title={reasonTitle} action={asking?.action === 'reject' ? 'Reject' : 'Deny'} presets={reasons}
   hint={asking && asking.es.length > 1 ? 'Optional. Shown to each uploader.' : 'Optional. Shown to the uploader.'} quick onsubmit={submitReason} />
 
 <style>
@@ -730,7 +762,8 @@
   .kh { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; white-space: nowrap; }
   .kh kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
     background: var(--surface); font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--muted); }
-  .kh.all { margin-left: auto; cursor: pointer; }
+  .kh.all { position: relative; margin-left: auto; cursor: pointer; }
+  .kh.all::after { content: ''; position: absolute; inset: -2px -6px; } /* 24px to hit, no layout change */
   .kh.all:active { opacity: .6; }
   @media (hover: hover) { .kh.all:hover { color: var(--text); } }
   :global(html[data-input='touch']) .keys { display: none; }

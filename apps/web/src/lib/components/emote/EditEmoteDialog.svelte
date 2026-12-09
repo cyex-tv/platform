@@ -22,6 +22,7 @@
   import { TOO_WIDE_FOR_PERSONAL, tooWideForPersonal } from '$lib/admin/queue';
   import { accountIdFromLink, approvalWord, approvalTone, type Approvals } from './approvals';
   import type { PageEmote } from './emote-page';
+  import LimitNote from '$lib/components/LimitNote.svelte';
 
   type Props = { emote: PageEmote; canEdit: boolean };
   let { emote, canEdit }: Props = $props();
@@ -182,7 +183,7 @@
           <span class="k">Name</span>
           <input id="{uid}-name" class="ui-input" bind:value={name} maxlength="100" spellcheck="false" autocomplete="off" aria-invalid={nameError ? 'true' : undefined} />
         </label>
-        {#if nameError}<p class="ui-error">{nameError}</p>{/if}
+        {#if nameError}<p class="ui-error">{nameError}</p>{:else}<LimitNote value={name} max={100} />{/if}
         <div class="field">
           <span class="k">Tags</span>
           <TagInput label="Tags" {tags} onchange={(t) => (tags = t)} max={TAG_MAX} clean={cleanTag} placeholder="cat, dance" id="{uid}-tags" disabled={saving} />
@@ -206,10 +207,10 @@
                 <span class="k">{r.label}</span>
                 <span class="state {approvalTone(r.state)}">{#if r.state === 'APPROVED'}<Icon name="check" size={12} stroke={2.4} />{/if}{approvalWord(r.state)}</span>
                 <span class="btns">
-                  <button class="ui-btn small secondary" type="button" disabled={busyPart !== null || r.state === 'APPROVED' || (r.part === 'personalUse' && wide)} title={r.part === 'personalUse' && wide ? TOO_WIDE_FOR_PERSONAL : undefined} aria-describedby={r.part === 'personalUse' && wide ? `${uid}-wide` : undefined} onclick={() => decide(r.part, 'APPROVE')}>
+                  <button class="ui-btn secondary" type="button" disabled={busyPart !== null || r.state === 'APPROVED' || (r.part === 'personalUse' && wide)} title={r.part === 'personalUse' && wide ? TOO_WIDE_FOR_PERSONAL : undefined} aria-describedby={r.part === 'personalUse' && wide ? `${uid}-wide` : undefined} onclick={() => decide(r.part, 'APPROVE')}>
                     {busyPart === r.part && asking !== r.part ? 'Approving…' : 'Approve'}
                   </button>
-                  <button class="ui-btn small danger" type="button" disabled={busyPart !== null || r.state === 'DENIED'} aria-expanded={asking === r.part}
+                  <button class="ui-btn danger" type="button" disabled={busyPart !== null || r.state === 'DENIED'} aria-expanded={asking === r.part}
                     onclick={() => { asking = asking === r.part ? null : r.part; reason = ''; }}>Deny</button>
                 </span>
               </div>
@@ -219,8 +220,8 @@
                   <label class="k" for="{uid}-reason-{r.part}">Reason (visible to the owner)</label>
                   <textarea id="{uid}-reason-{r.part}" class="ui-input" rows="2" maxlength="500" bind:value={reason}></textarea>
                   <div class="btns">
-                    <button class="ui-btn small danger" type="button" disabled={busyPart !== null || !reason.trim()} onclick={() => decide(r.part, 'DENY')}>{busyPart === r.part ? 'Denying…' : 'Confirm deny'}</button>
-                    <button class="ui-btn small ghost" type="button" onclick={() => (asking = null)}>Cancel</button>
+                    <button class="ui-btn danger" type="button" disabled={busyPart !== null || !reason.trim()} onclick={() => decide(r.part, 'DENY')}>{busyPart === r.part ? 'Denying…' : 'Confirm deny'}</button>
+                    <button class="ui-btn ghost" type="button" onclick={() => (asking = null)}>Cancel</button>
                   </div>
                 </div>
               {/if}

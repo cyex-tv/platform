@@ -146,7 +146,7 @@
         <Icon name="ban" size={18} /><span class="lb">None</span>
       {:else if kind === 'badge'}
         <BadgeIcon badge={item as Badge} size={28} />
-        <span class="lb"><bdi>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
+        <span class="lb"><bdi title={clean(item.name)}>{clean(item.name)}</bdi>{#if locked}<span class="why"><Icon name="lock" size={12} />{why}</span>{/if}</span>
       {:else}
         <span class="lb paint" aria-hidden="true">
           <PaintedName name={sample ?? item.name} paint={item as Paint} />
@@ -209,6 +209,8 @@
   /* Long names take a second line instead of being cut (Subscriber - 1 Year 3 Months). */
   .lb > bdi { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .paint { font-size: var(--t-ui); }
+  /* A locked tile's note takes the second line, so a row of tiles stays as tall as its one-line neighbours. */
+  .locked .lb > bdi { -webkit-line-clamp: 1; line-clamp: 1; }
   .locked .main { cursor: not-allowed; }
   /* A disabled radio swallows its clicks in some browsers: let a click on a locked tile reach the label, which opens the preview. */
   .locked .main input { pointer-events: none; }

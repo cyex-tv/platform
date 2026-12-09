@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // Who gets the gift: a combobox with the header search's people suggestions (QUICK_SEARCH, the
   // top matches, 150 ms after the last key, a newer request aborts the older). Your own row is
   // there but can't be picked ("That's you"). Picking shows the person with a Change button. An
@@ -41,7 +42,6 @@
   const open = $derived(focused && !dismissed && !!q);
   const nothing = $derived(!!q && shownFor === q && !searching && !failed && !people.length);
   const activeId = $derived(open && active >= 0 && people[active] ? `${uid}-p-${people[active].account.id}` : undefined);
-  const platformName = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
 
   $effect(() => {
     const query = q;
@@ -133,7 +133,7 @@
   {#if value}
     <div class="picked" aria-labelledby="{uid}-l" role="group">
       <Avatar src={value.avatar} name={value.displayName} size={28} />
-      <span class="who"><bdi class="nm">{clean(value.displayName)}</bdi><span class="sub"><bdi>{clean(value.login)}</bdi> on {platformName(value.platform)}</span></span>
+      <span class="who"><bdi class="nm">{clean(value.displayName)}</bdi><span class="sub"><bdi>{clean(value.login)}</bdi> on {platformLabel(value.platform)}</span></span>
       <button bind:this={changeBtn} class="ui-btn secondary small" type="button" {disabled} onclick={change}>Change</button>
     </div>
   {:else}
@@ -184,7 +184,7 @@
           >
             <Avatar src={p.account.avatar} name={p.account.displayName} size={28} />
             <span class="label"><bdi>{clean(p.account.displayName)}</bdi></span>
-            <span class="hint">{#if me}That’s you{:else if p.identities[0]}<bdi>{clean(p.identities[0].login)}</bdi> on {platformName(p.identities[0].platform)}{/if}</span>
+            <span class="hint">{#if me}That’s you{:else if p.identities[0]}<bdi>{clean(p.identities[0].login)}</bdi> on {platformLabel(p.identities[0].platform)}{/if}</span>
           </div>
         {/each}
         {#if nothing}

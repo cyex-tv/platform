@@ -67,6 +67,20 @@ describe('set page', () => {
     expect(within(panel).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/me/editors');
   });
 
+  it('sorts the loaded emotes by view only, and remembers the choice', async () => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    render(Page, { data });
+    const names = () => [...screen.getByRole('list', { name: 'Emotes in Main' }).querySelectorAll('li')].map((li) => li.textContent ?? '');
+    const before = names();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort emotes' }), 'name');
+    const sorted = names();
+    expect(sorted.findIndex((t) => t.includes('Kappa'))).toBeLessThan(sorted.findIndex((t) => t.includes('Pog')));
+    expect(before.findIndex((t) => t.includes('Pog'))).toBeLessThan(before.findIndex((t) => t.includes('Kappa')));
+    expect(localStorage.getItem('cyex.sets.sort')).toBe('name');
+    localStorage.clear();
+  });
+
   it('turning Select on shows the selection bar; Escape with nothing picked turns it off', async () => {
     const user = userEvent.setup();
     render(Page, { data });

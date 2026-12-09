@@ -25,16 +25,34 @@ describe('gql never hangs', () => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')));
     })) as unknown as typeof fetch;
 
-  it('gives every call a 20 s deadline', async () => {
-    const seen: (AbortSignal | null | undefined)[] = [];
-    const spy = vi.spyOn(AbortSignal, 'timeout');
-    const ok = ((_u: string, init?: RequestInit) => {
+  const ok = (seen: (AbortSignal | null | undefined)[]) =>
+    ((_u: string, init?: RequestInit) => {
       seen.push(init?.signal);
       return Promise.resolve(new Response(JSON.stringify({ data: { x: 1 } })));
     }) as unknown as typeof fetch;
-    await gql(doc, {}, ok);
+
+  it('gives every call in the browser a 20 s deadline', async () => {
+    vi.resetModules();
+    vi.doMock('$app/environment', () => ({ browser: true, dev: false, building: false, version: 'test' }));
+    try {
+      const api = await import('./api');
+      const seen: (AbortSignal | null | undefined)[] = [];
+      const spy = vi.spyOn(AbortSignal, 'timeout');
+      await api.gql(doc, {}, ok(seen));
+      expect(seen[0]).toBeInstanceOf(AbortSignal);
+      expect(spy).toHaveBeenCalledWith(20_000);
+    } finally {
+      vi.doUnmock('$app/environment');
+      vi.resetModules();
+    }
+  });
+
+  it('gives a server-side render 8 s, so a struggling API does not pile up page requests', async () => {
+    const seen: (AbortSignal | null | undefined)[] = [];
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    await gql(doc, {}, ok(seen));
     expect(seen[0]).toBeInstanceOf(AbortSignal);
-    expect(spy).toHaveBeenCalledWith(20_000);
+    expect(spy).toHaveBeenCalledWith(8_000);
   });
 
   it('ends a call the server never answers with the server wording and code timeout', async () => {

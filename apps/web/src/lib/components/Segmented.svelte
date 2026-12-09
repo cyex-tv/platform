@@ -15,7 +15,7 @@
     value: T;
     label: string;
     size?: 's' | 'm';
-    /** Option height in px, overriding the size's (34 for 's', 40 for 'm'). */
+    /** Option height in px, overriding the size's (32 for 's', 40 for 'm'). */
     height?: number;
     /** Phones (380px and narrower): options with an icon show only the icon (the label stays as the accessible name and the tooltip), so the control fits a card. */
     compact?: boolean;
@@ -64,7 +64,7 @@
       title={(compact || iconOnly) && o.icon ? o.label : undefined}
       onclick={() => pick(o.value)}
     >
-      {#if o.icon}<Icon name={o.icon} size={size === 's' ? 15 : 16} />{:else}<span class="tick" class:on={o.value === value} aria-hidden="true"><Icon name="check" size={13} stroke={2.4} /></span>{/if}
+      {#if o.icon}<Icon name={o.icon} size={size === 's' ? 14 : 16} />{:else}<span class="tick" class:on={o.value === value} aria-hidden="true"><Icon name="check" size={13} stroke={2.4} /></span>{/if}
       <span class="lb" class:icon-only={(compact || iconOnly) && !!o.icon} data-t={o.label}>{o.label}</span>
     </button>
   {/each}
@@ -74,9 +74,9 @@
   .seg { position: relative; display: inline-flex; flex: none; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .seg:focus { outline: none; }
   /* 32px to see in the 's' size, 40px to hit: the hit area takes in the gap. */
-  button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 7px;
+  button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 8px;
     height: var(--seg-h, var(--ctl-s, 32px)); padding: 0 12px; border: 0; background: none; border-radius: var(--radius-btn);
-    font: inherit; font-size: 14.5px; font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap;
+    font: inherit; font-size: var(--t-nav); font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap;
     transition: color var(--dur-color), transform var(--dur-press) ease-out; }
   .m button { height: var(--seg-h, 40px); padding: 0 14px; }
   button::after { content: ''; position: absolute; inset: -3px 0; }
@@ -94,13 +94,16 @@
   /* High contrast drops bold and the accent icon: the selected option keeps a system-colour outline. */
   @media (forced-colors: active) { button[aria-checked='true']:not(:focus-visible) { outline: 1px solid Highlight; outline-offset: -2px; } }
   /* Phones: tighter options so four icon + label options still fit a card without scrolling. */
-  @media (max-width: 479.98px) { .seg { gap: 0; } button { gap: 4px; padding: 0 7px; } .m button { padding: 0 10px; } }
+  @media (max-width: 479.98px) { .seg { gap: 0; } button { gap: 4px; padding: 0 8px; } .m button { padding: 0 10px; } }
   /* compact: below 380px an icon option drops its label (visually; it is still the name). */
   @media (max-width: 479.98px) {
     .compact .icon-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .compact button { gap: 0; padding: 0 12px; }
+    /* With no label to turn bold, the picked option gets the accent fill. */
+    .compact button[aria-checked='true'] { background: var(--accent-dim); }
   }
   .iconly .icon-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .iconly button[aria-checked='true'] { background: var(--accent-dim); }
   .iconly button { gap: 0; width: var(--seg-h, var(--ctl-s, 32px)); padding: 0; }
   .m.iconly button { width: var(--seg-h, 40px); }
   :global(html[data-input='touch']) button { min-height: 44px; min-width: 44px; }

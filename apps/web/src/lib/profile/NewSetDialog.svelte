@@ -9,6 +9,7 @@
   import { CREATE_SET } from '$lib/queries';
   import { notify } from '$lib/tool/notices.svelte';
   import { forgetProfile } from './data.svelte';
+  import LimitNote from '$lib/components/LimitNote.svelte';
 
   type Props = { ownerId: string; mine: boolean; hasPersonal: boolean };
   let { ownerId, mine, hasPersonal }: Props = $props();
@@ -60,7 +61,7 @@
   <label class="ui-field">
     <span class="ui-label">Name</span>
     <input class="ui-input" bind:value={name} maxlength="100" placeholder="Main" aria-invalid={nameError ? 'true' : undefined} aria-describedby={nameError ? 'new-set-err' : undefined} />
-    {#if nameError}<span class="ui-error" id="new-set-err" role="alert">{nameError}</span>{/if}
+    {#if nameError}<span class="ui-error" id="new-set-err" role="alert">{nameError}</span>{:else}<LimitNote value={name} max={100} />{/if}
   </label>
   <div class="ui-field">
     <span class="ui-label" id="kind-label">Type</span>
@@ -70,7 +71,7 @@
     </span>
   </div>
   {#snippet footer()}
-    <button class="btn btn-s" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="btn btn-s btn-primary" type="submit" disabled={creating}>{creating ? 'Creating…' : 'Create'}</button>
+    <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
+    <button class="ui-btn primary" type="submit" disabled={creating}>{creating ? 'Creating…' : 'Create'}</button>
   {/snippet}
 </Dialog>

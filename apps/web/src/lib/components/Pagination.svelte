@@ -116,7 +116,7 @@
   }
   .goto { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   .goto input { width: auto; height: 32px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg);
-    color: var(--text); font: inherit; font-size: 16px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+    color: var(--text); font: inherit; font-size: var(--t-nav); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
   .goto input::placeholder { color: var(--muted); }
   .goto input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-color: var(--accent-border); }
   :global(html[data-input='touch']) .pg, :global(html[data-input='touch']) .step, :global(html[data-input='touch']) .goto input { height: 40px; }

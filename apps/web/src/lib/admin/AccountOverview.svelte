@@ -5,7 +5,7 @@
   // into the tab that has the detail. Every figure loads on its own and only for what the viewer
   // may see, so one that fails or isn't allowed just leaves its row out.
   import { onMount } from 'svelte';
-  import { gql } from '$lib/api';
+  import { fetchWith, gql } from '$lib/api';
   import FactRows from '$lib/components/FactRows.svelte';
   import { count, date, dateTime, iso } from '$lib/format';
   import { ACCOUNT_EMOTES, ACCOUNT_REPORTS, ACCOUNT_SESSIONS, ACCOUNT_SETS, STAFF_NOTES } from '$lib/queries';
@@ -39,22 +39,29 @@
   let figures = $state<Figures>({});
   let seq = 0;
 
-  // Each one on its own: a failure leaves that row out and nothing else.
+  // Each one on its own: a failure leaves that row out and nothing else. A new account or leaving
+  // the page cancels what is still loading.
   $effect(() => {
     const id = accountId;
     const mine = ++seq;
+    const ctl = new AbortController();
+    const f = fetchWith(ctl.signal);
     figures = {};
     const put = (f: Figures) => mine === seq && (figures = { ...figures, ...f });
-    if (may.uploads) gql(ACCOUNT_EMOTES, { accountId: id, perPage: 1 }).then((r) => put({ uploads: r.accountEmotes.total }), () => {});
-    if (tabs.includes('content')) gql(ACCOUNT_SETS, { accountId: id }).then((r) => put({ sets: r.accountSets.length }), () => {});
-    if (may.reports) gql(ACCOUNT_REPORTS, { accountId: id }).then((r) => put({ reports: r.accountReports.about.length }), () => {});
-    if (may.notes) gql(STAFF_NOTES, { accountId: id }).then((r) => put({ notes: r.staffNotes.length }), () => {});
+    if (may.uploads) gql(ACCOUNT_EMOTES, { accountId: id, perPage: 1 }, f).then((r) => put({ uploads: r.accountEmotes.total }), () => {});
+    if (tabs.includes('content')) gql(ACCOUNT_SETS, { accountId: id }, f).then((r) => put({ sets: r.accountSets.length }), () => {});
+    if (may.reports) gql(ACCOUNT_REPORTS, { accountId: id }, f).then((r) => put({ reports: r.accountReports.about.length }), () => {});
+    if (may.notes) gql(STAFF_NOTES, { accountId: id }, f).then((r) => put({ notes: r.staffNotes.length }), () => {});
     if (may.sessions) {
-      gql(ACCOUNT_SESSIONS, { accountId: id }).then((r) => {
+      gql(ACCOUNT_SESSIONS, { accountId: id }, f).then((r) => {
         const last = r.accountSessions.map((s) => s.lastSeenAt).sort().at(-1) ?? null;
         put({ lastSeen: last });
       }, () => {});
     }
+    return () => {
+      seq++;
+      ctl.abort();
+    };
   });
 
   const held = $derived(

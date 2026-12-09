@@ -14,6 +14,8 @@ export const KIND_GROUPS: KindGroup[] = [
     label: 'Your uploads',
     kinds: [
       k('emote.approved', 'Approved', 'An emote you uploaded passed review.'),
+      k('emote.approvals_changed', 'Approvals changed', 'Staff changed where one of your emotes stands for listing or personal use.'),
+      k('emote.visibility_changed', 'Visibility changed', 'Staff made one of your emotes public or private.'),
       k('emote.failed', 'Failed', 'An emote you uploaded couldn’t be processed.'),
       k('emote.rejected', 'Rejected', 'An emote you uploaded didn’t pass review, including the reason.'),
       k('emote.taken_down', 'Taken down', 'Staff removed one of your emotes from cyex.tv. Always on.'),

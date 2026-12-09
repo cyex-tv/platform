@@ -81,6 +81,13 @@
     `${hasPrice(otherOffer) ? `${planName(other)} is ${offerPrice(otherOffer)} ${other === 'YEARLY' ? 'a year' : 'a month'}. ` : ''}It starts at your next renewal${billing.renewsAt ? ` on ${date(billing.renewsAt)}` : ''}. Nothing is charged now.`,
   );
 
+  // What cancelling does, in the bubble: it runs out instead of stopping now.
+  const cancelNote = $derived.by(() => {
+    const end = billing.renewsAt ?? billing.paidUntil;
+    if (billing.state === 'PAST_DUE') return 'It stops renewing. No more payment attempts.';
+    return `You keep it${end ? ` until ${date(end)}` : ' until the paid time ends'}. It won’t renew after that.`;
+  });
+
   const showOffer = $derived(hub.canSubscribe && hub.key !== 'unavailable');
   // This month's cosmetics without the step's own (the streak badge): the ladder shows those.
   const month = $derived(hub.running && p ? monthCosmetics(p) : []);
@@ -103,8 +110,8 @@
   <div class="col">
     {#if hub.key === 'unavailable'}
       <div class="card flat">
-        <State bare title="Subscriptions aren’t available right now">
-          There is nothing to subscribe to at the moment. Check back later.
+        <State bare title="Payments aren’t available">
+          Subscriptions and gifts can’t be bought right now. Check back later.
           {#snippet actions()}<a class="ui-btn secondary" href="/shop">Browse the shop</a>{/snippet}
         </State>
       </div>
@@ -133,7 +140,7 @@
               <button class="ui-btn secondary" type="button" disabled={sub.busy} onclick={openPortal}>Manage billing<Icon name="arrow-up-right" size={14} /><span class="sr-only"> (opens in a new tab)</span></button>
             {/if}
             {#if billing.state === 'ACTIVE' || billing.state === 'PAST_DUE'}
-              <Confirm label="Cancel subscription" confirm="Cancel subscription" busy={sub.busy} onconfirm={cancel} />
+              <Confirm wide label="Cancel subscription" confirm="Click again: {cancelNote}" busy={sub.busy} onconfirm={cancel} />
             {/if}
           </div>
         </Section>

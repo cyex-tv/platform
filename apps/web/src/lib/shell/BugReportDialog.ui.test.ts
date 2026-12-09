@@ -61,6 +61,17 @@ describe('Report a bug', () => {
     expect(send().disabled).toBe(false);
   });
 
+  it('says the minimum under the summary once it was touched', async () => {
+    const user = userEvent.setup();
+    await open();
+    expect(screen.queryByText('At least 3 characters.')).toBeNull();
+    await user.type(summary(), 'ab');
+    await user.tab();
+    expect(screen.getByText('At least 3 characters.')).toBeTruthy();
+    await user.type(summary(), 'c');
+    expect(screen.queryByText('At least 3 characters.')).toBeNull();
+  });
+
   it('shows a counter only near the limit of the details', async () => {
     await open();
     const area = screen.getByLabelText('What happened') as HTMLTextAreaElement;

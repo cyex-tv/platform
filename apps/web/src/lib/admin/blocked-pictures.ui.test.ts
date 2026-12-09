@@ -44,7 +44,7 @@ describe('removed pictures', () => {
       return { blockedPictures: lifted ? { items: [], total: 0 } : { items: [row], total: 1 } };
     });
     render(BlockedPictures);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Lift block' }));
+    await fireEvent.click(await screen.findByRole('button', { name: /^Lift block/ }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Lift', hidden: true }));
     await waitFor(() => expect(gql).toHaveBeenCalledWith(expect.anything(), { sha256: sha }));
     expect(await screen.findByText(/No removed pictures/)).toBeTruthy();

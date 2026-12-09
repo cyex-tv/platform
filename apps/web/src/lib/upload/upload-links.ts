@@ -6,6 +6,9 @@ export const UPLOAD_PATHS = ['/me/upload', '/upload'];
 /** What `uploadQuota` says about the files an account may upload (null: not read yet). */
 export type EmoteCaps = { maxBytes: number; maxSide: number; maxFrames: number; maxFps: number; maxAspect: number; maxTall: number };
 
+/** The smallest emote height that doesn't have to be scaled up: the 1x size is 32 px tall. */
+export const MIN_EMOTE_HEIGHT = 32;
+
 /** The built-in rules (fixed for everyone: `cyex_tv_media::EmoteRules`), until the API says them. */
 export const DEFAULT_EMOTE_CAPS: EmoteCaps = { maxBytes: 8 * 1024 * 1024, maxSide: 1000, maxFrames: 1000, maxFps: 50, maxAspect: 4, maxTall: 8 };
 
@@ -74,7 +77,8 @@ export function uploadRedirect(url: URL, referer: string | null): string {
   }
   back.searchParams.set('upload', url.searchParams.get('for') || '1');
   back.hash = '';
-  return back.pathname + back.search;
+  // A path like `//evil.example/x` (a page on this site) would read as another host in Location.
+  return '/' + back.pathname.replace(/^\/+/, '') + back.search;
 }
 
 /** What `?upload` in an address asks for: null (nothing), or the account to upload as (null = you). */

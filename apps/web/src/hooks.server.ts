@@ -1,4 +1,4 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, HandleServerError } from '@sveltejs/kit';
 
 /** Headers set on every response unless a route already set them. */
 const HEADERS: Record<string, string> = {
@@ -24,4 +24,13 @@ export const handle: Handle = async ({ event, resolve }) => {
     response.headers.set('Strict-Transport-Security', 'max-age=31536000');
   }
   return response;
+};
+
+/** An error nobody expected: the log has the details under a short id the visitor also sees, so a
+ *  report can quote it. A request error (404, 405, 413) keeps the framework's own message and isn't logged. */
+export const handleError: HandleServerError = ({ error, event, status, message }) => {
+  if (status < 500) return { message };
+  const id = crypto.randomUUID().slice(0, 8);
+  console.error(`[${id}] ${event.route?.id ?? event.url.pathname} ${status}`, error);
+  return { message: `Internal Error (${id})` };
 };

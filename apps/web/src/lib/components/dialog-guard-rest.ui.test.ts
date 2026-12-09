@@ -130,4 +130,23 @@ describe('rename in a set', () => {
     expect(esc(dialog)).toBe(false);
     dialog.close();
   });
+
+  it('ignores a second remove while the grid settles, and offers Undo', async () => {
+    gqlMock.mockImplementation(async (doc: { toString(): string } | unknown, vars?: Record<string, unknown>) => {
+      const text = JSON.stringify(doc);
+      if (text.includes('RemoveSetEmote')) return { removeSetEmote: true };
+      if (text.includes('AddSetEmote')) return { addSetEmote: { name: 'wave' } };
+      void vars;
+      return { setEmotes: { total: 2, items: [member('wave'), { ...member('hello'), emote: { ...member('hello').emote, id: 'e-hello' } }] } };
+    });
+    const { default: SetEmotes } = await import('$lib/tool/SetEmotes.svelte');
+    const { toasts } = await import('$lib/tool/notices.svelte');
+    toasts.length = 0;
+    render(SetEmotes, { setId: 's1', capacity: 100, used: 2, onchange: vi.fn() });
+    const trash = await screen.findByRole('button', { name: /^Remove .?wave.?$/ });
+    await fireEvent.click(trash);
+    await fireEvent.click(await screen.findByRole('button', { name: /^Remove .?hello.?$/ }));
+    await waitFor(() => expect(toasts.some((t) => t.text.includes('removed') && t.action?.label === 'Undo')).toBe(true));
+    expect(gqlMock.mock.calls.filter((c) => JSON.stringify(c[0]).includes('RemoveSetEmote')).length).toBe(1);
+  });
 });

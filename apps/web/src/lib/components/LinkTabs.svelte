@@ -6,6 +6,7 @@
   // row too narrow for every label (not a phone) only the current tab keeps its words and the rest
   // turn into a tooltip. Whether the labelled row fits is measured, so a wide row keeps its words.
   //   <LinkTabs label="lumen_fox's profile" items={[{ href, label, icon, count, current }]} />
+  import { untrack } from 'svelte';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import { arrowNav } from '$lib/shell/rail';
 
@@ -21,9 +22,22 @@
     if (!el || at < 0) return;
     const a = el.children[at] as HTMLElement | undefined;
     if (!a || el.scrollWidth <= el.clientWidth) return;
+    // The row only, never the page: scrollIntoView could move the window too.
     const left = a.offsetLeft - el.offsetLeft;
     if (left < el.scrollLeft || left + a.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, left - 16);
+    // Untracked: the fades change as the reader scrolls, and that must not pull the row back.
+    untrack(edges);
   });
+
+  // Edge fades: a soft mask on a side only while the row can scroll further that way.
+  let more = $state({ start: false, end: false });
+  function edges() {
+    const el = row;
+    if (!el) return;
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    if (start !== more.start || end !== more.end) more = { start, end };
+  }
 
   // Fit: with every label shown, does the row overflow? Measured in one go (labelled, read, then
   // compact only if it overflows), so no frame is painted in between and the switch depends on the
@@ -35,6 +49,7 @@
     row.dataset.fit = 'full';
     fitted = row.scrollWidth > row.clientWidth ? 'compact' : 'full';
     row.dataset.fit = fitted;
+    edges();
   }
   $effect(() => {
     void items;
@@ -70,7 +85,7 @@
 </script>
 
 <div class="row">
-<nav class="tabs" aria-label={label} use:arrowNav={'horizontal'} bind:this={row} data-fit={fitted} onpointerover={showTip} onfocusin={showTip} onpointerout={hideTip} onfocusout={hideTip}>
+<nav class="tabs" aria-label={label} use:arrowNav={'horizontal'} bind:this={row} data-fit={fitted} class:fade-start={more.start} class:fade-end={more.end} onscroll={edges} onpointerover={showTip} onfocusin={showTip} onpointerout={hideTip} onfocusout={hideTip}>
   {#each items as t (t.href)}
     <a href={t.href} class:icon={!!t.icon} data-tip={t.name ?? t.label} aria-current={t.current ? 'page' : undefined} aria-label={t.icon ? (t.count !== undefined ? `${t.name ?? t.label}, ${t.count}` : (t.name ?? t.label)) : undefined}>
       {#if t.icon}<Icon name={t.icon} size={18} />{/if}
@@ -86,6 +101,9 @@
      tab's words; then data-fit (set from the real label widths) decides. */
   .row { container-type: inline-size; }
   .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); margin-inline: -10px; }
+  .tabs.fade-start { mask-image: linear-gradient(to right, transparent, #000 24px); }
+  .tabs.fade-end { mask-image: linear-gradient(to left, transparent, #000 24px); }
+  .tabs.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
   .tabs a { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px; color: var(--muted);
     font-size: var(--t-ui); font-weight: 500; white-space: nowrap; text-decoration: none; transition: color var(--fast); }
   .tabs a[aria-current='page'] { color: var(--text); font-weight: 700; }

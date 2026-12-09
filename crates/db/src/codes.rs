@@ -441,17 +441,6 @@ pub async fn lock_redemption_by_transaction(
     .await?)
 }
 
-pub async fn has_redeemed(conn: &mut PgConnection, code: Uuid, account: Uuid) -> DbResult<bool> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM code_redemptions
-                         WHERE code_id = $1 AND account_id = $2 AND status = 'done')",
-    )
-    .bind(code)
-    .bind(account)
-    .fetch_one(conn)
-    .await?)
-}
-
 /// What counts against the limits, leaving out `except`'s own hold on this code: uses of the
 /// code, uses over its batch, and the other codes of the batch `except` used or holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

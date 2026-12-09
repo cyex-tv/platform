@@ -3,11 +3,11 @@
 // first) where they may delete the emote. The API checks both again.
 import { editorOf, type Grant } from '$lib/profile/data.svelte';
 import { emoteCan } from '$lib/tool/editors';
+import { canAny } from '$lib/tool/can-any';
 import { session } from '$lib/tool/session.svelte';
 
 /** A permission of the signed-in account (an account read without its permissions has none). */
 const can = (p: string) => (session.me?.permissions ?? []).includes(p);
-const canAny = (...p: string[]) => p.some(can);
 import type { CardEmote } from '../EmoteTile.svelte';
 
 export type MenuExtras = {

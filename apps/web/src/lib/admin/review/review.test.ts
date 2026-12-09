@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { actionOfKey, allOf, asksReason, bothNote, keyOf, PERSONAL_DENIED_WIDE, reasonArg, reasonOrNone, verdictLabel, verdictsFor } from './actions';
-import { loadView, saveView } from './view';
+import { hasExplicitFilters, keptFilters, loadFilters, loadView, restoredFilters, saveFilters, saveView } from './view';
 import { canRequeue, decisionOf, lastVerdict } from './resolved';
 
 const both = { listing: true, personal: true };
@@ -126,5 +126,44 @@ describe('a resolved decision', () => {
   it('can go back to the queue only while pending', () => {
     expect(canRequeue({ state: 'PENDING' })).toBe(true);
     expect(canRequeue({ state: 'APPROVED' })).toBe(false);
+  });
+});
+
+describe('kept sort and filters', () => {
+  const store = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  const params = (q: string) => new URLSearchParams(q);
+
+  it('keeps the sort and origin filters per account and drops what is odd', () => {
+    const s = store();
+    saveFilters('A', { sort: 'name', order: 'asc', region: 'EUROPE', script: 'CYRILLIC' }, s);
+    expect(loadFilters('A', s)).toEqual({ sort: 'name', order: 'asc', region: 'EUROPE', script: 'CYRILLIC' });
+    expect(loadFilters('B', s)).toEqual({});
+    expect(keptFilters((k) => ({ sort: 'bogus', order: 'sideways', region: '<x>', country: 'DE' })[k])).toEqual({ country: 'DE' });
+  });
+  it('forgets them when nothing is set any more', () => {
+    const s = store();
+    saveFilters('A', { sort: 'name' }, s);
+    saveFilters('A', {}, s);
+    expect(loadFilters('A', s)).toEqual({});
+  });
+  it('survives broken storage', () => {
+    expect(loadFilters('A', { getItem: () => '{not json' })).toEqual({});
+    expect(loadFilters('A', null)).toEqual({});
+  });
+  it('comes back only when the address names no sort, filter, search or uploader', () => {
+    const kept = { sort: 'name', region: 'EUROPE' };
+    expect(restoredFilters(params(''), kept, false)).toEqual(kept);
+    expect(restoredFilters(params('tab=resolved'), kept, true)).toEqual(kept);
+    for (const q of ['sort=uploaded', 'order=asc', 'region=CIS', 'uploader=x', 'q=cat']) expect(restoredFilters(params(q), kept, false)).toBeNull();
+    expect(hasExplicitFilters(params('page=2'))).toBe(false);
+    expect(restoredFilters(params(''), {}, false)).toBeNull();
+  });
+  it('leaves the reviewed sort to the Resolved tab', () => {
+    expect(restoredFilters(params(''), { sort: 'reviewed' }, false)).toBeNull();
+    expect(restoredFilters(params(''), { sort: 'reviewed', region: 'CIS' }, false)).toEqual({ region: 'CIS' });
+    expect(restoredFilters(params(''), { sort: 'reviewed' }, true)).toEqual({ sort: 'reviewed' });
   });
 });

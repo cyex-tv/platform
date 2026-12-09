@@ -9,7 +9,8 @@
   import { page as route } from '$app/state';
   import { gql } from '$lib/api';
   import BannerPicker from '$lib/admin/BannerPicker.svelte';
-  import { DESCRIPTION_MAX, eventMessage, slugify, STATE_LABEL, TITLE_MAX, validSlug, zoneName, type EventState } from '$lib/admin/events';
+  import { DESCRIPTION_MAX, eventMessage, slugify, STATE_LABEL, TITLE_MAX, validSlug, type EventState } from '$lib/admin/events';
+  import { zoneLabel } from '$lib/admin/zone';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import { withParam } from '$lib/admin/ui/pick';
@@ -149,7 +150,7 @@
     {#if !rows.length}
       <State title={filter ? `No ${STATE_LABEL[filter].toLowerCase()} events.` : 'No events yet.'}>
         An event gives its holders one emote set, and optionally badges and paints.
-        {#snippet actions()}{#if canManage}<button class="ui-btn primary" type="button" onclick={make}>New event</button>{/if}{/snippet}
+        {#snippet actions()}{#if filter}<a class="ui-btn secondary" href={tabHref(null)}>Clear filters</a>{/if}{#if canManage}<button class="ui-btn primary" type="button" onclick={make}>New event</button>{/if}{/snippet}
       </State>
     {:else}
       <table class="adm-table stack">
@@ -189,7 +190,7 @@
         </label>
       </div>
       <h3 class="adm-label sect">Claim</h3>
-      <p class="ui-hint">Anyone allowed can claim the set from the event page during this window, while the event is live. Times are in your time zone ({zoneName()}). Leave both empty for no claim; staff grants and codes still work.</p>
+      <p class="ui-hint">Anyone allowed can claim the set from the event page during this window, while the event is live. Times are in {zoneLabel()}. Leave both empty for no claim; staff grants and codes still work.</p>
       <div>
         <label class="adm-lv">
           <span class="l">Opens<small>Empty: when live</small></span>

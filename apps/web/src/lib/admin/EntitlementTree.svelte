@@ -78,7 +78,7 @@
     <thead><tr><th>Item</th><th>{by === 'account' ? 'Holder' : 'Source'}</th><th>Granted</th><th>By</th><th>Revoked</th></tr></thead>
     <tbody>
       {#each shown as g (at(g))}
-        <tr class:gone={!g.active} data-row aria-selected={picked === at(g)} tabindex={at(g) === first ? 0 : -1} onclick={() => onpick?.(at(g))}
+        <tr class:gone={!g.active} data-row aria-current={picked === at(g) ? 'true' : undefined} tabindex={at(g) === first ? 0 : -1} onclick={() => onpick?.(at(g))}
           onkeydown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onpick?.(at(g)); } }}>
           <td class="pk" data-l="Item"><span class="lead"><span class="ui-hint">{KIND_LABEL[g.kind]}</span> <bdi>{g.itemName || 'Deleted'}</bdi></span></td>
           <td data-l={by === 'account' ? 'Holder' : 'Source'}>{#if by === 'account'}<AccountLink id={g.accountId} />{:else}{SOURCE[g.source]}{#if g.orderName} · {g.orderName}{/if}{#if g.codeBatchName} · {g.codeBatchName}{/if}{#if g.rewardMonths != null} · {rewardNote(g)}{/if}{/if}</td>

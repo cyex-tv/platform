@@ -100,7 +100,7 @@
       </label>
       <label class="adm-lv top">
         <span class="l">Logins or IDs<small>Up to 1.000, one per line or separated by commas.</small></span>
-        <span class="v"><textarea class="ui-input logins" rows="7" bind:value={text} spellcheck="false" autocomplete="off" placeholder={'nora\nlumen_fox\n123456789'}></textarea></span>
+        <span class="v"><textarea class="ui-input logins" rows="7" bind:value={text} spellcheck="false" autocomplete="off" placeholder={'nora\nlumen_fox\n123456789'} aria-invalid={parsed.extra ? 'true' : undefined} aria-describedby={parsed.extra ? 'g-over' : undefined}></textarea>{#if parsed.extra}<span class="ui-error" id="g-over" role="alert">{count(parsed.extra)} over the {count(LIST_MAX)} a grant takes. Remove them to go on.</span>{/if}</span>
       </label>
       <label class="adm-lv">
         <span class="l">Reason<small>Optional, kept in the audit log</small></span>

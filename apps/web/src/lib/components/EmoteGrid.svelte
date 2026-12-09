@@ -94,7 +94,7 @@
 {:else}
   {#if long}<a class="skip" href="#{endId}" onclick={skip}>Skip results</a>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <ul class="grid {density}" aria-label={label} aria-busy={loading} bind:this={list} {oncontextmenu}>
+  <ul class="grid {density}" aria-label={label} aria-busy={loading} bind:this={list} {oncontextmenu} data-sveltekit-preload-data="tap">
     {#each items as e, i (e.id + (e.shownName ?? ''))}
       <li data-id={menu ? e.id : undefined}>
         {#if corner}

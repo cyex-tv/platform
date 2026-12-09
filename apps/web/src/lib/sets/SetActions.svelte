@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // The set menu's host: one per page that shows sets (profile set cards, the browse rail, the set
   // page). It opens the menu (SetMenu) for a set at a point or under an element, asks the API what
   // you may do there, and runs what is picked: Rename hands back to the page (it renames in place),
@@ -29,7 +30,7 @@
   import CapacityForm from './CapacityForm.svelte';
   import SetMenu from './SetMenu.svelte';
   import type { CapacityRange } from './capacity';
-  import { menuRights, platformName, setLink, type MenuRights, type MenuSet, type SetAction } from './set-menu';
+  import { menuRights, setLink, type MenuRights, type MenuSet, type SetAction } from './set-menu';
 
   type Props = {
     here?: 'page' | 'editor' | null;
@@ -97,7 +98,7 @@
   async function act(a: SetAction) {
     if (!menu) return;
     const { set, origin } = menu;
-    close(a.kind === 'copy' || a.kind === 'active');
+    close(a.kind === 'copy' || a.kind === 'copy-id' || a.kind === 'active');
     switch (a.kind) {
       case 'rename':
         onrename?.(set.id);
@@ -107,11 +108,16 @@
         notify(ok ? 'Set link copied.' : 'Couldn’t copy the link.', !ok);
         return;
       }
+      case 'copy-id': {
+        const ok = await copy(set.id);
+        notify(ok ? 'Set ID copied.' : 'Couldn’t copy the ID.', !ok);
+        return;
+      }
       case 'active':
         try {
           await gql(UPDATE_CHANNEL, { platform: a.platform as 'TWITCH' | 'KICK', id: a.platformChannelId, input: { activeSetId: set.id } });
           known.clear();
-          notify(`${iso(set.name)} is now the active set for ${a.login} on ${platformName(a.platform)}.`);
+          notify(`${iso(set.name)} is now the active set for ${a.login} on ${platformLabel(a.platform)}.`);
           onchanged?.({ kind: 'active', id: set.id });
         } catch (err) {
           notify(err instanceof ApiError && err.message ? err.message : 'Couldn’t update the active set. Try again.', true);

@@ -15,6 +15,7 @@
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
   import { clampLength, codeBits, defaultLength, codeGroups, customCode, customProblem, daysProblem, daysText, exampleCode, LENGTH_DEFAULT, redeemLink, LENGTH_MAX, LENGTH_MIN, PREFIX_MAX, prefixProblem, RANDOM_MIN, renewalApplies } from '$lib/admin/shop-codes';
+  import { zoneLabel } from '$lib/admin/zone';
   import { copy } from '$lib/clipboard.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -101,14 +102,6 @@
   let saving = $state(false);
   let problem = $state<string | null>(null);
   let clock = $state(Date.now());
-
-  const timeZone = (() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
-    } catch {
-      return '';
-    }
-  })();
 
   /** Opens the creator, empty, with these choices (and `eventId` already picked when it is one of them). */
   export async function open(d: { catalog: Catalog; shopItems: { id: string; name: string }[]; events: { id: string; title: string }[] }, eventId: string | null = null) {
@@ -341,14 +334,45 @@
   }
   const fold = () => ({ duration: stillNow() ? 0 : 200 });
 
+  // Where each mistake is shown, so the first one in the dialog's order (not the order of the
+  // checks above) gets focus, also for the ones that carry no aria-invalid of their own.
+  const FIELD_OF: Record<keyof typeof problems, string> = {
+    own: '#cc-own-code',
+    prefix: '#cc-prefix',
+    amount: '#cc-amount',
+    days: '#cc-days',
+    item: '#cc-item',
+    cosmetics: '[data-row="cosmetics"] input, [data-row="cosmetics"] button',
+    events: '[data-row="events"] input',
+    gives: '.add button',
+    price: '#cc-price',
+    starts: '#cc-starts',
+    expires: '#cc-expires',
+    uses: '#cc-uses',
+    maxUses: '#cc-max',
+    perAccount: '#cc-per',
+    name: '#cc-name',
+    note: '#cc-note',
+  };
+  function firstInvalid(): HTMLElement | null {
+    const root = dialog?.element();
+    if (!root) return null;
+    let first: HTMLElement | null = null;
+    for (const key of Object.keys(FIELD_OF) as (keyof typeof problems)[]) {
+      if (!problems[key]) continue;
+      const el = root.querySelector<HTMLElement>(FIELD_OF[key]);
+      if (el && (!first || first.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)) first = el;
+    }
+    return first;
+  }
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (saving) return;
     tried = true;
     if (Object.values(problems).some(Boolean)) {
       await tick();
-      const root = dialog?.element();
-      (root?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? root?.querySelector<HTMLElement>('.ui-error')?.closest('section')?.querySelector<HTMLElement>('input, select, button'))?.focus();
+      firstInvalid()?.focus();
       return;
     }
     saving = true;
@@ -510,7 +534,7 @@
       <section class="fc" aria-labelledby="cc-valid-h">
         <div class="fc-h">
           <h3 id="cc-valid-h">Valid</h3>
-          <span class="fact" id="cc-zone">{timeZone ? `${timeZone} time` : 'Your time zone'}</span>
+          <span class="fact" id="cc-zone">{zoneLabel()}</span>
         </div>
         <div class="fc-b">
           <div class="sub">
@@ -643,7 +667,7 @@
           </dl>
           <div class="tk-foot" aria-hidden="true">
             <span>{redeemLink('').replace(/^https?:\/\//, '').replace(/\?.*$/, '')}</span>
-            {#if timeZone}<span>{timeZone} time</span>{/if}
+            <span>{zoneLabel()}</span>
           </div>
         </div>
         <p class="sr-only" aria-live="polite">This creates: {spoken}</p>
@@ -712,6 +736,8 @@
   .rw { display: grid; gap: 8px; padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); min-width: 0; }
   .rw-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .add { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* The dialog's small buttons (the reward kinds, quick picks, Regenerate, Copy) share its fields' height and text size. */
+  .body.cc .ui-btn.small { height: var(--ctl-h); font-size: var(--t-small); }
   .gives > .ui-error { margin-top: 8px; }
   .gate { display: grid; gap: 6px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
   .evs { display: grid; gap: 2px; }

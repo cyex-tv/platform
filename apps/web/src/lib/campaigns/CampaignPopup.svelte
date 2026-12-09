@@ -135,4 +135,11 @@
     .stage { min-height: 0; height: 180px; border-right: 0; border-bottom: 1px solid var(--border); }
     .copy { padding: 18px 16px 16px; }
   }
+  /* A short phone: a smaller picture, and the buttons side by side, so the text gets the room (the dialog scrolls, its footer stays in view). */
+  @media (max-width: 639.98px) and (max-height: 640px) {
+    .stage { height: 96px; }
+    .copy { padding: 14px 16px 12px; gap: 8px; }
+    footer { flex-wrap: nowrap; }
+    footer :global(.ui-btn) { flex: 1 1 0; min-width: 0; }
+  }
 </style>

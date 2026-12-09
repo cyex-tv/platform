@@ -455,7 +455,7 @@
   .selecting :global(.tile) { cursor: default; }
 
   /* ⋯: quiet, in the tile's top-right corner; shows on hover and keyboard focus, always on touch. */
-  .more { position: absolute; top: 6px; right: 6px; z-index: 1; display: inline-grid; place-items: center; width: 28px; height: 28px;
+  .more { position: absolute; top: 6px; right: 6px; z-index: 1; display: inline-grid; place-items: center; width: var(--ctl-s); height: var(--ctl-s);
     padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface); color: var(--muted);
     cursor: pointer; opacity: 0; transition: opacity var(--fast) ease-out, color var(--fast); }
   li:has(:focus-visible) .more { opacity: 1; }
@@ -465,25 +465,25 @@
     .more:hover { color: var(--text); border-color: var(--border-strong); }
   }
   @media (hover: none) { .more { opacity: 1; background: none; } }
-  /* Touch: 28px to see, 44px to hit (8px of invisible reach on every side). */
+  /* Touch: 32px to see, 44px to hit (8px of invisible reach on every side). */
   @media (pointer: coarse) { .more::after { content: ''; position: absolute; inset: -8px; } }
 
   /* +: the tile's own add button, top-right, always there (signed in). In the target: a tick on
      the accent hairline, and the click removes it. */
-  .add { position: absolute; top: 6px; right: 6px; z-index: 1; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  .add { position: absolute; top: 6px; right: 6px; z-index: 1; display: inline-grid; place-items: center; width: var(--ctl-s); height: var(--ctl-s); padding: 0;
     border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--bg); color: var(--text); cursor: pointer;
     transition: color var(--fast), border-color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; touch-action: manipulation; }
   .add:active { transform: scale(var(--press)); }
   .add.on { border-color: var(--accent-border); color: var(--accent-text); }
   .add[aria-busy='true'] { opacity: .6; pointer-events: none; }
   .add:focus-visible { outline-offset: 2px; }
-  .more.low { top: 42px; }
+  .more.low { top: 44px; }
   @media (hover: hover) {
     .add:hover { border-color: var(--accent-border); color: var(--accent-text); }
     .add.on:hover { border-color: var(--red); color: var(--red); }
   }
   /* Touch: the two stacked buttons each reach 40px+ (the lower one moves 8px down to make room). */
-  @media (pointer: coarse) { .add::after { content: ''; position: absolute; inset: -6px -9px; } .more.low { top: 50px; } .more.low::after { inset: -7px -8px; } }
+  @media (pointer: coarse) { .add::after { content: ''; position: absolute; inset: -6px -9px; } .more.low { top: 52px; } .more.low::after { inset: -7px -8px; } }
   :global(.drag-ghost) { position: fixed; top: -100px; left: 0; padding: 6px 10px; border-radius: var(--radius-btn); background: var(--primary);
     color: var(--primary-ink); font: 600 13px/1.2 var(--font, inherit); }
 

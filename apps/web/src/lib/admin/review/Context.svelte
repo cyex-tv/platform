@@ -30,6 +30,9 @@
   };
   let { emote, resolved, onapprovals, idp = 'rc', pictures = true }: Props = $props();
   const e = $derived(emote);
+  // The inspector can be on the page twice (wide and narrow layouts): ids carry the instance.
+  const inst = $props.id();
+  const uid = $derived(`${idp}-${inst}`);
 
   let tab = $state<'activity' | 'notes' | 'approvals'>('activity');
   const approvalTab = $derived(resolved && (can('emotes.review') || can('emotes.review_personal')));
@@ -101,8 +104,8 @@
   const sameFile = $derived(dupes?.filter((d) => d.sameFile).length ?? 0);
 </script>
 
-<section class="adm-sec" aria-labelledby="{idp}-up">
-  <h3 id="{idp}-up" class="adm-label">Uploader history{#if earlier}<span class="n">{count(Math.max(0, earlier.total - (earlier.items.some((x) => x.id === e.id) ? 1 : 0)))} earlier</span>{/if}</h3>
+<section class="adm-sec" aria-labelledby="{uid}-up">
+  <h3 id="{uid}-up" class="adm-label">Uploader history{#if earlier}<span class="n">{count(Math.max(0, earlier.total - (earlier.items.some((x) => x.id === e.id) ? 1 : 0)))} earlier</span>{/if}</h3>
   {#if !e.owner}
     <p class="hint">No uploader on record.</p>
   {:else if earlierProblem}
@@ -133,8 +136,8 @@
   {/if}
 </section>
 
-<section class="adm-sec" aria-labelledby="{idp}-dupes">
-  <h3 id="{idp}-dupes" class="adm-label">
+<section class="adm-sec" aria-labelledby="{uid}-dupes">
+  <h3 id="{uid}-dupes" class="adm-label">
     Possible duplicates
     {#if sameFile}<span class="same">{sameFile === 1 ? 'Same file as 1 other' : `Same file as ${count(sameFile)} others`}</span>{/if}
     {#if dupes?.length}<span class="n">{count(dupes.length)}</span>{/if}
@@ -202,7 +205,7 @@
     </div>
     {#if approvalTab}
       <div hidden={tab !== 'approvals'}>
-        <ApprovalsPanel emote={e} id="{idp}-approvals" onsaved={(a) => (onapprovals?.(e.id, a), loadHistory(e.id, seq))} />
+        <ApprovalsPanel emote={e} id="{uid}-approvals" onsaved={(a) => (onapprovals?.(e.id, a), loadHistory(e.id, seq))} />
       </div>
     {/if}
   </div>

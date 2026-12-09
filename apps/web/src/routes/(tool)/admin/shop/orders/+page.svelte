@@ -147,7 +147,7 @@
         {#if !r.items.length}
           <State title={filtered ? 'No orders match.' : 'No orders yet.'}>
             {filtered ? 'Try another status, item, or account.' : 'Orders appear here once someone starts checkout.'}
-            {#snippet actions()}{#if pageNo > 1}<button class="ui-btn secondary" type="button" onclick={() => go({ page: 1 })}>First page</button>{/if}{/snippet}
+            {#snippet actions()}{#if filtered}<button class="ui-btn secondary" type="button" onclick={() => go({ status: null, item: null, account: null })}>Clear filters</button>{/if}{#if pageNo > 1}<button class="ui-btn secondary" type="button" onclick={() => go({ page: 1 })}>First page</button>{/if}{/snippet}
           </State>
         {:else}
           {@const rg = pageRange(pageNo, PER, r.total, r.items.length)}
@@ -158,7 +158,7 @@
             </thead>
             <tbody bind:this={body} use:gridKeys={'tr[data-item]'}>
               {#each r.items as o, n (o.id)}
-                <tr data-row data-item={o.id} aria-selected={o.id === pickedId} tabindex={(picked ? o.id === pickedId : n === 0) ? 0 : -1}
+                <tr data-row data-item={o.id} aria-current={o.id === pickedId ? 'true' : undefined} tabindex={(picked ? o.id === pickedId : n === 0) ? 0 : -1}
                   onclick={() => pick(o.id)} onkeydown={(e) => rowKey(e, o.id)}>
                   <td class="dim mono" data-l="When">{date(o.createdAt)}<span class="tm"> {clock(o.createdAt)}</span></td>
                   <td class="ell" data-l="Buyer"><bdi>{o.buyer ? clean(o.buyer.displayName) : gone}</bdi></td>
@@ -265,7 +265,7 @@
       .when { width: 100px; }
     }
   }
-  tr[aria-selected='true'] .pk { font-weight: 700; }
+  tr[aria-current='true'] .pk { font-weight: 700; }
   .tb { display: block; min-width: 0; }
   .tb select { width: auto; min-width: 150px; max-width: 100%; }
   .none { margin: 0; padding: 16px; font-size: var(--t-small); color: var(--dim); }

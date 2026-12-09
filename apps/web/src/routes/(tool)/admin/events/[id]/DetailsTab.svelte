@@ -6,7 +6,8 @@
   import { goto } from '$app/navigation';
   import { gql } from '$lib/api';
   import BannerPicker from '$lib/admin/BannerPicker.svelte';
-  import { DESCRIPTION_MAX, eventMessage, TITLE_MAX, validSlug, zoneName, type EventState } from '$lib/admin/events';
+  import { DESCRIPTION_MAX, eventMessage, TITLE_MAX, validSlug, type EventState } from '$lib/admin/events';
+  import { zoneLabel } from '$lib/admin/zone';
   import { loadCatalog, type Catalog } from '$lib/cosmetics/store.svelte';
   import { clean, fromLocalInput, iso, toLocalInput } from '$lib/format';
   import type { AdminEventFieldsFragment } from '$lib/gql/graphql';
@@ -132,7 +133,7 @@
 
   <section class="adm-flat" aria-labelledby="ev-c">
     <h2 class="adm-label" id="ev-c">Claim</h2>
-    <p class="ui-hint">Times in your time zone ({zoneName()}). Leave both empty for no claim.</p>
+    <p class="ui-hint">Times are in {zoneLabel()}. Leave both empty for no claim.</p>
     <label class="adm-lv">
       <span class="l">Opens<small>Empty: when live</small></span>
       <span class="v"><input class="ui-input mono" type="datetime-local" bind:value={from} disabled={!canManage} /></span>

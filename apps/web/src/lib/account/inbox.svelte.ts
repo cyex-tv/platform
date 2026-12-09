@@ -59,7 +59,10 @@ export function loadInbox(): Promise<void> {
       if (mine.all || mine.ids.size) list = list.map((n) => (mine.all || mine.ids.has(n.id) ? { ...n, read: true } : n));
       inbox.items = list;
       loadedAt = Date.now();
-      void loadPictures(list, inbox.pictures).then((p) => (inbox.pictures = p));
+      const known = inbox.pictures;
+      void loadPictures(list, known).then((p) => {
+        inbox.pictures = p;
+      });
       if (list.length < LIST_CAP) {
         // The whole inbox is here, so the list is the exact count.
         inbox.count = list.filter((n) => !n.read).length;

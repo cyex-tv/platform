@@ -29,9 +29,13 @@
     });
   });
 
-  async function save() {
+  async function save(fromKey = false) {
     if (busy || finished) return;
     const next = value.trim();
+    if (!next && fromKey) {
+      notify('Enter a name.', true);
+      return;
+    }
     if (!next || next === name) {
       finished = true;
       ondone(null);
@@ -59,7 +63,7 @@
     e.stopPropagation();
     if (e.key === 'Enter') {
       e.preventDefault();
-      void save();
+      void save(true);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       finished = true;

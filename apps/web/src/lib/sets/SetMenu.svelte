@@ -1,6 +1,6 @@
 <script lang="ts">
   // A set's menu (right-click, the ⋯ button, Shift+F10 or the context-menu key on a set): Rename,
-  // Copy link, Set active on <channel> (each channel of the owner you change), Change capacity,
+  // Copy link, Copy set ID, Set active on <channel> (each channel of the owner you change), Change capacity,
   // Open the set page or its editor, Delete. What it offers is what the API lets you do
   // (set-menu.ts); until that is known only Copy link and Open show, with a quiet loading row.
   // Placed at the pointer (or under the button), kept 8px inside the window, in the top layer.
@@ -11,7 +11,7 @@
   import { clean } from '$lib/format';
   import { pop } from '$lib/motion';
   import type { MenuRights, MenuSet, SetAction } from './set-menu';
-  import { platformName } from './set-menu';
+  import { platformLabel } from '$lib/shell/account';
 
   type Props = {
     set: MenuSet;
@@ -107,13 +107,14 @@
     <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'rename' })}><Icon name="pencil" size={14} /><span>Rename</span></button>
   {/if}
   <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy' })}><Icon name="link" size={14} /><span>Copy link</span></button>
+  <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy-id' })}><Icon name="copy" size={14} /><span>Copy set ID</span></button>
   {#if rights?.channels.length}
     <hr />
     {#each rights.channels as c (c.platform + c.platformChannelId)}
       <button role="menuitem" class="item" type="button" tabindex="-1" aria-disabled={c.active}
         onclick={() => !c.active && act({ kind: 'active', platform: c.platform, platformChannelId: c.platformChannelId, login: c.login })}>
         <Icon name={c.active ? 'check' : c.platform === 'KICK' ? 'kick' : 'twitch'} size={14} />
-        <span class="lbl">{c.active ? 'Active on' : 'Set active on'} {platformName(c.platform)} <bdi>{c.login}</bdi></span>
+        <span class="lbl">{c.active ? 'Active on' : 'Set active on'} {platformLabel(c.platform)} <bdi>{c.login}</bdi></span>
       </button>
     {/each}
   {/if}
@@ -154,7 +155,7 @@
   .quiet { font-size: var(--t-small); }
   .spin { flex: none; width: 12px; height: 12px; border: 2px solid var(--border-strong); border-top-color: var(--muted); border-radius: 50%;
     animation: ui-spin .8s linear infinite; }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .spin { animation: none; } }
   .danger { color: var(--red); }
   .danger :global(svg) { color: var(--red); }
   hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }

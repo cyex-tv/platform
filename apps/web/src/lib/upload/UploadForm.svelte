@@ -34,9 +34,11 @@
   import EmoteFlags from '$lib/tool/EmoteFlags.svelte';
   import LocalPreview from '$lib/tool/LocalPreview.svelte';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
+  import Confirm from '$lib/tool/Confirm.svelte';
+  import LimitNote from '$lib/components/LimitNote.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { sameFileEmotes, sameFileLine, type SameFileEmote } from './same-file';
-  import { DEFAULT_EMOTE_CAPS, upload, uploadLimits, type EmoteCaps } from './upload.svelte';
+  import { DEFAULT_EMOTE_CAPS, MIN_EMOTE_HEIGHT, upload, uploadLimits, type EmoteCaps } from './upload.svelte';
   // What the editor opens besides these (lib/editor/sniff.ts EDITOR_ACCEPT); written out so the
   // quick form doesn't load any of the editor's code.
   const EDITOR_EXTRA = 'image/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.avif';
@@ -125,6 +127,7 @@
   const fileError = $derived(picked ? (fileProblem(picked.file, caps.maxBytes) ?? picked.sizeError) : null);
   const nameError = $derived(tried || name !== prefilled ? nameProblem(name) : null);
   const tagError = $derived(tagsProblem(tags));
+  const NAME_MAX = 100;
   const dirty = $derived(!!picked || !!name.trim() || tags.length > 0);
 
   $effect(() => () => {
@@ -280,9 +283,10 @@
 
     <div class="ui-field">
       <label class="ui-label" for="upload-name-{uid}">Name</label>
-      <input bind:this={nameInput} id="upload-name-{uid}" class="ui-input" bind:value={name} maxlength="100" autocomplete="off" spellcheck="false" placeholder="catJAM"
+      <input bind:this={nameInput} id="upload-name-{uid}" class="ui-input" bind:value={name} maxlength={NAME_MAX} autocomplete="off" spellcheck="false" placeholder="catJAM"
         disabled={busy} aria-invalid={nameError ? 'true' : undefined} aria-describedby="name-hint-{uid}" />
       {#if nameError}<span class="ui-error" id="name-hint-{uid}">{nameError}</span>
+      {:else if name.length >= NAME_MAX}<LimitNote value={name} max={NAME_MAX} id="name-hint-{uid}" />
       {:else}<span class="ui-hint" id="name-hint-{uid}">What people type in chat (no spaces).</span>{/if}
     </div>
 
@@ -325,7 +329,13 @@
         {#if busy}
           <button type="button" class="ui-btn ghost" onclick={cancel}>Cancel</button>
         {:else}
-          <button type="button" class="ui-btn ghost" onclick={discard}>Discard</button>
+          {#if dirty}
+            <Confirm label="Discard" confirm="Click again: the image and fields are cleared" tone="plain" wide onconfirm={discard}>
+              {#snippet trigger(props)}<button type="button" class="ui-btn ghost" {...props}>Discard</button>{/snippet}
+            </Confirm>
+          {:else}
+            <button type="button" class="ui-btn ghost" onclick={discard}>Discard</button>
+          {/if}
         {/if}
         <button class="ui-btn primary" type="submit" disabled={busy || !!room?.full} aria-describedby={room ? `quota-${uid}` : undefined}>
           {#if busy}<span class="ui-spinner small" aria-hidden="true"></span> Uploading…{:else}Upload{/if}
@@ -364,6 +374,9 @@
             {/if}
             <button type="button" class="ui-btn secondary small" bind:this={browse} onclick={() => input.click()}>Replace image</button>
           </div>
+        {/if}
+        {#if picked.height > 0 && picked.height < MIN_EMOTE_HEIGHT && !fileError}
+          <p class="ui-hint" role="status" data-testid="small-note">This picture is only {picked.height} px tall. Emotes are shown from {MIN_EMOTE_HEIGHT} px, so it will look soft. You can still upload it.</p>
         {/if}
         {#if picked.same.length}
           {@const line = sameFileLine(picked.same)}

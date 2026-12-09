@@ -38,9 +38,9 @@
 .adm-kv dd { min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .adm-kv dd.mono { font-family: var(--font-mono); font-size: var(--t-fine); word-break: break-all; } /* ids, dates, links: raw data only */
 .adm-kv dt:last-of-type, .adm-kv dd:last-of-type { border-bottom: 0; }
-/* Small links in a fact or a section head: 24px to hit (WCAG 2.5.8), the line does not grow. */
+/* Small links in a fact or a section head: 24px to hit (WCAG 2.5.8), the line does not grow; a one-digit count is 8px wide, so it reaches sideways too. */
 .adm-shell dd > a, .adm-shell a.more { position: relative; }
-.adm-shell dd > a::after, .adm-shell a.more::after { content: ''; position: absolute; inset: -3px 0; }
+.adm-shell dd > a::after, .adm-shell a.more::after { content: ''; position: absolute; inset: -3px -8px; }
 
 .adm-acts { display: grid; gap: 8px; }
 .adm-acts .ui-btn { justify-content: flex-start; width: 100%; }
@@ -73,9 +73,9 @@ html[data-input='touch'] .adm-shell .adm-toolbar .ui-input, html[data-input='tou
 .adm-table .mono { font-family: var(--font-mono); font-size: var(--t-fine); }
 .adm-table .dim { color: var(--muted); }
 .adm-table tr[data-row] { cursor: pointer; }
-.adm-table tr[aria-selected='true'] td { color: var(--text); }
-.adm-table tr[aria-selected='true'] .lead { font-weight: 700; }
-.adm-table tr[aria-selected='true'] .lead svg { color: var(--accent-text); }
+.adm-table tr[aria-current='true'] td { color: var(--text); }
+.adm-table tr[aria-current='true'] .lead { font-weight: 700; }
+.adm-table tr[aria-current='true'] .lead svg { color: var(--accent-text); }
 .adm-table tr:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (hover: hover) { .adm-table tbody tr:hover td { background: var(--row-hover); } }
 
@@ -93,8 +93,20 @@ html[data-input='touch'] .adm-shell .adm-toolbar .ui-input, html[data-input='tou
   .adm-table.stack td:empty { display: none; }
   .adm-table.stack td.ell { overflow: visible; white-space: normal; text-overflow: clip; }
 }
+/* .stack.lg: the same cards from a wider breakpoint (under 900px), for a table whose columns don't fit a tablet (the campaigns). */
+@media (max-width: 899.98px) {
+  .adm-table.stack.lg thead { display: none; }
+  .adm-table.stack.lg, .adm-table.stack.lg tbody { display: block; }
+  .adm-table.stack.lg tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; padding: 10px 12px; min-height: 44px; border-bottom: 1px solid var(--border); }
+  .adm-table.stack.lg tbody tr:last-child { border-bottom: 0; }
+  .adm-table.stack.lg td { display: flex; justify-content: space-between; gap: 8px; height: auto; max-width: none; padding: 2px 0; border: 0; text-align: left; }
+  .adm-table.stack.lg td.pk { grid-column: 1 / -1; }
+  .adm-table.stack.lg td[data-l]::before { content: attr(data-l); flex: none; color: var(--dim); font-size: var(--t-fine); font-family: var(--font-ui); font-weight: 400; }
+  .adm-table.stack.lg td:empty { display: none; }
+  .adm-table.stack.lg td.ell { overflow: visible; white-space: normal; text-overflow: clip; }
+}
 /* The narrowest phones: one pair per line, so a long value never runs into the next label. */
-@media (max-width: 479.98px) { .adm-table.stack tr { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 479.98px) { .adm-table.stack tr, .adm-table.stack.lg tr { grid-template-columns: minmax(0, 1fr); } }
 
 /* A list of rows that are buttons (a card list), one column. */
 .adm-rows { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }

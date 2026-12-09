@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformLabel } from '$lib/shell/account';
   // The header search: the field itself is the search (no popup, no dialog). Typing shows a list
   // attached under the field with the top 5 emotes (the API's name matcher: exact, prefix, word
   // and initials prefix, substring, then near misses) and the top 3 people. Signed in, emotes you
@@ -267,6 +268,8 @@
         e.preventDefault();
         input?.blur();
         onclose?.();
+      } else {
+        input?.blur();
       }
     } else if (e.key === 'Tab') {
       dismissed = true;
@@ -281,7 +284,6 @@
     const s = size(e);
     return Math.min(56, Math.round((28 * s.width) / s.height));
   }
-  const platformName = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
   const roleLabel = (r: string) => ROLE_LABEL[r as ChannelRole] ?? '';
 </script>
 
@@ -367,7 +369,7 @@
                 {#if r.kind === 'user'}
                   <span class="art"><Avatar src={r.person.account.avatar} name={r.person.account.displayName} size={28} /></span>
                   <span class="label"><bdi>{clean(r.person.account.displayName)}</bdi></span>
-                  {#if r.person.identities[0]}<span class="hint"><span><bdi>{clean(r.person.identities[0].login)}</bdi> on {platformName(r.person.identities[0].platform)}</span></span>{/if}
+                  {#if r.person.identities[0]}<span class="hint"><span><bdi>{clean(r.person.identities[0].login)}</bdi> on {platformLabel(r.person.identities[0].platform)}</span></span>{/if}
                 {/if}
               {/snippet}
               {@render option(r, userInner)}
@@ -436,7 +438,7 @@
   input::placeholder { color: var(--muted); opacity: 1; }
   input::-webkit-search-cancel-button { display: none; }
   .spin { flex: none; width: 14px; height: 14px; border: 2px solid var(--border-strong); border-top-color: var(--muted); border-radius: 50%;
-    animation: ui-spin .7s linear infinite; }
+    animation: ui-spin .8s linear infinite; }
 
   /* Attached to the field: the same width (at least 380px, centred on it), straight under it. */
   .drop { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: max(100%, min(380px, calc(100vw - 32px)));

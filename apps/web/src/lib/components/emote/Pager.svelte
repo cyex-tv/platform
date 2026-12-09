@@ -11,8 +11,8 @@
   <nav class="pager" aria-label={label}>
     {#if range}<span class="range" aria-live="polite">{range}</span>{/if}
     {#if prev || next}
-      <IconButton icon="chevron-left" label="Previous page" size="s" tip="top" disabled={!prev || busy} onclick={onprev} />
-      <IconButton icon="chevron-right" label="Next page" size="s" tip="top" disabled={!next || busy} onclick={onnext} />
+      <IconButton icon="chevron-left" label="Previous page" tip="top" disabled={!prev || busy} onclick={onprev} />
+      <IconButton icon="chevron-right" label="Next page" tip="top" disabled={!next || busy} onclick={onnext} />
     {/if}
   </nav>
 {/if}

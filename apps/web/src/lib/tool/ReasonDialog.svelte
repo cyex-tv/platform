@@ -28,6 +28,8 @@
     /** The dialog has closed (after a send or a cancel), for putting focus where the page wants it. */
     onclose?: () => void;
   } = $props();
+  const uid = $props.id();
+  const hintId = `rd-hint-${uid}`;
   let field = $state<HTMLTextAreaElement>();
 
   let dialog: Dialog;
@@ -61,8 +63,8 @@
 <Dialog bind:this={dialog} {title} guard={!!reason.trim()} onsubmit={submit} {onclose}>
   <label class="ui-field">
     <span class="ui-label">{optional ? 'Note (optional)' : 'Reason'}</span>
-    <textarea class="ui-input" rows="3" maxlength={max} bind:value={reason} bind:this={field} aria-describedby="rd-hint"></textarea>
-    <span class="ui-hint" id="rd-hint">{hint}</span>
+    <textarea class="ui-input" rows="3" maxlength={max} bind:value={reason} bind:this={field} aria-describedby={hintId}></textarea>
+    <span class="ui-hint" id={hintId}>{hint}</span>
   </label>
   {#if presets.length}
     <div class="presets" role="group" aria-label="Common reasons">

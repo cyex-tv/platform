@@ -30,9 +30,9 @@ export function campaignState(c: Timed, now = Date.now()): CampaignState {
   return 'Active';
 }
 
-/** "2026/12/01 10:00 → 2026/12/31 10:00" in Berlin time; "no end" without one. */
-export function windowText(c: Pick<Timed, 'startsAt' | 'endsAt'>): string {
-  return `${berlinDateTime(c.startsAt)} → ${c.endsAt ? berlinDateTime(c.endsAt) : 'no end'}`;
+/** The window as its start and its end, in Berlin time: "2026/12/01 10:00" and "→ 2026/12/31 10:00" ("→ no end" without one). */
+export function windowParts(c: Pick<Timed, 'startsAt' | 'endsAt'>): [string, string] {
+  return [berlinDateTime(c.startsAt), `→ ${c.endsAt ? berlinDateTime(c.endsAt) : 'no end'}`];
 }
 
 /** "1 day", "30 days". */

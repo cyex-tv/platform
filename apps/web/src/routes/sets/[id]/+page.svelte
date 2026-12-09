@@ -29,6 +29,8 @@
   import Capacity from '$lib/components/Capacity.svelte';
   import FactRows from '$lib/components/FactRows.svelte';
   import { filterMembers, fillPercent } from '$lib/sets/public';
+  import SetSort from '$lib/sets/SetSort.svelte';
+  import { sortMembers, type SetSort as Sort } from '$lib/sets/sort';
   import ColumnLayout from '$lib/shell/ColumnLayout.svelte';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import { canAny } from '$lib/tool/can-any';
@@ -93,7 +95,9 @@
   const members = $derived((s?.emotes ?? []).filter((m) => !gone.has(m.emote.id)));
   let query = $state('');
   const needle = $derived(query.trim());
-  const shown = $derived(filterMembers(members, query));
+  // View only: the sort changes what is drawn, not the set.
+  let sortBy = $state<Sort>('default');
+  const shown = $derived(sortMembers(filterMembers(members, query), sortBy));
   // Tiles show the name in the set (and the emote's own name stays in its page). A set can hold
   // a thousand emotes: the page draws them a step at a time (the search above still looks
   // through all of them), so a big set doesn't put a thousand tiles in at once.
@@ -346,6 +350,7 @@
             {needle ? `${count(shown.length)} of ${count(members.length)}` : count(members.length)}
             {members.length === 1 ? 'emote' : 'emotes'}
           </p>
+          <SetSort class="input sort" value={sortBy} onchange={(by) => (sortBy = by)} />
           <span class="sw"><SelectSwitch on={selecting} onchange={(v) => setSelecting(v)} /></span>
         </div>
       {/if}
@@ -449,6 +454,8 @@
   .find { position: relative; display: block; flex: 0 1 280px; min-width: 0; }
   .find :global(svg) { position: absolute; left: 12px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
   .find .input { width: 100%; height: 36px; padding-left: 36px; }
+  .tools :global(.sort) { flex: none; width: auto; height: var(--ctl-h); font-size: var(--t-nav); }
+  :global(html[data-input='touch']) .tools :global(.sort) { height: 44px; font-size: 16px; }
   :global(html[data-input='touch']) .find .input { height: 44px; }
   @media (max-width: 639.98px) { .find { flex-basis: 100%; } }
   .more { margin-top: 24px; }

@@ -159,7 +159,7 @@
 {#snippet rows(onpick?: () => void)}
   {#each groups as g, gi (gi)}
     <div class="group" class:sub={!!g.toggle} class:joined={!g.caption && !g.toggle && gi > 0 && !!groups[gi - 1]?.toggle}>
-      {#if g.caption}<p class="caption">{g.caption}</p>{/if}
+      {#if g.caption}<p class="caption" title={g.caption}>{g.caption}</p>{/if}
       {#if g.toggle}
         {@const open = isOpen(g)}
         <button class="row toggle" type="button" aria-expanded={open} onclick={() => (closed[g.toggle!.label] = open)}
@@ -176,7 +176,7 @@
           <li>
             <a class="row" class:metered={!!i.meter} href={i.href} aria-current={i.current ? 'page' : undefined} tabindex={i.href === stop ? 0 : -1} onclick={() => onpick?.()}>
               {#if i.icon}<Icon name={i.icon} />{/if}
-              <span class="lbl">{i.label}{#if i.live}<span class="live" title="A channel shows this set">Live</span>{/if}</span>
+              <span class="lbl" title={i.label}>{i.label}{#if i.live}<span class="live" title="A channel shows this set">Live</span>{/if}</span>
               {#if has(i.count)}<span class="count" aria-hidden="true">{shown(i.count)}</span><span class="sr-only">, {shown(i.count)}</span>{/if}
               {#if i.meter}<span class="mtr"><Meter used={i.meter.used} capacity={i.meter.capacity} /></span>{/if}
             </a>
@@ -259,7 +259,7 @@
   .foot :global(.rail-foot .lbl) { flex: 1; }
   @media (hover: hover) { .foot :global(.rail-foot:hover) { color: var(--text); } }
   .caption { margin: 0 0 4px; padding: 0 10px; font-size: var(--text-label); font-weight: 600; letter-spacing: .06em;
-    text-transform: uppercase; color: var(--dim); line-height: 1.8; }
+    text-transform: uppercase; color: var(--dim); line-height: 1.8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
   .row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: var(--radius);
     font-size: var(--t-nav); font-weight: 500; color: var(--muted); transition: background-color var(--fast), color var(--fast); }

@@ -40,6 +40,11 @@
           var motion = localStorage.getItem('cyexMotion');
           if (motion === 'reduce' || motion === 'full') document.documentElement.dataset.motion = motion;
         } catch (e) {}
+        // A finger or a mouse, from the first paint, so phone-sized controls don't grow after
+        // hydration (lib/shell/input.ts makes the same first guess, then follows the pointer).
+        try {
+          document.documentElement.dataset.input = window.matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'mouse';
+        } catch (e) {}
         var nativeMatch = window.matchMedia && window.matchMedia.bind(window);
         if (nativeMatch) {
           var lists = [];

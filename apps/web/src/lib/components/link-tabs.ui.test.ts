@@ -1,6 +1,7 @@
 // Page tabs with icons: every icon tab keeps its words as its accessible name (the words may be hidden
 // under 700px, where the icon is the tab and the name shows in a tooltip), the current one is marked,
 // and the arrow keys move between them.
+import { flushSync } from 'svelte';
 import { cleanup, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -70,6 +71,49 @@ describe('LinkTabs with icons', () => {
       scroll.mockRestore();
       client.mockRestore();
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('LinkTabs overflow', () => {
+  it('fades the end the row can still scroll to, and scrolls only the row (never the page) to the current tab', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => 900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 300);
+    const into = vi.fn();
+    (HTMLElement.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = into;
+    try {
+      render(LinkTabs, { label: 'Sections', items });
+      expect(into).not.toHaveBeenCalled();
+      const nav = screen.getByRole('navigation');
+      expect(nav.classList.contains('fade-end')).toBe(true);
+      expect(nav.classList.contains('fade-start')).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+      delete (HTMLElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+  it('leaves a row the reader scrolled where they put it', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => 900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 300);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => 100);
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      const p = this.parentElement;
+      return p?.tagName === 'NAV' ? [...p.children].indexOf(this) * 100 : 0;
+    });
+    try {
+      const many = Array.from({ length: 9 }, (_, i) => ({ href: `/t${i}`, label: `T${i}`, current: i === 8 }));
+      render(LinkTabs, { label: 'Sections', items: many });
+      const nav = screen.getByRole('navigation');
+      await new Promise((r) => setTimeout(r, 0));
+      flushSync();
+      expect(nav.scrollLeft).toBeGreaterThan(0);
+      nav.scrollLeft = 0;
+      nav.dispatchEvent(new Event('scroll'));
+      flushSync();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(nav.scrollLeft).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 });

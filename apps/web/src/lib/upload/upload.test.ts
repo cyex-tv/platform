@@ -50,6 +50,14 @@ describe('no upload page (owner, 2026/11/22)', () => {
     expect(uploadRedirect(u('/me/upload'), 'https://cyex.tv/search?q=cat')).toBe('/search?q=cat&upload=1');
     expect(uploadRedirect(u('/upload?for=A9'), 'https://cyex.tv/users/A9')).toBe('/users/A9?upload=A9');
   });
+  it('never answers a path another host could be read from (//host, ///host, /\\host)', () => {
+    for (const referer of ['https://cyex.tv//evil.example/x', 'https://cyex.tv///evil.example', 'https://cyex.tv/\\evil.example/x']) {
+      const to = uploadRedirect(u('/upload'), referer);
+      expect(to.startsWith('//')).toBe(false);
+      expect(new URL(to, 'https://cyex.tv').origin).toBe('https://cyex.tv');
+    }
+    expect(uploadRedirect(u('/upload'), 'https://cyex.tv//evil.example/x')).toBe('/evil.example/x?upload=1');
+  });
   it('goes home without a referer, from another site, or from an upload address', () => {
     expect(uploadRedirect(u('/me/upload'), null)).toBe('/?upload=1');
     expect(uploadRedirect(u('/me/upload'), 'https://example.com/x')).toBe('/?upload=1');

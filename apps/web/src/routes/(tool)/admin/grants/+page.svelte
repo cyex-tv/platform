@@ -65,10 +65,26 @@
   let rows = $state<Row[] | null>(null);
   let checkedText = $state('');
   let checking = $state(false);
+  let emptyCheck = $state(false);
   let running = $state<{ done: number; total: number } | null>(null);
   const stale = $derived(rows !== null && checkedText !== text);
-  const matched = $derived(rows?.filter((r) => r.account && !r.result) ?? []);
+  // Two logins of one account (nora_byte and twitch:nora_byte) are one recipient: the first line
+  // counts as the account, each later one is a repeat (login -> the line it repeats). Entered
+  // lines = accounts + repeats + not found.
+  const repeatOf = $derived.by(() => {
+    const first = new Map<string, string>();
+    const out = new Map<string, string>();
+    for (const r of rows ?? []) {
+      if (!r.account) continue;
+      const was = first.get(r.account.id);
+      if (was !== undefined) out.set(r.login, was);
+      else first.set(r.account.id, r.login);
+    }
+    return out;
+  });
+  const matched = $derived(rows?.filter((r) => r.account && !r.result && !repeatOf.has(r.login)) ?? []);
   const unmatched = $derived(rows?.filter((r) => !r.account).length ?? 0);
+  const found = $derived((rows?.length ?? 0) - unmatched - repeatOf.size);
   const hasReason = $derived(what !== 'ROLE');
   const itemName = $derived(choices.find((c) => c.id === item)?.name ?? '');
   const doneCount = $derived(rows?.filter((r) => r.result?.ok).length ?? 0);
@@ -76,7 +92,12 @@
 
   async function check(ev?: SubmitEvent) {
     ev?.preventDefault();
-    if (!parsed.valid || checking) return;
+    if (checking) return;
+    if (!parsed.valid) {
+      emptyCheck = true;
+      return;
+    }
+    emptyCheck = false;
     checking = true;
     try {
       rows = (await gql(ACCOUNTS_BY_LOGIN, { logins: parsed.logins })).accountsByLogin;
@@ -185,11 +206,12 @@
           <span class="v"><UserFilter label="Add someone" hideLabel placeholder="Name or login" width="260px" value="" onchange={(_, p) => addPerson(p)}
             top={mayCosmetics ? (signal) => topHolders(signal, fetchWith) : undefined} topLabel="Hold the most" /></span>
         </div>
+        {#if emptyCheck && !parsed.valid}<p class="ui-error empty" role="alert">Enter at least one login.</p>{/if}
         {#if parsed.odd.length}<p class="ui-hint odd"><bdi>{parsed.odd.slice(0, 3).join(', ')}{parsed.odd.length > 3 ? ', …' : ''}</bdi></p>{/if}
         <div class="adm-lv">
           <span class="l"></span>
           <div class="v">
-            <button class="ui-btn secondary small" type="submit" disabled={!parsed.valid || checking || !!running}>
+            <button class="ui-btn secondary small" type="submit" disabled={checking || !!running}>
               {#if checking}<span class="ui-spinner small" aria-hidden="true"></span>{/if}Check logins
             </button>
             {#if rows}<button class="ui-btn ghost small" type="button" onclick={reset} disabled={!!running}>Start over</button>{/if}
@@ -200,7 +222,7 @@
 
     <section class="adm-flat" aria-labelledby="res-title" aria-busy={checking}>
       <h2 id="res-title" class="adm-label">Account check
-        {#if rows}<span class="n">{count(rows.length - unmatched)} found{#if unmatched}{' · '}<span class="miss">{count(unmatched)} not found</span>{/if}</span>{/if}
+        {#if rows}<span class="n">{count(found)} found{#if repeatOf.size}{' · '}{count(repeatOf.size)} repeated{/if}{#if unmatched}{' · '}<span class="miss">{count(unmatched)} not found</span>{/if}</span>{/if}
       </h2>
       {#if !rows}
         <p class="ui-hint none">Not checked yet. Check logins to preview matched accounts and any errors.</p>
@@ -211,7 +233,7 @@
             <li class:bad={!r.account}>
               <span class="login adm-num"><bdi>{r.login}</bdi></span>
               <span class="who">
-                {#if r.account}<AccountLink id={r.account.id} name={r.account.displayName} />{:else}<span class="ui-error">{loginProblem(r.problem)}</span>{/if}
+                {#if r.account}<AccountLink id={r.account.id} name={r.account.displayName} />{#if repeatOf.has(r.login)}<span class="rep"> · same as <bdi>{repeatOf.get(r.login)}</bdi></span>{/if}{:else}<span class="ui-error">{loginProblem(r.problem)}</span>{/if}
               </span>
               <span class="rs">
                 {#if r.result}<span class="adm-flags"><span class:ok={r.result.ok} class:warn={!r.result.ok}>{r.result.text}</span></span>{/if}
@@ -235,7 +257,8 @@
         <h3 class="adm-label">Recipients</h3>
         <dl class="adm-kv">
           <dt>Logins entered</dt><dd>{count(parsed.valid)}</dd>
-          <dt>Accounts found</dt><dd>{rows ? count(rows.length - unmatched) : 'Not checked'}</dd>
+          <dt>Accounts found</dt><dd>{rows ? count(found) : 'Not checked'}</dd>
+          {#if rows && repeatOf.size}<dt>Repeated logins</dt><dd>{count(repeatOf.size)}</dd>{/if}
           {#if rows}<dt>Not found</dt><dd>{count(unmatched)}</dd>{/if}
           <dt>Ready to grant</dt><dd>{rows ? count(matched.length) : 'n/a'}</dd>
           {#if rows && doneCount + failCount > 0}<dt>Granted</dt><dd>{count(doneCount)}</dd><dt>Failed</dt><dd>{count(failCount)}</dd>{/if}
@@ -268,6 +291,8 @@
   .adm-lv.top { align-items: start; }
   .odd { margin: 0; overflow-wrap: anywhere; }
   .none { margin: 0; }
+  .empty { margin: 0; }
+  .rep { color: var(--muted); }
   .miss { color: var(--red); }
   .stale { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--yellow); }
   .res li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 40px; padding: 0; }

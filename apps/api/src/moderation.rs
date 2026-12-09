@@ -1281,7 +1281,7 @@ pub async fn reject(
 
 // Review notes and history
 
-fn note_body(raw: &str) -> ApiResult<String> {
+pub(crate) fn note_body(raw: &str) -> ApiResult<String> {
     let body = raw.trim();
     let len = body.chars().count();
     if len == 0 || len > MAX_NOTE_LEN || text::has_unsafe(body, true) {

@@ -82,6 +82,19 @@ describe('the Grant tab', () => {
   });
 });
 
+describe('the Grant tab limit', () => {
+  it('says at once when a pasted list is over the limit, and holds the button', async () => {
+    state.url = new URL('http://localhost/admin/events/E1?s=grant');
+    render(Page);
+    const form = await screen.findByRole('form', { name: 'Grant to a list' });
+    const box = within(form).getByLabelText(/Logins or IDs/) as HTMLTextAreaElement;
+    await fireEvent.input(box, { target: { value: Array.from({ length: 1003 }, (_, i) => `user${i}`).join('\n') } });
+    expect((await within(form).findByRole('alert')).textContent).toBe('3 over the 1.000 a grant takes. Remove them to go on.');
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    expect((within(form).getByRole('button', { name: /Grant to/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('the Holders tab', () => {
   it('lists holders and revokes one after a confirm dialog', async () => {
     state.url = new URL('http://localhost/admin/events/E1?s=holders');
@@ -191,7 +204,7 @@ describe('the Details tab: banner and claim window', () => {
     state.url = new URL('http://localhost/admin/events/E1');
     const user = userEvent.setup();
     render(Page);
-    expect(await screen.findByText(/Times in your time zone \(Europe\/Berlin\)/)).toBeTruthy();
+    expect(await screen.findByText(/Times are in \S+ time\./)).toBeTruthy();
     await fireEvent.input(screen.getByLabelText(/Opens/), { target: { value: '2026-12-24T18:30' } });
     await fireEvent.input(screen.getByLabelText(/Closes/), { target: { value: '2026-12-31T23:59' } });
     await user.click(screen.getByRole('button', { name: 'Save' }));

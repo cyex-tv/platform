@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byName, EDITORS_STEP, fold, moreText, shown, showing } from './scale';
+import { byName, EDITORS_STEP, fold, longName, moreText, shown, showing } from './scale';
 
 describe('bounded profile lists', () => {
   it('show one step, then grow a step at a time, never past the total', () => {
@@ -23,5 +23,12 @@ describe('bounded profile lists', () => {
     const sets = [{ name: 'Main' }, { name: 'Subs only' }, { name: 'mainline' }];
     expect(byName(sets, ' MAIN ').map((s) => s.name)).toEqual(['Main', 'mainline']);
     expect(byName(sets, '')).toHaveLength(3);
+  });
+});
+
+describe('longName', () => {
+  it('gives the full name only when it is long enough to be cut off', () => {
+    expect(longName('short')).toBeUndefined();
+    expect(longName('a_very_long_display_name_indeed')).toBe('a_very_long_display_name_indeed');
   });
 });

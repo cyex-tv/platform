@@ -167,7 +167,7 @@ export function headline(hub: Hub, b: Pick<HubBilling, 'state' | 'renewsAt' | 'p
     case 'lapsed':
       return { title: 'Your subscription has ended', line: 'Subscribe again to get everything back.' };
     case 'unavailable':
-      return { title: 'Not available right now', line: 'There is nothing to subscribe to at the moment.' };
+      return { title: 'Payments aren’t available', line: 'Subscriptions can’t be bought right now.' };
     default:
       return { title: 'Subscribe to cyex.tv', line: 'More room for your emotes, a moving profile picture, and badges and namepaints that grow with your months.' };
   }

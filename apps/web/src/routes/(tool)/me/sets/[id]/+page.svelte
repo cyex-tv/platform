@@ -14,6 +14,7 @@
   import FactRows from '$lib/components/FactRows.svelte';
   import MeFrame from '$lib/profile/MeFrame.svelte';
   import Capacity from '$lib/components/Capacity.svelte';
+  import { target as setStore } from '$lib/components/browse/target.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { ApiError, gql } from '$lib/api';
@@ -126,6 +127,10 @@
   let sinceRead: MemberChange[] = [];
   function track(change: MemberChange) {
     sinceRead.push(change);
+    // The rail's counts (Your sets, 7/1,000) read the shared sets list: keep its member ids in step.
+    const shared = set ? setStore.byId(set.id) : undefined;
+    if (shared && change.kind === 'add') shared.held.add(change.id);
+    else if (shared && change.kind === 'remove') shared.held.delete(change.id);
     members = applyChange(members, change);
   }
   /** The set the lists were asked for. */
@@ -146,6 +151,8 @@
     }
   }
 
+  /** The name field was left once: only then does an empty name say so (not while it is being retyped). */
+  let nameLeft = $state(false);
   async function rename(e: SubmitEvent) {
     e.preventDefault();
     if (saving || !set || !name.trim() || name.trim() === set.name) return;
@@ -153,6 +160,7 @@
     try {
       const r = await gql(UPDATE_SET, { id: set.id, input: { name: name.trim() } });
       set.name = r.updateSet.name;
+      setStore.rename(set.id, r.updateSet.name);
       notify('Renamed.');
     } catch (err) {
       fail(err);
@@ -278,9 +286,10 @@
       <PanelBlock title="Name">
         <form class="row" onsubmit={rename}>
           <label class="sr-only" for="set-name">Name</label>
-          <input id="set-name" class="ui-input" bind:value={name} maxlength="100" />
+          <input id="set-name" class="ui-input" bind:value={name} maxlength="100" onblur={() => (nameLeft = true)} aria-invalid={nameLeft && !name.trim() ? 'true' : undefined} />
           <button class="ui-btn secondary" type="submit" disabled={saving || !name.trim() || name.trim() === set.name}>Rename</button>
         </form>
+        {#if nameLeft && !name.trim()}<p class="ui-error" role="alert">Enter a name.</p>{/if}
       </PanelBlock>
     {/if}
     {#if set.kind === 'PERSONAL'}
@@ -317,7 +326,7 @@
               {#if on}
                 <span class="live"><Icon name="check" size={15} />Active</span>
               {:else}
-                <button class="ui-btn secondary small" type="button" disabled={switching !== null} onclick={() => useOn(c)}
+                <button class="ui-btn secondary" type="button" disabled={switching !== null} onclick={() => useOn(c)}
                   aria-label="Use this set on {platformName(c.platform)} {c.login}">{switching === channelKey(c) ? 'Switching…' : 'Use here'}</button>
               {/if}
             </li>

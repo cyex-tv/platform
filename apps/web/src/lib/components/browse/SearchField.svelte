@@ -42,7 +42,7 @@
 <style>
   .search { position: relative; display: flex; align-items: center; min-width: 0; color: var(--muted); }
   .search > :global(svg) { position: absolute; left: 10px; pointer-events: none; }
-  .search input { width: 100%; min-width: 0; height: var(--ctl-h); padding: 0 40px 0 32px; font: inherit; font-size: 16px; color: var(--text);
+  .search input { width: 100%; min-width: 0; height: var(--ctl-h); padding: 0 40px 0 32px; font: inherit; font-size: var(--t-nav); color: var(--text);
     background: var(--bg); border: 1px solid var(--field-border); border-radius: var(--radius-btn);
     transition: border-color var(--fast); -webkit-appearance: none; appearance: none; }
   .search input::-webkit-search-cancel-button { display: none; }

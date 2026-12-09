@@ -82,6 +82,7 @@
 {#if !rows.length}
   <State bare title={search ? 'No matching holders.' : show === 'held' ? 'No active holders.' : 'No holders yet.'}>
     {#if show === 'held' && grants.length && !search}Switch to All time to see previous holders.{/if}
+    {#snippet actions()}{#if search}<button class="ui-btn secondary" type="button" onclick={() => (search = '')}>Clear filters</button>{/if}{/snippet}
   </State>
 {:else}
   <div class="scroll">

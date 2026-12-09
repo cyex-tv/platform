@@ -117,14 +117,14 @@
         <Row label={id.login} icon={p.slug}>
           {#snippet hint()}{p.name} · <span class="ui-mono">{id.platformUserId}</span>{/snippet}
           {#if canDisconnect(me.identities)}
-            <Confirm small label="Disconnect" confirm="Click again to disconnect" busy={busy !== null} onconfirm={() => disconnect(p.id)} />
+            <Confirm label="Disconnect" confirm="Click again to disconnect" busy={busy !== null} onconfirm={() => disconnect(p.id)} />
           {:else}
             <span class="keep" title="You must keep at least one connection.">Your only connection</span>
           {/if}
         </Row>
       {:else}
         <Row label={p.name} hint="Not connected" icon={p.slug} dim>
-          <a class="ui-btn secondary small" href={linkUrl(p.slug, sectionHref(me.id, 'account'))}>Connect {p.name}</a>
+          <a class="ui-btn secondary" href={linkUrl(p.slug, sectionHref(me.id, 'account'))}>Connect {p.name}</a>
         </Row>
       {/if}
     {/each}
@@ -134,7 +134,7 @@
   <div class="col">
   <Section title="Sign out" id="signout-h">
     <Row label="Sign out everywhere" hint="Signs you out of every browser and cyex.tv app, including this one. To sign out of this browser only, use Sign out in the account menu.">
-      <Confirm small label="Sign out everywhere" confirm="Click again to sign out" busy={busy !== null} onconfirm={everywhere} />
+      <Confirm label="Sign out everywhere" confirm="Click again to sign out" busy={busy !== null} onconfirm={everywhere} />
     </Row>
   </Section>
 

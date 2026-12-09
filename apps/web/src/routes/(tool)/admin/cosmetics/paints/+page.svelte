@@ -8,7 +8,8 @@
   // paint studio edits how the paint looks and leaves the flag as it is.
   import { page } from '$app/state';
   import { tick } from 'svelte';
-  import { gql } from '$lib/api';
+  import { fetchWith, gql } from '$lib/api';
+  import { pool } from '$lib/pool';
   import IconButton from '$lib/components/IconButton.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
   import { gridKeys, pickInUrl } from '$lib/admin/ui/pick';
@@ -54,10 +55,14 @@
   $effect(() => {
     const paints = L.data;
     if (!paints || !grant) return;
+    // Four at a time; leaving the page or a new list drops the rest.
+    const queue = pool(4);
     for (const p of paints)
-      gql(ENTITLEMENTS, { kind: 'PAINT', cosmeticId: p.id, page: 1, perPage: 1 })
+      queue
+        .run((signal) => gql(ENTITLEMENTS, { kind: 'PAINT', cosmeticId: p.id, page: 1, perPage: 1 }, fetchWith(signal)))
         .then((r) => (owners[p.id] = r.cosmeticEntitlements.total))
         .catch(() => {});
+    return () => queue.abort();
   });
 
   // The picked paint lives in the address; the filter narrows the tiles by name.

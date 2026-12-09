@@ -1,6 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import { describe, expect, it } from 'vitest';
-import { handle } from './hooks.server';
+import { describe, expect, it, vi } from 'vitest';
+import { handle, handleError } from './hooks.server';
 
 const run = (url: string, response: Response) =>
   handle({
@@ -39,5 +39,30 @@ describe('hooks.server security headers', () => {
     expect((await run('https://cyex.tv/', new Response('ok'))).headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
     const own = new Response('ok', { headers: { 'Strict-Transport-Security': 'max-age=1' } });
     expect((await run('https://cyex.tv/', own)).headers.get('Strict-Transport-Security')).toBe('max-age=1');
+  });
+});
+
+describe('hooks.server handleError', () => {
+  const call = (status: number, error: unknown, message = 'x') =>
+    handleError({ error, event: { route: { id: '/emotes/[id]' }, url: new URL('http://localhost/emotes/1') }, status, message } as Parameters<typeof handleError>[0]);
+
+  it('logs the error with the route and a short id, and tells the visitor only that id', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const boom = new Error('db password is hunter2');
+    const out = (await call(500, boom)) as { message: string };
+    const [head, logged] = log.mock.calls[0];
+    const id = /^\[([0-9a-f]{8})\] \/emotes\/\[id\] 500$/.exec(head)?.[1];
+    expect(id).toBeTruthy();
+    expect(out).toEqual({ message: `Internal Error (${id})` });
+    expect(logged).toBe(boom);
+    log.mockRestore();
+  });
+
+  it('answers a request error with its own message, without logging it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await call(404, new Error('Not found: /x'), 'Not Found')).toEqual({ message: 'Not Found' });
+    expect(await call(405, new Error('no actions'), 'Method Not Allowed')).toEqual({ message: 'Method Not Allowed' });
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 });

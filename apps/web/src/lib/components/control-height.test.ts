@@ -136,17 +136,33 @@ describe('rows cannot mix control heights', () => {
 describe('one control height', () => {
   it('tool.css defines it, with the compact and touch sizes, and fields and buttons read it', () => {
     const css = src('../../tool.css');
-    expect(css).toMatch(/:root\s*\{\s*--ctl-h:\s*36px;\s*--ctl-s:\s*32px/);
+    expect(css).toMatch(/:root\s*\{\s*--ctl-d:\s*36px;\s*--ctl-h:\s*var\(--ctl-d\);\s*--ctl-s:\s*32px/);
     expect(css).toMatch(/\.ui-btn\.small\s*\{\s*height:\s*var\(--ctl-s\)/);
     expect(css).toMatch(/\.adm-toolbar,\s*\.ui-compact\s*\{\s*--ctl-h:\s*var\(--ctl-s\)/);
     expect(css).toMatch(/\.ui-btn\s*\{[^}]*height:\s*var\(--ctl-h\)/);
     expect(css).toMatch(/input\.ui-input, select\.ui-input\s*\{\s*height:\s*var\(--ctl-h\)/);
-    expect(css).toMatch(/html\[data-input='touch'\], html\[data-input='touch'\] \.adm-toolbar, html\[data-input='touch'\] \.ui-compact \{ --ctl-h: 44px/);
+    expect(css).toMatch(/html\[data-input='touch'\], html\[data-input='touch'\] \.adm-toolbar, html\[data-input='touch'\] \.ui-compact \{ --ctl-d: 44px; --ctl-h: 44px/);
+  });
+  it('one font size and one icon size per button class', () => {
+    const css = src('../../tool.css');
+    expect(css).toMatch(/\.ui-btn > svg \{ width: 16px; height: 16px; \}/);
+    expect(css).toMatch(/\.ui-btn\.small > svg \{ width: 14px; height: 14px; \}/);
+    expect(src('./Segmented.svelte')).not.toMatch(/font-size:\s*14\.5px/);
+    expect(src('../../app.css')).toMatch(/\.btn-s > svg \{ width: 16px; height: 16px; \}/);
+  });
+  it('fields read the field text size on a mouse; touch gets 16px from app.css', () => {
+    expect(src('../../app.css')).toMatch(/html\[data-input='touch'\] input:not\([^)]*\)[^{]*\{[^}]*font-size: 16px !important/);
+    for (const f of ['./browse/SearchField.svelte', './Pagination.svelte', './TagInput.svelte']) {
+      expect(src(f).match(/<style>[\s\S]*<\/style>/)?.[0]).not.toMatch(/font-size:\s*16px/);
+    }
   });
   it('the person picker, the date button and the range button follow it', () => {
     const uf = src('./UserFilter.svelte');
     expect(uf).not.toMatch(/height:\s*3[46]px/);
-    expect(uf.match(/height:\s*var\(--ctl-h, 32px\)/g)?.length).toBe(3);
+    expect(uf.match(/height:\s*var\(--ctl-h, 32px\)/g)?.length).toBe(4);
+    // The input is the row height too, not the field's height less its border (30px in a 32px toolbar).
+    expect(uf).toMatch(/\n  input \{[^}]*height: var\(--ctl-h, 32px\);[^}]*margin-block: -1px/);
+    expect(uf).not.toMatch(/\n  input \{[^}]*height: 100%/);
     expect(src('./DateField.svelte')).toMatch(/\.date\.ui-btn\s*\{\s*height:\s*var\(--ctl-h, 36px\)/);
     expect(src('../profile/DateRangePicker.svelte')).toMatch(/\.ui-btn\.trig\s*\{[^}]*height:\s*var\(--ctl-h, 32px\)/);
   });
@@ -156,5 +172,78 @@ describe('one control height', () => {
   });
   it('the audit log row no longer sets heights of its own', () => {
     expect(src('../../routes/(tool)/admin/audit/+page.svelte')).not.toMatch(/\.filters[^{]*\{[^}]*height:/);
+  });
+});
+
+describe('menu rows, small buttons and tabs share the scale', () => {
+  const css = (f: string) => src(f).match(/<style>[\s\S]*<\/style>/)?.[0] ?? '';
+  it('the notification rows are at least 40px at the menu text size (two lines at most), with 32px buttons', () => {
+    const row = css('../account/NotificationRow.svelte');
+    expect(row).toMatch(/\.main \{[^}]*height: 40px;[^}]*font-size: var\(--t-nav\)/);
+    expect(row).toMatch(/line-clamp: 2/);
+    expect(row).toMatch(/\.mark \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+    const bell = css('../account/NotificationBell.svelte');
+    expect(bell).toMatch(/\.markall \{ height: var\(--ctl-s\)/);
+    expect(bell).toMatch(/\.retry \{ height: var\(--ctl-s\)/);
+    expect(bell).not.toMatch(/height: 24px|min-height: 24px/);
+  });
+  it('the tile add and more buttons and the chat tool buttons are --ctl-s', () => {
+    const grid = css('./browse/BrowseGrid.svelte');
+    expect(grid).toMatch(/\.more \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+    expect(grid).toMatch(/\.add \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+    expect(css('./emote/EmoteChatLine.svelte')).toMatch(/\.tool \{[^}]*width: var\(--ctl-s\); height: var\(--ctl-s\)/);
+  });
+  it('tabs and switches read the row height; chips are 32px with the button radius', () => {
+    expect(css('./emote/EmoteView.svelte')).toMatch(/\.tabbtn \{[^}]*height: var\(--ctl-h\)/);
+    const tool = src('../../tool.css');
+    expect(tool).toMatch(/\.ui-switch \{[^}]*width: 40px; height: var\(--ctl-h\)/);
+    expect(tool).toMatch(/\.ui-switch::before \{[^}]*top: calc\(50% - 10px\)/);
+    expect(css('./Chip.svelte')).toMatch(/height: 32px[^}]*border-radius: var\(--radius-btn\)/);
+    for (const f of ['../admin/subscribers/StepCard.svelte', '../../routes/(tool)/admin/events/[id]/GiftGoalsTab.svelte']) {
+      expect(css(f)).toMatch(/\.chip \{[^}]*min-height: var\(--ctl-s, 32px\)[^}]*border-radius: var\(--radius-btn\)/);
+    }
+  });
+  it('no 7px paddings are left in the segmented control', () => {
+    expect(css('./Segmented.svelte')).not.toMatch(/7px/);
+  });
+});
+
+describe('Row actions and touch targets share one size', () => {
+  const read = (f: string) => src(f);
+  const classes = (f: string) => elements(read(f)).filter((e) => e.classes.includes('ui-btn') || e.tag === 'Confirm');
+  it('the account, editors, channel, emote and set rows use 36px buttons, never .small', () => {
+    const files = [
+      '../account/ApiTokenPanel.svelte', '../account/DataPanel.svelte', '../account/DeleteAccount.svelte', '../profile/sections/AccountSection.svelte',
+      '../profile/sections/EditorsSection.svelte',
+    ];
+    for (const f of files) expect(classes(f).filter((e) => e.classes.includes('small')).map((e) => `${f}:${e.line}`), f).toEqual([]);
+    expect(read('../account/DeveloperKeysPanel.svelte')).not.toMatch(/ui-btn (?:secondary|ghost) small/);
+    expect(read('../account/ChannelWebhooks.svelte')).not.toMatch(/class="ui-btn secondary small" type="button" aria-expanded=\{open\}/);
+    expect(read('../../routes/(tool)/me/emotes/[id]/+page.svelte')).not.toMatch(/ui-btn secondary small" type="submit"|<Confirm small label="Delete emote"/);
+    expect(read('../../routes/(tool)/me/sets/[id]/+page.svelte')).not.toMatch(/ui-btn secondary small"[^>]*useOn/);
+    expect(read('../profile/sections/EditorsSection.svelte')).not.toMatch(/<IconButton icon="pencil" size="s"/);
+  });
+  it('touch gives small buttons, the related links, the page back link and the tag remove button a 44px hit area', () => {
+    const tool = src('../../tool.css');
+    expect(tool).toMatch(/html\[data-input='touch'\] \.ui-btn \{ min-height: 44px; \}/);
+    expect(tool).toMatch(/html\[data-input='touch'\] \.ui-btn\.small::after \{ inset: -6px 0; \}/);
+    expect(read('../../routes/(tool)/me/subscription/+page.svelte')).toMatch(/html\[data-input='touch'\]\) \.more a \{ min-height: 44px; \}/);
+    expect(read('../tool/PageHead.svelte')).toMatch(/html\[data-input='touch'\]\) \.back \{ min-height: 44px; \}/);
+    expect(read('./TagInput.svelte')).toMatch(/\.x \{ width: 28px; height: 28px; \}[\s\S]*\.x::after \{ inset: -8px; \}/);
+  });
+});
+
+describe('icon-only segmented options', () => {
+  it('mark the picked one with the accent fill, since there is no label to turn bold', () => {
+    const seg = src('./Segmented.svelte');
+    expect(seg).toMatch(/\.compact button\[aria-checked='true'\] \{ background: var\(--accent-dim\); \}/);
+    expect(seg).toMatch(/\.iconly button\[aria-checked='true'\] \{ background: var\(--accent-dim\); \}/);
+  });
+});
+
+describe('the emote page tab row', () => {
+  it('pages with 36px icon buttons, the height of the tabs beside them', () => {
+    expect(src('./emote/Pager.svelte')).not.toMatch(/size="s"/);
+    expect(src('./emote/EmoteView.svelte')).toMatch(/\.tabbtn \{[^}]*height: var\(--ctl-h\)/);
   });
 });

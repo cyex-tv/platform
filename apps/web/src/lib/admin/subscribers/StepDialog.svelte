@@ -313,7 +313,7 @@
   .pick small { font-size: 11px; color: var(--dim); }
   .pick.on { border-color: var(--accent-border); color: var(--accent-text); font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: var(--ctl-s, 32px); padding: 2px 4px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--elevated-2); font-size: var(--t-small); font-weight: 500; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: var(--ctl-s, 32px); padding: 2px 4px 2px 6px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--elevated-2); font-size: var(--t-small); font-weight: 500; min-width: 0; }
   .chip .cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .x { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
   .x::after { content: ''; position: absolute; inset: -4px; } /* a 32px hit area around the 24px button */

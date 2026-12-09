@@ -127,6 +127,8 @@ describe('the bug report list', () => {
     state.url = new URL('http://localhost/admin/bugs?priority=low');
     render(Page);
     expect(await screen.findByText('No bug reports match.')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(nav.goto.mock.calls.at(-1)![0]).toBe('/admin/bugs');
   });
 
   it('selecting a row puts the report in the address', async () => {
@@ -248,6 +250,8 @@ describe('managing a bug report', () => {
     await fireEvent.change(select('Priority'), { target: { value: 'LOW' } });
     expect((await screen.findByRole('alert')).textContent).toContain('can’t be assigned');
     await waitFor(() => expect(select('Priority').disabled).toBe(false));
+    // The control is back on the value the server kept, not the one that was picked.
+    expect(select('Priority').value).toBe('');
     fail = false;
     await fireEvent.change(select('Priority'), { target: { value: 'LOW' } });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
