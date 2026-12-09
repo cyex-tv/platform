@@ -14,6 +14,9 @@
   //         personal use), then the tabs (Channels, the default: the channels using it with their
   //         set; Activity: what happened to the emote itself; More by the creator; `?tab=` in the
   //         address) with a pager in the tab bar. "Edit emote" opens a pop-up (ADR 0039).
+  //         Seasonal (ADR 0063, listed emotes only): its approved seasonal versions by season, and
+  //         on a version's page what it is a version of; a version's header also says so
+  //         ("Christmas version of X").
   // A deleted emote (staff with emotes.view_deleted only) says so in a banner, and offers no
   // changes: no edit, delete, report or add.
   // Under 900px the columns stack; phones get the actions in a bar fixed to the bottom.
@@ -41,6 +44,8 @@
   import { REQUEST_EMOTE_LISTING } from '$lib/queries';
   import { fail, notify } from '$lib/tool/notices.svelte';
   import Pager from './Pager.svelte';
+  import SeasonalTab from './SeasonalTab.svelte';
+  import type { EmoteSeasonal } from './seasonal.svelte';
   import { canReport, flagsOf, restorable, scaleFiles, tabFrom, tabUrl, tabUrlStale, trust, type Deletion, type EmoteChannel, type PageEmote } from './emote-page';
   import type { PagerState } from './pager';
   import { Viewer } from './viewer.svelte';
@@ -56,8 +61,10 @@
     back: { href: string; label: string; back: boolean };
     /** Its place among the trending emotes of the last 7 days (top 100), or null. */
     trending?: { rank: number; channels: number } | null;
+    /** Its approved seasonal versions, both directions (ADR 0063); null when they didn't load (the tab asks again). */
+    seasonal?: EmoteSeasonal | null;
   };
-  let { emote: e, more, channels, channelCount, back, trending = null }: Props = $props();
+  let { emote: e, more, channels, channelCount, back, trending = null, seasonal = null }: Props = $props();
   $effect(() => registerShortcuts(EMOTE_KEYS));
 
   // svelte-ignore state_referenced_locally
@@ -83,6 +90,10 @@
     }
   }
   const public_ = $derived(e.state === 'APPROVED' && !deleted);
+  // Seasonal versions are for listed emotes only: never private ones.
+  const hasSeasonal = $derived(public_ && !e.flags.private);
+  // svelte-ignore state_referenced_locally
+  let seasonalData = $state<EmoteSeasonal | null>(seasonal);
   const t = $derived(trust(e.state, failed(e)));
   const name = $derived(clean(e.name));
   const ownerName = $derived(e.owner ? clean(e.owner.displayName) : '');
@@ -151,10 +162,11 @@
 
   // Channels is always first (the default) and Activity always there (owner, 2026/11/30): an
   // emote no channel uses says so in its tab.
-  type TabId = 'channels' | 'activity' | 'more';
+  type TabId = 'channels' | 'activity' | 'seasonal' | 'more';
   const tabs = $derived<{ id: TabId; label: string; short?: string; icon: IconName; n?: string }[]>([
     { id: 'channels' as const, label: 'Channels', icon: 'tv' as const, n: count(channelCount ?? 0) },
     { id: 'activity' as const, label: 'Activity', icon: 'activity' as const },
+    ...(hasSeasonal ? [{ id: 'seasonal' as const, label: 'Seasonal', icon: 'calendar' as const, n: seasonalData ? count(seasonalData.versions.length) : undefined }] : []),
     ...(more.length && e.owner ? [{ id: 'more' as const, label: `More by ${ownerName}`, short: 'More', icon: 'grid' as const }] : []),
   ]);
   // The tab lives in the address (`?tab=activity`; the first tab has none), so a link or a reload
@@ -171,8 +183,10 @@
   });
   // The Activity tab loads when it is first opened, then keeps its pages while you switch tabs.
   let seen = $state(false);
+  let seenSeasonal = $state(false);
   $effect(() => {
     if (tab === 'activity') seen = true;
+    if (tab === 'seasonal') seenSeasonal = true;
   });
   let channelPager = $state<PagerState | null>(null);
   let activityPager = $state<PagerState | null>(null);
@@ -270,6 +284,13 @@
           {/if}
           {#if uploaded}<span class="when">{e.owner ? 'uploaded' : 'Uploaded'} <time datetime={e.createdAt}>{uploaded}</time></span>{/if}
         </p>
+        {#if hasSeasonal && seasonalData?.versionOf.length}
+          <ul class="version-of" data-testid="version-of">
+            {#each seasonalData.versionOf as v (v.linkId)}
+              <li><Icon name="calendar" size={14} /><span>{v.season.name} version of <a href="/emotes/{encodeURIComponent(v.emote.id)}"><bdi>{clean(v.emote.name)}</bdi></a></span></li>
+            {/each}
+          </ul>
+        {/if}
         {#if flags.length || e.tags.length}
           <div class="labels">
             {#if flags.length}
@@ -310,7 +331,7 @@
       {/if}
 
       {#if tabs.length}
-        <section class="tabbed" aria-label="Channels, activity, and more by the creator">
+        <section class="tabbed" aria-label="Channels, activity, seasonal versions, and more by the creator">
           <div class="tabbar">
             <div class="tablist" role="tablist" aria-label="Sections">
               {#each tabs as x (x.id)}
@@ -342,6 +363,11 @@
           {#if seen}
             <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden={tab !== 'activity'}>
               <ActivityTab emoteId={e.id} name={e.name} owner={e.owner ?? null} bind:pager={activityPager} />
+            </div>
+          {/if}
+          {#if hasSeasonal && seenSeasonal}
+            <div role="tabpanel" id="panel-seasonal" aria-labelledby="tab-seasonal" hidden={tab !== 'seasonal'}>
+              <SeasonalTab emote={e} bind:data={seasonalData} />
             </div>
           {/if}
           {#if more.length && e.owner}
@@ -433,6 +459,11 @@
     background: var(--neutral-chip, var(--surface-2)); color: var(--text); font-size: var(--t-fine); font-weight: 600; transition: background-color var(--fast); }
   .hash { color: var(--dim); }
   .head-actions :global(.actions-row) { justify-content: flex-start; }
+  .version-of { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .version-of li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--t-small); color: var(--muted); }
+  .version-of li :global(.icon) { flex: none; color: var(--dim); }
+  .version-of a { color: var(--text); font-weight: 600; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; overflow-wrap: anywhere; }
+  @media (hover: hover) { .version-of a:hover { text-decoration-color: currentColor; } }
 
   /* The facts: label and value cells sharing hairlines. */
   /* Cells grow to fill their row, so a short last row never leaves empty slots (4 to 6 facts). */

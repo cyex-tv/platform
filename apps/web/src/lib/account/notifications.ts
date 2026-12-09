@@ -6,6 +6,12 @@
 import type { IconName } from '$lib/components/Icon.svelte';
 import { date, iso } from '$lib/format';
 
+/** A season's name from its key: `lunar_new_year` reads "Lunar new year" (the payload has only the key). */
+function seasonWord(key: string | null): string {
+  const k = (key ?? '').replace(/_+/g, ' ').trim();
+  return k ? k[0].toUpperCase() + k.slice(1) : 'seasonal';
+}
+
 export type Line = {
   icon: IconName;
   /** One sentence. Plain text. */
@@ -71,7 +77,7 @@ export function pictureOf(kind: string, payload: string | null | undefined): Not
     const giver = from ? id(from, 'id') : null;
     return giver ? { kind: 'person', id: giver } : undefined;
   }
-  if (kind.startsWith('emote.') && kind !== 'emote.import_finished') {
+  if ((kind.startsWith('emote.') && kind !== 'emote.import_finished') || kind.startsWith('seasonal_link.')) {
     const emote = id(d, 'emote_id');
     return emote ? { kind: 'emote', id: emote } : undefined;
   }
@@ -226,6 +232,24 @@ function describeText(kind: string, payload: string | null | undefined): Line {
         icon: 'x',
         text: `${who('actor_name')} withdrew the request to transfer ${name ? iso(name) : 'your emote'}.`,
         href: emote ? `/me/emotes/${emote}` : null,
+      };
+    // A seasonal link you suggested or uploaded (you may not own the version: "the emote") (ADR 0063) was decided. The payload has the
+    // version's ID and name and the season's key; rejecting removes only the link and never
+    // costs standing (owner rule, 2026/12/09).
+    case 'seasonal_link.approved':
+      return {
+        icon: 'calendar',
+        text: `${name ? iso(name) : 'The emote you linked'} is now the ${seasonWord(str(d, 'season', 40))} version of its original.`,
+        href: emote ? `/emotes/${emote}?tab=seasonal` : null,
+      };
+    case 'seasonal_link.rejected':
+      return {
+        icon: 'x',
+        text: withReason(
+          `The ${seasonWord(str(d, 'season', 40))} link for ${name ? iso(name) : 'the emote'} was rejected. The emote itself is unaffected, and your upload standing doesn’t change.`,
+          reason,
+        ),
+        href: emote ? `/emotes/${emote}` : null,
       };
     case 'cosmetic.granted': {
       const n = noun(str(d, 'kind', 20));

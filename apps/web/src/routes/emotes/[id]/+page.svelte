@@ -93,7 +93,7 @@
 
 {#if e}
   {#key e.id}
-    <EmoteView emote={e} more={data.more} channels={data.emote ? data.channels : (asked?.channels ?? null)} channelCount={channelCount(e)} trending={data.emote ? data.trending : null} {back} />
+    <EmoteView emote={e} more={data.more} channels={data.emote ? data.channels : (asked?.channels ?? null)} channelCount={channelCount(e)} trending={data.emote ? data.trending : null} seasonal={data.emote ? data.seasonal : null} {back} />
   {/key}
 {:else if asked === undefined}
   <!-- Asking from the browser: hold the space quietly, then show the page or say it's gone. -->

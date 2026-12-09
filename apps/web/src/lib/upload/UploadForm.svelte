@@ -18,9 +18,18 @@
   // through, the dialog closes and the new emote's page opens. A file the rules turn down (a video,
   // AVIF, too big, too many frames) offers "Open in editor" (the dialog's other mode, `onedit`),
   // and so does any picked image, to crop or cut it first.
+  // "Seasonal version" (ADR 0063): the upload is the holiday version of an emote already on
+  // cyex.tv. Ticked, it asks for the season and the original (EmotePicker) and shows the two side by
+  // side; it makes the upload public (no Private, no Keep unlisted: the API refuses those) and
+  // never instantly approved: the emote is reviewed first, then the link on its own ("Emote in
+  // review" until the emote is approved). Off, with the API's reason, when `seasonalPermit` says no.
   import { goto } from '$app/navigation';
-  import { ApiError, gql, uploadEmote, type EmoteVisibility } from '$lib/api';
-  import { UPLOAD_QUOTA } from '$lib/queries';
+  import { ApiError, gql, uploadEmote, type EmoteVisibility, type UploadFlags } from '$lib/api';
+  import { SEASONAL_PERMIT, SEASONS, UPLOAD_QUOTA } from '$lib/queries';
+  import EmotePicker, { type PickedEmote } from '$lib/components/EmotePicker.svelte';
+  import EmotePicture from '$lib/components/EmotePicture.svelte';
+  import { ready } from '$lib/emote';
+  import { permitReason, type Season, type SeasonalPermit } from '$lib/components/emote/seasonal.svelte';
   import { quotaView, type Quota } from './quota';
   import Icon from '$lib/components/Icon.svelte';
   import TagInput from '$lib/components/TagInput.svelte';
@@ -65,6 +74,13 @@
   // Keep unlisted (ADR 0041, amendment 2): offered only when the account the upload goes to has
   // instant approval (`uploadQuota.instantApproval`).
   let keepUnlisted = $state(false);
+  // A seasonal version: the season's key and the original; the permit and seasons once asked.
+  let seasonalOn = $state(false);
+  let seasonKey = $state('');
+  let original = $state<PickedEmote | null>(null);
+  let originalQuery = $state('');
+  let permit = $state<SeasonalPermit | null>(null);
+  let seasons = $state<Season[]>([]);
   let accepted = $state(false);
   let tried = $state(false);
   let over = $state(false);
@@ -86,6 +102,29 @@
   $effect(() => {
     if (session.me) loadGrants();
   });
+  $effect(() => {
+    if (!session.me) return;
+    void quiet(gql(SEASONAL_PERMIT, {}).then((r) => (permit = r.seasonalPermit)), 'seasonal permit');
+    void quiet(
+      gql(SEASONS, {}).then((r) => {
+        seasons = r.seasons.filter((x) => !x.retired);
+        if (!seasons.some((x) => x.key === seasonKey)) seasonKey = seasons[0]?.key ?? '';
+      }),
+      'seasons',
+    );
+  });
+  const permitWhy = $derived(permitReason(permit));
+  const seasonName = $derived(seasons.find((x) => x.key === seasonKey)?.name ?? 'seasonal');
+  const seasonal = $derived(seasonalOn && !!permit?.allowed);
+  const originalError = $derived(tried && seasonal && !original ? 'Pick the emote this is a version of.' : null);
+  /** Ticking it makes the upload public: the API refuses a private or kept-unlisted seasonal version. */
+  function toggleSeasonal(on: boolean) {
+    seasonalOn = on;
+    if (on) {
+      visibility = 'PUBLIC';
+      keepUnlisted = false;
+    }
+  }
   const me = $derived(session.me ? { id: session.me.id, displayName: session.me.identities[0]?.displayName ?? 'You' } : null);
   const targets = $derived(uploadTargets(me, grants));
   let as = $state<string | null>(null);
@@ -117,7 +156,7 @@
   });
   const room = $derived(quotaView(quota, forOther));
   const instant = $derived(!!quota?.instantApproval);
-  const keeping = $derived(instant && keepUnlisted);
+  const keeping = $derived(instant && keepUnlisted && !seasonal);
   // The caps for this account, as the API says them (`uploadQuota`); the built-in numbers until then.
   const caps = $derived(quota ? { maxBytes: quota.maxBytes, maxSide: quota.maxSide, maxFrames: quota.maxFrames, maxFps: quota.maxFps, maxAspect: quota.maxAspect, maxTall: quota.maxTall ?? DEFAULT_EMOTE_CAPS.maxTall } : DEFAULT_EMOTE_CAPS);
   $effect(() => {
@@ -128,7 +167,7 @@
   const nameError = $derived(tried || name !== prefilled ? nameProblem(name) : null);
   const tagError = $derived(tagsProblem(tags));
   const NAME_MAX = 100;
-  const dirty = $derived(!!picked || !!name.trim() || tags.length > 0);
+  const dirty = $derived(!!picked || !!name.trim() || tags.length > 0 || seasonalOn);
 
   $effect(() => () => {
     if (picked) URL.revokeObjectURL(picked.url);
@@ -193,6 +232,9 @@
     zeroWidth = false;
     visibility = 'PUBLIC';
     keepUnlisted = false;
+    seasonalOn = false;
+    original = null;
+    originalQuery = '';
     tried = false;
     note = null;
     error = null;
@@ -226,6 +268,10 @@
       nameInput?.focus();
       return;
     }
+    if (seasonal && !original) {
+      document.getElementById(`upload-${uid}`)?.querySelector<HTMLElement>('.seasonal input[role="combobox"]')?.focus();
+      return;
+    }
     if (!accepted) {
       acceptBox?.focus();
       return;
@@ -235,10 +281,14 @@
     progress = 0;
     running = new AbortController();
     try {
-      const made = await uploadEmote(picked.file, name.trim(), tags, { zeroWidth, visibility, keepUnlisted: keeping }, (p) => (progress = p), forOther ? owner!.id : null, {
+      const link: Partial<Pick<UploadFlags, 'seasonalSeason' | 'seasonalOriginal'>> = seasonal && original ? { seasonalSeason: seasonKey, seasonalOriginal: original.id } : {};
+      const made = await uploadEmote(picked.file, name.trim(), tags, { zeroWidth, visibility: link.seasonalSeason ? 'PUBLIC' : visibility, keepUnlisted: keeping, ...link }, (p) => (progress = p), forOther ? owner!.id : null, {
         signal: running.signal,
       });
-      const after = keeping ? 'It stays unlisted, as you chose.' : instant ? 'It’s listed now.' : 'It’s unlisted until a moderator approves it.';
+      // A seasonal version is never approved on upload: the emote first, then its link (owner rule, 2026/12/09).
+      const after = link.seasonalSeason
+        ? `It’s in review. Once a moderator approves it, the ${seasonName} link to ${iso(clean(original!.name))} is reviewed on its own.`
+        : keeping ? 'It stays unlisted, as you chose.' : instant ? 'It’s listed now.' : 'It’s unlisted until a moderator approves it.';
       notify(`${iso(made.name)} uploaded${forOther ? ` for ${iso(clean(owner!.displayName))}` : ''}. ${after}`);
       const href = openHref(made.id);
       busy = false;
@@ -296,8 +346,31 @@
       {#if tagError}<span class="ui-error">{tagError}</span>{/if}
     </div>
 
-    <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility disabled={busy} />
-    {#if instant}
+    <EmoteFlags id="up-{uid}" bind:zeroWidth bind:visibility disabled={busy} privateLocked={seasonal ? 'A seasonal version is public, so it can’t be private.' : null} />
+    {#if permit}
+      <div class="seasonal" data-testid="seasonal-option">
+        <label class="keep-check" for="seasonal-{uid}">
+          <input id="seasonal-{uid}" type="checkbox" data-testid="flag-seasonal" checked={seasonal} disabled={busy || !permit.allowed}
+            aria-describedby={permitWhy ? `seasonal-why-${uid}` : undefined} onchange={(e) => toggleSeasonal(e.currentTarget.checked)} />
+          <span><strong>Seasonal version</strong><span class="keep-hint">This is a holiday version of an emote that already exists.</span></span>
+        </label>
+        {#if permitWhy}
+          <p class="ui-hint why" id="seasonal-why-{uid}" data-testid="seasonal-refused">{permitWhy}</p>
+        {:else if seasonal}
+          <div class="extra">
+            <div class="ui-field">
+              <label class="ui-label" for="season-{uid}">Season</label>
+              <select id="season-{uid}" class="ui-input" bind:value={seasonKey} disabled={busy}>
+                {#each seasons as x (x.id)}<option value={x.key}>{x.name}</option>{/each}
+              </select>
+            </div>
+            <EmotePicker bind:value={original} bind:query={originalQuery} label="Version of" placeholder="Search the original, e.g. peepoHappy" disabled={busy} error={originalError} />
+            <p class="ui-hint">Every seasonal version is reviewed by hand: first this emote, then the link on its own. The link is tied to this exact image.</p>
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if instant && !seasonal}
       <div class="keep" data-testid="keep-unlisted">
         <label class="keep-check" for="keep-{uid}">
           <input id="keep-{uid}" type="checkbox" data-testid="flag-keep-unlisted" bind:checked={keepUnlisted} disabled={busy} />
@@ -306,6 +379,8 @@
         <a class="keep-link" href="/guidelines#listing" target="_blank" rel="noopener">What gets approved for listing<span class="sr-only"> (opens in a new tab)</span></a>
       </div>
       <p class="ui-hint review-note" data-testid="review-note">{keepUnlisted ? 'You can ask for a public listing later from the emote’s page.' : `${forOther ? 'This account has' : 'You have'} instant approval: the public listing is approved on upload. Moderators still decide personal use.`}</p>
+    {:else if instant}
+      <p class="ui-hint review-note" data-testid="review-note">Seasonal versions skip instant approval: a moderator reviews this emote, then the link.</p>
     {:else}
       <p class="ui-hint review-note" data-testid="review-note">New uploads start unlisted and go to review. Moderators approve public listing and personal use separately.</p>
     {/if}
@@ -378,6 +453,20 @@
         {#if picked.height > 0 && picked.height < MIN_EMOTE_HEIGHT && !fileError}
           <p class="ui-hint" role="status" data-testid="small-note">This picture is only {picked.height} px tall. Emotes are shown from {MIN_EMOTE_HEIGHT} px, so it will look soft. You can still upload it.</p>
         {/if}
+        {#if seasonal && original && picked.width && !fileError}
+          <div class="compare" role="group" aria-label="How it shows in chat" data-testid="seasonal-compare">
+            <figure>
+              <span class="cmp-art">{#if ready(original)}<EmotePicture emote={original} shown={48} eager />{/if}</span>
+              <figcaption><b><bdi>{clean(original.name)}</bdi></b>Original</figcaption>
+            </figure>
+            <Icon name="arrow-right" size={16} />
+            <figure>
+              <span class="cmp-art"><img src={picked.url} alt="This upload" /></span>
+              <figcaption><b><bdi>{clean(original.name)}</bdi></b>{seasonName}</figcaption>
+            </figure>
+          </div>
+          <p class="ui-hint cmp-note">Once approved, it’s listed as the {seasonName} version of <bdi>{clean(original.name)}</bdi>.</p>
+        {/if}
         {#if picked.same.length}
           {@const line = sameFileLine(picked.same)}
           <p class="same" role="status">
@@ -428,6 +517,19 @@
   .keep-check strong { font-size: var(--t-ui, 14px); font-weight: 600; color: var(--text); }
   .keep-hint { font-size: var(--t-small); line-height: 1.45; color: var(--muted); }
   .keep-link { justify-self: start; margin: 0 0 4px 28px; font-size: var(--t-small); color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
+  .seasonal { display: grid; gap: 10px; padding: 4px 12px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+  .seasonal .extra { display: grid; gap: 12px; }
+  .seasonal .why, .seasonal p { margin: 0; }
+  .seasonal .why { padding-left: 28px; }
+  .compare { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; width: min(320px, 100%); padding: 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-card); }
+  .compare figure { margin: 0; display: grid; justify-items: center; gap: 4px; min-width: 0; font-size: var(--t-fine); color: var(--muted); }
+  .compare figcaption { display: grid; justify-items: center; min-width: 0; max-width: 100%; }
+  .compare figcaption b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+  .cmp-art { display: grid; place-items: center; height: 48px; }
+  .cmp-art :global(img), .cmp-art img { display: block; max-height: 48px; width: auto; max-width: 96px; object-fit: contain; }
+  .compare > :global(.icon) { color: var(--dim); }
+  .cmp-note { max-width: 40ch; }
   .quota { margin: 0; font-size: var(--t-small); color: var(--muted); }
   .end { display: grid; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
   .accept { display: flex; align-items: flex-start; gap: 10px; min-height: 40px; font-size: var(--t-small); font-weight: 500; color: var(--text); cursor: pointer; }

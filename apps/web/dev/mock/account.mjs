@@ -52,6 +52,9 @@ export const NOTES = [
   { id: '01JD8XNOTE0000000000000022', kind: 'subscription.gift_received', payload: JSON.stringify({ gift_id: 'G2', kind: 'YEAR', days: 365, ends_at: '2027-11-16T12:00:00.000Z', from: null }), createdAt: '2026-11-16T22:50:00.000Z', read: true },
   { id: '01JD8XNOTE0000000000000023', kind: 'subscription.gift_revoked', payload: JSON.stringify({ gift_id: 'G3', kind: 'MONTH' }), createdAt: '2026-11-16T22:45:00.000Z', read: true },
   { id: 'N2', kind: 'emote.failed', payload: JSON.stringify({ emote_id: MINE[9].id, name: MINE[9].name }), createdAt: '2026-11-16T21:30:00.000Z', read: false },
+  // Seasonal links you made (ADR 0063): one approved (ALL[32] is the Christmas version in mock/seasonal.mjs), one rejected.
+  { id: '01JD8XNOTE0000000000000031', kind: 'seasonal_link.approved', payload: JSON.stringify({ link_id: '01JD8XLNK00000000000000001', emote_id: ALL[32].id, name: ALL[32].name, season: 'christmas', reason: null }), createdAt: '2026-11-17T08:00:00.000Z', read: false },
+  { id: '01JD8XNOTE0000000000000032', kind: 'seasonal_link.rejected', payload: JSON.stringify({ link_id: '01JD8XLNK00000000000000009', emote_id: ALL[43].id, name: ALL[43].name, season: 'christmas', reason: 'Not a seasonal version of this emote.' }), createdAt: '2026-11-17T07:30:00.000Z', read: true },
   { id: 'N1', kind: 'emote.rejected', payload: JSON.stringify({ emote_id: MINE[2].id, name: MINE[2].name, reason: 'Looks like a copy of a well-known emote.' }), createdAt: '2026-11-16T21:00:00.000Z', read: false },
 ];
 NOTES.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

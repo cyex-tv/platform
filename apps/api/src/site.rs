@@ -411,6 +411,9 @@ pub const NOTIFICATION_KINDS: &[(&str, bool)] = &[
     ("emote.restored", false),
     // An import of your emotes from 7TV, BTTV or FFZ finished (ADR 0043).
     ("emote.import_finished", false),
+    // A seasonal version of yours was approved or rejected (ADR 0063).
+    ("seasonal_link.approved", false),
+    ("seasonal_link.rejected", false),
     ("editor.added", false),
     ("editor.changed", false),
     ("editor.removed", false),
