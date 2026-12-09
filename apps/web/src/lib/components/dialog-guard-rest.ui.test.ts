@@ -1,5 +1,5 @@
 // The form dialogs that ask "Discard your changes?" before closing with typed input: the delete
-// account confirmation, the shop item's gift login (a bare dialog) and the rename in a set.
+// account confirmation, the shop item's gift (who gets it) and the rename in a set.
 // Each: type, Escape asks, Keep editing keeps the text, Discard closes; untouched, Escape closes.
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,34 +73,28 @@ describe('delete account', () => {
   });
 });
 
-describe('shop item (a bare dialog)', () => {
+describe('gift a shop item', () => {
   const item = {
     id: '42', name: 'Winter pack', description: null, priceCents: 499, currency: 'EUR', paddlePriceId: null, badges: [], paints: [],
     activeFrom: null, activeTo: null, stockLimit: null, stockLeft: null, visible: true, sortOrder: 0, available: true, owned: false, deleted: false,
   } as unknown as ShopItemFieldsFragment;
 
-  it('the gift login asks, in place of the item footer', async () => {
-    const { default: ItemDialog } = await import('$lib/shop/ItemDialog.svelte');
-    const onclose = vi.fn();
-    render(ItemDialog, { item, gift: true, name: 'lumen_fox', signedIn: true, onclose });
+  it('asks once a name is typed in the search, and closes at once when untouched', async () => {
+    gqlMock.mockResolvedValue({ quickSearch: { users: [], emotes: [] } });
+    const { default: GiftItemDialog } = await import('$lib/shop/GiftItemDialog.svelte');
+    const { giftFor, openGift } = await import('$lib/shop/gift-item.svelte');
+    render(GiftItemDialog, { meId: 'me' });
+    openGift(item);
     const dialog = await waitFor(() => {
       const d = document.querySelector('dialog[open]');
       expect(d).toBeTruthy();
       return d as HTMLElement;
     });
     expect(esc(dialog)).toBe(false); // nothing typed: Escape is left to the browser
-    const field = dialog.querySelector<HTMLInputElement>('input.ui-input')!;
+    const field = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!;
     await fireEvent.input(field, { target: { value: 'quietoak' } });
-    expect(esc(dialog)).toBe(true);
-    await screen.findByText('Discard your changes?');
-    expect(dialog.className).toContain('asking-bare');
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Keep editing'));
-    await fireEvent.click(screen.getByRole('button', { name: 'Keep editing', hidden: true }));
-    expect(field.value).toBe('quietoak');
-    expect(esc(dialog)).toBe(true);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Discard', hidden: true }));
-    expect(isOpen(dialog)).toBe(false);
-    expect(onclose).toHaveBeenCalled();
+    await expectGuard(dialog, field, 'quietoak');
+    expect(giftFor.item).toBeNull();
   });
 });
 

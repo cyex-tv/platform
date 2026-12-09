@@ -1,87 +1,95 @@
 <script lang="ts">
-  // One item for sale, a cell of the shop's contact sheet (cells share hairlines, no gaps): the
-  // item drawn on your own name on a stage (the name large, then a chat line at real chat size),
-  // then its name, its price in mono, what it holds and how many are left. The whole cell is one
-  // link (/shop?item=<id>) that opens the item in the inspector on the right (or the dialog on
-  // narrow windows), so it opens in a new tab too. The open item is bold with an accent tick (no
-  // fill, no ring). Owned items say so with the accent tick.
-  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
+  // One item for sale, a cell of the shop's sheet (cells share hairlines, no gaps): the item large on
+  // your own name (ItemStage), its name and price, what it is, and under it the two things to do:
+  // Buy (straight to the payment window, no detour) and the gift button (who gets it, in a dialog).
+  // The stage and the text are one link (/shop?item=<id>) that opens the item in full in the panel
+  // on the right, or the dialog on narrow windows, and in a new tab too. Owned items say so in place
+  // of Buy; signed out, Buy and the gift ask to sign in and come back to the item.
+  import IconButton from '$lib/components/IconButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { clean } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
-  import { contentsText, isBundle, price, saleEndText, stockText } from './shop';
+  import { notify } from '$lib/tool/notices.svelte';
+  import { buy, flow } from './checkout.svelte';
+  import { openGift } from './gift-item.svelte';
+  import ItemStage from './ItemStage.svelte';
+  import { contentsText, kindText, price, saleEndText, stockText } from './shop';
 
   type Props = {
     item: ShopItemFieldsFragment;
     name: string;
+    signedIn: boolean;
     /** This item is the one open in the panel. */
     current?: boolean;
-    onopen: (item: ShopItemFieldsFragment, gift: boolean) => void;
+    onopen: (item: ShopItemFieldsFragment) => void;
   };
-  let { item, name, current = false, onopen }: Props = $props();
+  let { item, name, signedIn, current = false, onopen }: Props = $props();
 
   const stock = $derived(stockText(item));
   const ends = $derived(saleEndText(item));
   const soldOut = $derived(item.stockLeft === 0);
-  const badge = $derived(item.badges[0] ?? null);
-  const paint = $derived(item.paints[0] ?? null);
-  const kind = $derived(isBundle(item) ? 'Bundle' : item.paints.length ? 'Paint' : item.badges.length ? 'Badge' : 'Item');
+  const starting = $derived(flow.phase === 'starting' && flow.purchase?.itemId === item.id && !flow.purchase.gift);
+  const label = $derived(clean(item.name));
+  const back = $derived(`/signin?back=${encodeURIComponent(`/shop?item=${item.id}`)}`);
+
+  async function quick() {
+    const said = await buy({ itemId: item.id, itemName: item.name, gift: null, to: null });
+    if (said) notify(said, true);
+  }
 </script>
 
 <li class="cell" class:gone={soldOut} class:on={current}>
   <a class="hit" href="/shop?item={encodeURIComponent(item.id)}" aria-current={current ? 'true' : undefined} data-item={item.id}
-    onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); onopen(item, false); }}>
-    <span class="stage" aria-hidden="true">
-      <span class="big"><PaintedName {name} {paint} {badge} badgeSize={22} /></span>
-      <span class="chat"><PaintedName {name} {paint} {badge} /><span class="msg">: hi chat</span></span>
-      {#if item.badges.length && !item.paints.length && badge}
-        <span class="sizes">{#each [18, 36, 54] as s (s)}<BadgeIcon {badge} size={s} />{/each}</span>
-      {/if}
-    </span>
+    onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); onopen(item); }}>
+    <ItemStage badges={item.badges} paints={item.paints} {name} dim={soldOut} />
     <span class="info">
-      <span class="nm">{#if current}<Icon name="check" size={13} stroke={2.6} />{/if}<bdi>{clean(item.name)}</bdi></span>
+      <span class="nm">{#if current}<Icon name="check" size={13} stroke={2.6} />{/if}<bdi>{label}</bdi></span>
       <span class="price">{price(item.priceCents, item.currency)}</span>
     </span>
-    <span class="facts"><span class="kind">{kind}</span><span class="dot" aria-hidden="true">·</span><span>{contentsText(item)}</span></span>
-    <span class="state">
-      {#if item.owned}<span class="own"><Icon name="check" size={12} stroke={2.6} />Owned</span>
-      {:else if soldOut}<span class="mono">Sold out</span>
-      {:else if stock}<span class="mono" class:low={(item.stockLeft ?? 99) <= 10}>{stock}</span>
-      {:else}<span class="mono">Available</span>{/if}
-      {#if ends}<span class="mono">{ends}</span>{/if}
+    <span class="facts">
+      <span class="kind">{kindText(item)}</span><span class="dot" aria-hidden="true">·</span><span>{contentsText(item)}</span>
+      {#if stock && !soldOut}<span class="dot" aria-hidden="true">·</span><span class="mono" class:low={(item.stockLeft ?? 99) <= 10}>{stock}</span>{/if}
+      {#if ends}<span class="dot" aria-hidden="true">·</span><span class="mono">{ends}</span>{/if}
     </span>
   </a>
+  <div class="acts">
+    {#if !signedIn}
+      <a class="btn btn-s btn-primary go" href={back} aria-label="Sign in to buy {label}">Buy</a>
+      <IconButton icon="gift" label="Sign in to gift {label}" href={back} variant="outline" tip="top" />
+    {:else}
+      {#if item.owned}
+        <span class="own go"><Icon name="check" size={14} stroke={2.6} />Owned</span>
+      {:else if soldOut}
+        <span class="own go">Sold out</span>
+      {:else}
+        <button class="btn btn-s btn-primary go" type="button" disabled={!item.available || starting} aria-label="Buy {label} for {price(item.priceCents, item.currency)}" onclick={quick}>{starting ? 'Starting…' : 'Buy'}</button>
+      {/if}
+      <IconButton icon="gift" label="Gift {label}" variant="outline" tip="top" disabled={!item.available} onclick={() => openGift(item)} />
+    {/if}
+  </div>
 </li>
 
 <style>
   /* Hairlines right of and under every cell; the sheet draws the top and left ones. */
-  .cell { min-width: 0; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
-  .hit { display: grid; grid-template-rows: auto auto auto 1fr; height: 100%; min-width: 0; color: var(--text); text-decoration: none;
-    transition: background-color var(--fast); }
+  .cell { display: grid; grid-template-rows: 1fr auto; min-width: 0; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+  .hit { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; color: var(--text); text-decoration: none; transition: background-color var(--fast); }
   .hit:focus-visible { outline-offset: -2px; }
-  /* The stage: the page's own chat ground, the item at the size people see it. */
-  .stage { position: relative; display: grid; place-items: center; align-content: center; gap: 10px; height: 148px; padding: 20px 16px 14px;
-    border-bottom: 1px solid var(--border); overflow: hidden; }
-  .big { display: flex; max-width: 100%; min-width: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
-  .chat { display: flex; align-items: center; max-width: 100%; min-width: 0; font-size: 13px; font-weight: 700; }
-  .msg { flex: none; font-weight: 400; color: var(--muted); }
-  .sizes { display: flex; align-items: flex-end; gap: 12px; }
-  .info { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 14px 2px; }
-  .nm { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; font-size: var(--t-small); font-weight: 600; line-height: 1.35; }
+  .hit > :global(.stage) { border-bottom: 1px solid var(--border); }
+  .info { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; padding: 14px 16px 2px; }
+  .nm { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; font-size: var(--t-ui); font-weight: 600; line-height: 1.35; }
   .nm bdi { min-width: 0; overflow-wrap: anywhere; }
   .nm :global(svg) { flex: none; align-self: center; color: var(--accent-text); }
   .on .nm { font-weight: 700; }
-  .price { flex: none; font-family: var(--font-mono); font-size: var(--t-small); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; padding: 2px 14px 0; font-size: var(--t-fine); color: var(--muted); }
+  .price { flex: none; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .facts { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 2px 6px; min-width: 0; padding: 2px 16px 12px; font-size: var(--t-fine); color: var(--muted); }
   .kind { color: var(--text); font-weight: 600; }
   .dot { color: var(--dim); }
-  .state { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px 12px; padding: 6px 14px 12px; font-size: var(--t-fine); }
   .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--dim); }
   .low { color: var(--text); font-weight: 600; }
-  .own { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--text); }
+  .acts { display: flex; align-items: center; gap: 8px; padding: 0 16px 16px; }
+  .go { flex: 1; justify-content: center; }
+  .own { display: inline-flex; align-items: center; gap: 6px; height: var(--ctl-h); font-size: var(--t-small); font-weight: 600; color: var(--muted); }
   .own :global(svg) { color: var(--accent-text); }
-  .gone .stage { opacity: .55; }
   @media (hover: hover) {
     .hit:hover { background: var(--row-hover); }
   }

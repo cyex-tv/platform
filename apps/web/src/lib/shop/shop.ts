@@ -373,3 +373,8 @@ export function safeCheckoutUrl(u: string | null | undefined): string | null {
     return null;
   }
 }
+
+/** What an item is, in one word: Bundle, Paint, Badge (Item when it holds nothing yet). */
+export function kindText(i: { badges: readonly unknown[]; paints: readonly unknown[] }): string {
+  return isBundle(i) ? 'Bundle' : i.paints.length ? 'Paint' : i.badges.length ? 'Badge' : 'Item';
+}
