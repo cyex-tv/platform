@@ -99,6 +99,17 @@ describe('Confirm', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('a plain question uses the primary button, not the deletion tint', async () => {
+    const user = userEvent.setup();
+    render(Confirm, { label: 'Grant to 11', confirm: 'Click again to grant to 11 accounts', tone: 'plain' as const, onconfirm: vi.fn() });
+    await user.click(screen.getByRole('button', { name: 'Grant to 11' }));
+    const bubble = await screen.findByRole('alertdialog');
+    expect(bubble.classList.contains('plain')).toBe(true);
+    const yes = screen.getByRole('button', { name: 'Grant to 11 accounts' });
+    expect(yes.classList.contains('primary')).toBe(true);
+    expect(yes.classList.contains('danger')).toBe(false);
+  });
+
   it('moves focus to the action, Enter confirms', async () => {
     const user = userEvent.setup();
     const p = props();
