@@ -1,10 +1,11 @@
 <script lang="ts">
   // The activity rows of the profile's Activity section: an icon, a sentence with the emote's
   // picture and the names (paints drawn in the paint, sets and people as links), and when
-  // (ActivityWhen). On an account's own feed (`subject`) a line the account made itself doesn't
-  // repeat its name ("by …" only for its editors). The emote page has its own, shorter rows
+  // (ActivityWhen). Every line ends with who did it ("by …"), the account itself included. A paint
+  // or badge in a line opens its preview (CosmeticPreview). The emote page has its own, shorter rows
   // (EmoteActivityRows); the icons and the "by" rule are shared (activity-view.ts).
   import Icon from '$lib/components/Icon.svelte';
+  import CosmeticPreview from '$lib/cosmetics/CosmeticPreview.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, NO_LOOK, wantLooks, type Catalog } from '$lib/cosmetics/store.svelte';
   import EmotePicture from '$lib/components/EmotePicture.svelte';
@@ -15,8 +16,8 @@
   import { ICON, namesActor } from './activity-view';
 
   /** `pictures: false` drops the emote's picture from each row (the emote's own page already shows it). */
-  type Props = { items: ActivityItem[]; catalog?: Catalog | null; pictures?: boolean; subject?: string | null };
-  let { items, catalog = null, pictures = true, subject = null }: Props = $props();
+  type Props = { items: ActivityItem[]; catalog?: Catalog | null; pictures?: boolean };
+  let { items, catalog = null, pictures = true }: Props = $props();
 
   // Who did each change, in their paint and badge: the shared cosmetics cache, one batch per list.
   $effect(() => wantLooks(items.flatMap((i) => [i.actor?.id, i.editor?.id])));
@@ -32,19 +33,31 @@
   {#if i.set}<a href="/sets/{i.set.id}"><strong><bdi>{clean(i.set.name)}</bdi></strong></a>
   {:else}<strong><bdi>{clean(i.to ?? 'a set')}</bdi></strong>{/if}
 {/snippet}
-{#snippet paint(id: string | null | undefined, name: string | null | undefined)}
+{#snippet paint(i: ActivityItem, id: string | null | undefined, name: string | null | undefined)}
   {@const p = id ? catalog?.paints.get(id) : null}
-  {#if p}<strong><PaintedName name={p.name} paint={p} /></strong>{:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
+  {#if p}
+    <CosmeticPreview kind="paint" paint={p} name={clean(i.actor?.displayName ?? p.name)}>
+      {#snippet trigger(props)}<button class="cos" type="button" {...props} aria-label="Preview paint: {clean(p.name)}"><strong><PaintedName name={p.name} paint={p} /></strong></button>{/snippet}
+    </CosmeticPreview>
+  {:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
+{/snippet}
+{#snippet badge(i: ActivityItem, id: string | null | undefined, name: string | null | undefined)}
+  {@const b = id ? catalog?.badges.get(id) : null}
+  {#if b}
+    <CosmeticPreview kind="badge" badge={b} name={clean(i.actor?.displayName ?? b.name)}>
+      {#snippet trigger(props)}<button class="cos" type="button" {...props} aria-label="Preview badge: {clean(b.name)}"><strong><bdi>{clean(b.name)}</bdi></strong></button>{/snippet}
+    </CosmeticPreview>
+  {:else if name}<strong><bdi>{clean(name)}</bdi></strong>{:else}<strong>none</strong>{/if}
 {/snippet}
 {#snippet person(p: { id: string; displayName: string })}
   <a href="/users/{encodeURIComponent(p.id)}"><PaintedName name={p.displayName} paint={(looks[p.id] ?? NO_LOOK).paint} badge={(looks[p.id] ?? NO_LOOK).badge} color={looks[p.id]?.nameColor} badgeSize={16} /></a>
 {/snippet}
 {#snippet cosmetics(i: ActivityItem)}
   {#if i.paint && (i.paint.fromId !== i.paint.toId)}
-    Changed the paint from {@render paint(i.paint.fromId, i.paint.fromName)} to {@render paint(i.paint.toId, i.paint.toName)}{#if i.badge && i.badge.fromId !== i.badge.toId}, and the badge to <strong><bdi>{clean(i.badge.toName ?? 'none')}</bdi></strong>{/if}
+    Changed paint from {@render paint(i, i.paint.fromId, i.paint.fromName)} to {@render paint(i, i.paint.toId, i.paint.toName)}{#if i.badge && i.badge.fromId !== i.badge.toId}, and badge to {@render badge(i, i.badge.toId, i.badge.toName)}{/if}
   {:else if i.badge}
-    Changed the badge from <strong><bdi>{clean(i.badge.fromName ?? 'none')}</bdi></strong> to <strong><bdi>{clean(i.badge.toName ?? 'none')}</bdi></strong>
-  {:else}Changed the cosmetics{/if}
+    Changed badge from {@render badge(i, i.badge.fromId, i.badge.fromName)} to {@render badge(i, i.badge.toId, i.badge.toName)}
+  {:else}Changed cosmetics{/if}
 {/snippet}
 
 <ol class="feed">
@@ -63,7 +76,7 @@
           {:else if i.kind === 'editorAdded'}{#if i.editor}Added {@render person(i.editor)} as an editor{:else}Added an editor{/if}
           {:else if i.kind === 'editorRemoved'}{#if i.editor && i.actor?.id === i.editor.id}{@render person(i.editor)} stopped being an editor{:else if i.editor}Removed {@render person(i.editor)} as an editor{:else}Removed an editor{/if}
           {:else}Renamed the set <strong><bdi>{clean(i.from)}</bdi></strong> to <strong><bdi>{clean(i.to ?? i.set?.name)}</bdi></strong>{/if}
-          {#if i.actor && i.actor.id !== subject && namesActor(i, null)} by {@render person(i.actor)}{/if}
+          {#if i.actor && namesActor(i)} by {@render person(i.actor)}{/if}
         </span>
         <span class="when"><ActivityWhen at={i.at} /></span>
       </span>
@@ -80,6 +93,11 @@
   .line strong { font-weight: 600; color: var(--text); }
   .line a { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   li :global(.pic) { display: inline-block; height: 28px; width: auto; max-width: 64px; margin: 0 2px; vertical-align: middle; }
+  /* A paint or badge in a sentence: plain text that opens its preview. */
+  .cos { display: inline; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer;
+    text-decoration: underline dotted var(--border-strong); text-underline-offset: 3px; }
+  .cos:active { opacity: .6; transition: none; }
+  @media (hover: hover) { .cos:hover { text-decoration-color: currentColor; } }
   .when { font-size: var(--t-fine); color: var(--muted); }
   @media (hover: hover) { .line a:hover { text-decoration-color: currentColor; } }
 </style>

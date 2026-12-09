@@ -20,7 +20,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Section from '$lib/components/Section.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import { loadOwned, looks, NO_LOOK, wantLooks } from '$lib/cosmetics/store.svelte';
+  import { loadCatalog, loadOwned, looks, NO_LOOK, wantLooks, type Catalog } from '$lib/cosmetics/store.svelte';
   import { inbox, loadInbox } from '$lib/account/inbox.svelte';
   import NotificationRow from '$lib/account/NotificationRow.svelte';
   import { avifFailed, ready, src, stillAvif } from '$lib/emote';
@@ -43,6 +43,11 @@
   let library = $state<Tile<{ channels: Channel[]; sets: ProfileSet[] }>>(tile());
   let uploads = $state<Tile<MyEmotesQuery['myEmotes']>>(tile());
   let activity = $state<Tile<ActivityItem[]>>(tile());
+  // Paints and badges named in the activity open their preview; the catalog is only asked for when one is.
+  let catalog = $state<Catalog | null>(null);
+  $effect(() => {
+    if (!catalog && activity.data?.some((i) => i.kind === 'cosmetics')) loadCatalog().then((c) => (catalog = c), () => {});
+  });
   let editors = $state<Tile<{ account: { id: string; displayName: string } }[]>>(tile());
   let owned = $state<Tile<{ badges: number; paints: number }>>(tile());
   let karma = $state<Tile<KarmaFieldsFragment>>(tile());
@@ -177,7 +182,7 @@
     <Section title="Recent activity" id="ov-ac">
       {#snippet actions()}{@render more(sectionHref(accountId, 'activity'), 'See all')}{/snippet}
       {#if activity.data}
-        {#if activity.data.length}<div class="feed"><ActivityRows items={activity.data} subject={accountId} /></div>
+        {#if activity.data.length}<div class="feed"><ActivityRows items={activity.data} {catalog} /></div>
         {/if}
       {:else}{@render waiting(activity)}{/if}
     </Section>

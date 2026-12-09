@@ -18,11 +18,10 @@ export const ICON: Record<ActivityKind, IconName> = {
 };
 
 /**
- * Whether a line says who did it ("by <name>"): never for the viewer's own doing (it would read
- * "by" your own name), and never for an editor leaving on their own.
+ * Whether a line says who did it ("by <name>"): every line with an actor, the account's own and the
+ * viewer's own included, except an editor leaving on their own ("X stopped being an editor").
  */
-export function namesActor(i: Pick<ActivityItem, 'kind' | 'actor' | 'editor'>, viewerId: string | null | undefined): boolean {
+export function namesActor(i: Pick<ActivityItem, 'kind' | 'actor' | 'editor'>): boolean {
   if (!i.actor) return false;
-  if (viewerId && i.actor.id === viewerId) return false;
   return !(i.kind === 'editorRemoved' && i.actor.id === i.editor?.id);
 }
