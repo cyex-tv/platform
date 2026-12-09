@@ -15,6 +15,21 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-09-seasonal-emotes',
+    date: '2026-12-09',
+    title: 'Seasonal versions of emotes',
+    items: [
+      'An emote can now have holiday versions, like a Christmas or Halloween one. They show in the new Seasonal tab on its page.',
+      'Upload a picture as the seasonal version of an emote, or suggest one that is already on cyex.tv from the Seasonal tab. Your account needs to be 14 days old and in good standing.',
+      'A moderator checks every seasonal version by hand. If one isn’t accepted, your emote stays as it is and your standing is not affected.',
+      'Spot a wrong seasonal version? Report it from its tile.',
+    ],
+    staff: [
+      'Review has a Seasonal links tab: both pictures side by side on dark or light, how similar they are, and the emote’s family of copies. Below 70% a second moderator has to approve.',
+      'Admin has a Seasons page under Events to add seasons, set their days, give a year its own dates, and retire them.',
+    ],
+  },
+  {
     id: '2026-12-09-polish',
     date: '2026-12-09',
     title: 'Sorting, copying and a lot of polish',
