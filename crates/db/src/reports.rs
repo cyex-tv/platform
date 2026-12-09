@@ -243,14 +243,17 @@ pub async fn action_for_picture_content(
     Ok(done.rows_affected())
 }
 
-/// Reports filed by `reporter` since `since`, for the per-account limit.
+/// Reports filed by `reporter` since `since`, for the per-account limit: emote and picture reports
+/// and reports on seasonal links (ADR 0063) share it.
 pub async fn count_by_since(
     conn: &mut PgConnection,
     reporter: Uuid,
     since: DateTime<Utc>,
 ) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM reports WHERE reporter_id = $1 AND created_at >= $2",
+        "SELECT (SELECT count(*) FROM reports WHERE reporter_id = $1 AND created_at >= $2)
+              + (SELECT count(*) FROM seasonal_link_reports
+                  WHERE reporter_id = $1 AND created_at >= $2)",
     )
     .bind(reporter)
     .bind(since)

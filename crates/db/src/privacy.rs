@@ -200,6 +200,9 @@ pub async fn erase(conn: &mut PgConnection, account_id: Uuid) -> DbResult<()> {
         // Bug reports (ADR 0062) stay for staff, without who filed or holds them.
         "UPDATE bug_reports SET reporter_id = NULL WHERE reporter_id = $1",
         "UPDATE bug_reports SET assignee_id = NULL WHERE assignee_id = $1",
+        // Seasonal links (ADR 0063) stay, without who suggested or reported them.
+        "UPDATE seasonal_links SET created_by = NULL WHERE created_by = $1",
+        "UPDATE seasonal_link_reports SET reporter_id = NULL WHERE reporter_id = $1",
         "UPDATE emote_set_members SET added_by = NULL WHERE added_by = $1",
         // The memberships kept for restoring a deleted emote (7 days) forget who added them too.
         "UPDATE emote_deleted_members SET added_by = NULL WHERE added_by = $1",

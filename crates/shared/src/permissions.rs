@@ -189,6 +189,15 @@ pub const BUGS_VIEW: &str = "bugs.view";
 /// Assign bug reports and set their status and priority; also sees them (`bugs.view`). Audited.
 pub const BUGS_MANAGE: &str = "bugs.manage";
 
+// Seasonal emotes (ADR 0063). A migration gives `seasonal.review` to every role that names
+// `emotes.review`, and both to the built-in Admin role.
+
+/// The season list and its dates: add, rename and retire seasons, set each year's dates. Audited.
+pub const SEASONS_MANAGE: &str = "seasons.manage";
+/// Review seasonal links (approve, reject, change their season or original, keep a reported one)
+/// and group emotes into families. Audited.
+pub const SEASONAL_REVIEW: &str = "seasonal.review";
+
 // Everyday permissions (ADR 0010, amendment 2026/11/22). The built-in User role allows them, so
 // every account has them until a more senior role denies them (a "Muted" role, say).
 
@@ -284,6 +293,8 @@ pub const ALL: &[&str] = &[
     USERS_RESTRICT_BUG_REPORTS,
     BUGS_VIEW,
     BUGS_MANAGE,
+    SEASONS_MANAGE,
+    SEASONAL_REVIEW,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

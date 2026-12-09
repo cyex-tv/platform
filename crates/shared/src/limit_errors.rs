@@ -50,6 +50,13 @@ pub const LIMIT_ERRORS: &[LimitError] = &[
     l("too_many_pending", 409, "emotes waiting for review", ""),
     l("too_many_editors", 409, "editors an account can have", ""),
     l(
+        "too_many_seasonal_links",
+        409,
+        "pending seasonal links an account made, or links it made in 24 hours (ADR 0063)",
+        "",
+    ),
+    l("family_full", 409, "emotes one family holds (ADR 0063)", ""),
+    l(
         "too_many_uploads",
         409,
         "direct uploads open at once (neither finalized nor expired)",

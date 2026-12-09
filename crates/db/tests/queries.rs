@@ -2201,6 +2201,8 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("reports", "reporter_id", "set to NULL"),
         ("bug_reports", "reporter_id", "set to NULL"),
         ("bug_reports", "assignee_id", "set to NULL"),
+        ("seasonal_links", "created_by", "set to NULL"),
+        ("seasonal_link_reports", "reporter_id", "set to NULL"),
         ("oauth_states", "link_account_id", "deleted"),
         ("app_auth_codes", "account_id", "deleted"),
         ("idempotency_keys", "account_id", "deleted"),
@@ -2375,6 +2377,42 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
         ("staff_notes", "deleted_by", "who deleted a note"),
         ("emote_notes", "author_id", "who wrote a review note"),
         ("emote_notes", "deleted_by", "who deleted a review note"),
+        ("seasons", "created_by", "who added a season (ADR 0063)"),
+        (
+            "season_years",
+            "set_by",
+            "who set a season's dates for a year",
+        ),
+        (
+            "emote_families",
+            "created_by",
+            "who grouped emotes into a family",
+        ),
+        (
+            "emote_family_members",
+            "added_by",
+            "who added an emote to a family",
+        ),
+        (
+            "seasonal_links",
+            "first_reviewer_id",
+            "who gave a seasonal link its first approval",
+        ),
+        (
+            "seasonal_links",
+            "second_reviewer_id",
+            "who gave a seasonal link its second approval",
+        ),
+        (
+            "seasonal_links",
+            "decided_by",
+            "who approved or rejected a seasonal link",
+        ),
+        (
+            "seasonal_link_reports",
+            "resolved_by",
+            "who kept or rejected a reported seasonal link",
+        ),
         (
             "review_reasons",
             "updated_by",
