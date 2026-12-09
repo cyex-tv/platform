@@ -87,7 +87,7 @@
 
 <div class="seasonal" data-testid="seasonal-tab">
   <div class="top">
-    <p class="lead">Holiday versions of <bdi>{clean(e.name)}</bdi>. Every link is approved by hand, apart from the emote itself.</p>
+    <p class="lead">Holiday versions of <bdi>{clean(e.name)}</bdi>. A moderator checks every one by hand.</p>
     <div class="ask">
       {#if !signedIn}
         <a class="ui-btn secondary small" href={signInBack()}><Icon name="plus" size={14} />Sign in to suggest a version</a>
@@ -164,7 +164,7 @@
   .pic { display: grid; justify-items: center; gap: 2px; padding: 14px 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface);
     color: var(--text); text-align: center; transition: border-color var(--fast), background-color var(--fast); }
   .art { display: grid; place-items: center; height: 56px; margin-bottom: 6px; }
-  .art :global(img) { display: block; max-height: 52px; width: auto; max-width: 104px; object-fit: contain; }
+  .art :global(img) { display: block; height: 52px; width: auto; max-width: 104px; object-fit: contain; }
   .nm, .by { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nm { font-size: var(--t-ui); font-weight: 600; }
   .by { font-size: var(--t-fine); color: var(--muted); }

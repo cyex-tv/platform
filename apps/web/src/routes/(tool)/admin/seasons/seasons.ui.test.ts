@@ -79,7 +79,7 @@ describe('the seasons page', () => {
     expect(within(rows[2]).getByText('Moving')).toBeTruthy();
     expect(within(rows[2]).getByText('2027: 2027/02/06 to 2027/02/20')).toBeTruthy();
     expect(within(rows[3]).getByText('Retired')).toBeTruthy();
-    expect(screen.getByText('2 seasons, 1 retired')).toBeTruthy();
+    expect(screen.getByText('2 active, 1 retired')).toBeTruthy();
   });
 
   it('refuses without seasons.manage', () => {

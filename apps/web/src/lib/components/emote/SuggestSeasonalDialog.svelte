@@ -68,9 +68,9 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title="Suggest a seasonal version" titleId="{uid}-title" describedby="{uid}-lead" busy={sending} guard={!!version || !!query.trim()} class="suggest-seasonal" onsubmit={send}>
+<Dialog bind:this={dialog} title="Suggest a seasonal version" titleId="{uid}-title" describedby="{uid}-lead" busy={sending} guard={!!version || !!query.trim()} class="suggest-seasonal keeps-foot" onsubmit={send}>
   <div class="form" data-testid="suggest-seasonal">
-    <p class="lead" id="{uid}-lead">For an emote that is already on cyex.tv. The link goes to review on its own, and every one is approved by hand.</p>
+    <p class="lead" id="{uid}-lead">Pick an emote that is already on cyex.tv. A moderator checks the link before it shows here.</p>
     <div class="ui-field">
       <span class="ui-label" id="{uid}-orig">Original</span>
       <div class="picked" role="group" aria-labelledby="{uid}-orig">
@@ -84,7 +84,7 @@
         {#each open_ as s (s.id)}<option value={s.key}>{s.name}</option>{/each}
       </select>
     </div>
-    <EmotePicker bind:value={version} bind:query label="Seasonal version" placeholder="Search emotes on cyex.tv" exclude={[original.id]} disabled={sending} error={pickError}
+    <EmotePicker inline bind:value={version} bind:query label="Seasonal version" placeholder="Search emotes on cyex.tv" exclude={[original.id]} disabled={sending} error={pickError}
       onescape={() => dialog.requestClose()} />
     {#if waiting && version}
       <p class="note" role="status" data-testid="emote-in-review"><span class="ui-chip pending">Emote in review</span><span><bdi>{clean(version.name)}</bdi> isn’t approved yet. The link waits until it is, then a moderator reviews the link.</span></p>

@@ -364,7 +364,7 @@
                 {#each seasons as x (x.id)}<option value={x.key}>{x.name}</option>{/each}
               </select>
             </div>
-            <EmotePicker bind:value={original} bind:query={originalQuery} label="Version of" placeholder="Search the original, e.g. peepoHappy" disabled={busy} error={originalError} />
+            <EmotePicker inline bind:value={original} bind:query={originalQuery} label="Version of" placeholder="Search the original, e.g. peepoHappy" disabled={busy} error={originalError} />
             <p class="ui-hint">Every seasonal version is reviewed by hand: first this emote, then the link on its own. The link is tied to this exact image.</p>
           </div>
         {/if}
@@ -527,7 +527,7 @@
   .compare figcaption { display: grid; justify-items: center; min-width: 0; max-width: 100%; }
   .compare figcaption b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
   .cmp-art { display: grid; place-items: center; height: 48px; }
-  .cmp-art :global(img), .cmp-art img { display: block; max-height: 48px; width: auto; max-width: 96px; object-fit: contain; }
+  .cmp-art :global(img), .cmp-art img { display: block; height: 48px; width: auto; max-width: 96px; object-fit: contain; }
   .compare > :global(.icon) { color: var(--dim); }
   .cmp-note { max-width: 40ch; }
   .quota { margin: 0; font-size: var(--t-small); color: var(--muted); }

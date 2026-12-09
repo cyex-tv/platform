@@ -165,7 +165,7 @@
     {#snippet actions()}<a class="ui-btn secondary" href="/admin">Back to admin</a>{/snippet}
   </State>
 {:else}
-  <Bar title="Seasons" count={L.data ? `${count(live)} ${live === 1 ? 'season' : 'seasons'}${rows.length > live ? `, ${count(rows.length - live)} retired` : ''}` : null}>
+  <Bar title="Seasons" count={L.data ? (rows.length > live ? `${count(live)} active, ${count(rows.length - live)} retired` : `${count(live)} ${live === 1 ? 'season' : 'seasons'}`) : null}>
     {#snippet actions()}<button class="ui-btn primary small" type="button" onclick={() => open(null)}><Icon name="plus" size={15} />New season</button>{/snippet}
   </Bar>
 
@@ -222,9 +222,11 @@
         <div class="adm-lv">
           <span class="l" id="days-l">Every year<small>MM-DD, from and to</small></span>
           <span class="v">
-            <input class="ui-input mono day" bind:value={start} placeholder="MM-DD" inputmode="numeric" maxlength="5" aria-label="Starts on (MM-DD)" aria-invalid={errors.days ? 'true' : undefined} />
-            <span class="dim">to</span>
-            <input class="ui-input mono day" bind:value={end} placeholder="MM-DD" inputmode="numeric" maxlength="5" aria-label="Ends on (MM-DD)" aria-invalid={errors.days ? 'true' : undefined} />
+            <span class="days">
+              <input class="ui-input mono day" bind:value={start} placeholder="MM-DD" inputmode="numeric" maxlength="5" aria-label="Starts on (MM-DD)" aria-invalid={errors.days ? 'true' : undefined} />
+              <span class="dim">to</span>
+              <input class="ui-input mono day" bind:value={end} placeholder="MM-DD" inputmode="numeric" maxlength="5" aria-label="Ends on (MM-DD)" aria-invalid={errors.days ? 'true' : undefined} />
+            </span>
             {#if errors.days}<span class="ui-error" role="alert">{errors.days}</span>{/if}
           </span>
         </div>
@@ -272,7 +274,9 @@
   .sect { padding-top: 12px; border-top: 1px solid var(--border); }
   .ui-hint, .problem { margin: 0; }
   .problem { font-size: var(--t-small); color: var(--red); }
-  .day { width: 88px; flex: none; }
+  /* From, "to" and until stay on one line. */
+  .days { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+  .day { width: 72px; flex: none; }
   .adm-lv .v > .ui-input:not(.day) { flex: 1 1 180px; min-width: 0; }
   .adm-lv .v .ui-error { flex-basis: 100%; }
   .yrows { list-style: none; margin: 0; padding: 0; display: grid; }

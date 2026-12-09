@@ -205,6 +205,11 @@ html[data-input='touch'] .ui-switch::after { left: 7px; }
    footer with Save and Cancel stays in view at the bottom of that scroll. */
 .ui-dialog { max-height: calc(100dvh - 24px); overscroll-behavior: contain; }
 .ui-dialog footer { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--elevated); }
+/* A dialog never gets shorter while open (lib/shell/dialogs.ts). One whose content can shrink (a
+   results list that closes) takes `keeps-foot`, so the footer stays at the bottom, not above a gap. */
+.ui-dialog.keeps-foot[open], .ui-dialog.keeps-foot > form { display: flex; flex-direction: column; }
+.ui-dialog.keeps-foot > form, .ui-dialog.keeps-foot .body { flex: 1 0 auto; }
+.ui-dialog.keeps-foot .body { align-content: start; }
 
 @media (max-width: 639.98px) {
   .ui-row { flex-wrap: wrap; gap: 8px 24px; }

@@ -28,8 +28,11 @@
     query?: string;
     /** Escape with no list open: the dialog around it decides (it may ask first). */
     onescape?: () => void;
+    /** The results push the content below down instead of floating over it: for dialogs, whose
+     * scrolling body would cut a floating list off; the upload form's column too. */
+    inline?: boolean;
   };
-  let { value = $bindable(), label = 'Emote', placeholder = 'Search by emote name', exclude = [], disabled = false, error = null, query = $bindable(''), onescape }: Props = $props();
+  let { value = $bindable(), label = 'Emote', placeholder = 'Search by emote name', exclude = [], disabled = false, error = null, query = $bindable(''), onescape, inline = false }: Props = $props();
 
   const uid = $props.id();
   const listId = `${uid}-list`;
@@ -171,7 +174,7 @@
         {onkeydown}
       />
       {#if open}
-        <div class="list" id={listId} role="listbox" aria-label="Emotes" data-lenis-prevent>
+        <div class="list" class:inline id={listId} role="listbox" aria-label="Emotes" data-lenis-prevent>
           {#each emotes as e, i (e.id)}
             <!-- Mouse down is kept from blurring the field, so the click lands before the list goes. -->
             <div
@@ -218,6 +221,7 @@
   .anchor { position: relative; min-width: 0; }
   /* A popup under the field, over what follows it: nothing below moves when it opens or closes. */
   .list { position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 5; box-shadow: var(--shadow-pop); max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: var(--menu-pad); border: 1px solid var(--border-strong); border-radius: var(--radius-m); background: var(--surface); }
+  .list.inline { position: static; margin-top: 4px; box-shadow: none; }
   .row { display: flex; align-items: center; gap: 10px; min-height: var(--menu-row-art); padding: 2px var(--menu-row-pad); border-radius: var(--radius-btn); font-size: var(--menu-text); cursor: pointer; }
   /* The active row: bold; no fill, border or bar. */
   .row[aria-selected='true'] .name { font-weight: 700; }
