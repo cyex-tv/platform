@@ -274,6 +274,18 @@ pub const EXPORT_FORMAT: &str = "cyex.tv account export";
 /// 2: `favourite_emotes` is gone (favourites were removed).
 pub const EXPORT_VERSION: u32 = 2;
 
+/// The most rows the export keeps of a list that can grow without a cap (notifications, hidden
+/// lists): the newest ones. A list that was cut is named in the export's `truncated_lists`.
+pub const EXPORT_LIST_CAP: usize = 10_000;
+
+/// Keeps the first `EXPORT_LIST_CAP` of `rows` (fetched with one more than that); true when
+/// there were more.
+fn cap_list<T>(rows: &mut Vec<T>) -> bool {
+    let cut = rows.len() > EXPORT_LIST_CAP;
+    rows.truncate(EXPORT_LIST_CAP);
+    cut
+}
+
 fn to_json<T: serde::Serialize>(value: &T) -> ApiResult<Value> {
     serde_json::to_value(value).map_err(|err| {
         tracing::error!(error = %err, "export didn't serialize");
@@ -285,7 +297,7 @@ fn to_json<T: serde::Serialize>(value: &T) -> ApiResult<Value> {
 /// sessions (no tokens), channels, emotes in every state with their tags, sets with their emotes
 /// and editors, account editors both ways, cosmetics owned and shown, roles, reports filed,
 /// notifications, shop orders (bought and received), redeemed codes, profile pictures and
-/// upload stops on them, hidden lists and the account's own preferences (notification kinds off, pop-ups off, collection shown).
+/// upload stops on them, hidden lists (notifications and hidden lists: the newest 10.000 each, `truncated` says if any was cut) and the account's own preferences (notification kinds off, pop-ups off, collection shown).
 /// Website only
 /// (`website_only` with an app token). 5 an hour. Audited (`account.exported`, no content).
 pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
@@ -428,9 +440,15 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
             })
         })
         .collect();
-    let notes: Vec<Value> = notifications::all_for(&mut conn, account_id)
-        .await
-        .map_err(db_error)?
+    let mut truncated_lists: Vec<&str> = Vec::new();
+    let mut note_rows =
+        notifications::newest_for(&mut conn, account_id, EXPORT_LIST_CAP as i64 + 1)
+            .await
+            .map_err(db_error)?;
+    if cap_list(&mut note_rows) {
+        truncated_lists.push("notifications");
+    }
+    let notes: Vec<Value> = note_rows
         .into_iter()
         .map(|n| {
             json!({
@@ -450,9 +468,14 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
             cyex_tv_db::personal::List::HiddenCreators,
         ),
     ] {
-        let entries: Vec<Value> = cyex_tv_db::personal::all(&mut conn, list, account_id)
-            .await
-            .map_err(db_error)?
+        let mut rows =
+            cyex_tv_db::personal::newest(&mut conn, list, account_id, EXPORT_LIST_CAP as i64 + 1)
+                .await
+                .map_err(db_error)?;
+        if cap_list(&mut rows) {
+            truncated_lists.push(key);
+        }
+        let entries: Vec<Value> = rows
             .into_iter()
             .map(|e| json!({ "id": ids::to_text(e.id), "added_at": views::time(e.created_at) }))
             .collect();
@@ -501,6 +524,8 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
         "roles": role_names,
         "reports_filed": reports_out,
         "notifications": notes,
+        "truncated": !truncated_lists.is_empty(),
+        "truncated_lists": truncated_lists,
         "orders": orders_out,
         "subscription_gifts": gifts_out,
         "code_redemptions": redemptions_out,
@@ -808,6 +833,19 @@ pub fn set_slots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_lists_are_cut_to_the_cap_and_say_so() {
+        let mut fits: Vec<usize> = (0..EXPORT_LIST_CAP).collect();
+        assert!(!cap_list(&mut fits));
+        assert_eq!(fits.len(), EXPORT_LIST_CAP);
+        let mut over: Vec<usize> = (0..=EXPORT_LIST_CAP).collect();
+        assert!(cap_list(&mut over));
+        assert_eq!(over.len(), EXPORT_LIST_CAP);
+        // The kept rows are the first (newest) ones.
+        assert_eq!(over[0], 0);
+        assert_eq!(over[EXPORT_LIST_CAP - 1], EXPORT_LIST_CAP - 1);
+    }
 
     #[test]
     fn set_slots_name_the_next_step_while_subscribed() {

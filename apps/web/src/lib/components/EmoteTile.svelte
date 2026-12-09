@@ -15,6 +15,8 @@
     approvals?: { publicListing?: string; personalUse?: string } | null;
     /** The name it has in a set, when that differs from its own. */
     shownName?: string;
+    /** When it was added to the set shown (RFC 3339): the tooltip says "Added 3 days ago". */
+    addedAt?: string | null;
     /** Set on a deleted emote (only staff with `emotes.view_deleted` ever get one). */
     deleted?: { at: string } | null;
   };
@@ -60,7 +62,7 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { failed, isWide, ready, size } from '$lib/emote';
-  import { clean } from '$lib/format';
+  import { addedAgo, clean } from '$lib/format';
   import EmotePicture from './EmotePicture.svelte';
   import Icon from './Icon.svelte';
 
@@ -110,7 +112,9 @@
   const kinds = $derived(
     (labels ? [e.animated && 'animated', e.flags?.zeroWidth && 'zero-width', wide && 'wide'] : []).filter(Boolean) as string[],
   );
-  const title = $derived(owner && creator ? `${name} by ${owner}` : name);
+  const added = $derived(e.addedAt ? addedAgo(e.addedAt) : '');
+  const title = $derived((owner && creator ? `${name} by ${owner}` : name) + (added ? `
+${added}` : ''));
 </script>
 
 <a
@@ -178,7 +182,7 @@
     height: var(--art); margin-bottom: 8px; overflow: hidden; }
   .art :global(.pic) { grid-area: 1 / 1; display: block; width: calc(var(--art) * .8); height: calc(var(--art) * .8); min-width: 0; max-width: 100%; object-fit: contain; }
   .art :global(.pic.fade) { opacity: 0; }
-  .art :global(.pic:not(.fade)) { transition: opacity var(--dur-color); }
+  .art :global(.pic:not(.fade)) { transition: opacity var(--fast); }
   /* The rank: plain tabular text on the tile's ground; the top three in the accent. */
   .rank { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius);
     background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }

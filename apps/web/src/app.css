@@ -22,6 +22,15 @@ button, .btn, summary, [role='button'], [role='radio'], [role='menuitem'], .chip
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 kbd { font: inherit; }
 
+/* Menus: the one recipe for a floating menu and its rows (tokens.css, --menu-*): 28px rows of 13px text, 8px sides,
+   4px around, 3px corners; fingers get 44px. Components add only what is theirs (danger, icons, find fields). */
+.ui-menu { padding: var(--menu-pad); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated);
+  box-shadow: var(--shadow-pop); color: var(--text); }
+.ui-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border: 0;
+  border-radius: var(--radius); background: none; color: var(--text); font: inherit; font-size: var(--menu-text); line-height: 1.2; text-align: left;
+  text-decoration: none; cursor: pointer; }
+html[data-input='touch'] .ui-menu-item { min-height: var(--menu-row-touch); font-size: var(--t-nav); }
+
 .skip { position: fixed; left: 12px; top: -60px; z-index: var(--z-skip); padding: 10px 16px;
   background: var(--text); color: var(--bg); border-radius: var(--radius-btn); font-size: var(--t-ui); }
 .skip:focus { top: 12px; }
@@ -31,8 +40,8 @@ kbd { font: inherit; }
   height: 48px; padding: 0 20px; border-radius: var(--radius-btn);
   font: inherit; font-size: var(--t-ui); font-weight: 500; letter-spacing: -.005em; white-space: nowrap;
   border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); cursor: pointer;
-  transition: background-color var(--dur-hover), border-color var(--dur-hover),
-    box-shadow var(--dur-hover), filter var(--dur-hover), transform var(--dur-press) ease-out; }
+  transition: background-color var(--fast), border-color var(--fast),
+    box-shadow var(--fast), filter var(--fast), transform var(--dur-press) ease-out; }
 .btn:active { transform: scale(var(--press)); }
 /* One rule for the primary's glow: a page's one main action (.btn-primary) has it, as cyex-web allows;
    the dense tools' .ui-btn.primary (tool.css) and the header's Upload (AppHeader) are flat by design. */
@@ -87,7 +96,7 @@ kbd { font: inherit; }
 /* Fields */
 .input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: var(--radius-btn);
   border: 1px solid var(--field-border); background: var(--surface); color: var(--text);
-  font: inherit; font-size: 16px; transition: border-color var(--dur-hover); }
+  font: inherit; font-size: 16px; transition: border-color var(--fast); }
 .input::placeholder { color: var(--muted); }
 @media (hover: hover) { .input:hover { border-color: var(--muted); } }
 .input:focus-visible { border-color: var(--field-border); }

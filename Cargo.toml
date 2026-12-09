@@ -82,3 +82,62 @@ strip = "debuginfo"
 # rav1e (animated AVIF) is far too slow unoptimised for the tests that transcode animations.
 [profile.dev.package.rav1e]
 opt-level = 3
+
+# Line numbers in backtraces are enough here; full debuginfo only slows the compile and the link.
+[profile.dev]
+debug = "line-tables-only"
+
+# The image codecs run on every upload test; unoptimised they are many times slower.
+[profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.gif]
+opt-level = 2
+
+[profile.dev.package.weezl]
+opt-level = 2
+
+[profile.dev.package."zune-jpeg"]
+opt-level = 2
+
+[profile.dev.package."zune-core"]
+opt-level = 2
+
+[profile.dev.package."image-webp"]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
+[profile.dev.package.ravif]
+opt-level = 2
+
+[profile.dev.package.v_frame]
+opt-level = 2
+
+[profile.dev.package."av1-grain"]
+opt-level = 2
+
+[profile.dev.package."avif-serialize"]
+opt-level = 2
+
+[profile.dev.package.rgb]
+opt-level = 2
+
+[profile.dev.package.imgref]
+opt-level = 2
+
+[profile.dev.package.moxcms]
+opt-level = 2

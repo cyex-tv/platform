@@ -20,6 +20,7 @@
   import { clean, count } from '$lib/format';
   import type { AccountsByLoginQuery, CosmeticKind } from '$lib/gql/graphql';
   import { ACCOUNTS_BY_LOGIN, ALL_ROLES, ASSIGN_ROLE, GRANT_COSMETIC } from '$lib/queries';
+  import Confirm from '$lib/tool/Confirm.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Split from '$lib/admin/ui/Split.svelte';
@@ -29,6 +30,8 @@
   import { ApiError } from '$lib/api';
 
   type What = 'BADGE' | 'PAINT' | 'ROLE';
+  /** Granting to more accounts than this asks once more, naming the count. */
+  const ASK_ABOVE = 10;
   const mayCosmetics = can('cosmetics.grant');
   const mayRoles = can('roles.assign') || can('roles.manage');
   let what = $state<What>(mayCosmetics ? 'BADGE' : 'ROLE');
@@ -271,10 +274,21 @@
           <p class="ui-hint">{#if matched.length}{clean(itemName) || 'Nothing selected'} will be granted to {count(matched.length)} {matched.length === 1 ? 'account' : 'accounts'}.{:else}No eligible accounts.{/if}</p>
         {/if}
         <div class="adm-acts">
-          <button class="ui-btn primary" type="button" onclick={give}
-            disabled={!rows || !!running || stale || !matched.length || !item}>
-            Grant to {count(matched.length)}
-          </button>
+          {#if matched.length > ASK_ABOVE}
+            <Confirm tone="plain" label="Grant to {count(matched.length)}" confirm="Click again to grant to {count(matched.length)} accounts" onconfirm={give}>
+              {#snippet trigger(props)}
+                <button class="ui-btn primary" type="button" {...props}
+                  disabled={!rows || !!running || stale || !item}>
+                  Grant to {count(matched.length)}
+                </button>
+              {/snippet}
+            </Confirm>
+          {:else}
+            <button class="ui-btn primary" type="button" onclick={give}
+              disabled={!rows || !!running || stale || !matched.length || !item}>
+              Grant to {count(matched.length)}
+            </button>
+          {/if}
         </div>
       </section>
     </div>

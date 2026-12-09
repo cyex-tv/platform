@@ -29,13 +29,13 @@ describe('owner-steps Cloudflare CSP rule', () => {
   const listed = new Set([...expression.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
 
   it('finds the prerendered pages', () => {
-    expect(prerenderedPages()).toEqual(expect.arrayContaining(['/developers', '/help', '/guidelines', '/changelog', '/download']));
+    expect(prerenderedPages()).toEqual(expect.arrayContaining(['/', '/developers', '/help', '/guidelines', '/changelog', '/download', '/terms', '/privacy', '/takedowns']));
   });
 
   it('lists every prerendered page, with and without a trailing slash', () => {
     for (const path of prerenderedPages()) {
       expect(listed, path).toContain(path);
-      expect(listed, path + '/').toContain(path + '/');
+      if (path !== '/') expect(listed, path + '/').toContain(path + '/');
     }
   });
 });

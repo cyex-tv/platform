@@ -15,6 +15,21 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-09-pause-emotes',
+    date: '2026-12-09',
+    title: 'Pause animated emotes, and a random pick',
+    items: [
+      'Settings → Appearance → Motion can pause animated emotes: they stay still until you hover or focus them.',
+      'The shuffle button on the emote search opens a random emote.',
+      'Set pages show how long ago each emote was added when you hover it.',
+      'The docs have a short guide for chat bot commands.',
+      'Activity reads more casually and names who made each change, like “Changed paint from Sample Sunset to Sample Aurora by lumen_fox”, and the paint or badge names open a preview.',
+      'Pages for emotes, sets, events and users that don’t exist now show a proper not-found page.',
+      'The Shop link is in the header when you are signed out too, and menus share one size everywhere.',
+    ],
+    staff: ['Granting a cosmetic to more than 10 accounts at once asks to confirm first.'],
+  },
+  {
     id: '2026-12-09-polish',
     date: '2026-12-09',
     title: 'Sorting, copying and a lot of polish',

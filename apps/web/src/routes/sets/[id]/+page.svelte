@@ -108,7 +108,7 @@
     limit = STEP;
   });
   const drawn = $derived(shown.slice(0, limit));
-  const cards = $derived(drawn.map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined })));
+  const cards = $derived(drawn.map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, addedAt: m.addedAt })));
 
   // ---- Its editors: the API answers the owner, the set's editors and staff; anyone else sees no block.
   let editors = $state<{ id: string; list: SetEditorsQuery['setEditors'] } | null>(null);

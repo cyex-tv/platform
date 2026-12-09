@@ -114,6 +114,24 @@ pub async fn count(conn: &mut PgConnection, list: List, account_id: Uuid) -> DbR
     .await?)
 }
 
+/// The latest `limit` entries of the list, the latest added first.
+pub async fn newest(
+    conn: &mut PgConnection,
+    list: List,
+    account_id: Uuid,
+    limit: i64,
+) -> DbResult<Vec<Entry>> {
+    let (table, column) = (list.table(), list.column());
+    Ok(sqlx::query_as(&format!(
+        "SELECT {column} AS id, created_at FROM {table} WHERE account_id = $1
+         ORDER BY created_at DESC, {column} DESC LIMIT $2"
+    ))
+    .bind(account_id)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// The whole list, the latest added first.
 pub async fn all(conn: &mut PgConnection, list: List, account_id: Uuid) -> DbResult<Vec<Entry>> {
     let (table, column) = (list.table(), list.column());

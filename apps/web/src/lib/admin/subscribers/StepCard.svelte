@@ -86,7 +86,7 @@
 </article>
 
 <style>
-  .card { min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-card, var(--radius)); background: var(--surface); display: grid; gap: 6px; transition: box-shadow var(--dur-hover, .15s), border-color var(--dur-hover, .15s); }
+  .card { min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-card, var(--radius)); background: var(--surface); display: grid; gap: 6px; transition: box-shadow var(--fast), border-color var(--fast); }
   .card.marked { border-color: var(--accent-border); box-shadow: 0 0 0 1px var(--accent-border), 0 0 0 4px var(--accent-wash); }
   .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; min-height: var(--ctl-s, 32px); }
   .months { margin: 0; font-size: var(--t-ui); font-weight: 600; line-height: 1.3; min-width: 8.5em; }

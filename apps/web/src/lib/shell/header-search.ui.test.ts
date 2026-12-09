@@ -214,3 +214,20 @@ describe('HeaderSearch deleted emotes', () => {
     localStorage.removeItem('cyex.search.deleted');
   });
 });
+
+describe('HeaderSearch with "Pause animated emotes"', () => {
+  it('shows an animated result as its still frame', async () => {
+    const { pauseEmotes } = await import('./pause-emotes.svelte');
+    const files = ['1x.webp', '1x_static.webp', '2x.webp', '2x_static.webp'].map((name) => ({ name, width: 28, height: 28, isStatic: name.includes('_static') }));
+    gql.mockResolvedValue({ quickSearch: { emotes: [{ ...emote('E1', 'Pog'), host: 'https://cdn.example.com/emote/E1', animated: true, files }, emote('E2', 'PogChamp')], users: [person] } });
+    pauseEmotes.on = true;
+    try {
+      await search(userEvent.setup());
+      const img = screen.getAllByRole('option')[0].querySelector('img')!;
+      expect(img.getAttribute('src')).toMatch(/_static\./);
+    } finally {
+      pauseEmotes.on = false;
+      cleanup();
+    }
+  });
+});

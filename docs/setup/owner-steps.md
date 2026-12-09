@@ -149,7 +149,7 @@ and the GraphQL `limits` query show what a running api enforces, so check them a
 
 The website's Node server sets its security headers and a Content-Security-Policy on every page
 it renders. Prerendered pages are files the server sends as they are, without that code: today
-`/developers` (the API docs), `/help`, `/guidelines`, `/changelog` and `/download`. They carry their script policy in a `<meta>` tag, but a
+`/` (the front page), `/developers` (the API docs), `/help`, `/guidelines`, `/changelog`, `/download`, `/terms`, `/privacy` and `/takedowns`. They carry their script policy in a `<meta>` tag, but a
 `<meta>` policy can't say `frame-ancestors`, and the other headers aren't there at all. These two
 rules add them at Cloudflare. Nothing here touches cyex.app, api.cyex.tv or cdn.cyex.tv.
 
@@ -179,7 +179,7 @@ Only for the prerendered paths: **Set** replaces a header, and on every other pa
 replace the server's full policy (with its per-request nonce) with this short one.
 - Custom filter expression:
   ```
-  (http.host eq "cyex.tv" and http.request.uri.path in {"/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/download" "/download/"})
+  (http.host eq "cyex.tv" and http.request.uri.path in {"/" "/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/download" "/download/" "/terms" "/terms/" "/privacy" "/privacy/" "/takedowns" "/takedowns/"})
   ```
 - Then, operation **Set static**:
 
@@ -195,7 +195,7 @@ replace the server's full policy (with its per-request nonce) with this short on
 ## 3. Check
 ```
 curl -sI https://cyex.tv/developers | grep -iE "content-security|x-frame|nosniff|referrer|permissions|strict-transport"
-curl -sI https://cyex.tv/ | grep -i content-security
+curl -sI https://cyex.tv/search | grep -i content-security
 ```
 The first shows all six headers. The second still shows the long policy with
 `script-src 'self' 'sha256-…' … 'nonce-…'` and `frame-ancestors 'none'` at the end, which means
@@ -447,7 +447,7 @@ replaces the value, it does not add a second one).
 Prerendered pages are static files the website's Node server sends without its header code, so
 the rule "cyex.tv CSP for prerendered pages" from the 2026/11/17 steps must list every one of
 them. The web app prerenders exactly these pages today (`export const prerender = true` in
-`apps/web/src/routes/`): `/developers`, `/help`, `/guidelines`, `/changelog`, `/download`.
+`apps/web/src/routes/`): `/`, `/developers`, `/help`, `/guidelines`, `/changelog`, `/download`, `/terms`, `/privacy`, `/takedowns`.
 (`/developers/groups/<id>.json` is prerendered too, but it is JSON, not a page; it gets
 `nosniff` and the other headers from the rule "cyex.tv security headers".) The test
 `apps/web/src/prerender-doc.test.ts` reads the expression of rule 2 above and fails when a
@@ -456,7 +456,7 @@ prerendered page is missing from it.
 Open the existing rule: `cyex.tv` zone → Rules → Overview → "cyex.tv CSP for prerendered pages"
 → Edit → Edit expression, and make the whole expression this:
 ```
-(http.host eq "cyex.tv" and http.request.uri.path in {"/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/download" "/download/"})
+(http.host eq "cyex.tv" and http.request.uri.path in {"/" "/developers" "/developers/" "/help" "/help/" "/guidelines" "/guidelines/" "/changelog" "/changelog/" "/download" "/download/" "/terms" "/terms/" "/privacy" "/privacy/" "/takedowns" "/takedowns/"})
 ```
 - Then (unchanged): operation **Set static**, header `Content-Security-Policy`, value
   `frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`.
@@ -468,13 +468,14 @@ Open the existing rule: `cyex.tv` zone → Rules → Overview → "cyex.tv CSP f
 
 Check every page, and one that is not prerendered:
 ```
-for p in developers help guidelines changelog download; do
+for p in developers help guidelines changelog download terms privacy takedowns; do
   printf "%s: " "$p"; curl -sI "https://cyex.tv/$p" | grep -ic "frame-ancestors 'none'"
 done
 curl -sI https://cyex.tv/help/ | grep -i "content-security-policy"
-curl -sI https://cyex.tv/ | grep -i "content-security-policy"
+curl -sI https://cyex.tv/ | grep -ic "frame-ancestors 'none'"
+curl -sI https://cyex.tv/search | grep -i "content-security-policy"
 ```
-Each page prints `1`. The last request (`/`) shows the long policy with `nonce-…`, not the
+Each page prints `1`, and so does `/`. The last request (`/search`) shows the long policy with `nonce-…`, not the
 short one above.
 
 ## 2026/11/26: Panchang is fetched at build time

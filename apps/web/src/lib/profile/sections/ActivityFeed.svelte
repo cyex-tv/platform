@@ -238,7 +238,7 @@
     <State title="No activity yet.">Changes to sets, emotes, cosmetics, and editors appear here.</State>
   {/if}
 {:else}
-  <div class="rows" class:dim={busy} bind:this={top}><ActivityRows {items} {catalog} subject={accountId} /></div>
+  <div class="rows" class:dim={busy} bind:this={top}><ActivityRows {items} {catalog} /></div>
   {#if problem}<RetryNote onretry={() => show(shownPage)}>{problem}</RetryNote>{/if}
   <div class="foot">
     {#if capped}<p class="ui-hint end">Showing the latest 100 changes. Older changes aren’t shown.</p>

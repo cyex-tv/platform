@@ -54,7 +54,7 @@
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   li { display: grid; min-width: 0; }
   .box { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); min-width: 0; min-height: 232px; border: 1px solid var(--border); border-radius: var(--radius-card);
-    background: var(--surface); color: var(--text); text-decoration: none; overflow: hidden; transition: border-color var(--dur-hover), background-color var(--dur-hover); }
+    background: var(--surface); color: var(--text); text-decoration: none; overflow: hidden; transition: border-color var(--fast), background-color var(--fast); }
   /* The stage: the piece on the page's ground, under a soft pool of the accent's light. */
   .stage { position: relative; display: block; min-height: 200px; border-right: 1px solid var(--border);
     background: radial-gradient(60% 55% at 50% 52%, var(--accent-wash), transparent 70%), var(--bg); }

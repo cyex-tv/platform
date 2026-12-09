@@ -2,8 +2,12 @@ name: ci
 
 on:
   pull_request:
+    # `labeled` so adding the `scale` or `load` label starts the load job.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  # Manual run from the Actions tab; everything runs, including the load tests.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,28 +18,78 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Keep the toolchain inputs below in step with rust-toolchain.toml (and the Dockerfile's rust image).
 
 jobs:
+  # Which halves of the repo a change touches. Pushes to main and manual runs run everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.f.outputs.rust || steps.all.outputs.rust }}
+      web: ${{ steps.f.outputs.web || steps.all.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+      - uses: dorny/paths-filter@v3
+        id: f
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            rust:
+              - 'apps/api/**'
+              - 'apps/events/**'
+              - 'apps/worker/**'
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'rustfmt.toml'
+              - 'deny.toml'
+              - 'Dockerfile'
+              - '.dockerignore'
+              - 'schema/**'
+              - 'openapi/**'
+              - '.github/workflows/**'
+            web:
+              - 'apps/web/**'
+              - 'schema/**'
+              - 'openapi/**'
+              - '.github/workflows/**'
+      - name: Everything, off a pull request
+        if: github.event_name != 'pull_request'
+        id: all
+        run: |
+          echo "rust=true" >> "$GITHUB_OUTPUT"
+          echo "web=true" >> "$GITHUB_OUTPUT"
+
   fmt:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.98.1
           components: rustfmt
       - run: cargo fmt --all --check
 
   clippy:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.98.1
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # A hung test fails the job instead of holding a runner for six hours.
     timeout-minutes: 35
@@ -74,13 +128,22 @@ jobs:
           done
           docker logs s3
           exit 1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
 
   # Phase 5's load tests (PLAN.md): 5000 event WebSocket connections and 2000 GraphQL
   # subscriptions, ten topics each.
   load:
+    needs: changes
+    # Heavy: on main, on a manual run, or on a PR labelled `scale` or `load`.
+    if: >-
+      needs.changes.outputs.rust == 'true' && (
+      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'scale') ||
+      contains(github.event.pull_request.labels.*.name, 'load'))
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -100,7 +163,9 @@ jobs:
       CYEX_TV_TEST_DATABASE_URL: postgres://cyextv:ci-only@localhost:5432/cyextv
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
       - uses: Swatinem/rust-cache@v2
       - name: Run the load test
         run: |
@@ -112,13 +177,15 @@ jobs:
           cargo test --release -p cyex-tv-api --test gql_load -- --ignored --nocapture
       # The hot reads at a larger deployment's size (100k emotes, 50k accounts, 20k channels):
       # each one's time with the old query and without the scale indexes, then as it is now.
-      # Seeding takes about ten minutes, so it runs on main and on PRs labelled `scale`.
+      # Seeding takes about ten minutes, so it runs on main, on manual runs and on PRs labelled `scale`.
       - name: Time the hot reads at full scale
-        if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'scale')
+        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'scale')
         run: cargo test --release -p cyex-tv-db --test scale -- --ignored --nocapture
 
   # Phase 9: the service images build, and each binary in them runs.
   images:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -147,6 +214,8 @@ jobs:
 
   # The website (Phase 6): generated GraphQL types current, type check, unit tests, build.
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -173,10 +242,14 @@ jobs:
       - run: npm run build
 
   build:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --release
       # When a dependency change leaves Cargo.lock behind, keep the resolved one so it can be committed.
@@ -187,10 +260,14 @@ jobs:
           path: Cargo.lock
 
   contract:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
       - uses: Swatinem/rust-cache@v2
       - name: Generate the GraphQL SDL and the OpenAPI spec
         run: |
@@ -213,6 +290,8 @@ jobs:
             openapi/openapi.json
 
   deny:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -126,8 +126,6 @@
   --base: .2s;    /* things that appear */
   --slow: .36s;   /* things that travel */
   --dur-press: .1s;
-  --dur-color: .2s;
-  --dur-hover: .25s;
   --dur-move: .25s;
   --dur-theme: .32s; /* web: the theme cross-fade (cyex-design); the tool pages use .15s */
   --dur-reveal: .9s;
@@ -145,7 +143,6 @@
      --menu-text; the touch height only applies while a finger is the pointer in use
      (html[data-input='touch'], lib/shell/input.ts), not by what the device says it has. */
   --menu-row: 28px;        /* a row of text, with or without a 14-16px icon or a checkbox */
-  --menu-row-nav: 30px;    /* the account menu's links (14px text) */
   --menu-row-art: 36px;    /* a row with a picture or two lines (search results, people) */
   --menu-row-touch: 44px;  /* fingers */
   --menu-row-pad: 8px;     /* a row's side padding */

@@ -36,6 +36,23 @@ export function date(iso: string): string {
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
 }
 
+/** Calendar days from the local day of `iso` to the local day of `now` (0 = today). NaN for a bad time. */
+function daysSince(iso: string, now: number): number {
+  const d = new Date(iso);
+  const n = new Date(now);
+  return Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) / 86_400_000);
+}
+
+/** When something was added, for a tooltip: "Added today", "Added yesterday", "Added 12 days ago", and after 60 days "Added 2026/09/30". '' for a bad time. */
+export function addedAgo(iso: string, now = Date.now()): string {
+  const days = daysSince(iso, now);
+  if (Number.isNaN(days)) return '';
+  if (days < 1) return 'Added today';
+  if (days === 1) return 'Added yesterday';
+  if (days <= 60) return `Added ${count(days)} days ago`;
+  return `Added ${date(iso)}`;
+}
+
 /** An RFC 3339 time as `22:40` (the time of day alone), in the reader's time zone, 24-hour. */
 export function clock(iso: string): string {
   const d = new Date(iso);

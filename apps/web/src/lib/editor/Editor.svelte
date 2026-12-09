@@ -266,7 +266,7 @@
   .hist, .files { display: flex; align-items: center; gap: 2px; }
   .files { gap: 4px; }
   .tb { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer;
-    transition: color var(--dur-color), background-color var(--dur-color); }
+    transition: color var(--fast), background-color var(--fast); }
   .tb:disabled { opacity: .4; cursor: not-allowed; }
   .tb:active:not(:disabled) { transform: scale(var(--press)); }
   .tb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -282,7 +282,7 @@
   .rail { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0; border-right: 1px solid var(--border); background: var(--surface); }
   .sep { width: 24px; height: 1px; margin: 4px 0; background: var(--border); }
   .tool { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted); cursor: pointer;
-    transition: color var(--dur-color), background-color var(--dur-color), transform var(--dur-press) ease-out; }
+    transition: color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
   /* Picked: the accent icon, no fill (the site's selected-state rule). */
   .tool[aria-pressed='true'] { color: var(--accent-text); }
   .tool:active { transform: scale(var(--press)); }

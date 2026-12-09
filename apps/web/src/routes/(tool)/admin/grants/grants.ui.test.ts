@@ -21,7 +21,7 @@ vi.mock('$lib/api', async (orig) => ({
     calls.push({ op, vars });
     switch (op) {
       case 'AccountsByLogin':
-        return { accountsByLogin: (vars.logins as string[]).map((login) => (login.includes('ghost') ? { login, account: null, problem: 'NOT_FOUND' } : { login, account: acct('A1', 'nora_byte'), problem: null })) };
+        return { accountsByLogin: (vars.logins as string[]).map((login) => (login.includes('ghost') ? { login, account: null, problem: 'NOT_FOUND' } : { login, account: acct(`A-${login.replace(/^\w+:/, '')}`, login.replace(/^\w+:/, '')), problem: null })) };
       case 'AllRoles': return { roles: [] };
       default: return {};
     }
@@ -61,5 +61,29 @@ describe('bulk grant', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Check logins' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Enter at least one login.');
     expect(calls.some((c) => c.op === 'AccountsByLogin')).toBe(false);
+  });
+
+  const grantTo = async (n: number) => {
+    render(Page);
+    const box = await screen.findByRole('textbox', { name: /Logins/ });
+    await fireEvent.input(box, { target: { value: Array.from({ length: n }, (_, i) => `user${i}`).join('\n') } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Check logins' }));
+    const panel = await screen.findByRole('complementary', { name: 'Summary' });
+    return within(panel).findByRole('button', { name: `Grant to ${n}` });
+  };
+  const grants = () => calls.filter((c) => c.op === 'GrantCosmetic').length;
+
+  it('grants to ten accounts or fewer with one click', async () => {
+    await fireEvent.click(await grantTo(10));
+    await waitFor(() => expect(grants()).toBe(10));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('asks once more, naming the count, above ten', async () => {
+    await fireEvent.click(await grantTo(11));
+    expect(grants()).toBe(0);
+    const ask = await screen.findByRole('alertdialog');
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Grant to 11 accounts' }));
+    await waitFor(() => expect(grants()).toBe(11));
   });
 });

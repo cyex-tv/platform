@@ -1,6 +1,6 @@
 // What the emote page asks for besides the emote itself. Both are best-effort: a failure hides
 // the part that needed them instead of failing the page.
-import { gql } from '$lib/api';
+import { gqlRead } from '$lib/gql-read';
 import { EMOTE_CHANNEL_USES, EMOTE_TRENDING, SEARCH_BY_OWNER } from '$lib/queries';
 import { CHANNEL_PAGE, type EmoteChannel, type PageEmote } from './emote-page';
 
@@ -8,7 +8,7 @@ import { CHANNEL_PAGE, type EmoteChannel, type PageEmote } from './emote-page';
 export async function moreBy(e: PageEmote, fetcher: typeof fetch = fetch): Promise<PageEmote[]> {
   if (!e.owner || e.state !== 'APPROVED') return [];
   try {
-    const found = (await gql(SEARCH_BY_OWNER, { owner: e.owner.id, perPage: 13 }, fetcher)).searchEmotes;
+    const found = (await gqlRead(SEARCH_BY_OWNER, { owner: e.owner.id, perPage: 13 }, fetcher)).searchEmotes;
     return found.items.filter((x) => x.id !== e.id && x.owner?.id === e.owner?.id).slice(0, 12);
   } catch {
     return [];
@@ -19,7 +19,7 @@ export async function moreBy(e: PageEmote, fetcher: typeof fetch = fetch): Promi
 export async function trendingOf(e: PageEmote, fetcher: typeof fetch = fetch): Promise<{ rank: number; channels: number } | null> {
   if (e.state !== 'APPROVED' || e.flags.private) return null;
   try {
-    const t = (await gql(EMOTE_TRENDING, { id: e.id, window: 'WEEK' }, fetcher)).emoteTrending;
+    const t = (await gqlRead(EMOTE_TRENDING, { id: e.id, window: 'WEEK' }, fetcher)).emoteTrending;
     return t ? { rank: t.rank, channels: t.channels } : null;
   } catch {
     return null;
@@ -28,7 +28,7 @@ export async function trendingOf(e: PageEmote, fetcher: typeof fetch = fetch): P
 
 /** One page of the channels showing the emote, newest first, each with its set and when it was added. Throws when the API can't be reached. */
 export async function channelPage(id: string, offset: number, fetcher: typeof fetch = fetch): Promise<EmoteChannel[]> {
-  const list = (await gql(EMOTE_CHANNEL_USES, { id, limit: CHANNEL_PAGE, offset }, fetcher)).emoteChannelUses;
+  const list = (await gqlRead(EMOTE_CHANNEL_USES, { id, limit: CHANNEL_PAGE, offset }, fetcher)).emoteChannelUses;
   return list.map((u) => ({
     platform: u.channel.platform,
     login: u.channel.login,

@@ -101,17 +101,17 @@
 />
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
-<div class="menu" role="menu" aria-label="Set {name}" popover="manual" bind:this={el} style:left="{left}px" style:top="{top}px"
+<div class="ui-menu menu" role="menu" aria-label="Set {name}" popover="manual" bind:this={el} style:left="{left}px" style:top="{top}px"
   {onkeydown} oncontextmenu={(e) => e.preventDefault()} in:pop={{ duration: 120 }} data-testid="set-menu">
   {#if rights?.rename && canRename}
-    <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'rename' })}><Icon name="pencil" size={14} /><span>Rename</span></button>
+    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'rename' })}><Icon name="pencil" size={14} /><span>Rename</span></button>
   {/if}
-  <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy' })}><Icon name="link" size={14} /><span>Copy link</span></button>
-  <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy-id' })}><Icon name="copy" size={14} /><span>Copy set ID</span></button>
+  <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy' })}><Icon name="link" size={14} /><span>Copy link</span></button>
+  <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'copy-id' })}><Icon name="copy" size={14} /><span>Copy set ID</span></button>
   {#if rights?.channels.length}
     <hr />
     {#each rights.channels as c (c.platform + c.platformChannelId)}
-      <button role="menuitem" class="item" type="button" tabindex="-1" aria-disabled={c.active}
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" aria-disabled={c.active}
         onclick={() => !c.active && act({ kind: 'active', platform: c.platform, platformChannelId: c.platformChannelId, login: c.login })}>
         <Icon name={c.active ? 'check' : c.platform === 'KICK' ? 'kick' : 'twitch'} size={14} />
         <span class="lbl">{c.active ? 'Active on' : 'Set active on'} {platformLabel(c.platform)} <bdi>{c.login}</bdi></span>
@@ -120,31 +120,27 @@
   {/if}
   {#if rights?.capacity}
     <hr />
-    <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'capacity' })}><Icon name="gauge" size={14} /><span>Change capacity…</span></button>
+    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'capacity' })}><Icon name="gauge" size={14} /><span>Change capacity…</span></button>
   {/if}
   <hr />
   {#if here !== 'page'}
-    <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'page' })}><Icon name="arrow-right" size={14} /><span>Open set page</span></button>
+    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'page' })}><Icon name="arrow-right" size={14} /><span>Open set page</span></button>
   {/if}
   {#if rights?.edit && here !== 'editor'}
-    <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => act({ kind: 'editor' })}><Icon name="settings" size={14} /><span>Open in editor</span></button>
+    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => act({ kind: 'editor' })}><Icon name="settings" size={14} /><span>Open in editor</span></button>
   {/if}
   {#if loading}
-    <span role="menuitem" class="item quiet" aria-disabled="true" tabindex="-1"><span class="spin" aria-hidden="true"></span><span>Loading actions…</span></span>
+    <span role="menuitem" class="ui-menu-item item quiet" aria-disabled="true" tabindex="-1"><span class="spin" aria-hidden="true"></span><span>Loading actions…</span></span>
   {/if}
   {#if rights?.remove}
     <hr />
-    <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={() => act({ kind: 'delete' })}><Icon name="trash" size={14} /><span>Delete…</span></button>
+    <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={() => act({ kind: 'delete' })}><Icon name="trash" size={14} /><span>Delete…</span></button>
   {/if}
 </div>
 
 <style>
-  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); padding: 3px;
-    border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
-    color: var(--text); overflow: visible; transform-origin: 0 0; }
-  /* Compact, the cyex-app menu (the tile menu's look): 28px rows, 3px around, 3px separators. */
-  .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius);
-    background: none; color: var(--text); font: inherit; font-size: var(--t-fine); line-height: 1.2; text-align: left; text-decoration: none; cursor: pointer; }
+  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); overflow: visible; transform-origin: 0 0; }
+  /* The box and rows are .ui-menu and .ui-menu-item (app.css). */
   .item :global(svg) { flex: none; color: var(--muted); }
   .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .lbl { flex: 1; }
@@ -158,7 +154,6 @@
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .spin { animation: none; } }
   .danger { color: var(--red); }
   .danger :global(svg) { color: var(--red); }
-  hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }
+  hr { margin: var(--menu-gap) calc(-1 * var(--menu-pad)); border: 0; border-top: 1px solid var(--border); }
   @media (hover: hover) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
-  :global(html[data-input='touch']) .item { min-height: 44px; font-size: var(--t-nav); }
 </style>

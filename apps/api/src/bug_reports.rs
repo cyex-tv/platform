@@ -22,7 +22,7 @@ use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use crate::catalog::require_any;
-use crate::errors::{Audit, bad, db_error, not_found, parse_id, record_audit, sqlx_error};
+use crate::errors::{Audit, bad, db_error, limited, not_found, parse_id, record_audit, sqlx_error};
 use crate::paging::Paged;
 use crate::state::AppState;
 use crate::views;
@@ -83,10 +83,31 @@ fn blocked(until: Option<chrono::DateTime<Utc>>) -> ApiError {
     ApiError::new(StatusCode::FORBIDDEN, "bug_reports_blocked", message)
 }
 
-/// Files a bug report for the caller.
+/// Takes one bug report off the caller's hourly allowance and off the IP's (skipped when the IP
+/// isn't known, which would put everyone in one bucket).
+fn limit_reports(state: &AppState, caller: &Caller, ip: &str) -> ApiResult<()> {
+    let limits = &state.limits;
+    limited(
+        &limits.bug_reports_account,
+        &ids::to_text(caller.account_id),
+        "You've sent a lot of bug reports this hour. Please wait a bit before sending another.",
+    )?;
+    let ip = ip.trim();
+    if ip.is_empty() || ip == "unknown" {
+        return Ok(());
+    }
+    limited(
+        &limits.bug_reports_ip,
+        ip,
+        "Too many bug reports have come from your network this hour. Please try again later.",
+    )
+}
+
+/// Files a bug report for the caller, from `ip`.
 pub async fn report(
     state: &AppState,
     caller: &Caller,
+    ip: &str,
     input: &BugReportInput,
 ) -> ApiResult<BugReport> {
     let (summary, details, page, client) = clean(input)?;
@@ -120,6 +141,7 @@ pub async fn report(
             .retry_after(u64::try_from(left).unwrap_or(1)));
         }
     }
+    limit_reports(state, caller, ip)?;
     let row = db::create(
         &mut tx,
         &NewBugReport {

@@ -77,12 +77,12 @@
   button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 8px;
     height: var(--seg-h, var(--ctl-s, 32px)); padding: 0 12px; border: 0; background: none; border-radius: var(--radius-btn);
     font: inherit; font-size: var(--t-nav); font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap;
-    transition: color var(--dur-color), transform var(--dur-press) ease-out; }
+    transition: color var(--fast), transform var(--dur-press) ease-out; }
   .m button { height: var(--seg-h, 40px); padding: 0 14px; }
   button::after { content: ''; position: absolute; inset: -3px 0; }
   .lb { display: inline-grid; }
   .lb::after { content: attr(data-t); font-weight: 700; height: 0; overflow: hidden; visibility: hidden; user-select: none; pointer-events: none; }
-  button :global(svg) { color: var(--dim); transition: color var(--dur-color); }
+  button :global(svg) { color: var(--dim); transition: color var(--fast); }
   button[aria-checked='true'] { color: var(--text); font-weight: 700; }
   button[aria-checked='true'] :global(svg) { color: var(--accent-text); }
   /* An option without an icon gets the accent tick when picked; its room is kept, so nothing moves. */

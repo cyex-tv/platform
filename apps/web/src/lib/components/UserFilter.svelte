@@ -414,7 +414,7 @@
   .lbl { flex: none; display: inline-flex; align-items: center; height: var(--ctl-h, 32px); font-size: var(--t-small); line-height: 1; color: var(--muted); }
   .field { display: flex; align-items: center; gap: 6px; width: var(--uf-w); max-width: 100%; height: var(--ctl-h, 32px); padding: 0 8px 0 10px;
     border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); color: var(--muted); cursor: text;
-    transition: border-color var(--dur-color), color var(--dur-color); }
+    transition: border-color var(--fast), color var(--fast); }
   .field.on, .field:focus-within { border-color: var(--border-strong); color: var(--text); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .field :global(svg) { flex: none; }
   /* Reads the row height itself: the field's 1px border would leave it 2px short, so it covers the border. */

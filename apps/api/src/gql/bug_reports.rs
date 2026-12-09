@@ -120,11 +120,12 @@ pub struct BugReportMutation;
 impl BugReportMutation {
     /// Report a bug from the page you are on. Signed in; one every 10 minutes
     /// (`bug_report_too_soon`, saying how long is left), and not while your account is stopped
-    /// from sending bug reports (`bug_reports_blocked`). `invalid_input` for a summary under 3 or
+    /// from sending bug reports (`bug_reports_blocked`). Five an hour per account and per IP
+    /// (`rate_limited`). `invalid_input` for a summary under 3 or
     /// over 120 characters, or details over 4.000.
     async fn report_bug(&self, ctx: &Context<'_>, input: BugReportInput) -> Result<BugReport> {
         let caller = caller(ctx)?;
-        bug_reports::report(state(ctx), caller, &input)
+        bug_reports::report(state(ctx), caller, super::client_ip(ctx), &input)
             .await
             .map_err(api_error)
     }

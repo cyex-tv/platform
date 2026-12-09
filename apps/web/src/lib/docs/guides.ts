@@ -62,6 +62,20 @@ export const guides: Guide[] = [
     ],
   },
   {
+    id: 'bot-commands',
+    title: 'Bot commands',
+    search: 'bot chat command lookup emote channel set curl fetch javascript !emote !emotes twitch kick example',
+    blocks: [
+      p('A chat bot can answer `!emote <name>` and `!emotes` with two public reads, no key or sign-in. For a high-volume bot, add an [API key](#api-keys).'),
+      p('Look up an emote by name with [searchEmotes](#gql-query-searchEmotes). `exact: true` matches the name as written; the result carries the emote’s `id`, which links to `https://cyex.tv/emotes/<id>`.'),
+      { t: 'pre', code: `curl -s '${baseUrl}/v1/gql' \\n  -H 'content-type: application/json' \\n  -d '{"query":"query($q:String!){ searchEmotes(query:$q, exact:true, perPage:1){ total items{ id name owner{ displayName } } } }","variables":{"q":"${EX.emoteName}"}}'\n\n{ "data": { "searchEmotes": { "total": 1,\n  "items": [ { "id": "${EX.emoteId}", "name": "${EX.emoteName}", "owner": { "displayName": "Lumen Fox" } } ] } } }` },
+      p('To list a channel’s emotes, get the channel with [Get a channel](#rest-get_channel) for its `active_set_id`, then read the set with [a set’s emotes](#rest-get_set_emotes). A channel is found by its platform and platform ID, not its login.'),
+      { t: 'pre', code: `curl -s '${baseUrl}/v1/channels/twitch/${EX.twitchId}'\n\n{ "platform": "twitch", "platform_channel_id": "${EX.twitchId}", "login": "${EX.login}",\n  "active_set_id": "${EX.setId}", … }\n\ncurl -s '${baseUrl}/v1/sets/${EX.setId}/emotes?per_page=120'` },
+      { t: 'pre', code: `// Node.js 18+ or any browser: the reply for "!emote foxwave"\nconst API = '${baseUrl}/v1';\n\nexport async function emoteCommand(name) {\n  const res = await fetch(\`\${API}/gql\`, {\n    method: 'POST',\n    headers: { 'content-type': 'application/json' },\n    body: JSON.stringify({\n      query: 'query($q: String!) { searchEmotes(query: $q, exact: true, perPage: 1) { items { id name } } }',\n      variables: { q: name },\n    }),\n  });\n  if (res.status === 429) return 'Try again in a moment.';\n  const { data } = await res.json();\n  const hit = data?.searchEmotes?.items?.[0];\n  return hit ? \`\${hit.name}: https://cyex.tv/emotes/\${hit.id}\` : \`No emote called \${name}.\`;\n}` },
+      note('Cache replies for a few seconds and honor `Retry-After` on a `429` (see [Rate limits](#rate-limits)). Keep emote and channel IDs as strings.'),
+    ],
+  },
+  {
     id: 'base-urls',
     title: 'Base URLs',
     search: 'host server version v1 openapi schema',

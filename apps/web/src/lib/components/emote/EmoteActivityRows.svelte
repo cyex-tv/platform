@@ -40,7 +40,7 @@
         {:else if i.kind === 'renamed'}Renamed{#if i.from}{' from '}<strong><bdi>{clean(i.from)}</bdi></strong>{/if}{' to '}<strong><bdi>{as ?? clean(name)}</bdi></strong> in {@render setName(i)}
         {:else if i.kind === 'active' || i.kind === 'cosmetics' || i.kind === 'created' || i.kind === 'setRenamed' || i.kind === 'editorAdded' || i.kind === 'editorRemoved'}Changed in {@render setName(i)}
         {:else}{unreachable(i.kind)}{/if}
-        {#if i.actor && namesActor(i, session.me?.id)}{' by '}<a href="/users/{encodeURIComponent(i.actor.id)}"><PaintedName name={i.actor.displayName} paint={(looks[i.actor.id] ?? NO_LOOK).paint} badge={(looks[i.actor.id] ?? NO_LOOK).badge} color={looks[i.actor.id]?.nameColor} badgeSize={16} /></a>{/if}
+        {#if i.actor && namesActor(i)}{' by '}<a href="/users/{encodeURIComponent(i.actor.id)}"><PaintedName name={i.actor.displayName} paint={(looks[i.actor.id] ?? NO_LOOK).paint} badge={(looks[i.actor.id] ?? NO_LOOK).badge} color={looks[i.actor.id]?.nameColor} badgeSize={16} /></a>{/if}
       </span>
       <span class="when"><ActivityWhen at={i.at} /></span>
     </li>

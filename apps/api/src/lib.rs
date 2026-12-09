@@ -58,6 +58,7 @@ pub mod state;
 pub mod subscriber_rewards;
 pub mod subscription;
 pub mod subscription_gifts;
+pub mod timeouts;
 pub mod top_people;
 pub mod transfers;
 pub mod upload;
@@ -154,6 +155,8 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/gql", get(graphql_get).post(graphql))
         .route("/v1/gql/ws", get(graphql_ws))
         .layer(Extension(schema))
+        // Inside the limits, CORS and version headers, so a 504 carries them too.
+        .layer(axum::middleware::from_fn(timeouts::middleware))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             limits::middleware,

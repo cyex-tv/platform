@@ -12,6 +12,10 @@
   import Chip from '$lib/components/Chip.svelte';
   import Pagination from '$lib/components/Pagination.svelte';
   import { pageCount } from '$lib/components/pagination';
+  import IconButton from '$lib/components/IconButton.svelte';
+  import { randomEmoteId } from '$lib/components/browse/random';
+  import { gql } from '$lib/api';
+  import { SEARCH } from '$lib/queries';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import Popover from '$lib/components/Popover.svelte';
@@ -30,6 +34,7 @@
   import State from '$lib/components/State.svelte';
   import {
     CLEARED,
+    apiVars,
     MAX_COLUMNS,
     MAX_PAGES,
     ROWS,
@@ -141,6 +146,22 @@
     { value: 'new', label: 'New', icon: 'sparkles' },
   ]);
   const windowLabel = $derived(WINDOWS.find((w) => w.value === view.window)?.label.toLowerCase() ?? '');
+
+  // ---- Random emote: any public emote, whatever the filters (see random.ts).
+  let rolling = $state(false);
+  async function roll() {
+    if (rolling) return;
+    rolling = true;
+    try {
+      const whole = { ...here, ...CLEARED, q: '', sort: 'top' as const, page: 1 };
+      const id = await randomEmoteId(async (p, n) => (await gql(SEARCH, apiVars(whole, p, n))).searchEmotes);
+      if (id) await goto(`/emotes/${id}`);
+    } catch {
+      /* the button stays: try again */
+    } finally {
+      rolling = false;
+    }
+  }
 
   // ---- Search field: the URL follows the typing (replaced, not pushed, after a short pause).
   let text = $state(untrack(() => data.view.q));
@@ -329,6 +350,7 @@
       </div>
       <div class="find">{@render field()}</div>
       <div class="acts">
+        <IconButton icon="shuffle" label="Random emote" size="s" variant="outline" disabled={rolling} onclick={roll} type="button" />
         <Popover label="Filters" sheet align="end" width="340px">
           {#snippet trigger(props)}
             <button class="btn btn-s filt" type="button" {...props}>
@@ -519,7 +541,7 @@
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
   .clearall { background: none; border: 0; padding: 0 8px; font: inherit; font-size: var(--t-small); cursor: pointer; min-height: 40px; margin-block: 0; }
 
-  .results { margin-top: 16px; transition: opacity var(--dur-color) ease-out; }
+  .results { margin-top: 16px; transition: opacity var(--fast) ease-out; }
   .results.dim { opacity: .55; transition-delay: .15s; }
   /* Until the grid is measured (server render, then hydration) it is cut to the page's 15 rows, so a phone's two columns of a
      120-tile page don't push the footer 60 rows down and then jump back. A row is the tile's height (EmoteTile: 163.7px) and the grid's gap. */

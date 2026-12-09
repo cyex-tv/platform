@@ -509,8 +509,9 @@ pub struct Limits {
     pub cosmetics: Limiter,
     pub checkout: Limiter,
     pub redeem: Limiter,
-    /// Wrong redeem codes lock an account and an IP out for a while (ADR 0016).
-    pub redeem_lockout: RedeemLockout,
+    /// Bug reports filed, per account and per IP: 5 an hour each.
+    pub bug_reports_account: Limiter,
+    pub bug_reports_ip: Limiter,
     pub set_clones: Limiter,
     pub data_export: Limiter,
     pub account_search: Limiter,
@@ -533,6 +534,9 @@ pub struct Limits {
     accounts: AccountCache,
 }
 
+/// Bug reports one account, and one IP, may file in an hour.
+const BUG_REPORTS_PER_HOUR: u32 = 5;
+
 impl Limits {
     pub fn new(rates: Rates, trust_cloudflare: bool) -> Self {
         Self {
@@ -547,7 +551,8 @@ impl Limits {
             cosmetics: Limiter::new(rates.cosmetics),
             checkout: Limiter::new(rates.checkout),
             redeem: Limiter::new(rates.redeem),
-            redeem_lockout: RedeemLockout::default(),
+            bug_reports_account: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
+            bug_reports_ip: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
             set_clones: Limiter::new(rates.set_clones),
             data_export: Limiter::new(rates.data_export),
             account_search: Limiter::new(rates.account_search),
@@ -677,62 +682,6 @@ impl Limits {
         match self.limiter(limit) {
             Some(limiter) => limiter.check_with(key, self.rate(limit, account)),
             None => Ok(()),
-        }
-    }
-}
-
-/// Counts failures per key; `max` of them inside `window` (from the first) lock the key until the
-/// window ends. In memory, like the other limits.
-pub struct Lockout {
-    max: u32,
-    window: Duration,
-    entries: Mutex<HashMap<String, (u32, Instant)>>,
-}
-
-impl Lockout {
-    pub fn new(max: u32, window: Duration) -> Self {
-        Self {
-            max,
-            window,
-            entries: Mutex::default(),
-        }
-    }
-
-    /// How long `key` is still locked out, if it is.
-    pub fn locked(&self, key: &str) -> Option<Duration> {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        let (count, since) = entries.get(key)?;
-        let left = self.window.checked_sub(since.elapsed())?;
-        (*count >= self.max).then_some(left)
-    }
-
-    pub fn fail(&self, key: &str) {
-        let now = Instant::now();
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if entries.len() >= 10_000 {
-            let window = self.window;
-            entries.retain(|_, (_, since)| now.duration_since(*since) < window);
-        }
-        let entry = entries.entry(key.to_owned()).or_insert((0, now));
-        if now.duration_since(entry.1) >= self.window {
-            *entry = (0, now);
-        }
-        entry.0 += 1;
-    }
-}
-
-/// Wrong redeem codes: 5 per account or 20 per IP within 15 minutes lock it out until the 15
-/// minutes are over.
-pub struct RedeemLockout {
-    pub account: Lockout,
-    pub ip: Lockout,
-}
-
-impl Default for RedeemLockout {
-    fn default() -> Self {
-        Self {
-            account: Lockout::new(5, Duration::from_secs(15 * 60)),
-            ip: Lockout::new(20, Duration::from_secs(15 * 60)),
         }
     }
 }
@@ -1028,23 +977,6 @@ mod tests {
             &l.reads
         ));
         assert!(class(&l, &Method::GET, "/health").is_none());
-    }
-
-    #[test]
-    fn lockouts_hold_for_the_window() {
-        let l = Lockout::new(3, Duration::from_millis(200));
-        for _ in 0..2 {
-            l.fail("a");
-        }
-        assert!(l.locked("a").is_none());
-        l.fail("a");
-        assert!(l.locked("a").is_some());
-        assert!(l.locked("b").is_none());
-        std::thread::sleep(Duration::from_millis(220));
-        assert!(l.locked("a").is_none());
-        // A new window starts over.
-        l.fail("a");
-        assert!(l.locked("a").is_none());
     }
 
     #[test]

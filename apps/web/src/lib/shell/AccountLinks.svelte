@@ -131,7 +131,7 @@
 </div>
 
 <style>
-  .acct { --row: var(--menu-row-nav); display: grid; font-size: var(--t-small); }
+  .acct { --row: var(--menu-row); display: grid; font-size: var(--menu-text); }
   .touch { --row: 48px; font-size: var(--t-ui); }
   .head { position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 8px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border);
     border-radius: var(--radius) var(--radius) 0 0; color: var(--text); text-decoration: none; transition: background-color var(--fast); }

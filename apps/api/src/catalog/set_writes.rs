@@ -1,0 +1,524 @@
+use super::*;
+
+// Writes
+
+pub(crate) async fn load_set(conn: &mut PgConnection, id: Uuid) -> ApiResult<Set> {
+    sets::get(conn, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)
+}
+
+pub(super) async fn built(state: &AppState, caller: &Caller, set_id: Uuid) -> ApiResult<EmoteSet> {
+    let mut conn = conn(state).await?;
+    let set = load_set(&mut conn, set_id).await?;
+    let viewer = viewer(&mut conn, Some(caller)).await?;
+    views::set(&mut conn, &set, &viewer, &state.cdn_url)
+        .await
+        .map_err(db_error)
+}
+
+pub async fn create_set(
+    state: &AppState,
+    caller: &Caller,
+    input: &CreateSet,
+) -> ApiResult<EmoteSet> {
+    let name = set_name(&input.name)?;
+    if matches!(input.kind, SetKind::Global | SetKind::Event) {
+        return Err(db_error(DbError::InvalidSetKind));
+    }
+    let owner = match input.owner_id.as_deref().map(str::trim) {
+        Some(raw) if !raw.is_empty() => parse_id(raw)?,
+        _ => caller.account_id,
+    };
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let by_editor = owner != caller.account_id;
+    if by_editor {
+        may_make_sets(&mut tx, owner, caller.account_id).await?;
+    }
+    staff_only_visibility(&mut tx, caller, input.visibility).await?;
+    let set = sets::create_with(&mut tx, owner, &name, input.kind, input.visibility)
+        .await
+        .map_err(db_error)?;
+    let grant = if by_editor {
+        Grant::AccountEditor(EditorPermission::Sets)
+    } else {
+        Grant::Owner
+    };
+    audit_if_permission(
+        &mut tx,
+        caller,
+        grant,
+        "set.created",
+        &set,
+        None,
+        Some(json!({
+            "name": set.name,
+            "kind": set.kind,
+            "owner_id": ids::to_text(owner),
+            "visibility": set.visibility,
+        })),
+    )
+    .await?;
+    publish_set_created(&mut tx, &set).await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    drop(conn);
+    built(state, caller, set.id).await
+}
+
+/// Every set is public: asking for `UNLISTED` or `PRIVATE` needs `sets.edit_any` (staff hiding a
+/// set, moderation). `LISTED`, or nothing, is fine for anyone.
+pub(super) async fn staff_only_visibility(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    visibility: Option<SetVisibility>,
+) -> ApiResult<()> {
+    match visibility {
+        Some(v) if v != SetVisibility::Listed => {
+            if holds_any(
+                conn,
+                caller,
+                &[permissions::SETS_EDIT_ANY, permissions::SETS_VISIBILITY],
+            )
+            .await?
+            {
+                Ok(())
+            } else {
+                Err(public_only())
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn public_only() -> ApiError {
+    bad(
+        "bad_visibility",
+        "Sets are public by default. Only staff can unlist a set.",
+    )
+}
+
+/// An account editor making a set for the owner needs `sets` on every set: one limited to some
+/// sets couldn't work on the new one.
+pub(super) async fn may_make_sets(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    editor: Uuid,
+) -> ApiResult<()> {
+    if has_flag_on_all_sets(conn, owner, editor, EditorPermission::Sets).await? {
+        return Ok(());
+    }
+    if has_flag(conn, owner, editor, EditorPermission::Sets).await? {
+        return Err(forbidden(
+            "You only have access to specific sets on this account, so you can't create new sets for it.",
+        ));
+    }
+    Err(forbidden(
+        "Only the account owner and editors with the sets permission can create sets for it.",
+    ))
+}
+
+/// Copies a set the caller may open into a new channel set owned by the caller, or by an account
+/// they edit with `sets`. Emotes go in as `addSetEmote` would put them (capacity, approved only,
+/// others' private emotes left out), in the source's order, keeping the source's names.
+pub async fn clone_set(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    name: Option<&str>,
+    owner_id: Option<&str>,
+    visibility: Option<SetVisibility>,
+) -> ApiResult<ClonedSet> {
+    let source_id = parse_id(id)?;
+    let owner = match owner_id.map(str::trim) {
+        Some(raw) if !raw.is_empty() => parse_id(raw)?,
+        _ => caller.account_id,
+    };
+    let name = name.map(set_name).transpose()?;
+    state
+        .limits
+        .take(
+            crate::limits::AccountLimit::SetClones,
+            &ids::to_text(caller.account_id),
+            Some(caller.account_id),
+        )
+        .map_err(|wait| rate_limited_in("Too many copied sets. Try again in a while.", wait))?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let source = load_set(&mut tx, source_id).await?;
+    if !may_view(&mut tx, Some(caller), &source).await? {
+        return Err(not_found());
+    }
+    let by_editor = owner != caller.account_id;
+    if by_editor {
+        may_make_sets(&mut tx, owner, caller.account_id).await?;
+    }
+    staff_only_visibility(&mut tx, caller, visibility).await?;
+    let name = match name {
+        Some(name) => name,
+        None => set_name(&source.name)?,
+    };
+    let set = sets::create_with(&mut tx, owner, &name, SetKind::Channel, visibility)
+        .await
+        .map_err(db_error)?;
+
+    // As the caller sees the source: pending emotes only when they may see them.
+    let viewer = viewer(&mut tx, Some(caller)).await?;
+    let shown = views::set(&mut tx, &source, &viewer, &state.cdn_url)
+        .await
+        .map_err(db_error)?;
+    let total = sets::count(&mut tx, source.id).await.map_err(db_error)?;
+    let (mut copied, mut skipped) = (0u32, 0u32);
+    for member in &shown.emotes {
+        let Some(emote_id) = ids::from_text(&member.emote.id) else {
+            skipped += 1;
+            continue;
+        };
+        // Private emotes: the caller's own, or, for an account editor, the new owner's own.
+        let emote_owner = member
+            .emote
+            .owner
+            .as_ref()
+            .and_then(|o| ids::from_text(&o.id));
+        let own =
+            emote_owner == Some(caller.account_id) || (by_editor && emote_owner == Some(owner));
+        if member.emote.flags.private && !own {
+            skipped += 1;
+            continue;
+        }
+        let added = sets::add_member(
+            &mut tx,
+            set.id,
+            NewMember {
+                emote_id,
+                name: Some(&member.name),
+                zero_width: Some(member.zero_width),
+                added_by: Some(caller.account_id),
+            },
+        )
+        .await;
+        match added {
+            Ok(_) => copied += 1,
+            Err(
+                DbError::SetFull
+                | DbError::NotApproved
+                | DbError::PersonalUseNotApproved(_)
+                | DbError::EmoteUnavailable
+                | DbError::NameTaken
+                | DbError::AlreadyInSet,
+            ) => skipped += 1,
+            Err(err) => return Err(db_error(err)),
+        }
+    }
+    // Members the caller couldn't see weren't copied either.
+    skipped += u32::try_from(total)
+        .unwrap_or(0)
+        .saturating_sub(copied + skipped);
+    // A copy is a new set: the same audit row as `createSet`, so it shows in the activity feed.
+    let grant = if by_editor {
+        Grant::AccountEditor(EditorPermission::Sets)
+    } else {
+        Grant::Owner
+    };
+    audit_if_permission(
+        &mut tx,
+        caller,
+        grant,
+        "set.created",
+        &set,
+        None,
+        Some(json!({
+            "name": set.name,
+            "kind": set.kind,
+            "owner_id": ids::to_text(owner),
+            "visibility": set.visibility,
+            "source_id": ids::to_text(source.id),
+            "copied": copied,
+            "skipped": skipped,
+        })),
+    )
+    .await?;
+    publish_set_created(&mut tx, &set).await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    drop(conn);
+    Ok(ClonedSet {
+        set: built(state, caller, set.id).await?,
+        copied,
+        skipped,
+    })
+}
+
+pub async fn update_set(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    input: &UpdateSet,
+) -> ApiResult<EmoteSet> {
+    let id = parse_id(id)?;
+    let name = input.name.as_deref().map(set_name).transpose()?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let set = load_set(&mut tx, id).await?;
+    // Staff with only finer permissions pass when each change asked for has its own: renaming
+    // `sets.edit_entries`, capacity `sets.capacity`, visibility `sets.visibility`.
+    let wants_capacity = input.capacity.is_some() || input.reset_capacity == Some(true);
+    let wants_visibility = input.visibility.is_some_and(|v| v != set.visibility);
+    let mut staff = vec![permissions::SETS_EDIT_ANY];
+    if name.is_some() || wants_capacity || wants_visibility {
+        let held = permissions_of(&mut tx, caller).await?;
+        let covered = (name.is_none() || has(&held, permissions::SETS_EDIT_ENTRIES))
+            && (!wants_capacity || has(&held, permissions::SETS_CAPACITY))
+            && (!wants_visibility || has(&held, permissions::SETS_VISIBILITY));
+        if covered {
+            staff.extend(
+                [
+                    (name.is_some(), permissions::SETS_EDIT_ENTRIES),
+                    (wants_capacity, permissions::SETS_CAPACITY),
+                    (wants_visibility, permissions::SETS_VISIBILITY),
+                ]
+                .into_iter()
+                .filter_map(|(wanted, p)| wanted.then_some(p)),
+            );
+        }
+    }
+    let grant = edit_grant_as(&mut tx, caller, &set, EditorPermission::Sets, &staff).await?;
+
+    let mut after = set.clone();
+    if let Some(name) = &name {
+        after = sets::rename(&mut tx, id, name).await.map_err(db_error)?;
+    }
+    let personal = set.kind == SetKind::Personal;
+    if input.reset_capacity == Some(true) && (!personal || input.capacity.is_some()) {
+        return Err(bad(
+            "bad_capacity",
+            "Capacity overrides can only be reset on personal sets, and can't be combined with setting a new capacity.",
+        ));
+    }
+    if input.capacity.is_some() || input.reset_capacity == Some(true) {
+        // A personal set's slots come from its owner's roles; only staff override them, audited
+        // (ADR 0038). Its owner and editors can't.
+        if personal && !holds_any(&mut tx, caller, CAPACITY_SETS).await? {
+            return Err(forbidden(
+                "A personal set's slots come from your plan. Only staff can change them.",
+            ));
+        }
+    }
+    if let Some(capacity) = input.capacity {
+        if capacity == 0 || capacity > STAFF_CAPACITY_MAX {
+            return Err(bad(
+                "bad_capacity",
+                "Capacity must be a whole number from 1 to 1.000.000.",
+            ));
+        }
+        if personal && capacity > PERSONAL_OVERRIDE_MAX {
+            return Err(bad(
+                "bad_capacity",
+                "A personal set takes up to 1.000 slots.",
+            ));
+        }
+        let staff = holds_any(&mut tx, caller, CAPACITY_SETS).await?;
+        let mine = user_capacity_max(state, &set).await;
+        let mut grant_used = grant;
+        if set.kind == SetKind::Event {
+            // Shown for every holder in chat, so it stays small (ADR 0044).
+            if capacity > sets::EVENT_CAPACITY_MAX as u32 {
+                return Err(bad("bad_capacity", "An event set takes 1 to 100 slots."));
+            }
+        } else if personal || (capacity > mine && set.kind != SetKind::Global) {
+            if !staff {
+                return Err(ApiError::limit(
+                    "capacity_over_limit",
+                    format!("This set can have up to {} slots.", dotted(mine)),
+                    mine,
+                    capacity,
+                ));
+            }
+            grant_used = Grant::Permission(permissions::SETS_EDIT_ANY);
+        }
+        let capacity = i32::try_from(capacity).map_err(|_| {
+            bad(
+                "bad_capacity",
+                "Capacity must be a whole number from 1 to 1.000.000.",
+            )
+        })?;
+        after = sets::set_capacity(&mut tx, id, capacity)
+            .await
+            .map_err(db_error)?;
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant_used,
+            "set.capacity_changed",
+            &set,
+            Some(json!({ "capacity": set.capacity, "capacity_override": set.capacity_override })),
+            Some(
+                json!({ "capacity": after.capacity, "capacity_override": after.capacity_override }),
+            ),
+        )
+        .await?;
+    } else if input.reset_capacity == Some(true) {
+        after = sets::set_capacity_or_reset(&mut tx, id, None)
+            .await
+            .map_err(db_error)?;
+        audit_if_permission(
+            &mut tx,
+            caller,
+            Grant::Permission(permissions::SETS_EDIT_ANY),
+            "set.capacity_changed",
+            &set,
+            Some(json!({ "capacity": set.capacity, "capacity_override": set.capacity_override })),
+            Some(
+                json!({ "capacity": after.capacity, "capacity_override": after.capacity_override }),
+            ),
+        )
+        .await?;
+    }
+    if let Some(visibility) = input.visibility
+        && visibility != set.visibility
+    {
+        if matches!(set.kind, SetKind::Global | SetKind::Event) {
+            return Err(db_error(DbError::InvalidVisibility));
+        }
+        // Every set is public: only staff with `sets.edit_any` change it (hiding a set, or
+        // listing one they hid), audited as staff.
+        if !holds_any(
+            &mut tx,
+            caller,
+            &[permissions::SETS_EDIT_ANY, permissions::SETS_VISIBILITY],
+        )
+        .await?
+        {
+            return Err(public_only());
+        }
+        let grant = Grant::Permission(permissions::SETS_EDIT_ANY);
+        after = sets::set_visibility(&mut tx, id, visibility)
+            .await
+            .map_err(db_error)?;
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant,
+            "set.visibility_changed",
+            &set,
+            Some(json!({ "visibility": set.visibility })),
+            Some(json!({ "visibility": after.visibility })),
+        )
+        .await?;
+    }
+    // Renames and visibility changes make no client event; every instance's cached reads of the
+    // set (and of channels showing it) still have to go.
+    let forget = if name.is_some() || after.visibility != set.visibility {
+        Some(forget_set_reads(&mut tx, &set).await?)
+    } else {
+        None
+    };
+    if name.is_some() {
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant,
+            "set.renamed",
+            &set,
+            Some(json!({ "name": set.name })),
+            Some(json!({ "name": after.name })),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    if let Some(keys) = forget {
+        state.forget_cached(&keys);
+    }
+    drop(conn);
+    built(state, caller, id).await
+}
+
+/// Publishes `cache.forget` for the cached reads showing `set` (itself, the global set read for
+/// the global set, and the channels showing it) and returns their keys, for the caller to drop
+/// on its own instance after the commit.
+pub(super) async fn forget_set_reads(conn: &mut PgConnection, set: &Set) -> ApiResult<Vec<String>> {
+    let mut keys = vec![crate::read_cache::set_key(set.id)];
+    if set.kind == SetKind::Global {
+        keys.push(crate::read_cache::GLOBAL_SET_KEY.to_owned());
+    }
+    for ch in channels::using_set(conn, set.id).await.map_err(db_error)? {
+        keys.push(outbox::channel_topic(ch.platform, &ch.platform_channel_id));
+    }
+    outbox::publish_cache_forget(conn, &keys)
+        .await
+        .map_err(db_error)?;
+    Ok(keys)
+}
+
+pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bool> {
+    let id = parse_id(id)?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let set = load_set(&mut tx, id).await?;
+    if set.kind == SetKind::Global {
+        // Another global set than the active or a scheduled one (ADR 0045).
+        let grant = edit_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+        let deleted = cyex_tv_db::global_sets::delete(&mut tx, id)
+            .await
+            .map_err(db_error)?;
+        let forget = forget_set_reads(&mut tx, &set).await?;
+        audit_if_permission(
+            &mut tx,
+            caller,
+            grant,
+            "set.deleted",
+            &set,
+            Some(json!({ "name": set.name, "kind": set.kind })),
+            None,
+        )
+        .await?;
+        tx.commit().await.map_err(sqlx_error)?;
+        state.forget_cached(&forget);
+        return Ok(deleted);
+    }
+    if set.kind == SetKind::Event {
+        edit_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+        return Err(conflict(
+            "set_protected",
+            "An event set can't be deleted on its own. Delete its event instead.",
+        ));
+    }
+    let grant = owner_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+    if set.kind == SetKind::Personal {
+        return Err(conflict(
+            "set_protected",
+            "A personal set can't be deleted. Remove its emotes instead.",
+        ));
+    }
+    if set.is_default {
+        return Err(conflict(
+            "set_protected",
+            "The default set can't be deleted. Remove its emotes or rename it instead.",
+        ));
+    }
+    if !channels::using_set(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .is_empty()
+    {
+        return Err(conflict(
+            "set_in_use",
+            "A channel shows this set. Pick another active set first.",
+        ));
+    }
+    let deleted = sets::delete(&mut tx, id).await.map_err(db_error)?;
+    let forget = forget_set_reads(&mut tx, &set).await?;
+    audit_if_permission(
+        &mut tx,
+        caller,
+        grant,
+        "set.deleted",
+        &set,
+        Some(json!({ "name": set.name, "kind": set.kind })),
+        None,
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    state.forget_cached(&forget);
+    Ok(deleted)
+}

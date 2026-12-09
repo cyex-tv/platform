@@ -335,7 +335,7 @@
   .group { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .acts { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
   .tb { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-btn); background: none; color: var(--muted);
-    cursor: pointer; transition: color var(--dur-color), background-color var(--dur-color); }
+    cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .tb[aria-pressed='true'] { color: var(--accent-text); }
   .tb:disabled { opacity: .4; cursor: not-allowed; }
   .tb:active:not(:disabled) { transform: scale(var(--press)); }

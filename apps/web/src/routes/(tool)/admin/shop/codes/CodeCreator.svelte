@@ -14,21 +14,21 @@
   // Mistakes show after the first Create, next to their field, and the first one is focused.
   import { tick } from 'svelte';
   import { slide } from 'svelte/transition';
-  import { clampLength, codeBits, defaultLength, codeGroups, customCode, customProblem, daysProblem, daysText, exampleCode, LENGTH_DEFAULT, redeemLink, LENGTH_MAX, LENGTH_MIN, PREFIX_MAX, prefixProblem, RANDOM_MIN, renewalApplies } from '$lib/admin/shop-codes';
-  import { zoneLabel } from '$lib/admin/zone';
+  import { clampLength, codeBits, defaultLength, codeGroups, customCode, customProblem, daysText, exampleCode, LENGTH_DEFAULT, redeemLink, LENGTH_MAX, LENGTH_MIN, PREFIX_MAX, RANDOM_MIN, renewalApplies } from '$lib/admin/shop-codes';
+  import { creatorProblems, FIELD_OF } from '$lib/admin/codes/creator-problems';
+  import { fold, num, opt, reveal, type Kind } from '$lib/admin/codes/creator';
+  import CodeTicket from '$lib/admin/codes/CodeTicket.svelte';
+  import GivesCard from '$lib/admin/codes/GivesCard.svelte';
+  import Picks from '$lib/admin/codes/Picks.svelte';
+  import ValidCard from '$lib/admin/codes/ValidCard.svelte';
   import { copy } from '$lib/clipboard.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import IconButton from '$lib/components/IconButton.svelte';
-  import Mark from '$lib/components/Mark.svelte';
-  import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import type { Badge, Catalog, Paint } from '$lib/cosmetics/store.svelte';
-  import { clean, count, toLocalInput } from '$lib/format';
-  import { stillNow } from '$lib/media.svelte';
-  import CosmeticsPick from '$lib/shop/CosmeticsPick.svelte';
-  import { fromLocalInput, parseCount } from '$lib/shop/shop';
+  import { clean, count } from '$lib/format';
+  import { fromLocalInput } from '$lib/shop/shop';
   import { notify } from '$lib/tool/notices.svelte';
+
 
   export type CreatorInput = Record<string, unknown>;
   type Props = {
@@ -39,23 +39,7 @@
   };
   let { canSkip, oncreate }: Props = $props();
 
-  type Kind = 'days' | 'cosmetics' | 'item' | 'events';
-  const KINDS: { kind: Kind; label: string; icon: 'calendar' | 'palette' | 'shopping-bag' | 'ticket' }[] = [
-    { kind: 'days', label: 'Subscription days', icon: 'calendar' },
-    { kind: 'cosmetics', label: 'Badges and paints', icon: 'palette' },
-    { kind: 'item', label: 'Shop item', icon: 'shopping-bag' },
-    { kind: 'events', label: 'Event sets', icon: 'ticket' },
-  ];
-  const DAY_PICKS = [7, 30, 90];
   const AMOUNT_PICKS = [1, 10, 100, 1000];
-  const USE_PICKS = [1, 10, 100];
-  const EXPIRY = [
-    { value: '1', label: '1 day' },
-    { value: '7', label: '7 days' },
-    { value: '30', label: '30 days' },
-    { value: 'month', label: 'Month end' },
-  ];
-
   let dialog = $state<Dialog>();
   let catalog = $state<Catalog | null>(null);
   let itemChoices = $state<{ id: string; name: string }[]>([]);
@@ -207,86 +191,20 @@
     else if (length < p + RANDOM_MIN) setLength(p + RANDOM_MIN, false);
   }
 
-  // ---- gives
-  const available = $derived(KINDS.filter((k) => !rows.includes(k.kind) && (k.kind !== 'item' || itemChoices.length) && (k.kind !== 'events' || eventChoices.length) && (k.kind !== 'cosmetics' || catalog)));
-  async function addRow(kind: Kind) {
-    rows = [...rows, kind];
-    await tick();
-    dialog?.element()?.querySelector<HTMLElement>(`[data-row="${kind}"] input, [data-row="${kind}"] select`)?.focus();
-  }
-  async function removeRow(kind: Kind) {
-    rows = rows.filter((k) => k !== kind);
-    if (kind === 'days') {
-      days = '';
-      skip = false;
-      renew = true;
-    }
-    if (kind === 'item') itemId = '';
-    if (kind === 'cosmetics') {
-      badgeIds = [];
-      paintIds = [];
-    }
-    if (kind === 'events') eventIds = [];
-    await tick();
-    dialog?.element()?.querySelector<HTMLElement>('.add button')?.focus();
-  }
-  const labelOf = (k: Kind) => KINDS.find((x) => x.kind === k)!.label;
-
   // ---- checks
-  const num = parseCount;
-  const opt = (s: string) => (s.trim() ? num(s) : null);
-  const inRange = (v: number | null, lo: number, hi: number) => v === null || (v >= lo && v <= hi);
   const hasDays = $derived(rows.includes('days') && !!days.trim());
   const skipNow = $derived(canSkip && skip && !checkout && hasDays);
   const trial = $derived(renewalApplies(hasDays, skipNow, checkout));
   const daysValue = $derived(rows.includes('days') ? opt(days) : null);
-  const problems = $derived({
-    own: own ? customProblem(custom) : null,
-    prefix: !own && prefixOn ? (prefix.trim() ? prefixProblem(prefix, length) : 'Type a prefix, or untick it.') : null,
-    amount: !own && !(num(amount) >= 1 && num(amount) <= 1000) ? 'Enter between 1 and 1.000 codes.' : null,
-    days: rows.includes('days') ? (days.trim() ? daysProblem(daysValue, skipNow) : 'Enter the days, or remove the row.') : null,
-    item: rows.includes('item') && !itemId ? 'Pick a shop item, or remove the row.' : null,
-    cosmetics: rows.includes('cosmetics') && badgeIds.length + paintIds.length === 0 ? 'Pick a badge or paint, or remove the row.' : null,
-    events: rows.includes('events') && !eventIds.length ? 'Pick an event, or remove the row.' : null,
-    gives: !rows.length ? 'Add what the code gives.' : null,
-    price: checkout && !/^pri_[a-z0-9]{1,64}$/.test(priceId.trim()) ? 'Enter the Paddle price ID, like pri_01h…' : null,
-    starts: startsOn ? (!starts ? 'Pick a start, or untick it.' : Date.parse(starts) < clock - 60_000 ? 'Choose a time from now on.' : null) : null,
-    expires: expiresOn
-      ? !expires
-        ? 'Pick an expiry, or untick it.'
-        : Date.parse(expires) <= clock || (startsOn && starts && Date.parse(expires) <= Date.parse(starts))
-          ? 'Choose a time in the future and after the start.'
-          : null
-      : null,
-    uses: !(num(uses) >= 1 && num(uses) <= 1_000_000) ? 'Enter between 1 and 1.000.000 uses.' : null,
-    maxUses: maxOn && (!maxUses.trim() || Number.isNaN(opt(maxUses)) || !inRange(opt(maxUses), 1, 1_000_000)) ? 'Enter 1 to 1.000.000, or untick it.' : null,
-    perAccount: perOn && (!perAccount.trim() || Number.isNaN(opt(perAccount)) || !inRange(opt(perAccount), 1, 1000)) ? 'Enter 1 to 1.000, or untick it.' : null,
-    name: !name.trim() || name.trim().length > 64 ? 'Enter a name (1 to 64 characters).' : null,
-    note: note.trim().length > 500 ? 'Keep the note to 500 characters.' : null,
-  });
+  const problems = $derived(
+    creatorProblems({ own, custom, prefixOn, prefix, length, amount, rows, days, daysValue, skipNow, itemId, badgeIds, paintIds, eventIds, checkout, priceId, startsOn, starts, expiresOn, expires, uses, maxOn, maxUses, perOn, perAccount, name, note }, clock),
+  );
   const errors = $derived(tried ? problems : (Object.fromEntries(Object.keys(problems).map((k) => [k, null])) as typeof problems));
   // A typed code shows what can never be right at once, the rest after Create.
   const ownCheck = $derived(errors.own ?? (own ? customProblem(custom, true) : null));
   const ownCount = $derived(custom.trim().length);
   const dirty = $derived(!!(name || note || custom || prefix || rows.length || days || checkout || priceId || starts || expires || maxUses) || own || amount !== '1' || length !== LENGTH_DEFAULT || uses !== '1');
 
-  // ---- dates
-  function pickExpiry(v: string) {
-    expiryPick = v;
-    const from = startsOn && starts ? new Date(starts) : new Date();
-    const d = new Date(from);
-    if (v === 'month') {
-      d.setMonth(d.getMonth() + 1, 0);
-      d.setHours(23, 59, 0, 0);
-    } else d.setDate(d.getDate() + Number(v));
-    expires = toLocalInput(d);
-  }
-  /** A tick box that reveals a field: focuses the field once it shows. */
-  async function reveal(e: Event, id: string) {
-    if (!(e.currentTarget as HTMLInputElement).checked) return;
-    await tick();
-    document.getElementById(id)?.focus();
-  }
 
   // ---- the preview: the code as it will be shared
   const ticketCode = $derived(own ? customCode(custom) ?? custom.trim().toUpperCase() : example);
@@ -332,28 +250,7 @@
     const ok = await copy(link ? redeemLink(c) : c);
     notify(ok ? (link ? 'Link copied.' : 'Code copied.') : 'Couldn’t copy. Select the code instead.', false);
   }
-  const fold = () => ({ duration: stillNow() ? 0 : 200 });
 
-  // Where each mistake is shown, so the first one in the dialog's order (not the order of the
-  // checks above) gets focus, also for the ones that carry no aria-invalid of their own.
-  const FIELD_OF: Record<keyof typeof problems, string> = {
-    own: '#cc-own-code',
-    prefix: '#cc-prefix',
-    amount: '#cc-amount',
-    days: '#cc-days',
-    item: '#cc-item',
-    cosmetics: '[data-row="cosmetics"] input, [data-row="cosmetics"] button',
-    events: '[data-row="events"] input',
-    gives: '.add button',
-    price: '#cc-price',
-    starts: '#cc-starts',
-    expires: '#cc-expires',
-    uses: '#cc-uses',
-    maxUses: '#cc-max',
-    perAccount: '#cc-per',
-    name: '#cc-name',
-    note: '#cc-note',
-  };
   function firstInvalid(): HTMLElement | null {
     const root = dialog?.element();
     if (!root) return null;
@@ -409,14 +306,6 @@
   }
 </script>
 
-{#snippet picks(values: { value: string; label: string }[], current: string, set: (v: string) => void, label: string)}
-  <span class="picks" role="group" aria-label={label}>
-    {#each values as p (p.value)}
-      <button class="ui-btn secondary small pick" type="button" aria-pressed={current === p.value} onclick={() => set(p.value)}>{p.label}</button>
-    {/each}
-  </span>
-{/snippet}
-
 <Dialog bind:this={dialog} bare class="cc-dialog" titleId="cc-title" busy={saving} guard={dirty} onsubmit={save}>
   <div class="body cc">
     <h2 class="ui-dialog-title cc-h" id="cc-title">New codes</h2>
@@ -442,7 +331,7 @@
               <div class="ln">
                 <label class="cap" for="cc-amount">How many</label>
                 <input id="cc-amount" class="ui-input num" inputmode="numeric" autocomplete="off" bind:value={amount} aria-invalid={errors.amount ? 'true' : undefined} aria-describedby={errors.amount ? 'cc-amount-p' : undefined} />
-                {@render picks(AMOUNT_PICKS.map((n) => ({ value: String(n), label: count(n) })), String(num(amount)), (v) => (amount = v), 'How many codes')}
+                <Picks values={AMOUNT_PICKS.map((n) => ({ value: String(n), label: count(n) }))} current={String(num(amount))} set={(v) => (amount = v)} label="How many codes" />
               </div>
               {#if errors.amount}<p class="ui-error" id="cc-amount-p">{errors.amount}</p>{/if}
               <label class="ui-check"><input type="checkbox" bind:checked={prefixOn} onchange={(e) => { if (!lengthSet) setLength(defaultLength(e.currentTarget.checked ? prefix.trim().length : 0), false); reveal(e, 'cc-prefix'); }} />Start every code with a prefix</label>
@@ -465,128 +354,9 @@
         </div>
       </section>
 
-      <section class="fc" aria-labelledby="cc-gives-h">
-        <div class="fc-h">
-          <h3 id="cc-gives-h">Gives</h3>
-          <span class="fact">{rows.length ? `${rows.length} of ${KINDS.length} kinds` : 'Nothing yet'}</span>
-        </div>
-        <div class="fc-b gives">
-          {#each rows as kind (kind)}
-            <div class="rw" data-row={kind} role="group" aria-label={labelOf(kind)} transition:slide={fold()}>
-              <div class="rw-h">
-                <span class="cap">{labelOf(kind)}</span>
-                <IconButton label="Remove {labelOf(kind).toLowerCase()}" icon="x" size="s" onclick={() => removeRow(kind)} />
-              </div>
-              {#if kind === 'days'}
-                <div class="ln">
-                  <input id="cc-days" class="ui-input num" inputmode="numeric" autocomplete="off" bind:value={days} aria-label="Days of subscription" aria-invalid={errors.days ? 'true' : undefined} aria-describedby="cc-days-h" />
-                  <span class="unit">days</span>
-                  {@render picks(DAY_PICKS.map((n) => ({ value: String(n), label: daysText(n) })), days.trim(), (v) => (days = v), 'Quick picks')}
-                </div>
-                {#if errors.days}<p class="ui-error">{errors.days}</p>{/if}
-                <p class="h" id="cc-days-h">{checkout ? 'Given when Paddle confirms the checkout.' : skipNow ? 'Given at once, with no checkout and no renewal.' : 'Added after a running subscription. Redeeming opens a 0$ Polar checkout (a free trial).'}</p>
-                {#if trial}
-                  <label class="ui-check"><input class="ui-switch" type="checkbox" role="switch" bind:checked={renew} />Auto-renew after the trial</label>
-                {/if}
-                {#if canSkip}
-                  <label class="ui-check"><input type="checkbox" bind:checked={skip} disabled={checkout || !days.trim()} />Skip the payment step</label>
-                {/if}
-              {:else if kind === 'cosmetics' && catalog}
-                <CosmeticsPick badges={[...catalog.badges.values()]} paints={[...catalog.paints.values()]} bind:badgeIds bind:paintIds error={errors.cosmetics} />
-              {:else if kind === 'item'}
-                <select id="cc-item" class="ui-input" bind:value={itemId} aria-label="Shop item" aria-invalid={errors.item ? 'true' : undefined}>
-                  <option value="">Pick a shop item</option>
-                  {#each itemChoices as i (i.id)}<option value={i.id}>{clean(i.name)}</option>{/each}
-                </select>
-                {#if errors.item}<p class="ui-error">{errors.item}</p>{/if}
-              {:else if kind === 'events'}
-                <div class="evs" role="group" aria-label="Events">
-                  {#each eventChoices as ev (ev.id)}
-                    <label class="ui-check"><input type="checkbox" value={ev.id} checked={eventIds.includes(ev.id)} onchange={(e) => (eventIds = e.currentTarget.checked ? [...eventIds, ev.id] : eventIds.filter((x) => x !== ev.id))} /><bdi>{clean(ev.title)}</bdi></label>
-                  {/each}
-                </div>
-                <p class="h">Each gives its set, badges and paints.</p>
-                {#if errors.events}<p class="ui-error">{errors.events}</p>{/if}
-              {/if}
-            </div>
-          {/each}
-          {#if available.length}
-            <div class="add" role="group" aria-label="Add reward">
-              {#each available as k (k.kind)}
-                <button class="ui-btn secondary small" type="button" onclick={() => addRow(k.kind)}><Icon name="plus" size={14} />{k.label}</button>
-              {/each}
-            </div>
-          {/if}
-          {#if errors.gives}<p class="ui-error">{errors.gives}</p>{/if}
-          <div class="gate">
-            <label class="ui-check"><input type="checkbox" bind:checked={checkout} onchange={(e) => reveal(e, 'cc-price')} />Redeeming goes through a Paddle checkout first</label>
-            {#if checkout}
-              <div class="sub" transition:slide={fold()}>
-                <input id="cc-price" class="ui-input mono price" bind:value={priceId} maxlength="68" autocomplete="off" spellcheck="false" placeholder="pri_01h…" aria-label="Paddle price" aria-invalid={errors.price ? 'true' : undefined} />
-                {#if errors.price}<p class="ui-error">{errors.price}</p>{/if}
-                <p class="h">The person enters payment details in Paddle’s checkout first; the code gives its rewards once Paddle confirms it. A use is held for an hour while it is open.</p>
-              </div>
-            {/if}
-          </div>
-        </div>
-      </section>
+      <GivesCard bind:rows bind:days bind:renew bind:skip bind:itemId bind:badgeIds bind:paintIds bind:eventIds bind:checkout bind:priceId {catalog} {itemChoices} {eventChoices} {canSkip} {errors} {trial} {skipNow} />
 
-      <section class="fc" aria-labelledby="cc-valid-h">
-        <div class="fc-h">
-          <h3 id="cc-valid-h">Valid</h3>
-          <span class="fact" id="cc-zone">{zoneLabel()}</span>
-        </div>
-        <div class="fc-b">
-          <div class="sub">
-            <label class="ui-check"><input type="checkbox" bind:checked={startsOn} onchange={(e) => reveal(e, 'cc-starts')} />Starts later</label>
-            {#if startsOn}
-              <div class="ln" transition:slide={fold()}>
-                <input id="cc-starts" class="ui-input when" type="datetime-local" bind:value={starts} aria-label="Starts" aria-describedby="cc-zone" aria-invalid={errors.starts ? 'true' : undefined} />
-              </div>
-              {#if errors.starts}<p class="ui-error">{errors.starts}</p>{/if}
-            {/if}
-          </div>
-          <div class="sub">
-            <label class="ui-check"><input type="checkbox" bind:checked={expiresOn} onchange={(e) => reveal(e, 'cc-expires')} />Expires</label>
-            {#if expiresOn}
-              <div class="ln" transition:slide={fold()}>
-                <input id="cc-expires" class="ui-input when" type="datetime-local" bind:value={expires} oninput={() => (expiryPick = '')} aria-label="Expires" aria-describedby="cc-zone" aria-invalid={errors.expires ? 'true' : undefined} />
-                {@render picks(EXPIRY, expiryPick, pickExpiry, 'Expire after')}
-              </div>
-              {#if errors.expires}<p class="ui-error">{errors.expires}</p>{/if}
-            {/if}
-          </div>
-          <div class="sub">
-            <span class="cap" id="cc-uses-l">Uses per code</span>
-            <div class="ln">
-              <input id="cc-uses" class="ui-input num" inputmode="numeric" autocomplete="off" bind:value={uses} aria-labelledby="cc-uses-l" aria-describedby="cc-uses-h" aria-invalid={errors.uses ? 'true' : undefined} />
-              {@render picks(USE_PICKS.map((n) => ({ value: String(n), label: count(n) })), String(num(uses)), (v) => (uses = v), 'Uses per code')}
-            </div>
-            <p class="h" id="cc-uses-h">Each account can redeem a code once.</p>
-            {#if errors.uses}<p class="ui-error">{errors.uses}</p>{/if}
-          </div>
-          <div class="sub">
-            <label class="ui-check"><input type="checkbox" bind:checked={maxOn} onchange={(e) => reveal(e, 'cc-max')} />Limit uses over all codes to</label>
-            {#if maxOn}
-              <div class="ln" transition:slide={fold()}>
-                <input id="cc-max" class="ui-input num" inputmode="numeric" autocomplete="off" placeholder="50" bind:value={maxUses} aria-label="Total uses" aria-invalid={errors.maxUses ? 'true' : undefined} />
-                <span class="unit">uses</span>
-              </div>
-              {#if errors.maxUses}<p class="ui-error">{errors.maxUses}</p>{/if}
-            {/if}
-          </div>
-          <div class="sub">
-            <label class="ui-check"><input type="checkbox" bind:checked={perOn} onchange={(e) => reveal(e, 'cc-per')} />Limit codes per account to</label>
-            {#if perOn}
-              <div class="ln" transition:slide={fold()}>
-                <input id="cc-per" class="ui-input num" inputmode="numeric" autocomplete="off" bind:value={perAccount} aria-label="Codes per account" aria-invalid={errors.perAccount ? 'true' : undefined} />
-                <span class="unit">{num(perAccount) === 1 ? 'code' : 'codes'} of this batch</span>
-              </div>
-              {#if errors.perAccount}<p class="ui-error">{errors.perAccount}</p>{/if}
-            {/if}
-          </div>
-        </div>
-      </section>
+      <ValidCard bind:startsOn bind:starts bind:expiresOn bind:expires bind:expiryPick bind:uses bind:maxOn bind:maxUses bind:perOn bind:perAccount {errors} />
 
       <section class="fc" aria-labelledby="cc-staff-h">
         <div class="fc-h">
@@ -610,66 +380,8 @@
 
     <div class="side">
       <div class="pv">
-        <div class="tk">
-          <div class="tk-top">
-            <div class="tk-brand" aria-hidden="true">
-              <Mark size={18} />
-              <span>cyex.tv</span>
-              <span class="tk-state">Redeem code</span>
-            </div>
-            <div class="tk-row">
-              <p class="tk-code" class:empty={own && !ticketCode} aria-hidden="true">
-                {#if ticketCode}{#each own ? [ticketCode] : codeGroups(ticketCode) as g, i (i)}<span>{g}</span>{/each}{:else}Your code{/if}
-              </p>
-              {#if own && customCode(custom)}
-                <span class="tk-copy">
-                  <button class="ui-btn secondary small" type="button" onclick={() => copyOwn()}><Icon name="copy" size={14} />Copy</button>
-                  <button class="ui-btn secondary small" type="button" onclick={() => copyOwn(true)}><Icon name="link" size={14} />Copy link</button>
-                </span>
-              {/if}
-            </div>
-            {#if !own}<p class="tk-note">{many ? `Example of ${count(many)} codes like this` : 'Example'} · made when you create {many ? 'them' : 'it'}</p>{/if}
-          </div>
-          <div class="tk-cut" aria-hidden="true"></div>
-          <ul class="tk-gives" aria-hidden="true">
-            {#if rows.includes('days')}
-              <li><span class="art"><Icon name="calendar" size={18} /></span><span class="tk-nm"><span class="n">cyex.tv subscription</span><span class="k" class:bad={!daysValue || !!problems.days}>{daysLine}</span></span></li>
-            {/if}
-            {#if itemName}
-              <li><span class="art"><Icon name="shopping-bag" size={18} /></span><span class="tk-nm"><span class="n"><bdi>{clean(itemName)}</bdi></span><span class="k">Shop item, everything in it</span></span></li>
-            {/if}
-            {#each eventNames as t (t)}
-              <li><span class="art"><Icon name="ticket" size={18} /></span><span class="tk-nm"><span class="n"><bdi>{clean(t)}</bdi></span><span class="k">Event set, with its badges and paints</span></span></li>
-            {/each}
-            {#each pickedBadges as b (b.id)}
-              <li><span class="art"><BadgeIcon badge={b} size={24} /></span><span class="tk-nm"><span class="n"><bdi>{clean(b.name)}</bdi></span><span class="k">Badge, yours for good</span></span></li>
-            {/each}
-            {#each pickedPaints as p (p.id)}
-              <li><span class="art"><Icon name="palette" size={18} /></span><span class="tk-nm"><span class="n"><PaintedName name={p.name} paint={p} /></span><span class="k">Paint, yours for good</span></span></li>
-            {/each}
-            {#if !rows.includes('days') && !itemName && !eventNames.length && !pickedBadges.length && !pickedPaints.length}
-              <li class="tk-none">No reward chosen yet</li>
-            {/if}
-          </ul>
-          <dl class="tk-facts" aria-hidden="true">
-            <div>
-              <dt>From</dt>
-              {#if errors.starts}<dd class="bad">To fix</dd>{:else if from}<dd>{from.day}<small>{from.time}</small></dd>{:else}<dd>Now<small>once created</small></dd>{/if}
-            </div>
-            <div>
-              <dt>Until</dt>
-              {#if errors.expires}<dd class="bad">To fix</dd>{:else if until}<dd>{until.day}<small>{until.time}</small></dd>{:else}<dd>Never<small>no expiry</small></dd>{/if}
-            </div>
-            <div>
-              <dt>Uses</dt>
-              {#if !(usesN >= 1)}<dd class="bad">To fix</dd>{:else}<dd>{count(usesN)}<small>{maxOn && opt(maxUses) ? `per code, ${count(opt(maxUses) ?? 0)} in all` : usesN === 1 ? 'one redeem' : 'per code'}</small></dd>{/if}
-            </div>
-          </dl>
-          <div class="tk-foot" aria-hidden="true">
-            <span>{redeemLink('').replace(/^https?:\/\//, '').replace(/\?.*$/, '')}</span>
-            <span>{zoneLabel()}</span>
-          </div>
-        </div>
+        <CodeTicket {own} {ticketCode} copyable={own && !!customCode(custom)} {many} hasDays={rows.includes('days')} daysBad={!daysValue || !!problems.days} {daysLine} {itemName} {eventNames}
+          badges={pickedBadges} paints={pickedPaints} {from} {until} startsBad={!!errors.starts} expiresBad={!!errors.expires} {usesN} maxTotal={maxOn ? opt(maxUses) : null} oncopy={copyOwn} />
         <p class="sr-only" aria-live="polite">This creates: {spoken}</p>
       </div>
       <footer class="fa">
@@ -715,12 +427,9 @@
   .ln { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
   .gen { justify-content: space-between; gap: 8px 16px; }
   .h { margin: 0; font-size: var(--t-fine); line-height: 1.45; color: var(--muted); }
-  .unit { font-size: var(--t-small); color: var(--muted); }
   .num { width: 88px; flex: none; font-variant-numeric: tabular-nums; }
   .mono { font-family: var(--font-mono); }
   .pre { width: 120px; flex: none; text-transform: uppercase; }
-  .price { max-width: 320px; }
-  .when { width: auto; flex: 0 1 240px; }
   .mine { max-width: 360px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
   .check { margin: 0; font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; }
   .check.bad { color: var(--red); }
@@ -729,45 +438,6 @@
   .tick { min-height: 0; font-size: var(--t-small); }
   .ui-check { font-size: var(--t-small); min-height: 32px; }
   .ui-error { margin: 0; }
-  .picks { display: flex; flex-wrap: wrap; gap: 4px; }
-  .pick { min-width: 0; padding: 0 10px; font-variant-numeric: tabular-nums; }
-  .pick[aria-pressed='true'] { color: var(--accent-text); background: var(--accent-dim); border-color: var(--accent-border); }
-  .gives { gap: 0; }
-  .rw { display: grid; gap: 8px; padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); min-width: 0; }
-  .rw-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .add { display: flex; flex-wrap: wrap; gap: 6px; }
   /* The dialog's small buttons (the reward kinds, quick picks, Regenerate, Copy) share its fields' height and text size. */
-  .body.cc .ui-btn.small { height: var(--ctl-h); font-size: var(--t-small); }
-  .gives > .ui-error { margin-top: 8px; }
-  .gate { display: grid; gap: 6px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
-  .evs { display: grid; gap: 2px; }
-
-  /* ---- the ticket: the code as it will be shared. The notches are drawn inside its border. */
-  .tk { --notch: 8px; position: relative; border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface); font-size: var(--t-small); }
-  .tk-top { display: grid; gap: 12px; padding: 16px 16px 20px; }
-  .tk-brand { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-  .tk-state { margin-left: auto; font-size: var(--t-fine); font-weight: 400; color: var(--muted); }
-  .tk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
-  .tk-code { min-width: 0; display: flex; flex-wrap: wrap; gap: 0 .6ch; margin: 0; font-family: var(--font-mono); font-size: clamp(24px, 3vw, 30px); font-weight: 600; letter-spacing: .06em; line-height: 1.15; overflow-wrap: anywhere; }
-  .tk-code.empty { color: var(--muted); font-family: var(--font-ui, inherit); font-weight: 400; letter-spacing: 0; }
-  .tk-copy { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-  .tk-note { margin: -4px 0 0; font-size: var(--t-fine); color: var(--muted); }
-  .tk-cut { position: relative; height: 0; margin: 0 calc(var(--notch) + 8px); border-top: 1px dashed var(--border-strong); }
-  .tk-cut::before, .tk-cut::after { content: ''; position: absolute; top: calc(-1 * var(--notch) - 1px); width: var(--notch); height: calc(2 * var(--notch)); border: 1px solid var(--border-strong); background: var(--elevated); }
-  .tk-cut::before { left: calc(-1 * var(--notch) - 8px - 1px); border-left: 0; border-radius: 0 var(--notch) var(--notch) 0; }
-  .tk-cut::after { right: calc(-1 * var(--notch) - 8px - 1px); border-right: 0; border-radius: var(--notch) 0 0 var(--notch); }
-  .tk-gives { display: grid; gap: 12px; margin: 0; padding: 20px 16px 16px; list-style: none; }
-  .tk-gives li { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .art { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted); }
-  .tk-nm { display: grid; min-width: 0; line-height: 1.3; }
-  .tk-nm .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tk-nm .k { font-size: var(--t-fine); color: var(--muted); }
-  .tk-none { color: var(--muted); }
-  .tk-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0 16px 16px; }
-  .tk-facts div { display: grid; align-content: start; gap: 2px; min-width: 0; }
-  .tk-facts dt { font-size: var(--text-label); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
-  .tk-facts dd { display: grid; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .tk-facts small { font-size: var(--t-fine); font-weight: 400; color: var(--muted); }
-  .tk .bad { color: var(--red); }
-  .tk-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid var(--border); font-size: var(--t-fine); color: var(--muted); }
+  .body.cc :global(.ui-btn.small) { height: var(--ctl-h); font-size: var(--t-small); }
 </style>

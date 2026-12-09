@@ -51,7 +51,7 @@
   .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: inherit; min-height: inherit; }
   .btn-row { margin: 0 -6px; padding: 0 6px; border: 0; border-radius: var(--radius-btn); background: none; color: inherit; font: inherit;
     text-align: left; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
-    transition: background-color var(--dur-color); }
+    transition: background-color var(--fast); }
   /* Press feedback is a colour step, not a shrink: the preview opens straight after, and a row that
      shrinks and springs back under it read as a bounce. */
   .btn-row:active { background: var(--surface-2); transition: none; }
