@@ -450,7 +450,7 @@
   .gone { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--red); font-size: var(--t-fine); font-weight: 500; }
   .deleted-switch { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; border-top: 1px solid var(--border);
     color: var(--muted); font-size: var(--t-fine); cursor: pointer; }
-  .deleted-switch input { margin: 0; accent-color: var(--accent); }
+  .deleted-switch input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
   /* Menu density (the menu tokens in tokens.css): 36px rows around a 28px picture, 13px text; finger sizes behind the coarse-pointer query. */
   .list { max-height: min(520px, calc(100dvh - var(--top-h) - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: var(--menu-pad); }
   .group + .group { margin-top: var(--menu-gap); padding-top: var(--menu-gap); border-top: 1px solid var(--border); }

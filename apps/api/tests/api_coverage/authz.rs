@@ -198,6 +198,7 @@ const STAFF: &[&str] = &[
     "updateSeason",
     "setSeasonYear",
     "clearSeasonYear",
+    "deleteSeason",
 ];
 
 /// Staff mutations that check their input before the caller's permission (cheap checks first):

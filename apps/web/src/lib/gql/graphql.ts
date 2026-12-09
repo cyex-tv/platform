@@ -3084,6 +3084,13 @@ export type ClearSeasonYearMutationVariables = Exact<{
 
 export type ClearSeasonYearMutation = { clearSeasonYear: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } };
 
+export type DeleteSeasonMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type DeleteSeasonMutation = { deleteSeason: number };
+
 export type SetFieldsFragment = { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
 
 export type MySetsQueryVariables = Exact<{ [key: string]: never; }>;
@@ -11368,6 +11375,11 @@ export const ClearSeasonYearDocument = new TypedDocumentString(`
     endsOn
   }
 }`) as unknown as TypedDocumentString<ClearSeasonYearMutation, ClearSeasonYearMutationVariables>;
+export const DeleteSeasonDocument = new TypedDocumentString(`
+    mutation DeleteSeason($id: String!) {
+  deleteSeason(id: $id)
+}
+    `) as unknown as TypedDocumentString<DeleteSeasonMutation, DeleteSeasonMutationVariables>;
 export const MySetsDocument = new TypedDocumentString(`
     query MySets {
   mySets {

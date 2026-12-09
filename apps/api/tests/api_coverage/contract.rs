@@ -1652,6 +1652,7 @@ async fn every_site_operation() {
     .await;
     c.op(os, "ClearSeasonYear", json!({ "id": season, "year": 2027 }))
         .await;
+    c.op(os, "DeleteSeason", json!({ "id": season })).await;
     let note = c
         .id(
             os,

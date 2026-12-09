@@ -34,6 +34,12 @@ describe('hooks.server security headers', () => {
     expect((await run('http://localhost/a.js', asset)).headers.get('Cache-Control')).toBeNull();
   });
 
+  it('drops the Link preload header, which made big pages too heavy for link-preview crawlers', async () => {
+    const preloads = Array.from({ length: 200 }, (_, i) => `<../_app/immutable/chunks/c${i}.js>; rel="modulepreload"; nopush`).join(', ');
+    const r = await run('https://cyex.tv/users/A1', new Response('<p>x</p>', { headers: { 'content-type': 'text/html', link: preloads } }));
+    expect(r.headers.get('link')).toBeNull();
+  });
+
   it('adds HSTS on https only, and keeps one a route set', async () => {
     expect((await run('http://localhost/', new Response('ok'))).headers.get('Strict-Transport-Security')).toBeNull();
     expect((await run('https://cyex.tv/', new Response('ok'))).headers.get('Strict-Transport-Security')).toBe('max-age=31536000');

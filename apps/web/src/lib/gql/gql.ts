@@ -270,6 +270,7 @@ type Documents = {
     "\n  mutation UpdateSeason($id: String!, $input: SeasonUpdate!) {\n    updateSeason(id: $id, input: $input) {\n      ...SeasonFields\n    }\n  }\n": typeof types.UpdateSeasonDocument,
     "\n  mutation SetSeasonYear($id: String!, $year: Int!, $startsOn: String!, $endsOn: String!) {\n    setSeasonYear(id: $id, year: $year, startsOn: $startsOn, endsOn: $endsOn) {\n      ...SeasonFields\n    }\n  }\n": typeof types.SetSeasonYearDocument,
     "\n  mutation ClearSeasonYear($id: String!, $year: Int!) {\n    clearSeasonYear(id: $id, year: $year) {\n      ...SeasonFields\n    }\n  }\n": typeof types.ClearSeasonYearDocument,
+    "\n  mutation DeleteSeason($id: String!) {\n    deleteSeason(id: $id)\n  }\n": typeof types.DeleteSeasonDocument,
     "\n  fragment SetFields on EmoteSet {\n    id\n    name\n    kind\n    isDefault\n    visibility\n    capacity\n    owner {\n      id\n      displayName\n      avatar\n    }\n    emotes {\n      name\n      zeroWidth\n      addedAt\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.SetFieldsFragmentDoc,
     "\n  query MySets {\n    mySets {\n      ...SetFields\n    }\n    editorSets {\n      ...SetFields\n    }\n    editorOf {\n      account {\n        id\n        displayName\n      }\n      permissions\n    }\n  }\n": typeof types.MySetsDocument,
     "\n  query EditSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      isDefault\n      visibility\n      capacity\n      capacityOverride\n      slotsUsed\n      owner {\n        id\n        displayName\n        avatar\n      }\n    }\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n      allSets\n      setIds\n    }\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n  }\n": typeof types.EditSetDocument,
@@ -625,6 +626,7 @@ const documents: Documents = {
     "\n  mutation UpdateSeason($id: String!, $input: SeasonUpdate!) {\n    updateSeason(id: $id, input: $input) {\n      ...SeasonFields\n    }\n  }\n": types.UpdateSeasonDocument,
     "\n  mutation SetSeasonYear($id: String!, $year: Int!, $startsOn: String!, $endsOn: String!) {\n    setSeasonYear(id: $id, year: $year, startsOn: $startsOn, endsOn: $endsOn) {\n      ...SeasonFields\n    }\n  }\n": types.SetSeasonYearDocument,
     "\n  mutation ClearSeasonYear($id: String!, $year: Int!) {\n    clearSeasonYear(id: $id, year: $year) {\n      ...SeasonFields\n    }\n  }\n": types.ClearSeasonYearDocument,
+    "\n  mutation DeleteSeason($id: String!) {\n    deleteSeason(id: $id)\n  }\n": types.DeleteSeasonDocument,
     "\n  fragment SetFields on EmoteSet {\n    id\n    name\n    kind\n    isDefault\n    visibility\n    capacity\n    owner {\n      id\n      displayName\n      avatar\n    }\n    emotes {\n      name\n      zeroWidth\n      addedAt\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": types.SetFieldsFragmentDoc,
     "\n  query MySets {\n    mySets {\n      ...SetFields\n    }\n    editorSets {\n      ...SetFields\n    }\n    editorOf {\n      account {\n        id\n        displayName\n      }\n      permissions\n    }\n  }\n": types.MySetsDocument,
     "\n  query EditSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      isDefault\n      visibility\n      capacity\n      capacityOverride\n      slotsUsed\n      owner {\n        id\n        displayName\n        avatar\n      }\n    }\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n      allSets\n      setIds\n    }\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n  }\n": types.EditSetDocument,
@@ -1745,6 +1747,10 @@ export function graphql(source: "\n  mutation SetSeasonYear($id: String!, $year:
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation ClearSeasonYear($id: String!, $year: Int!) {\n    clearSeasonYear(id: $id, year: $year) {\n      ...SeasonFields\n    }\n  }\n"): typeof import('./graphql').ClearSeasonYearDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteSeason($id: String!) {\n    deleteSeason(id: $id)\n  }\n"): typeof import('./graphql').DeleteSeasonDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

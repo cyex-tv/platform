@@ -179,7 +179,7 @@ const servedOfFamily = (f) => {
 const side = (l, emote) => ({ linkId: l.id, season: seasonOut(seasonById(l.seasonId)), emote });
 
 /** The operations anyone can ask (`Seasons`, `EmoteSeasonal`), and the refusal of the signed-in ones to someone signed out. */
-const SIGNED_IN_ONLY = /\b(seasonalPermit|suggestSeasonalVersion|reportSeasonalLink|seasonalQueue|seasonalLink|seasonalCounts|approveSeasonalLink|rejectSeasonalLink|updateSeasonalLink|keepSeasonalLink|emoteFamily|emoteFamilySuggestions|addEmoteFamilyMember|removeEmoteFamilyMember|mergeEmoteFamilies|createSeason|updateSeason|setSeasonYear|clearSeasonYear)\b/;
+const SIGNED_IN_ONLY = /\b(seasonalPermit|suggestSeasonalVersion|reportSeasonalLink|seasonalQueue|seasonalLink|seasonalCounts|approveSeasonalLink|rejectSeasonalLink|updateSeasonalLink|keepSeasonalLink|emoteFamily|emoteFamilySuggestions|addEmoteFamilyMember|removeEmoteFamilyMember|mergeEmoteFamilies|createSeason|updateSeason|setSeasonYear|clearSeasonYear|deleteSeason)\b/;
 export function seasonalPublic(q, v, session, admin) {
   if (!session && SIGNED_IN_ONLY.test(q)) return signedOutError();
   const data = {};

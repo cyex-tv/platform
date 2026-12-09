@@ -2,6 +2,9 @@
   // The Edit emote pop-up on the emote page (ADR 0039). Three parts, each only for who may use it:
   //   Details   the owner, account editors with Manage and staff with emotes.edit_any: name, tags,
   //             zero-width and private, saved with updateEmote;
+  //   Seasonal  the same people (ADR 0063): say this emote is a season's version of another emote
+  //             (season and original), sent for review with suggestSeasonalVersion. Off, with the
+  //             API's reason, when seasonalPermit says no;
   //   Approvals staff with emotes.review (public listing) and emotes.review_personal (personal
   //             use): Approve or Deny each, a denial with a reason (reviewApprovals, onlyPending
   //             false so a decision already made can change);
@@ -23,6 +26,9 @@
   import { accountIdFromLink, approvalWord, approvalTone, type Approvals } from './approvals';
   import type { PageEmote } from './emote-page';
   import LimitNote from '$lib/components/LimitNote.svelte';
+  import EmotePicker, { type PickedEmote } from '$lib/components/EmotePicker.svelte';
+  import { SEASONAL_PERMIT, SEASONS, SUGGEST_SEASONAL_VERSION } from '$lib/queries';
+  import { permitReason, seasonalProblem, type Season, type SeasonalPermit } from './seasonal.svelte';
 
   type Props = { emote: PageEmote; canEdit: boolean };
   let { emote, canEdit }: Props = $props();
@@ -31,6 +37,7 @@
   export function open() {
     fill();
     dialog.open();
+    if (canEdit) loadSeasonal();
   }
 
   const uid = $props.id();
@@ -65,6 +72,9 @@
     picked = null;
     confirming = false;
     transferError = '';
+    original = null;
+    originalQuery = '';
+    seasonalError = '';
   }
 
   const message = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong. Try again.');
@@ -82,6 +92,46 @@
       saveError = message(e);
     } finally {
       saving = false;
+    }
+  }
+
+  // Seasonal: the permit and the seasons, asked once per page.
+  let permit = $state<SeasonalPermit | null>(null);
+  let seasons = $state<Season[]>([]);
+  let seasonsLoaded = $state(false);
+  let seasonKey = $state('');
+  let original = $state<PickedEmote | null>(null);
+  let originalQuery = $state('');
+  let sendingSeasonal = $state(false);
+  let seasonalError = $state('');
+  let seasonalLoadFailed = $state(false);
+  const permitWhy = $derived(permitReason(permit));
+  const seasonName = $derived(seasons.find((x) => x.key === seasonKey)?.name ?? 'seasonal');
+  function loadSeasonal() {
+    seasonalLoadFailed = false;
+    const failed = () => (seasonalLoadFailed = true);
+    if (!permit) void gql(SEASONAL_PERMIT, {}).then((r) => (permit = r.seasonalPermit), failed);
+    if (!seasonsLoaded)
+      void gql(SEASONS, {}).then((r) => {
+        seasons = r.seasons.filter((x) => !x.retired);
+        seasonsLoaded = true;
+        if (!seasons.some((x) => x.key === seasonKey)) seasonKey = seasons[0]?.key ?? '';
+      }, failed);
+  }
+  async function sendSeasonal(ev: SubmitEvent) {
+    ev.preventDefault();
+    if (sendingSeasonal || !original || !seasonKey) return;
+    sendingSeasonal = true;
+    seasonalError = '';
+    try {
+      await gql(SUGGEST_SEASONAL_VERSION, { input: { season: seasonKey, versionId: emote.id, originalId: original.id } });
+      notify(`Sent for review. ${iso(emote.name)} shows up as the ${seasonName} version of ${iso(original.name)} once a moderator approves the link.`);
+      original = null;
+      originalQuery = '';
+    } catch (e) {
+      seasonalError = seasonalProblem(e);
+    } finally {
+      sendingSeasonal = false;
     }
   }
 
@@ -171,10 +221,10 @@
       transferring = false;
     }
   }
-  const busy = $derived(saving || busyPart !== null || transferring);
+  const busy = $derived(saving || busyPart !== null || transferring || sendingSeasonal);
 </script>
 
-<Dialog bind:this={dialog} title="Edit emote" titleId="{uid}-title" wide {busy} guard={changed} class="edit-emote">
+<Dialog bind:this={dialog} title="Edit emote" titleId="{uid}-title" wide {busy} guard={changed || !!original} class="edit-emote">
   <div class="parts">
     {#if canEdit}
       <form class="part" onsubmit={save} novalidate aria-label="Details">
@@ -194,6 +244,32 @@
         <p class="hint">Public listing is decided during review. Renaming or retagging sends the emote back to review.</p>
         {#if saveError}<p class="ui-error" role="alert">{saveError}</p>{/if}
         <div><button class="ui-btn primary" type="submit" disabled={saving || !changed || !!nameError || !!tagError}>{saving ? 'Saving…' : 'Save'}</button></div>
+      </form>
+    {/if}
+
+    {#if canEdit}
+      <form class="part" onsubmit={sendSeasonal} novalidate aria-label="Seasonal version" data-testid="edit-seasonal">
+        <h3 class="lbl">Seasonal version</h3>
+        <p class="hint">Is this a holiday version of an emote already on cyex.tv? Pick the season and the original. A moderator reviews the link before it shows.</p>
+        {#if permitWhy}
+          <p class="hint" role="status" data-testid="edit-seasonal-refused">{permitWhy}</p>
+        {:else if permit && seasons.length}
+          <label class="field" for="{uid}-season">
+            <span class="k">Season</span>
+            <select id="{uid}-season" class="ui-input" bind:value={seasonKey} disabled={sendingSeasonal}>
+              {#each seasons as x (x.id)}<option value={x.key}>{x.name}</option>{/each}
+            </select>
+          </label>
+          <EmotePicker inline bind:value={original} bind:query={originalQuery} label="Original" placeholder="Search emotes on cyex.tv" exclude={[emote.id]} disabled={sendingSeasonal} />
+          {#if seasonalError}<p class="ui-error" role="alert">{seasonalError}</p>{/if}
+          <div><button class="ui-btn secondary" type="submit" disabled={sendingSeasonal || !original || !seasonKey}>{sendingSeasonal ? 'Sending…' : 'Send for review'}</button></div>
+        {:else if seasonalLoadFailed}
+          <p class="hint" role="status">Couldn’t load the seasons. <button class="ui-btn ghost small" type="button" onclick={loadSeasonal}>Try again</button></p>
+        {:else if permit && seasonsLoaded}
+          <p class="hint" role="status">No seasons take versions right now.</p>
+        {:else}
+          <p class="hint" role="status">Loading seasons…</p>
+        {/if}
       </form>
     {/if}
 
@@ -281,6 +357,8 @@
   .lbl { margin: 0; font-size: var(--t-label, 12px); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .field { display: grid; gap: 4px; min-width: 0; }
   .k { font-size: var(--t-small); font-weight: 600; color: var(--muted); }
+  /* The picker's label reads like the other field labels here (Name, Tags, Season). */
+  .part :global(.ui-label) { font-size: var(--t-small); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
   .hint { font-size: var(--t-small); color: var(--muted); margin: 0; }
   .check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0; cursor: pointer; }
   .check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); }

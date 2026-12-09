@@ -27,7 +27,7 @@ describe('emote card', () => {
   it('names the emote, its kind, uploader, date, state and channels, shown big and moving at 4x', () => {
     const m = emoteMeta(emote());
     expect(m.title).toBe('catJam');
-    expect(m.description).toBe('Animated emote by lumen_fox, uploaded 2026/11/02. Approved, used in 1.234 channels.');
+    expect(m.description).toBe('Animated emote\nUploaded by: lumen_fox\nUploaded: 2026/11/02\nChannels: 1.234\nStatus: Approved');
     expect(m.url).toBe('https://cyex.tv/emotes/E1');
     expect(m.images).toEqual([{ url: 'https://cdn.cyex.tv/emote/E1/4x.webp', alt: 'catJam', width: 32, height: 32 }]);
     expect(m.card).toBe('summary_large_image');
@@ -36,7 +36,7 @@ describe('emote card', () => {
 
   it('a still, zero-width emote in no channel says so plainly', () => {
     const m = emoteMeta(emote({ ...pic('E1'), channelCount: 0, flags: { private: false, zeroWidth: true } }));
-    expect(m.description).toBe('Still zero-width emote by lumen_fox, uploaded 2026/11/02. Approved, in no channels yet.');
+    expect(m.description).toBe('Still emote, zero-width\nUploaded by: lumen_fox\nUploaded: 2026/11/02\nChannels: 0\nStatus: Approved');
     expect(m.images[0].url).toBe('https://cdn.cyex.tv/emote/E1/4x.webp');
   });
 
@@ -45,7 +45,13 @@ describe('emote card', () => {
     expect(emoteMeta(emote({ visibility: 'PRIVATE' })).noindex).toBe(true);
     expect(emoteMeta(emote({ flags: { private: true, zeroWidth: false } })).noindex).toBe(true);
     expect(emoteMeta(emote({ state: 'PENDING' })).noindex).toBe(true);
-    expect(emoteMeta(emote({ state: 'PENDING', channelCount: 0 })).description).toBe('Animated emote by lumen_fox, uploaded 2026/11/02. Waiting for review, in no channels yet.');
+    expect(emoteMeta(emote({ state: 'PENDING', channelCount: 0 })).description).toContain('Status: Waiting for review');
+  });
+
+  it('links the uploader’s profile as the author, and leaves the Uploaded by line to it', () => {
+    const m = emoteMeta(emote({ owner: { id: 'A9', displayName: 'lumen_fox' }, tags: ['cat', 'dance'], flags: { private: false, zeroWidth: false, wide: true } }));
+    expect(m.author).toEqual({ name: 'lumen_fox', url: 'https://cyex.tv/users/A9' });
+    expect(m.description).toBe('Animated emote, wide\nUploaded: 2026/11/02\nChannels: 1.234\nStatus: Approved\nTags: cat, dance');
   });
 
   it('a picture still processing falls back to the site card', () => {
@@ -71,7 +77,7 @@ describe('set card', () => {
     const m = setMeta(set(7));
     expect(m.images).toHaveLength(SET_IMAGES);
     expect(m.images[0]).toEqual({ url: 'https://cdn.cyex.tv/emote/X0/4x.webp', alt: 'e0', width: 32, height: 32 });
-    expect(m.description).toBe('Emote set by quietoak, 7 of 1.000 slots used. Includes e0, e1, e2 and more.');
+    expect(m.description).toBe('Emote set\nBy: quietoak\nSlots: 7 of 1.000 used\nIncludes: e0, e1, e2 and more');
     expect(m.url).toBe('https://cyex.tv/sets/S1');
   });
 
@@ -83,7 +89,7 @@ describe('set card', () => {
 
   it('an empty set gets the site card; unlisted and private ones are not indexed', () => {
     expect(setMeta(set(0)).images[0].url).toBe('https://cyex.tv/og.png');
-    expect(setMeta(set(0)).description).toBe('Emote set by quietoak, 0 of 1.000 slots used.');
+    expect(setMeta(set(0)).description).toBe('Emote set\nBy: quietoak\nSlots: 0 of 1.000 used');
     expect(setMeta(set(2, { visibility: 'UNLISTED' })).noindex).toBe(true);
     expect(setMeta(set(2, { visibility: 'PRIVATE' })).noindex).toBe(true);
     expect(setMeta(set(2)).noindex).toBe(false);
@@ -99,7 +105,8 @@ describe('profile and channel cards', () => {
 
   it('a profile: avatar, platforms, emotes made, channels', () => {
     const m = profileMeta(profile, 1);
-    expect(m.description).toBe('nora_byte on Twitch and Kick. 1 emote made. Uses cyex.tv in 1 channel.');
+    expect(m.description).toBe('Streams on: Twitch and Kick\nEmotes made: 1\nChannels using cyex.tv: 1');
+    expect(m.author).toEqual({ name: 'nora_byte on Twitch', url: 'https://www.twitch.tv/nora_byte' });
     expect(m.images[0].url).toBe('https://static-cdn.jtvnw.net/a.png');
     expect(m.type).toBe('profile');
     expect(m.url).toBe('https://cyex.tv/users/A1');
@@ -118,7 +125,7 @@ describe('profile and channel cards', () => {
 
   it('a profile names the badge and paint it wears', () => {
     const m = profileMeta(profile, 2, { badge: { name: 'Crest', image: badgeImage(true) }, paint: { name: 'Aurora' } });
-    expect(m.description).toBe('nora_byte on Twitch and Kick. Wears the Crest badge and the Aurora paint. 2 emotes made. Uses cyex.tv in 1 channel.');
+    expect(m.description).toBe('Streams on: Twitch and Kick\nBadge: Crest\nPaint: Aurora\nEmotes made: 2\nChannels using cyex.tv: 1');
     expect(m.images[0].url).toBe('https://static-cdn.jtvnw.net/a.png');
   });
 
@@ -127,12 +134,13 @@ describe('profile and channel cards', () => {
     const m = profileMeta(noAvatar, 0, { badge: { name: 'Crest', image: badgeImage(true) }, paint: null });
     expect(m.images).toEqual([{ url: 'https://cdn.cyex.tv/badge/B1/original.webp', alt: 'Crest', width: 112, height: 112 }]);
     expect(m.card).toBe('summary');
-    expect(m.description).toBe('nora_byte on Twitch and Kick. Wears the Crest badge. No emotes yet. Uses cyex.tv in 1 channel.');
+    expect(m.description).toBe('Streams on: Twitch and Kick\nBadge: Crest\nEmotes made: 0\nChannels using cyex.tv: 1');
   });
 
   it('a profile with nothing yet, no avatar', () => {
     const m = profileMeta({ ...profile, account: { ...profile.account, avatar: null }, identities: [], activeSets: [] }, 0);
-    expect(m.description).toBe('nora_byte. No emotes yet.');
+    expect(m.description).toBe('Emotes made: 0\nChannels using cyex.tv: 0');
+    expect(m.author).toBeUndefined();
     expect(m.card).toBe('summary_large_image');
   });
 
@@ -140,7 +148,8 @@ describe('profile and channel cards', () => {
     const c = { platform: 'TWITCH', login: 'Nora_Byte', account: { displayName: 'nora_byte', avatar: null } };
     const m = channelMeta(c, { name: 'Main', emotes: [{}, {}] });
     expect(m.title).toBe('nora_byte on Twitch');
-    expect(m.description).toBe('2 emotes in nora_byte’s Twitch chat, from “Main”.');
+    expect(m.description).toBe('Emote set: “Main”\nEmotes: 2');
+    expect(m.author).toEqual({ name: 'nora_byte on Twitch', url: 'https://www.twitch.tv/nora_byte' });
     expect(m.url).toBe('https://cyex.tv/channels/twitch/nora_byte');
     expect(channelMeta(c, null).description).toBe('nora_byte hasn’t picked an emote set for their Twitch chat yet.');
   });
@@ -160,5 +169,27 @@ describe('site card', () => {
 
   it('names with direction controls are cleaned', () => {
     expect(emoteMeta(emote({ name: 'a‮b' })).title).toBe('ab');
+  });
+});
+
+describe('oEmbed author line', async () => {
+  const { allowedAuthorUrl, oembedBody, oembedHref } = await import('./oembed');
+  const site = 'https://cyex.tv';
+
+  it('names the author only for a profile here or a Twitch or Kick channel', () => {
+    expect(allowedAuthorUrl('https://cyex.tv/users/A1', site)).toBe(true);
+    expect(allowedAuthorUrl('https://www.twitch.tv/nora_byte', site)).toBe(true);
+    expect(allowedAuthorUrl('https://kick.com/nora', site)).toBe(true);
+    for (const bad of ['https://evil.example/users/A1', 'https://cyex.tv/admin', 'http://www.twitch.tv/x', 'https://www.twitch.tv/x?y=1', 'javascript:alert(1)', 'https://cyex.tv/users/A1/sets', 'nope'])
+      expect(allowedAuthorUrl(bad, site), bad).toBe(false);
+  });
+
+  it('round-trips the author through the link <Meta> writes', () => {
+    const href = oembedHref(site, { name: 'nora & co', url: 'https://cyex.tv/users/A1' });
+    expect(oembedBody(new URL(href).searchParams, site)).toEqual({
+      version: '1.0', type: 'link', provider_name: 'cyex.tv', provider_url: 'https://cyex.tv/',
+      author_name: 'nora & co', author_url: 'https://cyex.tv/users/A1',
+    });
+    expect(oembedBody(new URLSearchParams({ author: 'x', author_url: 'https://evil.example/' }), site)).not.toHaveProperty('author_name');
   });
 });

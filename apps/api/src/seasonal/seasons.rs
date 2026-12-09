@@ -1,5 +1,5 @@
-//! The season list (ADR 0063), kept by staff with `seasons.manage`: add, rename, move and retire
-//! seasons, and set a year's dates. Users never type a season of their own. Every change is
+//! The season list (ADR 0063), kept by staff with `seasons.manage`: add, rename, move, retire and
+//! delete seasons, and set a year's dates. Users never type a season of their own. Every change is
 //! audited.
 
 use cyex_tv_auth::Caller;
@@ -237,4 +237,28 @@ pub async fn clear_year(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
     view(&mut conn, &season).await
+}
+
+/// `deleteSeason`: removes the season for good, with its links and their reports; the emotes
+/// stay. Returns how many links went.
+pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<i64> {
+    let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    require_any(&mut conn, caller, MANAGE).await?;
+    let id = parse_id(id)?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let season = locked(&mut tx, id).await?;
+    let links = db::delete_season(&mut tx, id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)?;
+    let mut before = facts(&season);
+    before["links"] = json!(links);
+    record_audit(
+        &mut tx,
+        caller.account_id,
+        Audit::new("season.deleted", "season", &ids::to_text(id)).change(Some(before), None),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(links)
 }

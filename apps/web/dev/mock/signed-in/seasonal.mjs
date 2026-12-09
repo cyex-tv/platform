@@ -347,6 +347,16 @@ export function signedInSeasonal(op, body, v, ADMIN) {
       s.years = s.years.filter((y) => y.year !== v.year);
       return { data: { clearSeasonYear: seasonOut(s) } };
     }
+    case 'DeleteSeason': {
+      const no = needStaff(ADMIN, MANAGE);
+      if (no) return no;
+      const s = seasonById(v.id);
+      if (!s) return notFound();
+      SEASONS.splice(SEASONS.indexOf(s), 1);
+      let links = 0;
+      for (let i = LINKS.length - 1; i >= 0; i--) if (LINKS[i].seasonId === s.id) (LINKS.splice(i, 1), links++);
+      return { data: { deleteSeason: links } };
+    }
     default:
       return null;
   }

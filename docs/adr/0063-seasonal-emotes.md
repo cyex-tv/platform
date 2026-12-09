@@ -17,7 +17,7 @@ The owner's first concept (a "seasonal emote" flag with an original link at uplo
 ## Decision
 
 ### Seasons
-- **The seasons are a list curated by staff**: Christmas, Halloween, Easter, Lunar New Year, Pride and others. Each has a key, a name and a default window by month and day, and some move each year (Easter, Lunar New Year). Staff with the new permission `seasons.manage` add, rename and retire seasons and set each year's dates.
+- **The seasons are a list curated by staff**: Christmas, Halloween, Easter, Lunar New Year, Pride and others. Each has a key, a name and a default window by month and day, and some move each year (Easter, Lunar New Year). Staff with the new permission `seasons.manage` add, rename, retire and delete seasons and set each year's dates. Deleting a season removes its links (the emotes stay); retiring keeps them (owner, 2026/12/09).
 - **Users can't type a season name of their own**, so the links stay clean and searchable.
 
 ### Seasonal links

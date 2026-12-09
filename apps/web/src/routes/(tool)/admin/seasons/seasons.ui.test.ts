@@ -42,6 +42,10 @@ vi.mock('$lib/api', async (orig) => {
           s.years = s.years.filter((y: any) => y.year !== vars.year);
           return { clearSeasonYear: { ...s } };
         }
+        case 'DeleteSeason': {
+          SEASONS = SEASONS.filter((s) => s.id !== vars.id);
+          return { deleteSeason: vars.id === 'S1' ? 3 : 0 };
+        }
         default: return {};
       }
     }),
@@ -171,5 +175,18 @@ describe('the seasons page', () => {
     expect(await screen.findByRole('button', { name: 'Bring back Christmas' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Bring back Valentine’s Day' }));
     await waitFor(() => expect(sent('UpdateSeason')).toEqual({ id: 'S3', input: { retired: false } }));
+  });
+
+  it('deletes a season once confirmed, saying how many links went with it', async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await user.click(await screen.findByRole('button', { name: 'Delete Christmas' }));
+    expect(sent('DeleteSeason')).toBeUndefined();
+    const bubble = await screen.findByRole('alertdialog');
+    expect(within(bubble).getByText('Its links go too')).toBeTruthy();
+    await user.click(within(bubble).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(sent('DeleteSeason')).toEqual({ id: 'S1' }));
+    await waitFor(() => expect(screen.queryByText('Christmas')).toBeNull());
+    expect(toasts.at(-1)?.text).toBe('Deleted Christmas and its 3 links.');
   });
 });

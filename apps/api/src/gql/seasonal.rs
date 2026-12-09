@@ -286,6 +286,16 @@ impl SeasonalMutation {
             .map_err(api_error)
     }
 
+    /// Delete a season for good, with its links and their reports (the emotes stay). Returns
+    /// how many links went. Needs `seasons.manage`. Audited.
+    async fn delete_season(&self, ctx: &Context<'_>, id: String) -> Result<i32> {
+        let caller = caller(ctx)?;
+        seasons::delete(state(ctx), caller, &id)
+            .await
+            .map(|links| i32::try_from(links).unwrap_or(i32::MAX))
+            .map_err(api_error)
+    }
+
     /// Remove a season's dates for one year (`not_found` when none are set). Needs
     /// `seasons.manage`. Audited.
     async fn clear_season_year(&self, ctx: &Context<'_>, id: String, year: i32) -> Result<Season> {
