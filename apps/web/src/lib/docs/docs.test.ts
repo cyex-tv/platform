@@ -52,6 +52,19 @@ describe('guides', () => {
     for (const c of errorCodes) expect(c.meaning && c.when, c.code).toBeTruthy();
   });
 
+  it('show bot examples that only call endpoints the spec has', () => {
+    const g = guides.find((x) => x.id === 'bot-commands');
+    const code = (g?.blocks ?? []).flatMap((b) => (b.t === 'pre' ? [b.code] : [])).join('\n');
+    expect(code).toContain('curl');
+    expect(code).toContain('fetch(');
+    const paths = restOperations().map((o) => o.path);
+    expect(paths).toContain('/v1/channels/{platform}/{id}');
+    expect(paths).toContain('/v1/sets/{id}/emotes');
+    expect(code).toContain('/v1/channels/twitch/');
+    expect(code).toMatch(/\/v1\/sets\/\d+\/emotes/);
+    expect(graphqlReference().queries.map((o) => o.name)).toContain('searchEmotes');
+  });
+
   it('never use the owner IDs as examples', () => {
     const text = JSON.stringify({ guides, rest: restOperations(), gql: graphqlReference() });
     for (const id of ['9285' + '4357', '3169' + '440']) expect(text).not.toContain(id);

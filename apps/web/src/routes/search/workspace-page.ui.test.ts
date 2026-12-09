@@ -1,7 +1,7 @@
 // The browse page's two shapes (redesign, 2026/11/21): signed out, a clean full-width grid with
 // a short sign-in line and no set rail or tray; signed in, the rail and the tray around the grid,
 // and the phone's "Adding to" button. Sorting and filters are there either way.
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { session } from '$lib/tool/session.svelte';
 import { parse } from '$lib/components/browse/params';
@@ -20,6 +20,7 @@ const data = () => ({ view: parse(new URLSearchParams()), total: 1, items, error
 
 beforeEach(() => {
   gql.mockReset();
+  vi.mocked(goto).mockClear();
   gql.mockImplementation(async (doc: string) => {
     if (doc.includes('query MySets')) return { mySets: [], editorSets: [], editorOf: [] };
     if (doc.includes('query MyChannels')) return { myChannels: [], mySets: [] };
@@ -30,6 +31,16 @@ beforeEach(() => {
 });
 
 describe('browse page', () => {
+  it('has a Random emote button that opens a random public emote', async () => {
+    session.me = null;
+    session.known = true;
+    gql.mockImplementation(async (_d: string, v: { perPage: number }) => ({ searchEmotes: { total: 3, items: v.perPage === 1 ? [{ id: 'A' }] : [{ id: 'A' }, { id: 'B' }, { id: 'C' }] } }));
+    render(Page, { data: data() });
+    await fireEvent.click(screen.getByRole('button', { name: 'Random emote' }));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith(expect.stringMatching(/^\/emotes\/[ABC]$/)));
+    expect(gql.mock.calls[0][1]).toMatchObject({ query: '', sort: 'TOP', perPage: 1, page: 1 });
+  });
+
   it('signed out: no rail, no tray, no +, and a line offering sign in; sort and filters stay', () => {
     session.me = null;
     session.known = true;

@@ -73,6 +73,13 @@ export function canDisconnect(identities: readonly { platform: string }[]): bool
 export type MotionPref = 'system' | 'reduce' | 'full';
 export const MOTION_KEY = 'cyexMotion';
 
+/** Appearance → Pause animated emotes, per device: separate from reduced motion; "1" when on. */
+export const PAUSE_EMOTES_KEY = 'cyexPauseEmotes';
+
+export function readPauseEmotes(raw: string | null | undefined): boolean {
+  return raw === '1';
+}
+
 export function readMotion(raw: string | null | undefined): MotionPref {
   return raw === 'reduce' || raw === 'full' ? raw : 'system';
 }

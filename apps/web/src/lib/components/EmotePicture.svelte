@@ -1,5 +1,6 @@
 <script lang="ts">
-  // An emote's picture as every list shows it: animated emotes play, no hover needed. Under
+  // An emote's picture as every list shows it: animated emotes play, no hover needed (unless the
+  // reader paused them: still until the tile is hovered or focused, see below). Under
   // reduced motion the still first frame shows instead, picked in script from the site's setting
   // (Settings → Appearance; on "System" the matchMedia patch in app.html follows the OS live). The
   // server renders the moving file. Once mounted the file for the screen is picked in script too,
@@ -12,6 +13,7 @@
   import { avifSupported } from '$lib/avif-support';
   import { reduced } from '$lib/cosmetics/reduced.svelte';
   import { display } from '$lib/dpr.svelte';
+  import { pauseEmotes } from '$lib/shell/pause-emotes.svelte';
 
   type Props = {
     emote: Picture;
@@ -27,7 +29,28 @@
 
   const dims = $derived(size(e));
   const still = $derived(hasStill(e));
-  const frozen = $derived(still && reduced.on);
+  // "Pause animated emotes" (Settings → Appearance) holds the still until the emote's tile (its
+  // nearest link or button, else the picture itself) is hovered or focused; reduced motion never plays.
+  let img: HTMLImageElement | undefined = $state();
+  let awake = $state(false);
+  $effect(() => {
+    if (!img || !pauseEmotes.on || !still) return;
+    const host = img.closest<HTMLElement>('a, button') ?? img;
+    const on = () => (awake = true);
+    const off = () => (awake = host.matches(':focus-within'));
+    host.addEventListener('pointerenter', on);
+    host.addEventListener('pointerleave', off);
+    host.addEventListener('focusin', on);
+    host.addEventListener('focusout', off);
+    return () => {
+      host.removeEventListener('pointerenter', on);
+      host.removeEventListener('pointerleave', off);
+      host.removeEventListener('focusin', on);
+      host.removeEventListener('focusout', off);
+      awake = false;
+    };
+  });
+  const frozen = $derived(still && (reduced.on || (pauseEmotes.on && !awake)));
   // Asked once, when the picture is made: a still takes its AVIF if the browser does and the files list
   // one, and keeps that choice (no src swap after a load began). Never reactive on purpose.
   const avif = avifSupported();
@@ -35,6 +58,7 @@
 </script>
 
 <img
+  bind:this={img}
   class={cls}
   src={pic.src}
   srcset={pic.srcset}

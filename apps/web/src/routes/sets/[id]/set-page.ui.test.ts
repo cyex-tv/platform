@@ -38,6 +38,13 @@ afterEach(() => {
 });
 
 describe('set page', () => {
+  it('tells in each tile’s tooltip when the emote was added', () => {
+    session.me = null;
+    const { container } = render(Page, { data });
+    const tip = container.querySelector('a.tile')?.getAttribute('title') ?? '';
+    expect(tip).toMatch(/\nAdded (\d+ days ago|\d{4}\/\d{2}\/\d{2})$/);
+  });
+
   it('shows the actions and facts in the panel (no chat preview), the set menu button, and the grid with Select', async () => {
     session.me = null;
     render(Page, { data });

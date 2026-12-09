@@ -13,6 +13,7 @@
   import { titleTruncated } from '$lib/shell/truncated';
   import Toasts from '$lib/tool/Toasts.svelte';
   import { syncMotion } from '$lib/shell/motion.svelte';
+  import { syncPauseEmotes } from '$lib/shell/pause-emotes.svelte';
   import { watchDpr } from '$lib/dpr.svelte';
   import { watchInput } from '$lib/shell/input';
   import { startAvif } from '$lib/avif-support';
@@ -37,6 +38,7 @@
   // asks too (to send you to sign in), and loadMe() shares one request between the two.
   // The reduced-motion setting, for the pictures that choose a still by it.
   $effect(syncMotion);
+  $effect(syncPauseEmotes);
   // The screen's pixel ratio, for the pictures that pick their file in script (no srcset).
   $effect(watchDpr);
   $effect(watchInput);
@@ -229,9 +231,9 @@
     z-index: var(--z-nav); pointer-events: none; background: var(--primary); transform-origin: 0 50%;
     opacity: 0; transform: scaleX(0); }
   .progress.run { opacity: 1; transform: scaleX(.85);
-    transition: opacity var(--dur-color) ease-out var(--delay-progress), transform var(--dur-progress) linear var(--delay-progress); }
+    transition: opacity var(--fast) ease-out var(--delay-progress), transform var(--dur-progress) linear var(--delay-progress); }
   .progress.done { opacity: 0; transform: scaleX(1);
-    transition: transform var(--dur-color) ease-out, opacity var(--dur-color) ease-out var(--dur-color); }
+    transition: transform var(--fast) ease-out, opacity var(--fast) ease-out var(--fast); }
   /* Reduced motion: no crawl and no static full-width bar; the bar stays hidden. */
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .progress { display: none; } }
   :global(html[data-motion='reduce']) .progress { display: none; }

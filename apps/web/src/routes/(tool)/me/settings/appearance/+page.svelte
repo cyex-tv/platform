@@ -8,12 +8,14 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import type { MotionPref } from '$lib/account/settings';
   import { motion, setMotion, syncMotion } from '$lib/shell/motion.svelte';
+  import { pauseEmotes, setPauseEmotes, syncPauseEmotes } from '$lib/shell/pause-emotes.svelte';
   import { syncTheme, theme, toggleTheme } from '$lib/shell/theme.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
 
   onMount(() => {
     syncTheme();
     syncMotion();
+    syncPauseEmotes();
   });
 
   const THEMES = [
@@ -45,6 +47,11 @@
     <Row label="Reduced motion">
       {#snippet hint()}<span aria-live="polite">{HINT[motion.pref]}</span>{/snippet}
       <Segmented label="Reduced motion" options={MOTION} value={motion.pref} onchange={setMotion} />
+    </Row>
+    <Row label="Pause animated emotes" inline for="pause-emotes"
+      hint="Animated emotes show a still first frame and play while you hover or focus them. Separate from reduced motion.">
+      <input id="pause-emotes" class="ui-switch" type="checkbox" role="switch" checked={pauseEmotes.on}
+        onchange={(e) => setPauseEmotes(e.currentTarget.checked)} />
     </Row>
   </Section>
 </div>

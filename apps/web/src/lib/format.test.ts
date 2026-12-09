@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clean, clock, date, dateTime, dateTimeSeconds, fromLocalInput, iso, isoParts, pad, toLocalInput } from './format';
+import { addedAgo, clean, clock, date, dateTime, dateTimeSeconds, fromLocalInput, iso, isoParts, pad, toLocalInput } from './format';
 
 describe('clean', () => {
   it('removes bidi embeddings, overrides and isolates', () => {
@@ -79,5 +79,20 @@ describe('time helpers', () => {
     expect(fromLocalInput('')).toBeNull();
     expect(fromLocalInput('garbage')).toBeNull();
     expect(fromLocalInput('2026-11-16T20:01')).toBe(new Date(2026, 10, 16, 20, 1).toISOString());
+  });
+});
+
+describe('addedAgo', () => {
+  const now = new Date(2026, 11, 9, 15, 0).getTime();
+  const at = (y: number, m: number, d: number, h = 9) => new Date(y, m - 1, d, h).toISOString();
+  it('says today, yesterday and N days ago by calendar day', () => {
+    expect(addedAgo(at(2026, 12, 9, 1), now)).toBe('Added today');
+    expect(addedAgo(at(2026, 12, 8, 23), now)).toBe('Added yesterday');
+    expect(addedAgo(at(2026, 12, 7), now)).toBe('Added 2 days ago');
+    expect(addedAgo(at(2026, 10, 10), now)).toBe('Added 60 days ago');
+  });
+  it('gives the date after 60 days, and nothing for a bad time', () => {
+    expect(addedAgo(at(2026, 10, 9), now)).toBe('Added 2026/10/09');
+    expect(addedAgo('nope', now)).toBe('');
   });
 });
