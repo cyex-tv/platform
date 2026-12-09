@@ -171,7 +171,7 @@
   .tile :global(.report) { position: absolute; top: 4px; right: 4px; }
   .empty { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: var(--t-small); }
   @media (hover: hover) { .pic:hover { border-color: var(--border-strong); background: var(--surface-hover); } }
-  @media (max-width: 559.98px) {
+  @media (max-width: 639.98px) {
     .group { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .gh { grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 10px; }
   }

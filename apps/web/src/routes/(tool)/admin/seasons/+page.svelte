@@ -249,7 +249,7 @@
         <label><span class="ui-label">Year</span><input class="ui-input mono" inputmode="numeric" maxlength="4" bind:value={yearForm.year} /></label>
         <label><span class="ui-label">Starts</span><input class="ui-input mono" type="date" bind:value={yearForm.startsOn} /></label>
         <label><span class="ui-label">Ends</span><input class="ui-input mono" type="date" bind:value={yearForm.endsOn} /></label>
-        <button class="ui-btn secondary small" type="button" disabled={yearBusy} onclick={setYear}>Set dates</button>
+        <button class="ui-btn secondary" type="button" disabled={yearBusy} onclick={setYear}>Set dates</button>
       </div>
       {#if yearProblemText}<p class="problem" role="alert">{yearProblemText}</p>{/if}
     {/if}
