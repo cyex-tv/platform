@@ -1,5 +1,5 @@
-// The redesigned shop item (owner, 2026/12/09): the item once, large, on your name in the page's
-// theme; what it holds by name; Buy and the gift button pinned under it; the card's quick Buy and
+// The redesigned shop item (owner, 2026/12/09): each badge and paint once, large, on your name in
+// the page's theme; what it holds by name; Buy and the gift button pinned under it; the card's quick Buy and
 // gift; the gift dialog's search pick going to the payment.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,10 @@ describe('the item view', () => {
     // One stage, in the page's own theme: no dark and light copies, no badge size strip.
     expect(container.querySelectorAll('.stage')).toHaveLength(1);
     expect(container.querySelector('[data-theme]')).toBeNull();
+    // Each badge and each paint large on its own, then the preview with your name.
+    expect(container.querySelectorAll('.large .badges img')).toHaveLength(1);
+    expect(container.querySelectorAll('.large .paint')).toHaveLength(1);
+    expect(container.querySelector('.stage .name')).toBeTruthy();
     const inside = screen.getByRole('region', { name: 'What’s inside' });
     expect(within(inside).getByText('Star')).toBeTruthy();
     expect(within(inside).getByText('Ember')).toBeTruthy();

@@ -1,8 +1,10 @@
 <script lang="ts">
-  // An item as people will see it, on the buyer's own name and in the theme the page is in now:
-  // the badge large on top (when the item has one), then the name in the paint with the badge in
-  // front, then (`hero`) the same name in a chat line at real chat size. A card shows it smaller.
-  // Decorative: the caller names the item; the picture is hidden from screen readers.
+  // An item as people will see it, on the buyer's own name and in the theme the page is in now.
+  // First each cosmetic on its own, large: a badge by itself, a paint on your name by itself (as
+  // the cosmetics preview draws them). Then the preview with your name: the badge in front of the
+  // name in the paint, and (`hero`) the same as a chat line at real chat size. A paint-only item
+  // skips the middle line (its large render is already your name in it). A card shows the first
+  // badge and paint, smaller. Decorative: the caller names the item.
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import type { Badge, Paint } from '$lib/cosmetics/store.svelte';
@@ -10,32 +12,45 @@
   type Props = { badges: Badge[]; paints: Paint[]; name: string; size?: 'card' | 'hero'; dim?: boolean };
   let { badges, paints, name, size = 'card', dim = false }: Props = $props();
 
+  const hero = $derived(size === 'hero');
+  // A bundle shows every piece in the item view (four of each at most), the first of each on a card.
+  const shownBadges = $derived(badges.slice(0, hero ? 4 : 1));
+  const shownPaints = $derived(paints.slice(0, hero ? 4 : 1));
   const badge = $derived(badges[0] ?? null);
   const paint = $derived(paints[0] ?? null);
-  const hero = $derived(size === 'hero');
+  const badgePx = $derived(hero ? (shownBadges.length > 2 ? 64 : 88) : 52);
+  const paintPx = $derived(hero ? 34 : 24);
 </script>
 
-<div class="stage {size}" class:dim class:bare={!badge} aria-hidden="true">
-  {#if badge}<span class="big"><BadgeIcon {badge} size={hero ? 96 : 56} /></span>{/if}
-  <span class="name"><PaintedName {name} {paint} {badge} badgeSize={hero ? 24 : 20} /></span>
+<div class="stage {size}" class:dim aria-hidden="true">
+  <div class="large">
+    {#if shownBadges.length}
+      <span class="badges">{#each shownBadges as b (b.id)}<BadgeIcon badge={b} size={badgePx} />{/each}</span>
+    {/if}
+    {#each shownPaints as p (p.id)}
+      <span class="paint" style:font-size="{paintPx}px"><PaintedName {name} paint={p} size={paintPx} /></span>
+    {/each}
+  </div>
+  {#if badge}
+    <span class="name"><PaintedName {name} {paint} {badge} badgeSize={hero ? 20 : 18} /></span>
+  {/if}
   {#if hero}<span class="chat"><PaintedName {name} {paint} {badge} /><span class="msg">: hi chat</span></span>{/if}
 </div>
 
 <style>
   /* The page's own ground with a pool of the accent's light behind the item. */
-  .stage { position: relative; display: grid; justify-items: center; align-content: center; gap: 12px; min-width: 0; overflow: hidden; padding: 20px 16px;
+  .stage { position: relative; display: grid; justify-items: center; align-content: center; gap: 14px; min-width: 0; overflow: hidden; padding: 20px 16px;
     background: radial-gradient(60% 70% at 50% 40%, var(--accent-wash), transparent 75%), var(--bg); }
-  .card { height: 184px; }
-  .hero { min-height: 260px; gap: 14px; padding: 28px 20px 22px; }
-  .big { display: grid; place-items: center; }
-  .card .big { height: 56px; }
-  .hero .big { height: 96px; margin-bottom: 2px; }
+  .card { height: 184px; gap: 12px; }
+  .hero { min-height: 280px; gap: 16px; padding: 28px 20px 22px; }
+  /* The large renders: badges in a row, each paint on its own line, centred together. */
+  .large { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 24px; max-width: 100%; min-width: 0; }
+  .badges { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; }
+  .paint { display: flex; justify-content: center; max-width: 100%; min-width: 0; font-weight: 700; letter-spacing: -.015em; line-height: 1.15; }
+  .hero .badges + .paint, .hero .paint + .paint { flex-basis: 100%; }
   .name { display: flex; justify-content: center; max-width: 100%; min-width: 0; font-weight: 700; letter-spacing: -.01em; }
-  .card .name { font-size: 20px; }
-  .hero .name { font-size: 26px; }
-  /* Paint only: the name is the whole picture, so it gets the room. */
-  .card.bare .name { font-size: 26px; }
-  .hero.bare .name { font-size: 34px; }
+  .card .name { font-size: 15px; }
+  .hero .name { font-size: 20px; }
   .chat { display: flex; align-items: center; max-width: 100%; min-width: 0; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-btn);
     background: var(--surface); font-size: 13px; font-weight: 700; }
   .msg { flex: none; font-weight: 400; color: var(--muted); }

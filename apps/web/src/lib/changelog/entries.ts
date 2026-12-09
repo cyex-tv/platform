@@ -19,7 +19,7 @@ export const ENTRIES: Entry[] = [
     date: '2026-12-10',
     title: 'A new shop',
     items: [
-      'Every item shows large on your own name, in the theme you’re using, with Buy and Gift right on its card.',
+      'Every badge and paint shows large on its own, then on your name, in the theme you’re using, with Buy and Gift right on its card.',
       'Buy takes you straight to the payment. Gift asks who it’s for: search by name or login and pick them.',
       'Opening an item shows what it holds by name, with Buy and Gift always in view, no scrolling.',
       'The subscription leads the page, under a shorter title.',
