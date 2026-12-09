@@ -22,6 +22,8 @@ export const KIND_GROUPS: KindGroup[] = [
       k('emote.merged', 'Merged', 'Your emote was merged into another, or another was merged into yours.'),
       k('emote.restored', 'Restored', 'Staff restored a deleted emote of yours.'),
       k('emote.import_finished', 'Import finished', 'Bringing in your emotes from 7TV, BTTV or FFZ is done.'),
+      k('seasonal_link.approved', 'Seasonal version approved', 'Your upload is now shown as the seasonal version of another emote.'),
+      k('seasonal_link.rejected', 'Seasonal version rejected', 'Your upload stays a normal emote; it isn’t shown as a seasonal version. Your standing is not affected.'),
       k('account.instant_approval', 'Instant approval', 'Staff turned instant approval for your uploads on or off.'),
     ],
   },

@@ -465,7 +465,7 @@
               <figcaption><b><bdi>{clean(original.name)}</bdi></b>{seasonName}</figcaption>
             </figure>
           </div>
-          <p class="ui-hint cmp-note">Channels that turn {seasonName} on can show this under the name <bdi>{clean(original.name)}</bdi>.</p>
+          <p class="ui-hint cmp-note">Once approved, it’s listed as the {seasonName} version of <bdi>{clean(original.name)}</bdi>.</p>
         {/if}
         {#if picked.same.length}
           {@const line = sameFileLine(picked.same)}
