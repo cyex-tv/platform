@@ -221,6 +221,22 @@ pub async fn clear_year(
     .await?)
 }
 
+/// Deletes a season with its links (their reports go with them) and its years; the emotes and
+/// families stay. Returns how many links went, or `None` when there is no such season.
+pub async fn delete_season(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<i64>> {
+    let links = sqlx::query("DELETE FROM seasonal_links WHERE season_id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    let gone = sqlx::query("DELETE FROM seasons WHERE id = $1")
+        .bind(id)
+        .execute(conn)
+        .await?
+        .rows_affected();
+    Ok((gone == 1).then_some(i64::try_from(links).unwrap_or(i64::MAX)))
+}
+
 // Families
 
 /// The family `emote` is in, if any.

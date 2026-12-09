@@ -206,3 +206,50 @@ describe('profile links', () => {
     expect(accountIdFromLink('nora')).toBeNull();
   });
 });
+
+describe('Seasonal version in the Edit emote pop-up', () => {
+  const season = (id: string, key: string, name: string, retired = false) => ({ id, key, name, defaultStart: '12-01', defaultEnd: '12-26', moving: false, retired, years: [] });
+  const peepo = { ...emote({ id: 'O1', name: 'peepoHappy' }), processing: 'READY', deleted: null };
+  const answer = (permit: Record<string, unknown>) =>
+    gql.mockImplementation(async (doc: unknown, vars: unknown) => {
+      const q = String(JSON.stringify(doc));
+      if (q.includes('seasonalPermit')) return { seasonalPermit: { allowed: true, code: null, message: null, reviewer: false, allowedFrom: null, ...permit } };
+      if (q.includes('seasons(')) return { seasons: [season('S1', 'christmas', 'Christmas'), season('S2', 'halloween', 'Halloween'), season('S3', 'old', 'Old', true)] };
+      if (q.includes('quickSearch')) return { quickSearch: { emotes: [peepo], users: [] } };
+      if (q.includes('suggestSeasonalVersion')) return { suggestSeasonalVersion: { id: 'L1', vars } };
+      return new Promise(() => {});
+    });
+
+  it('sends this emote as a season’s version of the picked original', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    me([]);
+    answer({});
+    openDialog(true);
+    const part = screen.getByTestId('edit-seasonal');
+    const select = await within(part).findByRole('combobox', { name: 'Season' });
+    expect([...(select as HTMLSelectElement).options].map((o) => o.text)).toEqual(['Christmas', 'Halloween']);
+    const send = within(part).getByRole('button', { name: 'Send for review' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    await user.selectOptions(select, 'halloween');
+    await user.type(within(part).getByRole('combobox', { name: 'Original' }), 'peepo');
+    await user.click(await within(part).findByRole('option', { name: /peepoHappy/ }));
+    await user.click(send);
+    const call = gql.mock.calls.find(([d]) => String(JSON.stringify(d)).includes('suggestSeasonalVersion'));
+    expect(call?.[1]).toEqual({ input: { season: 'halloween', versionId: 'E1', originalId: 'O1' } });
+  });
+
+  it('says why when the account may not suggest one', async () => {
+    me([]);
+    answer({ allowed: false, code: 'not_in_good_standing', message: 'Your account has a hold on uploads.' });
+    openDialog(true);
+    expect((await screen.findByTestId('edit-seasonal-refused')).textContent).toContain('hold on uploads');
+    expect(screen.queryByRole('button', { name: 'Send for review' })).toBeNull();
+  });
+
+  it('is not offered without edit rights', () => {
+    me(['emotes.review']);
+    openDialog(false);
+    expect(screen.queryByTestId('edit-seasonal')).toBeNull();
+  });
+});

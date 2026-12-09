@@ -801,3 +801,75 @@ async fn families_and_seasons_are_staff_only_and_audited() {
     assert!(all["data"]["seasons"].as_array().unwrap().len() >= 6);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn deleting_a_season_takes_its_links_and_keeps_the_emotes() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1", &[], 30).await;
+    let moderator = w.user("2", REVIEWER, 30).await;
+    let manager = w.user("3", &["seasons.manage"], 30).await;
+    let original = w
+        .emote(&moderator, "pepe", 1, 0, EmoteState::Approved)
+        .await;
+    let version = w
+        .emote(&alice, "pepeXmas", 2, 0b1111, EmoteState::Approved)
+        .await;
+    w.suggested(&alice, &version, &original, "christmas").await;
+    let seasons = w.gql(None, "{ seasons { id key } }", json!({})).await["data"]["seasons"].clone();
+    let christmas = seasons
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "christmas")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    const DELETE: &str = "mutation($id: String!) { deleteSeason(id: $id) }";
+    assert_eq!(
+        w.fails(&moderator, DELETE, json!({ "id": christmas }))
+            .await,
+        "forbidden"
+    );
+    let gone = w.ok(&manager, DELETE, json!({ "id": christmas })).await;
+    assert_eq!(gone["deleteSeason"], 1);
+    assert_eq!(
+        w.fails(&manager, DELETE, json!({ "id": christmas })).await,
+        "not_found"
+    );
+
+    let keys = w
+        .ok(
+            &manager,
+            "{ seasons(includeRetired: true) { key } }",
+            json!({}),
+        )
+        .await["seasons"]
+        .clone();
+    assert!(
+        !keys
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["key"] == "christmas")
+    );
+    // The emotes stay; the season's links and years are gone; the delete is audited.
+    let mut conn = w.db.conn().await;
+    let (emotes, links, audited): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM emotes WHERE deleted_at IS NULL),
+                (SELECT count(*) FROM seasonal_links),
+                (SELECT count(*) FROM audit_log WHERE action = 'season.deleted')",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!((emotes, links, audited), (2, 0, 1));
+    // A new season can take the freed key.
+    const CREATE: &str = "mutation { createSeason(input: { key: \"christmas\", name: \"Christmas\", defaultStart: \"12-01\", defaultEnd: \"12-26\" }) { key } }";
+    w.ok(&manager, CREATE, json!({})).await;
+    w.db.close().await;
+}

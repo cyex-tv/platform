@@ -16,7 +16,7 @@ describe('changelog entries', () => {
 
   it('read in the cyex voice: no emoji, no exclamation marks, sentence case titles', () => {
     for (const e of ENTRIES) {
-      for (const line of [e.title, ...e.items, ...(e.staff ?? [])]) {
+      for (const line of [e.title, ...e.items]) {
         expect(line).not.toMatch(/!/);
         expect(line).not.toMatch(/\p{Extended_Pictographic}/u);
         expect(line).not.toMatch(/ - /);

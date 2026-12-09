@@ -4476,6 +4476,11 @@ type Mutation {
 	"""
 	setSeasonYear(id: String!, year: Int!, startsOn: String!, endsOn: String!): Season!
 	"""
+	Delete a season for good, with its links and their reports (the emotes stay). Returns
+	how many links went. Needs `seasons.manage`. Audited.
+	"""
+	deleteSeason(id: String!): Int!
+	"""
 	Remove a season's dates for one year (`not_found` when none are set). Needs
 	`seasons.manage`. Audited.
 	"""

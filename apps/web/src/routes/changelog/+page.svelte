@@ -58,15 +58,17 @@
         </div>
       </header>
 
-      {#each ENTRIES as e (e.id)}
-        <section class="guide entry" id={e.id} aria-labelledby="{e.id}-h">
-          <p class="when"><time datetime={e.date}>{shownDate(e.date)}</time></p>
-          <h2 id="{e.id}-h">{e.title}</h2>
-          <ul>{#each e.items as item (item)}<li>{item}</li>{/each}</ul>
-          {#if e.staff?.length}
-            <h3 class="ui-label staff">For staff</h3>
-            <ul>{#each e.staff as item (item)}<li>{item}</li>{/each}</ul>
-          {/if}
+      {#each days as d (d.date)}
+        <section class="guide day" aria-labelledby="day-{d.date}">
+          <h2 class="when" id="day-{d.date}"><time datetime={d.date}>{shownDate(d.date)}</time></h2>
+          <div class="changes">
+            {#each d.entries as e (e.id)}
+              <section class="entry" id={e.id} aria-labelledby="{e.id}-h">
+                <h3 id="{e.id}-h">{e.title}</h3>
+                <ul>{#each e.items as item (item)}<li>{item}</li>{/each}</ul>
+              </section>
+            {/each}
+          </div>
         </section>
       {/each}
 
@@ -77,7 +79,7 @@
       <section class="dp-sec" aria-labelledby="cp-numbers">
         <h2 class="dp-label" id="cp-numbers">Summary</h2>
         <dl class="dp-facts">
-          <div class="dp-fact"><dt>Entries</dt><dd class="mono">{ENTRIES.length}</dd></div>
+          <div class="dp-fact"><dt>Changes</dt><dd class="mono">{ENTRIES.length}</dd></div>
           <div class="dp-fact"><dt>Days</dt><dd class="mono">{days.length}</dd></div>
           <div class="dp-fact"><dt>Latest</dt><dd class="mono"><time datetime={ENTRIES[0].date}>{shownDate(ENTRIES[0].date)}</time></dd></div>
         </dl>
@@ -99,19 +101,19 @@
   .changelog :global(.nav-item) { padding-block: 8px; }
   .changelog :global(.nav-label) { white-space: normal; }
   .changelog :global(.nav-group-title time) { font-family: var(--font-mono); letter-spacing: 0; }
-  /* One row per entry: the date in a fixed mono column, the title and its bullets beside it. */
-  .changelog .entry { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 0 20px; max-width: var(--measure); margin: 0; padding: 22px 0; border-bottom: 1px solid var(--border); }
-  .changelog .entry:first-of-type { border-top: 1px solid var(--border); }
-  .changelog .when { grid-row: 1 / span 3; margin: 3px 0 0; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .changelog .entry > :not(.when) { grid-column: 2; min-width: 0; }
-  .changelog .entry h2 { margin: 0 0 10px; font-size: 1.1rem; }
+  /* One block per day: the date in a fixed mono column, that day's changes beside it, each with
+     its own title and bullets. */
+  .changelog .day { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 0 20px; max-width: var(--measure); margin: 0; padding: 22px 0; border-bottom: 1px solid var(--border); }
+  .changelog .day:first-of-type { border-top: 1px solid var(--border); }
+  .changelog .when { margin: 3px 0 0; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+  .changelog .changes { display: grid; gap: 22px; min-width: 0; }
+  .changelog .entry { scroll-margin-top: 80px; }
+  .changelog .entry h3 { margin: 0 0 10px; font-size: 1.1rem; font-weight: 700; }
   .changelog .entry ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
   .changelog .entry li { color: var(--muted); line-height: 1.6; }
   .changelog .entry li::marker { color: var(--dim); }
-  .changelog .staff { margin: 16px 0 6px; }
   @media (max-width: 639.98px) {
-    .changelog .entry { grid-template-columns: minmax(0, 1fr); }
-    .changelog .when { grid-row: auto; margin: 0 0 4px; }
-    .changelog .entry > :not(.when) { grid-column: 1; }
+    .changelog .day { grid-template-columns: minmax(0, 1fr); }
+    .changelog .when { margin: 0 0 10px; }
   }
 </style>

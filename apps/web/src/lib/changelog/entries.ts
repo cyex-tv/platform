@@ -1,7 +1,9 @@
 // What changed on cyex.tv, newest first: /changelog reads this, and the account menu's
 // "What's new" dot compares the newest `id` with the one this device last saw (seen.svelte.ts).
-// Each entry: the day it shipped (yyyy-mm-dd, shown as 2026/11/20), a short title, and a few
-// lines in plain words about what you can now do. Staff-only changes go in `staff`.
+// /changelog shows one block per day, each entry a titled part of it, so a day with several
+// changes still has one date. Each entry: the day it shipped (yyyy-mm-dd, shown as 2026/11/20),
+// a short title, and a few lines in plain words about what you can now do. Staff-only changes
+// stay out: this page is public.
 
 export type Entry = {
   /** Stable, unique: the anchor on /changelog and what "seen" remembers. */
@@ -9,11 +11,18 @@ export type Entry = {
   date: string;
   title: string;
   items: string[];
-  /** For moderators and admins: shown under the rest, labelled. */
-  staff?: string[];
 };
 
 export const ENTRIES: Entry[] = [
+  {
+    id: '2026-12-09-seasonal-from-edit',
+    date: '2026-12-09',
+    title: 'Seasonal versions when editing an emote',
+    items: [
+      'Edit emote has a Seasonal version part: pick the season and the original, and the link goes to review.',
+      'The More menu on an emote page is shorter: Copy emote ID and Copy name are gone. Copy link is still there.',
+    ],
+  },
   {
     id: '2026-12-09-seasonal-emotes',
     date: '2026-12-09',
@@ -23,10 +32,6 @@ export const ENTRIES: Entry[] = [
       'Upload a picture as the seasonal version of an emote, or suggest one that is already on cyex.tv from the Seasonal tab. Your account needs to be 14 days old and in good standing.',
       'A moderator checks every seasonal version by hand. If one isn’t accepted, your emote stays as it is and your standing is not affected.',
       'Spot a wrong seasonal version? Report it from its tile.',
-    ],
-    staff: [
-      'Review has a Seasonal links tab: both pictures side by side on dark or light, how similar they are, and the emote’s family of copies. Below 70% a second moderator has to approve.',
-      'Admin has a Seasons page under Events to add seasons, set their days, give a year its own dates, and retire them.',
     ],
   },
   {
@@ -42,7 +47,6 @@ export const ENTRIES: Entry[] = [
       'Pages for emotes, sets, events and users that don’t exist now show a proper not-found page.',
       'The Shop link is in the header when you are signed out too, and menus share one size everywhere.',
     ],
-    staff: ['Granting a cosmetic to more than 10 accounts at once asks to confirm first.'],
   },
   {
     id: '2026-12-09-polish',
@@ -58,18 +62,12 @@ export const ENTRIES: Entry[] = [
       'Buttons beside a field are the same height as the field, and controls on touch screens are easier to hit.',
       'On a phone, the picked sort option is easier to see, and profile tabs stay where you scroll them.',
     ],
-    staff: [
-      'The review queue remembers its sort and filters on this device, and closing the reason dialog puts focus back on the card.',
-      'Cancelling a global set schedule asks first, deleting a role names it, and the campaigns table fits a tablet.',
-      'Prices accept 1.000,00, a paste cut off by a field’s limit says so, and admin pages name your time zone the same way.',
-    ],
   },
   {
     id: '2026-12-08-bug-reports',
     date: '2026-12-08',
     title: 'Report a bug',
     items: ['Found something broken? The bug button in the header sends a short report with the page you were on, once every 10 minutes.'],
-    staff: ['Admin has a new Bug reports section to assign, prioritise and close them, and Bug reports can be restricted per account like uploads.'],
   },
   {
     id: '2026-12-08-subscriber-months',
@@ -89,7 +87,6 @@ export const ENTRIES: Entry[] = [
       'More → Copy image link copies the emote’s own file at any size, so a link pasted in Discord shows just the emote.',
       'Redeem links no longer show a preview, so a shared code isn’t shown off.',
     ],
-    staff: ['Accounts with All cosmetics turned on can wear subscriber-only cosmetics without a subscription.'],
   },
   {
     id: '2026-12-08-subscription-cosmetics',
@@ -104,10 +101,6 @@ export const ENTRIES: Entry[] = [
       'The 3D pieces on the redeem and subscription pages now move on their own instead of in step.',
       'Redeem links with a code in them load again instead of stopping on a grey ticket.',
     ],
-    staff: [
-      'Badges and paints worn through All cosmetics now show in chat clients, even when nobody else holds them yet.',
-      'The Open in admin button on a profile is the same size as the buttons beside it.',
-    ],
   },
   {
     id: '2026-12-08-codes',
@@ -118,11 +111,6 @@ export const ENTRIES: Entry[] = [
       'A /redeem?code= link fills in the code for you; nothing is redeemed until you press Redeem.',
       'Picking a badge no longer takes off your paint, and picking a paint no longer takes off your badge.',
       'Each profile tab has its own address, like /users/<id>/sets, so you can link straight to it. Old links still work.',
-    ],
-    staff: [
-      'A new code creator with a live preview of the code.',
-      'New codes are kept encrypted, and staff with the new Reveal codes permission can show them again.',
-      'API callers can no longer send lengths over 12 or custom codes with dashes.',
     ],
   },
   {
@@ -136,10 +124,6 @@ export const ENTRIES: Entry[] = [
       'Your Subscriber role and name colour show as soon as a subscription or trial starts.',
       'Long badge names wrap to a second line instead of being cut off.',
       'Emotes can now be up to 8 times as tall as they are wide (it was 3), and tall emotes stay inside their tiles when importing.',
-    ],
-    staff: [
-      'Staff who can grant cosmetics can change what any account wears from its profile, and Open in admin moved into the profile header.',
-      'Badge tooltips are optional and use the badge’s name when left empty.',
     ],
   },
   {
@@ -222,12 +206,6 @@ export const ENTRIES: Entry[] = [
     items: [
       'If you select a file that already exists as a public emote, the upload form links to the existing emote and its creator. You can add that one to your sets instead, or continue uploading yours.',
     ],
-    staff: [
-      'The review queue now displays the remaining count, pressing S skips to the next upload, and rejection reasons can be edited under Rejection reasons.',
-      'Select multiple uploads (X, or Shift for a range) to approve or reject them in bulk with a single reason. Reports can now be bulk-dismissed as well.',
-      'Opened uploads now list potential duplicates, starting with exact file matches followed by similar names.',
-      'Bulk grant: paste a list of logins to grant a badge, paint, or role to each, and see which logins matched.',
-    ],
   },
   {
     id: '2026-11-20-small-touches',
@@ -251,7 +229,6 @@ export const ENTRIES: Entry[] = [
       'Added filters to your notifications page for uploads, transfers, editors, and cosmetics.',
       'Profiles can now display an optional Collection tab showing your badges and paints rendered on your username, along with when you received each item and its source (shop, code, event, or staff). It’s hidden until you enable it in Settings → Account or on the tab itself, and never reveals who gifted an item or what it cost.',
     ],
-    staff: ['Added Admin → System → Announcements to schedule site banners with a category, optional link, emote or badge, and start and end times. Requires the Site announcements permission, and all changes are recorded in the audit log.'],
   },
   {
     id: '2026-11-20-shortcuts-previews',
@@ -291,10 +268,6 @@ export const ENTRIES: Entry[] = [
       'Trusted editors can now upload, manage, and request emote transfers for you. Transfer requests wait for your approval.',
       'Badge uploads and custom paints created in the paint studio now work end to end.',
       'A new front page, with the cyex mark in 3D.',
-    ],
-    staff: [
-      'The review queue now supports tabs, search, sorting, and keyboard shortcuts: A to approve, U to approve as unlisted, P for owner only, and R to reject.',
-      'Added lookup and export for accounts holding a specific badge, paint, or role.',
     ],
   },
   {

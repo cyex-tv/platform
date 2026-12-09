@@ -305,3 +305,9 @@ export const CLEAR_SEASON_YEAR = graphql(`
     }
   }
 `);
+
+export const DELETE_SEASON = graphql(`
+  mutation DeleteSeason($id: String!) {
+    deleteSeason(id: $id)
+  }
+`);

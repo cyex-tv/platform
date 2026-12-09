@@ -405,6 +405,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   UpdateSeason: () => ({ id: seedSeason(1), input: { name: 'Christmas time' } }),
   SetSeasonYear: () => ({ id: seedSeason(1), year: 2026, startsOn: '2026-12-01', endsOn: '2026-12-26' }),
   ClearSeasonYear: () => ({ id: seedSeason(2), year: 2026 }),
+  DeleteSeason: () => ({ id: seedSeason(4) }),
   ShopCounts: () => ({ items: true, orders: true, codes: true }),
   ReviewQueue: () => ({ page: 1, perPage: 5 }),
   ReportQueue: () => ({ page: 1, perPage: 5 }),

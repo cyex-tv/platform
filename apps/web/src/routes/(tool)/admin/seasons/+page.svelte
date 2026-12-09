@@ -4,7 +4,8 @@
   // staff enter each year's dates), the years with their own dates, and whether it is retired.
   // New season and Edit share one form: name, key (made once, never changed), fixed or moving, and
   // the default days. Edit also sets or clears a year's own dates (these save at once), and a row
-  // retires a season (no new links; its links stay) or brings it back.
+  // retires a season (no new links; its links stay) or brings it back, or deletes it for good
+  // (confirmed; its links go with it, the emotes stay).
   import { tick } from 'svelte';
   import { gql } from '$lib/api';
   import Bar from '$lib/admin/ui/Bar.svelte';
@@ -14,11 +15,12 @@
   import Icon from '$lib/components/Icon.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count } from '$lib/format';
-  import { CLEAR_SEASON_YEAR, CREATE_SEASON, SEASONS, SET_SEASON_YEAR, UPDATE_SEASON } from '$lib/queries';
+  import { CLEAR_SEASON_YEAR, CREATE_SEASON, DELETE_SEASON, SEASONS, SET_SEASON_YEAR, UPDATE_SEASON } from '$lib/queries';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { can } from '$lib/tool/session.svelte';
+  import Confirm from '$lib/tool/Confirm.svelte';
 
   const allowed = can('seasons.manage');
   const L = loader(async ({ fetch }) => (allowed ? (await gql(SEASONS, { includeRetired: true }, fetch)).seasons : null));
@@ -155,6 +157,21 @@
       retiring = null;
     }
   }
+
+  let deleting = $state<string | null>(null);
+  async function remove(s: Season) {
+    if (deleting) return;
+    deleting = s.id;
+    try {
+      const links = (await gql(DELETE_SEASON, { id: s.id })).deleteSeason;
+      L.set(rows.filter((x) => x.id !== s.id));
+      notify(`Deleted ${clean(s.name)}${links ? ` and its ${count(links)} ${links === 1 ? 'link' : 'links'}` : ''}.`);
+    } catch (err) {
+      notify(seasonalMessage(err), true);
+    } finally {
+      deleting = null;
+    }
+  }
 </script>
 
 <svelte:head><title>Seasons - Admin - cyex.tv</title></svelte:head>
@@ -177,7 +194,7 @@
         </State>
       {:else}
         <table class="adm-table stack">
-          <thead><tr><th>Season</th><th style="width:150px">Every year</th><th>Own dates</th><th style="width:84px">State</th><th style="width:190px"><span class="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>Season</th><th style="width:150px">Every year</th><th>Own dates</th><th style="width:84px">State</th><th style="width:270px"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {#each rows as s (s.id)}
               <tr data-row class:retired={s.retired}>
@@ -192,6 +209,7 @@
                 <td class="acts">
                   <button class="ui-btn secondary small" type="button" onclick={() => open(s)} aria-label="Edit {s.name}">Edit</button>
                   <button class="ui-btn ghost small" type="button" disabled={retiring === s.id} onclick={() => retire(s, !s.retired)} aria-label="{s.retired ? 'Bring back' : 'Retire'} {s.name}">{s.retired ? 'Bring back' : 'Retire'}</button>
+                  <Confirm small label="Delete" name={clean(s.name)} confirm="Click again: its links go too" busy={deleting === s.id} onconfirm={() => remove(s)} />
                 </td>
               </tr>
             {/each}

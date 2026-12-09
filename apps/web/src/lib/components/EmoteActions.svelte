@@ -1,7 +1,7 @@
 <script lang="ts">
   // An emote's actions, kept together: Add to set (the sets on your own channels first, marked "On
   // your channel"), Edit for the owner and for staff (`onedit` opens the edit pop-up; a personal
-  // set is disabled, with the reason, until the emote is approved for personal use), and a More menu with Copy link, Copy emote ID, Copy name, Copy image link
+  // set is disabled, with the reason, until the emote is approved for personal use), and a More menu with Copy link, Copy image link
   // (the CDN file by format and size, in the same panel), Hide for me and
   // Hide everything by the creator (signed in; Show again once hidden), Report (opens in the same
   // panel), Merge for staff and Delete emote for who may delete it (confirmed in a bubble). Download is its own
@@ -67,8 +67,6 @@
   let moreOpen = $state(false);
   let mode = $state<'menu' | 'report' | 'links'>('menu');
   const linkCopy = useCopied();
-  const idCopy = useCopied();
-  const nameCopy = useCopied();
   const shown = $derived(clean(name));
   const canMerge = $derived(can('emotes.merge'));
   let mergeDialog = $state<MergeEmoteDialog>();
@@ -83,7 +81,7 @@
   const signIn = $derived(`/signin?back=${encodeURIComponent(page.url.pathname)}`);
   const link = () => page.url.origin + (path ?? page.url.pathname);
   const said = $derived(
-    linkCopy.copied ? 'Link copied' : idCopy.copied ? 'ID copied' : nameCopy.copied ? 'Name copied' : linkCopy.failed || idCopy.failed || nameCopy.failed ? 'Couldn’t copy' : '',
+    linkCopy.copied ? 'Link copied' : linkCopy.failed ? 'Couldn’t copy' : '',
   );
   // What adding to a set did, in one short line (not the whole list read out again).
   const setName = (id: string | null) => clean(viewer.own.find((s) => s.id === id)?.name ?? '');
@@ -192,16 +190,6 @@
         <li>
           <button type="button" class="item" onclick={() => linkCopy.copy(link())}>
             <SwapIcon a="link" b="check" on={linkCopy.copied} />{linkCopy.copied ? 'Link copied' : linkCopy.failed ? 'Couldn’t copy' : 'Copy link'}
-          </button>
-        </li>
-        <li>
-          <button type="button" class="item" onclick={() => idCopy.copy(emoteId)}>
-            <SwapIcon a="copy" b="check" on={idCopy.copied} />{idCopy.copied ? 'ID copied' : idCopy.failed ? 'Couldn’t copy' : 'Copy emote ID'}
-          </button>
-        </li>
-        <li>
-          <button type="button" class="item" onclick={() => nameCopy.copy(name)}>
-            <SwapIcon a="copy" b="check" on={nameCopy.copied} />{nameCopy.copied ? 'Name copied' : nameCopy.failed ? 'Couldn’t copy' : 'Copy name'}
           </button>
         </li>
         {#if canDownload && picture}
