@@ -274,6 +274,52 @@ async fn filing_cleans_the_input_and_waits_ten_minutes() {
 }
 
 #[tokio::test]
+async fn an_account_may_file_five_an_hour() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let u = w.user("62101").await;
+    for n in 0..5 {
+        w.file(&u, &format!("Report {n}")).await;
+    }
+    // The ten minute wait is over, the hour's five are not.
+    w.age_reports(u.id, 11).await;
+    let r = w.gql(&u, &report_bug(), input("One too many")).await;
+    assert_eq!(code(&r), "rate_limited", "{r}");
+    assert!(
+        r["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("bug reports this hour"),
+        "{r}"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn an_ip_may_file_five_an_hour_across_accounts() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    // Every test request comes from 127.0.0.1.
+    for n in 0..5 {
+        let u = w.user(&format!("6220{n}")).await;
+        w.file(&u, "From the same network").await;
+    }
+    let late = w.user("62209").await;
+    let r = w.gql(&late, &report_bug(), input("Sixth from here")).await;
+    assert_eq!(code(&r), "rate_limited", "{r}");
+    assert!(
+        r["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("your network"),
+        "{r}"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn the_bug_report_hold_stops_filing() {
     let Some(w) = World::new().await else {
         return;

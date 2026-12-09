@@ -598,6 +598,40 @@ async fn notifications_are_made_counted_and_marked() {
 }
 
 #[tokio::test]
+async fn a_huge_notification_list_is_cut_to_the_newest_and_marked() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("4211").await;
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO notifications (id, account_id, kind, created_at)
+             SELECT gen_random_uuid(), $1, 'test.note', now() - make_interval(secs => n)
+               FROM generate_series(1, 10001) AS n",
+        )
+        .bind(alice.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let (r, _) = w.site(&alice, "mutation { exportMyData }", json!({})).await;
+    let text = r["data"]["exportMyData"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"));
+    let doc: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(doc["truncated"], true);
+    assert_eq!(doc["truncated_lists"], json!(["notifications"]));
+    let notes = doc["notifications"].as_array().unwrap();
+    assert_eq!(notes.len(), 10_000);
+    // Newest first: the oldest of the 10.001 (1 s .. 10.001 s ago) is the one left out.
+    let first = notes[0]["created_at"].as_str().unwrap();
+    let last = notes[9_999]["created_at"].as_str().unwrap();
+    assert!(first > last, "{first} {last}");
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn the_export_is_yours_complete_limited_and_audited() {
     let Some(w) = World::with_rates(
         Rates {
@@ -667,6 +701,8 @@ async fn the_export_is_yours_complete_limited_and_audited() {
             "show_collection": true,
         })
     );
+    assert_eq!(doc["truncated"], false, "{doc}");
+    assert_eq!(doc["truncated_lists"], json!([]));
     for key in [
         "cosmetics",
         "account_editors",

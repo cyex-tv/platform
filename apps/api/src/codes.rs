@@ -1233,6 +1233,28 @@ pub fn starts_trial(batch: &BatchRow) -> bool {
     batch.subscription_days.is_some() && !batch.skip_checkout && !batch.requires_checkout
 }
 
+/// Wrong redeem codes: 5 per account or 20 per IP within 15 minutes lock it out until the 15
+/// minutes are over. Counted in Postgres, so a restart keeps them and every instance shares them.
+const ACCOUNT_LOCKOUT_FAILURES: i32 = 5;
+const IP_LOCKOUT_FAILURES: i32 = 20;
+const LOCKOUT_WINDOW_SECS: i64 = 15 * 60;
+
+/// Counts a wrong code against the account and the IP, on a connection of its own so it stays when
+/// the redeem's transaction rolls back. A failure to count is logged, not shown.
+async fn fail_redeem(state: &AppState, account_key: &str, ip_key: &str) -> ApiError {
+    match state.db.acquire().await {
+        Ok(mut conn) => {
+            for key in [account_key, ip_key] {
+                if let Err(err) = db::record_failure(&mut conn, key, LOCKOUT_WINDOW_SECS).await {
+                    tracing::warn!(error = %err, "counting a wrong redeem code failed");
+                }
+            }
+        }
+        Err(err) => tracing::warn!(error = %err, "counting a wrong redeem code failed"),
+    }
+    wrong_code()
+}
+
 /// Redeems a code for the caller, from `ip`.
 pub async fn redeem(
     state: &AppState,
@@ -1241,34 +1263,47 @@ pub async fn redeem(
     raw: &str,
 ) -> ApiResult<RedeemResult> {
     let ip = known_ip(ip).ok_or_else(unknown_client)?;
-    let account_key = ids::to_text(caller.account_id);
-    let lock = &state.limits.redeem_lockout;
-    if let Some(wait) = lock
-        .account
-        .locked(&account_key)
-        .or_else(|| lock.ip.locked(ip))
+    let account_key = format!("a:{}", ids::to_text(caller.account_id));
+    let ip_key = format!("ip:{ip}");
     {
-        return Err(locked_out(wait));
+        let mut conn = errors::conn(state).await?;
+        let wait = match db::lockout_left(
+            &mut conn,
+            &account_key,
+            ACCOUNT_LOCKOUT_FAILURES,
+            LOCKOUT_WINDOW_SECS,
+        )
+        .await
+        .map_err(db_error)?
+        {
+            Some(wait) => Some(wait),
+            None => db::lockout_left(&mut conn, &ip_key, IP_LOCKOUT_FAILURES, LOCKOUT_WINDOW_SECS)
+                .await
+                .map_err(db_error)?,
+        };
+        if let Some(wait) = wait {
+            return Err(locked_out(std::time::Duration::from_secs(
+                u64::try_from(wait).unwrap_or(1),
+            )));
+        }
     }
     limited(state, crate::limits::AccountLimit::Redeem, caller)?;
-    let failed = || {
-        lock.account.fail(&account_key);
-        lock.ip.fail(ip);
-        wrong_code()
-    };
+    let failed = || fail_redeem(state, &account_key, &ip_key);
     let Some(normalized) = normalize(raw) else {
-        return Err(failed());
+        return Err(failed().await);
     };
     let digest = hash(&normalized);
     let mut conn = errors::conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let Some(code) = db::lock_code(&mut tx, &digest).await.map_err(db_error)? else {
-        return Err(failed());
+        return Err(failed().await);
     };
     let batch = db::get_batch(&mut tx, code.batch_id)
         .await
-        .map_err(db_error)?
-        .ok_or_else(failed)?;
+        .map_err(db_error)?;
+    let Some(batch) = batch else {
+        return Err(failed().await);
+    };
     let now = Utc::now();
     if let Some(err) = closed(&batch, &code, now) {
         return Err(err);

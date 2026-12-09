@@ -632,3 +632,47 @@ pub async fn redemptions_of(conn: &mut PgConnection, account: Uuid) -> DbResult<
     .fetch_all(conn)
     .await?)
 }
+
+/// Seconds `key` is still locked out for (at least 1): it has `max` or more failures inside the
+/// window that began at its first one.
+pub async fn lockout_left(
+    conn: &mut PgConnection,
+    key: &str,
+    max: i32,
+    window_secs: i64,
+) -> DbResult<Option<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT greatest(ceil(extract(epoch FROM window_start + $3 * interval '1 second' - now())), 1)::bigint
+           FROM redeem_failures
+          WHERE key = $1 AND failures >= $2 AND window_start + $3 * interval '1 second' > now()",
+    )
+    .bind(key)
+    .bind(max)
+    .bind(window_secs)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// Counts one wrong code for `key`; a window that has run out starts over at one. Rows past their
+/// window are deleted here, so the table stays small.
+pub async fn record_failure(conn: &mut PgConnection, key: &str, window_secs: i64) -> DbResult<()> {
+    sqlx::query(
+        "INSERT INTO redeem_failures (key, failures, window_start) VALUES ($1, 1, now())
+         ON CONFLICT (key) DO UPDATE
+            SET failures = CASE WHEN redeem_failures.window_start + $2 * interval '1 second' <= now()
+                                THEN 1 ELSE redeem_failures.failures + 1 END,
+                window_start = CASE WHEN redeem_failures.window_start + $2 * interval '1 second' <= now()
+                                    THEN now() ELSE redeem_failures.window_start END",
+    )
+    .bind(key)
+    .bind(window_secs)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "DELETE FROM redeem_failures WHERE window_start + $1 * interval '1 second' <= now()",
+    )
+    .bind(window_secs)
+    .execute(conn)
+    .await?;
+    Ok(())
+}

@@ -6,6 +6,9 @@ use cyex_tv_auth::{Auth, AuthConfig};
 use cyex_tv_shared::config::Config;
 use cyex_tv_shared::{logging, shutdown};
 
+/// How long in-flight requests get to finish after SIGTERM.
+const SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::from_env(SocketAddr::from(([0, 0, 0, 0], 8080)))?;
@@ -185,12 +188,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = cyex_tv_api::app(state);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     tracing::info!(addr = %cfg.bind, "api listening");
-    axum::serve(
+    // SIGTERM stops accepting and lets in-flight requests finish, for at most `SHUTDOWN_DEADLINE`.
+    let (term_tx, term_rx) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        shutdown::signal().await;
+        let _ = term_tx.send(true);
+    });
+    let stopped = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
+        let _ = rx.wait_for(|stopping| *stopping).await;
+    };
+    let serve = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown::signal())
-    .await?;
+    .with_graceful_shutdown(stopped(term_rx.clone()));
+    match shutdown::within_deadline(
+        std::future::IntoFuture::into_future(serve),
+        stopped(term_rx),
+        SHUTDOWN_DEADLINE,
+    )
+    .await
+    {
+        Some(result) => result?,
+        None => tracing::warn!(
+            deadline_secs = SHUTDOWN_DEADLINE.as_secs(),
+            "requests still running at the shutdown deadline; stopping anyway"
+        ),
+    }
     let _ = stop_tx.send(true);
     if let Err(err) = flush_at_exit.key_usage.flush(&flush_at_exit.db).await {
         tracing::warn!(error = %err, "writing api key usage failed");

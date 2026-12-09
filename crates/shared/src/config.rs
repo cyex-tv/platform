@@ -61,7 +61,7 @@ impl Config {
         let database_url = get("CYEX_TV_DATABASE_URL")
             .filter(|v| !v.trim().is_empty())
             .ok_or(ConfigError::Missing("CYEX_TV_DATABASE_URL"))?;
-        let db_max_connections = parse_or(&get, "CYEX_TV_DB_MAX_CONNECTIONS", 10u32)?;
+        let db_max_connections = parse_or(&get, "CYEX_TV_DB_MAX_CONNECTIONS", 20u32)?;
         if db_max_connections == 0 {
             return Err(ConfigError::Invalid {
                 name: "CYEX_TV_DB_MAX_CONNECTIONS",
@@ -168,7 +168,7 @@ mod tests {
     fn defaults_apply() {
         let cfg = load(&[("CYEX_TV_DATABASE_URL", "postgres://localhost/x")]).unwrap();
         assert_eq!(cfg.bind, BIND);
-        assert_eq!(cfg.db_max_connections, 10);
+        assert_eq!(cfg.db_max_connections, 20);
         assert_eq!(cfg.db_statement_timeout, Duration::from_secs(5));
         assert_eq!(cfg.log_format, LogFormat::Json);
     }

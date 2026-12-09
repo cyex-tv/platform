@@ -71,6 +71,23 @@ pub async fn all_for(conn: &mut PgConnection, account_id: Uuid) -> DbResult<Vec<
     .await?)
 }
 
+/// The newest `limit` notifications of an account, newest first (for the data export, which asks
+/// for one more than it keeps to know the list was cut).
+pub async fn newest_for(
+    conn: &mut PgConnection,
+    account_id: Uuid,
+    limit: i64,
+) -> DbResult<Vec<Notification>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {NOTIFICATION} FROM notifications
+         WHERE account_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2"
+    ))
+    .bind(account_id)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
 pub async fn count_unread(conn: &mut PgConnection, account_id: Uuid) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM notifications WHERE account_id = $1 AND read_at IS NULL",
