@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { browser } from '$app/environment';
-import { ApiError, gql } from '$lib/api';
+import { ApiError } from '$lib/api';
+import { gqlRead } from '$lib/gql-read';
 import { pageCount } from '$lib/components/pagination';
 import { apiVars, DEFAULT_COLUMNS, estimateColumns, gridColumns, parse, perPageFor, readCols, toSearch } from '$lib/components/browse/params';
 import { SEARCH } from '$lib/queries';
@@ -39,7 +40,7 @@ export const load: PageLoad = async ({ fetch, url, parent, depends }) => {
   // Deleted emotes are for signed-in staff, and the server asks without the session cookie: the
   // browser asks instead (the page reloads its data once it is there).
   if (view.deleted && !browser) return { view, perPage, total: 0, items: [], error: null, late: true };
-  const ask = async () => (await gql(SEARCH, apiVars(view, view.page, perPage), fetch)).searchEmotes;
+  const ask = async () => (await gqlRead(SEARCH, apiVars(view, view.page, perPage), fetch)).searchEmotes;
   let r: Awaited<ReturnType<typeof ask>>;
   try {
     // One numbered page (?page=, perPage emotes): the page and its total come from the API.

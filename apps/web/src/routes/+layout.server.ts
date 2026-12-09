@@ -12,6 +12,9 @@ import { cachedAnnouncement } from '$lib/shell/announcement-cache';
 import type { Announcement } from '$lib/shell/announcement.svelte';
 import type { LayoutServerLoad } from './$types';
 
+/** The site session cookie the API sets (crates/auth/src/cookies.rs). */
+const SESSION_COOKIE = 'cyex_tv_session';
+
 /** How long the page waits for the announcement before it renders without one. */
 const ANNOUNCE_WAIT_MS = 1500;
 
@@ -23,9 +26,12 @@ const announcementNow = cachedAnnouncement(
 
 export const load: LayoutServerLoad = async ({ cookies }) => {
   // `searchColumns`: the columns the browse grid measured on this device's last visit (a cookie), so /search renders its exact page on the server.
-  if (building) return { announcement: undefined, announceClosed: [] as string[], searchColumns: null as number | null };
+  if (building) return { announcement: undefined, announceClosed: [] as string[], searchColumns: null as number | null, signedIn: false };
+  // Whether the visitor carries a session: the server's reads never send it, so a pending or private emote, set or event
+  // answers as nothing to it. Without a session that is a real 404; with one, the page asks again from the browser.
+  const signedIn = cookies.get(SESSION_COOKIE) !== undefined;
   const searchColumns = parseCols(cookies.get(COLS_COOKIE));
   const announceClosed = readClosedCookie(cookies.get(CLOSED_COOKIE));
   const announcement: Announcement | null = await announcementNow();
-  return { announcement, announceClosed, searchColumns };
+  return { announcement, announceClosed, searchColumns, signedIn };
 };

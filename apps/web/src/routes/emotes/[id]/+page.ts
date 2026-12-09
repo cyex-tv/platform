@@ -1,5 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
-import { ApiError, gql } from '$lib/api';
+import { ApiError } from '$lib/api';
+import { gqlRead } from '$lib/gql-read';
 import { channelsUsing, moreBy, trendingOf } from '$lib/components/emote/data';
 import type { PageEmote } from '$lib/components/emote/emote-page';
 import { legacyRedirect } from '$lib/ids';
@@ -9,16 +10,17 @@ import { emoteMeta, missingMeta } from '$lib/meta';
 import { unreachableMessage } from '$lib/components/problem';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, params, url }) => {
+export const load: PageLoad = async ({ fetch, params, url, parent }) => {
   let found: (PageEmote & { mergedInto?: string | null }) | null;
   try {
-    found = (await gql(EMOTE, { id: params.id }, fetch)).emote ?? null;
+    found = (await gqlRead(EMOTE, { id: params.id }, fetch)).emote ?? null;
   } catch (e) {
     error(503, e instanceof ApiError ? e.message : unreachableMessage());
   }
   // The server asks without the session cookie, so pending, rejected and taken-down emotes come
-  // back as nothing to it; the page asks again from the browser before it says
-  // the emote isn't there.
+  // back as nothing to it. A visitor with a session gets the page asking again from the browser
+  // before it says the emote isn't there; one without can't see more than the server did: a real 404.
+  if (!found && !(await parent()).signedIn) error(404, 'Emote not found.');
   if (!found) return { id: params.id, emote: null, more: [], channels: null, trending: null, meta: missingMeta(`/emotes/${encodeURIComponent(params.id)}`, 'Emote not found') };
   // A merged emote's address answers the emote it was merged into (ADR 0040): go there, query kept.
   if (found.mergedInto) redirect(301, mergedPath(found.mergedInto, url.search));

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
 const { gql } = vi.hoisted(() => ({ gql: vi.fn() }));
-vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a) }));
+vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: (...a: unknown[]) => gql(...a), gqlPublic: (...a: unknown[]) => gql(...a) }));
 vi.mock('$lib/components/emote/data', () => ({
   moreBy: vi.fn(async () => ['more']),
   channelsUsing: vi.fn(async () => ['channels']),
@@ -20,7 +20,7 @@ const fetch = vi.fn() as unknown as typeof globalThis.fetch;
 const at = (path: string) => new URL(`http://localhost${path}`);
 // The load functions take SvelteKit's event; the tests pass only what they read.
 const call = (load: unknown, event: Record<string, unknown>) =>
-  (load as (e: unknown) => Promise<any>)({ fetch, url: at('/'), depends: vi.fn(), parent: async () => ({ searchColumns: null }), ...event });
+  (load as (e: unknown) => Promise<any>)({ fetch, url: at('/'), depends: vi.fn(), parent: async () => ({ searchColumns: null, signedIn: false }), ...event });
 
 beforeEach(() => {
   gql.mockReset();
@@ -129,6 +129,8 @@ describe('/emotes redirects to /search with the query kept', () => {
 const SNOW = '1314628736410763264';
 const ULID = '01JD8X0000000000000000MEME';
 
+const PROFILE = { account: { id: 'U1', displayName: 'nora' }, identities: [], activeSets: [] };
+
 describe('/users/[id]', () => {
   const page = async () => {
     const { load } = await import('./users/[id]/[[tab]]/+page');
@@ -160,15 +162,21 @@ describe('/users/[id]', () => {
 
   it('a direct load of /users/<id>/<tab> loads the page and stays', async () => {
     gql.mockImplementation(async (doc: unknown) =>
-      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } } : doc === ACCOUNT_PROFILE ? { accountProfile: null } : { accountCosmetics: [] },
+      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } } : doc === ACCOUNT_PROFILE ? { accountProfile: PROFILE } : { accountCosmetics: [] },
     );
-    const out = await call(await page(), { params: { id: 'U1', tab: 'sets' }, url: at('/users/U1/sets') });
-    expect(out.id).toBe('U1');
+    await expect(call(await page(), { params: { id: 'U1', tab: 'sets' }, url: at('/users/U1/sets') })).resolves.toMatchObject({ id: 'U1' });
+  });
+
+  it('an unknown account is a real 404', async () => {
+    gql.mockImplementation(async (doc: unknown) =>
+      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [{ id: 'E1' }], total: 1 } } : doc === ACCOUNT_PROFILE ? { accountProfile: null } : { accountCosmetics: [] },
+    );
+    await expect(call(await page(), { params: { id: 'U9' } })).rejects.toMatchObject({ status: 404 });
   });
 
   it('asks for five rows: the widest first page, then the measured columns', async () => {
     gql.mockImplementation(async (doc: unknown) =>
-      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } } : doc === ACCOUNT_PROFILE ? { accountProfile: null } : { accountCosmetics: [] },
+      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } } : doc === ACCOUNT_PROFILE ? { accountProfile: PROFILE } : { accountCosmetics: [] },
     );
     const load = await page();
     const asked = () => gql.mock.calls.find(([d]) => d === SEARCH_BY_OWNER)?.[1];
@@ -199,14 +207,6 @@ describe('/users/[id]', () => {
     expect(gql.mock.calls.find(([d]) => d === ACCOUNT_COSMETICS)?.[1]).toEqual({ accountIds: ['U1'] });
     expect(out).toMatchObject({ id: 'U1', creator: { id: 'U1' }, look: { badge: 'B', paint: 'P', nameColor: null }, total: 1, error: null });
     expect(out.meta).toMatchObject({ title: 'nora', url: 'https://cyex.tv/users/U1', noindex: false });
-  });
-
-  it('an unknown person has no profile and an empty look', async () => {
-    gql.mockImplementation(async (doc: unknown) =>
-      doc === SEARCH_BY_OWNER ? { searchEmotes: { items: [], total: 0 } } : doc === ACCOUNT_PROFILE ? { accountProfile: null } : { accountCosmetics: [] },
-    );
-    const out = await call(await page(), { params: { id: 'nobody' } });
-    expect(out).toMatchObject({ profile: null, creator: null, look: { badge: null, paint: null }, meta: { noindex: true } });
   });
 
   it('an old ULID link goes to the snowflake address, keeping the query', async () => {
@@ -263,12 +263,17 @@ describe('/emotes/[id]', () => {
 
   it('an unknown ULID is the not-found page, not a redirect', async () => {
     gql.mockResolvedValue({ emote: null });
-    expect(await call(await page(), { params: { id: ULID }, url: at(`/emotes/${ULID}`) })).toMatchObject({ id: ULID, emote: null, meta: { noindex: true } });
+    await expect(call(await page(), { params: { id: ULID }, url: at(`/emotes/${ULID}`) })).rejects.toMatchObject({ status: 404 });
   });
 
-  it('no emote for the server: the page asks again in the browser', async () => {
+  it('no emote for a signed-out visitor is a real 404', async () => {
     gql.mockResolvedValue({ emote: null });
-    expect(await call(await page(), { params: { id: 'E9' } })).toMatchObject({ id: 'E9', emote: null, more: [], channels: null, trending: null, meta: { noindex: true } });
+    await expect(call(await page(), { params: { id: 'E9' } })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('no emote for the server, signed in: the page asks again in the browser', async () => {
+    gql.mockResolvedValue({ emote: null });
+    expect(await call(await page(), { params: { id: 'E9' }, parent: async () => ({ signedIn: true }) })).toMatchObject({ id: 'E9', emote: null, more: [], channels: null, trending: null, meta: { noindex: true } });
   });
 
   it('an API failure is a 503 with its message', async () => {
@@ -287,7 +292,8 @@ describe('/sets/[id]', () => {
     expect(gql.mock.calls[0][0]).toBe(PUBLIC_SET);
     expect(gql.mock.calls[0][1]).toEqual({ id: 'S1' });
     gql.mockResolvedValue({ set: null });
-    expect(await call(await page(), { params: { id: 'S2' } })).toMatchObject({ id: 'S2', set: null, meta: { noindex: true } });
+    await expect(call(await page(), { params: { id: 'S2' } })).rejects.toMatchObject({ status: 404 });
+    expect(await call(await page(), { params: { id: 'S2' }, parent: async () => ({ signedIn: true }) })).toMatchObject({ id: 'S2', set: null, meta: { noindex: true } });
   });
 
   it('an old ULID link goes to the snowflake address, keeping the query; an unknown one is not found', async () => {
@@ -296,12 +302,33 @@ describe('/sets/[id]', () => {
     const out = await call(await page(), { params: { id: SNOW }, url: at(`/sets/${SNOW}`) });
     expect(out.meta.url).toBe(`https://cyex.tv/sets/${SNOW}`);
     gql.mockResolvedValue({ set: null });
-    expect(await call(await page(), { params: { id: ULID }, url: at(`/sets/${ULID}`) })).toMatchObject({ id: ULID, set: null, meta: { noindex: true } });
+    await expect(call(await page(), { params: { id: ULID }, url: at(`/sets/${ULID}`) })).rejects.toMatchObject({ status: 404 });
   });
 
   it('an API failure is a 503', async () => {
     gql.mockRejectedValue(new ApiError('Down.', 'server'));
     await expect(call(await page(), { params: { id: 'S1' } })).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe('/events/[slug]', () => {
+  const page = async () => (await import('./events/[slug]/+page')).load;
+
+  it('loads a public event', async () => {
+    const event = { title: 'Launch', description: 'Earn it.' };
+    gql.mockResolvedValue({ event });
+    expect(await call(await page(), { params: { slug: 'launch' } })).toMatchObject({ slug: 'launch', event, meta: { title: 'Launch' } });
+  });
+
+  it('no event is a real 404 for a signed-out visitor, the browser asking again when signed in', async () => {
+    gql.mockResolvedValue({ event: null });
+    await expect(call(await page(), { params: { slug: 'x' } })).rejects.toMatchObject({ status: 404 });
+    expect(await call(await page(), { params: { slug: 'x' }, parent: async () => ({ signedIn: true }) })).toMatchObject({ event: null, meta: { noindex: true } });
+  });
+
+  it('an API failure is a 503', async () => {
+    gql.mockRejectedValue(new ApiError('Down.', 'server'));
+    await expect(call(await page(), { params: { slug: 'x' } })).rejects.toMatchObject({ status: 503 });
   });
 });
 

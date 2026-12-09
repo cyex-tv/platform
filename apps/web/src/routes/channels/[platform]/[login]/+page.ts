@@ -1,5 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
-import { ApiError, gql } from '$lib/api';
+import { ApiError } from '$lib/api';
+import { gqlRead } from '$lib/gql-read';
 import type { Platform } from '$lib/gql/graphql';
 import { CHANNEL } from '$lib/queries';
 import { activeHref } from '$lib/profile/active';
@@ -20,7 +21,7 @@ export const load: PageLoad = async ({ fetch, params, url }) => {
   // and bookmarks land there, on this channel.
   let to: string;
   try {
-    const { channelByLogin } = await gql(CHANNEL, { platform, login: params.login }, fetch);
+    const { channelByLogin } = await gqlRead(CHANNEL, { platform, login: params.login }, fetch);
     if (!channelByLogin) error(404, `${params.login} isn’t on cyex.tv yet.`);
     to = activeHref(channelByLogin.account.id, channelByLogin.platform);
   } catch (e) {

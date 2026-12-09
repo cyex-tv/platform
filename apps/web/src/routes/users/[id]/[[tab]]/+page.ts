@@ -1,6 +1,7 @@
-import { redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { browser } from '$app/environment';
-import { ApiError, gql } from '$lib/api';
+import { ApiError } from '$lib/api';
+import { gqlRead } from '$lib/gql-read';
 import type { Look } from '$lib/cosmetics/store.svelte';
 import { legacyRedirect } from '$lib/ids';
 import { missingMeta, profileMeta } from '$lib/meta';
@@ -29,9 +30,9 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   let loaded;
   try {
     loaded = await Promise.all([
-      gql(SEARCH_BY_OWNER, { owner: params.id, page: uploadsPage, perPage: uploadsPerPage, sort: 'TOP' }, fetch),
-      gql(ACCOUNT_PROFILE, { accountId: params.id }, fetch),
-      gql(ACCOUNT_COSMETICS, { accountIds: [params.id] }, fetch),
+      gqlRead(SEARCH_BY_OWNER, { owner: params.id, page: uploadsPage, perPage: uploadsPerPage, sort: 'TOP' }, fetch),
+      gqlRead(ACCOUNT_PROFILE, { accountId: params.id }, fetch),
+      gqlRead(ACCOUNT_COSMETICS, { accountIds: [params.id] }, fetch),
     ]);
   } catch (e) {
     const message = e instanceof ApiError ? e.message : 'Couldn’t load this page.';
@@ -39,22 +40,23 @@ export const load: PageLoad = async ({ fetch, params, url, untrack }) => {
   }
   const [{ searchEmotes }, { accountProfile }, { accountCosmetics }] = loaded;
   await preload;
+  // Unknown, deleted or blocked: the API has no profile, so there is no page (whatever emotes remain): a real 404.
+  if (!accountProfile) error(404, 'Profile not found.');
   // An old link with the account's ULID goes to its snowflake address (the query stays; the browser keeps the #hash).
-  const moved = legacyRedirect('users', params.id, accountProfile?.account.id, `${tab ? `/${encodeURIComponent(tab)}` : ''}${untrack(() => url.search)}`);
+  const moved = legacyRedirect('users', params.id, accountProfile.account.id, `${tab ? `/${encodeURIComponent(tab)}` : ''}${untrack(() => url.search)}`);
   if (moved) redirect(308, moved);
-  // Unknown, deleted or blocked: the API has no profile, so there is no page (whatever emotes remain).
   const shown = accountCosmetics.find((c) => c.accountId === params.id);
   const look: Look = { badge: shown?.badge ?? null, paint: shown?.paint ?? null, nameColor: shown?.nameColor ?? null };
   return {
     id: params.id,
-    profile: accountProfile ?? null,
-    creator: accountProfile?.account ?? null,
+    profile: accountProfile,
+    creator: accountProfile.account,
     look,
     items: searchEmotes.items,
     total: searchEmotes.total,
     uploadsPage,
     uploadsPerPage,
     error: null as string | null,
-    meta: accountProfile ? profileMeta(accountProfile, searchEmotes.total, look) : missingMeta(`/users/${encodeURIComponent(params.id)}`, 'Profile not found'),
+    meta: profileMeta(accountProfile, searchEmotes.total, look),
   };
 };
