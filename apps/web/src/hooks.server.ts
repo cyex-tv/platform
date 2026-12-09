@@ -20,6 +20,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   if ((response.headers.get('content-type') ?? '').startsWith('text/html') && !response.headers.has('Cache-Control')) {
     response.headers.set('Cache-Control', 'private, no-store');
   }
+  // SvelteKit also lists every script and stylesheet of the page in a `Link` header. The <head>
+  // holds the same preloads, and on big pages (profiles) the header pushed the response headers
+  // past what link-preview crawlers read (Discord showed no card), so it goes.
+  response.headers.delete('link');
   if (event.url.protocol === 'https:' && !response.headers.has('Strict-Transport-Security')) {
     response.headers.set('Strict-Transport-Security', 'max-age=31536000');
   }

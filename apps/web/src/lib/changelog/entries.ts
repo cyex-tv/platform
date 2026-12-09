@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-09-link-previews',
+    date: '2026-12-09',
+    title: 'Clearer link previews',
+    items: [
+      'Links to emotes, sets, profiles and channels show their facts one per line in Discord: channels, upload day, status, tags.',
+      'The uploader or owner shows above the title and links to their profile; profiles and channels link to the Twitch or Kick channel.',
+      'Profile links show a preview in Discord again.',
+    ],
+  },
+  {
     id: '2026-12-09-seasonal-from-edit',
     date: '2026-12-09',
     title: 'Seasonal versions when editing an emote',

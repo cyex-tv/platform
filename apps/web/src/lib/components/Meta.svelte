@@ -1,7 +1,10 @@
 <script lang="ts">
   // The link preview tags for one page (lib/meta.ts builds them). The root layout renders one,
   // from the page's load (`meta`) or the site's own card, so the tags are in the server's HTML.
+  // A page with an author also links its oEmbed document (lib/oembed.ts) for the author line.
+  import { siteUrl } from '$lib/api';
   import type { Meta } from '$lib/meta';
+  import { oembedHref } from '$lib/oembed';
 
   let { meta }: { meta: Meta } = $props();
 </script>
@@ -13,6 +16,7 @@
     <meta name="twitter:description" content={meta.description} />
   {/if}
   <link rel="canonical" href={meta.url} />
+  {#if meta.author}<link rel="alternate" type="application/json+oembed" href={oembedHref(siteUrl(), meta.author)} title={meta.title ?? 'cyex.tv'} />{/if}
   <meta property="og:site_name" content="cyex.tv" />
   <meta property="og:type" content={meta.type} />
   {#if meta.title}<meta property="og:title" content={meta.title} /><meta name="twitter:title" content={meta.title} />{/if}
