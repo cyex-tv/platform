@@ -24,42 +24,41 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchWith, gql } from '$lib/api';
-  import UserFilter from '$lib/components/UserFilter.svelte';
   import type { Person } from '$lib/components/user-filter';
   import { ready } from '$lib/emote';
-  import { onDestroy, tick, untrack } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { tick, untrack } from 'svelte';
   import { count, iso } from '$lib/format';
-  import type { EmoteFieldsFragment, ReviewQueueFacetsQuery, ReviewQueueOrder, ReviewSort, ReviewTab } from '$lib/gql/graphql';
-  import { APPROVE, REJECT, REQUEUE_EMOTES, REVIEW_APPROVALS, REVIEW_EMOTES, REVIEW_QUEUE, REVIEW_QUEUE_FACETS, REVIEW_TOP_UPLOADERS, REVIEW_REASONS } from '$lib/queries';
-  import IconButton from '$lib/components/IconButton.svelte';
+  import type { ReviewQueueFacetsQuery, ReviewQueueOrder, ReviewSort, ReviewTab } from '$lib/gql/graphql';
+  import { REQUEUE_EMOTES, REVIEW_QUEUE, REVIEW_QUEUE_FACETS, REVIEW_TOP_UPLOADERS, REVIEW_REASONS } from '$lib/queries';
   import Segmented from '$lib/components/Segmented.svelte';
-  import State from '$lib/components/State.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import ReviewInspector from '$lib/admin/ReviewInspector.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import BulkBar from '$lib/admin/BulkBar.svelte';
   import { fitSticky } from '$lib/admin/shell/fit';
-  import { batchSummary } from '$lib/admin/bulk';
   import { all as pickAll, EMPTY, range as pickRange, toggle as pickToggle, type Selection, type Step } from '$lib/components/browse/selection';
-  import { approveFailure, blockedReason, decisionOf, partsOf, settle, step, toEnd, tooWideForPersonal, withheld, after, approvalsInput, type Action, type Approvals, type Decision, type Mode, type Reviewer } from '$lib/admin/queue';
-  import { actionOfKey, allOf, asksReason, reasonArg, reasonOrNone, verdictDone, verdictLabel, verdictsFor } from '$lib/admin/review/actions';
+  import { blockedReason, partsOf, step, withheld, after, type Action, type Approvals, type Mode, type Reviewer } from '$lib/admin/queue';
+  import { actionOfKey, allOf, asksReason, reasonOrNone, verdictLabel, verdictsFor } from '$lib/admin/review/actions';
   import { facetOptions, originFilter } from '$lib/admin/review/origin';
   import { popoverOpen } from '$lib/components/popover-open';
   import { keptFilters, loadFilters, loadView, restoredFilters, saveFilters, saveView, type View } from '$lib/admin/review/view';
   import FocusView from '$lib/admin/review/FocusView.svelte';
+  import KeyHints from '$lib/admin/review/KeyHints.svelte';
+  import QueueEmpty from '$lib/admin/review/QueueEmpty.svelte';
   import QueueGrid from '$lib/admin/review/QueueGrid.svelte';
   import QueueList from '$lib/admin/review/QueueList.svelte';
+  import QueuePager from '$lib/admin/review/QueuePager.svelte';
   import ResolvedList from '$lib/admin/review/ResolvedList.svelte';
+  import ReviewToolbar from '$lib/admin/review/ReviewToolbar.svelte';
   import Drawer from '$lib/admin/review/Drawer.svelte';
   import ReasonPicker from '$lib/admin/review/ReasonPicker.svelte';
+  import { reasonTitle as titleOf, type Card } from '$lib/admin/review/queue-state';
+  import { createVerdicts } from '$lib/admin/review/verdicts.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { keyHints, moveOfKey, REVIEW_DETAIL_KEYS, REVIEW_KEYS, TYPING } from '$lib/admin/review-keys';
-  import Popover from '$lib/components/Popover.svelte';
-  import { shortcuts } from '$lib/shell/shortcuts.svelte';
   import { registerShortcuts } from '$lib/shell/shortcuts.svelte';
   import { loader } from '$lib/tool/loader.svelte';
-  import { dismiss, fail, notify } from '$lib/tool/notices.svelte';
+  import { fail, notify } from '$lib/tool/notices.svelte';
   import { can, session } from '$lib/tool/session.svelte';
   import { media, SMALL } from '$lib/media.svelte';
   import { BP, from } from '$lib/breakpoints';
@@ -175,9 +174,18 @@
   let filtersOpen = $state(false);
 
   // Verdicts waiting out their undo time, and the uploads in them.
-  type Card = EmoteFieldsFragment & { approvals?: Approvals | null };
-  type Waiting = { es: Card[]; action: Action; reason?: string; uuid: string; timer: ReturnType<typeof setTimeout>; toast: number };
-  const waiting = new SvelteMap<string, Waiting>();
+  const { waiting, decide, undoLatest, flush } = createVerdicts({
+    mode: () => mode,
+    resolved: () => resolved,
+    data: () => L.data,
+    set: (q) => L.set(q),
+    reload: () => L.reload(),
+    leave: (ids) => advance(ids),
+    onbatch: () => (sel = EMPTY),
+    restored: (back) => {
+      if (view === 'focus' || drawerOpen) cur = back[0];
+    },
+  });
   const held = $derived(
     [...waiting.values()].flatMap((w) => {
       const x = partsOf(w.action);
@@ -340,7 +348,7 @@
       pickOne(e.id, ev.shiftKey);
     } else if (k === 'u' && !ev.repeat && waiting.size) {
       ev.preventDefault();
-      undo([...waiting.keys()].pop()!);
+      undoLatest();
     } else if (!resolved && !ev.repeat) {
       const a = actionOfKey(ev.key, mode, reviewer, ev.shiftKey);
       if (a) {
@@ -350,8 +358,6 @@
     }
   }
 
-  const UNDO_MS = 5000;
-  let batchSeq = 0;
 
   /** The queue is empty: focus the page's heading (made focusable here), so it isn't lost on the page body. */
   function focusHeading() {
@@ -379,96 +385,7 @@
       tick().then(focusHeading);
     }
   }
-  /** Whether a verdict takes the upload out of the tab shown. */
-  const leaves = (a: Action) => (mode === 'personal' ? partsOf(a).personal : partsOf(a).main);
-  /** What the cards show after a verdict, before the next load (Approve both on a wide emote: personal use denied). */
-  function localDecision(a: Action, e: Card): Decision | null {
-    const d = decisionOf(a);
-    if (d && a === 'both' && tooWideForPersonal(e)) return { listing: 'APPROVE', personal: 'DENY' };
-    return d;
-  }
-  /** The loaded queue after a verdict was sent: what leaves this tab is gone, counts drop, the rest shows its new approvals. */
-  function shrink<Q extends NonNullable<typeof L.data>>(q: Q, es: Card[], a: Action): Q {
-    const out = new Set(es.map((e) => e.id));
-    const x = partsOf(a);
-    const main = x.main ? es : [];
-    const pub = main.filter((e) => !e.flags.private).length;
-    const pers = x.personal ? es.filter((e) => e.approvals?.personalUse === 'PENDING').length : 0;
-    const c = resolved ? q.counts : { pending: Math.max(0, q.counts.pending - main.length), public: Math.max(0, q.counts.public - pub), limited: Math.max(0, q.counts.limited - (main.length - pub)), personal: Math.max(0, q.counts.personal - pers) };
-    if (!leaves(a)) return { ...q, counts: c, items: q.items.map((e) => (out.has(e.id) ? { ...e, approvals: settle(e.approvals, localDecision(a, e as Card)) } : e)) };
-    const inTab = mode === 'personal' ? es.length : main.length;
-    return { ...q, items: q.items.filter((e) => !out.has(e.id)), total: Math.max(0, q.total - inTab), counts: c };
-  }
 
-  /** A verdict on one upload or the picked ones: they leave at once, one Undo for all, sent after UNDO_MS. */
-  function decide(es: Card[], action: Action, reason?: string) {
-    if (!es.length || es.some((e) => waiting.has(e.id))) return;
-    const key = es.length === 1 ? es[0].id : `batch-${++batchSeq}`;
-    if (es.length > 1) sel = EMPTY;
-    if (leaves(action)) advance(es.map((e) => e.id));
-    const n = es.length;
-    const what = n === 1 ? iso(es[0].name) : `${count(n)} uploads`;
-    const toast = notify(`${what} ${verdictDone(action)}.`, false, { ms: UNDO_MS, action: { label: 'Undo', run: () => undo(key) } });
-    waiting.set(key, { es, action, reason, uuid: crypto.randomUUID(), toast, timer: setTimeout(() => void send(key), UNDO_MS) });
-  }
-
-  const keepalive: typeof fetch = (input, init) => fetch(input, { ...init, keepalive: true });
-  type Outcome = { done: readonly string[]; failed: readonly { id: string; code: string; message: string }[] };
-  /** One call for a verdict: Approve by approveEmote (one) or reviewEmotes (many), Reject by rejectEmote or reviewEmotes, the rest by reviewApprovals. */
-  async function call(w: Waiting, how: typeof fetch): Promise<Outcome> {
-    const idList = w.es.map((e) => e.id);
-    if (w.action === 'listing' && idList.length === 1) {
-      await gql(APPROVE, { id: idList[0] }, how);
-      return { done: idList, failed: [] };
-    }
-    if (w.action === 'listing') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'APPROVE' }, how)).reviewEmotes;
-    if (w.action === 'reject' && idList.length === 1) {
-      await gql(REJECT, { id: idList[0], reason: reasonArg(w.reason) }, how);
-      return { done: idList, failed: [] };
-    }
-    if (w.action === 'reject') return (await gql(REVIEW_EMOTES, { ids: idList, verdict: 'REJECT', reason: reasonArg(w.reason) }, how)).reviewEmotes;
-    return (await gql(REVIEW_APPROVALS, { ids: idList, input: approvalsInput(decisionOf(w.action)!, w.reason), idempotencyKey: w.uuid }, how)).reviewApprovals;
-  }
-  async function send(key: string, leaving = false) {
-    const w = waiting.get(key);
-    if (!w) return;
-    clearTimeout(w.timer);
-    try {
-      const out = await call(w, leaving ? keepalive : fetch);
-      waiting.delete(key);
-      if (out.failed.length && !leaving) {
-        notify(w.es.length === 1 ? `${iso(w.es[0].name)}: ${out.failed[0].message || 'not saved.'}` : batchSummary(out, verdictDone(w.action)), true);
-        L.reload();
-        return;
-      }
-      const q = L.data;
-      if (q) L.set(shrink(q, w.es.filter((e) => out.done.includes(e.id)), w.action));
-    } catch (err) {
-      waiting.delete(key);
-      if (leaving) return;
-      if ((err as { code?: unknown } | null)?.code === 'signed_out') fail(err);
-      else {
-        notify(approveFailure(err, w.es.length === 1 ? iso(w.es[0].name) : `${count(w.es.length)} uploads`).replace('wasn’t approved', `wasn’t ${verdictDone(w.action)}`), true);
-        L.reload();
-      }
-    }
-  }
-  function undo(key: string) {
-    const w = waiting.get(key);
-    if (!w) return;
-    clearTimeout(w.timer);
-    waiting.delete(key);
-    dismiss(w.toast);
-    // Back in the queue at the end (ADR 0024): here at once and, for the main queue, on the server.
-    const back = w.es.map((e) => e.id);
-    if (L.data) L.set(toEnd(L.data, back));
-    if (partsOf(w.action).main) gql(REQUEUE_EMOTES, { ids: back }).catch(() => {});
-    if (view === 'focus' || drawerOpen) cur = back[0];
-    notify(`${w.es.length === 1 ? iso(w.es[0].name) + ' is' : count(w.es.length) + ' uploads are'} back at the end of the queue.`, false);
-  }
-  const undoLatest = () => waiting.size && undo([...waiting.keys()].pop()!);
-  const flush = (leavingPage = false) => [...waiting.keys()].forEach((k) => void send(k, leavingPage));
-  onDestroy(() => flush());
   function onbeforeunload(ev: BeforeUnloadEvent) {
     if (!waiting.size) return;
     ev.preventDefault();
@@ -493,12 +410,7 @@
     asking = null;
     decide(a.es, a.action, reasonOrNone(reason));
   }
-  const reasonTitle = $derived.by(() => {
-    if (!asking) return 'Reason';
-    const n = asking.es.length;
-    const what = n === 1 ? iso(asking.es[0].name) : `${count(n)} uploads`;
-    return asking.action === 'reject' ? `Reject ${what}` : asking.action === 'deny-listing' ? `Deny public listing for ${what}` : `Deny personal use for ${what}`;
-  });
+  const reasonTitle = $derived(titleOf(asking));
 
   /** A button or key on one upload. */
   function act(e: Card, a: Action) {
@@ -580,95 +492,17 @@
         {#if editReasons}<a class="ui-btn secondary small reasons" href="/admin/review/reasons" aria-label="Rejection reasons" title="Rejection reasons"><Icon name="settings" size={15} /><span>Rejection reasons</span></a>{/if}
       {/snippet}
       {#snippet tools()}
-        <div class="tb">
-          <div class="tabs"><Segmented label="Queue" size="s" options={TABS} value={tab} onchange={(v) => go({ tab: v === 'pending' ? null : v, sort: null, order: null })} /></div>
-          <div class="find-row ui-compact">
-            <label class="adm-find find">
-              <Icon name="search" size={15} />
-              <span class="sr-only">Search by emote or uploader</span>
-              <input class="ui-input" type="search" bind:value={search} oninput={onsearch} placeholder="Emote or uploader…" autocomplete="off" spellcheck="false" maxlength="100" />
-            </label>
-            <Popover label="Filters" align="end" width="320px" sheet bind:open={filtersOpen}>
-              {#snippet trigger(props)}
-                <button class="ui-btn secondary small ftoggle" type="button" {...props} aria-label={filtersSet ? `Filters, ${filtersSet} set` : 'Filters'}>
-                  <Icon name="sliders" size={15} /><span>Filters</span>{#if filtersSet}<span class="fc adm-num" aria-hidden="true">{filtersSet}</span>{/if}
-                </button>
-              {/snippet}
-              <div class="fl ui-compact" id="review-filters">
-              <label class="fr"><span class="ui-label">Sort</span>
-                <select class="ui-input" aria-label="Sort" value={sort} onchange={(e) => go({ sort: e.currentTarget.value })}>
-                  <option value="uploaded">Upload date</option>
-                  {#if resolved}<option value="reviewed">Review date</option>{/if}
-                  <option value="uploader">Uploader</option>
-                  <option value="name">Name</option>
-                </select>
-              </label>
-              <label class="fr"><span class="ui-label">Order</span>
-                <select class="ui-input" aria-label="Order" value={desc ? 'desc' : 'asc'} onchange={(e) => go({ order: e.currentTarget.value })}>
-                  {#if byText}
-                    <option value="asc">A to Z</option>
-                    <option value="desc">Z to A</option>
-                  {:else}
-                    <option value="desc">Newest first</option>
-                    <option value="asc">Oldest first</option>
-                  {/if}
-                </select>
-              </label>
-              <label class="fr"><span class="ui-label">Region</span>
-                <select class="ui-input" aria-label="Region" value={origin.region ?? ''} onchange={(e) => go({ region: e.currentTarget.value || null })}>
-                  <option value="">Any region</option>
-                  {#each regionOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-                </select>
-              </label>
-              <label class="fr"><span class="ui-label">Country</span>
-                <select class="ui-input" aria-label="Country" value={origin.country ?? ''} onchange={(e) => go({ country: e.currentTarget.value || null })}>
-                  <option value="">Any country</option>
-                  {#each countryOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-                </select>
-              </label>
-              <label class="fr"><span class="ui-label">Name script</span>
-                <select class="ui-input" aria-label="Name script" value={origin.script ?? ''} onchange={(e) => go({ script: e.currentTarget.value || null })}>
-                  <option value="">Any script</option>
-                  {#each scriptOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-                </select>
-              </label>
-                <div class="fr"><span class="ui-label">Uploader</span>
-                <UserFilter label="Uploader" hideLabel placeholder="Any uploader" width="100%" value={uploader} onchange={(id) => go({ uploader: id || null })}
-                  top={topUploaders} topKey="{tab}|{p.get('q') ?? ''}" topLabel="Most uploads here" />
-                </div>
-              </div>
-              {#snippet footer()}
-                <button class="ui-btn ghost small" type="button" disabled={!filtersSet} onclick={clearFilters}>Clear filters</button>
-              {/snippet}
-            </Popover>
-            <IconButton label="Refresh" icon="refresh" variant="outline" tip="bottom-end" disabled={L.loading} onclick={() => L.reload()} />
-          </div>
-        </div>
+        <ReviewToolbar tab={tab} tabs={TABS} q={p.get('q') ?? ''} bind:search {onsearch} bind:filtersOpen {filtersSet} {sort} {desc} {byText} {resolved} {origin} {regionOptions} {countryOptions} {scriptOptions} {uploader} {topUploaders}
+          loading={L.loading} {go} onclear={clearFilters} onrefresh={() => L.reload()} />
       {/snippet}
     </Bar>
-    {#if items.length}
-      <div class="keys" aria-hidden="true">
-        {#each hints as h (h.keys)}<span class="kh"><kbd>{h.keys}</kbd>{h.label}</span>{/each}
-        <button class="kh all" type="button" tabindex="-1" onclick={() => (shortcuts.open = true)}><kbd>?</kbd>All keys</button>
-      </div>
-    {/if}
+    {#if items.length}<KeyHints {hints} />{/if}
     <p class="sr-only" id="queue-keys">N or J moves to the next upload, K to the previous one; the arrow keys move too. Enter opens one. A approves the public listing, B approves listing and personal use, R rejects: then a number key sends that ready reason and Enter sends none. P approves personal use only, Shift+P denies it, D denies the listing. X selects uploads for bulk actions. U undoes the last verdict while its toast is visible. Question mark lists every key.</p>
 
     <LoadGate source={L} label="Loading queue…">
       {#snippet children()}
         {#if items.length === 0}
-          {#if p.get('q') || uploader || originSet}
-            <State title="Nothing matches.">
-              No uploads in this tab match that search or those filters.
-              {#snippet actions()}<button class="ui-btn secondary" type="button" onclick={() => { search = ''; void go({ q: null, uploader: null, sort: null, order: null, region: null, country: null, script: null }); }}>Clear filters</button>{/snippet}
-            </State>
-          {:else if resolved}
-            <State title="No resolved uploads yet.">Approved and rejected uploads appear here.</State>
-          {:else if tab === 'personal'}
-            <State title="Nothing waiting for personal use.">Approved uploads appear here until reviewed for personal use.</State>
-          {:else}
-            <State title="Nothing waiting.">New uploads appear here.</State>
-          {/if}
+          <QueueEmpty filtered={!!(p.get('q') || uploader || originSet)} {resolved} {tab} onclear={() => { search = ''; void go({ q: null, uploader: null, sort: null, order: null, region: null, country: null, script: null }); }} />
         {:else if view === 'focus' && current}
           <FocusView emote={current} {place} {total} {hasPrev} {hasNext} onprev={() => move(-1)} onnext={() => move(1)} busy={waiting.has(current.id)} {mode} {reviewer}
             onact={(a) => current && act(current, a)} undoable={waiting.size} onundo={undoLatest} />
@@ -682,15 +516,7 @@
             onfocus={(id) => (cur = id)} onopen={openDetail} onpick={pickOne} onact={act} />
         {/if}
         {#if items.length && view !== 'focus'}
-          {#if pages > 1}
-            <nav class="adm-pager" aria-label="Queue pages">
-              <button class="ui-btn secondary small" type="button" disabled={pageNo <= 1 || L.loading} onclick={() => go({ page: pageNo > 2 ? String(pageNo - 1) : null })}>Previous</button>
-              <span class="ui-hint ui-num">{count((pageNo - 1) * PER_PAGE + 1)}-{count(Math.min(total, pageNo * PER_PAGE))} of {count(total)}</span>
-              <button class="ui-btn secondary small" type="button" disabled={pageNo >= pages || L.loading} onclick={() => go({ page: String(pageNo + 1) })}>Next</button>
-            </nav>
-          {:else}
-            <p class="adm-pager total">{count(total)} {total === 1 ? 'upload' : 'uploads'}</p>
-          {/if}
+          <QueuePager {pages} {pageNo} perPage={PER_PAGE} {total} loading={L.loading} {go} />
         {/if}
       {/snippet}
     </LoadGate>
@@ -733,7 +559,6 @@
     .panel:global([data-tall]) { position: relative; top: auto; }
   }
   .none { margin: 0; padding: 16px; font-size: var(--t-small); color: var(--dim); }
-  .total { margin-top: 16px; }
 
   /* Head actions: the view switch and the reasons link; the link drops its words on phones. */
   .views { min-width: 0; }
@@ -741,30 +566,4 @@
     .reasons span { display: none; }
     .reasons { width: var(--ctl-s, 32px); padding: 0; justify-content: center; }
   }
-
-  /* The toolbar: tabs, then the search with Filters and Refresh beside it; they wrap under the tabs
-     when the row is short. Every filter lives in the one Filters popover (a sheet on phones). */
-  .tb { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-  .tabs { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .find-row { flex: 1 1 320px; display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .find { flex: 1 1 auto; min-width: 0; max-width: none !important; }
-  .ftoggle { flex: none; }
-  .fc { min-width: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--neutral-chip); font-size: 11px; line-height: 18px; text-align: center; }
-  .fl { display: grid; gap: 8px; padding: 4px; }
-  .fr { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; }
-  .fr > :global(*) { min-width: 0; }
-  .fr select { padding-top: 0; padding-bottom: 0; }
-  @media (max-width: 479.98px) { .ftoggle span:not(.fc) { display: none; } }
-
-  /* The keys, one quiet line under the toolbar: a reminder for a mouse hand, gone on touch. */
-  .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 28px; margin: -6px 0 6px; font-size: var(--t-fine); color: var(--dim); }
-  .kh { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; white-space: nowrap; }
-  .kh kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-    background: var(--surface); font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--muted); }
-  .kh.all { position: relative; margin-left: auto; cursor: pointer; }
-  .kh.all::after { content: ''; position: absolute; inset: -2px -6px; } /* 24px to hit, no layout change */
-  .kh.all:active { opacity: .6; }
-  @media (hover: hover) { .kh.all:hover { color: var(--text); } }
-  :global(html[data-input='touch']) .keys { display: none; }
 </style>
