@@ -4,11 +4,12 @@
   // its public listing, so `visibility` here is only PRIVATE or not (PUBLIC means "not private").
   // NSFW is no flag: NSFW emotes aren't allowed on cyex.tv.
   //   <EmoteFlags bind:zeroWidth bind:visibility id="f1" />
+  // `privateLocked`: Private is off and can't be ticked, for this reason (a seasonal version is public).
   import type { EmoteVisibility } from '$lib/api';
   import { FLAG_HINT } from './visibility';
 
-  type Props = { zeroWidth: boolean; visibility: EmoteVisibility; id: string; disabled?: boolean };
-  let { zeroWidth = $bindable(), visibility = $bindable(), id, disabled = false }: Props = $props();
+  type Props = { zeroWidth: boolean; visibility: EmoteVisibility; id: string; disabled?: boolean; privateLocked?: string | null };
+  let { zeroWidth = $bindable(), visibility = $bindable(), id, disabled = false, privateLocked = null }: Props = $props();
 </script>
 
 <div class="checks" role="group" aria-label="Flags">
@@ -23,9 +24,9 @@
       data-testid="flag-private"
       checked={visibility === 'PRIVATE'}
       onchange={(e) => (visibility = e.currentTarget.checked ? 'PRIVATE' : 'PUBLIC')}
-      {disabled}
+      disabled={disabled || !!privateLocked}
     />
-    <span><strong>Private</strong><span class="hint">{FLAG_HINT.private}</span></span>
+    <span><strong>Private</strong><span class="hint">{privateLocked ?? FLAG_HINT.private}</span></span>
   </label>
 </div>
 
