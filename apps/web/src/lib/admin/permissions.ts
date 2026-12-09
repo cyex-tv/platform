@@ -23,6 +23,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('emotes.restore', 'Restore deleted emotes', 'Bring a deleted emote back within 7 days, with its approvals and the sets that can still take it. The owner is notified.'),
       p('emotes.delete_any', 'Delete any emote', 'Delete any user’s emotes and remove them from all emote sets.'),
       p('emotes.takedown', 'Take down emotes', 'Remove an emote everywhere it’s used and block the file from being re-uploaded.'),
+      p('seasonal.review', 'Review seasonal versions', 'Approve, reject, change and keep links that make an emote the seasonal version of another, and manage emote families. Some links need a second moderator.'),
+      p('seasons.manage', 'Manage seasons', 'Add, rename and retire seasons and set their dates for each year.'),
       p('review.settings', 'Edit rejection reasons', 'Manage preset reasons reviewers can pick when rejecting an upload.'),
     ],
   },

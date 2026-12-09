@@ -246,6 +246,30 @@ type Documents = {
     "\n  mutation DeleteRole($id: String!) {\n    deleteRole(id: $id)\n  }\n": typeof types.DeleteRoleDocument,
     "\n  query QuickSearch($query: String!, $includeDeleted: Boolean) {\n    quickSearch(query: $query, includeDeleted: $includeDeleted) {\n      emotes {\n        ...EmoteFields\n      }\n      users {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": typeof types.QuickSearchDocument,
     "\n  query EditableChannels {\n    myEditableChannels {\n      role\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": typeof types.EditableChannelsDocument,
+    "\n  fragment SeasonFields on Season {\n    id\n    key\n    name\n    defaultStart\n    defaultEnd\n    moving\n    retired\n    years {\n      year\n      startsOn\n      endsOn\n    }\n  }\n": typeof types.SeasonFieldsFragmentDoc,
+    "\n  fragment SeasonalLinkFields on SeasonalLink {\n    id\n    state\n    season {\n      ...SeasonFields\n    }\n    version {\n      ...EmoteFields\n    }\n    original {\n      ...EmoteFields\n    }\n    familyId\n    similarity\n    needsSecond\n    nearIdentical\n    source\n    creator {\n      id\n      displayName\n      avatar\n    }\n    firstReviewer {\n      id\n      displayName\n      avatar\n    }\n    firstReviewedAt\n    secondReviewer {\n      id\n      displayName\n      avatar\n    }\n    decidedBy {\n      id\n      displayName\n      avatar\n    }\n    decidedAt\n    reason\n    pulledAt\n    openReports\n    versionListed\n    fileChanged\n    served\n    createdAt\n    queuedAt\n  }\n": typeof types.SeasonalLinkFieldsFragmentDoc,
+    "\n  fragment EmoteFamilyFields on EmoteFamily {\n    id\n    members {\n      ...EmoteFields\n    }\n  }\n": typeof types.EmoteFamilyFieldsFragmentDoc,
+    "\n  query Seasons($includeRetired: Boolean! = false) {\n    seasons(includeRetired: $includeRetired) {\n      ...SeasonFields\n    }\n  }\n": typeof types.SeasonsDocument,
+    "\n  query EmoteSeasonal($id: String!) {\n    emoteSeasonal(id: $id) {\n      versions {\n        linkId\n        season {\n          ...SeasonFields\n        }\n        emote {\n          ...EmoteFields\n        }\n      }\n      versionOf {\n        linkId\n        season {\n          ...SeasonFields\n        }\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": typeof types.EmoteSeasonalDocument,
+    "\n  query SeasonalPermit {\n    seasonalPermit {\n      allowed\n      code\n      message\n      reviewer\n      allowedFrom\n    }\n  }\n": typeof types.SeasonalPermitDocument,
+    "\n  mutation SuggestSeasonalVersion($input: SuggestSeasonalInput!) {\n    suggestSeasonalVersion(input: $input) {\n      id\n      state\n    }\n  }\n": typeof types.SuggestSeasonalVersionDocument,
+    "\n  mutation ReportSeasonalLink($id: String!, $reason: String!) {\n    reportSeasonalLink(id: $id, reason: $reason)\n  }\n": typeof types.ReportSeasonalLinkDocument,
+    "\n  query SeasonalQueue($section: SeasonalQueueSection! = PENDING, $page: Int! = 1, $perPage: Int! = 50) {\n    seasonalQueue(section: $section, page: $page, perPage: $perPage) {\n      total\n      page\n      perPage\n      items {\n        ...SeasonalLinkFields\n      }\n    }\n  }\n": typeof types.SeasonalQueueDocument,
+    "\n  query SeasonalLink($id: String!) {\n    seasonalLink(id: $id) {\n      link {\n        ...SeasonalLinkFields\n      }\n      family {\n        ...EmoteFamilyFields\n      }\n      reports {\n        id\n        reporter {\n          id\n          displayName\n          avatar\n        }\n        reason\n        state\n        createdAt\n        resolvedAt\n      }\n      otherLinks {\n        ...SeasonalLinkFields\n      }\n    }\n  }\n": typeof types.SeasonalLinkDocument,
+    "\n  query SeasonalCounts {\n    seasonalCounts {\n      pending\n      secondApproval\n      reported\n    }\n  }\n": typeof types.SeasonalCountsDocument,
+    "\n  mutation ApproveSeasonalLink($id: String!) {\n    approveSeasonalLink(id: $id) {\n      ...SeasonalLinkFields\n    }\n  }\n": typeof types.ApproveSeasonalLinkDocument,
+    "\n  mutation RejectSeasonalLink($id: String!, $reason: String) {\n    rejectSeasonalLink(id: $id, reason: $reason) {\n      ...SeasonalLinkFields\n    }\n  }\n": typeof types.RejectSeasonalLinkDocument,
+    "\n  mutation UpdateSeasonalLink($id: String!, $input: SeasonalLinkChange!) {\n    updateSeasonalLink(id: $id, input: $input) {\n      ...SeasonalLinkFields\n    }\n  }\n": typeof types.UpdateSeasonalLinkDocument,
+    "\n  mutation KeepSeasonalLink($id: String!) {\n    keepSeasonalLink(id: $id) {\n      ...SeasonalLinkFields\n    }\n  }\n": typeof types.KeepSeasonalLinkDocument,
+    "\n  query EmoteFamily($emoteId: String!) {\n    emoteFamily(emoteId: $emoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n": typeof types.EmoteFamilyDocument,
+    "\n  query EmoteFamilySuggestions($emoteId: String!) {\n    emoteFamilySuggestions(emoteId: $emoteId) {\n      similarity\n      sameFile\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.EmoteFamilySuggestionsDocument,
+    "\n  mutation AddEmoteFamilyMember($emoteId: String!, $memberId: String!) {\n    addEmoteFamilyMember(emoteId: $emoteId, memberId: $memberId) {\n      ...EmoteFamilyFields\n    }\n  }\n": typeof types.AddEmoteFamilyMemberDocument,
+    "\n  mutation RemoveEmoteFamilyMember($emoteId: String!) {\n    removeEmoteFamilyMember(emoteId: $emoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n": typeof types.RemoveEmoteFamilyMemberDocument,
+    "\n  mutation MergeEmoteFamilies($intoEmoteId: String!, $fromEmoteId: String!) {\n    mergeEmoteFamilies(intoEmoteId: $intoEmoteId, fromEmoteId: $fromEmoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n": typeof types.MergeEmoteFamiliesDocument,
+    "\n  mutation CreateSeason($input: SeasonInput!) {\n    createSeason(input: $input) {\n      ...SeasonFields\n    }\n  }\n": typeof types.CreateSeasonDocument,
+    "\n  mutation UpdateSeason($id: String!, $input: SeasonUpdate!) {\n    updateSeason(id: $id, input: $input) {\n      ...SeasonFields\n    }\n  }\n": typeof types.UpdateSeasonDocument,
+    "\n  mutation SetSeasonYear($id: String!, $year: Int!, $startsOn: String!, $endsOn: String!) {\n    setSeasonYear(id: $id, year: $year, startsOn: $startsOn, endsOn: $endsOn) {\n      ...SeasonFields\n    }\n  }\n": typeof types.SetSeasonYearDocument,
+    "\n  mutation ClearSeasonYear($id: String!, $year: Int!) {\n    clearSeasonYear(id: $id, year: $year) {\n      ...SeasonFields\n    }\n  }\n": typeof types.ClearSeasonYearDocument,
     "\n  fragment SetFields on EmoteSet {\n    id\n    name\n    kind\n    isDefault\n    visibility\n    capacity\n    owner {\n      id\n      displayName\n      avatar\n    }\n    emotes {\n      name\n      zeroWidth\n      addedAt\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.SetFieldsFragmentDoc,
     "\n  query MySets {\n    mySets {\n      ...SetFields\n    }\n    editorSets {\n      ...SetFields\n    }\n    editorOf {\n      account {\n        id\n        displayName\n      }\n      permissions\n    }\n  }\n": typeof types.MySetsDocument,
     "\n  query EditSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      isDefault\n      visibility\n      capacity\n      capacityOverride\n      slotsUsed\n      owner {\n        id\n        displayName\n        avatar\n      }\n    }\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n      allSets\n      setIds\n    }\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n  }\n": typeof types.EditSetDocument,
@@ -577,6 +601,30 @@ const documents: Documents = {
     "\n  mutation DeleteRole($id: String!) {\n    deleteRole(id: $id)\n  }\n": types.DeleteRoleDocument,
     "\n  query QuickSearch($query: String!, $includeDeleted: Boolean) {\n    quickSearch(query: $query, includeDeleted: $includeDeleted) {\n      emotes {\n        ...EmoteFields\n      }\n      users {\n        account {\n          id\n          displayName\n          avatar\n        }\n        identities {\n          platform\n          login\n          displayName\n        }\n      }\n    }\n  }\n": types.QuickSearchDocument,
     "\n  query EditableChannels {\n    myEditableChannels {\n      role\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": types.EditableChannelsDocument,
+    "\n  fragment SeasonFields on Season {\n    id\n    key\n    name\n    defaultStart\n    defaultEnd\n    moving\n    retired\n    years {\n      year\n      startsOn\n      endsOn\n    }\n  }\n": types.SeasonFieldsFragmentDoc,
+    "\n  fragment SeasonalLinkFields on SeasonalLink {\n    id\n    state\n    season {\n      ...SeasonFields\n    }\n    version {\n      ...EmoteFields\n    }\n    original {\n      ...EmoteFields\n    }\n    familyId\n    similarity\n    needsSecond\n    nearIdentical\n    source\n    creator {\n      id\n      displayName\n      avatar\n    }\n    firstReviewer {\n      id\n      displayName\n      avatar\n    }\n    firstReviewedAt\n    secondReviewer {\n      id\n      displayName\n      avatar\n    }\n    decidedBy {\n      id\n      displayName\n      avatar\n    }\n    decidedAt\n    reason\n    pulledAt\n    openReports\n    versionListed\n    fileChanged\n    served\n    createdAt\n    queuedAt\n  }\n": types.SeasonalLinkFieldsFragmentDoc,
+    "\n  fragment EmoteFamilyFields on EmoteFamily {\n    id\n    members {\n      ...EmoteFields\n    }\n  }\n": types.EmoteFamilyFieldsFragmentDoc,
+    "\n  query Seasons($includeRetired: Boolean! = false) {\n    seasons(includeRetired: $includeRetired) {\n      ...SeasonFields\n    }\n  }\n": types.SeasonsDocument,
+    "\n  query EmoteSeasonal($id: String!) {\n    emoteSeasonal(id: $id) {\n      versions {\n        linkId\n        season {\n          ...SeasonFields\n        }\n        emote {\n          ...EmoteFields\n        }\n      }\n      versionOf {\n        linkId\n        season {\n          ...SeasonFields\n        }\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": types.EmoteSeasonalDocument,
+    "\n  query SeasonalPermit {\n    seasonalPermit {\n      allowed\n      code\n      message\n      reviewer\n      allowedFrom\n    }\n  }\n": types.SeasonalPermitDocument,
+    "\n  mutation SuggestSeasonalVersion($input: SuggestSeasonalInput!) {\n    suggestSeasonalVersion(input: $input) {\n      id\n      state\n    }\n  }\n": types.SuggestSeasonalVersionDocument,
+    "\n  mutation ReportSeasonalLink($id: String!, $reason: String!) {\n    reportSeasonalLink(id: $id, reason: $reason)\n  }\n": types.ReportSeasonalLinkDocument,
+    "\n  query SeasonalQueue($section: SeasonalQueueSection! = PENDING, $page: Int! = 1, $perPage: Int! = 50) {\n    seasonalQueue(section: $section, page: $page, perPage: $perPage) {\n      total\n      page\n      perPage\n      items {\n        ...SeasonalLinkFields\n      }\n    }\n  }\n": types.SeasonalQueueDocument,
+    "\n  query SeasonalLink($id: String!) {\n    seasonalLink(id: $id) {\n      link {\n        ...SeasonalLinkFields\n      }\n      family {\n        ...EmoteFamilyFields\n      }\n      reports {\n        id\n        reporter {\n          id\n          displayName\n          avatar\n        }\n        reason\n        state\n        createdAt\n        resolvedAt\n      }\n      otherLinks {\n        ...SeasonalLinkFields\n      }\n    }\n  }\n": types.SeasonalLinkDocument,
+    "\n  query SeasonalCounts {\n    seasonalCounts {\n      pending\n      secondApproval\n      reported\n    }\n  }\n": types.SeasonalCountsDocument,
+    "\n  mutation ApproveSeasonalLink($id: String!) {\n    approveSeasonalLink(id: $id) {\n      ...SeasonalLinkFields\n    }\n  }\n": types.ApproveSeasonalLinkDocument,
+    "\n  mutation RejectSeasonalLink($id: String!, $reason: String) {\n    rejectSeasonalLink(id: $id, reason: $reason) {\n      ...SeasonalLinkFields\n    }\n  }\n": types.RejectSeasonalLinkDocument,
+    "\n  mutation UpdateSeasonalLink($id: String!, $input: SeasonalLinkChange!) {\n    updateSeasonalLink(id: $id, input: $input) {\n      ...SeasonalLinkFields\n    }\n  }\n": types.UpdateSeasonalLinkDocument,
+    "\n  mutation KeepSeasonalLink($id: String!) {\n    keepSeasonalLink(id: $id) {\n      ...SeasonalLinkFields\n    }\n  }\n": types.KeepSeasonalLinkDocument,
+    "\n  query EmoteFamily($emoteId: String!) {\n    emoteFamily(emoteId: $emoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n": types.EmoteFamilyDocument,
+    "\n  query EmoteFamilySuggestions($emoteId: String!) {\n    emoteFamilySuggestions(emoteId: $emoteId) {\n      similarity\n      sameFile\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": types.EmoteFamilySuggestionsDocument,
+    "\n  mutation AddEmoteFamilyMember($emoteId: String!, $memberId: String!) {\n    addEmoteFamilyMember(emoteId: $emoteId, memberId: $memberId) {\n      ...EmoteFamilyFields\n    }\n  }\n": types.AddEmoteFamilyMemberDocument,
+    "\n  mutation RemoveEmoteFamilyMember($emoteId: String!) {\n    removeEmoteFamilyMember(emoteId: $emoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n": types.RemoveEmoteFamilyMemberDocument,
+    "\n  mutation MergeEmoteFamilies($intoEmoteId: String!, $fromEmoteId: String!) {\n    mergeEmoteFamilies(intoEmoteId: $intoEmoteId, fromEmoteId: $fromEmoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n": types.MergeEmoteFamiliesDocument,
+    "\n  mutation CreateSeason($input: SeasonInput!) {\n    createSeason(input: $input) {\n      ...SeasonFields\n    }\n  }\n": types.CreateSeasonDocument,
+    "\n  mutation UpdateSeason($id: String!, $input: SeasonUpdate!) {\n    updateSeason(id: $id, input: $input) {\n      ...SeasonFields\n    }\n  }\n": types.UpdateSeasonDocument,
+    "\n  mutation SetSeasonYear($id: String!, $year: Int!, $startsOn: String!, $endsOn: String!) {\n    setSeasonYear(id: $id, year: $year, startsOn: $startsOn, endsOn: $endsOn) {\n      ...SeasonFields\n    }\n  }\n": types.SetSeasonYearDocument,
+    "\n  mutation ClearSeasonYear($id: String!, $year: Int!) {\n    clearSeasonYear(id: $id, year: $year) {\n      ...SeasonFields\n    }\n  }\n": types.ClearSeasonYearDocument,
     "\n  fragment SetFields on EmoteSet {\n    id\n    name\n    kind\n    isDefault\n    visibility\n    capacity\n    owner {\n      id\n      displayName\n      avatar\n    }\n    emotes {\n      name\n      zeroWidth\n      addedAt\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": types.SetFieldsFragmentDoc,
     "\n  query MySets {\n    mySets {\n      ...SetFields\n    }\n    editorSets {\n      ...SetFields\n    }\n    editorOf {\n      account {\n        id\n        displayName\n      }\n      permissions\n    }\n  }\n": types.MySetsDocument,
     "\n  query EditSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      isDefault\n      visibility\n      capacity\n      capacityOverride\n      slotsUsed\n      owner {\n        id\n        displayName\n        avatar\n      }\n    }\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n      allSets\n      setIds\n    }\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n  }\n": types.EditSetDocument,
@@ -1601,6 +1649,102 @@ export function graphql(source: "\n  query QuickSearch($query: String!, $include
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query EditableChannels {\n    myEditableChannels {\n      role\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').EditableChannelsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SeasonFields on Season {\n    id\n    key\n    name\n    defaultStart\n    defaultEnd\n    moving\n    retired\n    years {\n      year\n      startsOn\n      endsOn\n    }\n  }\n"): typeof import('./graphql').SeasonFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SeasonalLinkFields on SeasonalLink {\n    id\n    state\n    season {\n      ...SeasonFields\n    }\n    version {\n      ...EmoteFields\n    }\n    original {\n      ...EmoteFields\n    }\n    familyId\n    similarity\n    needsSecond\n    nearIdentical\n    source\n    creator {\n      id\n      displayName\n      avatar\n    }\n    firstReviewer {\n      id\n      displayName\n      avatar\n    }\n    firstReviewedAt\n    secondReviewer {\n      id\n      displayName\n      avatar\n    }\n    decidedBy {\n      id\n      displayName\n      avatar\n    }\n    decidedAt\n    reason\n    pulledAt\n    openReports\n    versionListed\n    fileChanged\n    served\n    createdAt\n    queuedAt\n  }\n"): typeof import('./graphql').SeasonalLinkFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment EmoteFamilyFields on EmoteFamily {\n    id\n    members {\n      ...EmoteFields\n    }\n  }\n"): typeof import('./graphql').EmoteFamilyFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query Seasons($includeRetired: Boolean! = false) {\n    seasons(includeRetired: $includeRetired) {\n      ...SeasonFields\n    }\n  }\n"): typeof import('./graphql').SeasonsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query EmoteSeasonal($id: String!) {\n    emoteSeasonal(id: $id) {\n      versions {\n        linkId\n        season {\n          ...SeasonFields\n        }\n        emote {\n          ...EmoteFields\n        }\n      }\n      versionOf {\n        linkId\n        season {\n          ...SeasonFields\n        }\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').EmoteSeasonalDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SeasonalPermit {\n    seasonalPermit {\n      allowed\n      code\n      message\n      reviewer\n      allowedFrom\n    }\n  }\n"): typeof import('./graphql').SeasonalPermitDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SuggestSeasonalVersion($input: SuggestSeasonalInput!) {\n    suggestSeasonalVersion(input: $input) {\n      id\n      state\n    }\n  }\n"): typeof import('./graphql').SuggestSeasonalVersionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ReportSeasonalLink($id: String!, $reason: String!) {\n    reportSeasonalLink(id: $id, reason: $reason)\n  }\n"): typeof import('./graphql').ReportSeasonalLinkDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SeasonalQueue($section: SeasonalQueueSection! = PENDING, $page: Int! = 1, $perPage: Int! = 50) {\n    seasonalQueue(section: $section, page: $page, perPage: $perPage) {\n      total\n      page\n      perPage\n      items {\n        ...SeasonalLinkFields\n      }\n    }\n  }\n"): typeof import('./graphql').SeasonalQueueDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SeasonalLink($id: String!) {\n    seasonalLink(id: $id) {\n      link {\n        ...SeasonalLinkFields\n      }\n      family {\n        ...EmoteFamilyFields\n      }\n      reports {\n        id\n        reporter {\n          id\n          displayName\n          avatar\n        }\n        reason\n        state\n        createdAt\n        resolvedAt\n      }\n      otherLinks {\n        ...SeasonalLinkFields\n      }\n    }\n  }\n"): typeof import('./graphql').SeasonalLinkDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SeasonalCounts {\n    seasonalCounts {\n      pending\n      secondApproval\n      reported\n    }\n  }\n"): typeof import('./graphql').SeasonalCountsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ApproveSeasonalLink($id: String!) {\n    approveSeasonalLink(id: $id) {\n      ...SeasonalLinkFields\n    }\n  }\n"): typeof import('./graphql').ApproveSeasonalLinkDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RejectSeasonalLink($id: String!, $reason: String) {\n    rejectSeasonalLink(id: $id, reason: $reason) {\n      ...SeasonalLinkFields\n    }\n  }\n"): typeof import('./graphql').RejectSeasonalLinkDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UpdateSeasonalLink($id: String!, $input: SeasonalLinkChange!) {\n    updateSeasonalLink(id: $id, input: $input) {\n      ...SeasonalLinkFields\n    }\n  }\n"): typeof import('./graphql').UpdateSeasonalLinkDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation KeepSeasonalLink($id: String!) {\n    keepSeasonalLink(id: $id) {\n      ...SeasonalLinkFields\n    }\n  }\n"): typeof import('./graphql').KeepSeasonalLinkDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query EmoteFamily($emoteId: String!) {\n    emoteFamily(emoteId: $emoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n"): typeof import('./graphql').EmoteFamilyDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query EmoteFamilySuggestions($emoteId: String!) {\n    emoteFamilySuggestions(emoteId: $emoteId) {\n      similarity\n      sameFile\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n"): typeof import('./graphql').EmoteFamilySuggestionsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation AddEmoteFamilyMember($emoteId: String!, $memberId: String!) {\n    addEmoteFamilyMember(emoteId: $emoteId, memberId: $memberId) {\n      ...EmoteFamilyFields\n    }\n  }\n"): typeof import('./graphql').AddEmoteFamilyMemberDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RemoveEmoteFamilyMember($emoteId: String!) {\n    removeEmoteFamilyMember(emoteId: $emoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n"): typeof import('./graphql').RemoveEmoteFamilyMemberDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation MergeEmoteFamilies($intoEmoteId: String!, $fromEmoteId: String!) {\n    mergeEmoteFamilies(intoEmoteId: $intoEmoteId, fromEmoteId: $fromEmoteId) {\n      ...EmoteFamilyFields\n    }\n  }\n"): typeof import('./graphql').MergeEmoteFamiliesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateSeason($input: SeasonInput!) {\n    createSeason(input: $input) {\n      ...SeasonFields\n    }\n  }\n"): typeof import('./graphql').CreateSeasonDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UpdateSeason($id: String!, $input: SeasonUpdate!) {\n    updateSeason(id: $id, input: $input) {\n      ...SeasonFields\n    }\n  }\n"): typeof import('./graphql').UpdateSeasonDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetSeasonYear($id: String!, $year: Int!, $startsOn: String!, $endsOn: String!) {\n    setSeasonYear(id: $id, year: $year, startsOn: $startsOn, endsOn: $endsOn) {\n      ...SeasonFields\n    }\n  }\n"): typeof import('./graphql').SetSeasonYearDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ClearSeasonYear($id: String!, $year: Int!) {\n    clearSeasonYear(id: $id, year: $year) {\n      ...SeasonFields\n    }\n  }\n"): typeof import('./graphql').ClearSeasonYearDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

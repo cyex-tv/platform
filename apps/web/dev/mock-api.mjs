@@ -43,6 +43,7 @@ import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
+import { seasonalPublic } from './mock/seasonal.mjs';
 import { DELETED, deletedHits, emoteChannelUses, lifecycleAnswer, deletedEmote } from './mock/emote-page.mjs';
 const SUBSCRIBER_OPS = /\b(subscriberRewards|subscriberRewardPreview|mySubscriberProgress|createSubscriberReward|updateSubscriberReward|deleteSubscriberReward|pushSubscriberReward|runSubscriberRewards|endSubscriberReward|setSubscriberRewardItemHidden|campaigns|createCampaign|updateCampaign|deleteCampaign|myCampaignOffers|claimCampaignOffer|dismissCampaignOffer|campaignRules|campaignRuleCatalog|validateCampaignRule|importCampaignRule|setCampaignRuleEnabled|deleteCampaignRule)\b/;
 function newFields(q, v, session, admin = false) {
@@ -109,6 +110,10 @@ function newFields(q, v, session, admin = false) {
   const site = siteAnswer(q, v, session, admin);
   if (site?.errors) return site;
   if (site) parts.push(site);
+  // Seasonal emotes (ADR 0063): the public reads here, and the refusal of the signed-in ones when signed out.
+  const seasonal = seasonalPublic(q, v, session, admin);
+  if (seasonal?.errors) return seasonal;
+  if (seasonal) parts.push(seasonal);
   if (!parts.length) return null;
   const failed = parts.find((p) => p.errors);
   if (failed) return failed;

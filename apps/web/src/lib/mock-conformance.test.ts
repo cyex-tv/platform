@@ -386,6 +386,25 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   BugReports: () => ({ page: 1, perPage: 5, filter: { statuses: ['OPEN', 'IN_PROGRESS'], assignee: 'me' } }),
   BugReport: () => ({ id: '9100000000000000001' }),
   UpdateBugReport: () => ({ id: '9100000000000000001', input: { status: 'IN_PROGRESS', priority: 'HIGH', assigneeId: '01JD8X0000000000000000MEME' } }),
+  // Seasonal emotes (ADR 0063): the seeds are fixed (dev/mock/seasonal.mjs): links 1 to 3 are served, 4 (score 88) and 5 (52, two
+  // moderators) wait, 9 is reported; seasons 1 and 2 are Christmas and Halloween (2026 is set for Halloween); emotes 30 to 44 are theirs.
+  EmoteSeasonal: () => ({ id: seedEmote(30) }),
+  SuggestSeasonalVersion: () => ({ input: { versionId: seedEmote(44), originalId: seedEmote(34), season: 'christmas' } }),
+  ReportSeasonalLink: () => ({ id: seedLink(1), reason: 'A mock reason' }),
+  SeasonalLink: () => ({ id: seedLink(4) }),
+  ApproveSeasonalLink: () => ({ id: seedLink(4) }),
+  RejectSeasonalLink: () => ({ id: seedLink(5), reason: 'A mock reason' }),
+  UpdateSeasonalLink: () => ({ id: seedLink(7), input: { season: 'christmas' } }),
+  KeepSeasonalLink: () => ({ id: seedLink(9) }),
+  EmoteFamily: () => ({ emoteId: seedEmote(30) }),
+  EmoteFamilySuggestions: () => ({ emoteId: seedEmote(30) }),
+  AddEmoteFamilyMember: () => ({ emoteId: seedEmote(34), memberId: seedEmote(25) }),
+  RemoveEmoteFamilyMember: () => ({ emoteId: seedEmote(25) }),
+  MergeEmoteFamilies: () => ({ intoEmoteId: seedEmote(30), fromEmoteId: seedEmote(36) }),
+  CreateSeason: () => ({ input: { key: 'conformance_day', name: 'Conformance day', defaultStart: '03-01', defaultEnd: '03-05' } }),
+  UpdateSeason: () => ({ id: seedSeason(1), input: { name: 'Christmas time' } }),
+  SetSeasonYear: () => ({ id: seedSeason(1), year: 2026, startsOn: '2026-12-01', endsOn: '2026-12-26' }),
+  ClearSeasonYear: () => ({ id: seedSeason(2), year: 2026 }),
   ShopCounts: () => ({ items: true, orders: true, codes: true }),
   ReviewQueue: () => ({ page: 1, perPage: 5 }),
   ReportQueue: () => ({ page: 1, perPage: 5 }),
@@ -398,6 +417,9 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   HideCreator: (c) => ({ accountId: c.otherAccount }),
   UnhideCreator: (c) => ({ accountId: c.otherAccount }),
 };
+const seedEmote = (n: number) => `01JD8X${String(n).padStart(20, '0')}`;
+const seedLink = (n: number) => `01JD8XLNK${String(n).padStart(17, '0')}`;
+const seedSeason = (n: number) => `01JD8XSSN${String(n).padStart(17, '0')}`;
 const RULE_JSON = JSON.stringify({
   version: 1, id: 'conformance', name: 'Conformance rule', event: 'emotes.uploaded',
   when: [{ field: 'uploads_total', op: 'gte', value: 1 }], gives: { campaigns_with_trigger: 'emote_import' }, enabled: false,

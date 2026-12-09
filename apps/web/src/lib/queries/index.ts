@@ -36,3 +36,4 @@ export * from './admin';
 export * from './subscription';
 export * from './campaigns';
 export * from './bugs';
+export * from './seasonal';

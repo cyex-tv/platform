@@ -1013,6 +1013,64 @@ export type RoleLimitInput = {
   value?: number | null | undefined;
 };
 
+/** A season to add. Needs `seasons.manage`. */
+export type SeasonInput = {
+  defaultEnd?: string | null | undefined;
+  /** `MM-DD`; with `defaultEnd`, or neither for a moving season. */
+  defaultStart?: string | null | undefined;
+  /** 2 to 32 of `a-z`, `0-9` and `_`, starting with a letter. Can't change later. */
+  key: string;
+  /** 1 to 50 characters. */
+  name: string;
+};
+
+/** A change to a season. Fields left out stay as they are. */
+export type SeasonUpdate = {
+  defaultEnd?: string | null | undefined;
+  /** `MM-DD`; with `defaultEnd`. */
+  defaultStart?: string | null | undefined;
+  /** True: it becomes a moving season (no default window). Not with the dates. */
+  moving?: boolean | null | undefined;
+  name?: string | null | undefined;
+  /** True retires it (no new links), false brings it back. */
+  retired?: boolean | null | undefined;
+};
+
+/**
+ * A change to a link's season or original. Fields left out stay as they are; a change sends the
+ * link back to review.
+ */
+export type SeasonalLinkChange = {
+  originalId?: string | null | undefined;
+  /** The season's key. */
+  season?: string | null | undefined;
+};
+
+/** How a link was made. */
+export type SeasonalLinkSource =
+  /** Later, from an emote page. */
+  | 'SUGGESTION'
+  /** With the version's upload. */
+  | 'UPLOAD';
+
+/** Where a link stands. */
+export type SeasonalLinkState =
+  | 'APPROVED'
+  /** Waiting for a moderator (or for the second one). */
+  | 'PENDING'
+  | 'REJECTED';
+
+/** A part of the Seasonal review tab. */
+export type SeasonalQueueSection =
+  /** Approved and rejected links, newest decision first. */
+  | 'DECIDED'
+  /** Pending links, oldest first. */
+  | 'PENDING'
+  /** Reported links not rejected yet: pulled until a moderator keeps or rejects them. */
+  | 'REPORTED'
+  /** Pending links with one approval, waiting for a second moderator. */
+  | 'SECOND_APPROVAL';
+
 /** How a session signed in. */
 export type SessionKind =
   /** A Bearer token for an app (cyex deck, the extension). */
@@ -1178,6 +1236,14 @@ export type SubscriptionState =
   | 'CURRENT'
   | 'FUTURE'
   | 'PAST';
+
+/** A seasonal version to suggest: `versionId` is the `season` version of `originalId`. */
+export type SuggestSeasonalInput = {
+  originalId: string;
+  /** The season's key. */
+  season: string;
+  versionId: string;
+};
 
 /** How far back `TRENDING` counts channel adds. */
 export type TrendingWindow =
@@ -2857,6 +2923,167 @@ export type EditableChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type EditableChannelsQuery = { myEditableChannels: Array<{ role: ChannelRole, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } } }> };
 
+export type SeasonFieldsFragment = { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> };
+
+export type SeasonalLinkFieldsFragment = { id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null };
+
+export type EmoteFamilyFieldsFragment = { id: string, members: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> };
+
+export type SeasonsQueryVariables = Exact<{
+  includeRetired?: boolean;
+}>;
+
+
+export type SeasonsQuery = { seasons: Array<{ id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }> };
+
+export type EmoteSeasonalQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type EmoteSeasonalQuery = { emoteSeasonal: { versions: Array<{ linkId: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }>, versionOf: Array<{ linkId: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } };
+
+export type SeasonalPermitQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type SeasonalPermitQuery = { seasonalPermit: { allowed: boolean, code: string | null, message: string | null, reviewer: boolean, allowedFrom: string | null } };
+
+export type SuggestSeasonalVersionMutationVariables = Exact<{
+  input: SuggestSeasonalInput;
+}>;
+
+
+export type SuggestSeasonalVersionMutation = { suggestSeasonalVersion: { id: string, state: SeasonalLinkState } };
+
+export type ReportSeasonalLinkMutationVariables = Exact<{
+  id: string;
+  reason: string;
+}>;
+
+
+export type ReportSeasonalLinkMutation = { reportSeasonalLink: boolean };
+
+export type SeasonalQueueQueryVariables = Exact<{
+  section?: SeasonalQueueSection;
+  page?: number;
+  perPage?: number;
+}>;
+
+
+export type SeasonalQueueQuery = { seasonalQueue: { total: number, page: number, perPage: number, items: Array<{ id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null }> } };
+
+export type SeasonalLinkQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type SeasonalLinkQuery = { seasonalLink: { link: { id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null }, family: { id: string, members: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> }, reports: Array<{ id: string, reason: string, state: string, createdAt: string, resolvedAt: string | null, reporter: { id: string, displayName: string, avatar: string | null } | null }>, otherLinks: Array<{ id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null }> } | null };
+
+export type SeasonalCountsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type SeasonalCountsQuery = { seasonalCounts: { pending: number, secondApproval: number, reported: number } };
+
+export type ApproveSeasonalLinkMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type ApproveSeasonalLinkMutation = { approveSeasonalLink: { id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null } };
+
+export type RejectSeasonalLinkMutationVariables = Exact<{
+  id: string;
+  reason?: string | null | undefined;
+}>;
+
+
+export type RejectSeasonalLinkMutation = { rejectSeasonalLink: { id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null } };
+
+export type UpdateSeasonalLinkMutationVariables = Exact<{
+  id: string;
+  input: SeasonalLinkChange;
+}>;
+
+
+export type UpdateSeasonalLinkMutation = { updateSeasonalLink: { id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null } };
+
+export type KeepSeasonalLinkMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+export type KeepSeasonalLinkMutation = { keepSeasonalLink: { id: string, state: SeasonalLinkState, familyId: string, similarity: number | null, needsSecond: boolean, nearIdentical: boolean, source: SeasonalLinkSource, firstReviewedAt: string | null, decidedAt: string | null, reason: string | null, pulledAt: string | null, openReports: number, versionListed: boolean, fileChanged: boolean, served: boolean, createdAt: string, queuedAt: string, season: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> }, version: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, original: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } | null, creator: { id: string, displayName: string, avatar: string | null } | null, firstReviewer: { id: string, displayName: string, avatar: string | null } | null, secondReviewer: { id: string, displayName: string, avatar: string | null } | null, decidedBy: { id: string, displayName: string, avatar: string | null } | null } };
+
+export type EmoteFamilyQueryVariables = Exact<{
+  emoteId: string;
+}>;
+
+
+export type EmoteFamilyQuery = { emoteFamily: { id: string, members: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } | null };
+
+export type EmoteFamilySuggestionsQueryVariables = Exact<{
+  emoteId: string;
+}>;
+
+
+export type EmoteFamilySuggestionsQuery = { emoteFamilySuggestions: Array<{ similarity: number | null, sameFile: boolean, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
+
+export type AddEmoteFamilyMemberMutationVariables = Exact<{
+  emoteId: string;
+  memberId: string;
+}>;
+
+
+export type AddEmoteFamilyMemberMutation = { addEmoteFamilyMember: { id: string, members: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+
+export type RemoveEmoteFamilyMemberMutationVariables = Exact<{
+  emoteId: string;
+}>;
+
+
+export type RemoveEmoteFamilyMemberMutation = { removeEmoteFamilyMember: { id: string, members: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+
+export type MergeEmoteFamiliesMutationVariables = Exact<{
+  intoEmoteId: string;
+  fromEmoteId: string;
+}>;
+
+
+export type MergeEmoteFamiliesMutation = { mergeEmoteFamilies: { id: string, members: Array<{ id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> }> } };
+
+export type CreateSeasonMutationVariables = Exact<{
+  input: SeasonInput;
+}>;
+
+
+export type CreateSeasonMutation = { createSeason: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } };
+
+export type UpdateSeasonMutationVariables = Exact<{
+  id: string;
+  input: SeasonUpdate;
+}>;
+
+
+export type UpdateSeasonMutation = { updateSeason: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } };
+
+export type SetSeasonYearMutationVariables = Exact<{
+  id: string;
+  year: number;
+  startsOn: string;
+  endsOn: string;
+}>;
+
+
+export type SetSeasonYearMutation = { setSeasonYear: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } };
+
+export type ClearSeasonYearMutationVariables = Exact<{
+  id: string;
+  year: number;
+}>;
+
+
+export type ClearSeasonYearMutation = { clearSeasonYear: { id: string, key: string, name: string, defaultStart: string | null, defaultEnd: string | null, moving: boolean, retired: boolean, years: Array<{ year: number, startsOn: string, endsOn: string }> } };
+
 export type SetFieldsFragment = { id: string, name: string, kind: SetKind, isDefault: boolean, visibility: SetVisibility, capacity: number, owner: { id: string, displayName: string, avatar: string | null } | null, emotes: Array<{ name: string, zeroWidth: boolean, addedAt: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
 
 export type MySetsQueryVariables = Exact<{ [key: string]: never; }>;
@@ -4274,6 +4501,170 @@ export const MediaLimitFieldsFragmentDoc = new TypedDocumentString(`
   maxServedSide
 }
     `, {"fragmentName":"MediaLimitFields"}) as unknown as TypedDocumentString<MediaLimitFieldsFragment, unknown>;
+export const SeasonFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+    `, {"fragmentName":"SeasonFields"}) as unknown as TypedDocumentString<SeasonFieldsFragment, unknown>;
+export const SeasonalLinkFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SeasonalLinkFields on SeasonalLink {
+  id
+  state
+  season {
+    ...SeasonFields
+  }
+  version {
+    ...EmoteFields
+  }
+  original {
+    ...EmoteFields
+  }
+  familyId
+  similarity
+  needsSecond
+  nearIdentical
+  source
+  creator {
+    id
+    displayName
+    avatar
+  }
+  firstReviewer {
+    id
+    displayName
+    avatar
+  }
+  firstReviewedAt
+  secondReviewer {
+    id
+    displayName
+    avatar
+  }
+  decidedBy {
+    id
+    displayName
+    avatar
+  }
+  decidedAt
+  reason
+  pulledAt
+  openReports
+  versionListed
+  fileChanged
+  served
+  createdAt
+  queuedAt
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`, {"fragmentName":"SeasonalLinkFields"}) as unknown as TypedDocumentString<SeasonalLinkFieldsFragment, unknown>;
+export const EmoteFamilyFieldsFragmentDoc = new TypedDocumentString(`
+    fragment EmoteFamilyFields on EmoteFamily {
+  id
+  members {
+    ...EmoteFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}`, {"fragmentName":"EmoteFamilyFields"}) as unknown as TypedDocumentString<EmoteFamilyFieldsFragment, unknown>;
 export const SetFieldsFragmentDoc = new TypedDocumentString(`
     fragment SetFields on EmoteSet {
   id
@@ -9842,6 +10233,1141 @@ export const EditableChannelsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<EditableChannelsQuery, EditableChannelsQueryVariables>;
+export const SeasonsDocument = new TypedDocumentString(`
+    query Seasons($includeRetired: Boolean! = false) {
+  seasons(includeRetired: $includeRetired) {
+    ...SeasonFields
+  }
+}
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`) as unknown as TypedDocumentString<SeasonsQuery, SeasonsQueryVariables>;
+export const EmoteSeasonalDocument = new TypedDocumentString(`
+    query EmoteSeasonal($id: String!) {
+  emoteSeasonal(id: $id) {
+    versions {
+      linkId
+      season {
+        ...SeasonFields
+      }
+      emote {
+        ...EmoteFields
+      }
+    }
+    versionOf {
+      linkId
+      season {
+        ...SeasonFields
+      }
+      emote {
+        ...EmoteFields
+      }
+    }
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`) as unknown as TypedDocumentString<EmoteSeasonalQuery, EmoteSeasonalQueryVariables>;
+export const SeasonalPermitDocument = new TypedDocumentString(`
+    query SeasonalPermit {
+  seasonalPermit {
+    allowed
+    code
+    message
+    reviewer
+    allowedFrom
+  }
+}
+    `) as unknown as TypedDocumentString<SeasonalPermitQuery, SeasonalPermitQueryVariables>;
+export const SuggestSeasonalVersionDocument = new TypedDocumentString(`
+    mutation SuggestSeasonalVersion($input: SuggestSeasonalInput!) {
+  suggestSeasonalVersion(input: $input) {
+    id
+    state
+  }
+}
+    `) as unknown as TypedDocumentString<SuggestSeasonalVersionMutation, SuggestSeasonalVersionMutationVariables>;
+export const ReportSeasonalLinkDocument = new TypedDocumentString(`
+    mutation ReportSeasonalLink($id: String!, $reason: String!) {
+  reportSeasonalLink(id: $id, reason: $reason)
+}
+    `) as unknown as TypedDocumentString<ReportSeasonalLinkMutation, ReportSeasonalLinkMutationVariables>;
+export const SeasonalQueueDocument = new TypedDocumentString(`
+    query SeasonalQueue($section: SeasonalQueueSection! = PENDING, $page: Int! = 1, $perPage: Int! = 50) {
+  seasonalQueue(section: $section, page: $page, perPage: $perPage) {
+    total
+    page
+    perPage
+    items {
+      ...SeasonalLinkFields
+    }
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SeasonalLinkFields on SeasonalLink {
+  id
+  state
+  season {
+    ...SeasonFields
+  }
+  version {
+    ...EmoteFields
+  }
+  original {
+    ...EmoteFields
+  }
+  familyId
+  similarity
+  needsSecond
+  nearIdentical
+  source
+  creator {
+    id
+    displayName
+    avatar
+  }
+  firstReviewer {
+    id
+    displayName
+    avatar
+  }
+  firstReviewedAt
+  secondReviewer {
+    id
+    displayName
+    avatar
+  }
+  decidedBy {
+    id
+    displayName
+    avatar
+  }
+  decidedAt
+  reason
+  pulledAt
+  openReports
+  versionListed
+  fileChanged
+  served
+  createdAt
+  queuedAt
+}`) as unknown as TypedDocumentString<SeasonalQueueQuery, SeasonalQueueQueryVariables>;
+export const SeasonalLinkDocument = new TypedDocumentString(`
+    query SeasonalLink($id: String!) {
+  seasonalLink(id: $id) {
+    link {
+      ...SeasonalLinkFields
+    }
+    family {
+      ...EmoteFamilyFields
+    }
+    reports {
+      id
+      reporter {
+        id
+        displayName
+        avatar
+      }
+      reason
+      state
+      createdAt
+      resolvedAt
+    }
+    otherLinks {
+      ...SeasonalLinkFields
+    }
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SeasonalLinkFields on SeasonalLink {
+  id
+  state
+  season {
+    ...SeasonFields
+  }
+  version {
+    ...EmoteFields
+  }
+  original {
+    ...EmoteFields
+  }
+  familyId
+  similarity
+  needsSecond
+  nearIdentical
+  source
+  creator {
+    id
+    displayName
+    avatar
+  }
+  firstReviewer {
+    id
+    displayName
+    avatar
+  }
+  firstReviewedAt
+  secondReviewer {
+    id
+    displayName
+    avatar
+  }
+  decidedBy {
+    id
+    displayName
+    avatar
+  }
+  decidedAt
+  reason
+  pulledAt
+  openReports
+  versionListed
+  fileChanged
+  served
+  createdAt
+  queuedAt
+}
+fragment EmoteFamilyFields on EmoteFamily {
+  id
+  members {
+    ...EmoteFields
+  }
+}`) as unknown as TypedDocumentString<SeasonalLinkQuery, SeasonalLinkQueryVariables>;
+export const SeasonalCountsDocument = new TypedDocumentString(`
+    query SeasonalCounts {
+  seasonalCounts {
+    pending
+    secondApproval
+    reported
+  }
+}
+    `) as unknown as TypedDocumentString<SeasonalCountsQuery, SeasonalCountsQueryVariables>;
+export const ApproveSeasonalLinkDocument = new TypedDocumentString(`
+    mutation ApproveSeasonalLink($id: String!) {
+  approveSeasonalLink(id: $id) {
+    ...SeasonalLinkFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SeasonalLinkFields on SeasonalLink {
+  id
+  state
+  season {
+    ...SeasonFields
+  }
+  version {
+    ...EmoteFields
+  }
+  original {
+    ...EmoteFields
+  }
+  familyId
+  similarity
+  needsSecond
+  nearIdentical
+  source
+  creator {
+    id
+    displayName
+    avatar
+  }
+  firstReviewer {
+    id
+    displayName
+    avatar
+  }
+  firstReviewedAt
+  secondReviewer {
+    id
+    displayName
+    avatar
+  }
+  decidedBy {
+    id
+    displayName
+    avatar
+  }
+  decidedAt
+  reason
+  pulledAt
+  openReports
+  versionListed
+  fileChanged
+  served
+  createdAt
+  queuedAt
+}`) as unknown as TypedDocumentString<ApproveSeasonalLinkMutation, ApproveSeasonalLinkMutationVariables>;
+export const RejectSeasonalLinkDocument = new TypedDocumentString(`
+    mutation RejectSeasonalLink($id: String!, $reason: String) {
+  rejectSeasonalLink(id: $id, reason: $reason) {
+    ...SeasonalLinkFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SeasonalLinkFields on SeasonalLink {
+  id
+  state
+  season {
+    ...SeasonFields
+  }
+  version {
+    ...EmoteFields
+  }
+  original {
+    ...EmoteFields
+  }
+  familyId
+  similarity
+  needsSecond
+  nearIdentical
+  source
+  creator {
+    id
+    displayName
+    avatar
+  }
+  firstReviewer {
+    id
+    displayName
+    avatar
+  }
+  firstReviewedAt
+  secondReviewer {
+    id
+    displayName
+    avatar
+  }
+  decidedBy {
+    id
+    displayName
+    avatar
+  }
+  decidedAt
+  reason
+  pulledAt
+  openReports
+  versionListed
+  fileChanged
+  served
+  createdAt
+  queuedAt
+}`) as unknown as TypedDocumentString<RejectSeasonalLinkMutation, RejectSeasonalLinkMutationVariables>;
+export const UpdateSeasonalLinkDocument = new TypedDocumentString(`
+    mutation UpdateSeasonalLink($id: String!, $input: SeasonalLinkChange!) {
+  updateSeasonalLink(id: $id, input: $input) {
+    ...SeasonalLinkFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SeasonalLinkFields on SeasonalLink {
+  id
+  state
+  season {
+    ...SeasonFields
+  }
+  version {
+    ...EmoteFields
+  }
+  original {
+    ...EmoteFields
+  }
+  familyId
+  similarity
+  needsSecond
+  nearIdentical
+  source
+  creator {
+    id
+    displayName
+    avatar
+  }
+  firstReviewer {
+    id
+    displayName
+    avatar
+  }
+  firstReviewedAt
+  secondReviewer {
+    id
+    displayName
+    avatar
+  }
+  decidedBy {
+    id
+    displayName
+    avatar
+  }
+  decidedAt
+  reason
+  pulledAt
+  openReports
+  versionListed
+  fileChanged
+  served
+  createdAt
+  queuedAt
+}`) as unknown as TypedDocumentString<UpdateSeasonalLinkMutation, UpdateSeasonalLinkMutationVariables>;
+export const KeepSeasonalLinkDocument = new TypedDocumentString(`
+    mutation KeepSeasonalLink($id: String!) {
+  keepSeasonalLink(id: $id) {
+    ...SeasonalLinkFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}
+fragment SeasonalLinkFields on SeasonalLink {
+  id
+  state
+  season {
+    ...SeasonFields
+  }
+  version {
+    ...EmoteFields
+  }
+  original {
+    ...EmoteFields
+  }
+  familyId
+  similarity
+  needsSecond
+  nearIdentical
+  source
+  creator {
+    id
+    displayName
+    avatar
+  }
+  firstReviewer {
+    id
+    displayName
+    avatar
+  }
+  firstReviewedAt
+  secondReviewer {
+    id
+    displayName
+    avatar
+  }
+  decidedBy {
+    id
+    displayName
+    avatar
+  }
+  decidedAt
+  reason
+  pulledAt
+  openReports
+  versionListed
+  fileChanged
+  served
+  createdAt
+  queuedAt
+}`) as unknown as TypedDocumentString<KeepSeasonalLinkMutation, KeepSeasonalLinkMutationVariables>;
+export const EmoteFamilyDocument = new TypedDocumentString(`
+    query EmoteFamily($emoteId: String!) {
+  emoteFamily(emoteId: $emoteId) {
+    ...EmoteFamilyFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment EmoteFamilyFields on EmoteFamily {
+  id
+  members {
+    ...EmoteFields
+  }
+}`) as unknown as TypedDocumentString<EmoteFamilyQuery, EmoteFamilyQueryVariables>;
+export const EmoteFamilySuggestionsDocument = new TypedDocumentString(`
+    query EmoteFamilySuggestions($emoteId: String!) {
+  emoteFamilySuggestions(emoteId: $emoteId) {
+    similarity
+    sameFile
+    emote {
+      ...EmoteFields
+    }
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}`) as unknown as TypedDocumentString<EmoteFamilySuggestionsQuery, EmoteFamilySuggestionsQueryVariables>;
+export const AddEmoteFamilyMemberDocument = new TypedDocumentString(`
+    mutation AddEmoteFamilyMember($emoteId: String!, $memberId: String!) {
+  addEmoteFamilyMember(emoteId: $emoteId, memberId: $memberId) {
+    ...EmoteFamilyFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment EmoteFamilyFields on EmoteFamily {
+  id
+  members {
+    ...EmoteFields
+  }
+}`) as unknown as TypedDocumentString<AddEmoteFamilyMemberMutation, AddEmoteFamilyMemberMutationVariables>;
+export const RemoveEmoteFamilyMemberDocument = new TypedDocumentString(`
+    mutation RemoveEmoteFamilyMember($emoteId: String!) {
+  removeEmoteFamilyMember(emoteId: $emoteId) {
+    ...EmoteFamilyFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment EmoteFamilyFields on EmoteFamily {
+  id
+  members {
+    ...EmoteFields
+  }
+}`) as unknown as TypedDocumentString<RemoveEmoteFamilyMemberMutation, RemoveEmoteFamilyMemberMutationVariables>;
+export const MergeEmoteFamiliesDocument = new TypedDocumentString(`
+    mutation MergeEmoteFamilies($intoEmoteId: String!, $fromEmoteId: String!) {
+  mergeEmoteFamilies(intoEmoteId: $intoEmoteId, fromEmoteId: $fromEmoteId) {
+    ...EmoteFamilyFields
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}
+fragment EmoteFamilyFields on EmoteFamily {
+  id
+  members {
+    ...EmoteFields
+  }
+}`) as unknown as TypedDocumentString<MergeEmoteFamiliesMutation, MergeEmoteFamiliesMutationVariables>;
+export const CreateSeasonDocument = new TypedDocumentString(`
+    mutation CreateSeason($input: SeasonInput!) {
+  createSeason(input: $input) {
+    ...SeasonFields
+  }
+}
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`) as unknown as TypedDocumentString<CreateSeasonMutation, CreateSeasonMutationVariables>;
+export const UpdateSeasonDocument = new TypedDocumentString(`
+    mutation UpdateSeason($id: String!, $input: SeasonUpdate!) {
+  updateSeason(id: $id, input: $input) {
+    ...SeasonFields
+  }
+}
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`) as unknown as TypedDocumentString<UpdateSeasonMutation, UpdateSeasonMutationVariables>;
+export const SetSeasonYearDocument = new TypedDocumentString(`
+    mutation SetSeasonYear($id: String!, $year: Int!, $startsOn: String!, $endsOn: String!) {
+  setSeasonYear(id: $id, year: $year, startsOn: $startsOn, endsOn: $endsOn) {
+    ...SeasonFields
+  }
+}
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`) as unknown as TypedDocumentString<SetSeasonYearMutation, SetSeasonYearMutationVariables>;
+export const ClearSeasonYearDocument = new TypedDocumentString(`
+    mutation ClearSeasonYear($id: String!, $year: Int!) {
+  clearSeasonYear(id: $id, year: $year) {
+    ...SeasonFields
+  }
+}
+    fragment SeasonFields on Season {
+  id
+  key
+  name
+  defaultStart
+  defaultEnd
+  moving
+  retired
+  years {
+    year
+    startsOn
+    endsOn
+  }
+}`) as unknown as TypedDocumentString<ClearSeasonYearMutation, ClearSeasonYearMutationVariables>;
 export const MySetsDocument = new TypedDocumentString(`
     query MySets {
   mySets {

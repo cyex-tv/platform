@@ -232,7 +232,15 @@ export type EmoteVisibility = 'PUBLIC' | 'UNLISTED' | 'PRIVATE';
  * (zero-width) and private. Unlisted is for staff; NSFW emotes aren't allowed (ADR 0020).
  */
 /** `keepUnlisted`: don't ask for a public listing (only with instant approval, ADR 0041 amendment 2). */
-export type UploadFlags = { zeroWidth: boolean; visibility: EmoteVisibility; keepUnlisted: boolean };
+export type UploadFlags = {
+  zeroWidth: boolean;
+  visibility: EmoteVisibility;
+  keepUnlisted: boolean;
+  /** A seasonal version (ADR 0063): the season's key, sent with `seasonalOriginal` or not at all. */
+  seasonalSeason: string;
+  /** The emote this upload is the seasonal version of (its ID). */
+  seasonalOriginal: string;
+};
 
 /**
  * The multipart form of an upload: name, tags (comma-separated), the flags that are on, the
@@ -246,6 +254,8 @@ export function uploadForm(file: Blob, name: string, tags: string[], flags?: Par
   if (tags.length) form.set('tags', tags.join(','));
   if (flags?.zeroWidth) form.set('zero_width', 'true');
   if (flags?.keepUnlisted) form.set('keep_unlisted', 'true');
+  if (flags?.seasonalSeason) form.set('seasonal_season', flags.seasonalSeason);
+  if (flags?.seasonalOriginal) form.set('seasonal_original', flags.seasonalOriginal);
   if (flags?.visibility === 'PRIVATE') form.set('private', 'true');
   if (flags?.visibility && flags.visibility !== 'PUBLIC') form.set('visibility', flags.visibility.toLowerCase());
   form.set('file', file);
