@@ -75,6 +75,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "General",
+        "timeout",
+        "The request took too long.",
+        "The request ran past its route's time limit (504). Safe to try again.",
+    ),
+    e(
+        "General",
         "not_implemented",
         "This endpoint isn't implemented yet.",
         "Calling a route that returns 501.",
