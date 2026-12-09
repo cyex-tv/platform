@@ -1,0 +1,234 @@
+use super::*;
+
+// Permissions
+
+/// The permissions the caller holds: every one for the owner (ADR 0010), otherwise the union of
+/// their roles'. An app sign-in session (ADR 0021) holds only what every account holds (the
+/// built-in User role): staff grants and the owner's never count for an app, so a deck token
+/// can't edit any set through `sets.edit_any` or read what staff read.
+pub async fn permissions_of(conn: &mut PgConnection, caller: &Caller) -> ApiResult<Vec<String>> {
+    if caller.app_client.is_some() {
+        return roles::everyones_permissions(conn).await.map_err(db_error);
+    }
+    if caller.owner {
+        return Ok(rbac::all_permissions());
+    }
+    roles::permissions_of(conn, caller.account_id)
+        .await
+        .map_err(db_error)
+}
+
+pub async fn holds(conn: &mut PgConnection, caller: &Caller, permission: &str) -> ApiResult<bool> {
+    Ok(has(&permissions_of(conn, caller).await?, permission))
+}
+
+/// Whether `held` (from [`permissions_of`]) has `permission`: for a handler that asks more than
+/// once and loads the set a single time.
+pub fn has(held: &[String], permission: &str) -> bool {
+    held.iter().any(|p| p == permission)
+}
+
+/// Whether the caller holds at least one of `any`, with one load of their permissions.
+pub async fn holds_any(conn: &mut PgConnection, caller: &Caller, any: &[&str]) -> ApiResult<bool> {
+    let held = permissions_of(conn, caller).await?;
+    Ok(any.iter().any(|p| has(&held, p)))
+}
+
+/// The 403 for a caller holding none of `any`: "Requires X.", "X or Y.", "X, Y or Z.".
+pub(super) fn needs(any: &[&str]) -> String {
+    match any {
+        [] => "Missing a required permission.".to_owned(),
+        [one] => format!("Requires {one}."),
+        [init @ .., last] => format!("Requires {} or {last}.", init.join(", ")),
+    }
+}
+
+/// Passes when the caller holds one of `any` (the owner holds all; an app session only what
+/// everyone does), otherwise `403 forbidden` saying which are needed.
+pub async fn require_any(conn: &mut PgConnection, caller: &Caller, any: &[&str]) -> ApiResult<()> {
+    if holds_any(conn, caller, any).await? {
+        Ok(())
+    } else {
+        Err(forbidden(&needs(any)))
+    }
+}
+
+/// Who sees hidden and private sets: `sets.edit_any`, `sets.view_hidden`, and the finer write
+/// permissions, which pass the read check of their own area.
+pub(super) const HIDDEN_SETS: &[&str] = &[
+    permissions::SETS_EDIT_ANY,
+    permissions::SETS_VIEW_HIDDEN,
+    permissions::SETS_EDIT_ENTRIES,
+    permissions::SETS_VISIBILITY,
+    permissions::SETS_CAPACITY,
+];
+
+/// Who may override a set's capacity: `sets.edit_any` and `sets.capacity`.
+pub(super) const CAPACITY_SETS: &[&str] = &[permissions::SETS_EDIT_ANY, permissions::SETS_CAPACITY];
+
+/// Whose eyes an answer is built for.
+pub async fn viewer(conn: &mut PgConnection, caller: Option<&Caller>) -> ApiResult<Viewer> {
+    let Some(caller) = caller else {
+        return Ok(Viewer::public());
+    };
+    Ok(Viewer {
+        account_id: Some(caller.account_id),
+        reviewer: holds(conn, caller, permissions::EMOTES_REVIEW).await?,
+    })
+}
+
+/// How the caller came to be allowed a set change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Grant {
+    Owner,
+    /// A per-set editor.
+    Editor,
+    /// An account editor of the set's owner holding this flag (ADR 0014): audited.
+    AccountEditor(EditorPermission),
+    /// Through a permission rather than the set: audited.
+    Permission(&'static str),
+}
+
+/// May the caller change `set` in a way an account editor needs `need` for? Per-set editors may
+/// rename the set and change its members, as before. Staff need `sets.edit_any`.
+pub(super) async fn edit_grant(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    need: EditorPermission,
+) -> ApiResult<Grant> {
+    edit_grant_as(conn, caller, set, need, &[permissions::SETS_EDIT_ANY]).await
+}
+
+/// Like [`edit_grant`] for changing a set's emotes: `sets.edit_entries` passes too.
+pub(super) async fn edit_grant_entries(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    need: EditorPermission,
+) -> ApiResult<Grant> {
+    edit_grant_as(
+        conn,
+        caller,
+        set,
+        need,
+        &[permissions::SETS_EDIT_ANY, permissions::SETS_EDIT_ENTRIES],
+    )
+    .await
+}
+
+/// [`edit_grant`] with the permissions that let staff through named by the caller.
+pub(super) async fn edit_grant_as(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    need: EditorPermission,
+    staff: &[&str],
+) -> ApiResult<Grant> {
+    let account = caller.account_id;
+    // A set the caller can't open answers like one that doesn't exist, whatever the change
+    // (ADR 0017): forbidden here would say it exists.
+    if !may_view(conn, Some(caller), set).await? {
+        return Err(not_found());
+    }
+    if set.kind == SetKind::Global {
+        return if holds(conn, caller, permissions::GLOBAL_SET_EDIT).await? {
+            Ok(Grant::Permission(permissions::GLOBAL_SET_EDIT))
+        } else {
+            Err(forbidden(
+                "Editing the global set requires global_set.edit.",
+            ))
+        };
+    }
+    // An event set has no owner and no editors: staff edit it, and every holder sees it.
+    // A set people hold already shows in their chat: changing it needs `events.edit_held` too.
+    if set.kind == SetKind::Event {
+        let held = permissions_of(conn, caller).await?;
+        if !has(&held, permissions::EVENTS_MANAGE) && !has(&held, permissions::EVENTS_EDIT) {
+            return Err(forbidden("Editing an event set requires events.manage."));
+        }
+        let holders = cyex_tv_db::events::holder_counts(conn, &[set.id])
+            .await
+            .map_err(db_error)?;
+        if holders.get(&set.id).copied().unwrap_or(0) > 0
+            && !has(&held, permissions::EVENTS_EDIT_HELD)
+        {
+            return Err(forbidden(
+                "People hold this event set. Changing it requires events.edit_held.",
+            ));
+        }
+        return Ok(Grant::Permission(permissions::EVENTS_MANAGE));
+    }
+    if set.owner_account_id == Some(account) {
+        return Ok(Grant::Owner);
+    }
+    if let Some(owner) = set.owner_account_id
+        && has_flag_on_set(conn, owner, account, need, set.id).await?
+    {
+        return Ok(Grant::AccountEditor(need));
+    }
+    if sets::can_edit(conn, account, set.id)
+        .await
+        .map_err(db_error)?
+    {
+        return Ok(Grant::Editor);
+    }
+    if holds_any(conn, caller, staff).await? {
+        return Ok(Grant::Permission(permissions::SETS_EDIT_ANY));
+    }
+    Err(forbidden("Only the set's owner and editors can edit it."))
+}
+
+/// May the caller delete `set` or manage its editors? Per-set editors may not.
+pub(super) async fn owner_grant(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    set: &Set,
+    need: EditorPermission,
+) -> ApiResult<Grant> {
+    match edit_grant(conn, caller, set, need).await? {
+        Grant::Editor => Err(forbidden("Only the set's owner can do this.")),
+        grant => Ok(grant),
+    }
+}
+
+/// Audits a set change. The owner's own changes and those made through an account grant are
+/// audited too, and tagged with the owner as their subject: they are what the owner's public
+/// activity feed shows (`activity.rs`). Staff acting on a permission are audited as before and
+/// never reach the feed. Per-set editors are not audited.
+pub(super) async fn audit_if_permission(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    grant: Grant,
+    action: &str,
+    set: &Set,
+    before: Option<serde_json::Value>,
+    after: Option<serde_json::Value>,
+) -> ApiResult<()> {
+    let (after, subject) = match grant {
+        Grant::Permission(_) => (after, None),
+        Grant::AccountEditor(_) => (Some(via_account_editor(after)), set.owner_account_id),
+        Grant::Owner => (after, set.owner_account_id),
+        Grant::Editor => return Ok(()),
+    };
+    record_audit(
+        conn,
+        caller.account_id,
+        Audit::new(action, "set", &ids::to_text(set.id))
+            .change(before, after)
+            .subject(subject),
+    )
+    .await
+}
+
+/// Marks an audited change as made through an account editor grant.
+pub(super) fn via_account_editor(after: Option<serde_json::Value>) -> serde_json::Value {
+    match after {
+        Some(serde_json::Value::Object(mut map)) => {
+            map.insert("via".to_owned(), json!("account_editor"));
+            serde_json::Value::Object(map)
+        }
+        None => json!({ "via": "account_editor" }),
+        Some(other) => json!({ "via": "account_editor", "value": other }),
+    }
+}

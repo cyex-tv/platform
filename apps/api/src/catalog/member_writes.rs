@@ -1,0 +1,259 @@
+use super::*;
+
+pub async fn add_set_emote(
+    state: &AppState,
+    caller: &Caller,
+    set_id: &str,
+    emote_id: &str,
+    input: &AddSetEmote,
+) -> ApiResult<SetEmote> {
+    let set_id = parse_id(set_id)?;
+    let emote_id = parse_id(emote_id)?;
+    let alias = input.name.as_deref().map(member_name).transpose()?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let set = load_set(&mut tx, set_id).await?;
+    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+
+    let emote = emotes::get(&mut tx, emote_id)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| db_error(DbError::EmoteUnavailable))?;
+    // An emote of an account whose deletion is pending is hidden with it (ADR 0019).
+    if emote.owner_account_id != Some(caller.account_id)
+        && crate::moderation::owner_hidden(&mut tx, emote.owner_account_id).await?
+    {
+        return Err(db_error(DbError::EmoteUnavailable));
+    }
+    // An account editor with `emotes` may use the owner's own private emotes in the owner's sets.
+    let owners_own = matches!(grant, Grant::AccountEditor(_))
+        && emote.owner_account_id.is_some()
+        && emote.owner_account_id == set.owner_account_id;
+    // An event set shows in every holder's chat: never a private emote (ADR 0044).
+    if emote.private && set.kind == SetKind::Event {
+        return Err(conflict(
+            "emote_private",
+            "Private emotes can't be added to event sets.",
+        ));
+    }
+    if emote.private && emote.owner_account_id != Some(caller.account_id) && !owners_own {
+        return Err(conflict(
+            "emote_private",
+            "Only the owner of a private emote can add it to sets.",
+        ));
+    }
+    let added = sets::add_member(
+        &mut tx,
+        set_id,
+        NewMember {
+            emote_id,
+            name: alias,
+            zero_width: input.zero_width,
+            added_by: Some(caller.account_id),
+        },
+    )
+    .await;
+    let member = match added {
+        Ok(member) => member,
+        Err(DbError::SetFull) => {
+            // What it holds, which for a personal set that lost a role may be over its capacity.
+            let held = sets::count(&mut tx, set_id).await.map_err(db_error)?;
+            return Err(set_full(set.capacity, held));
+        }
+        Err(err) => return Err(db_error(err)),
+    };
+    publish_member_event(
+        &mut tx,
+        &set,
+        EventType::SetEmoteAdded,
+        emote_id,
+        Some(&member.name),
+    )
+    .await?;
+    audit_if_permission(
+        &mut tx,
+        caller,
+        grant,
+        "set.emote_added",
+        &set,
+        None,
+        Some(json!({ "emote_id": ids::to_text(emote_id), "name": member.name })),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+
+    views::member(&mut conn, set_id, emote_id, &state.cdn_url)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)
+}
+
+pub async fn update_set_emote(
+    state: &AppState,
+    caller: &Caller,
+    set_id: &str,
+    emote_id: &str,
+    input: &UpdateSetEmote,
+) -> ApiResult<SetEmote> {
+    let set_id = parse_id(set_id)?;
+    let emote_id = parse_id(emote_id)?;
+    let name = input.name.as_deref().map(member_name).transpose()?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let set = load_set(&mut tx, set_id).await?;
+    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+    let previous = reads::member(&mut tx, set_id, emote_id)
+        .await
+        .map_err(db_error)?;
+    let member = sets::update_member(&mut tx, set_id, emote_id, name, input.zero_width)
+        .await
+        .map_err(db_error)?;
+    publish_member_event(
+        &mut tx,
+        &set,
+        EventType::SetEmoteRenamed,
+        emote_id,
+        Some(&member.name),
+    )
+    .await?;
+    audit_if_permission(
+        &mut tx,
+        caller,
+        grant,
+        "set.emote_updated",
+        &set,
+        previous.map(|p| {
+            json!({ "emote_id": ids::to_text(emote_id), "name": p.name, "zero_width": p.zero_width })
+        }),
+        Some(json!({ "emote_id": ids::to_text(emote_id), "name": member.name, "zero_width": member.zero_width })),
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+
+    views::member(&mut conn, set_id, emote_id, &state.cdn_url)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(not_found)
+}
+
+/// False when the emote wasn't in the set.
+pub async fn remove_set_emote(
+    state: &AppState,
+    caller: &Caller,
+    set_id: &str,
+    emote_id: &str,
+) -> ApiResult<bool> {
+    let set_id = parse_id(set_id)?;
+    let emote_id = parse_id(emote_id)?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let set = load_set(&mut tx, set_id).await?;
+    let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
+    let member = match sets::remove_member(&mut tx, set_id, emote_id).await {
+        Ok(member) => member,
+        Err(DbError::NotFound) => return Ok(false),
+        Err(err) => return Err(db_error(err)),
+    };
+    publish_member_event(
+        &mut tx,
+        &set,
+        EventType::SetEmoteRemoved,
+        emote_id,
+        Some(&member.name),
+    )
+    .await?;
+    audit_if_permission(
+        &mut tx,
+        caller,
+        grant,
+        "set.emote_removed",
+        &set,
+        Some(json!({ "emote_id": ids::to_text(emote_id), "name": member.name })),
+        None,
+    )
+    .await?;
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(true)
+}
+
+/// False when they were an editor already. Always audited: it grants access.
+pub async fn add_set_editor(
+    state: &AppState,
+    caller: &Caller,
+    set_id: &str,
+    account_id: &str,
+) -> ApiResult<bool> {
+    let set_id = parse_id(set_id)?;
+    let account_id = parse_id(account_id)?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let set = load_set(&mut tx, set_id).await?;
+    if matches!(set.kind, SetKind::Global | SetKind::Event) {
+        return Err(db_error(DbError::InvalidSetKind));
+    }
+    let grant = owner_grant(&mut tx, caller, &set, EditorPermission::Editors).await?;
+    // A set editor can change emotes, so granting one needs `emotes` as well.
+    if let (Grant::AccountEditor(_), Some(owner)) = (grant, set.owner_account_id)
+        && !has_flag(&mut tx, owner, caller.account_id, EditorPermission::Emotes).await?
+    {
+        return Err(forbidden("You can only grant permissions you hold."));
+    }
+    if set.owner_account_id == Some(account_id) {
+        return Err(bad(
+            "already_owner",
+            "The set's owner already has edit access.",
+        ));
+    }
+    let target = accounts::get(&mut tx, account_id)
+        .await
+        .map_err(db_error)?
+        .filter(|a| a.deleted_at.is_none())
+        .ok_or_else(not_found)?;
+    let added = sets::add_editor(&mut tx, set_id, target.id, Some(caller.account_id))
+        .await
+        .map_err(db_error)?;
+    if added {
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new("set.editor_added", "set", &ids::to_text(set_id))
+                .change(None, Some(json!({ "account_id": ids::to_text(target.id) }))),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(added)
+}
+
+/// The owner removes an editor, or an editor leaves. False when they weren't one.
+pub async fn remove_set_editor(
+    state: &AppState,
+    caller: &Caller,
+    set_id: &str,
+    account_id: &str,
+) -> ApiResult<bool> {
+    let set_id = parse_id(set_id)?;
+    let account_id = parse_id(account_id)?;
+    let mut conn = conn(state).await?;
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
+    let set = load_set(&mut tx, set_id).await?;
+    if account_id != caller.account_id {
+        owner_grant(&mut tx, caller, &set, EditorPermission::Editors).await?;
+    }
+    let removed = sets::remove_editor(&mut tx, set_id, account_id)
+        .await
+        .map_err(db_error)?;
+    if removed {
+        record_audit(
+            &mut tx,
+            caller.account_id,
+            Audit::new("set.editor_removed", "set", &ids::to_text(set_id)).change(
+                Some(json!({ "account_id": ids::to_text(account_id) })),
+                None,
+            ),
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(sqlx_error)?;
+    Ok(removed)
+}
