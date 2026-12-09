@@ -55,11 +55,13 @@
   figcaption a, figcaption b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; text-decoration: none; }
   @media (hover: hover) { figcaption a:hover { text-decoration: underline; text-underline-offset: 2px; } }
   .pic { display: grid; place-items: center; height: 150px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
-  .pic :global(img) { max-width: 100%; max-height: 128px; object-fit: contain; }
+  /* The picture keeps its 1x size attributes; show it at 112px tall so the two can be compared. */
+  .pic :global(img) { width: auto; height: 112px; max-width: 100%; object-fit: contain; }
   .none { font-size: var(--t-fine); color: var(--dim); }
   @container (max-width: 520px) {
     .pair { grid-template-columns: minmax(0, 1fr); }
     .pair > :global(svg) { justify-self: center; rotate: 90deg; }
     .pic { height: 120px; }
+    .pic :global(img) { height: 96px; }
   }
 </style>

@@ -190,14 +190,18 @@ describe('the focus view', () => {
     state.url = new URL('http://localhost/admin/review/seasonal?section=second');
     render(Page);
     expect(await screen.findByText(/A different moderator has to give the second approval/)).toBeTruthy();
-    expect((within(bar()).getByRole('button', { name: /Approve link \(2 of 2\)/ }) as HTMLButtonElement).disabled).toBe(true);
+    const approve = within(bar()).getByRole('button', { name: /Approve link \(2 of 2\)/ }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    // The reason is written in the bar next to the button, not only in a tooltip.
+    expect(within(bar()).getByText('You gave the first approval. A different moderator gives the second.').id).toBe(approve.getAttribute('aria-describedby'));
   });
 
   it('turns off the verdicts on your own link', async () => {
     const user = userEvent.setup();
     render(Page);
     await user.click(await screen.findByRole('button', { name: /peepoMine →/ }));
-    expect(await screen.findByText(/own its version, so another moderator reviews it/)).toBeTruthy();
+    // Said in the focus view and again next to the turned-off button.
+    expect(await screen.findAllByText(/own its version, so another moderator reviews it/)).toHaveLength(2);
     expect((within(bar()).getByRole('button', { name: /Approve link/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(bar()).getByRole('button', { name: /Reject link/ }) as HTMLButtonElement).disabled).toBe(true);
   });

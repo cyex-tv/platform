@@ -104,12 +104,13 @@
       <button class="ui-btn danger small" type="button" disabled={!on('reject')} onclick={() => onverdict('reject')} aria-keyshortcuts="R"><Icon name="x" size={15} />Reject link<kbd>R</kbd></button>
     {/if}
     <span class="gap"></span>
-    {#if myName}<span class="ui-hint who">Reviewing as <b><bdi>{clean(myName)}</bdi></b></span>{/if}
+    {#if !reported && l.state === 'PENDING' && blocked}<span class="ui-hint blocked" id="approve-why">{blocked}</span>
+    {:else if myName}<span class="ui-hint who">Reviewing as <b><bdi>{clean(myName)}</bdi></b></span>{/if}
     <button class="ui-btn secondary small" type="button" disabled={busy || isOwn(l, me) || l.state === 'REJECTED'} onclick={onchange}><Icon name="link" size={15} />Change</button>
     {#if reported}
       <button class="ui-btn primary small" type="button" disabled={!on('keep')} onclick={() => onverdict('keep')} aria-keyshortcuts="A"><Icon name="check" size={15} />Keep link<kbd>A</kbd></button>
     {:else if l.state === 'PENDING'}
-      <button class="ui-btn primary small" type="button" disabled={!on('approve')} title={blocked ?? undefined} onclick={() => onverdict('approve')} aria-keyshortcuts="A"><Icon name="check" size={15} />{approveLabel(l)}<kbd>A</kbd></button>
+      <button class="ui-btn primary small" type="button" disabled={!on('approve')} aria-describedby={blocked ? 'approve-why' : undefined} onclick={() => onverdict('approve')} aria-keyshortcuts="A"><Icon name="check" size={15} />{approveLabel(l)}<kbd>A</kbd></button>
     {/if}
   </div>
 </div>
@@ -146,6 +147,7 @@
     border-top: 1px solid var(--border); background: var(--bg); }
   .gap { flex: 1; }
   .who b { color: var(--text); font-weight: 600; }
+  .blocked { flex: 1 1 160px; min-width: 0; text-align: right; text-wrap: balance; }
   .bar kbd { margin-left: 6px; font-family: var(--font-mono); font-size: 11px; opacity: .7; }
   :global(html[data-input='touch']) .bar kbd { display: none; }
   @container (max-width: 520px) {
