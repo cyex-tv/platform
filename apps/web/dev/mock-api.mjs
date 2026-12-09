@@ -43,6 +43,7 @@ import { badCursor, pageOf } from './mock/cursor.mjs';
 import { extensionRead, linkedNote } from './mock/extension.mjs';
 import { bulkAnswer } from './mock/bulk.mjs';
 import { getRequest } from './mock/persisted.mjs';
+import { addLink, emoteOf as seasonalEmote, seasonByKey, seasonalPublic } from './mock/seasonal.mjs';
 import { DELETED, deletedHits, emoteChannelUses, lifecycleAnswer, deletedEmote } from './mock/emote-page.mjs';
 const SUBSCRIBER_OPS = /\b(subscriberRewards|subscriberRewardPreview|mySubscriberProgress|createSubscriberReward|updateSubscriberReward|deleteSubscriberReward|pushSubscriberReward|runSubscriberRewards|endSubscriberReward|setSubscriberRewardItemHidden|campaigns|createCampaign|updateCampaign|deleteCampaign|myCampaignOffers|claimCampaignOffer|dismissCampaignOffer|campaignRules|campaignRuleCatalog|validateCampaignRule|importCampaignRule|setCampaignRuleEnabled|deleteCampaignRule)\b/;
 function newFields(q, v, session, admin = false) {
@@ -109,6 +110,10 @@ function newFields(q, v, session, admin = false) {
   const site = siteAnswer(q, v, session, admin);
   if (site?.errors) return site;
   if (site) parts.push(site);
+  // Seasonal emotes (ADR 0063): the public reads here, and the refusal of the signed-in ones when signed out.
+  const seasonal = seasonalPublic(q, v, session, admin);
+  if (seasonal?.errors) return seasonal;
+  if (seasonal) parts.push(seasonal);
   if (!parts.length) return null;
   const failed = parts.find((p) => p.errors);
   if (failed) return failed;
@@ -553,6 +558,20 @@ createServer(async (req, res) => {
     const ownerKey = forOther ? ownerId : ME_ID;
     if (keep && !karmaOf(ownerKey).instantApproval)
       return json(res, 403, { error: 'keep_unlisted_not_allowed', message: 'Only accounts with instant approval can keep an upload unlisted. Upload it normally and it goes to review.' });
+    // A seasonal version (ADR 0063): both fields or neither, public, never kept unlisted; the
+    // permit's refusals follow MOCK_SEASONAL_PERMIT. The link waits in review for the emote.
+    const sSeason = (field('seasonal_season') ?? '').trim();
+    const sOriginal = inwardId((field('seasonal_original') ?? '').trim());
+    if (sSeason || sOriginal) {
+      if (!sSeason || !sOriginal || keep || visibility === 'PRIVATE' || visField === 'unlisted')
+        return json(res, 400, { error: 'bad_seasonal_upload', message: 'A seasonal version needs a season and an original, and is uploaded public.' });
+      const season = seasonByKey(sSeason);
+      if (!season || season.retired) return json(res, 400, { error: 'unknown_season', message: 'Pick one of the seasons listed.' });
+      const orig = seasonalEmote(sOriginal);
+      if (!orig || orig.state !== 'APPROVED') return json(res, 400, { error: 'bad_seasonal_upload', message: 'The original isn’t an emote you can see.' });
+      if (!admin && process.env.MOCK_SEASONAL_PERMIT === 'new') return json(res, 403, { error: 'account_too_new', message: 'Accounts can suggest seasonal versions once they are 14 days old.' });
+      if (!admin && process.env.MOCK_SEASONAL_PERMIT === 'standing') return json(res, 403, { error: 'not_in_good_standing', message: 'Your account can’t suggest seasonal versions right now.' });
+    }
     await new Promise((r) => setTimeout(r, 700)); // long enough to see the progress
     const owner = forOther ? EDITOR_OF.find((g) => g.account.id === ownerId).account : ME_SUMMARY;
     const e = emote(700 + nextUpload(), owner, 'PENDING');
@@ -567,11 +586,12 @@ createServer(async (req, res) => {
     // Kept unlisted: usable now, its listing not asked for, out of the queue. Otherwise instant
     // approval lists it now (personal use still waits).
     if (keep) Object.assign(e, { state: 'APPROVED', approvals: { publicListing: 'PENDING', personalUse: 'PENDING', listingRequested: false } });
-    else if (karmaOf(ownerKey).instantApproval) Object.assign(e, { state: 'APPROVED', visibility: e.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC', approvals: { publicListing: 'APPROVED', personalUse: 'PENDING', listingRequested: true } });
+    else if (karmaOf(ownerKey).instantApproval && !sSeason) Object.assign(e, { state: 'APPROVED', visibility: e.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC', approvals: { publicListing: 'APPROVED', personalUse: 'PENDING', listingRequested: true } });
     if (forOther && e.state === 'PENDING') PENDING.unshift(e);
     else if (forOther) ALL.unshift(e);
     else MINE.unshift(e);
     if (fileSha) (FILE_EMOTES[fileSha] ??= []).push(e);
+    if (sSeason) addLink({ seasonId: seasonByKey(sSeason).id, versionId: e.id, originalId: sOriginal, creator: ME_SUMMARY, source: 'UPLOAD' });
     // The worker "finishes" the files a few seconds later.
     setTimeout(() => {
       Object.assign(e, { host: emote(700).host, files: emote(700).files });

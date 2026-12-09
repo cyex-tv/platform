@@ -222,7 +222,7 @@ async fn one_socket_holds_at_most_eight_subscriptions() {
         subscribe(&mut ws, &i.to_string(), EVENTS, json!({ "t": [topic] })).await;
     }
     quiet(&mut ws).await;
-    assert_eq!(hub.stats().0, MAX_SOCKET_SUBSCRIPTIONS);
+    hub_holds(&hub, MAX_SOCKET_SUBSCRIPTIONS).await;
     // They deliver.
     publish(&hub, 41, "channel:twitch:3");
     let got = next(&mut ws).await;
@@ -247,13 +247,13 @@ async fn one_socket_holds_at_most_eight_subscriptions() {
     hub_holds(&hub, MAX_SOCKET_SUBSCRIPTIONS - 1).await;
     subscribe(&mut ws, "again", EVENTS, json!({ "t": ["channel:kick:1"] })).await;
     quiet(&mut ws).await;
-    assert_eq!(hub.stats().0, MAX_SOCKET_SUBSCRIPTIONS);
+    hub_holds(&hub, MAX_SOCKET_SUBSCRIPTIONS).await;
 
     // The cap is per connection: another socket gets its own eight.
     let mut other = connect(addr).await;
     subscribe(&mut other, "1", EVENTS, json!({ "t": ["channel:kick:2"] })).await;
     quiet(&mut other).await;
-    assert_eq!(hub.stats().0, MAX_SOCKET_SUBSCRIPTIONS + 1);
+    hub_holds(&hub, MAX_SOCKET_SUBSCRIPTIONS + 1).await;
 
     // Closing the socket ends its streams.
     ws.close(None).await.unwrap();

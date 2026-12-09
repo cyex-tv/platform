@@ -1036,6 +1036,13 @@ pub struct UploadEmote {
     /// Only when the owner has instant approval (`uploadQuota.instantApproval`), otherwise
     /// `keep_unlisted_not_allowed`. Ask later with `requestEmoteListing`.
     pub keep_unlisted: Option<String>,
+    /// A season's key (`seasons`): the upload is that season's version of `seasonal_original`
+    /// (ADR 0063). Both or neither (`bad_seasonal_upload`), never with `private`, `unlisted` or
+    /// `keep_unlisted`. The link waits for its own review, and the upload never gets instant
+    /// approval.
+    pub seasonal_season: Option<String>,
+    /// The emote this upload is a seasonal version of, with `seasonal_season`.
+    pub seasonal_original: Option<String>,
     #[schema(value_type = String, format = Binary)]
     pub file: Vec<u8>,
 }

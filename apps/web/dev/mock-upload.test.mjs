@@ -2,6 +2,7 @@
 // arrive whole (they were mojibake when it was read as latin1).
 import { spawn } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ALL } from './mock/emotes.mjs';
 
 const PORT = 19300 + Math.floor(Math.random() * 500);
 let child;
@@ -21,9 +22,10 @@ beforeAll(async () => {
 
 afterAll(() => child?.kill());
 
-async function upload(name) {
+async function upload(name, fields = {}) {
   const form = new FormData();
   form.set('name', name);
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
   form.set('file', new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0xff, 0xfe])], { type: 'image/png' }), 'a.png');
   return fetch(`http://localhost:${PORT}/v1/emotes`, { method: 'POST', body: form, headers: { cookie: 'mock_session=1' } });
 }
@@ -40,5 +42,17 @@ describe('mock POST /v1/emotes', () => {
   it('never answers a name of hang (for the stall and Cancel checks)', async () => {
     const out = await Promise.race([upload('hang').then(() => 'answered'), new Promise((r) => setTimeout(() => r('silent'), 800))]);
     expect(out).toBe('silent');
+  });
+
+  // A seasonal version (ADR 0063): both fields, public; the link waits in review for the emote.
+  it('takes a seasonal version and refuses one that is private or missing a field', async () => {
+    const original = ALL[30].id;
+    expect((await upload('peepoSnow', { seasonal_season: 'christmas', seasonal_original: original })).status).toBe(202);
+    for (const fields of [{ seasonal_season: 'christmas' }, { seasonal_season: 'christmas', seasonal_original: original, private: 'true' }]) {
+      const res = await upload('peepoSnow', fields);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('bad_seasonal_upload');
+    }
+    expect((await (await upload('peepoSnow', { seasonal_season: 'nope', seasonal_original: original })).json()).error).toBe('unknown_season');
   });
 });

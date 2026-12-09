@@ -1200,7 +1200,7 @@
           "emotes"
         ],
         "summary": "Upload an emote. It starts `pending`: usable in your own sets, hidden from everyone else until a\nmoderator approves it. Manage it afterwards through GraphQL.",
-        "description": "PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.\n`keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips\nasking for a public listing: the emote is usable at once, stays unlisted and out of review,\nand no listing verdict on it moves the owner's karma (a removal by staff still costs);\n`requestEmoteListing` asks later.",
+        "description": "PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.\n`keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips\nasking for a public listing: the emote is usable at once, stays unlisted and out of review,\nand no listing verdict on it moves the owner's karma (a removal by staff still costs);\n`requestEmoteListing` asks later.\n`seasonal_season` (a season's key) with `seasonal_original` (an emote ID) uploads a seasonal\nversion of that emote (ADR 0063): both are checked before the file is decoded, the link waits\nfor its own review, and the upload never gets instant approval.",
         "operationId": "upload_emote",
         "requestBody": {
           "content": {
@@ -1224,7 +1224,7 @@
             }
           },
           "400": {
-            "description": "`bad_form`, or for emotes `bad_name`, `bad_tag`, `too_many_tags` (with `details`), `bad_visibility` (`unlisted` without `emotes.flags`) or `nsfw_not_allowed`; for pictures `bad_kind` (kind is badge or paint).",
+            "description": "`bad_form`, or for emotes `bad_name`, `bad_tag`, `too_many_tags` (with `details`), `bad_visibility` (`unlisted` without `emotes.flags`), `nsfw_not_allowed`, `bad_seasonal_upload` (also when `seasonal_original` names no emote you can see) or `unknown_season`; for pictures `bad_kind` (kind is badge or paint).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1244,7 +1244,7 @@
             }
           },
           "403": {
-            "description": "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), or `bad_origin` for a cookie from another site.",
+            "description": "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), `account_too_new` or `not_in_good_standing` (a seasonal version), or `bad_origin` for a cookie from another site.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1254,7 +1254,7 @@
             }
           },
           "409": {
-            "description": "`too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`.",
+            "description": "`too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3448,6 +3448,24 @@
           "bug_reports_blocked",
           "bug_report_too_soon",
           "invalid_assignee",
+          "unknown_season",
+          "bad_season",
+          "season_key_taken",
+          "bad_seasonal_upload",
+          "account_too_new",
+          "not_in_good_standing",
+          "too_many_seasonal_links",
+          "own_link",
+          "second_moderator_needed",
+          "version_not_listed",
+          "version_file_changed",
+          "version_same_file",
+          "version_in_family",
+          "link_exists",
+          "link_not_pending",
+          "link_not_reported",
+          "family_conflict",
+          "family_full",
           "api_key_invalid",
           "api_key_read_only",
           "too_many_api_keys",
@@ -4881,6 +4899,114 @@
             "when": "`updateBugReport` with an `assigneeId` that doesn't hold `bugs.view` or `bugs.manage` (400)."
           },
           {
+            "code": "unknown_season",
+            "group": "Emotes",
+            "meaning": "No such season.",
+            "when": "A seasonal link (`suggestSeasonalVersion`, `updateSeasonalLink`, the `seasonal_season` upload field) names a season key that doesn't exist or is retired (400, ADR 0063)."
+          },
+          {
+            "code": "bad_season",
+            "group": "Emotes",
+            "meaning": "Invalid season.",
+            "when": "`createSeason`, `updateSeason` or `setSeasonYear` with a bad key, name, `MM-DD` day or year window: the message names the rule (400)."
+          },
+          {
+            "code": "season_key_taken",
+            "group": "Emotes",
+            "meaning": "A season uses that key or name.",
+            "when": "`createSeason` or `updateSeason` with a key or name another season has (409)."
+          },
+          {
+            "code": "bad_seasonal_upload",
+            "group": "Emotes",
+            "meaning": "Invalid seasonal fields.",
+            "when": "An upload with only one of `seasonal_season` and `seasonal_original`, or with them on a private, unlisted or kept-unlisted upload: a seasonal version asks for a public listing (400)."
+          },
+          {
+            "code": "account_too_new",
+            "group": "Emotes",
+            "meaning": "Your account is too new to suggest seasonal versions.",
+            "when": "Suggesting a seasonal version (or uploading one) from an account younger than 14 days (403). The message says from when."
+          },
+          {
+            "code": "not_in_good_standing",
+            "group": "Emotes",
+            "meaning": "Your account can't suggest seasonal versions right now.",
+            "when": "Suggesting a seasonal version while the account has an upload or report hold, is blocked, has negative upload standing or may not upload (403)."
+          },
+          {
+            "code": "too_many_seasonal_links",
+            "group": "Emotes",
+            "meaning": "You've suggested a lot of seasonal versions.",
+            "when": "An account already has 20 pending seasonal links, or made 40 in 24 hours (409, `details` has `limit` and `current`)."
+          },
+          {
+            "code": "own_link",
+            "group": "Emotes",
+            "meaning": "You can't review your own seasonal link.",
+            "when": "Approving, rejecting or changing a seasonal link you made, or whose version you own (403)."
+          },
+          {
+            "code": "second_moderator_needed",
+            "group": "Emotes",
+            "meaning": "Another moderator has to approve this link.",
+            "when": "Approving a link with a similarity under 70 (or none) that you already approved once: a second, different moderator decides it (409)."
+          },
+          {
+            "code": "version_not_listed",
+            "group": "Emotes",
+            "meaning": "The version isn't approved for the public listing yet.",
+            "when": "Approving a seasonal link before the version emote's own public listing is approved, or while it is private, unlisted or deleted (409)."
+          },
+          {
+            "code": "version_file_changed",
+            "group": "Emotes",
+            "meaning": "The version's picture changed.",
+            "when": "Approving a link whose version emote no longer has the file the link was made with (409). The link has to be made again."
+          },
+          {
+            "code": "version_same_file",
+            "group": "Emotes",
+            "meaning": "That's the same picture, not a version.",
+            "when": "A seasonal link whose version has the same file as a member of the original's family (409): it is a copy, which belongs in the family."
+          },
+          {
+            "code": "version_in_family",
+            "group": "Emotes",
+            "meaning": "That emote is a copy of the original.",
+            "when": "A seasonal link whose version is the original or a member of its family, or adding a version of a family to that family (409)."
+          },
+          {
+            "code": "link_exists",
+            "group": "Emotes",
+            "meaning": "That emote is already a version for this season.",
+            "when": "A second live (pending or approved) seasonal link for the same version and season (409)."
+          },
+          {
+            "code": "link_not_pending",
+            "group": "Emotes",
+            "meaning": "This link was decided already.",
+            "when": "Approving a link that isn't pending, or rejecting one that was rejected (409)."
+          },
+          {
+            "code": "link_not_reported",
+            "group": "Emotes",
+            "meaning": "This link has no open reports.",
+            "when": "`keepSeasonalLink` on a link that isn't pulled and has no open report (409)."
+          },
+          {
+            "code": "family_conflict",
+            "group": "Emotes",
+            "meaning": "That emote is in another family.",
+            "when": "Adding an emote to a family while it is a member of a different one: merge the families instead (409)."
+          },
+          {
+            "code": "family_full",
+            "group": "Emotes",
+            "meaning": "The family is full.",
+            "when": "Adding a member to a family that has 200 already (409, `details` has `limit` and `current`)."
+          },
+          {
             "code": "api_key_invalid",
             "group": "Developers",
             "meaning": "Invalid API key.",
@@ -6079,6 +6205,20 @@
               "null"
             ],
             "description": "As `zero_width`. Only its owner can add it to sets, and search leaves it out."
+          },
+          "seasonal_original": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The emote this upload is a seasonal version of, with `seasonal_season`."
+          },
+          "seasonal_season": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A season's key (`seasons`): the upload is that season's version of `seasonal_original`\n(ADR 0063). Both or neither (`bad_seasonal_upload`), never with `private`, `unlisted` or\n`keep_unlisted`. The link waits for its own review, and the upload never gets instant\napproval."
           },
           "tags": {
             "type": [

@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use cyex_tv_db::accounts::{self, Profile};
 use cyex_tv_db::emotes::{self, NewEmote};
 use cyex_tv_db::sessions::SessionKind;
-use cyex_tv_db::{ids, shop, subscription_gifts};
+use cyex_tv_db::{files, ids, shop, subscription_gifts};
 use cyex_tv_shared::model::{EmoteState, Platform};
 use serde_json::{Value, json};
 
@@ -260,8 +260,63 @@ async fn emote(w: &World, owner: &User, name: &str, state: EmoteState) -> String
     w.db.public(e.id).await
 }
 
-#[tokio::test]
-async fn every_site_operation_runs_against_the_real_api() {
+/// An approved emote of `owner` with a file of its own (`n` makes the sha256, `dhash` the hash),
+/// by its public ID: what a seasonal link needs to compare pictures.
+async fn emote_with_file(w: &World, owner: &User, name: &str, n: u8, dhash: i64) -> String {
+    let mut conn = w.db.conn().await;
+    let key = format!("originals/contract{n}");
+    let (file, _) = files::insert_or_get(
+        &mut conn,
+        &files::NewFile {
+            sha256: &[n; 32],
+            dhash: Some(dhash),
+            mime: "image/png",
+            width: 32,
+            height: 32,
+            frame_count: 1,
+            storage_key: &key,
+        },
+    )
+    .await
+    .unwrap();
+    let e = emotes::create(
+        &mut conn,
+        &NewEmote {
+            owner_account_id: owner.id,
+            file_id: Some(file.id),
+            name,
+            ..NewEmote::default()
+        },
+    )
+    .await
+    .unwrap();
+    emotes::set_state(&mut conn, e.id, EmoteState::Approved)
+        .await
+        .unwrap();
+    drop(conn);
+    w.db.public(e.id).await
+}
+
+// One test drives every site operation, so its future is large in debug builds: it runs boxed on
+// a thread with room to spare instead of the test thread's 2 MB stack.
+#[test]
+fn every_site_operation_runs_against_the_real_api() {
+    let run = std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime")
+                .block_on(Box::pin(every_site_operation()))
+        })
+        .expect("test thread");
+    if let Err(panic) = run.join() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+async fn every_site_operation() {
     let Some(w) = World::with_config(&[
         ("CYEX_TV_TWITCH_CLIENT_ID", "twitch-test-client"),
         ("CYEX_TV_TWITCH_CLIENT_SECRET", "twitch-test-secret"),
@@ -1463,6 +1518,140 @@ async fn every_site_operation_runs_against_the_real_api() {
         data["updateBugReport"]["status"] == "IN_PROGRESS",
         format!("UpdateBugReport: {data}"),
     );
+    // Seasonal emotes (ADR 0063): the account of `t` is old enough to suggest; its emotes are
+    // 16 bits from the original's picture (a score of 75: one moderator decides). The owner
+    // holds `seasonal.review` and `seasons.manage` and made none of the links.
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE accounts SET created_at = now() - interval '30 days' WHERE id = $1")
+            .bind(t.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    let s_orig = emote_with_file(&w, &o, "covSeasonOrig", 101, 0).await;
+    let s_v1 = emote_with_file(&w, &t, "covSeasonOne", 102, 0xFFFF).await;
+    let s_v2 = emote_with_file(&w, &t, "covSeasonTwo", 103, 0xFFFF).await;
+    let s_v3 = emote_with_file(&w, &t, "covSeasonThree", 104, 0xFFFF).await;
+    let s_copy = emote(&w, &o, "covSeasonCopy", EmoteState::Approved).await;
+    let s_fam_a = emote(&w, &o, "covSeasonFamA", EmoteState::Approved).await;
+    let s_fam_b = emote(&w, &o, "covSeasonFamB", EmoteState::Approved).await;
+    c.op(As::Nobody, "Seasons", json!({ "includeRetired": false }))
+        .await;
+    c.op(os, "Seasons", json!({ "includeRetired": true })).await;
+    let data = c.op(ts, "SeasonalPermit", json!({})).await;
+    c.check(
+        data["seasonalPermit"]["allowed"] == true,
+        format!("SeasonalPermit: {data}"),
+    );
+    let link = c
+        .id(
+            ts,
+            "SuggestSeasonalVersion",
+            json!({ "input": { "versionId": s_v1, "originalId": s_orig, "season": "christmas" } }),
+            "/suggestSeasonalVersion/id",
+        )
+        .await;
+    let link_reject = c
+        .id(
+            ts,
+            "SuggestSeasonalVersion",
+            json!({ "input": { "versionId": s_v2, "originalId": s_orig, "season": "halloween" } }),
+            "/suggestSeasonalVersion/id",
+        )
+        .await;
+    let link_change = c
+        .id(
+            ts,
+            "SuggestSeasonalVersion",
+            json!({ "input": { "versionId": s_v3, "originalId": s_orig, "season": "christmas" } }),
+            "/suggestSeasonalVersion/id",
+        )
+        .await;
+    c.op(
+        os,
+        "SeasonalQueue",
+        json!({ "section": "PENDING", "page": 1, "perPage": 20 }),
+    )
+    .await;
+    c.op(os, "SeasonalLink", json!({ "id": link })).await;
+    c.op(os, "SeasonalCounts", json!({})).await;
+    let data = c.op(os, "ApproveSeasonalLink", json!({ "id": link })).await;
+    c.check(
+        data["approveSeasonalLink"]["state"] == "APPROVED",
+        format!("ApproveSeasonalLink: {data}"),
+    );
+    c.op(
+        os,
+        "RejectSeasonalLink",
+        json!({ "id": link_reject, "reason": "Not a version." }),
+    )
+    .await;
+    c.op(
+        os,
+        "UpdateSeasonalLink",
+        json!({ "id": link_change, "input": { "season": "halloween" } }),
+    )
+    .await;
+    let data = c
+        .op(As::Nobody, "EmoteSeasonal", json!({ "id": s_orig }))
+        .await;
+    c.check(
+        data["emoteSeasonal"]["versions"][0]["emote"]["id"] == s_v1.as_str(),
+        format!("EmoteSeasonal: {data}"),
+    );
+    c.op(
+        fs,
+        "ReportSeasonalLink",
+        json!({ "id": link, "reason": "This one is not seasonal." }),
+    )
+    .await;
+    c.op(os, "KeepSeasonalLink", json!({ "id": link })).await;
+    c.op(os, "EmoteFamily", json!({ "emoteId": s_orig })).await;
+    c.op(os, "EmoteFamilySuggestions", json!({ "emoteId": s_orig }))
+        .await;
+    c.op(
+        os,
+        "AddEmoteFamilyMember",
+        json!({ "emoteId": s_orig, "memberId": s_copy }),
+    )
+    .await;
+    c.op(os, "RemoveEmoteFamilyMember", json!({ "emoteId": s_copy }))
+        .await;
+    c.op(
+        os,
+        "AddEmoteFamilyMember",
+        json!({ "emoteId": s_fam_a, "memberId": s_fam_b }),
+    )
+    .await;
+    c.op(
+        os,
+        "MergeEmoteFamilies",
+        json!({ "intoEmoteId": s_orig, "fromEmoteId": s_fam_a }),
+    )
+    .await;
+    let season = c
+        .id(
+            os,
+            "CreateSeason",
+            json!({ "input": { "key": "covseason", "name": "Contract season", "defaultStart": "03-01", "defaultEnd": "03-05" } }),
+            "/createSeason/id",
+        )
+        .await;
+    c.op(
+        os,
+        "UpdateSeason",
+        json!({ "id": season, "input": { "name": "Contract season 2" } }),
+    )
+    .await;
+    c.op(
+        os,
+        "SetSeasonYear",
+        json!({ "id": season, "year": 2027, "startsOn": "2027-03-01", "endsOn": "2027-03-08" }),
+    )
+    .await;
+    c.op(os, "ClearSeasonYear", json!({ "id": season, "year": 2027 }))
+        .await;
     let note = c
         .id(
             os,

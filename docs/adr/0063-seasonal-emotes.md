@@ -51,6 +51,7 @@ The owner's first concept (a "seasonal emote" flag with an original link at uplo
 - **While a window is open, every read of the set has the overrides applied.** That includes GraphQL, `GET /v1/sets/...`, chat sets and the extension. The active window is computed at read time to the second, as for global sets (0045).
 - **The minute loop from 0045 also publishes the set-changed event** when a window opens or closes, and drops cached reads, so watching clients swap live.
 - **"Turn back now"** ends the season early for that set.
+- **A channel can also switch a season on and off by hand at any time** (owner decision of 2026/12/09). Switched on by hand, it stays on until it is switched off, or until the season's window ends when the channel picks "until the season ends".
 
 ### Recommendations and auto-apply
 - **The recommended version of an original for a season is the one picked by hand in the most established channels.** An established channel is one with real chat activity and an owner account above a minimum age.
@@ -79,6 +80,22 @@ The owner's first concept (a "seasonal emote" flag with an original link at uplo
 2. **Overrides and schedule:** the pick flow, the set's Seasons panel, the schedule, applying the overrides on reads, and the live switch.
 3. **Recommendations:** weighted hand-pick counts, pins and bans, opt-in auto-apply, and the notice before the start.
 4. **Clients:** a small "seasonal" mark in the extension and on emote tiles, and possibly an opt-out for viewers who prefer the originals.
+
+## Phase 1 decisions (owner decision of 2026/12/09)
+
+| Question | Decision |
+|---|---|
+| Similarity | The stored `files.dhash` (first frame). Score = round(100 × (1 − d/64)), d = fewest bits to any family member. No new image code. |
+| Second moderator | A score below 70, or no score, needs a second, different moderator. |
+| Copies | The same file as a family member is refused (`version_same_file`). Within 4 bits shows "Near-identical: probably a copy". |
+| Family suggestions | Same file, or a name trigram ≥ 0.5 within 8 bits; up to 24, closest first; never added automatically. |
+| Who may suggest | Accounts at least 14 days old in good standing: no upload or report hold, not blocked, karma ≥ 0, roles allow `emotes.upload`. |
+| Limits | 10 suggestions an hour per account, 30 per IP (in memory); at most 20 pending links per creator and 40 per 24 hours (in the database). Link reports share the emote report cap. `seasonal.review` holders skip the age, standing and hourly checks, still audited. |
+| Who approves | Never the link's creator or the version's owner (`own_link`); never one moderator twice (`second_moderator_needed`); a change of season or original resets the approvals; only once the version's own listing is approved (`version_not_listed`). |
+| Manual approval | Every seasonal emote is approved by hand: an upload with the seasonal fields never gets instant approval, so its listing goes to the normal review queue. Links are never approved automatically. |
+| Standing | Rejecting a link, changing its season or original, or a report on it never costs the uploader karma, a strike or a hold. The version's own listing approval earns the usual points; approving the link earns nothing extra. |
+| Reports | A report pulls the link (not served) until a moderator keeps or rejects it. Own table `seasonal_link_reports`, worked in the Seasonal review tab, not `/admin/reports`. |
+| Seasons and IDs | Seeded: Christmas 12-01 to 12-26, Halloween 10-17 to 11-01, Pride 06-01 to 06-30, Easter and Lunar New Year as moving seasons. ULID IDs (no Snowflakes, ADR 0027). |
 
 ## Consequences
 - **Reads change, the set doesn't.**

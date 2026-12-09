@@ -63,6 +63,14 @@ describe('uploadForm', () => {
     expect(priv.get('private')).toBe('true');
   });
 
+  it('sends the seasonal fields only when they are set', async () => {
+    const { uploadForm } = await import('./api');
+    const f = uploadForm(new Blob(['x']), 'a', [], { seasonalSeason: 'christmas', seasonalOriginal: 'EMOTE1' });
+    expect(f.get('seasonal_season')).toBe('christmas');
+    expect(f.get('seasonal_original')).toBe('EMOTE1');
+    expect(uploadForm(new Blob(['x']), 'a', []).get('seasonal_season')).toBeNull();
+  });
+
   it('names the owner only when uploading for an account you edit', async () => {
     const { uploadForm } = await import('./api');
     expect(uploadForm(new Blob(['x']), 'a', [], {}, 'OWNER1').get('owner_id')).toBe('OWNER1');

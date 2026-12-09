@@ -2371,6 +2371,17 @@ type EmoteEvent {
 }
 
 """
+A family: copies of one emote.
+"""
+type EmoteFamily {
+	id: String!
+	"""
+	Oldest member first. Deleted members are left out.
+	"""
+	members: [Emote!]!
+}
+
+"""
 One file of an emote, served at `{host}/{name}`.
 """
 type EmoteFile {
@@ -2611,6 +2622,20 @@ enum EmoteProcessing {
 	The transcode ran out of attempts: the emote never gets files. Delete it or upload again.
 	"""
 	FAILED
+}
+
+"""
+The seasonal side of an emote page.
+"""
+type EmoteSeasonal {
+	"""
+	Approved versions of this emote's family, by season, then oldest link first.
+	"""
+	versions: [SeasonalVersion!]!
+	"""
+	What this emote is an approved seasonal version of.
+	"""
+	versionOf: [SeasonalVersion!]!
 }
 
 type EmoteSet {
@@ -3123,6 +3148,21 @@ enum EventType {
 	Too much was missed: refetch what you show.
 	"""
 	RESYNC
+}
+
+"""
+An emote that may be a copy of a family's members, for a moderator to confirm.
+"""
+type FamilySuggestion {
+	emote: Emote!
+	"""
+	0 to 100 to the closest member; null without a hash to compare.
+	"""
+	similarity: Int
+	"""
+	The same file as a member.
+	"""
+	sameFile: Boolean!
 }
 
 """
@@ -4362,6 +4402,84 @@ type Mutation {
 	pending are listed in `failed`. Needs `emotes.review`. Audited (`emote.requeued`).
 	"""
 	requeueEmotes(ids: [String!]!): BatchOutcome!
+	"""
+	Say `versionId` is the `season` version of `originalId`. It waits for review by a
+	moderator; until approved nobody sees it. Signed in; the account needs to be 14 days old
+	(`account_too_new`) and in good standing (`not_in_good_standing`); 10 an hour per account,
+	30 per IP (`rate_limited`); 20 pending and 40 a day (`too_many_seasonal_links`).
+	`unknown_season`, `not_found` (an emote you can't see, or a private one),
+	`version_in_family` (the original or one of its copies), `version_same_file`,
+	`link_exists`. Audited.
+	"""
+	suggestSeasonalVersion(input: SuggestSeasonalInput!): SeasonalLink!
+	"""
+	Report a seasonal version shown on an emote page (1 to 500 characters, `bad_reason`). It
+	is hidden at once until a moderator looks at it. The same rules and hourly cap as emote
+	reports; one open report per link (`already_reported`). Signed in.
+	"""
+	reportSeasonalLink(id: String!, reason: String!): Boolean!
+	"""
+	Approve a pending link. A similarity below 70 (or none) needs two different moderators:
+	the first approval keeps it pending, the same moderator can't give the second
+	(`second_moderator_needed`). Never your own link or version (`own_link`); only once the
+	version's public listing is approved (`version_not_listed`) and its picture is the one the
+	link was made with (`version_file_changed`). Needs `seasonal.review`. Audited; the creator
+	is told.
+	"""
+	approveSeasonalLink(id: String!): SeasonalLink!
+	"""
+	Reject a pending or approved link, with an optional reason (1 to 500 characters). Its
+	open reports close; the version keeps its own approval and nobody's standing changes.
+	Never your own link or version (`own_link`). Needs `seasonal.review`. Audited; the
+	creator is told.
+	"""
+	rejectSeasonalLink(id: String!, reason: String): SeasonalLink!
+	"""
+	Point a live link at another season or original. It goes back to review with every
+	approval gone. Never your own link or version (`own_link`). Needs `seasonal.review`.
+	Audited.
+	"""
+	updateSeasonalLink(id: String!, input: SeasonalLinkChange!): SeasonalLink!
+	"""
+	Keep a reported link: it is shown again and its open reports close
+	(`link_not_reported` without any). Needs `seasonal.review`. Audited.
+	"""
+	keepSeasonalLink(id: String!): SeasonalLink!
+	"""
+	Add `memberId` to the family of `emoteId` (made when it has none). `family_conflict`
+	when it is in another family, `version_in_family` when it is a version linked to this
+	family, `family_full` past 200. Needs `seasonal.review`. Audited.
+	"""
+	addEmoteFamilyMember(emoteId: String!, memberId: String!): EmoteFamily!
+	"""
+	Take the emote out of its family; the family's links stay. Needs `seasonal.review`.
+	Audited.
+	"""
+	removeEmoteFamilyMember(emoteId: String!): EmoteFamily!
+	"""
+	Merge the family of `fromEmoteId` into the family of `intoEmoteId`, members and links.
+	Needs `seasonal.review`. Audited.
+	"""
+	mergeEmoteFamilies(intoEmoteId: String!, fromEmoteId: String!): EmoteFamily!
+	"""
+	Add a season (`bad_season`, `season_key_taken`). Needs `seasons.manage`. Audited.
+	"""
+	createSeason(input: SeasonInput!): Season!
+	"""
+	Rename a season, change or remove its default window, or retire it (no new links).
+	Needs `seasons.manage`. Audited.
+	"""
+	updateSeason(id: String!, input: SeasonUpdate!): Season!
+	"""
+	Set a season's dates for one year (`YYYY-MM-DD`, both included, starting in `year`, at
+	most 93 days). Needs `seasons.manage`. Audited.
+	"""
+	setSeasonYear(id: String!, year: Int!, startsOn: String!, endsOn: String!): Season!
+	"""
+	Remove a season's dates for one year (`not_found` when none are set). Needs
+	`seasons.manage`. Audited.
+	"""
+	clearSeasonYear(id: String!, year: Int!): Season!
 	"""
 	Dismiss up to 100 open reports with one optional note, in one step, one audit row each.
 	Reports already resolved are listed in `failed`. Takedowns stay one at a time
@@ -5947,6 +6065,51 @@ type Query {
 	"""
 	emoteHistory(emoteId: String!): [AuditEntry!]!
 	"""
+	The seasons seasonal versions are made for, by their default start (moving ones last).
+	`includeRetired: true` adds retired ones, for staff with `seasons.manage` or
+	`seasonal.review` (`forbidden` for anyone else).
+	"""
+	seasons(includeRetired: Boolean! = false): [Season!]!
+	"""
+	The seasonal side of an emote page: the approved versions of the emote and its copies,
+	and what the emote is an approved version of. Only links that are approved, not pulled by
+	a report, whose version is listed and still the picture that was approved; the emotes on
+	the other side are listed ones. Empty for an emote you can't see as anyone.
+	"""
+	emoteSeasonal(id: String!): EmoteSeasonal!
+	"""
+	Whether you may suggest seasonal versions now: accounts at least 14 days old in good
+	standing (no upload or report hold, standing not below zero, roles allow uploading),
+	under 20 pending suggestions and 40 a day. Signed in.
+	"""
+	seasonalPermit: SeasonalPermit!
+	"""
+	One section of the Seasonal review tab: `PENDING` and `SECOND_APPROVAL` oldest first,
+	`REPORTED` by report time, `DECIDED` newest first. Needs `seasonal.review`. `perPage` is
+	1 to 100, default 50.
+	"""
+	seasonalQueue(section: SeasonalQueueSection! = PENDING, page: Int! = 1, perPage: Int! = 50): SeasonalLinkPage!
+	"""
+	One link with its family, reports and the version's other links; null for an unknown ID.
+	Needs `seasonal.review`.
+	"""
+	seasonalLink(id: String!): SeasonalLinkDetail
+	"""
+	How many links each section of the Seasonal review tab holds. Needs `seasonal.review`.
+	"""
+	seasonalCounts: SeasonalCounts!
+	"""
+	The family (copies of one emote) the emote is in; null when it has none. Needs
+	`seasonal.review`.
+	"""
+	emoteFamily(emoteId: String!): EmoteFamily
+	"""
+	Emotes that may be copies of the emote and its family: the same file, or a similar name
+	whose picture is within 8 dHash bits. At most 24, same file first, then closest. Nothing
+	joins without a moderator. Needs `seasonal.review`.
+	"""
+	emoteFamilySuggestions(emoteId: String!): [FamilySuggestion!]!
+	"""
 	Every permission an account holds or doesn't, and the role that decided each: its most
 	senior role that allows or denies it (Deny wins at equal positions), the User role last.
 	Yours, or anyone's with `roles.manage`, `roles.assign` or `users.view`.
@@ -6746,6 +6909,320 @@ type SearchResults {
 	page. Opaque: a list's cursor only works for the same list, filters and order.
 	"""
 	next: String
+}
+
+"""
+A season from the list staff keep.
+"""
+type Season {
+	id: String!
+	"""
+	Stable: `christmas`, `lunar_new_year`.
+	"""
+	key: String!
+	name: String!
+	"""
+	`MM-DD`, included; null for a moving season (its dates are in `years`).
+	"""
+	defaultStart: String
+	"""
+	`MM-DD`, included; before the start, the window wraps over the new year.
+	"""
+	defaultEnd: String
+	"""
+	Its dates move each year (Easter, Lunar New Year).
+	"""
+	moving: Boolean!
+	"""
+	Retired: no new links.
+	"""
+	retired: Boolean!
+	"""
+	Dates set for single years, oldest first.
+	"""
+	years: [SeasonYear!]!
+}
+
+"""
+A season to add. Needs `seasons.manage`.
+"""
+input SeasonInput {
+	"""
+	2 to 32 of `a-z`, `0-9` and `_`, starting with a letter. Can't change later.
+	"""
+	key: String!
+	"""
+	1 to 50 characters.
+	"""
+	name: String!
+	"""
+	`MM-DD`; with `defaultEnd`, or neither for a moving season.
+	"""
+	defaultStart: String
+	defaultEnd: String
+}
+
+"""
+A change to a season. Fields left out stay as they are.
+"""
+input SeasonUpdate {
+	name: String
+	"""
+	`MM-DD`; with `defaultEnd`.
+	"""
+	defaultStart: String
+	defaultEnd: String
+	"""
+	True: it becomes a moving season (no default window). Not with the dates.
+	"""
+	moving: Boolean
+	"""
+	True retires it (no new links), false brings it back.
+	"""
+	retired: Boolean
+}
+
+"""
+One year's dates of a season.
+"""
+type SeasonYear {
+	"""
+	The year the window starts in.
+	"""
+	year: Int!
+	"""
+	`YYYY-MM-DD`, included.
+	"""
+	startsOn: String!
+	"""
+	`YYYY-MM-DD`, included.
+	"""
+	endsOn: String!
+}
+
+"""
+How many links each section of the Seasonal review tab holds.
+"""
+type SeasonalCounts {
+	pending: Int!
+	secondApproval: Int!
+	reported: Int!
+}
+
+"""
+A link, as moderators with `seasonal.review` see it.
+"""
+type SeasonalLink {
+	id: String!
+	state: SeasonalLinkState!
+	season: Season!
+	"""
+	Null when the emote is gone.
+	"""
+	version: Emote
+	original: Emote
+	familyId: String!
+	"""
+	0 to 100 to the closest family member; null without a hash to compare.
+	"""
+	similarity: Int
+	"""
+	Two different moderators must approve it (a score below 70, or none).
+	"""
+	needsSecond: Boolean!
+	"""
+	Within 4 bits of a family member: probably a copy, not a version.
+	"""
+	nearIdentical: Boolean!
+	source: SeasonalLinkSource!
+	"""
+	Who made it; null once that account is gone.
+	"""
+	creator: AccountSummary
+	"""
+	The first approval of a link that needs two.
+	"""
+	firstReviewer: AccountSummary
+	firstReviewedAt: String
+	secondReviewer: AccountSummary
+	"""
+	Who approved (the last approval) or rejected it.
+	"""
+	decidedBy: AccountSummary
+	decidedAt: String
+	"""
+	Why it was rejected.
+	"""
+	reason: String
+	"""
+	Pulled by a report: not served until a moderator keeps or rejects it.
+	"""
+	pulledAt: String
+	openReports: Int!
+	"""
+	The version's own public listing is approved (a link can't be approved before).
+	"""
+	versionListed: Boolean!
+	"""
+	The version's file isn't the one the link was made with: it isn't served.
+	"""
+	fileChanged: Boolean!
+	"""
+	The emote is served as this version now (approved, not pulled, listed, same file).
+	"""
+	served: Boolean!
+	createdAt: String!
+	queuedAt: String!
+}
+
+"""
+A change to a link's season or original. Fields left out stay as they are; a change sends the
+link back to review.
+"""
+input SeasonalLinkChange {
+	"""
+	The season's key.
+	"""
+	season: String
+	originalId: String
+}
+
+"""
+A link with what a moderator needs to decide it.
+"""
+type SeasonalLinkDetail {
+	link: SeasonalLink!
+	"""
+	The family the link points at, oldest member first.
+	"""
+	family: EmoteFamily!
+	"""
+	Every report on the link, newest first.
+	"""
+	reports: [SeasonalLinkReport!]!
+	"""
+	Other live links of the version (other seasons).
+	"""
+	otherLinks: [SeasonalLink!]!
+}
+
+"""
+One page of the Seasonal review tab.
+"""
+type SeasonalLinkPage {
+	items: [SeasonalLink!]!
+	"""
+	Every link in the section.
+	"""
+	total: Int!
+	page: Int!
+	perPage: Int!
+}
+
+"""
+A report on a link, as moderators see it.
+"""
+type SeasonalLinkReport {
+	id: String!
+	"""
+	Null once that account is gone.
+	"""
+	reporter: AccountSummary
+	reason: String!
+	"""
+	`open`, `kept` or `rejected`.
+	"""
+	state: String!
+	createdAt: String!
+	resolvedAt: String
+}
+
+"""
+How a link was made.
+"""
+enum SeasonalLinkSource {
+	"""
+	With the version's upload.
+	"""
+	UPLOAD
+	"""
+	Later, from an emote page.
+	"""
+	SUGGESTION
+}
+
+"""
+Where a link stands.
+"""
+enum SeasonalLinkState {
+	"""
+	Waiting for a moderator (or for the second one).
+	"""
+	PENDING
+	APPROVED
+	REJECTED
+}
+
+"""
+Whether you may suggest seasonal versions now, and if not, why.
+"""
+type SeasonalPermit {
+	allowed: Boolean!
+	"""
+	The error code a suggestion would answer now (`account_too_new`,
+	`not_in_good_standing`, `too_many_seasonal_links`, `forbidden`); null when allowed.
+	"""
+	code: String
+	"""
+	What to tell the person; null when allowed.
+	"""
+	message: String
+	"""
+	You review links (`seasonal.review`): the age, standing and hourly checks don't apply.
+	"""
+	reviewer: Boolean!
+	"""
+	When a too-new account may start suggesting (RFC 3339); null otherwise.
+	"""
+	allowedFrom: String
+}
+
+"""
+A part of the Seasonal review tab.
+"""
+enum SeasonalQueueSection {
+	"""
+	Pending links, oldest first.
+	"""
+	PENDING
+	"""
+	Pending links with one approval, waiting for a second moderator.
+	"""
+	SECOND_APPROVAL
+	"""
+	Reported links not rejected yet: pulled until a moderator keeps or rejects them.
+	"""
+	REPORTED
+	"""
+	Approved and rejected links, newest decision first.
+	"""
+	DECIDED
+}
+
+"""
+A served seasonal version, as anyone sees it on an emote page.
+"""
+type SeasonalVersion {
+	"""
+	The link's ID (to report it).
+	"""
+	linkId: String!
+	season: Season!
+	"""
+	The emote on the other side: the version on an original's page, the original on a
+	version's page.
+	"""
+	emote: Emote!
 }
 
 """
@@ -7648,6 +8125,18 @@ enum SubscriptionState {
 	PAST
 	CURRENT
 	FUTURE
+}
+
+"""
+A seasonal version to suggest: `versionId` is the `season` version of `originalId`.
+"""
+input SuggestSeasonalInput {
+	versionId: String!
+	originalId: String!
+	"""
+	The season's key.
+	"""
+	season: String!
 }
 
 """

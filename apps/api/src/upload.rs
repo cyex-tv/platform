@@ -16,6 +16,10 @@
 //! say otherwise) emotes waiting for review at once; an upload past that is refused
 //! (`too_many_pending`), counted against the emote's owner, under the same lock as the hourly
 //! limit so two uploads at once can't both get the last place.
+//!
+//! A seasonal version (`seasonal_season` and `seasonal_original`, ADR 0063) is checked before the
+//! file is decoded, its link is made in the upload's transaction, and it never gets instant
+//! approval: its listing is reviewed by hand like any upload's.
 
 use axum::http::StatusCode;
 use std::sync::Arc;
@@ -143,6 +147,47 @@ pub struct Upload {
     /// The country the request came from (Cloudflare's `CF-IPCountry`, already checked with
     /// `review_hints::parse_country`; ADR 0046). Staff see it in review; never the IP.
     pub country: Option<String>,
+    /// The upload is a seasonal version (ADR 0063): `seasonal_season` and `seasonal_original`.
+    pub seasonal: Option<Seasonal>,
+}
+
+/// The seasonal fields of an upload: the season's key and the original's ID, and the client's
+/// IP for the hourly limit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seasonal {
+    pub season: String,
+    pub original: String,
+    pub ip: String,
+}
+
+/// The seasonal fields as the form gave them: both or neither, and never on an upload that won't
+/// ask for a public listing (private, unlisted or kept unlisted), since a seasonal version is
+/// only ever shown once its listing is approved.
+pub fn seasonal_fields(
+    season: Option<String>,
+    original: Option<String>,
+    flags: &Flags,
+    ip: &str,
+) -> ApiResult<Option<Seasonal>> {
+    let given = |v: Option<String>| v.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    match (given(season), given(original)) {
+        (None, None) => Ok(None),
+        (Some(season), Some(original)) => {
+            if flags.private || flags.unlisted || flags.keep_unlisted {
+                return Err(cyex_tv_shared::seasonal::errors::bad_seasonal_upload(
+                    "A seasonal version is a public upload: leave private, unlisted and keep_unlisted off.",
+                ));
+            }
+            Ok(Some(Seasonal {
+                season,
+                original,
+                ip: ip.to_owned(),
+            }))
+        }
+        _ => Err(cyex_tv_shared::seasonal::errors::bad_seasonal_upload(
+            "Send both seasonal_season and seasonal_original, or neither.",
+        )),
+    }
 }
 
 /// The flags an upload may set at once; all off unless the form says otherwise. Uploads are public
@@ -657,6 +702,14 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     pending_limit(&mut early, caller, owner, for_someone, &allowed).await?;
     early.rollback().await.map_err(sqlx_error)?;
     drop(conn);
+    // A seasonal version (ADR 0063): who may make links, the season and the original are
+    // checked before the file is decoded; the link is made in the upload's transaction.
+    let seasonal = match &input.seasonal {
+        Some(s) => {
+            Some(crate::seasonal::check_upload(state, caller, &s.ip, &s.season, &s.original).await?)
+        }
+        None => None,
+    };
 
     let checked = check_file(&input.file).await?;
     let probe = &checked.probe;
@@ -724,12 +777,29 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         .await
         .map_err(db_error)?;
     }
+    if let Some(link) = &seasonal {
+        crate::seasonal::link_upload(
+            &mut tx,
+            caller,
+            emote.id,
+            link,
+            &checked.sha256,
+            checked.dhash,
+        )
+        .await?;
+    }
     // Any upload starts the owner's decay clock again (ADR 0041, amendment 2).
     crate::karma::upload_made(&mut tx, owner).await?;
     // Campaign trigger rules on `emotes.uploaded` (ADR 0060), in a savepoint of the upload's
     // transaction: a failing rule is logged and rolled back, and the upload carries on.
     crate::campaign_rules::emotes_uploaded(&mut tx, owner, probe.animated, for_someone).await;
-    let via = crate::karma::instant_approval_via(&mut tx, owner).await?;
+    // Every seasonal version is approved by hand (ADR 0063): its listing goes to the review
+    // queue whatever the owner's standing.
+    let via = if seasonal.is_some() {
+        None
+    } else {
+        crate::karma::instant_approval_via(&mut tx, owner).await?
+    };
     if input.flags.keep_unlisted {
         if via.is_none() {
             return Err(keep_unlisted_not_allowed());

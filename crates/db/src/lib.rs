@@ -46,6 +46,7 @@ pub mod reports;
 pub mod review;
 pub mod roles;
 pub mod search;
+pub mod seasonal;
 pub mod sessions;
 pub mod set_slots;
 pub mod sets;

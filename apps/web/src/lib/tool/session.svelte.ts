@@ -147,6 +147,8 @@ export const ADMIN_PERMISSIONS = [
   'users.restriction_history',
   'users.karma',
   'users.karma_reset',
+  'seasonal.review',
+  'seasons.manage',
 ];
 
 /** Whether the account may open any part of the admin pages. */

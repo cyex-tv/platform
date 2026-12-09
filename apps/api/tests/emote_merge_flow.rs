@@ -575,3 +575,73 @@ async fn self_unavailable_and_repeated_merges_are_refused() {
     assert_eq!(code(&w.merge(&staff, "123", &y).await), "not_found");
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn seasonal_links_and_families_follow_the_merge() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w.user("1", "staff", MERGER).await;
+    let alice = w.user("2", "alice", &[]).await;
+    let x = w.approved(&alice, "seasonX").await;
+    let y = w.approved(&alice, "seasonY").await;
+    let v = w.approved(&alice, "seasonXmas").await;
+    let (xr, yr, vr) = (w.db.row(&x).await, w.db.row(&y).await, w.db.row(&v).await);
+
+    // V is the approved Christmas version of X; X is in a family.
+    let mut conn = w.db.conn().await;
+    let family = cyex_tv_db::seasonal::ensure_family(&mut conn, xr, None)
+        .await
+        .unwrap();
+    let season = cyex_tv_db::seasonal::season_by_key(&mut conn, "christmas")
+        .await
+        .unwrap()
+        .unwrap();
+    let sha = [7u8; 32];
+    let link = cyex_tv_db::seasonal::create_link(
+        &mut conn,
+        &cyex_tv_db::seasonal::NewLink {
+            version: vr,
+            family,
+            original: xr,
+            season: season.id,
+            file_sha256: &sha,
+            similarity: Some(90),
+            source: "suggestion",
+            created_by: alice.id,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    drop(conn);
+
+    // Merging X into Y: Y takes X's place in the family and as the link's original.
+    assert!(w.merge(&staff, &x, &y).await["errors"].is_null());
+    let mut conn = w.db.conn().await;
+    let (original, link_family): (Uuid, Uuid) =
+        sqlx::query_as("SELECT original_emote_id, family_id FROM seasonal_links WHERE id = $1")
+            .bind(link)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(original, yr);
+    assert_eq!(link_family, family);
+    let members: Vec<Uuid> =
+        sqlx::query_scalar("SELECT emote_id FROM emote_family_members WHERE family_id = $1")
+            .bind(family)
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(members, vec![yr]);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'seasonal_link.merged' AND target_id = $1",
+    )
+    .bind(cyex_tv_db::ids::to_text(link))
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!(audited, 1);
+    w.db.close().await;
+}

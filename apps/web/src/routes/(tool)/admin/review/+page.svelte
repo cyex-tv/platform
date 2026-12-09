@@ -489,6 +489,7 @@
     <Bar title="Review queue" count={left !== null ? `${count(left)} left` : null}>
       {#snippet actions()}
         {#if !resolved}<div class="views"><Segmented label="View" size="s" iconOnly options={VIEW_OPTIONS} value={chosen} onchange={setView} /></div>{/if}
+        {#if can('seasonal.review')}<a class="ui-btn secondary small reasons" href="/admin/review/seasonal" aria-label="Seasonal links" title="Seasonal links"><Icon name="link" size={15} /><span>Seasonal links</span></a>{/if}
         {#if editReasons}<a class="ui-btn secondary small reasons" href="/admin/review/reasons" aria-label="Rejection reasons" title="Rejection reasons"><Icon name="settings" size={15} /><span>Rejection reasons</span></a>{/if}
       {/snippet}
       {#snippet tools()}

@@ -107,6 +107,8 @@ pub enum Paged {
     Audit,
     /// The bug report queue (ADR 0062).
     BugReports,
+    /// The Seasonal review tab (ADR 0063).
+    SeasonalLinks,
 }
 
 /// The lists whose page size is not [`PageParams::STANDARD`], and why. Everything else uses the
@@ -182,6 +184,7 @@ mod tests {
         assert_eq!(PageParams::STANDARD, PageParams::new(50, 100));
         assert_eq!(Paged::SearchEmotes.params(), PageParams::new(50, 300));
         assert_eq!(Paged::Audit.params(), PageParams::STANDARD);
+        assert_eq!(Paged::SeasonalLinks.params(), PageParams::STANDARD);
         // The numbers each list had before the rule: no behaviour change.
         assert_eq!(Paged::SearchAccounts.params(), PageParams::new(20, 50));
         assert_eq!(Paged::SetEmotes.params(), PageParams::new(120, 200));
@@ -239,6 +242,7 @@ mod tests {
             ("emoteChannelUses", Paged::EmoteChannels, "limit"),
             ("emoteLifecycle", Paged::Activity, "limit"),
             ("bugReports", Paged::BugReports, "perPage"),
+            ("seasonalQueue", Paged::SeasonalLinks, "perPage"),
         ];
         for (field, list, argument) in lists {
             let said = list.params().describe(argument);

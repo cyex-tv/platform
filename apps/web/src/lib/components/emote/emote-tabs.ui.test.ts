@@ -114,7 +114,7 @@ describe('emote page tabs: Channels and Activity', () => {
   it('opens on Channels with Activity next, even when no channel uses the emote', () => {
     here.url = new URL('http://x/emotes/E1');
     render(EmoteView, { emote: { ...emote, channelCount: 0 } as PageEmote, more: [], channels: [], channelCount: null, back: { href: '/search', label: 'All emotes', back: false } });
-    expect(screen.getAllByRole('tab').map((t) => t.id)).toEqual(['tab-channels', 'tab-activity']);
+    expect(screen.getAllByRole('tab').map((t) => t.id)).toEqual(['tab-channels', 'tab-activity', 'tab-seasonal']);
     expect(selected()).toBe('tab-channels');
     expect(screen.getByText('No channels are using this emote yet.')).toBeTruthy();
   });
