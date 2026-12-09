@@ -368,7 +368,7 @@
   /* The breadcrumb: where you came from, then this emote. */
   .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 56px; font-size: var(--t-small); color: var(--muted); }
   .back { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--muted); font-weight: 600;
-    transition: color var(--dur-color); }
+    transition: color var(--fast); }
   .back :global(.icon) { transition: transform var(--dur-move) var(--ease); }
   .sep { color: var(--dim); }
   .here { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

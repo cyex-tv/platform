@@ -74,24 +74,19 @@
 />
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
-<div class="menu" role="menu" aria-label="Emote {name}" popover="manual" bind:this={el} style:left="{left}px" style:top="{top}px"
+<div class="ui-menu menu" role="menu" aria-label="Emote {name}" popover="manual" bind:this={el} style:left="{left}px" style:top="{top}px"
   {onkeydown} oncontextmenu={(e) => e.preventDefault()} in:pop={{ duration: 120 }} data-testid="set-emote-menu">
-  <button role="menuitem" class="item" type="button" tabindex="-1" onclick={onrename}><Icon name="pencil" size={14} /><span>Rename</span></button>
+  <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={onrename}><Icon name="pencil" size={14} /><span>Rename</span></button>
   <hr />
-  <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={onremove}><Icon name="trash" size={14} /><span>Remove</span></button>
+  <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={onremove}><Icon name="trash" size={14} /><span>Remove</span></button>
 </div>
 
 <style>
-  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 160px; max-width: min(300px, calc(100vw - 16px)); padding: 3px;
-    border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
-    color: var(--text); overflow: visible; transform-origin: 0 0; }
-  .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius);
-    background: none; color: var(--text); font: inherit; font-size: var(--t-fine); line-height: 1.2; text-align: left; cursor: pointer; }
+  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 160px; max-width: min(300px, calc(100vw - 16px)); overflow: visible; transform-origin: 0 0; }
   .item :global(svg) { flex: none; color: var(--muted); }
   .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .item:focus:not(:focus-visible) { outline: none; }
   .danger, .danger :global(svg) { color: var(--red); }
-  hr { margin: 3px -3px; border: 0; border-top: 1px solid var(--border); }
+  hr { margin: var(--menu-gap) calc(-1 * var(--menu-pad)); border: 0; border-top: 1px solid var(--border); }
   @media (hover: hover) { .item:hover { background: var(--surface-hover); } }
-  :global(html[data-input='touch']) .item { min-height: 44px; font-size: var(--t-nav); }
 </style>

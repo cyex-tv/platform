@@ -42,12 +42,12 @@
   /* The menu's rows: compact, like every cyex menu (28px rows; 44px on touch), as the emote's More menu. */
   .item { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius);
     background: none; color: var(--text); font: inherit; font-size: var(--t-fine); text-align: left; cursor: pointer;
-    transition: background-color var(--dur-color), transform var(--dur-press) ease-out; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+    transition: background-color var(--fast), transform var(--dur-press) ease-out; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .item :global(svg) { width: 14px; height: 14px; }
   .item :global(.icon) { color: var(--muted); }
   .item:active { transform: scale(var(--press)); }
   .item:focus-visible { outline-offset: -2px; }
   :global(html[data-input='touch']) .item { min-height: 44px; font-size: var(--t-ui); }
   @media (hover: hover) { .item:hover { background: var(--surface-2); } }
-  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .item { transition: background-color var(--dur-color); } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .item { transition: background-color var(--fast); } }
 </style>

@@ -100,7 +100,7 @@
 <style>
   p { margin: 0; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 12px;
-    transition: opacity var(--dur-color); }
+    transition: opacity var(--fast); }
   ul.busy { opacity: .6; }
   a { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; border: 1px solid transparent;
     border-radius: var(--radius-btn); color: var(--text); transition: background-color var(--fast), border-color var(--fast); }

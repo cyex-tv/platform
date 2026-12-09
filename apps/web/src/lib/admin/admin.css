@@ -157,6 +157,8 @@ html[data-input='touch'] .adm-table td { height: 48px; }
 .adm-flags .warn { color: var(--red); font-weight: 600; }
 .adm-flags .ok { color: var(--green); font-weight: 600; }
 .adm-flags .on { color: var(--text); }
+/* Light theme: --dim fell to 4.3:1 on a picked row's accent wash; the role flags read --muted there (same hue, 5.4:1). */
+[data-theme='light'] .adm-flags { color: var(--muted); }
 
 .adm-flat { display: grid; gap: 8px; min-width: 0; padding: 14px 0; border-top: 1px solid var(--border); }
 .adm-flat:first-child { border-top: 0; padding-top: 4px; }

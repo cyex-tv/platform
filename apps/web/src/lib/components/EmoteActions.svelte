@@ -282,7 +282,7 @@
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; grid-template-columns: minmax(0, 1fr); }
   .set, .item, .back { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px;
     border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; font-size: var(--t-ui);
-    text-align: left; cursor: pointer; transition: background-color var(--dur-color), transform var(--dur-press) ease-out;
+    text-align: left; cursor: pointer; transition: background-color var(--fast), transform var(--dur-press) ease-out;
     touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .set { min-height: 44px; padding-block: 4px; }
   /* The More menu's rows: compact, like every cyex menu (28px rows; 44px on touch). */
@@ -306,5 +306,5 @@
   @media (hover: hover) {
     .set:hover:not([aria-disabled='true']), .item:hover, .back:hover { background: var(--surface-2); }
   }
-  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .set, :global(html:not([data-motion='full'])) .item, :global(html:not([data-motion='full'])) .back { transition: background-color var(--dur-color); } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .set, :global(html:not([data-motion='full'])) .item, :global(html:not([data-motion='full'])) .back { transition: background-color var(--fast); } }
 </style>

@@ -15,8 +15,7 @@ function rule(css: string, selector: string): string {
 }
 
 const MENUS: { file: string; row: string; height: string }[] = [
-  { file: './components/browse/TileMenu.svelte', row: '.item', height: '--menu-row' },
-  { file: './shell/AccountLinks.svelte', row: '.acct', height: '--menu-row-nav' },
+  { file: './shell/AccountLinks.svelte', row: '.acct', height: '--menu-row' },
   { file: './home/ExtensionMenu.svelte', row: 'a', height: '--menu-row' },
   { file: './components/emote/EmoteDownload.svelte', row: '.opt, .back', height: '--menu-row' },
   { file: './admin/ActionPicker.svelte', row: '.opt', height: '--menu-row' },
@@ -28,7 +27,7 @@ const MENUS: { file: string; row: string; height: string }[] = [
 describe('menu density', () => {
   it('the tokens are the reference: 28px rows of 13px text, 8px sides, 4px around', () => {
     const tokens = read('../tokens.css');
-    for (const [name, value] of [['--menu-row', '28px'], ['--menu-row-nav', '30px'], ['--menu-row-art', '36px'], ['--menu-row-touch', '44px'], ['--menu-row-pad', '8px'], ['--menu-pad', '4px'], ['--menu-text', 'var(--t-fine)']]) {
+    for (const [name, value] of [['--menu-row', '28px'], ['--menu-row-art', '36px'], ['--menu-row-touch', '44px'], ['--menu-row-pad', '8px'], ['--menu-pad', '4px'], ['--menu-text', 'var(--t-fine)']]) {
       expect(tokens, name).toMatch(new RegExp(`${name}:\\s*${value.replace(/[()]/g, '\\$&')};`));
     }
   });

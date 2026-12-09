@@ -23,7 +23,7 @@
   .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px 0 10px; max-width: 100%;
     border: 1px solid var(--border-strong); border-radius: var(--radius-btn); background: var(--surface);
     color: var(--text); font-size: var(--t-small); font-weight: 500; white-space: nowrap;
-    transition: border-color var(--dur-color), background-color var(--dur-color), transform var(--dur-press) ease-out; }
+    transition: border-color var(--fast), background-color var(--fast), transform var(--dur-press) ease-out; }
   .chip > span { overflow: hidden; text-overflow: ellipsis; }
   .chip.static { padding-right: 10px; }
   a.chip { padding-right: 8px; color: var(--text); }
@@ -31,7 +31,7 @@
   .chip { position: relative; }
   /* The remove button: 24px to see, the chip's full height and 40px wide to hit. */
   .x { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-btn);
-    background: none; cursor: pointer; transition: color var(--dur-color), background-color var(--dur-color); }
+    background: none; cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .x::after { content: ''; position: absolute; inset: -8px -4px -8px -12px; }
   a.chip::after { content: ''; position: absolute; inset: -4px 0; }
   a.chip:active, .x:active { transform: scale(var(--press)); }

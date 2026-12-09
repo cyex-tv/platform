@@ -230,7 +230,7 @@
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div
-  class="menu"
+  class="ui-menu menu"
   data-lenis-prevent
   role="menu"
   aria-label={view === 'sets' ? `Add ${label} to` : label}
@@ -243,7 +243,7 @@
   in:pop={{ duration: 120 }}
 >
   {#if view === 'sets'}
-    <button role="menuitem" class="item back" type="button" tabindex="-1" onclick={() => show('main')}>
+    <button role="menuitem" class="ui-menu-item item back" type="button" tabindex="-1" onclick={() => show('main')}>
       <Icon name="chevron-left" size={14} /><span>Add {label} to…</span>
     </button>
     {#if filterable}
@@ -257,7 +257,7 @@
         <p class="grp" role="presentation"><bdi>{g.label}</bdi>{#if g.key !== 'mine'}<span>{' · editor'}</span>{/if}</p>
         {#each g.sets as s (s.id)}
           {@const all = ids.every((id) => s.held.has(id))}
-          <button role="menuitem" class="item set" type="button" tabindex="-1" aria-disabled={all} onclick={() => !all && putIn(s, emotes)}>
+          <button role="menuitem" class="ui-menu-item item set" type="button" tabindex="-1" aria-disabled={all} onclick={() => !all && putIn(s, emotes)}>
             <Icon name={all ? 'check' : 'folder'} size={14} />
             <span class="lbl"><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live">Live</span>{/if}</span>
             <span class="fill" aria-hidden="true"><span class="meter" class:full={s.held.size >= s.capacity}><i style:width="{pct(s)}%"></i></span>{count(s.held.size)}/{count(s.capacity)}</span>
@@ -271,69 +271,69 @@
   {:else}
     {#if !session.me}
       {#if session.known}
-        <a role="menuitem" class="item" href={signin} tabindex="-1"><Icon name="plus" size={14} /><span>Sign in to add</span></a>
+        <a role="menuitem" class="ui-menu-item item" href={signin} tabindex="-1"><Icon name="plus" size={14} /><span>Sign in to add</span></a>
       {/if}
     {:else if store.error}
-      <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => store.refresh()}>
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => store.refresh()}>
         <Icon name="plus" size={14} /><span>Couldn’t load your sets. Try again.</span>
       </button>
     {:else if !store.sets}
-      <span role="menuitem" class="item" aria-disabled="true" tabindex="-1"><Icon name="plus" size={14} /><span>Loading sets…</span></span>
+      <span role="menuitem" class="ui-menu-item item" aria-disabled="true" tabindex="-1"><Icon name="plus" size={14} /><span>Loading sets…</span></span>
     {:else if !set}
-      <a role="menuitem" class="item" href="/me/sets" tabindex="-1"><Icon name="plus" size={14} /><span>Create a set first.</span></a>
+      <a role="menuitem" class="ui-menu-item item" href="/me/sets" tabindex="-1"><Icon name="plus" size={14} /><span>Create a set first.</span></a>
     {:else}
       {#if notInTarget.length}
-        <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => putIn(set, emotes.filter((e) => notInTarget.includes(e.id)))}>
+        <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => putIn(set, emotes.filter((e) => notInTarget.includes(e.id)))}>
           <Icon name="plus" size={14} /><span class="lbl">Add {one ? '' : `${count(notInTarget.length)} `}to <bdi>{setLabel(set)}</bdi></span>
         </button>
       {/if}
       {#if inTarget.length && set.id !== here?.id}
-        <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={() => takeOut(set, inTarget)}>
+        <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={() => takeOut(set, inTarget)}>
           <Icon name="minus" size={14} /><span class="lbl">Remove {one ? '' : `${count(inTarget.length)} `}from <bdi>{setLabel(set)}</bdi></span>
         </button>
       {/if}
       {#if others.length}
-        <button role="menuitem" class="item" type="button" tabindex="-1" aria-haspopup="menu" data-sub onclick={() => show('sets')}>
+        <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" aria-haspopup="menu" data-sub onclick={() => show('sets')}>
           <Icon name="folder" size={14} /><span class="lbl">Add to…</span><Icon name="chevron-right" size={14} />
         </button>
       {/if}
       {#each holders.filter((h) => h.id !== here?.id) as s (s.id)}
-        <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={() => takeOut(s, ids)}>
+        <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={() => takeOut(s, ids)}>
           <Icon name="minus" size={14} /><span class="lbl">Remove from <bdi>{setLabel(s)}</bdi></span>
         </button>
       {/each}
     {/if}
     {#if here}
-      <button role="menuitem" class="item danger" type="button" tabindex="-1" onclick={removeHere}>
+      <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={removeHere}>
         <Icon name="minus" size={14} /><span class="lbl">Remove {one ? '' : `${count(ids.length)} `}from this set</span>
       </button>
     {/if}
     <hr />
     {#if one}
-      <button role="menuitem" class="item" type="button" tabindex="-1" onclick={open}><Icon name="arrow-right" size={14} /><span>Open</span></button>
-      <a role="menuitem" class="item" href="/emotes/{one.id}" target="_blank" rel="noopener" tabindex="-1" onclick={() => onclose(false)}>
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={open}><Icon name="arrow-right" size={14} /><span>Open</span></button>
+      <a role="menuitem" class="ui-menu-item item" href="/emotes/{one.id}" target="_blank" rel="noopener" tabindex="-1" onclick={() => onclose(false)}>
         <Icon name="open" size={14} /><span>Open in new tab</span>
       </a>
     {/if}
-    <button role="menuitem" class="item" type="button" tabindex="-1" onclick={copyLinks}><Icon name="link" size={14} /><span>{one ? 'Copy link' : 'Copy links'}</span></button>
+    <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={copyLinks}><Icon name="link" size={14} /><span>{one ? 'Copy link' : 'Copy links'}</span></button>
     {#if session.me && one}
       <hr />
-      <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => hide(false)}><Icon name="eye-off" size={14} /><span>Hide for me</span></button>
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => hide(false)}><Icon name="eye-off" size={14} /><span>Hide for me</span></button>
       {#if creatorId && !mine}
-        <button role="menuitem" class="item" type="button" tabindex="-1" onclick={() => hide(true)}>
+        <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => hide(true)}>
           <Icon name="user-x" size={14} /><span class="lbl">Hide everything by <bdi>{creatorName}</bdi></span>
         </button>
       {/if}
     {/if}
     {#if !selecting && onselect}
       <hr />
-      <button role="menuitem" class="item" type="button" tabindex="-1" onclick={onselect}><Icon name="check" size={14} /><span>Select</span></button>
+      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={onselect}><Icon name="check" size={14} /><span>Select</span></button>
     {/if}
     {#if canDelete}
       <hr />
       <Confirm label="Delete emote" confirm="Click again to delete" onconfirm={deleteOne}>
         {#snippet trigger(props)}
-          <button role="menuitem" class="item danger" type="button" tabindex="-1" {...props}><Icon name="trash" size={14} /><span>Delete emote</span></button>
+          <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" {...props}><Icon name="trash" size={14} /><span>Delete emote</span></button>
         {/snippet}
       </Confirm>
     {/if}
@@ -342,12 +342,8 @@
 
 <style>
   p { margin: 0; }
-  /* Compact, the cyex-app menu, from the menu tokens (tokens.css): 28px rows, 4px around, 3px separators. */
-  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); padding: var(--menu-pad);
-    border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--elevated); box-shadow: var(--shadow-pop);
-    color: var(--text); overflow: visible; transform-origin: 0 0; }
-  .item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--menu-row); padding: 0 var(--menu-row-pad); border: 0; border-radius: var(--radius);
-    background: none; color: var(--text); font: inherit; font-size: var(--menu-text); line-height: 1.2; text-align: left; text-decoration: none; cursor: pointer; }
+  /* The box and rows are .ui-menu and .ui-menu-item (app.css); 3px separators. */
+  .menu { position: fixed; inset: auto; margin: 0; z-index: var(--z-pop); min-width: 200px; max-width: min(300px, calc(100vw - 16px)); overflow: visible; transform-origin: 0 0; }
   .item :global(svg) { flex: none; color: var(--muted); }
   .item .lbl, .item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .lbl { flex: 1; }
@@ -378,5 +374,4 @@
   .meter.full i { background: var(--red); }
   .none { padding: 8px; font-size: var(--t-small); color: var(--muted); }
   @media (hover: hover) { .item:not([aria-disabled='true']):hover { background: var(--surface-hover); } }
-  :global(html[data-input='touch']) .item { min-height: var(--menu-row-touch); font-size: var(--t-nav); }
 </style>

@@ -161,7 +161,7 @@
   .opt, .back { width: 100%; display: flex; align-items: center; gap: 8px; min-height: var(--menu-row); padding: 0 var(--menu-row-pad);
     border: 0; border-radius: var(--radius-btn); background: none; color: var(--text); font: inherit; font-size: var(--menu-text);
     text-align: left; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
-    transition: background-color var(--dur-color), transform var(--dur-press) ease-out; }
+    transition: background-color var(--fast), transform var(--dur-press) ease-out; }
   .opt .t { font-weight: 600; }
   .opt .d { margin-left: auto; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
   .opt :global(.icon), .back :global(.icon) { flex: none; color: var(--muted); }
@@ -172,7 +172,7 @@
   .opt:focus-visible, .back:focus-visible { outline-offset: -2px; }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; margin-bottom: 2px; border: 1px solid var(--border); border-radius: var(--radius-btn); }
   .seg label { position: relative; display: grid; place-items: center; min-height: 24px; border-radius: var(--radius-sm); color: var(--muted);
-    font-size: var(--menu-text); cursor: pointer; transition: background-color var(--dur-color); }
+    font-size: var(--menu-text); cursor: pointer; transition: background-color var(--fast); }
   .seg label.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
   .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
   .seg label:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -184,5 +184,5 @@
   :global(html[data-input='touch']) .opt, :global(html[data-input='touch']) .back { min-height: var(--menu-row-touch); font-size: var(--t-ui); }
   :global(html[data-input='touch']) .seg label { min-height: 36px; font-size: var(--t-ui); }
   @media (hover: hover) { .opt:hover:not([aria-disabled='true']), .back:hover { background: var(--surface-2); } }
-  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .opt, :global(html:not([data-motion='full'])) .back { transition: background-color var(--dur-color); } }
+  @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .opt, :global(html:not([data-motion='full'])) .back { transition: background-color var(--fast); } }
 </style>

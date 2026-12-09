@@ -129,7 +129,7 @@
   .ib { position: relative; flex: none; display: inline-grid; place-items: center; padding: 0;
     border-radius: var(--radius-btn); border: 1px solid transparent; background: transparent; color: var(--muted);
     cursor: pointer; font: inherit;
-    transition: color var(--dur-color), border-color var(--dur-color), background-color var(--dur-color),
+    transition: color var(--fast), border-color var(--fast), background-color var(--fast),
       transform var(--dur-press) ease-out; }
   .m { width: var(--ctl-h); height: var(--ctl-h); }
   .s { width: 32px; height: 32px; }

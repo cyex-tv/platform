@@ -4,9 +4,9 @@ import { hasSubscription, headerLinks, sortChannels, type ChannelRole } from './
 const labels = (me: { permissions: string[]; subscribed?: boolean } | null, admin: boolean) => headerLinks(me, admin).map((l) => l.label);
 
 describe('headerLinks', () => {
-  it('signed out: Emotes only, as before', () => {
-    expect(labels(null, false)).toEqual(['Emotes']);
-    expect(labels(null, true)).toEqual(['Emotes']); // never Admin without an account
+  it('signed out: Emotes and Shop (the shop is browsable)', () => {
+    expect(labels(null, false)).toEqual(['Emotes', 'Shop']);
+    expect(labels(null, true)).toEqual(['Emotes', 'Shop']); // never Admin without an account
   });
   it('signed in: Emotes and Store', () => {
     expect(labels({ permissions: [] }, false)).toEqual(['Emotes', 'Shop']);
@@ -21,7 +21,7 @@ describe('headerLinks', () => {
     expect(labels({ permissions: [] }, true)).not.toContain('Subscription');
     expect(labels({ permissions: [], subscribed: true }, false)).toEqual(['Emotes', 'Shop', 'Subscription']);
     expect(labels({ permissions: ['emotes.review'], subscribed: true }, true)).toEqual(['Emotes', 'Shop', 'Subscription', 'Admin']);
-    expect(labels(null, false)).toEqual(['Emotes']);
+    expect(labels(null, false)).toEqual(['Emotes', 'Shop']);
   });
   it('links point at the right places and mark their sections', () => {
     const [emotes, store, admin] = headerLinks({ permissions: [] }, true);

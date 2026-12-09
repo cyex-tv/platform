@@ -247,3 +247,31 @@ describe('the emote page tab row', () => {
     expect(src('./emote/EmoteView.svelte')).toMatch(/\.tabbtn \{[^}]*height: var\(--ctl-h\)/);
   });
 });
+
+describe('one menu recipe', () => {
+  const app = src('../../app.css');
+  const css = (f: string) => src(f).match(/<style>[\s\S]*<\/style>/)?.[0] ?? '';
+  it('app.css sets the row: 28px (--menu-row) of 13px text, 3px corners, 44px on touch', () => {
+    expect(app).toMatch(/\.ui-menu-item \{[^}]*min-height: var\(--menu-row\);[^}]*border-radius: var\(--radius\);[^}]*font-size: var\(--menu-text\)/);
+    expect(app).toMatch(/\.ui-menu \{[^}]*padding: var\(--menu-pad\);[^}]*border-radius: var\(--radius\)/);
+    expect(app).toMatch(/html\[data-input='touch'\] \.ui-menu-item \{ min-height: var\(--menu-row-touch\)/);
+    const tokens = src('../../tokens.css');
+    expect(tokens).toMatch(/--menu-row: 28px;/);
+    expect(tokens).toMatch(/--menu-row-touch: 44px;/);
+    expect(tokens).toMatch(/--menu-text: var\(--t-fine\);/);
+    expect(tokens).toMatch(/--radius: 3px;/);
+  });
+  it('the context menus use the shared classes and keep no row size of their own', () => {
+    for (const f of ['./browse/TileMenu.svelte', '../sets/SetMenu.svelte', '../tool/SetEmoteMenu.svelte']) {
+      expect(src(f), f).toMatch(/class="ui-menu menu"/);
+      expect(src(f), f).toMatch(/class="ui-menu-item item/);
+      expect(css(f), f).not.toMatch(/min-height:\s*(28|44)px/);
+    }
+  });
+  it('the account menu and the window menu read the same row, not 30px or 14px', () => {
+    expect(css('../shell/AccountLinks.svelte')).toMatch(/\.acct \{ --row: var\(--menu-row\);[^}]*font-size: var\(--menu-text\)/);
+    const win = css('./browse/WindowMenu.svelte');
+    expect(win).toMatch(/\.item \{[^}]*min-height: var\(--menu-row\);[^}]*font-size: var\(--menu-text\)/);
+    expect(win).toMatch(/html\[data-input='touch'\]\) \.item \{ min-height: var\(--menu-row-touch\)/);
+  });
+});

@@ -678,7 +678,7 @@
   .zoom { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px; padding: 2px;
     background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--radius-btn); box-shadow: var(--shadow-pop); }
   .zb, .zl { display: inline-grid; place-items: center; height: 30px; min-width: 30px; padding: 0 6px; border: 0; border-radius: var(--radius-btn);
-    background: none; color: var(--muted); font: inherit; font-size: var(--t-fine); cursor: pointer; transition: color var(--dur-color), background-color var(--dur-color); }
+    background: none; color: var(--muted); font: inherit; font-size: var(--t-fine); cursor: pointer; transition: color var(--fast), background-color var(--fast); }
   .zl { min-width: 52px; font-variant-numeric: tabular-nums; }
   .zb[aria-pressed='true'] { color: var(--accent-text); }
   .zb:active, .zl:active { transform: scale(var(--press)); }

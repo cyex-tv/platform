@@ -433,7 +433,7 @@
   .tk-wrap { position: relative; min-width: 0; filter: drop-shadow(0 24px 36px rgb(0 0 0 / .28)); }
   .ticket { --stub: 208px; --n: 10px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 208px;
     border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--elevated);
-    transition: border-color var(--dur-hover) var(--ease);
+    transition: border-color var(--fast) var(--ease);
     -webkit-mask: radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
     -webkit-mask-composite: source-in;
     mask: radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);

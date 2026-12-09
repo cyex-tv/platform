@@ -113,7 +113,7 @@
 
 <style>
   p { margin: 0; }
-  .feed { list-style: none; margin: 0; padding: 0; transition: opacity var(--dur-color); }
+  .feed { list-style: none; margin: 0; padding: 0; transition: opacity var(--fast); }
   .busy { opacity: .6; }
   .item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 52px; padding: 10px 4px;
     border-top: 1px solid var(--border); }
