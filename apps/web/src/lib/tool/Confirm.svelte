@@ -197,7 +197,7 @@
     <button class="ui-btn danger" class:small type="button" disabled={busy} aria-label={name ? `${label} ${name}` : undefined} {...triggerProps}>{label}</button>
   {/if}
   {#if open}
-    <div class="bubble" class:wide class:above={side === 'above'} class:wing-left={wing === 'left'} class:wing-right={wing === 'right'} class:bare={!text.note} {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"
+    <div class="bubble" class:wide class:above={side === 'above'} class:wing-left={wing === 'left'} class:wing-right={wing === 'right'} class:bare={!text.note} class:plain={tone === 'plain'} {id} role="alertdialog" aria-label="Confirm: {label}" tabindex="-1" popover="manual"
       bind:this={bubble} style:top="{top}px" style:left="{left}px" style:--tail="{tail}px" in:pop out:pop={{ duration: 100 }}>
       {#if text.note}<p class="note">{text.note}</p>{/if}
       <button class="ui-btn small yes" class:danger={tone === 'danger'} class:armed={tone === 'danger'} class:primary={tone === 'plain'} type="button" bind:this={yes} onclick={go}>{text.action}</button>
@@ -222,6 +222,9 @@
   .bubble.bare { padding: 0; border: 0; background: none; --tint: color-mix(in srgb, var(--red) 14%, var(--elevated)); }
   .bubble.bare .yes.yes { background: var(--tint); border-color: var(--red); }
   .bare .tail { background: var(--tint); border-color: var(--red); z-index: 1; }
+  /* A plain question keeps the primary button's own colours, not the deletion tint. */
+  .bubble.bare.plain { --tint: var(--primary); }
+  .bubble.bare.plain .yes.yes, .bare.plain .tail { border-color: var(--primary); }
   .note { margin: 0; padding-left: 6px; font-size: var(--t-fine); color: var(--muted); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bubble.wide .note { max-width: 240px; white-space: normal; overflow: visible; overflow-wrap: anywhere; padding: 3px 0 3px 6px; line-height: 1.35; }
   .bubble .yes.yes { height: var(--yes-h, 32px); padding: 0 10px; border-color: transparent; white-space: nowrap; }
