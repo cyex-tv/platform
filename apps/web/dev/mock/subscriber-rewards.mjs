@@ -169,7 +169,7 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
     case 'MySubscriberProgress': {
       const live = [...new Set(rewards.filter(giving).map((r) => r.minMonths))].sort((a, b) => a - b);
       const months = 4;
-      return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [] } } };
+      return { data: { mySubscriberProgress: { subscribed: false, months, steps: live, nextStep: live.find((s) => s > months) ?? null, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: nextRunAt() } } };
     }
     case 'HubProgress': {
       // The subscription page's read: months and days from the mock subscription (./subscription.mjs), every
@@ -185,7 +185,12 @@ export function signedInSubscriberRewards(op, body, v, ADMIN) {
       const nextStep = steps.find((s) => s > f.months) ?? null;
       const reachedStep = [...steps].reverse().find((s) => s <= f.months) ?? null;
       const of = (step) => (step == null ? [] : shown(rewards.filter((r) => giving(r) && r.minMonths === step)));
-      return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep, totalDays: f.totalDays, currentCosmetics: mine, reachedStep, reachedCosmetics: of(reachedStep), nextCosmetics: of(nextStep) } } };
+      // When the time reaches the next step if the period runs on (its month counts: step N after N-1 months),
+      // and how many of the reached step's cosmetics wait for the next run (MOCK_REACHED_PENDING).
+      const left = nextStep == null || !f.subscribed ? null : Math.max(0, (nextStep - 1) * 30 - f.totalDays) * 86_400_000 - 5 * 3_600_000;
+      const nextStepAt = left == null ? null : new Date(Date.now() + Math.max(0, left)).toISOString();
+      const reachedPending = reachedStep == null ? 0 : Number(process.env.MOCK_REACHED_PENDING ?? 0);
+      return { data: { mySubscriberProgress: { subscribed: f.subscribed, months: f.months, steps, nextStep, totalDays: f.totalDays, currentCosmetics: mine, reachedStep, reachedCosmetics: of(reachedStep), nextCosmetics: of(nextStep), nextStepAt, reachedPending, nextRunAt: nextRunAt() } } };
     }
     case 'CreateSubscriberReward': {
       const denied = need() ?? check(v.input);

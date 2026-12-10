@@ -1,6 +1,6 @@
 <script lang="ts">
-  // One badge or paint in the subscription page's lists ("This month's cosmetics" and the ladder's
-  // Reached and Next): its picture or painted name, its name and kind. With the cosmetic's data
+  // One badge or paint in the subscription page's lists ("Monthly cosmetics" and the ladder's
+  // Reached and Next): its picture or painted name and its name (the picture says what it is). With the cosmetic's data
   // it is a button that opens the large preview (CosmeticPreview, the one profiles use), the paint
   // drawn on the signed-in account's name; without it, plain text.
   import Icon from '$lib/components/Icon.svelte';
@@ -34,7 +34,6 @@
   {:else}
     <span class="nm"><bdi>{clean(c.name)}</bdi></span>
   {/if}
-  <span class="kind">{word}</span>
 {/snippet}
 
 {#if has}
@@ -59,5 +58,4 @@
   @media (hover: hover) { .btn-row:hover { background: var(--surface-2); } }
   .sw { flex: none; display: inline-grid; place-items: center; width: var(--s); height: var(--s); color: var(--muted); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .kind { flex: none; font-size: var(--t-fine); color: var(--muted); }
 </style>

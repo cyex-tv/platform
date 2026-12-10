@@ -7,6 +7,9 @@ import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
 import ItemView from './ItemView.svelte';
 import ItemCard from './ItemCard.svelte';
 import { giftFor } from './gift-item.svelte';
+import ItemStage from './ItemStage.svelte';
+import { looks } from '$lib/cosmetics/store.svelte';
+import { session } from '$lib/tool/session.svelte';
 
 const { buy, gqlMock } = vi.hoisted(() => ({ buy: vi.fn(), gqlMock: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -150,5 +153,44 @@ describe('the gift dialog', () => {
     expect(buy).toHaveBeenCalledWith({ itemId: '42', itemName: 'Winter pack', gift: { platform: 'TWITCH', login: 'quietoak' }, to: 'quietoak' });
     await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false));
     expect(giftFor.item).toBeNull();
+  });
+});
+
+describe('the preview on your name', () => {
+  const worn = { ...paint, id: 'p9', name: 'Worn', color: '#33aa66', stops: [{ at: 0, color: '#33aa66' }, { at: 1, color: '#2277aa' }] };
+  const wornBadge = { ...badge, id: 'b9', name: 'Mine', tooltip: 'Mine' };
+  const signIn = (look: Record<string, unknown>) => {
+    session.me = { id: 'acc1' } as never;
+    looks.acc1 = look as never;
+  };
+  beforeEach(() => {
+    session.me = null;
+    delete looks.acc1;
+  });
+
+  it('a badge is shown on your name in the paint you wear', () => {
+    signIn({ badge: null, paint: worn, nameColor: null });
+    const { container } = render(ItemStage, { badges: [badge] as never, paints: [], name: 'lumen_fox' });
+    const line = container.querySelector('.stage .name') as HTMLElement;
+    expect(line.innerHTML).toContain('#33aa66');
+  });
+
+  it('without a paint, your role colour', () => {
+    signIn({ badge: null, paint: null, nameColor: '#5599ff' });
+    const { container } = render(ItemStage, { badges: [badge] as never, paints: [], name: 'lumen_fox' });
+    expect((container.querySelector('.stage .name') as HTMLElement).innerHTML.toLowerCase()).toMatch(/#5599ff|5599ff/);
+  });
+
+  it('a paint is shown with the badge you wear in front', () => {
+    signIn({ badge: wornBadge, paint: null, nameColor: null });
+    const { container } = render(ItemStage, { badges: [], paints: [paint] as never, name: 'lumen_fox' });
+    const line = container.querySelector('.stage .name') as HTMLElement;
+    expect(line.querySelector('img')).toBeTruthy();
+    expect(line.innerHTML).toContain('#cc6633');
+  });
+
+  it('signed out, a paint-only item shows no extra line', () => {
+    const { container } = render(ItemStage, { badges: [], paints: [paint] as never, name: 'lumen_fox' });
+    expect(container.querySelector('.stage .name')).toBeNull();
   });
 });

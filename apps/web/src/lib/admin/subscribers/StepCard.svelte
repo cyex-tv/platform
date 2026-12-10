@@ -74,7 +74,7 @@
             {#if i.hiddenInHub}<span class="tag">Hidden</span>{/if}
           </a>
           {#if canEdit}
-            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={`${i.hiddenInHub ? 'Show in This month’s cosmetics' : 'Hide from This month’s cosmetics'}: ${clean(i.name)}`} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
+            <IconButton size="s" icon={i.hiddenInHub ? 'eye-off' : 'eye'} label={`${i.hiddenInHub ? 'Show in Monthly cosmetics' : 'Hide from Monthly cosmetics'}: ${clean(i.name)}`} pressed={!!i.hiddenInHub} disabled={hiding === i.kind + i.id} onclick={() => onhide(i, !i.hiddenInHub)} />
           {/if}
         </li>
       {/each}

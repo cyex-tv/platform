@@ -89,7 +89,7 @@
   });
 
   const showOffer = $derived(hub.canSubscribe && hub.key !== 'unavailable');
-  // This month's cosmetics without the step's own (the streak badge): the ladder shows those.
+  // The monthly cosmetics without the step's own (the streak badge): the ladder shows those.
   const month = $derived(hub.running && p ? monthCosmetics(p) : []);
   // The second column: this month's cosmetics and the gifts, when there are any.
   const aside = $derived(month.length > 0 || !!sub.gifts?.length || (sub.hubFailed && sub.gifts === null));
@@ -175,7 +175,7 @@
     <div class="col">
       {#if month.length}
         <div class="card">
-          <Section title="This month’s cosmetics" count={month.length} lead="Yours while you’re subscribed.">
+          <Section title="Monthly cosmetics" count={month.length} lead="Yours while you’re subscribed.">
             <ul class="cos">
               {#each month as c (`${c.kind}:${c.id}`)}
                 <li><HubCosmetic {c} size={24} /></li>

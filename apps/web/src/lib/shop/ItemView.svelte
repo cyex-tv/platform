@@ -9,6 +9,7 @@
   // because the payment window opens above the page and the shop shows the progress (CheckoutStatus).
   import Icon from '$lib/components/Icon.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
+  import LocalTime from '$lib/components/LocalTime.svelte';
   import { clean } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
   import { canAny } from '$lib/tool/can-any';
@@ -17,7 +18,7 @@
   import { openGift } from './gift-item.svelte';
   import ItemStage from './ItemStage.svelte';
   import ItemThumb from './ItemThumb.svelte';
-  import { contentsText, ITEM_STATE_TEXT, itemState, kindText, price, saleEndText, stockText } from './shop';
+  import { ITEM_STATE_TEXT, itemState, price, saleEnd, stockText } from './shop';
 
   type Props = {
     item: ShopItemFieldsFragment;
@@ -41,7 +42,7 @@
   const st = $derived(itemState(item));
   const staff = $derived(canAny('shop.manage', 'shop.items_view', 'shop.items_edit', 'shop.items_delete'));
   const stock = $derived(stockText(item));
-  const ends = $derived(saleEndText(item));
+  const ends = $derived(saleEnd(item));
   const cost = $derived(price(item.priceCents, item.currency));
   const label = $derived(clean(item.name));
   const back = $derived(`/signin?back=${encodeURIComponent(`/shop?item=${item.id}`)}`);
@@ -73,7 +74,6 @@
       <header class="head">
         <div class="title">
           <h2 id={headingId} tabindex="-1"><bdi>{label}</bdi></h2>
-          <p class="kind"><span>{kindText(item)}</span><span class="sep" aria-hidden="true">·</span><span>{contentsText(item)}</span></p>
         </div>
         <p class="price">{cost}</p>
       </header>
@@ -89,7 +89,7 @@
         <ul class="chips" aria-label="About this item">
           {#if item.owned}<li class="mine"><Icon name="check" size={13} stroke={2.6} />You own this</li>{/if}
           {#if stock}<li class="mono">{stock}</li>{/if}
-          {#if ends}<li class="mono">{ends}</li>{/if}
+          {#if ends}<li class="mono">{ends.label} <LocalTime iso={ends.at} /></li>{/if}
         </ul>
       {/if}
 
@@ -98,10 +98,10 @@
           <h3 class="label" id="{uid}-in">What’s inside</h3>
           <ul>
             {#each item.badges as b (b.id)}
-              <li><ItemThumb badges={[b]} size={36} /><span class="what"><bdi>{clean(b.name)}</bdi><span class="sub">Badge{#if b.tooltip && b.tooltip !== b.name}{' · '}<bdi>{clean(b.tooltip)}</bdi>{/if}</span></span></li>
+              <li><ItemThumb badges={[b]} size={36} /><span class="what"><bdi>{clean(b.name)}</bdi>{#if b.tooltip && b.tooltip !== b.name}<span class="sub"><bdi>{clean(b.tooltip)}</bdi></span>{/if}</span></li>
             {/each}
             {#each item.paints as p (p.id)}
-              <li><ItemThumb paints={[p]} size={36} /><span class="what"><bdi>{clean(p.name)}</bdi><span class="sub">Name paint</span></span></li>
+              <li><ItemThumb paints={[p]} size={36} /><span class="what"><bdi>{clean(p.name)}</bdi></span></li>
             {/each}
           </ul>
         </section>
@@ -138,8 +138,6 @@
   h2 { font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -.015em; overflow-wrap: anywhere; }
   h2:focus { outline: none; }
   h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius); }
-  .kind { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: var(--t-small); color: var(--muted); }
-  .sep { color: var(--dim); }
   .price { flex: none; font-family: var(--font-mono); font-size: 20px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
   .desc { margin-top: -6px; font-size: var(--t-small); line-height: 1.55; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
   .note { padding: 10px 0; border-block: 1px solid var(--border); font-size: var(--t-small); font-weight: 600; }

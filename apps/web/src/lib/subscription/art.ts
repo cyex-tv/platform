@@ -1,7 +1,8 @@
 // The subscription's 3D artwork: one piece per benefit and a star for the subscription itself, in
 // polished metal (gunmetal on dark, black chrome on light, mirroring a dark studio ringed with strip
-// lights). Each piece is an open frame around a neon line in the accent, which lights the frame's inner faces and has a faint
-// haze. Seen from above and to the side so tops and sides show; it sways and floats slowly, and
+// lights). Each piece is an open frame around a neon line in the accent, which lights the frame's inner faces (no
+// haze behind it: a flat glow card cut through the metal as the piece turned). Seen from above
+// and to the side so tops and sides show; it sways and floats slowly, and
 // stands still under reduced motion. It never follows the pointer.
 //
 // Every piece on a page shares one WebGL context: each is drawn into a corner of one hidden canvas
@@ -15,7 +16,6 @@ import {
   BoxGeometry,
   CatmullRomCurve3,
   Color,
-  DataTexture,
   DirectionalLight,
   DoubleSide,
   ExtrudeGeometry,
@@ -32,8 +32,6 @@ import {
   Scene,
   Shape,
   SphereGeometry,
-  Sprite,
-  SpriteMaterial,
   SRGBColorSpace,
   TubeGeometry,
   Vector2,
@@ -137,22 +135,6 @@ function run(pts: readonly (readonly [number, number, number])[], radius: number
   return new TubeGeometry(curve, Math.max(48, pts.length * 14), radius, 12, closed);
 }
 
-/** A soft round light, white with the light in its alpha: the neon's haze. */
-function hazeTexture(n = 64): DataTexture {
-  const data = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const dx = (x + 0.5) / n - 0.5;
-      const dy = (y + 0.5) / n - 0.5;
-      const i = (y * n + x) * 4;
-      data[i] = data[i + 1] = data[i + 2] = 255;
-      data[i + 3] = Math.round(255 * Math.max(0, Math.exp(-(dx * dx + dy * dy) * 14) - 0.03));
-    }
-  const t = new DataTexture(data, n, n);
-  t.needsUpdate = true;
-  return t;
-}
-
 /**
  * What the metal reflects: a dark photo studio with a few soft boxes (2026/12/05). A bright room
  * makes metal an even grey; it reads as metal when most of what it mirrors is dark and the lights
@@ -209,7 +191,7 @@ type View = {
   stop: () => void;
 };
 
-type Shared = { renderer: WebGLRenderer; env: Texture; haze: DataTexture; views: Set<View>; raf: number; size: Vector2; theme: MutationObserver };
+type Shared = { renderer: WebGLRenderer; env: Texture; views: Set<View>; raf: number; size: Vector2; theme: MutationObserver };
 let shared: Shared | null = null;
 
 function open(): Shared {
@@ -235,7 +217,7 @@ function open(): Shared {
     kick();
   });
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-platform', 'class', 'style'] });
-  const s: Shared = { renderer, env, haze: hazeTexture(), views: new Set(), raf: 0, size: new Vector2(), theme };
+  const s: Shared = { renderer, env, views: new Set(), raf: 0, size: new Vector2(), theme };
   canvas.addEventListener('webglcontextlost', () => {
     for (const v of [...s.views]) v.onFail?.();
   });
@@ -251,7 +233,6 @@ function close() {
   document.removeEventListener('visibilitychange', kick);
   s.theme.disconnect();
   s.env.dispose();
-  s.haze.dispose();
   s.renderer.dispose();
   s.renderer.forceContextLoss();
   shared = null;
@@ -317,8 +298,8 @@ type Build = {
   matte: (g: BufferGeometry) => Mesh;
   /** A neon part: gives light, in the accent (or its own colours when the geometry carries them). */
   neon: (g: BufferGeometry, own?: boolean) => Mesh;
-  /** The neon's light on the polymer around it, and its haze behind. */
-  lamp: (x: number, y: number, z: number, size: number) => void;
+  /** The neon's light on the polymer around it. */
+  lamp: (x: number, y: number, z: number, size?: number) => void;
   root: Group;
 };
 
@@ -537,13 +518,11 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
   // Not tone mapped: AgX would pull the accent toward cyan.
   const glow = own(new MeshBasicMaterial({ toneMapped: false }));
   const glowOwn = own(new MeshBasicMaterial({ toneMapped: false, vertexColors: true }));
-  const hazeMat = own(new SpriteMaterial({ map: s.haze, transparent: true, depthWrite: false, toneMapped: false }));
 
   // The neon's brightness: `level` set by the page, `burstAt` the moment of a success (seconds).
   let level = 1;
   let burstAt = -1e9;
   let lampBase = 7;
-  let hazeBase = 0.42;
   const glowBase = new Color();
   const white = new Color(0xffffff);
   const boost = () => {
@@ -570,15 +549,11 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
     ink: (g) => new Mesh(keep(g), ink),
     matte: (g) => new Mesh(keep(g), matte),
     neon: (g, mine = false) => new Mesh(keep(g), mine ? glowOwn : glow),
-    lamp: (x, y, z, size) => {
+    lamp: (x, y, z) => {
       const lamp = new PointLight(0xffffff, 0, 0, 2);
       lamp.position.set(x, y, z + 0.25);
       lamps.push(lamp);
-      const halo = new Sprite(hazeMat);
-      halo.position.set(x, y, z - 0.6);
-      halo.scale.set(size, size, 1);
-      halo.renderOrder = -1;
-      root.add(lamp, halo);
+      root.add(lamp);
     },
   });
 
@@ -615,10 +590,7 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       // The line itself is the accent lifted toward white, as a lit tube reads.
       glowBase.copy(accent).lerp(white, light ? 0.1 : 0.3);
       glow.color.copy(glowBase);
-      hazeMat.color.copy(accent);
-      hazeBase = light ? 0.2 : 0.42;
       lampBase = light ? 1.4 : 7;
-      hazeMat.opacity = hazeBase;
       for (const l of lamps) {
         l.color.copy(accent);
         l.intensity = lampBase;
@@ -631,7 +603,6 @@ export function mountArt(canvas: HTMLCanvasElement, kind: ArtKind, { still = fal
       const t = now === 0 ? 0 : now * pace + phase;
       const k = boost();
       glow.color.copy(glowBase).lerp(white, Math.min(0.6, Math.max(0, k - 1) * 0.4));
-      hazeMat.opacity = Math.min(0.9, hazeBase * k);
       for (const l of lamps) l.intensity = lampBase * k;
       const turn = still ? 0 : easeOut((performance.now() / 1000 - burstAt) / BURST) * Math.PI * 2;
       const swing = kind === 'coin' ? 0.42 : 0.26;

@@ -11,7 +11,7 @@
   // and the page first says what it is (days free, nothing charged now, renews unless cancelled). The button
   // opens it (overlay, else the hosted page); back from the overlay, or from Polar's page at `?trial=<id>`,
   // the page asks `mySubscription` until the days run, and a minute without that is not an error.
-  // The head is a band with a ticket in 3D on a pool of light (SubArt: lazy, capable wide screens
+  // The head is a band with a ticket in 3D on a flat ground (SubArt: lazy, capable wide screens
   // only, a lit plate otherwise): its neon burns brighter once the field holds a whole code, it
   // gives a short shake at a wrong one, and it turns once and flashes when a code gives something;
   // the answer's tick and rows settle in with it. Under reduced motion only the light changes.
@@ -267,7 +267,6 @@
          can give floating round it at different depths. -->
     <div class="stage-room">
     <section class="stage" class:won aria-labelledby="redeem-title">
-      <span class="ring r1" aria-hidden="true"></span><span class="ring r2" aria-hidden="true"></span>
       <div class="float f-badge" aria-hidden="true"><SubArt kind="badge" icon="badge" iconSize={22} level={art} burst={won} /></div>
       <div class="float f-coin" aria-hidden="true"><SubArt kind="coin" icon="star" iconSize={26} level={art} burst={won} /></div>
       <div class="float f-paint" aria-hidden="true"><SubArt kind="paint" icon="brush" iconSize={20} level={art} burst={won} /></div>
@@ -405,17 +404,11 @@
 <style>
   p, h2 { margin: 0; }
   /* The stage: one composed band across the column. The copy on the left, the ticket (the form
-     itself) on the right, the pieces a code can give floating round it on a pool of the accent's
-     light inside two hairline orbits. Its height is fixed by its content, never by the 3D, so
-     nothing moves when the pieces arrive. */
+     itself) on the right, the pieces a code can give floating round it on a flat ground. Its height is fixed by
+     its content, never by the 3D, so nothing moves when the pieces arrive. */
   .stage { position: relative; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center; gap: 32px 56px; min-height: 460px;
     margin: var(--rail-gap) 0 32px; padding: 48px 56px; border: 1px solid var(--border); border-radius: var(--radius-card); overflow: clip; isolation: isolate;
-    background: radial-gradient(42% 70% at 70% 50%, var(--accent-wash), transparent 72%), radial-gradient(120% 120% at 100% 0%, var(--surface), var(--bg) 70%); }
-  .ring { position: absolute; z-index: -1; left: 70%; top: 50%; border: 1px solid var(--border); border-radius: 50%; translate: -50% -50%; pointer-events: none;
-    transition: border-color var(--slow) var(--ease), scale .6s var(--ease); }
-  .r1 { width: 520px; height: 520px; }
-  .r2 { width: 760px; height: 760px; opacity: .6; }
-  .stage.won .ring { border-color: var(--accent-border); scale: 1.04; }
+    background: var(--surface); }
   .float { position: absolute; z-index: -1; pointer-events: none; }
   .f-badge { left: 41%; top: 3%; width: 120px; height: 120px; opacity: .9; }
   .f-coin { right: 2%; top: 1.5%; width: 150px; height: 150px; }
@@ -469,13 +462,12 @@
   .stage-room { container-type: inline-size; }
   @container (max-width: 899.98px) {
     .stage { grid-template-columns: minmax(0, 1fr); padding: 40px; }
-    .ring { left: 50%; top: 62%; }
     /* Stacked, the copy runs under where the badge floated: it goes, the coin and the paint stay clear of the text. */
     .f-badge { display: none; }
   }
   @media (max-width: 719.98px) {
     .stage { min-height: 0; padding: 24px 16px; gap: 24px; }
-    .float, .ring { display: none; }
+    .float { display: none; }
     /* The stub sits below: the two notches move to the ends of its perforation. */
     .ticket { --sh: 124px; grid-template-columns: minmax(0, 1fr);
       -webkit-mask: radial-gradient(circle var(--n) at 0 calc(100% - var(--sh)), #0000 98%, #000), radial-gradient(circle var(--n) at 100% calc(100% - var(--sh)), #0000 98%, #000);
@@ -511,7 +503,7 @@
   .gives { margin-top: 40px; max-width: none; }
   .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .card { display: grid; grid-template-rows: 180px auto; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
-  .mini { display: block; border-bottom: 1px solid var(--border); background: radial-gradient(55% 60% at 50% 52%, var(--accent-wash), transparent 72%), var(--bg); }
+  .mini { display: block; border-bottom: 1px solid var(--border); background: var(--bg); }
   .ct { display: grid; gap: 4px; padding: 16px 20px 18px; min-width: 0; }
   .ct .t { font-size: var(--t-h3); font-weight: 600; letter-spacing: -.015em; }
   .ct .d { font-size: var(--t-small); line-height: 1.5; color: var(--muted); }
@@ -524,7 +516,7 @@
   .won .label :global(svg) { animation: pop .45s var(--ease) both; }
   /* The answer to a code that gave something: its own lit card, a larger heading, the tick on the accent. */
   .result.won { padding: 4px 18px 18px; border: 1px solid var(--accent-border); border-radius: var(--radius-card);
-    background: radial-gradient(90% 140% at 0% 0%, var(--accent-wash), transparent 62%), var(--surface); box-shadow: 0 24px 60px -36px var(--accent-glow); }
+    background: var(--surface); }
   .won .label { gap: 10px; min-height: 56px; font-size: var(--t-h3); font-weight: 600; letter-spacing: -.015em; text-transform: none; color: var(--text); }
   .won .label :global(svg) { box-sizing: content-box; padding: 5px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
   .won .rows { border-top: 0; }
@@ -540,7 +532,6 @@
     @keyframes fade { from { opacity: 0; } }
   }
   :global(html[data-motion='reduce']) .won :is(.label :global(svg), .rows li, .sub, .actions) { animation: none; }
-  :global(html[data-motion='reduce']) .ring { transition: none; }
   :global(html[data-motion='reduce']) .stamp { animation: none; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .stamp { animation: none; } }
 </style>

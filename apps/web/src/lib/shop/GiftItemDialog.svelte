@@ -12,7 +12,7 @@
   import { buy } from './checkout.svelte';
   import { closeGift, giftFor } from './gift-item.svelte';
   import ItemThumb from './ItemThumb.svelte';
-  import { contentsText, price } from './shop';
+  import { price } from './shop';
 
   let { meId }: { meId: string | null } = $props();
 
@@ -63,7 +63,7 @@
   {#if item}
     <div class="what" id="gift-item-what">
       <ItemThumb badges={item.badges} paints={item.paints} />
-      <p class="nm"><bdi>{clean(item.name)}</bdi><span class="sub">{contentsText(item)}</span></p>
+      <p class="nm"><bdi>{clean(item.name)}</bdi></p>
       <p class="price">{price(item.priceCents, item.currency)}</p>
     </div>
     <RecipientPicker bind:value={to} bind:query {meId} disabled={busy} error={problem} onescape={() => dialog?.requestClose()} />
@@ -79,8 +79,7 @@
   p { margin: 0; }
   .what { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--bg); }
   .nm { flex: 1; min-width: 0; display: grid; font-size: var(--t-ui); font-weight: 600; line-height: 1.3; }
-  .nm bdi, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sub { font-size: var(--t-fine); font-weight: 400; color: var(--muted); }
+  .nm bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .price { flex: none; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
   :global(.ui-dialog.gift-item .body) { display: grid; gap: 16px; }
 </style>

@@ -395,6 +395,19 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
         .await
         .map_err(db_error)?;
     let lists = hub_lists(state, &mut conn, months, reached_step, next_step).await?;
+    let now = Utc::now();
+    let next_step_at = next_step
+        .filter(|_| subscribed)
+        .map(|s| time(now + chrono::Duration::seconds(step_left(s, seconds))));
+    let reached_pending = match reached_step {
+        Some(s) => {
+            let rows = db::list(&mut conn).await.map_err(db_error)?;
+            db::missing_grants(&mut conn, caller.account_id, &step_rewards(&rows, s, now))
+                .await
+                .map_err(db_error)?
+        }
+        None => 0,
+    };
     Ok(SubscriberProgress {
         subscribed,
         months,
@@ -409,7 +422,16 @@ pub async fn progress(state: &AppState, caller: &Caller) -> ApiResult<Subscriber
         reached_step,
         reached_cosmetics: lists.reached,
         next_cosmetics: lists.next,
+        next_step_at,
+        reached_pending,
+        next_run_at: time(db::next_slot(now)),
     })
+}
+
+/// Seconds of subscribed time still needed to reach `step` while a period runs (the running
+/// period's month counts, as [`db::reward_months`] does); 0 once it is reached.
+pub fn step_left(step: u32, seconds: i64) -> i64 {
+    (i64::from(step.saturating_sub(1)) * db::MONTH_SECONDS - seconds.max(0)).max(0)
 }
 
 /// The launched rewards of one month step, among those still giving at `now`.
@@ -1095,6 +1117,19 @@ mod tests {
             replaceable(&ends_first, 3, later_start, start),
             "running now, ends before the new start: kept as it is"
         );
+    }
+
+    #[test]
+    fn time_left_to_a_step_counts_the_running_month() {
+        let day = 86_400;
+        // Month 2 starts after 30 days of time: 5 days in, 25 days are left.
+        assert_eq!(step_left(2, 5 * day), 25 * day);
+        assert_eq!(step_left(2, 30 * day), 0);
+        assert_eq!(step_left(2, 40 * day), 0);
+        // Month 1 (and 0, every subscriber) is reached by subscribing.
+        assert_eq!(step_left(1, 0), 0);
+        assert_eq!(step_left(0, 0), 0);
+        assert_eq!(step_left(3, -5), 60 * day);
     }
 
     #[test]

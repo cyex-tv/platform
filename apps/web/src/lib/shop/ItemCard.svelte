@@ -7,13 +7,14 @@
   // of Buy; signed out, Buy and the gift ask to sign in and come back to the item.
   import IconButton from '$lib/components/IconButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import LocalTime from '$lib/components/LocalTime.svelte';
   import { clean } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
   import { notify } from '$lib/tool/notices.svelte';
   import { buy, flow } from './checkout.svelte';
   import { openGift } from './gift-item.svelte';
   import ItemStage from './ItemStage.svelte';
-  import { contentsText, kindText, price, saleEndText, stockText } from './shop';
+  import { price, saleEnd, stockText } from './shop';
 
   type Props = {
     item: ShopItemFieldsFragment;
@@ -26,7 +27,7 @@
   let { item, name, signedIn, current = false, onopen }: Props = $props();
 
   const stock = $derived(stockText(item));
-  const ends = $derived(saleEndText(item));
+  const ends = $derived(saleEnd(item));
   const soldOut = $derived(item.stockLeft === 0);
   const starting = $derived(flow.phase === 'starting' && flow.purchase?.itemId === item.id && !flow.purchase.gift);
   const label = $derived(clean(item.name));
@@ -46,11 +47,13 @@
       <span class="nm">{#if current}<Icon name="check" size={13} stroke={2.6} />{/if}<bdi>{label}</bdi></span>
       <span class="price">{price(item.priceCents, item.currency)}</span>
     </span>
-    <span class="facts">
-      <span class="kind">{kindText(item)}</span><span class="dot" aria-hidden="true">·</span><span>{contentsText(item)}</span>
-      {#if stock && !soldOut}<span class="dot" aria-hidden="true">·</span><span class="mono" class:low={(item.stockLeft ?? 99) <= 10}>{stock}</span>{/if}
-      {#if ends}<span class="dot" aria-hidden="true">·</span><span class="mono">{ends}</span>{/if}
-    </span>
+    {#if (stock && !soldOut) || ends}
+      <span class="facts">
+        {#if stock && !soldOut}<span class="mono" class:low={(item.stockLeft ?? 99) <= 10}>{stock}</span>{/if}
+        {#if stock && !soldOut && ends}<span class="dot" aria-hidden="true">·</span>{/if}
+        {#if ends}<span class="mono">{ends.label} <LocalTime iso={ends.at} /></span>{/if}
+      </span>
+    {/if}
   </a>
   <div class="acts">
     {#if !signedIn}
@@ -82,7 +85,6 @@
   .on .nm { font-weight: 700; }
   .price { flex: none; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
   .facts { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 2px 6px; min-width: 0; padding: 2px 16px 12px; font-size: var(--t-fine); color: var(--muted); }
-  .kind { color: var(--text); font-weight: 600; }
   .dot { color: var(--dim); }
   .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--dim); }
   .low { color: var(--text); font-weight: 600; }

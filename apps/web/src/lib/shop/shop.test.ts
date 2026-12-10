@@ -154,8 +154,8 @@ describe('items', () => {
     expect(stockText({ stockLeft: 0 })).toBe('Sold out');
     expect(stockText({ stockLeft: 1234 })).toBe('1.234 left');
     expect(saleEndText({ activeTo: null }, now)).toBeNull();
-    expect(saleEndText({ activeTo: '2027-01-15T12:00:00Z' }, now)).toMatch(/^Available until 2027\/01\/1[56]$/);
-    expect(saleEndText({ activeTo: '2026-11-01T12:00:00Z' }, now)).toMatch(/^Ended 2026\/11\/0[12]$/);
+    expect(saleEndText({ activeTo: '2027-01-15T12:00:00Z' }, now)).toMatch(/^Available until 2027\/01\/1[56] \d\d:\d\d$/);
+    expect(saleEndText({ activeTo: '2026-11-01T12:00:00Z' }, now)).toMatch(/^Ended 2026\/11\/0[12] \d\d:\d\d$/);
   });
   it('round-trips the local date-time field', () => {
     expect(toLocalInput(null)).toBe('');

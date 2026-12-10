@@ -3,7 +3,7 @@
 // as. Nothing here talks to the network.
 import { ApiError } from '$lib/api';
 import { COPY, unreachableMessage } from '$lib/components/problem';
-import { count, date } from '$lib/format';
+import { count, dateTime } from '$lib/format';
 
 const SYMBOL: Record<string, string> = { EUR: '€', USD: '$', GBP: '£' };
 
@@ -273,10 +273,16 @@ export function stockText(i: Pick<Timed, 'stockLeft'>): string | null {
   return i.stockLeft === 0 ? 'Sold out' : `${count(i.stockLeft)} left`;
 }
 
-/** `Available until 2026/12/01`, or null without an end. */
-export function saleEndText(i: Pick<Timed, 'activeTo'>, now = Date.now()): string | null {
+/** When the sale ends: `Available until` (or `Ended`) and the moment, shown in the reader's local time; null without an end. */
+export function saleEnd(i: Pick<Timed, 'activeTo'>, now = Date.now()): { label: string; at: string } | null {
   if (!i.activeTo) return null;
-  return Date.parse(i.activeTo) <= now ? `Ended ${date(i.activeTo)}` : `Available until ${date(i.activeTo)}`;
+  return { label: Date.parse(i.activeTo) <= now ? 'Ended' : 'Available until', at: i.activeTo };
+}
+
+/** `Available until 2026/12/01 23:59` in the reader's time zone, or null without an end. */
+export function saleEndText(i: Pick<Timed, 'activeTo'>, now = Date.now()): string | null {
+  const e = saleEnd(i, now);
+  return e && `${e.label} ${dateTime(e.at)}`;
 }
 
 /** What an item holds, for its card and panel: `1 badge and 2 paints`, `3 paints`, `Nothing yet`. */
