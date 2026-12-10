@@ -55,9 +55,8 @@
   li { display: grid; min-width: 0; }
   .box { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); min-width: 0; min-height: 232px; border: 1px solid var(--border); border-radius: var(--radius-card);
     background: var(--surface); color: var(--text); text-decoration: none; overflow: hidden; transition: border-color var(--fast), background-color var(--fast); }
-  /* The stage: the piece on the page's ground, under a soft pool of the accent's light. */
-  .stage { position: relative; display: block; min-height: 200px; border-right: 1px solid var(--border);
-    background: radial-gradient(60% 55% at 50% 52%, var(--accent-wash), transparent 70%), var(--bg); }
+  /* The stage: the piece on the page's flat ground. */
+  .stage { position: relative; display: block; min-height: 200px; border-right: 1px solid var(--border); background: var(--bg); }
   .text { display: grid; align-content: center; gap: 6px; padding: 24px 24px 22px; }
   .t { font-size: var(--t-h3); font-weight: 600; letter-spacing: -.015em; line-height: 1.3; text-wrap: balance; }
   .d { font-size: var(--t-small); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
@@ -67,7 +66,7 @@
   .meter { display: grid; gap: 6px; margin-top: 8px; }
   .track { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
   /* At least a sliver, so the start of the meter is never an empty track. */
-  .fill { position: absolute; inset: 0 auto 0 0; width: max(6px, calc(var(--f) * 100%)); border-radius: inherit; background: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
+  .fill { position: absolute; inset: 0 auto 0 0; width: max(6px, calc(var(--f) * 100%)); border-radius: inherit; background: var(--accent); }
   .ends { display: flex; justify-content: space-between; gap: 8px; font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
 
   .box:active { transform: scale(.99); }

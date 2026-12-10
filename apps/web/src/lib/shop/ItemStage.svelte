@@ -38,13 +38,13 @@
 </div>
 
 <style>
-  /* The page's own ground with a pool of the accent's light behind the item. */
+  /* A raised flat step (height as a colour, no light behind it): the item stands on it, and stands out by its size. */
   .stage { position: relative; display: grid; justify-items: center; align-content: center; gap: 14px; min-width: 0; overflow: hidden; padding: 20px 16px;
-    background: radial-gradient(60% 70% at 50% 40%, var(--accent-wash), transparent 75%), var(--bg); }
+    background: var(--elevated); }
   .card { height: 184px; gap: 12px; }
   .hero { min-height: 280px; gap: 16px; padding: 28px 20px 22px; }
   /* The large renders: badges in a row, each paint on its own line, centred together. */
-  .large { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 24px; max-width: 100%; min-width: 0; }
+  .large { transition: transform var(--dur-move) var(--ease); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 24px; max-width: 100%; min-width: 0; }
   .badges { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; }
   .paint { display: flex; justify-content: center; max-width: 100%; min-width: 0; font-weight: 700; letter-spacing: -.015em; line-height: 1.15; }
   .hero .badges + .paint, .hero .paint + .paint { flex-basis: 100%; }

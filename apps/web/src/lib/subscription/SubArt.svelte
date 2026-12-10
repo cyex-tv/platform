@@ -6,7 +6,7 @@
   // and phones (under 720px) keep the fallback too: a plate with the icon, drawn in CSS, lighter
   // under reduced motion, so neither loads three.js.
   // `level` and `burst` reach the live piece: how brightly its neon burns, and a success (a new value
-  // each time; the fallback plate answers with a short glow instead).
+  // each time; the fallback plate answers with a short ring instead).
   import { onMount } from 'svelte';
   import Icon, { type IconName } from '$lib/components/Icon.svelte';
   import { capable, motionReduced, readEnv } from '$lib/home/capable';
@@ -105,17 +105,14 @@
 <style>
   .art { position: relative; width: 100%; height: 100%; pointer-events: none; contain: strict; }
   .fb { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity .4s var(--ease); }
-  /* The fallback: a raised plate with the icon lit in the accent's text colour, on a soft glow. */
+  /* The fallback: a raised plate with the icon in the accent's text colour; flat, no glow round it. */
   .plate { display: grid; place-items: center; width: min(var(--s), 72%); aspect-ratio: 1; border: 1px solid var(--border-strong); border-radius: 22%;
-    background: linear-gradient(160deg, var(--elevated-2), var(--surface) 70%); color: var(--accent-text);
-    box-shadow: 0 0 0 6px var(--accent-wash), 0 18px 40px -18px var(--accent-glow), inset 0 1px 0 var(--border-strong); }
-  .plate.lit { animation: lit 1.2s var(--ease) both; }
-  @keyframes lit { from { box-shadow: 0 0 0 14px var(--accent-dim), 0 0 60px 0 var(--accent-glow), inset 0 1px 0 var(--border-strong); } }
-  /* Reduced motion: the plate alone, flatter and without the glow round it. */
-  :global(html[data-motion='reduce']) .plate { box-shadow: inset 0 1px 0 var(--border-strong); background: var(--surface); }
-  :global(html[data-motion='reduce']) .plate.lit { animation: none; box-shadow: 0 0 0 10px var(--accent-dim), 0 0 48px 0 var(--accent-glow); }
-  @media (prefers-reduced-motion: reduce) { .plate { box-shadow: inset 0 1px 0 var(--border-strong); background: var(--surface); } }
-  @media (prefers-reduced-motion: reduce) { .plate.lit { animation: none; box-shadow: 0 0 0 10px var(--accent-dim), 0 0 48px 0 var(--accent-glow); } }
+    background: var(--elevated); color: var(--accent-text); box-shadow: inset 0 1px 0 var(--border-strong); }
+  /* A tap answers with a ring in the accent that settles back (a hairline, not a blur). */
+  .plate.lit { animation: lit .6s var(--ease) both; }
+  @keyframes lit { from { box-shadow: 0 0 0 6px var(--accent-dim), inset 0 1px 0 var(--border-strong); } }
+  :global(html[data-motion='reduce']) .plate.lit { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .plate.lit { animation: none; } }
   canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; transition: opacity .6s var(--ease); }
   .live canvas { opacity: 1; }
   .live .fb { opacity: 0; }

@@ -92,5 +92,7 @@
   .own :global(svg) { color: var(--accent-text); }
   @media (hover: hover) {
     .hit:hover { background: var(--row-hover); }
+    /* The item leans in a little under the pointer: the card answers without a light behind it. */
+    .hit:hover :global(.large) { transform: scale(1.05); }
   }
 </style>
