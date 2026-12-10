@@ -1,0 +1,86 @@
+<script lang="ts">
+  // Gift one shop item: the item with its price, who gets it (RecipientPicker: the people search,
+  // as for gifting a subscription), then Polar's checkout. Opened by any gift button on the shop
+  // (giftFor); it closes when the payment window opens, which a modal would hide, and the shop page
+  // shows the progress (CheckoutStatus). Closing with someone picked or typed asks first.
+  import { tick } from 'svelte';
+  import Dialog from '$lib/components/Dialog.svelte';
+  import { clean } from '$lib/format';
+  import type { Platform } from '$lib/gql/graphql';
+  import { notify } from '$lib/tool/notices.svelte';
+  import RecipientPicker, { type Picked } from '$lib/subscription/RecipientPicker.svelte';
+  import { buy } from './checkout.svelte';
+  import { closeGift, giftFor } from './gift-item.svelte';
+  import ItemThumb from './ItemThumb.svelte';
+  import { contentsText, price } from './shop';
+
+  let { meId }: { meId: string | null } = $props();
+
+  let dialog = $state<Dialog>();
+  let to = $state<Picked | null>(null);
+  let query = $state('');
+  let problem = $state<string | null>(null);
+  let busy = $state(false);
+
+  const item = $derived(giftFor.item);
+
+  $effect(() => {
+    if (item && !dialog?.isOpen()) {
+      to = null;
+      query = '';
+      problem = null;
+      void tick().then(() => {
+        if (!giftFor.item || dialog?.isOpen()) return;
+        dialog?.open();
+        dialog?.element().querySelector<HTMLElement>('[role="combobox"]')?.focus();
+      });
+    }
+  });
+  $effect(() => {
+    if (to) problem = null;
+  });
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!item || busy) return;
+    problem = null;
+    if (!to) {
+      problem = 'Pick who gets the gift.';
+      dialog?.element().querySelector<HTMLElement>('[role="combobox"]')?.focus();
+      return;
+    }
+    busy = true;
+    const gift = { platform: to.platform as Platform, login: to.login };
+    const said = await buy({ itemId: item.id, itemName: item.name, gift, to: to.displayName });
+    busy = false;
+    if (!said) return dialog?.close();
+    if (dialog?.isOpen()) problem = said;
+    else notify(said, true);
+  }
+</script>
+
+<Dialog bind:this={dialog} title="Send as a gift" class="gift-item" guard={!!to || !!query.trim()} {busy} onsubmit={submit} onclose={closeGift} describedby="gift-item-what">
+  {#if item}
+    <div class="what" id="gift-item-what">
+      <ItemThumb badges={item.badges} paints={item.paints} />
+      <p class="nm"><bdi>{clean(item.name)}</bdi><span class="sub">{contentsText(item)}</span></p>
+      <p class="price">{price(item.priceCents, item.currency)}</p>
+    </div>
+    <RecipientPicker bind:value={to} bind:query {meId} disabled={busy} error={problem} onescape={() => dialog?.requestClose()} />
+    <p class="ui-hint">It goes straight to their cosmetics once the payment is confirmed. They need to have signed in to cyex.tv once.</p>
+  {/if}
+  {#snippet footer()}
+    <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => dialog?.close()}>Cancel</button>
+    <button class="ui-btn primary" type="submit" disabled={busy || !item?.available}>{busy ? 'Starting…' : item ? `Give for ${price(item.priceCents, item.currency)}` : 'Give'}</button>
+  {/snippet}
+</Dialog>
+
+<style>
+  p { margin: 0; }
+  .what { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--bg); }
+  .nm { flex: 1; min-width: 0; display: grid; font-size: var(--t-ui); font-weight: 600; line-height: 1.3; }
+  .nm bdi, .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { font-size: var(--t-fine); font-weight: 400; color: var(--muted); }
+  .price { flex: none; font-family: var(--font-mono); font-size: var(--t-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
+  :global(.ui-dialog.gift-item .body) { display: grid; gap: 16px; }
+</style>

@@ -47,7 +47,7 @@
   @media (hover: hover) and (pointer: fine) { .acts .btn:hover .arrow { transform: translateX(3px); } }
 
   .stage { position: relative; min-height: 268px; border-left: 1px solid var(--border); overflow: hidden;
-    background: radial-gradient(50% 50% at 50% 50%, var(--accent-wash), transparent 72%), var(--bg); }
+    background: var(--bg); }
   .piece { position: absolute; }
   .coin { left: 50%; top: 50%; width: 230px; height: 230px; translate: -50% -50%; }
   @media (max-width: 719.98px) {

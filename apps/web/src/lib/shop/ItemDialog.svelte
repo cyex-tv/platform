@@ -1,47 +1,54 @@
 <script lang="ts">
-  // The item on narrow windows (under 1100px), where the shop has no right panel: ItemBuy in a
+  // The item on narrow windows (under 1100px), where the shop has no right panel: ItemView in a
   // modal dialog. It opens and closes with `item`; every opening starts clean (keyed by the item).
-  // Starting the purchase closes it (Paddle's checkout opens above the page, and a modal would
-  // hide it); the shop page then shows the progress (CheckoutStatus).
+  // Starting a purchase closes it (the payment window opens above the page, and a modal would
+  // hide it); the shop page then shows the progress (CheckoutStatus). The gift button opens the gift
+  // dialog over this one.
   import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
+  import IconButton from '$lib/components/IconButton.svelte';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
-  import ItemBuy from './ItemBuy.svelte';
+  import { flow } from './checkout.svelte';
+  import ItemView from './ItemView.svelte';
 
-  type Props = {
-    item: ShopItemFieldsFragment | null;
-    /** Open on "Gift to someone" (the card's Gift button, or an owned item). */
-    gift?: boolean;
-    name: string;
-    signedIn: boolean;
-    onclose: () => void;
-  };
-  let { item, gift = false, name, signedIn, onclose }: Props = $props();
+  type Props = { item: ShopItemFieldsFragment | null; name: string; signedIn: boolean; onclose: () => void };
+  let { item, name, signedIn, onclose }: Props = $props();
 
   let dialog: Dialog;
-  let buy = $state<ItemBuy>();
+  let view = $state<ItemView>();
+
+  // A gift started from here (the gift dialog over this one): the payment window needs the page.
+  // Only on the change, so an item opened while an earlier purchase still shows as paid stays open.
+  let was = flow.phase;
+  $effect(() => {
+    const now = flow.phase;
+    const started = (was === 'idle' || was === 'starting' || was === 'failed' || was === 'cancelled') && now !== was && now !== 'idle' && now !== 'failed' && now !== 'starting';
+    was = now;
+    if (started && dialog.isOpen()) dialog.close();
+  });
 
   $effect(() => {
     if (item && !dialog.isOpen()) {
-      // The form is drawn for this item on the next tick; opening after it lets focus land on the
-      // first control (who gets it, or the login for a gift), not the dialog itself.
       tick().then(() => {
         if (!item || dialog.isOpen()) return;
         dialog.open();
-        buy?.focusStart();
+        view?.focusStart();
       });
     } else if (!item && dialog.isOpen()) dialog.close();
   });
 </script>
 
-<Dialog wide bare class="shop-item" bind:this={dialog} titleId="shop-item-title" guard={!!buy?.dirty()} {onclose}>
+<Dialog wide bare class="shop-item" bind:this={dialog} titleId="shop-item-title" {onclose}>
   {#if item}
-    {#key `${item.id}:${gift}`}
-      <ItemBuy bind:this={buy} {item} {gift} {name} {signedIn} onclose={() => dialog.close()} onstarted={() => dialog.close()} showing={() => !!dialog?.isOpen()} />
+    <div class="x"><IconButton icon="x" label="Close" size="s" tip="bottom-end" onclick={() => dialog.close()} /></div>
+    {#key item.id}
+      <ItemView bind:this={view} {item} {name} {signedIn} onstarted={() => dialog.close()} showing={() => !!dialog?.isOpen()} />
     {/key}
   {/if}
 </Dialog>
 
 <style>
-  :global(.ui-dialog.shop-item form) { max-height: calc(100dvh - 24px); grid-template-rows: minmax(0, 1fr) auto; }
+  :global(.ui-dialog.shop-item) { padding: 0; overflow: hidden; }
+  :global(.ui-dialog.shop-item .view) { max-height: calc(100dvh - 24px); }
+  .x { position: absolute; top: 8px; right: 8px; z-index: 2; }
 </style>

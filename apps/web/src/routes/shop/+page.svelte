@@ -1,13 +1,12 @@
 <script lang="ts">
   import { media, PANEL } from '$lib/media.svelte';
-  // /shop, in the Inspector shape (like a profile): the page head, a kind filter and the grid of
-  // items on the left; on the right a panel that shows how buying works until an item is open,
-  // then that item in full (ItemBuy: on your own name, what it holds, buy it or give it). Each item
-  // is drawn on your own name (or a made-up one signed out) in a contact sheet, under a one-line
-  // toolbar (kinds, order). Public, signed out too. The head is a band: the title and the way to a
-  // code on the left, and on the right a stage where a gift box, a badge and a paint float in 3D at
-  // different depths (SubArt: lazy, capable wide screens only, a lit plate otherwise) over a chat
-  // line drawn with a real item from the shop on your name.
+  // /shop, in the Inspector shape (like a profile): a short title row, the subscription as the
+  // page's main feature (SubscribeBanner), then a kind filter and the grid of items on the left; on
+  // the right a panel that shows how buying works until an item is open, then that item in full
+  // (ItemView: large on your own name, what it holds, Buy and Gift pinned under it). Each item is
+  // drawn on your own name (or a made-up one signed out) in the theme you're in, with Buy and Gift
+  // on its card. Public, signed out too. Gifts (from any card, the panel or the item dialog) go
+  // through the one gift dialog (GiftItemDialog: who gets it, then the payment).
   // The address holds the state: ?item=<id> is the open item (to share, and to come back to after
   // signing in), ?kind= the filter. Under 1100px there is no panel: the item opens in a dialog and
   // the "how it works" panel follows the grid. Paying happens in the payment provider's window; CheckoutStatus
@@ -32,13 +31,12 @@
   import { SHOP_ITEM, SHOP_ITEMS } from '$lib/queries';
   import { flow } from '$lib/shop/checkout.svelte';
   import CheckoutStatus from '$lib/shop/CheckoutStatus.svelte';
-  import ItemBuy from '$lib/shop/ItemBuy.svelte';
+  import GiftItemDialog from '$lib/shop/GiftItemDialog.svelte';
   import ItemCard from '$lib/shop/ItemCard.svelte';
   import ItemDialog from '$lib/shop/ItemDialog.svelte';
+  import ItemView from '$lib/shop/ItemView.svelte';
   import { ofKind, SHOP_KINDS, shopKind, shopSort, sortItems, type ShopKind, type ShopSort } from '$lib/shop/shop';
-  import SubArt from '$lib/subscription/SubArt.svelte';
   import SubscribeBanner from '$lib/subscription/SubscribeBanner.svelte';
-  import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { session } from '$lib/tool/session.svelte';
   import type { PageProps } from './$types';
 
@@ -95,7 +93,6 @@
   // The open item: from the address. A hidden or scheduled item (staff) isn't in the list, so it is asked for.
   const wanted = $derived(page.url.searchParams.get('item'));
   let extra = $state<ShopItemFieldsFragment | null>(null);
-  let giftFirst = $state(false);
   let extraFailed = $state(false);
   const open = $derived(wanted ? (items.find((i) => i.id === wanted) ?? (extra?.id === wanted ? extra : null)) : null);
   $effect(() => {
@@ -117,8 +114,35 @@
   // Wide windows show the item in the right panel; narrow ones in a dialog.
   const wide = $derived(media(PANEL).matches);
 
-  let buyPanel = $state<ItemBuy>();
+  let buyPanel = $state<ItemView>();
   let panel = $state<HTMLElement>();
+  // The panel is as tall as the window below where it starts: under the header once stuck, lower
+  // while the announcement bar above the page is still in view. Its bottom (the item's Buy and Gift)
+  // then never sits below the window. Set only when it changes, so a stuck panel costs nothing on scroll.
+  $effect(() => {
+    const el = panel;
+    if (!el) return;
+    let raf = 0;
+    let last = -1;
+    const fit = () => {
+      raf = 0;
+      const h = Math.max(0, Math.round(window.innerHeight - Math.max(0, el.getBoundingClientRect().top)));
+      if (h === last) return;
+      last = h;
+      el.style.setProperty('--panel-h', `${h}px`);
+    };
+    const ask = () => {
+      if (!raf) raf = requestAnimationFrame(fit);
+    };
+    fit();
+    window.addEventListener('scroll', ask, { passive: true });
+    window.addEventListener('resize', ask);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', ask);
+      window.removeEventListener('resize', ask);
+    };
+  });
   // Where focus goes back to when the panel closes: the card the item was opened from.
   let from: string | null = null;
 
@@ -129,8 +153,7 @@
     return u.pathname + u.search;
   }
 
-  async function show(item: ShopItemFieldsFragment, gift: boolean) {
-    giftFirst = gift;
+  async function show(item: ShopItemFieldsFragment) {
     from = item.id;
     await goto(itemHref(item.id), { noScroll: true, keepFocus: true });
     if (!wide) return;
@@ -149,14 +172,14 @@
   }
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape' || !wide || !open || e.defaultPrevented) return;
+    // Escape in a dialog over the page (the gift) is the dialog's: the panel stays.
+    if (document.querySelector('dialog[open]')) return;
     // Escape inside a field of the panel or anywhere on the page closes the panel (no menu is open here).
     e.preventDefault();
     closePanel();
   }
 
   const failed = $derived(data.error && !items.length);
-  // The head's chat line: the first item with a paint (else a badge), drawn on your name.
-  const featured = $derived(items.find((i) => i.paints.length && i.stockLeft !== 0) ?? items.find((i) => i.badges.length) ?? null);
   const panelItem = $derived(wide ? open : null);
 </script>
 
@@ -198,16 +221,11 @@
       <div class="hcopy">
         <h1 class="title">Shop</h1>
         <p class="line">Chat badges and name paints for Twitch and Kick. Buy for yourself or send as a gift.</p>
+      </div>
+      <nav class="hlinks" aria-label="Shop">
         <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
-      </div>
-      <div class="stage" aria-hidden="true">
-        <div class="piece p-gift"><SubArt kind="gift" icon="gift" iconSize={30} /></div>
-        <div class="piece p-badge"><SubArt kind="badge" icon="badge" iconSize={20} /></div>
-        <div class="piece p-paint"><SubArt kind="paint" icon="brush" iconSize={20} /></div>
-        {#if featured}
-          <p class="preview"><PaintedName {name} paint={featured.paints[0] ?? null} badge={featured.badges[0] ?? null} /><span class="msg">: hi chat</span></p>
-        {/if}
-      </div>
+        {#if me}<a class="btn btn-s" href="/me/settings/billing"><Icon name="list" size={15} />Your orders</a>{/if}
+      </nav>
     </header>
 
     <CheckoutStatus />
@@ -250,7 +268,7 @@
       {#if shown.length}
         <ul class="sheet" aria-label="Shop items">
           {#each shown as item (item.id)}
-            <ItemCard {item} {name} current={!!panelItem && panelItem.id === item.id} onopen={show} />
+            <ItemCard {item} {name} signedIn={!!me} current={!!panelItem && panelItem.id === item.id} onopen={show} />
           {/each}
         </ul>
       {:else}
@@ -269,21 +287,22 @@
         <h2 class="label">Item</h2>
         <IconButton icon="x" label="Close" size="s" tip="bottom-end" onclick={closePanel} />
       </div>
-      {#key `${panelItem.id}:${giftFirst}`}
-        <ItemBuy bind:this={buyPanel} item={panelItem} gift={giftFirst} {name} signedIn={!!me} variant="panel" headingId="shop-panel-title"
-          onclose={closePanel} onstarted={closed} showing={() => !!wide && page.url.searchParams.get('item') === panelItem?.id} />
+      {#key panelItem.id}
+        <ItemView bind:this={buyPanel} item={panelItem} {name} signedIn={!!me} variant="panel" headingId="shop-panel-title"
+          onstarted={closed} showing={() => !!wide && page.url.searchParams.get('item') === panelItem?.id} />
       {/key}
     {:else}
       <div class="ip-head"><h2 class="label">About the shop</h2></div>
       <div class="ip-body">
         {@render about()}
-        <p class="pick">Select an item to preview it with your name in both themes and in chat.</p>
+        <p class="pick">Select an item to see it on your name and what it holds.</p>
       </div>
     {/if}
   </aside>
 </div>
 
-<ItemDialog item={wide ? null : open} gift={giftFirst} {name} signedIn={!!me} onclose={closed} />
+<ItemDialog item={wide ? null : open} {name} signedIn={!!me} onclose={closed} />
+<GiftItemDialog meId={me?.id ?? null} />
 
 <style>
   p { margin: 0; }
@@ -291,36 +310,13 @@
      flush, its own ground, sticky). */
   .shop { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 24px; align-items: start; }
   .main { min-width: 0; padding-bottom: 48px; }
-  /* The head band: the copy, and a stage of floating cosmetics on a pool of the accent's light that
-     runs out to the band's right edge. Fixed heights, so nothing moves when the 3D arrives. */
-  .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 46%); align-items: stretch; min-height: 268px; margin: var(--rail-gap) 0 20px;
-    border-bottom: 1px solid var(--border); }
-  .hcopy { display: grid; align-content: center; justify-items: start; gap: 10px; min-width: 0; padding: 12px 24px 28px 0; }
+  /* The title row: the title and its line on the left, the ways to a code and your orders on the right. */
+  .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin: var(--rail-gap) 0 20px; }
+  .hcopy { display: grid; gap: 6px; min-width: 0; }
   .title { margin: 0; font-size: var(--t-h2-band); font-weight: 600; line-height: 1.05; letter-spacing: -.035em; }
-  .line { max-width: 46ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
-  .hcopy .btn { margin-top: 6px; }
-  .hcopy .btn :global(svg) { color: var(--muted); }
-  /* The three pieces sit in a row, sized from the stage's width (cqi), so they never run into
-     each other however narrow the stage gets; the gift in the middle, the other two a little higher. */
-  .stage { position: relative; container-type: inline-size; display: flex; align-items: center; justify-content: center; gap: 2cqi; min-height: 268px; padding-bottom: 54px; overflow: hidden;
-    background: radial-gradient(46% 60% at 52% 46%, var(--accent-wash), transparent 72%); }
-  .piece { position: relative; flex: none; }
-  .p-gift { order: 2; width: clamp(110px, 40cqi, 180px); aspect-ratio: 1; }
-  .p-badge { order: 1; width: clamp(52px, 22cqi, 96px); aspect-ratio: 1; translate: 0 -24%; opacity: .85; }
-  .p-paint { order: 3; width: clamp(68px, 28cqi, 124px); aspect-ratio: 124 / 96; translate: 0 -14%; opacity: .9; }
-  /* A real item on your name, as chat shows it: a mount at the stage's foot. */
-  .preview { position: absolute; left: 50%; bottom: 18px; translate: -50% 0; display: inline-flex; align-items: center; max-width: calc(100% - 32px); padding: 8px 14px;
-    border: 1px solid var(--border); border-radius: var(--radius-btn); background: var(--surface); box-shadow: var(--shadow); font-size: var(--t-small); font-weight: 700; white-space: nowrap; overflow: hidden; }
-  .preview .msg { font-weight: 400; color: var(--text); }
-  @media (max-width: 719.98px) {
-    .head { grid-template-columns: minmax(0, 1fr); min-height: 0; }
-    .stage { order: -1; min-height: 168px; padding-bottom: 40px; border-bottom: 1px solid var(--border); }
-    .hcopy { padding: 16px 0 20px; }
-    .p-gift { width: 120px; }
-    .p-badge { width: 64px; }
-    .p-paint { width: 84px; }
-    .preview { bottom: 10px; }
-  }
+  .line { max-width: 52ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+  .hlinks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hlinks .btn :global(svg) { color: var(--muted); }
 
   /* The toolbar: one line, a hairline under it, flush with the sheet. */
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border-top: 1px solid var(--border); }
@@ -338,13 +334,16 @@
   .sort { margin-left: auto; flex: none; }
 
   /* The contact sheet: cells share hairlines, no gaps, no rounded frame. */
-  .sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  .sheet { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
 
-  .panel { position: sticky; top: var(--top-h); height: calc(100svh - var(--top-h)); overflow-y: auto; overscroll-behavior: contain;
-    margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface);
-    }
-  .ip-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 8px 0 16px;
+  /* The panel fills what of the window is left under the header (and under the announcement bar
+     while it is in view: --panel-h, kept by the page), so the item's actions pinned at its bottom
+     are always on screen. */
+  .panel { position: sticky; top: var(--top-h); display: flex; flex-direction: column; height: var(--panel-h, calc(100svh - var(--top-h))); overflow-y: auto; overscroll-behavior: contain;
+    margin-right: calc(-1 * var(--page-pad)); border-left: 1px solid var(--border); background: var(--surface); }
+  .panel > :global(.view) { flex: 1 0 auto; }
+  .ip-head { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 48px; padding: 0 8px 0 16px;
     border-bottom: 1px solid var(--border); background: var(--surface); }
   .ip-body { display: grid; gap: 4px; padding: 8px 16px 16px; }
   .label { margin: 0; font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
