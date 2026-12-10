@@ -15,7 +15,6 @@ import {
   BoxGeometry,
   CatmullRomCurve3,
   Color,
-  DataTexture,
   DirectionalLight,
   DoubleSide,
   ExtrudeGeometry,
@@ -31,8 +30,6 @@ import {
   Scene,
   Shape,
   SphereGeometry,
-  Sprite,
-  SpriteMaterial,
   SRGBColorSpace,
   TubeGeometry,
   Vector3,
@@ -122,22 +119,6 @@ function tube(pts: readonly P3[], radius: number, closed: boolean, sharp = true)
   return new TubeGeometry(curve, Math.max(64, pts.length * (sharp ? 24 : 4)), radius, 10, closed);
 }
 
-/** A soft round light, white with the light in its alpha. */
-function hazeTexture(n = 64): DataTexture {
-  const data = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const dx = (x + 0.5) / n - 0.5;
-      const dy = (y + 0.5) / n - 0.5;
-      const i = (y * n + x) * 4;
-      data[i] = data[i + 1] = data[i + 2] = 255;
-      data[i + 3] = Math.round(255 * Math.max(0, Math.exp(-(dx * dx + dy * dy) * 14) - 0.03));
-    }
-  const t = new DataTexture(data, n, n);
-  t.needsUpdate = true;
-  return t;
-}
-
 /** What the metal mirrors: a dark room with a key light overhead and uneven strips round it. */
 function studio(): { scene: Scene; dispose: () => void } {
   const scene = new Scene();
@@ -194,7 +175,6 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
   const env = pmrem.fromScene(room.scene, 0.01).texture;
   room.dispose();
   pmrem.dispose();
-  const haze = hazeTexture();
 
   const scene = new Scene();
   scene.environment = env;
@@ -206,7 +186,6 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
   ink.envMap = env;
   const glow = m(new MeshBasicMaterial({ toneMapped: false }));
   const sparkMat = m(new MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false }));
-  const hazeMat = m(new SpriteMaterial({ map: haze, transparent: true, depthWrite: false, toneMapped: false }));
 
   const ambient = new AmbientLight(0xffffff, 0.05);
   const key = new DirectionalLight(0xfff6ec, 1.4);
@@ -230,14 +209,10 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
   box.add(new Mesh(g(tube(ribbonPoints(out, HEIGHT + 0.02, 'z'), 0.05, false)), glow));
   root.add(box);
 
-  // The light inside, on the inner walls and the lid's underside, and its haze over the mouth.
+  // The light inside, on the inner walls and the lid's underside.
   const inner = new PointLight(0xffffff, 0, 0, 2);
   inner.position.set(0, HEIGHT * 0.7, 0);
-  const halo = new Sprite(hazeMat);
-  halo.position.set(0, HEIGHT + 0.2, -0.3);
-  halo.scale.set(3.6, 3.6, 1);
-  halo.renderOrder = -1;
-  root.add(inner, halo);
+  root.add(inner);
 
   // The lid, floating: a slab with the ribbon round it and the bow on top.
   const lid = new Group();
@@ -273,8 +248,6 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
     ambient.intensity = light ? 0.15 : 0.05;
     glow.color.copy(accent).lerp(new Color(0xffffff), light ? 0.1 : 0.3);
     for (const s of sparks) (s.material as MeshBasicMaterial).color.copy(glow.color);
-    hazeMat.color.copy(accent);
-    hazeMat.opacity = light ? 0.24 : 0.5;
     inner.color.copy(accent);
     inner.intensity = light ? 3 : 9;
   }
@@ -361,7 +334,6 @@ export function mountGift(canvas: HTMLCanvasElement, { still = false, onReady, o
       for (const x of geos) x.dispose();
       for (const x of mats) x.dispose();
       env.dispose();
-      haze.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
