@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubBilling, HubProgress, ReceivedGift } from '$lib/queries/subscription';
-import { daysText, giftDays, slotsText, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, monthCosmetics, offerOf, offerPrice, planName, stepProgress, untilText, yearlyDeal } from './hub';
+import { daysText, giftDays, slotsText, giftEndText, giftLength, giftMessage, giftSpan, giftedBy, headline, hubOf, ladder, money, monthCosmetics, offerOf, offerPrice, planName, stepDays, stepProgress, stepTime, untilText, yearlyDeal } from './hub';
 
 const offers = [
   { plan: 'MONTHLY' as const, priceCents: 399, currency: 'USD' },
@@ -20,7 +20,7 @@ const billing = (over: Partial<HubBilling> = {}): HubBilling => ({
   giftOffers: [{ kind: 'MONTH', months: 1, days: 30, priceCents: 399, currency: 'USD' }],
   ...over,
 });
-const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], ...over });
+const progress = (over: Partial<HubProgress> = {}): HubProgress => ({ subscribed: false, months: 0, steps: [0, 3, 6], nextStep: 3, totalDays: 0, currentCosmetics: [], reachedStep: null, reachedCosmetics: [], nextCosmetics: [], nextStepAt: null, reachedPending: 0, nextRunAt: '2026-12-10T11:00:00Z', ...over });
 const gift = (state: ReceivedGift['state'], over: Partial<ReceivedGift> = {}): ReceivedGift => ({
   id: 'g' + Math.random(),
   kind: 'MONTH',
@@ -223,5 +223,30 @@ describe('the emote slots line', () => {
     expect(slotsText({ unlocked: 1100, max: 2500, next: 1150, nextAt })).toBe('1.100 · 1.150 on 2027/01/12');
     expect(slotsText({ unlocked: 1100, max: 2500, next: 1150, nextAt: null })).toBe('1.100');
     expect(slotsText({ unlocked: 2500, max: 2500, next: null, nextAt: null })).toBe('2.500, the most');
+  });
+});
+
+describe('stepTime: the way to the next step in days', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const day = 86_400_000;
+  it('counts a step as its months less one, the running month included', () => {
+    expect(stepDays(0)).toBe(0);
+    expect(stepDays(1)).toBe(0);
+    expect(stepDays(2)).toBe(30);
+    expect(stepDays(6)).toBe(150);
+  });
+  it('takes the days left from when the running period reaches the step', () => {
+    const at = new Date(now + 25 * day - 3_600_000).toISOString();
+    expect(stepTime(progress({ subscribed: true, reachedStep: 1, nextStep: 2, totalDays: 5, nextStepAt: at }), now)).toEqual({ left: 25, span: 30, done: 5, due: false });
+  });
+  it('says the step is due once its time has passed (the next run gives it)', () => {
+    const at = new Date(now - 60_000).toISOString();
+    expect(stepTime(progress({ subscribed: true, reachedStep: 1, nextStep: 2, totalDays: 30, nextStepAt: at }), now)).toEqual({ left: 0, span: 30, done: 30, due: true });
+  });
+  it('without a running period, counts the days still missing', () => {
+    expect(stepTime(progress({ reachedStep: 3, nextStep: 6, totalDays: 70 }), now)).toEqual({ left: 80, span: 90, done: 10, due: false });
+  });
+  it('has nothing to show once every step is reached', () => {
+    expect(stepTime(progress({ nextStep: null }), now)).toBeNull();
   });
 });

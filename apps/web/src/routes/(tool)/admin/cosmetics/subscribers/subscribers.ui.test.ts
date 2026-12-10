@@ -93,14 +93,14 @@ describe('the ladder', () => {
     expect(within(first).getByRole('link', { name: /Sunset/ }).getAttribute('href')).toBe('/admin/cosmetics/paints?paint=P1');
   });
 
-  it('marks an item kept out of This month’s cosmetics and toggles it', async () => {
+  it('marks an item kept out of Monthly cosmetics and toggles it', async () => {
     render(Page);
     const first = await screen.findByRole('article', { name: 'Every subscriber' });
     // Early is hidden: marked, with the button that shows it again; Sunset is shown, with the one that hides it.
     expect(within(first).getByText('Hidden')).toBeTruthy();
-    const show = within(first).getByRole('button', { name: /^Show in This month’s cosmetics/ });
+    const show = within(first).getByRole('button', { name: /^Show in Monthly cosmetics/ });
     expect(show.getAttribute('aria-pressed')).toBe('true');
-    const hide = within(first).getByRole('button', { name: /^Hide from This month’s cosmetics/ });
+    const hide = within(first).getByRole('button', { name: /^Hide from Monthly cosmetics/ });
     expect(hide.getAttribute('aria-pressed')).toBe('false');
     const user = userEvent.setup();
     await user.click(hide);
@@ -199,7 +199,7 @@ describe('permissions', () => {
     await screen.findByRole('article', { name: '1 month' });
     expect(screen.queryByRole('button', { name: /New step/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /This month’s cosmetics/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Monthly cosmetics/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
     // Live steps can be pushed; the draft and the scheduled one can't (that launches them).
     expect(screen.getAllByRole('button', { name: /^Push now/ })).toHaveLength(2);

@@ -146,6 +146,9 @@ export const HUB_PROGRESS = graphql(`
       nextCosmetics {
         ...HubCosmeticFields
       }
+      nextStepAt
+      reachedPending
+      nextRunAt
     }
   }
 `);

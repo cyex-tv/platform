@@ -94,7 +94,6 @@
         {/if}
       </div>
       <div class="stage" aria-hidden="true">
-        <span class="ring r1"></span><span class="ring r2"></span>
         <div class="piece main"><SubArt kind="coin" icon="star" iconSize={52} /></div>
         <div class="piece sat a"><SubArt kind="badge" icon="badge" iconSize={22} /></div>
         <div class="piece sat b"><SubArt kind="paint" icon="brush" iconSize={20} /></div>
@@ -127,9 +126,10 @@
   .sub { max-width: 1240px; margin: 0 auto; padding: var(--rail-gap) 0 56px; }
 
   /* The head: the copy on the left, and on the right a stage running to the card's edges where the
-     coin floats in a pool of the accent's light, ringed by two hairline orbits, with a badge and a
-     paint further back. */
-  .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 520px); align-items: stretch; min-height: 360px; margin-bottom: 20px;
+     coin floats on the page's flat ground, with a badge and a paint further back. Its divider lines
+     up with the left edge of the cards' second column below (SubscriptionHub: 1.5fr | 1fr, 16px
+     apart; the hero's 1px border taken off its inner width). */
+  .hero { position: relative; display: grid; grid-template-columns: calc((100% - 14px) * .6 + 15px) minmax(0, 1fr); align-items: stretch; min-height: 360px; margin-bottom: 20px;
     border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
   .copy { display: grid; align-content: center; justify-items: start; gap: 10px; min-width: 0; padding: 40px 0 40px 40px; }
   .kicker { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: var(--t-ui); font-weight: 500; color: var(--muted); }
@@ -142,11 +142,7 @@
   .chat .tag { margin-right: 10px; padding-right: 10px; border-right: 1px solid var(--border); font-weight: 500; color: var(--dim); }
   .chat .msg { font-weight: 400; color: var(--text); }
 
-  .stage { position: relative; min-height: 360px; border-left: 1px solid var(--border); overflow: hidden;
-    background: radial-gradient(48% 46% at 50% 50%, var(--accent-wash), transparent 72%), var(--bg); }
-  .ring { position: absolute; left: 50%; top: 50%; border: 1px solid var(--border); border-radius: 50%; translate: -50% -50%; }
-  .r1 { width: 300px; height: 300px; }
-  .r2 { width: 430px; height: 430px; opacity: .5; }
+  .stage { position: relative; min-height: 360px; border-left: 1px solid var(--border); overflow: hidden; background: var(--bg); }
   .piece { position: absolute; }
   .main { left: 50%; top: 50%; width: 280px; height: 280px; translate: -50% -50%; }
   /* Further back: smaller, and a little dimmer. */
@@ -166,8 +162,6 @@
     .copy { padding: 24px 20px 28px; }
     .stage { order: -1; min-height: 220px; border-left: 0; border-bottom: 1px solid var(--border); }
     .main { width: 190px; height: 190px; }
-    .r1 { width: 210px; height: 210px; }
-    .r2 { width: 300px; height: 300px; }
     .a { right: 10%; width: 84px; height: 84px; }
     .b { left: 8%; width: 96px; height: 76px; }
   }

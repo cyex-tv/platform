@@ -2,12 +2,15 @@
   // An item as people will see it, on the buyer's own name and in the theme the page is in now.
   // First each cosmetic on its own, large: a badge by itself, a paint on your name by itself (as
   // the cosmetics preview draws them). Then the preview with your name: the badge in front of the
-  // name in the paint, and (`hero`) the same as a chat line at real chat size. A paint-only item
-  // skips the middle line (its large render is already your name in it). A card shows the first
-  // badge and paint, smaller. Decorative: the caller names the item.
+  // name in the paint, and (`hero`) the same as a chat line at real chat size. What the item lacks
+  // comes from what you wear now: a badge is shown on your name in your own paint (or your role
+  // colour without one), a paint with your own badge in front. A paint-only item skips the middle
+  // line when you wear no badge (its large render is already your name in it). A card shows the
+  // first badge and paint, smaller. Decorative: the caller names the item.
   import BadgeIcon from '$lib/cosmetics/BadgeIcon.svelte';
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
-  import type { Badge, Paint } from '$lib/cosmetics/store.svelte';
+  import { looks, wantLooks, type Badge, type Paint } from '$lib/cosmetics/store.svelte';
+  import { session } from '$lib/tool/session.svelte';
 
   type Props = { badges: Badge[]; paints: Paint[]; name: string; size?: 'card' | 'hero'; dim?: boolean };
   let { badges, paints, name, size = 'card', dim = false }: Props = $props();
@@ -16,8 +19,15 @@
   // A bundle shows every piece in the item view (four of each at most), the first of each on a card.
   const shownBadges = $derived(badges.slice(0, hero ? 4 : 1));
   const shownPaints = $derived(paints.slice(0, hero ? 4 : 1));
-  const badge = $derived(badges[0] ?? null);
-  const paint = $derived(paints[0] ?? null);
+  // Signed in, your look (badge, paint and role colour) fills in what the item doesn't have.
+  const me = $derived(session.me?.id ?? null);
+  $effect(() => {
+    if (me) wantLooks([me]);
+  });
+  const mine = $derived(me ? looks[me] : undefined);
+  const badge = $derived(badges[0] ?? mine?.badge ?? null);
+  const paint = $derived(paints[0] ?? mine?.paint ?? null);
+  const color = $derived(mine?.nameColor ?? null);
   const badgePx = $derived(hero ? (shownBadges.length > 2 ? 64 : 88) : 52);
   const paintPx = $derived(hero ? 34 : 24);
 </script>
@@ -32,9 +42,9 @@
     {/each}
   </div>
   {#if badge}
-    <span class="name"><PaintedName {name} {paint} {badge} badgeSize={hero ? 20 : 18} /></span>
+    <span class="name"><PaintedName {name} {paint} {badge} {color} badgeSize={hero ? 20 : 18} /></span>
   {/if}
-  {#if hero}<span class="chat"><PaintedName {name} {paint} {badge} /><span class="msg">: hi chat</span></span>{/if}
+  {#if hero}<span class="chat"><PaintedName {name} {paint} {badge} {color} /><span class="msg">: hi chat</span></span>{/if}
 </div>
 
 <style>

@@ -194,7 +194,7 @@
       ending = null;
     }
   }
-  // The eye on an item chip: keeps the item out of "This month's cosmetics" on the hub, or shows it again.
+  // The eye on an item chip: keeps the item out of "Monthly cosmetics" on the hub, or shows it again.
   // The reward still gives it. The board is read again, so the chip's marker follows the server.
   let hiding = $state<string | null>(null);
   async function hide(r: Reward, i: Reward['items'][number], hidden: boolean) {

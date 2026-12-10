@@ -1,23 +1,27 @@
 <script lang="ts">
   // The month ladder, two steps only: the one you have (ticked, "You have") with what it gives you
   // now, and the one you are working towards ("Next") with what it will give, and between them the
-  // bar and how many months are left. Wide, the three sit side by side (have, bar, next); narrow,
-  // they stack. Text and a tick carry the state, never colour alone.
+  // bar and how many days are left (counted from the time a running period adds; the step's date in
+  // your own time zone). Once the time is there, the cosmetics come with the next twice-daily run:
+  // then the ladder says when that is, in your local time. Wide, the three sit side by side (have,
+  // bar, next); narrow, they stack. Text and a tick carry the state, never colour alone.
   import Icon from '$lib/components/Icon.svelte';
+  import LocalTime from '$lib/components/LocalTime.svelte';
   import Meter from '$lib/components/Meter.svelte';
   import HubCosmetic from './HubCosmetic.svelte';
   import { count } from '$lib/format';
   import type { HubProgress } from '$lib/queries';
-  import { ladder, type LadderRow } from './hub';
+  import { ladder, stepTime, type LadderRow } from './hub';
 
-  type Progress = Pick<HubProgress, 'months' | 'steps' | 'nextStep' | 'totalDays' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics'>;
+  type Progress = Pick<
+    HubProgress,
+    'subscribed' | 'months' | 'steps' | 'nextStep' | 'totalDays' | 'reachedStep' | 'reachedCosmetics' | 'nextCosmetics' | 'nextStepAt' | 'reachedPending' | 'nextRunAt'
+  >;
   let { progress }: { progress: Progress } = $props();
   const rows = $derived(ladder(progress));
-  const before = $derived(Math.max(0, ...progress.steps.filter((s) => s <= progress.months)));
-  const span = $derived(progress.nextStep == null ? 0 : progress.nextStep - before);
-  // Whole months plus the part month from the days counted so far.
-  const done = $derived(Math.min(span, Math.max(0, progress.months - before) + Math.min(0.99, (progress.totalDays % 30) / 30)));
-  const left = $derived(progress.nextStep == null ? 0 : progress.nextStep - progress.months);
+  const way = $derived(stepTime(progress));
+  // The reached step's cosmetics aren't all given yet: the next run brings them.
+  const pending = $derived(progress.reachedPending > 0);
 </script>
 
 {#snippet row(r: LadderRow)}
@@ -25,7 +29,7 @@
     <p class="hd">
       <span class="mk" aria-hidden="true">{#if r.reached}<Icon name="check" size={13} stroke={2.4} />{/if}</span>
       <span class="lb">{r.label}</span>
-      <span class="st">{r.reached ? 'You have' : 'Next'}</span>
+      <span class="st">{#if r.reached && pending}Arrives <LocalTime iso={progress.nextRunAt} />{:else}{r.reached ? 'You have' : 'Next'}{/if}</span>
     </p>
     {#if r.cosmetics.length}
       <ul class="cos">
@@ -41,13 +45,22 @@
 
 <div class="fit"><div class="ladder" class:done={!rows.next}>
   {@render row(rows.have)}
-  {#if rows.next}
+  {#if rows.next && way}
     <div class="bar">
       <p class="to">
-        <span>{count(left)} {left === 1 ? 'month' : 'months'} to go</span>
-        <span class="n ui-num">{count(progress.months)} of {count(rows.next.months)}</span>
+        {#if way.due}
+          <span>Reached. Arrives with the next run</span>
+          <span class="n ui-num"><LocalTime iso={progress.nextRunAt} /></span>
+        {:else}
+          <span>{count(way.left)} {way.left === 1 ? 'day' : 'days'} to go</span>
+          {#if progress.nextStepAt}
+            <span class="n ui-num">on <LocalTime iso={progress.nextStepAt} withTime={false} /></span>
+          {:else}
+            <span class="n">Counts while you’re subscribed</span>
+          {/if}
+        {/if}
       </p>
-      <Meter used={done} capacity={span} label="Progress to the next step" />
+      <Meter used={way.done} capacity={way.span} label="Progress to the next step" />
     </div>
     {@render row(rows.next)}
   {:else}

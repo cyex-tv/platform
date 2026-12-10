@@ -183,7 +183,7 @@ const stepText = (months: number) => (months <= 0 ? 'Every subscriber' : months 
 const key = (c: Pick<CurrentCosmetic, 'kind' | 'id'>) => `${c.kind}:${c.id}`;
 
 /**
- * "This month's cosmetics": what the every-subscriber reward gives this month (paints, mostly).
+ * "Monthly cosmetics": what the every-subscriber reward gives this month (paints, mostly).
  * The month step's own cosmetics (the streak badge) are left out: the ladder shows them, under
  * the step you have.
  */
@@ -204,6 +204,26 @@ export function ladder(p: Pick<HubProgress, 'nextStep' | 'reachedStep' | 'reache
     have: { months, label: stepText(months), reached: true, cosmetics: p.reachedCosmetics },
     next: p.nextStep == null ? null : { months: p.nextStep, label: stepText(p.nextStep), reached: false, cosmetics: p.nextCosmetics },
   };
+}
+
+const DAY = 86_400_000;
+/** Days of subscribed time a month step needs: step N after N-1 whole months (a running period's month counts). */
+export const stepDays = (step: number) => Math.max(0, step - 1) * 30;
+
+/** The way to the next step in days: how many are left, the span from the reached step, and
+ * whether the time is there already (the cosmetics then come with the next run). Null without a next step. */
+export type StepTime = { left: number; span: number; done: number; due: boolean };
+export function stepTime(
+  p: Pick<HubProgress, 'nextStep' | 'reachedStep' | 'totalDays' | 'nextStepAt'>,
+  now = Date.now(),
+): StepTime | null {
+  if (p.nextStep == null) return null;
+  const from = stepDays(p.reachedStep ?? 0);
+  const span = Math.max(1, stepDays(p.nextStep) - from);
+  const at = p.nextStepAt ? Date.parse(p.nextStepAt) : NaN;
+  // While a period runs the API says when the step comes; without one, the days still missing.
+  const left = Number.isFinite(at) ? Math.max(0, Math.ceil((at - now) / DAY)) : Math.max(0, stepDays(p.nextStep) - p.totalDays);
+  return { left, span, done: Math.min(span, Math.max(0, span - left)), due: Number.isFinite(at) && at <= now };
 }
 
 /** 0..1 progress from the last reached step to the next one (1 when there is no next). */

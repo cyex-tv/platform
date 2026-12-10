@@ -7710,6 +7710,19 @@ type SubscriberProgress {
 	The cosmetics of `nextStep`, items kept out of the hub left out.
 	"""
 	nextCosmetics: [SubscriberRewardItem!]!
+	"""
+	When the subscribed time reaches `nextStep` if the running period goes on (RFC 3339); null
+	without a running period or a next step.
+	"""
+	nextStepAt: String
+	"""
+	Cosmetics of `reachedStep` the account doesn't hold yet: the next run gives them.
+	"""
+	reachedPending: Int!
+	"""
+	The next scheduled reward run (00:00 or 12:00 Europe/Berlin), RFC 3339.
+	"""
+	nextRunAt: String!
 }
 
 """

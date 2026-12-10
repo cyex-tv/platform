@@ -677,6 +677,16 @@ pub struct SubscriberProgress {
     /// The cosmetics of `nextStep`, items kept out of the hub left out.
     #[serde(default)]
     pub next_cosmetics: Vec<SubscriberRewardItem>,
+    /// When the subscribed time reaches `nextStep` if the running period goes on (RFC 3339); null
+    /// without a running period or a next step.
+    #[serde(default)]
+    pub next_step_at: Option<String>,
+    /// Cosmetics of `reachedStep` the account doesn't hold yet: the next run gives them.
+    #[serde(default)]
+    pub reached_pending: u32,
+    /// The next scheduled reward run (00:00 or 12:00 Europe/Berlin), RFC 3339.
+    #[serde(default)]
+    pub next_run_at: String,
 }
 
 // Event gift goals (ADR 0053)

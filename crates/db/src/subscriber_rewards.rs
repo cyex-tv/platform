@@ -851,6 +851,29 @@ async fn tell(conn: &mut PgConnection, reward: &RewardRow, given: &[Given]) -> D
 /// Gives one account everything launched it qualifies for, now (a payment or a code just gave
 /// it a period). The same give the runs use, narrowed to the account. Call it in the
 /// transaction that made the period.
+/// How many cosmetics of `rewards` the account has no grant of yet (the next run gives them).
+pub async fn missing_grants(
+    conn: &mut PgConnection,
+    account: Uuid,
+    rewards: &[Uuid],
+) -> DbResult<u32> {
+    if rewards.is_empty() {
+        return Ok(0);
+    }
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM subscriber_reward_items i
+          WHERE i.reward_id = ANY($2)
+            AND NOT EXISTS (SELECT 1 FROM subscriber_reward_grants g
+                             WHERE g.account_id = $1
+                               AND (g.badge_id = i.badge_id OR g.paint_id = i.paint_id))",
+    )
+    .bind(account)
+    .bind(rewards)
+    .fetch_one(conn)
+    .await?;
+    Ok(u32::try_from(n).unwrap_or(0))
+}
+
 pub async fn give_account(conn: &mut PgConnection, account: Uuid) -> DbResult<Vec<Given>> {
     let eligible = eligible_account(conn, account).await?;
     let mut out = Vec::new();

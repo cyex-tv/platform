@@ -15,6 +15,17 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-10-subscription-days',
+    date: '2026-12-10',
+    title: 'Subscription page',
+    items: [
+      'The month ladder counts the days to your next step, and says when its cosmetics arrive, in your own time.',
+      'Shop items show your own look: a badge on your name in the paint you wear, or your role colour.',
+      'Sale end times in the shop are in your own time zone.',
+      'Calmer artwork: no glow behind the 3D pieces, which also fixes lines that showed through them.',
+    ],
+  },
+  {
     id: '2026-12-10-shop-redesign',
     date: '2026-12-10',
     title: 'A new shop',
