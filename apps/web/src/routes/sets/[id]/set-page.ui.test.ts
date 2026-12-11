@@ -64,6 +64,35 @@ describe('set page', () => {
     expect(screen.getByRole('list', { name: 'Emotes in Main' })).toBeTruthy();
   });
 
+  it('name clashes: only for who may edit; nothing is asked until Check names; rows and the empty state', async () => {
+    session.me = null;
+    const { unmount } = render(Page, { data });
+    expect(screen.queryByRole('heading', { name: 'Name clashes' })).toBeNull();
+    unmount();
+    session.me = { id: 'OWN', identities: [{ displayName: 'quietoak' }] } as unknown as typeof session.me;
+    const kappa = { name: 'Kappa', zeroWidth: false, addedAt: '2026-11-01T00:00:00Z', emote: pic('E2', 'Kappa') };
+    gql.mockImplementation(async (doc: string) => {
+      if (doc.includes('query SetEditors')) return { setEditors: [] };
+      if (doc.includes('query MySets')) return { mySets: [], editorSets: [], editorOf: [] };
+      if (doc.includes('query SetNameClashes'))
+        return { setNameClashes: { channel: 'quietoak', checked: ['SEVEN_TV'], unavailable: ['FFZ'], note: null,
+          clashes: [{ name: 'Kappa', emote: kappa, sources: [{ provider: 'SEVEN_TV', scope: 'CHANNEL' }, { provider: 'BTTV', scope: 'GLOBAL' }] }] } };
+      return {};
+    });
+    render(Page, { data });
+    const panel = screen.getByRole('complementary', { name: 'About Main' });
+    expect(within(panel).getByRole('heading', { name: 'Name clashes' })).toBeTruthy();
+    expect(gql.mock.calls.some(([d]) => String(d).includes('query SetNameClashes'))).toBe(false);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Check names' }));
+    await waitFor(() => expect(within(panel).getByText('also on 7TV channel set and BTTV global set')).toBeTruthy());
+    expect(within(panel).getByText('Kappa')).toBeTruthy();
+    expect(within(panel).getByText(/Couldn’t read FFZ just now/)).toBeTruthy();
+    // The empty state.
+    gql.mockImplementation(async (doc: string) => (doc.includes('query SetNameClashes') ? { setNameClashes: { channel: 'quietoak', checked: ['SEVEN_TV'], unavailable: [], note: null, clashes: [] } } : doc.includes('query SetEditors') ? { setEditors: [] } : { mySets: [], editorSets: [], editorOf: [] }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(within(panel).getByText('No clashes.')).toBeTruthy());
+  });
+
   it('for the owner: Edit set and the set’s editors', async () => {
     session.me = { id: 'OWN', identities: [{ displayName: 'quietoak' }] } as unknown as typeof session.me;
     render(Page, { data });

@@ -37,6 +37,7 @@
   import { session } from '$lib/tool/session.svelte';
   import type { PublicSetQuery, SetEditorsQuery } from '$lib/gql/graphql';
   import CloneDialog from './CloneDialog.svelte';
+  import NameClashes from '$lib/sets/NameClashes.svelte';
   import InlineRename from '$lib/sets/InlineRename.svelte';
   import SetActions, { type SetChange } from '$lib/sets/SetActions.svelte';
   import { sectionHref } from '$lib/profile/rows';
@@ -287,6 +288,11 @@
         {/snippet}
       </FactRows>
     </PanelBlock>
+    {#if canChange && (s.kind === 'CHANNEL' || s.kind === 'PERSONAL')}
+      <PanelBlock title="Name clashes">
+        <NameClashes setId={s.id} />
+      </PanelBlock>
+    {/if}
     <!-- Editors come last: the block arrives after the session (owner and staff only), so nothing under it can move. -->
     {#if editorList && (editorList.length || mine)}
       <PanelBlock title="Editors" count={editorList.length ? count(editorList.length) : undefined} more={mine ? { href: '/me/editors', label: 'Manage' } : undefined}>

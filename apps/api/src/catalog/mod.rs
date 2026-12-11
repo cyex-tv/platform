@@ -59,6 +59,7 @@ mod channel_settings;
 mod helpers;
 mod lookups;
 mod member_writes;
+mod name_clashes;
 mod set_reads;
 mod set_writes;
 
@@ -83,6 +84,7 @@ pub(crate) use lookups::{distinct_ids, public_emote, too_many_ids, visible_sets}
 pub use member_writes::{
     add_set_editor, add_set_emote, remove_set_editor, remove_set_emote, update_set_emote,
 };
+pub use name_clashes::{NameClash, NameClashReport, NameClashSource, set_name_clashes};
 pub use set_reads::{
     ACCOUNT_SETS_MAX, SET_CHANGES_MAX, account_profile, account_sets, chatter_emote_sets,
     global_set, my_channels, my_emotes, my_sets, personal_set, personal_sets, set_changes,

@@ -4863,6 +4863,72 @@ type MyAvatars {
 }
 
 """
+One name of the set that another provider's set uses too.
+"""
+type NameClash {
+	"""
+	The name, as typed in chat.
+	"""
+	name: String!
+	"""
+	Our emote with that name.
+	"""
+	emote: SetEmote!
+	sources: [NameClashSource!]!
+}
+
+"""
+The result of a name clash check.
+"""
+type NameClashReport {
+	"""
+	The channel the set was compared for (login). Null when the set is shown in no channel.
+	"""
+	channel: String
+	"""
+	Names in the set that clash, in the set's order.
+	"""
+	clashes: [NameClash!]!
+	"""
+	Providers that were compared.
+	"""
+	checked: [ImportProvider!]!
+	"""
+	Providers that couldn't be read just now, so their names weren't compared. Try again later.
+	"""
+	unavailable: [ImportProvider!]!
+	"""
+	What was not compared, in words (Twitch's and Kick's own emotes; BTTV and FFZ on Kick).
+	"""
+	note: String
+}
+
+"""
+Which set of a provider a name is on.
+"""
+enum NameClashScope {
+	"""
+	The channel's own set there.
+	"""
+	CHANNEL
+	"""
+	The provider's global set, shown in every channel.
+	"""
+	GLOBAL
+}
+
+"""
+Where a clashing name is also used.
+"""
+type NameClashSource {
+	provider: ImportProvider!
+	"""
+	The provider's set for this channel, or its global set.
+	"""
+	scope: NameClashScope!
+}
+
+"""
 The lengths of the names and notes clients type.
 """
 type NameLimits {
@@ -5470,6 +5536,14 @@ type Query {
 	its owner, an editor or staff (a channel's active set is always public).
 	"""
 	set(id: String!): EmoteSet
+	"""
+	Which names of a set you can edit are also used by the channel showing it on 7TV, BTTV
+	or FFZ (their channel sets and global sets), compared exactly, case included. On demand:
+	at most 6 requests to the providers, reused for 5 minutes (global sets for an hour), and
+	20 checks an hour per account (`rate_limited`). Twitch's and Kick's own emotes aren't
+	compared. `not_found` or `forbidden` when you can't edit the set.
+	"""
+	setNameClashes(setId: String!): NameClashReport!
 	"""
 	Several sets at once, in the order asked, each once (ADR 0035): who may see what is the
 	rule of `set`, and unknown or hidden sets are left out. At most 25 IDs (`too_many`); one

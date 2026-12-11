@@ -287,6 +287,7 @@ type Documents = {
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": typeof types.RemoveSetEditorDocument,
     "\n  query PublicSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      visibility\n      capacity\n      slotsUsed\n      createdAt\n      owner {\n        id\n        displayName\n        avatar\n      }\n      emotes {\n        name\n        zeroWidth\n        addedAt\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": typeof types.PublicSetDocument,
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": typeof types.SetEditorsDocument,
+    "\n  query SetNameClashes($id: String!) {\n    setNameClashes(setId: $id) {\n      channel\n      checked\n      unavailable\n      note\n      clashes {\n        name\n        emote {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n        sources {\n          provider\n          scope\n        }\n      }\n    }\n  }\n": typeof types.SetNameClashesDocument,
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": typeof types.CloneSetDocument,
     "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    paddlePriceId\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": typeof types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": typeof types.ShopItemsDocument,
@@ -643,6 +644,7 @@ const documents: Documents = {
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": types.RemoveSetEditorDocument,
     "\n  query PublicSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      visibility\n      capacity\n      slotsUsed\n      createdAt\n      owner {\n        id\n        displayName\n        avatar\n      }\n      emotes {\n        name\n        zeroWidth\n        addedAt\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": types.PublicSetDocument,
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": types.SetEditorsDocument,
+    "\n  query SetNameClashes($id: String!) {\n    setNameClashes(setId: $id) {\n      channel\n      checked\n      unavailable\n      note\n      clashes {\n        name\n        emote {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n        sources {\n          provider\n          scope\n        }\n      }\n    }\n  }\n": types.SetNameClashesDocument,
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": types.CloneSetDocument,
     "\n  fragment ShopItemFields on ShopItem {\n    id\n    name\n    description\n    priceCents\n    currency\n    paddlePriceId\n    polarProductId\n    badges {\n      ...BadgeFields\n    }\n    paints {\n      ...PaintFields\n    }\n    activeFrom\n    activeTo\n    stockLimit\n    stockLeft\n    visible\n    sortOrder\n    available\n    owned\n    deleted\n  }\n": types.ShopItemFieldsFragmentDoc,
     "\n  query ShopItems($all: Boolean) {\n    shopItems(all: $all) {\n      ...ShopItemFields\n    }\n  }\n": types.ShopItemsDocument,
@@ -1815,6 +1817,10 @@ export function graphql(source: "\n  query PublicSet($id: String!) {\n    set(id
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n"): typeof import('./graphql').SetEditorsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SetNameClashes($id: String!) {\n    setNameClashes(setId: $id) {\n      channel\n      checked\n      unavailable\n      note\n      clashes {\n        name\n        emote {\n          name\n          emote {\n            ...EmoteFields\n          }\n        }\n        sources {\n          provider\n          scope\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').SetNameClashesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

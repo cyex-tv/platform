@@ -772,6 +772,13 @@ export type LimitGroup =
   /** Uploads an hour, and how many may wait for review. */
   | 'UPLOADS';
 
+/** Which set of a provider a name is on. */
+export type NameClashScope =
+  /** The channel's own set there. */
+  | 'CHANNEL'
+  /** The provider's global set, shown in every channel. */
+  | 'GLOBAL';
+
 /**
  * The main writing system of an emote's name and tags. `Latin` also stands for "no letters at
  * all" (digits and symbols only).
@@ -3207,6 +3214,13 @@ export type SetEditorsQueryVariables = Exact<{
 
 
 export type SetEditorsQuery = { setEditors: Array<{ id: string, displayName: string, avatar: string | null }> };
+
+export type SetNameClashesQueryVariables = Exact<{
+  id: string;
+}>;
+
+
+export type SetNameClashesQuery = { setNameClashes: { channel: string | null, checked: Array<ImportProvider>, unavailable: Array<ImportProvider>, note: string | null, clashes: Array<{ name: string, emote: { name: string, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }, sources: Array<{ provider: ImportProvider, scope: NameClashScope }> }> } };
 
 export type CloneSetMutationVariables = Exact<{
   id: string;
@@ -11743,6 +11757,67 @@ export const SetEditorsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SetEditorsQuery, SetEditorsQueryVariables>;
+export const SetNameClashesDocument = new TypedDocumentString(`
+    query SetNameClashes($id: String!) {
+  setNameClashes(setId: $id) {
+    channel
+    checked
+    unavailable
+    note
+    clashes {
+      name
+      emote {
+        name
+        emote {
+          ...EmoteFields
+        }
+      }
+      sources {
+        provider
+        scope
+      }
+    }
+  }
+}
+    fragment EmoteFields on Emote {
+  id
+  name
+  state
+  processing
+  animated
+  tags
+  host
+  createdAt
+  channelCount
+  visibility
+  approvals {
+    publicListing
+    personalUse
+    listingRequested
+  }
+  flags {
+    zeroWidth
+    private
+    wide
+  }
+  owner {
+    id
+    displayName
+    avatar
+  }
+  deleted {
+    at
+  }
+  files {
+    name
+    format
+    scale
+    width
+    height
+    size
+    isStatic
+  }
+}`) as unknown as TypedDocumentString<SetNameClashesQuery, SetNameClashesQueryVariables>;
 export const CloneSetDocument = new TypedDocumentString(`
     mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {
   cloneSet(id: $id, name: $name, visibility: $visibility) {

@@ -15,6 +15,7 @@
 //!   0041, amendment 3). A reviewer approving one later earns nothing more. They don't count
 //!   against the pending-upload cap.
 
+pub mod names;
 pub mod providers;
 
 use std::collections::{HashMap, HashSet};
@@ -233,6 +234,8 @@ pub struct Imports {
     /// Provider lookups go one account at a time.
     lookups: tokio::sync::Mutex<()>,
     running: Arc<Semaphore>,
+    /// What the name clash check read from the providers (see [`names`]).
+    pub names: names::NameCache,
     /// Run imports inside `startImport` instead of in the background (tests).
     inline: bool,
 }
@@ -244,6 +247,7 @@ impl Imports {
             cache: Mutex::new(HashMap::new()),
             lookups: tokio::sync::Mutex::new(()),
             running: Arc::new(Semaphore::new(RUNNING_AT_ONCE)),
+            names: names::NameCache::default(),
             inline: false,
         }
     }
@@ -263,6 +267,11 @@ impl Imports {
     pub fn inline(mut self) -> Self {
         self.inline = true;
         self
+    }
+
+    /// The provider reader, for the name clash check.
+    pub fn fetcher(&self) -> &dyn Fetch {
+        self.fetch.as_ref()
     }
 
     async fn lookup(
