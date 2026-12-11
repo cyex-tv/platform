@@ -119,7 +119,7 @@ fn sql() -> String {
              SELECT e.id AS emote_id,
                     CASE WHEN f.dhash IS NULL OR $3::bigint IS NULL THEN 64
                          ELSE bit_count((f.dhash # $3::bigint)::bit(64))::int END AS bits,
-                    (f.sha256 = $1 OR f.pixel_hash = $2) AS identical,
+                    (f.sha256 = $1 OR coalesce(f.pixel_hash = $2, false)) AS identical,
                     {listed} AS listed,
                     e.created_at
              FROM files f
