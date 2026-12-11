@@ -33,6 +33,11 @@ describe('Content-Security-Policy', () => {
     expect(csp['connect-src']).not.toContain('https://cdn.7tv.app');
   });
 
+  it('shows cyex deck badge pictures from cyex-api, for pictures only', () => {
+    expect(csp['img-src']).toContain('https://api.cyex.app');
+    expect(csp['connect-src']).not.toContain('https://api.cyex.app');
+  });
+
   it('plays local videos (the emote editor) and runs workers only from the site or blob URLs', () => {
     expect(csp['media-src']).toEqual(['self', 'blob:']);
     expect(csp['worker-src']).toEqual(['self', 'blob:']);
