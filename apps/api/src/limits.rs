@@ -514,8 +514,12 @@ pub struct Limits {
     pub bug_reports_ip: Limiter,
     /// Seasonal versions suggested (ADR 0063): 10 an hour per account, 30 per IP.
     pub seasonal_links_account: Limiter,
+    /// cyex deck cosmetics calls (reads and picks, ADR 0064), per account: `deck::PER_MINUTE`.
+    pub deck: Limiter,
     pub seasonal_links_ip: Limiter,
     pub set_clones: Limiter,
+    /// Name clash checks (they read other providers): 20 an hour per account.
+    pub name_clashes: Limiter,
     pub data_export: Limiter,
     pub account_search: Limiter,
     pub quick_search: Limiter,
@@ -537,6 +541,9 @@ pub struct Limits {
     accounts: AccountCache,
 }
 
+/// Name clash checks one account may run in an hour.
+pub const NAME_CLASH_CHECKS_PER_HOUR: u32 = 20;
+
 /// Bug reports one account, and one IP, may file in an hour.
 const BUG_REPORTS_PER_HOUR: u32 = 5;
 
@@ -556,6 +563,7 @@ impl Limits {
             redeem: Limiter::new(rates.redeem),
             bug_reports_account: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
             bug_reports_ip: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
+            deck: Limiter::new(Rate::per_minute(crate::deck::PER_MINUTE)),
             seasonal_links_account: Limiter::new(Rate::per_hour(
                 cyex_tv_shared::seasonal::LINKS_PER_HOUR_ACCOUNT,
             )),
@@ -563,6 +571,7 @@ impl Limits {
                 cyex_tv_shared::seasonal::LINKS_PER_HOUR_IP,
             )),
             set_clones: Limiter::new(rates.set_clones),
+            name_clashes: Limiter::new(Rate::per_hour(NAME_CLASH_CHECKS_PER_HOUR)),
             data_export: Limiter::new(rates.data_export),
             account_search: Limiter::new(rates.account_search),
             quick_search: Limiter::new(rates.quick_search),

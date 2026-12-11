@@ -28,7 +28,8 @@ const myPersonal = () => [...SETS, ...SHARED_SETS].find((s) => s.kind === 'PERSO
 const setBody = (s) => ({ id: s.id, name: s.name, kind: s.kind, capacity: s.capacity, emotes: s.emotes, createdAt: s.createdAt,
   owner: s.owner ?? null, visibility: s.visibility ?? 'LISTED', listed: (s.visibility ?? 'LISTED') === 'LISTED', version: s.version ?? 0 });
 const channelBody = (c) => ({ platform: c.platform.toLowerCase(), platformChannelId: c.platformChannelId, login: c.login, account: c.account,
-  activeSetId: c.activeSetId ?? null, allowPersonalEmotes: c.allowPersonalEmotes });
+  activeSetId: c.activeSetId ?? null, allowPersonalEmotes: c.allowPersonalEmotes,
+  modifiers: (c.modifiers ?? 'ALL').toLowerCase() });
 
 function channelOf(platform, id) {
   const known = CHANNELS.find((c) => c.platform === platform && c.platformChannelId === id);

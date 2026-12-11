@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "deck-welcome",
+  "name": "Signed in from cyex deck",
+  "event": "app.deck_signed_in",
+  "when": [{ "field": "account_age_days", "op": "gte", "value": 0 }],
+  "gives": { "campaign": "PASTECAMPAIGNIDHERE0000000" },
+  "once_per_account": true,
+  "starts_at": null,
+  "ends_at": null,
+  "enabled": false
+}

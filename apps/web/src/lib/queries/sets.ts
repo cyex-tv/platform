@@ -41,6 +41,32 @@ export const SET_EDITORS = graphql(`
   }
 `);
 
+// Names of a set that the channel's 7TV, BTTV or FFZ sets (and their global sets) use too.
+// On demand, for people who may edit the set; the API reads the providers and rate-limits.
+export const SET_NAME_CLASHES = graphql(`
+  query SetNameClashes($id: String!) {
+    setNameClashes(setId: $id) {
+      channel
+      checked
+      unavailable
+      note
+      clashes {
+        name
+        emote {
+          name
+          emote {
+            ...EmoteFields
+          }
+        }
+        sources {
+          provider
+          scope
+        }
+      }
+    }
+  }
+`);
+
 export const CLONE_SET = graphql(`
   mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {
     cloneSet(id: $id, name: $name, visibility: $visibility) {

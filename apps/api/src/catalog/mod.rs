@@ -59,6 +59,7 @@ mod channel_settings;
 mod helpers;
 mod lookups;
 mod member_writes;
+mod name_clashes;
 mod set_reads;
 mod set_writes;
 
@@ -67,6 +68,7 @@ use access::{
     edit_grant_entries, owner_grant, via_account_editor,
 };
 pub use access::{has, holds, holds_any, permissions_of, require_any, viewer};
+pub(crate) use channel_settings::switch_active_set;
 pub use channel_settings::{
     ACTIVATABLE_EDITED_ACCOUNTS_MAX, CHANNEL_EDITABLE_SETS_MAX, channel_activatable_sets,
     channel_editable_sets, update_channel_settings,
@@ -83,6 +85,7 @@ pub(crate) use lookups::{distinct_ids, public_emote, too_many_ids, visible_sets}
 pub use member_writes::{
     add_set_editor, add_set_emote, remove_set_editor, remove_set_emote, update_set_emote,
 };
+pub use name_clashes::{NameClash, NameClashReport, NameClashSource, set_name_clashes};
 pub use set_reads::{
     ACCOUNT_SETS_MAX, SET_CHANGES_MAX, account_profile, account_sets, chatter_emote_sets,
     global_set, my_channels, my_emotes, my_sets, personal_set, personal_sets, set_changes,

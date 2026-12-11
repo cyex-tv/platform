@@ -2627,3 +2627,24 @@ fn avatar_rules_are_fixed() {
     assert_eq!((l.max_aspect, l.max_tall), (None, None));
     const { assert!(!encode::Profile::EMOTE.crop_square && encode::Profile::AVATAR.crop_square) };
 }
+
+#[test]
+fn pixel_hash_is_the_same_for_the_same_picture() {
+    let a = probe(&png(8, 8), &Limits::default()).unwrap();
+    let b = probe(&png(8, 8), &Limits::default()).unwrap();
+    let c = probe(&png(9, 8), &Limits::default()).unwrap();
+    assert_eq!(a.pixel_hash, b.pixel_hash);
+    assert_ne!(a.pixel_hash, c.pixel_hash);
+    assert_eq!(a.pixel_hash, pixel_hash(&a.first_frame));
+}
+
+#[test]
+fn pixel_hash_ignores_colour_under_transparent_pixels() {
+    let mut a = RgbaImage::from_pixel(4, 4, Rgba([10, 20, 30, 255]));
+    a.put_pixel(1, 1, Rgba([255, 0, 0, 0]));
+    let mut b = a.clone();
+    b.put_pixel(1, 1, Rgba([0, 255, 0, 0]));
+    assert_eq!(pixel_hash(&a), pixel_hash(&b));
+    b.put_pixel(2, 2, Rgba([0, 255, 0, 255]));
+    assert_ne!(pixel_hash(&a), pixel_hash(&b));
+}

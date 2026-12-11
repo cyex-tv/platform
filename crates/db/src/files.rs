@@ -117,6 +117,17 @@ pub async fn revive(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {
     Ok(done.rows_affected() > 0)
 }
 
+/// Keeps the pixel hash of a file that has none yet (a new one, or one stored before the check
+/// existed and uploaded again). Never changes one that is set.
+pub async fn set_pixel_hash(conn: &mut PgConnection, id: Uuid, hash: &[u8; 32]) -> DbResult<()> {
+    sqlx::query("UPDATE files SET pixel_hash = $2 WHERE id = $1 AND pixel_hash IS NULL")
+        .bind(id)
+        .bind(&hash[..])
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// The transcode of a file failed for good. Marks it when it still has no variants and wasn't
 /// marked yet; true only for the call that marked it, so the uploaders are told once.
 pub async fn mark_failed(conn: &mut PgConnection, id: Uuid) -> DbResult<bool> {

@@ -165,7 +165,7 @@ impl World {
     /// Uploads `file` as `name`; returns the reply status and body.
     async fn upload(&self, user: &User, name: &str, file: &[u8]) -> (StatusCode, Value) {
         let mut body = format!(
-            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"e.png\"\r\n\r\n"
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"upload_anyway\"\r\n\r\ntrue\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"e.png\"\r\n\r\n"
         )
         .into_bytes();
         body.extend_from_slice(file);
@@ -469,8 +469,24 @@ async fn a_takedown_removes_the_image_everywhere_and_reaches_clients() {
     let moderator = w.user("24", &["emotes.review", "emotes.takedown"]).await;
     let image = png(7);
     let (alice_emote, alice_set) = w.live_emote(&alice, &moderator, "alicePic", &image).await;
-    // Bob uploaded the same image: it shares the file.
+    // Bob uploaded the same image: it shares the file. The duplicate check now refuses that, so
+    // Alice's copy is hidden from it for Bob's upload, like a copy from before the check.
+    let hide = |deleted: bool| {
+        let w = &w;
+        let id = alice_emote.clone();
+        async move {
+            let mut conn = w.db.conn().await;
+            sqlx::query("UPDATE emotes SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = $1")
+                .bind(w.db.row(&id).await)
+                .bind(deleted)
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+        }
+    };
+    hide(true).await;
     let (bob_emote, _) = w.live_emote(&bob, &moderator, "bobPic", &image).await;
+    hide(false).await;
 
     let report = w
         .gql(

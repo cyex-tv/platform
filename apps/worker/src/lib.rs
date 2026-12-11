@@ -35,6 +35,7 @@ pub mod subscriber_rewards;
 pub mod transcode;
 pub mod uploads;
 pub mod webhooks;
+pub mod yearly_stats;
 
 /// How a job failed.
 #[derive(Debug, thiserror::Error)]
@@ -836,6 +837,11 @@ pub async fn run(
                 }
                 if let Err(err) = clean_up(&ctx.db).await {
                     tracing::error!(error = %err, "clean-up failed");
+                }
+                match yearly_stats::tick(&ctx.db, Utc::now()).await {
+                    Ok(None) => {}
+                    Ok(Some(year)) => tracing::info!(year, "yearly stats snapshot written"),
+                    Err(err) => tracing::error!(error = %err, "yearly stats snapshot failed"),
                 }
                 if let Some(store) = &ctx.store {
                     match uploads::clean_up(&ctx.db, store).await {

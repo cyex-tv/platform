@@ -1431,6 +1431,11 @@ type Channel {
 	Whether other people's personal emotes show in this channel.
 	"""
 	allowPersonalEmotes: Boolean!
+	"""
+	Which emote modifiers (`KEKW+w`) this channel's chat shows: `all`, `still` (only the ones
+	that don't move) or `off`. The table is `emoteModifiers`.
+	"""
+	modifiers: EmoteModifierMode!
 }
 
 """
@@ -2069,6 +2074,94 @@ type CustomAvatar {
 }
 
 """
+A one-time cyex deck badge the person owns.
+"""
+type DeckBadge {
+	"""
+	cyex-api's badge id (`founder`, `supporter`, …).
+	"""
+	id: String!
+	"""
+	Its title, e.g. `cyex founder`; with `number`, show `cyex founder #37`.
+	"""
+	title: String!
+	"""
+	On numbered badges only.
+	"""
+	number: Int
+	animated: Boolean!
+	"""
+	The still pictures, smallest first.
+	"""
+	images: [DeckImage!]!
+	"""
+	The animated pictures (WebP), smallest first; empty for still badges.
+	"""
+	animatedImages: [DeckImage!]!
+}
+
+"""
+One Twitch identity's cyex deck cosmetics.
+"""
+type DeckCosmetics {
+	"""
+	The cyex deck link is set up on this server. False: nothing else is filled in, and the
+	website hides the cyex deck side.
+	"""
+	available: Boolean!
+	"""
+	The Twitch user ID these belong to; null when none was asked for.
+	"""
+	twitchId: String
+	"""
+	The one-time badges owned, in store order (the list to pick from).
+	"""
+	badges: [DeckBadge!]!
+	"""
+	The picked one-time badge, or null for none.
+	"""
+	picked: String
+	"""
+	What chat shows now, in order: at most the pick, then `custom` (cyex Plus).
+	"""
+	shown: [String!]!
+	plus: DeckPlus!
+}
+
+"""
+One picture of a deck badge at one size.
+"""
+type DeckImage {
+	"""
+	Pixels: 18, 36, 72, 128, 256 or 512.
+	"""
+	size: Int!
+	url: String!
+}
+
+"""
+cyex Plus, as status only: the picture and uploads stay in the deck and on cyex.app.
+"""
+type DeckPlus {
+	"""
+	The plan is active now.
+	"""
+	active: Boolean!
+	"""
+	The newest picture's review: `none`, `pending`, `approved`, `rejected` or `removed`.
+	"""
+	status: String!
+	"""
+	The person shows their cyex Plus badge (only the deck changes this).
+	"""
+	shown: Boolean!
+	"""
+	The picture chat shows now (approved, plan active), smallest first; empty otherwise.
+	"""
+	live: [DeckImage!]!
+}
+
+"""
 Another emote that may be the same as one in the review queue.
 """
 type DuplicateCandidate {
@@ -2081,6 +2174,11 @@ type DuplicateCandidate {
 	How alike the names are, 0 to 1.
 	"""
 	similarity: Float!
+	"""
+	How alike the pictures are, 0 to 100 (100: the same file or the same pixels), when the
+	picture is a close match (90 or more). Null when only the name or the file brought it up.
+	"""
+	picture: Int
 }
 
 """
@@ -2576,6 +2674,43 @@ type EmoteMergeResult {
 	Sets that held both: the source's membership was dropped, the target's kept.
 	"""
 	collapsed: [MergeCollapse!]!
+}
+
+"""
+One modifier: its code, its name and whether it moves.
+"""
+type EmoteModifier {
+	"""
+	Lowercase, case-sensitive: `w`, `f`, `rb`.
+	"""
+	code: String!
+	"""
+	What people see: "Wide", "Flip".
+	"""
+	name: String!
+	"""
+	Whether it animates. Moving ones are left off under reduced motion and when the channel's
+	`modifiers` setting is `still`.
+	"""
+	moving: Boolean!
+}
+
+"""
+A channel's choice of which modifiers its chat shows.
+"""
+enum EmoteModifierMode {
+	"""
+	Every modifier.
+	"""
+	ALL
+	"""
+	Only the ones that don't move.
+	"""
+	STILL
+	"""
+	None: `KEKW+w` stays plain text.
+	"""
+	OFF
 }
 
 """
@@ -3378,7 +3513,7 @@ type HiddenEmote {
 }
 
 """
-A Twitch or Kick account linked to a cyex.tv account.
+A Twitch, Kick or Discord account linked to a cyex.tv account.
 """
 type Identity {
 	platform: Platform!
@@ -3916,6 +4051,17 @@ type Mutation {
 	"""
 	updateChannelSettings(platform: Platform!, id: String!, input: UpdateChannelSettingsInput!): Channel!
 	"""
+	Schedule one of the channel owner's channel sets: once (`startsAt` to `endsAt`) or weekly
+	(`days`, `startTime` to `endTime`), local to `timeZone`. When it ends the channel goes back
+	to the set picked by hand. Refused when it overlaps another schedule (`schedule_overlap`,
+	naming it); at most 10 per channel (`bad_schedule`).
+	"""
+	addSetSchedule(platform: Platform!, id: String!, input: SetScheduleInput!): SetSchedules!
+	"""
+	Remove a schedule. When it is running, the channel goes back to its normal set now.
+	"""
+	removeSetSchedule(platform: Platform!, id: String!, scheduleId: String!): SetSchedules!
+	"""
 	Create a channel set. Every account has its personal set from sign-up (one per account), so
 	`PERSONAL` answers `personal_set_exists` unless it was deleted. With `ownerId`, for an
 	account you edit with `SETS`.
@@ -4048,6 +4194,12 @@ type Mutation {
 	Needs `cosmetics.grant`. Audited.
 	"""
 	revokeCosmetic(accountId: String!, kind: CosmeticKind!, cosmeticId: String!, reason: String): Boolean!
+	"""
+	Picks the one-time cyex deck badge one of your linked Twitch accounts shows in chat; null
+	shows none. Answers the cosmetics already changed. A pick cyex deck refuses is
+	`deck_refused` with cyex deck's own message.
+	"""
+	pickDeckBadge(twitchId: String!, badge: String): DeckCosmetics!
 	"""
 	Makes a reward from existing badges and paints. Needs `cosmetics.subscriber_rewards`.
 	"""
@@ -4863,6 +5015,72 @@ type MyAvatars {
 }
 
 """
+One name of the set that another provider's set uses too.
+"""
+type NameClash {
+	"""
+	The name, as typed in chat.
+	"""
+	name: String!
+	"""
+	Our emote with that name.
+	"""
+	emote: SetEmote!
+	sources: [NameClashSource!]!
+}
+
+"""
+The result of a name clash check.
+"""
+type NameClashReport {
+	"""
+	The channel the set was compared for (login). Null when the set is shown in no channel.
+	"""
+	channel: String
+	"""
+	Names in the set that clash, in the set's order.
+	"""
+	clashes: [NameClash!]!
+	"""
+	Providers that were compared.
+	"""
+	checked: [ImportProvider!]!
+	"""
+	Providers that couldn't be read just now, so their names weren't compared. Try again later.
+	"""
+	unavailable: [ImportProvider!]!
+	"""
+	What was not compared, in words (Twitch's and Kick's own emotes; BTTV and FFZ on Kick).
+	"""
+	note: String
+}
+
+"""
+Which set of a provider a name is on.
+"""
+enum NameClashScope {
+	"""
+	The channel's own set there.
+	"""
+	CHANNEL
+	"""
+	The provider's global set, shown in every channel.
+	"""
+	GLOBAL
+}
+
+"""
+Where a clashing name is also used.
+"""
+type NameClashSource {
+	provider: ImportProvider!
+	"""
+	The provider's set for this channel, or its global set.
+	"""
+	scope: NameClashScope!
+}
+
+"""
 The lengths of the names and notes clients type.
 """
 type NameLimits {
@@ -5359,11 +5577,13 @@ type PersonalSetEntry {
 }
 
 """
-A streaming platform.
+A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
+sign-in only and never has one.
 """
 enum Platform {
 	TWITCH
 	KICK
+	DISCORD
 }
 
 """
@@ -5387,7 +5607,8 @@ type PublicGiftGoal {
 }
 
 """
-A linked Twitch or Kick account as anyone may see it: no IDs.
+A linked Twitch or Kick account as anyone may see it: no IDs. Discord (sign-in only) is never
+listed.
 """
 type PublicIdentity {
 	platform: Platform!
@@ -5466,10 +5687,23 @@ type Query {
 	"""
 	channelActivatableSets(platform: Platform!, id: String!): [ActivatableSetGroup!]!
 	"""
+	A channel's set schedules, its active set and what happens next. Due switches are applied
+	first. The channel's owner and their account editors with `SETS` or `CHANNELS`.
+	"""
+	channelSetSchedules(platform: Platform!, id: String!): SetSchedules!
+	"""
 	A set with its emotes. Null when there is none, or when it is `PRIVATE` and you are not
 	its owner, an editor or staff (a channel's active set is always public).
 	"""
 	set(id: String!): EmoteSet
+	"""
+	Which names of a set you can edit are also used by the channel showing it on 7TV, BTTV
+	or FFZ (their channel sets and global sets), compared exactly, case included. On demand:
+	at most 6 requests to the providers, reused for 5 minutes (global sets for an hour), and
+	20 checks an hour per account (`rate_limited`). Twitch's and Kick's own emotes aren't
+	compared. `not_found` or `forbidden` when you can't edit the set.
+	"""
+	setNameClashes(setId: String!): NameClashReport!
 	"""
 	Several sets at once, in the order asked, each once (ADR 0035): who may see what is the
 	rule of `set`, and unknown or hidden sets are left out. At most 25 IDs (`too_many`); one
@@ -5512,6 +5746,12 @@ type Query {
 	The cyex.tv global set, shown in every channel.
 	"""
 	globalSet: EmoteSet!
+	"""
+	The emote modifiers (`KEKW+w+f`: an emote name, then one to three codes each after a
+	`+`), in the order they are listed to people. Which ones a chat shows is the channel's
+	`modifiers` setting.
+	"""
+	emoteModifiers: [EmoteModifier!]!
 	"""
 	An emote. Pending ones are visible to their owner and to moderators only. The ID of an
 	emote that was merged into another (ADR 0040) answers that emote, with `mergedInto` set
@@ -5841,6 +6081,13 @@ type Query {
 	"""
 	cosmeticEntitlements(kind: CosmeticKind!, accountId: String, cosmeticId: String, page: Int, perPage: Int): EntitlementPage!
 	"""
+	The cyex deck badges of one of your linked Twitch accounts (primary or secondary), the
+	pick and cyex Plus as status. Without `twitchId`, only whether the link to cyex deck is
+	set up (`available`). A Twitch ID not linked to your account is `forbidden`; cyex deck
+	down or slow is `unavailable`.
+	"""
+	myDeckCosmetics(twitchId: String): DeckCosmetics!
+	"""
 	The Subscribers admin page: every reward (one per month step, every subscriber first)
 	with its badges and paints and how many accounts have it or wait for it, the running
 	subscribers, the next run (00:00 or 12:00 Europe/Berlin), a run going now and the last
@@ -5902,6 +6149,11 @@ type Query {
 	is deprecated, with the sunset date of each. Public. Same as `GET /v1/meta`.
 	"""
 	meta: ApiMeta!
+	"""
+	The platforms sign-in is set up for on this server, so the site only offers those.
+	Twitch and Kick come first, Discord (sign-in only, no channel) last. Public.
+	"""
+	signInPlatforms: [Platform!]!
 	"""
 	The site announcement shown under the header right now, or null. Public; shared for a few
 	seconds, so a change shows within that.
@@ -7422,6 +7674,101 @@ enum SetKind {
 }
 
 """
+One schedule of a channel.
+"""
+type SetSchedule {
+	id: String!
+	setId: String!
+	setName: String!
+	kind: SetScheduleKind!
+	"""
+	The IANA zone its times are in ("Europe/Berlin").
+	"""
+	timeZone: String!
+	"""
+	`ONCE`: when it starts and ends (RFC 3339).
+	"""
+	startsAt: String
+	endsAt: String
+	"""
+	`WEEKLY`: the days it starts on, 1 Monday .. 7 Sunday, and its local times ("23:00").
+	An end at or before the start is the next day.
+	"""
+	days: [Int!]!
+	startTime: String
+	endTime: String
+}
+
+"""
+A new schedule. `ONCE` takes `startsAt` and `endsAt`; `WEEKLY` takes `days`, `startTime` and
+`endTime`. Times are local to `timeZone`: "2026-12-18T18:00" and "23:00".
+"""
+input SetScheduleInput {
+	setId: String!
+	kind: SetScheduleKind!
+	timeZone: String!
+	startsAt: String
+	endsAt: String
+	days: [Int!]
+	startTime: String
+	endTime: String
+}
+
+enum SetScheduleKind {
+	"""
+	From one time until another, once.
+	"""
+	ONCE
+	"""
+	On some days of each week, between two local times.
+	"""
+	WEEKLY
+}
+
+"""
+The next change on a channel's schedules.
+"""
+type SetScheduleNext {
+	"""
+	When (RFC 3339).
+	"""
+	at: String!
+	"""
+	True when a schedule starts then; false when the running one ends.
+	"""
+	starts: Boolean!
+	"""
+	The set active after it (none when the channel goes back to no set), and its name.
+	"""
+	setId: String
+	setName: String
+}
+
+"""
+A channel's schedules and what they do now.
+"""
+type SetSchedules {
+	"""
+	Oldest first.
+	"""
+	schedules: [SetSchedule!]!
+	"""
+	The channel's active set now, and its name.
+	"""
+	activeSetId: String
+	activeSetName: String
+	"""
+	The schedule whose window runs now, when it is in charge (a hand pick may have replaced
+	its set until the next start).
+	"""
+	runningId: String
+	"""
+	What happens next; none without schedules ahead.
+	"""
+	next: SetScheduleNext
+}
+
+"""
 Emote slots unlocked by subscribed time (ADR 0057): 1.000 for everyone, 50 more the moment
 you subscribe and for every month of subscribed time, up to 2.500. Kept for good.
 """
@@ -8238,6 +8585,10 @@ input UpdateChannelSettingsInput {
 	"""
 	activeSetId: String
 	allowPersonalEmotes: Boolean
+	"""
+	Which emote modifiers the chat shows. Needs the same permission as `allowPersonalEmotes`.
+	"""
+	modifiers: EmoteModifierMode
 }
 
 input UpdateEmoteInput {

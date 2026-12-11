@@ -17,6 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (platform, configured) in [
         ("twitch", auth_cfg.twitch.is_some()),
         ("kick", auth_cfg.kick.is_some()),
+        ("discord", auth_cfg.discord.is_some()),
     ] {
         if !configured {
             tracing::warn!(
@@ -126,6 +127,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "CYEX_TV_CODES_KEY not set; new redeem codes are stored hash-only and can't be revealed"
         ),
     }
+    // cyex deck cosmetics on cyex.tv (ADR 0064). Unset: the feature reports unavailable.
+    match cyex_tv_api::deck::DeckConfig::from_source(|name| std::env::var(name).ok())? {
+        Some(deck) => state = state.with_deck(cyex_tv_api::deck::DeckPartner::new(deck)?),
+        None => tracing::info!("CYEX_PARTNER_SECRET not set; cyex deck cosmetics are unavailable"),
+    }
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
     tracing::info!(provider = provider.as_str(), "new shop checkouts go to");
@@ -181,6 +187,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             every.tick().await;
             if let Err(err) = cyex_tv_api::global_sets::apply_due(&globals).await {
                 tracing::warn!(error = %err.message, "applying a global set schedule failed");
+            }
+        }
+    });
+    // Channel set schedules (ADR 0065): due switches, applied within a minute.
+    let schedules = state.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            if let Err(err) = cyex_tv_api::set_schedules::apply_due(&schedules).await {
+                tracing::warn!(error = %err.message, "applying set schedules failed");
             }
         }
     });

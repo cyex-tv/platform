@@ -6,7 +6,11 @@
   // filled box. Picking saves at once (selectCosmetics); a failure puts the old pick back.
   // Subscriber-only ones (ADR 0047) stay listed when the account isn't a subscriber, locked with a
   // short reason: they can't be picked, and one picked before shows as none until they subscribe.
+  // On your own profile, a `cyex.tv | cyex deck` switch sits on top when the API has the cyex deck
+  // link set up (ADR 0064, like the deck's own cosmetics page): cyex.tv first, the default; the
+  // deck side is DeckCosmetics, for one of your linked Twitch accounts.
   import { gql } from '$lib/api';
+  import DeckCosmetics from './DeckCosmetics.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import State from '$lib/components/State.svelte';
@@ -16,6 +20,8 @@
   import { loadOwned, picked, type Owned } from '$lib/cosmetics/store.svelte';
   import { clean, iso } from '$lib/format';
   import { SELECT_BADGE, SELECT_PAINT } from '$lib/queries';
+  import { deckAvailable } from './deck';
+  import { session } from '$lib/tool/session.svelte';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { loader } from '$lib/tool/loader.svelte';
@@ -26,6 +32,30 @@
 
   const owner = $derived(clean(name));
   const L = loader(() => loadOwned(accountId, mine));
+
+  // The cyex deck side (ADR 0064): only on your own profile, and only when the API has it set up.
+  let deckOn = $state(false);
+  let side = $state<'tv' | 'deck'>('tv');
+  const deckShown = $derived(mine && deckOn && side === 'deck');
+  let twitchChoice = $state<string | null>(null);
+  const SIDES = [
+    { value: 'tv' as const, label: 'cyex.tv' },
+    { value: 'deck' as const, label: 'cyex deck' },
+  ];
+  const twitches = $derived((session.me?.identities ?? []).filter((i) => i.platform === 'TWITCH'));
+  const twitchId = $derived(twitches.find((i) => i.platformUserId === twitchChoice)?.platformUserId ?? twitches[0]?.platformUserId ?? null);
+  $effect(() => {
+    if (!mine) return;
+    void deckAvailable().then((on) => (deckOn = on));
+  });
+  /** The cyex.tv look for the deck side's chat preview: the badge and paint worn now. */
+  const tvLook = $derived.by(() => {
+    const o = L.data;
+    return {
+      badge: o?.badges.find((b) => b.id === o.badgeId) ?? null,
+      paint: o?.paints.find((p) => p.id === o.paintId) ?? null,
+    };
+  });
 
   let badgeFind = $state('');
   let paintFind = $state('');
@@ -85,12 +115,29 @@
   </label>
 {/snippet}
 
-<PageHead title="Cosmetics" line={mine ? 'Choose the badge and name paint shown in Twitch and Kick chat for everyone using cyex.tv.' : `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.`}>
+<PageHead title="Cosmetics" line={!mine ? `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.` : deckShown ? 'Choose the cyex deck badge shown next to your name in Twitch chat, in cyex deck and the cyex.tv extension.' : 'Choose the badge and name paint shown in Twitch and Kick chat for everyone using cyex.tv.'}>
   {#snippet actions()}
-    {#if mine}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
+    {#if mine && !deckShown}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
   {/snippet}
 </PageHead>
 
+{#if mine && deckOn}
+  <div class="sides">
+    <Segmented label="Which cosmetics" options={SIDES} value={side} onchange={(v) => (side = v)} />
+    {#if side === 'deck' && twitches.length > 1}
+      <label class="who-pick">
+        <span class="sr-only">Twitch account</span>
+        <select class="ui-input" value={twitchId} onchange={(e) => (twitchChoice = e.currentTarget.value)}>
+          {#each twitches as t (t.platformUserId)}<option value={t.platformUserId}>{clean(t.displayName)}</option>{/each}
+        </select>
+      </label>
+    {/if}
+  </div>
+{/if}
+
+{#if mine && deckOn && side === 'deck'}
+  {#key twitchId}<DeckCosmetics {twitchId} name={twitches.find((t) => t.platformUserId === twitchId)?.displayName ?? name} look={tvLook} />{/key}
+{:else}
 <LoadGate source={L} label="Loading cosmetics…">
   {#snippet children(owned)}
     <p class="hint">
@@ -168,8 +215,11 @@
     {/if}
   {/snippet}
 </LoadGate>
+{/if}
 
 <style>
+  .sides { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .who-pick .ui-input { height: var(--ctl-s, 32px); font-size: var(--t-small); }
   .panel { margin-bottom: 16px; padding: 14px 16px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
   .bar h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }

@@ -56,3 +56,27 @@ describe('mock POST /v1/emotes', () => {
     expect((await (await upload('peepoSnow', { seasonal_season: 'nope', seasonal_original: original })).json()).error).toBe('unknown_season');
   });
 });
+
+describe('mock duplicate check', () => {
+  it('asks once for a lookalike and goes ahead with upload_anyway', async () => {
+    const asked = await upload('lookalike');
+    expect(asked.status).toBe(409);
+    const body = await asked.json();
+    expect(body.error).toBe('looks_like_existing');
+    expect(body.matches.length).toBeGreaterThan(0);
+    expect(body.matches.length).toBeLessThanOrEqual(3);
+    expect(body.matches[0].similarity).toBeGreaterThanOrEqual(90);
+    expect(body.matches[0].emote.name).toBeTruthy();
+    expect((await upload('lookalike', { upload_anyway: 'true' })).status).toBe(202);
+  });
+
+  it('refuses an identical picture whatever upload_anyway says', async () => {
+    for (const fields of [{}, { upload_anyway: 'true' }]) {
+      const res = await upload('duplicate', fields);
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.error).toBe('duplicate_emote');
+      expect(body.matches[0].similarity).toBe(100);
+    }
+  });
+});

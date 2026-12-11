@@ -28,13 +28,16 @@
   import { fail, notify } from '$lib/tool/notices.svelte';
   import PageHead from '$lib/tool/PageHead.svelte';
   import { useToolButtons } from '$lib/components/btn';
+  import { signInPlatforms } from '$lib/shell/signin-platforms.svelte';
   import { loadMe, session } from '$lib/tool/session.svelte';
 
   useToolButtons(); // the account controls are tool buttons, as in Settings
+  $effect(() => signInPlatforms.load());
 
-  const PLATFORMS: { id: Platform; name: string; slug: 'twitch' | 'kick' }[] = [
+  const PLATFORMS: { id: Platform; name: string; slug: 'twitch' | 'kick' | 'discord' }[] = [
     { id: 'TWITCH', name: 'Twitch', slug: 'twitch' },
     { id: 'KICK', name: 'Kick', slug: 'kick' },
+    { id: 'DISCORD', name: 'Discord', slug: 'discord' },
   ];
   const nameOf = (p: Platform) => PLATFORMS.find((x) => x.id === p)?.name ?? p;
 
@@ -42,6 +45,8 @@
   // the tab must not break in that moment.
   let kept = session.me!;
   const me = $derived.by(() => (kept = session.me ?? kept));
+  /** Discord shows once the server has it set up, or while one is still connected. */
+  const shown = $derived(PLATFORMS.filter((p) => p.id !== 'DISCORD' || signInPlatforms.discord || me.identities.some((i) => i.platform === p.id)));
   // The API lists the identity you go by first.
   const current = $derived(me.identities[0]?.platform ?? null);
   let busy = $state<string | null>(null);
@@ -110,8 +115,8 @@
     {/if}
   </Section>
 
-  <Section title="Connections" count={me.identities.length} lead="Connect both platforms to sign in with either. You must keep at least one connection. cyex.tv stores your user ID, login, display name, and profile picture.">
-    {#each PLATFORMS as p (p.id)}
+  <Section title="Connections" count={me.identities.length} lead="Connect more than one to sign in with any of them. Discord is for signing in only. You must keep at least one connection. cyex.tv stores your user ID, login, display name, and profile picture.">
+    {#each shown as p (p.id)}
       {@const id = me.identities.find((i) => i.platform === p.id)}
       {#if id}
         <Row label={id.login} icon={p.slug}>

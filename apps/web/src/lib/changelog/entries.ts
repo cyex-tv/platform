@@ -15,6 +15,63 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-11-deck-sign-in',
+    date: '2026-12-11',
+    title: 'Deck sign-in and name clashes',
+    items: [
+      'Signing in to cyex deck with your cyex.tv account can now start a campaign, such as a free trial, once for your account.',
+      'A set you can edit has a new Name clashes panel: press Check names to see which of its names the channel also uses on 7TV, BTTV or FFZ, so one word never means two emotes.',
+    ],
+  },
+  {
+    id: '2026-12-11-deck-cosmetics',
+    date: '2026-12-11',
+    title: 'Your cyex deck badges on cyex.tv',
+    items: [
+      'The Cosmetics tab has a cyex.tv | cyex deck switch: pick the cyex deck badge your Twitch account wears, right here.',
+      'Both badges show in chat together: your cyex.tv badge, then your cyex deck badge.',
+    ],
+  },
+  {
+    id: '2026-12-11-discord-sign-in',
+    date: '2026-12-11',
+    title: 'A new way to sign in',
+    items: [
+      'You can now sign in with Discord, next to Twitch and Kick, or connect it to your account in Account settings.',
+      'Discord is only a way to sign in: it has no channel here, and your Discord name never shows on your public profile.',
+    ],
+  },
+  {
+    id: '2026-12-11-set-schedules',
+    date: '2026-12-11',
+    title: 'Set schedules',
+    items: [
+      'Your channel can switch its active set by itself: once (a subathon weekend) or every week (a night set from 23:00 to 07:00), in your time zone.',
+      'When a schedule ends, the channel goes back to the set you picked. Picking a set by hand during a schedule wins until the next one starts.',
+      'Find it on Channels, under the active set.',
+    ],
+  },
+  {
+    id: '2026-12-11-duplicate-check',
+    date: '2026-12-11',
+    title: 'Duplicate check',
+    items: [
+      'Uploading a picture someone else already has as an emote is turned down, and points you to it.',
+      'A picture that looks 90% or more like an existing emote now asks first: it shows up to 3 matches, and Upload anyway goes ahead.',
+      'Your own emotes and seasonal versions of the same emote never count.',
+    ],
+  },
+  {
+    id: '2026-12-11-emote-modifiers',
+    date: '2026-12-11',
+    title: 'Emote modifiers',
+    items: [
+      'Add a plus and a short code after an emote’s name to change how it shows: KEKW+w is twice as wide, KEKW+f flips it, KEKW+s spins. Up to three stack.',
+      'Help has the full list of codes, with an example of each.',
+      'Under Channels, pick which ones your chat shows: all, only the still ones, or none.',
+    ],
+  },
+  {
     id: '2026-12-10-subscription-days',
     date: '2026-12-10',
     title: 'Subscription page',

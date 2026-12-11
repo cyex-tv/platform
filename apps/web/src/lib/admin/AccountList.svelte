@@ -7,6 +7,7 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { clean } from '$lib/format';
+  import { platformIcon, platformLabel } from '$lib/shell/account';
   import { gridKeys } from './ui/pick';
 
   type Item = { account: { id: string; displayName: string; avatar?: string | null }; identities: { platform: string; login: string }[] };
@@ -14,7 +15,7 @@
   let { items, onpick, compact = false, label = 'Accounts' }: Props = $props();
 
   $effect(() => wantLooks(items.map((i) => i.account.id)));
-  const where = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
+  const where = platformLabel;
   const open = (id: string) => `/admin/users/${encodeURIComponent(id)}`;
 </script>
 
@@ -26,7 +27,7 @@
         <Avatar src={h.account.avatar} name={h.account.displayName} size={32} tone="tool" />
         <span class="nm"><PaintedName name={h.account.displayName} paint={l?.paint} badge={l?.badge} color={l?.nameColor} /></span>
         <span class="logins">
-          {#each h.identities as id (id.platform + id.login)}<span class="login"><Icon name={id.platform === 'KICK' ? 'kick' : 'twitch'} size={13} /><bdi>{clean(id.login)}</bdi><span class="sr-only">{' on ' + where(id.platform)}</span></span>{/each}
+          {#each h.identities as id (id.platform + id.login)}<span class="login"><Icon name={platformIcon(id.platform)} size={13} /><bdi>{clean(id.login)}</bdi><span class="sr-only">{' on ' + where(id.platform)}</span></span>{/each}
         </span>
         {#if !compact}<span class="aid adm-num">{h.account.id}</span>{/if}
         {#if !onpick}<span class="go" aria-hidden="true"><Icon name="chevron-right" size={14} /></span>{/if}

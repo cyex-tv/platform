@@ -1109,3 +1109,61 @@ async fn unscoped_bearer_token_is_signed_out() {
     assert!(w.signed_in(&deck.access).await);
     w.db.close().await;
 }
+
+#[tokio::test]
+async fn the_first_deck_sign_in_fires_its_campaign_rules_once() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1").await;
+    let bob = w.user("2").await;
+    // A rule counted every time it holds: the event itself must fire only once per account.
+    let doc = json!({
+        "version": 1, "id": "deck-welcome", "name": "Deck welcome", "event": "app.deck_signed_in",
+        "when": [{ "field": "account_age_days", "op": "gte", "value": 0 }],
+        "gives": { "campaigns_with_trigger": "emote_import" }, "once_per_account": false,
+        "starts_at": null, "ends_at": null, "enabled": true,
+    });
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query(
+            "INSERT INTO campaign_rules (id, name, event, doc, enabled, gives_trigger)
+             VALUES ('deck-welcome', 'Deck welcome', 'app.deck_signed_in', $1, true, 'emote_import')",
+        )
+        .bind(&doc)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+    let fires = |account: Uuid| {
+        let w = &w;
+        async move {
+            let mut conn = w.db.conn().await;
+            cyex_tv_db::campaign_rules::fired_count(&mut conn, "deck-welcome", account)
+                .await
+                .unwrap()
+        }
+    };
+    let first = w.sign_in_app(&alice).await;
+    assert_eq!(fires(alice.id).await, 1);
+    // A refresh, a second sign-in, and a sign-in after signing out never fire it again.
+    assert_eq!(w.refresh(&first.refresh).await.status, StatusCode::OK);
+    let second = w.sign_in_app(&alice).await;
+    assert_eq!(fires(alice.id).await, 1);
+    assert!(w.signed_in(&second.access).await);
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND kind = 'app'")
+            .bind(alice.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    w.sign_in_app(&alice).await;
+    assert_eq!(fires(alice.id).await, 1);
+    // Other accounts have their own first time; a website sign-in is not a deck sign-in.
+    assert_eq!(fires(bob.id).await, 0);
+    w.sign_in_app(&bob).await;
+    assert_eq!(fires(bob.id).await, 1);
+    w.db.close().await;
+}

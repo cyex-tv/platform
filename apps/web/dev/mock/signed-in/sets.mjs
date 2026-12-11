@@ -22,6 +22,24 @@ export function signedInSets(op, body, v, ADMIN) {
       if (!setRights(s, ADMIN).emotes) return forbidden();
       return { data: { setEditors: s.editors } };
     }
+    // setNameClashes: the owner's, editors' and staff's check of a set's names against the channel's
+    // 7TV, BTTV and FFZ sets. The mock "reads" them from the set itself: the Main set shares its
+    // first names with the other providers, every other set has no clash. Names compare exactly.
+    case 'SetNameClashes': {
+      const s = findSet(v.id);
+      if (!s || !mayView(s, true)) return err('That set doesn’t exist.', 'not_found');
+      if (!setRights(s, ADMIN).emotes) return forbidden();
+      const main = s.id.endsWith('MAIN');
+      const other = main
+        ? [['SEVEN_TV', 'CHANNEL', s.emotes.slice(0, 2).map((m) => m.name)], ['BTTV', 'GLOBAL', s.emotes.slice(1, 3).map((m) => m.name)], ['FFZ', 'GLOBAL', s.emotes.slice(1, 2).map((m) => m.name.toUpperCase())]]
+        : [];
+      const clashes = s.emotes.flatMap((m) => {
+        const sources = other.filter(([, , names]) => names.includes(m.name)).map(([provider, scope]) => ({ provider, scope }));
+        return sources.length ? [{ name: m.name, emote: m, sources }] : [];
+      });
+      return { data: { setNameClashes: { channel: main ? 'lumen' : null, clashes, checked: main ? ['SEVEN_TV', 'BTTV', 'FFZ'] : [], unavailable: [],
+        note: main ? 'Twitch’s and Kick’s own emotes aren’t compared.' : 'This set isn’t shown in any channel yet, so there is nothing to compare it with.' } } };
+    }
     case 'SetCapacityRange':
       return { data: { setCapacityRange: capRange(findSet(v.id), ADMIN) } };
     // The set menu: what you may do with one set (capacity range, grants, the channels you change).

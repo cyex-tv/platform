@@ -37,6 +37,7 @@ pub struct Auth {
     http: reqwest::Client,
     twitch: Option<Arc<Provider>>,
     kick: Option<Arc<Provider>>,
+    discord: Option<Arc<Provider>>,
 }
 
 /// Where to send the browser to sign in, and the pre-login cookie to set on the way.
@@ -90,6 +91,7 @@ impl Auth {
         Ok(Self {
             twitch: provider(Platform::Twitch, &cfg.twitch),
             kick: provider(Platform::Kick, &cfg.kick),
+            discord: provider(Platform::Discord, &cfg.discord),
             http,
             cfg,
         })
@@ -103,6 +105,7 @@ impl Auth {
         match platform {
             Platform::Twitch => self.twitch.as_ref(),
             Platform::Kick => self.kick.as_ref(),
+            Platform::Discord => self.discord.as_ref(),
         }
         .ok_or(AuthError::NotConfigured)
     }
@@ -263,9 +266,12 @@ impl Auth {
             }
         };
 
-        // Every identity is a channel on its platform (a Twitch broadcaster's channel ID is
-        // their user ID; Kick's `broadcaster_user_id` equals `user_id`).
-        channels::upsert(&mut conn, account_id, platform, &user.id, &user.login).await?;
+        // Every streaming identity is a channel on its platform (a Twitch broadcaster's channel
+        // ID is their user ID; Kick's `broadcaster_user_id` equals `user_id`). Discord is
+        // identity only: no channel.
+        if platform.has_channel() {
+            channels::upsert(&mut conn, account_id, platform, &user.id, &user.login).await?;
+        }
 
         // A fresh session on every sign-in and link, so a token planted before sign-in is
         // worth nothing after it.
