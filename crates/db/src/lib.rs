@@ -59,6 +59,7 @@ pub mod subscriptions;
 pub mod testing;
 pub mod transfers;
 pub mod webhooks;
+pub mod yearly_stats;
 
 pub use error::{DbError, DbResult, is_conflict};
 
