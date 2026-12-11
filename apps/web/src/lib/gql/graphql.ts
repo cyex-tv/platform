@@ -2703,7 +2703,7 @@ export type EmoteDuplicatesQueryVariables = Exact<{
 }>;
 
 
-export type EmoteDuplicatesQuery = { emoteDuplicates: Array<{ sameFile: boolean, similarity: number, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
+export type EmoteDuplicatesQuery = { emoteDuplicates: Array<{ sameFile: boolean, similarity: number, picture: number | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
 
 export type ReviewReasonsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -9601,6 +9601,7 @@ export const EmoteDuplicatesDocument = new TypedDocumentString(`
   emoteDuplicates(emoteId: $emoteId) {
     sameFile
     similarity
+    picture
     emote {
       ...EmoteFields
     }

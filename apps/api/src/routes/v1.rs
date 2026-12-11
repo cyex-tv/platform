@@ -337,6 +337,9 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
 /// `seasonal_season` (a season's key) with `seasonal_original` (an emote ID) uploads a seasonal
 /// version of that emote (ADR 0063): both are checked before the file is decoded, the link waits
 /// for its own review, and the upload never gets instant approval.
+/// `upload_anyway=true` (as `zero_width`) goes ahead although the picture looks like an existing
+/// emote (`looks_like_existing`); the same file or pixels as someone else's emote is
+/// `duplicate_emote` and stays refused.
 #[utoipa::path(
     post,
     path = "/v1/emotes",
@@ -347,7 +350,7 @@ async fn capped_text(field: &mut Field<'_>, max: usize) -> ApiResult<String> {
         (status = 400, description = "`bad_form`, or for emotes `bad_name`, `bad_tag`, `too_many_tags` (with `details`), `bad_visibility` (`unlisted` without `emotes.flags`), `nsfw_not_allowed`, `bad_seasonal_upload` (also when `seasonal_original` names no emote you can see) or `unknown_season`; for pictures `bad_kind` (kind is badge or paint).", body = ErrorBody),
         (status = 401, description = "`signed_out`.", body = ErrorBody),
         (status = 403, description = "`restricted` (you or the owner you upload for), `keep_unlisted_not_allowed` (`keep_unlisted` without instant approval, ADR 0041), `forbidden` (no `EMOTE_UPLOAD` there, or no `cosmetics.manage` for a picture), `account_too_new` or `not_in_good_standing` (a seasonal version), or `bad_origin` for a cookie from another site.", body = ErrorBody),
-        (status = 409, description = "`too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.", body = ErrorBody),
+        (status = 409, description = "`duplicate_emote`: the picture is the same file or the same pixels as an emote someone else has (not yours, not in the seasonal original's family); `matches` names it when it is listed. `looks_like_existing`: at least 90% alike (at most 6 of 64 dHash bits differ) to such an emote; `matches` has up to 3, closest first, each with `similarity` (0 to 100). Nothing was stored: send the same form again with `upload_anyway=true` to upload anyway (it never overrides `duplicate_emote`). `too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.", body = ErrorBody),
         (status = 413, description = "`too_large`: over the byte cap of the account's role, or the side or frame cap. For bytes, `details` has the cap and the size sent.", body = ErrorBody),
         (status = 415, description = "`unsupported_format`: not PNG, APNG, GIF, WebP or JPEG (AVIF isn't taken yet).", body = ErrorBody),
         (status = 422, description = "`invalid_image` (doesn't decode), `blocked`, or for pictures `bad_dimensions`.", body = ErrorBody),
@@ -376,6 +379,7 @@ async fn upload_emote(
     let mut owner_id: Option<String> = None;
     let mut seasonal_season: Option<String> = None;
     let mut seasonal_original: Option<String> = None;
+    let mut upload_anyway = false;
     let mut file: Option<Vec<u8>> = None;
     while let Some(mut field) = form
         .next_field()
@@ -411,7 +415,7 @@ async fn upload_emote(
                     tags = Some(text);
                 }
             }
-            Some(key @ ("zero_width" | "private" | "nsfw" | "keep_unlisted")) => {
+            Some(key @ ("zero_width" | "private" | "nsfw" | "keep_unlisted" | "upload_anyway")) => {
                 let key = key.to_owned();
                 let text = capped_text(&mut field, 16).await?;
                 let on = upload::parse_flag(&text)
@@ -419,6 +423,7 @@ async fn upload_emote(
                 match key.as_str() {
                     "zero_width" => flags.zero_width = on,
                     "keep_unlisted" => flags.keep_unlisted = on,
+                    "upload_anyway" => upload_anyway = on,
                     "private" => private = Some(on),
                     // Kept so old clients sending `nsfw=false` still work; NSFW isn't allowed.
                     _ if on => return Err(upload::nsfw_not_allowed()),
@@ -449,7 +454,7 @@ async fn upload_emote(
             }
             _ => {
                 return Err(bad_form(
-                    "Unknown form field. Allowed fields: name, tags, zero_width, private, keep_unlisted, visibility, owner_id, seasonal_season, seasonal_original, and file.",
+                    "Unknown form field. Allowed fields: name, tags, zero_width, private, keep_unlisted, visibility, owner_id, seasonal_season, seasonal_original, upload_anyway, and file.",
                 ));
             }
         }
@@ -476,6 +481,7 @@ async fn upload_emote(
             file: file.into(),
             country: upload::request_country(&state, &headers),
             seasonal,
+            upload_anyway,
         },
     )
     .await?;

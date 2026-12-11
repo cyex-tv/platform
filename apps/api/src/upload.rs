@@ -29,7 +29,7 @@ use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::emotes::{self, NewEmote};
 use cyex_tv_db::files::{self, NewFile};
-use cyex_tv_db::{accounts, audit, blocklist, ids, jobs, reads};
+use cyex_tv_db::{accounts, audit, blocklist, ids, jobs, reads, similar};
 use cyex_tv_media::{EmoteRules, Limits, MediaError, Probe};
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{EditorPermission, Emote, EmoteVisibility, UploadQuota};
@@ -149,6 +149,9 @@ pub struct Upload {
     pub country: Option<String>,
     /// The upload is a seasonal version (ADR 0063): `seasonal_season` and `seasonal_original`.
     pub seasonal: Option<Seasonal>,
+    /// `upload_anyway=true`: go ahead although the picture looks like someone else's emote
+    /// (`looks_like_existing`). An identical one (`duplicate_emote`) is refused whatever this says.
+    pub upload_anyway: bool,
 }
 
 /// The seasonal fields of an upload: the season's key and the original's ID, and the client's
@@ -569,7 +572,70 @@ pub(crate) async fn store_file(
         .await
         .map_err(db_error)?;
     }
+    // Kept for the duplicate check; older files get theirs when the same bytes come again.
+    files::set_pixel_hash(tx, file.id, &probe.pixel_hash)
+        .await
+        .map_err(db_error)?;
     Ok((file.id, created))
+}
+
+/// The same picture as someone else's emote: the same file or the same decoded pixels.
+pub fn duplicate_emote(matches: Vec<cyex_tv_shared::model::SimilarEmote>) -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "duplicate_emote",
+        "This image is already an emote on cyex.tv, so it can't be uploaded again.",
+    )
+    .with_matches(matches)
+}
+
+/// A picture at least 90% like someone else's emote: the upload waits for a second go.
+pub fn looks_like_existing(matches: Vec<cyex_tv_shared::model::SimilarEmote>) -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "looks_like_existing",
+        "This looks like an existing emote. Upload it anyway if it is your own work.",
+    )
+    .with_matches(matches)
+}
+
+/// Refuses an upload that is identical to an emote of someone else, and pauses one that looks
+/// like it (90% or more) until it is sent again with `upload_anyway`. One query, no writes.
+/// Your own emotes (the owner's and the uploader's) and the seasonal original's family don't
+/// count (`original`). Only emotes anyone can see are named.
+async fn check_similar(
+    state: &AppState,
+    conn: &mut PgConnection,
+    own: &[Uuid],
+    checked: &CheckedFile,
+    original: Option<Uuid>,
+    upload_anyway: bool,
+) -> ApiResult<()> {
+    let found = similar::find(
+        conn,
+        &similar::Lookup {
+            sha256: &checked.sha256,
+            pixel_hash: Some(&checked.probe.pixel_hash),
+            dhash: Some(checked.dhash),
+            own,
+            related_to: original,
+            reveal_all: false,
+            limit: similar::MATCHES_MAX,
+        },
+    )
+    .await
+    .map_err(db_error)?;
+    let identical = found.iter().any(|m| m.identical);
+    if found.is_empty() || (upload_anyway && !identical) {
+        return Ok(());
+    }
+    let shown: Vec<similar::Match> = found.into_iter().filter(|m| m.listed).collect();
+    let matches = crate::review::similar_emotes(state, conn, &shown).await?;
+    Err(if identical {
+        duplicate_emote(matches)
+    } else {
+        looks_like_existing(matches)
+    })
 }
 
 /// Denies personal use of a new emote wider than 3:1 (ADR 0043), with no reviewer, audited as
@@ -715,6 +781,18 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     let probe = &checked.probe;
 
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    // A blocked image is refused as blocked, before the duplicate check could name a taken-down
+    // copy of it; `store_file` checks again in the transaction.
+    check_blocklist(&mut conn, &checked).await?;
+    check_similar(
+        state,
+        &mut conn,
+        &[owner, caller.account_id],
+        &checked,
+        seasonal.as_ref().map(|s| s.original),
+        input.upload_anyway,
+    )
+    .await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     // Two uploads at once could both pass the early check; under this lock the second one sees
     // the first.

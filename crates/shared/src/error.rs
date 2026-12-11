@@ -7,6 +7,8 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::model::SimilarEmote;
+
 /// An error answer. `error` is a stable code clients can match on; `message` is for people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ErrorBody {
@@ -18,6 +20,11 @@ pub struct ErrorBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub details: Option<ErrorDetails>,
+    /// Only on `looks_like_existing` and `duplicate_emote` (an upload): up to 3 existing emotes
+    /// the picture looks like, closest first, so a client can show them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub matches: Option<Vec<SimilarEmote>>,
 }
 
 /// The numbers of a limit error. GraphQL carries them as `extensions.limit` and
@@ -42,6 +49,8 @@ pub struct ApiError {
     /// The numbers of a limit error, sent as `details` (REST) or `extensions.limit` and
     /// `extensions.current` (GraphQL).
     pub details: Option<ErrorDetails>,
+    /// The emotes an upload looks like (`looks_like_existing`, `duplicate_emote`).
+    pub matches: Option<Vec<SimilarEmote>>,
 }
 
 /// The `Retry-After` of a 429 that has no wait of its own, in seconds.
@@ -57,6 +66,7 @@ impl ApiError {
             message: message.into(),
             retry_after: None,
             details: None,
+            matches: None,
         }
     }
 
@@ -75,6 +85,13 @@ impl ApiError {
     #[must_use]
     pub fn with_details(mut self, limit: u64, current: u64) -> Self {
         self.details = Some(ErrorDetails { limit, current });
+        self
+    }
+
+    /// Names the existing emotes an upload looks like.
+    #[must_use]
+    pub fn with_matches(mut self, matches: Vec<SimilarEmote>) -> Self {
+        self.matches = Some(matches).filter(|m| !m.is_empty());
         self
     }
 
@@ -113,6 +130,7 @@ impl IntoResponse for ApiError {
             error: self.code.to_owned(),
             message: self.message,
             details: self.details,
+            matches: self.matches,
         };
         // A 429 always says how long to wait; a 503 only when it was told (`busy`).
         let wait = match self.status {
@@ -162,6 +180,7 @@ mod details_tests {
             error: error.code.to_owned(),
             message: error.message.clone(),
             details: error.details,
+            matches: error.matches.clone(),
         })
         .unwrap()
     }
