@@ -285,6 +285,10 @@ pub async fn update_set(
     let grant = edit_grant_as(&mut tx, caller, &set, EditorPermission::Sets, &staff).await?;
 
     let mut after = set.clone();
+    if name.is_some() && set.kind == SetKind::Personal {
+        // Every personal set is called the same, for everyone.
+        return Err(conflict("set_protected", "A personal set keeps its name."));
+    }
     if let Some(name) = &name {
         after = sets::rename(&mut tx, id, name).await.map_err(db_error)?;
     }
@@ -483,18 +487,22 @@ pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResul
             "An event set can't be deleted on its own. Delete its event instead.",
         ));
     }
-    let grant = owner_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
-    if set.kind == SetKind::Personal {
-        return Err(conflict(
-            "set_protected",
-            "A personal set can't be deleted. Remove its emotes instead.",
-        ));
-    }
-    if set.is_default {
-        return Err(conflict(
-            "set_protected",
-            "The default set can't be deleted. Remove its emotes or rename it instead.",
-        ));
+    let mut grant = owner_grant(&mut tx, caller, &set, EditorPermission::Sets).await?;
+    // The sets every account gets (its default set and its personal set) only go with
+    // `sets.edit_any`, also when the owner holds it; a deleted personal set is made again, empty.
+    let personal = set.kind == SetKind::Personal;
+    if personal || set.is_default {
+        if !holds(&mut tx, caller, permissions::SETS_EDIT_ANY).await? {
+            return Err(conflict(
+                "set_protected",
+                if personal {
+                    "A personal set can't be deleted. Remove its emotes instead."
+                } else {
+                    "The default set can't be deleted. Remove its emotes or rename it instead."
+                },
+            ));
+        }
+        grant = Grant::Permission(permissions::SETS_EDIT_ANY);
     }
     if !channels::using_set(&mut tx, id)
         .await
@@ -508,13 +516,18 @@ pub async fn delete_set(state: &AppState, caller: &Caller, id: &str) -> ApiResul
     }
     let deleted = sets::delete(&mut tx, id).await.map_err(db_error)?;
     let forget = forget_set_reads(&mut tx, &set).await?;
+    if personal && let Some(owner) = set.owner_account_id {
+        sets::ensure_personal(&mut tx, owner)
+            .await
+            .map_err(db_error)?;
+    }
     audit_if_permission(
         &mut tx,
         caller,
         grant,
         "set.deleted",
         &set,
-        Some(json!({ "name": set.name, "kind": set.kind })),
+        Some(json!({ "name": set.name, "kind": set.kind, "default": set.is_default })),
         None,
     )
     .await?;

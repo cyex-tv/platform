@@ -38,8 +38,10 @@ export function menuRights(set: MenuSet, data: SetMenuQuery | null | undefined, 
   const covered = !!grant && covers(scopeOf(grant), set.id);
   const held: ReadonlySet<EditorPermission> = owner ? grantOn([], me, me) : covered ? grantOn(data.editorOf, set.ownerId, me) : new Set();
   const range = !!data.setCapacityRange;
-  // The default set and the personal set can't be deleted (the API refuses them too).
-  const remove = set.kind !== 'GLOBAL' && set.kind !== 'EVENT' && set.kind !== 'PERSONAL' && !set.isDefault && (owner || staff || held.has('SETS'));
+  // The sets every account gets (the default set and the personal set) are only deleted by staff
+  // with sets.edit_any (`staff`), as the API rules.
+  const kept = set.kind === 'PERSONAL' || !!set.isDefault;
+  const remove = set.kind !== 'GLOBAL' && set.kind !== 'EVENT' && (kept ? staff : owner || staff || held.has('SETS'));
   const canPick = set.kind === 'CHANNEL' && (owner || held.has('SETS') || held.has('CHANNELS'));
   const seen = new Set<string>();
   const channels: ChannelChoice[] = [];
@@ -51,7 +53,9 @@ export function menuRights(set: MenuSet, data: SetMenuQuery | null | undefined, 
       channels.push({ platform: c.platform, platformChannelId: c.platformChannelId, login: c.login, active: c.activeSetId === set.id });
     }
   }
-  return { rename: range, capacity: range, remove, edit: range || remove, channels };
+  // Every personal set keeps the same name.
+  const rename = range && set.kind !== 'PERSONAL';
+  return { rename, capacity: range, remove, edit: range || remove, channels };
 }
 
 

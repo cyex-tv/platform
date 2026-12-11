@@ -64,10 +64,13 @@
   const staffEntries = $derived(can('sets.edit_entries'));
   const staffCapacity = $derived(can('sets.capacity'));
   const access = $derived(setAccess({ owner, setEditor, staff, held, entries: staffEntries }));
-  const canRename = $derived(access.rename);
+  // Every personal set keeps the same name (the API refuses a rename too).
+  const canRename = $derived(access.rename && set?.kind !== 'PERSONAL');
   const canCapacity = $derived(access.rename || staffCapacity);
-  // The default set and the personal set can't be deleted (the API refuses them too).
-  const canDelete = $derived(access.manage && set?.kind !== 'PERSONAL' && !set?.isDefault);
+  // The sets every account gets (the default set and the personal set) are only deleted by staff
+  // with sets.edit_any, as the API rules; a deleted personal set is made again, empty.
+  const protectedSet = $derived(set?.kind === 'PERSONAL' || !!set?.isDefault);
+  const canDelete = $derived(protectedSet ? can('sets.edit_any') : access.manage);
   // Channels (yours or the ones you change) that show this set right now: it can't be deleted then.
   const shownOn = $derived(channels.filter((c) => c.activeSetId === set?.id));
   // The channels this set can be shown on: the owner's, when you may pick their active set
@@ -364,7 +367,7 @@
             <p class="pb-hint">{shownOn.map((c) => `${platformName(c.platform)} ${c.login}`).join(' and ')} shows this set. Pick another active set in <a href="/me/channels">Channels</a> first.</p>
             <div class="pb-actions"><button class="ui-btn danger" type="button" disabled>Delete set</button></div>
           {:else}
-            <p class="pb-hint">Only this set is deleted; the emotes remain.</p>
+            <p class="pb-hint">{set.kind === 'PERSONAL' ? 'Its emotes are removed from it; a new, empty personal set takes its place.' : 'Only this set is deleted; the emotes remain.'}</p>
             <div class="pb-actions"><Confirm label="Delete set" confirm="Click again to delete" busy={deleting} onconfirm={remove} /></div>
           {/if}
         {:else}

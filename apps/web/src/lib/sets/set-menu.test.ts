@@ -52,4 +52,15 @@ describe('set menu rights', () => {
     expect(r.remove).toBe(true);
     expect(r.channels).toEqual([]);
   });
+
+  it('keeps the default and personal sets from everyone but staff, and personal sets from renames', () => {
+    const def = { id: 'D', name: 'me', kind: 'CHANNEL', ownerId: ME, isDefault: true };
+    const personal = { id: 'P', name: 'Personal', kind: 'PERSONAL', ownerId: ME };
+    expect(menuRights(def, data(), ME, false)).toMatchObject({ rename: true, remove: false });
+    expect(menuRights(personal, data(), ME, false)).toMatchObject({ rename: false, remove: false });
+    const editor = menuRights({ ...def, ownerId: OWNER }, data({ editorOf: [grant(['SETS'])] }), ME, false);
+    expect(editor.remove).toBe(false);
+    expect(menuRights(def, data(), ME, true).remove).toBe(true);
+    expect(menuRights(personal, data(), ME, true)).toMatchObject({ rename: false, remove: true });
+  });
 });

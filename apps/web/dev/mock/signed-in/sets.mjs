@@ -111,6 +111,7 @@ export function signedInSets(op, body, v, ADMIN) {
       }
       if (v.input.name) {
         if (!setRights(s, ADMIN).rename) return forbidden();
+        if (s.kind === 'PERSONAL') return err('A personal set keeps its name.', 'set_protected');
         s.name = v.input.name;
       }
       return { data: { updateSet: setOut(s) } };
@@ -118,8 +119,14 @@ export function signedInSets(op, body, v, ADMIN) {
     case 'DeleteSet': {
       if (!findSet(v.id) || !mayView(findSet(v.id), true)) return err('Not found.', 'not_found');
       if (!setRights(findSet(v.id), ADMIN).manage) return forbidden();
-      if (findSet(v.id).kind === 'PERSONAL') return err('A personal set can’t be deleted. Remove its emotes instead.', 'set_protected');
-      if (findSet(v.id).isDefault) return err('The default set can’t be deleted. Remove its emotes or rename it instead.', 'set_protected');
+      // The default and personal sets only go with sets.edit_any (ADMIN here); a deleted personal
+      // set is made again, empty (the mock empties it in place).
+      if (findSet(v.id).kind === 'PERSONAL') {
+        if (!ADMIN) return err('A personal set can’t be deleted. Remove its emotes instead.', 'set_protected');
+        findSet(v.id).emotes = [];
+        return { data: { deleteSet: true } };
+      }
+      if (findSet(v.id).isDefault && !ADMIN) return err('The default set can’t be deleted. Remove its emotes or rename it instead.', 'set_protected');
       if ([...CHANNELS, ...EDITOR_CHANNELS].some((c) => c.activeSetId === v.id)) return err('A channel shows this set. Pick another active set first.', 'set_in_use');
       const list = SETS.some((s) => s.id === v.id) ? SETS : SHARED_SETS;
       list.splice(list.findIndex((s) => s.id === v.id), 1);
