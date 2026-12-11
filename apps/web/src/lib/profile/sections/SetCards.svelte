@@ -133,7 +133,7 @@
                 {#if mark}<span class="vis" title={mark.label}><Icon name={mark.icon} size={14} /><span class="sr-only">{mark.label}</span></span>{/if}
                 {#if s.kind === 'PERSONAL'}<span class="star" title="Personal set: shown wherever you chat"><Icon name="star" size={15} /><span class="sr-only">Personal set</span></span>{/if}
                 {#if s.event}<span class="spark" title="Event set: earned in {clean(s.event.title)}"><Icon name="sparkles" size={15} /><span class="sr-only">Event set: earned in {clean(s.event.title)}</span></span>{/if}
-                {#if s.chat}<span class="on" title={s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}><Icon name="zap" size={15} /><span class="sr-only">{s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}</span></span>{/if}
+                {#if s.chat}<span class="on" title={s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}><Icon name="emote" size={15} /><span class="sr-only">{s.chat === 'chat' ? 'Shown in chat' : `Active in ${s.chat} chat`}</span></span>{/if}
               </span>
               <span class="meta">{kindLabel(s.kind)}</span>
               <span class="cap">

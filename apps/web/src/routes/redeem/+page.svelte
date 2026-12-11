@@ -34,7 +34,7 @@
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
   import PanelBlock from '$lib/components/PanelBlock.svelte';
-  import { codeProblem, forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
+  import { codeProblem, forgetSharedCode, keepSharedCode, lockoutMinutes, normaliseCode, plausibleCode, redeemKind, redeemMessage, safeCheckoutUrl, sharedCode, tidyCode } from '$lib/shop/shop';
   import { openPaddle } from '$lib/shop/paddle';
   import { openPolar, type PolarEvent } from '$lib/shop/polar';
   import { watchTrial } from '$lib/shop/trial';
@@ -71,6 +71,8 @@
   });
   let busy = $state(false);
   let problem = $state<string | null>(null);
+  // A few words for the status line ("Invalid code", "Already used"), shown while `problem` is.
+  let problemKind = $state<string | null>(null);
   let result = $state<RedeemCodeMutation['redeemCode'] | null>(null);
   let lockedUntil = $state(0);
   let now = $state(Date.now());
@@ -119,6 +121,7 @@
     stopWatch?.();
     if (!ready) {
       problem = codeProblem(normalised);
+      problemKind = 'Check the code';
       input?.focus();
       return;
     }
@@ -138,6 +141,7 @@
       else if (me) loadOwned(me.id, true, true).catch(() => {});
     } catch (err) {
       problem = redeemMessage(err);
+      problemKind = redeemKind(err);
       if (err instanceof ApiError && err.code === 'locked_out') lock(lockoutMinutes(err.message) ?? 5);
       input?.focus();
     } finally {
@@ -303,7 +307,7 @@
             </div>
             <div class="tk-stub">
               <button class="btn btn-primary go" type="submit" disabled={busy || locked}>{busy ? 'Checking…' : 'Redeem'}{#if !busy}<span class="arrow"><Icon name="arrow-right" size={16} /></span>{/if}</button>
-              <span class="tk-state" class:on={ready && !locked && !problem}><span class="dot" aria-hidden="true"></span>{locked ? `Locked ${Math.max(1, Math.ceil((lockedUntil - now) / 60_000))} min` : ready && !problem ? 'Ready to redeem' : 'Waiting for a code'}</span>
+              <span class="tk-state" class:on={ready && !locked && !problem} class:bad={!!problem}><span class="dot" aria-hidden="true"></span>{locked ? `Locked ${Math.max(1, Math.ceil((lockedUntil - now) / 60_000))} min` : problem ? (problemKind ?? 'Didn’t go through') : ready ? 'Ready to redeem' : 'Waiting for a code'}</span>
             </div>
             {#if won}<span class="stamp" aria-hidden="true"><Icon name="check" size={16} stroke={2.6} />Redeemed</span>{/if}
           </form>
@@ -424,15 +428,21 @@
      The code is typed into a recessed slot, the Redeem button sits on the stub. Lit only by state:
      an accent hairline when a code is ready, red when it was wrong. */
   .tk-wrap { position: relative; min-width: 0; filter: drop-shadow(0 24px 36px rgb(0 0 0 / .28)); }
-  .ticket { --stub: 208px; --n: 10px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 208px;
-    border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--elevated);
+  .ticket { --stub: 208px; --n: 10px; --edge: var(--border-strong); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 208px;
+    border: 1px solid var(--edge); border-radius: var(--radius-card); background: var(--elevated);
     transition: border-color var(--fast) var(--ease);
     -webkit-mask: radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
     -webkit-mask-composite: source-in;
     mask: radial-gradient(circle var(--n) at calc(100% - var(--stub)) 0, #0000 98%, #000), radial-gradient(circle var(--n) at calc(100% - var(--stub)) 100%, #0000 98%, #000);
     mask-composite: intersect; }
-  .ticket.ready { border-color: var(--accent-border); }
-  .ticket.wrong { border-color: var(--red); }
+  .ticket.ready { --edge: var(--accent-border); }
+  .ticket.wrong { --edge: var(--red); }
+  /* The mask cuts the notches through the border: an arc in the edge colour closes each one, so a
+     red or lit outline runs all the way round. */
+  .ticket::before, .ticket::after { content: ''; position: absolute; z-index: 1; left: calc(100% - var(--stub) - var(--n)); width: calc(2 * var(--n) + 2px); aspect-ratio: 1;
+    box-sizing: border-box; border: 1px solid var(--edge); border-radius: 50%; pointer-events: none; transition: border-color var(--fast) var(--ease); }
+  .ticket::before { top: calc(-1px - var(--n) - 1px); }
+  .ticket::after { bottom: calc(-1px - var(--n) - 1px); }
   .ticket.locked { opacity: .7; }
   .tk-main { display: grid; align-content: center; gap: 10px; min-width: 0; padding: 28px 32px; }
   .tk-kicker { display: flex; align-items: center; gap: 8px; font-size: var(--t-label); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
@@ -443,6 +453,7 @@
     transition: border-color var(--fast); }
   .tk-code::placeholder { color: var(--dim); opacity: .5; }
   .tk-code:focus { outline: none; border-color: var(--accent-border); }
+  .wrong .tk-code, .wrong .tk-code:focus { border-color: var(--red); }
   .tk-code:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .tk-code:disabled { color: var(--dim); }
   .tk-code.ghost { display: flex; align-items: center; color: var(--dim); opacity: .55; }
@@ -452,6 +463,8 @@
   .tk-state .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); transition: background-color var(--fast); }
   .tk-state.on { color: var(--muted); }
   .tk-state.on .dot { background: var(--accent); }
+  .tk-state.bad { color: var(--red); }
+  .tk-state.bad .dot { background: var(--red); }
   /* A code that gave something is stamped. */
   .stamp { position: absolute; right: calc(var(--stub) + 24px); top: 18px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
     border: 2px solid var(--accent-text); border-radius: var(--radius-btn); color: var(--accent-text); font-size: var(--t-small); font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
@@ -474,6 +487,9 @@
       -webkit-mask-composite: source-in;
       mask: radial-gradient(circle var(--n) at 0 calc(100% - var(--sh)), #0000 98%, #000), radial-gradient(circle var(--n) at 100% calc(100% - var(--sh)), #0000 98%, #000);
       mask-composite: intersect; }
+    .ticket::before, .ticket::after { top: calc(100% - var(--sh) - var(--n)); bottom: auto; }
+    .ticket::before { left: calc(-1px - var(--n) - 1px); }
+    .ticket::after { left: auto; right: calc(-1px - var(--n) - 1px); }
     .tk-main { padding: 22px 24px 16px; }
     .tk-stub { box-sizing: border-box; height: var(--sh); padding: 16px 24px; border-left: 0; border-top: 1px dashed var(--border-strong); }
     .stamp { right: 18px; top: 14px; }

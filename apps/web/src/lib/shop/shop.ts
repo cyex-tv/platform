@@ -123,20 +123,41 @@ export function shopMessage(err: unknown, gift = false): string {
 }
 
 const REDEEM: Record<string, string> = {
-  bad_code: 'That code isn’t valid. Check for typos and try again.',
+  bad_code: 'That code doesn’t exist. Check for typos and try again.',
   code_disabled: 'This code has been disabled.',
   code_expired: 'This code has expired.',
-  already_redeemed: 'You’ve already redeemed this code.',
-  code_used_up: 'This code has reached its redemption limit.',
+  already_redeemed: 'You’ve already redeemed this code on your account.',
+  code_used_up: 'This code has already been used as often as it can be.',
   code_not_started: 'This code doesn’t work yet. Try again when the giveaway starts.',
-  code_limit_reached: 'You’ve redeemed as many codes from this giveaway as you can.',
+  code_limit_reached: 'Your account has redeemed as many codes from this giveaway as it can.',
   already_owned: 'You already own everything this code gives.',
   already_subscribed: 'You already have a subscription. Redeem this code after it ends.',
   checkout_unavailable: 'This code needs a checkout, which isn’t available right now. Try again later.',
   payment_provider_error: 'The checkout couldn’t start. Nothing was charged. Try again in a moment.',
   signed_out: 'Sign in to redeem a code.',
-  rate_limited: 'Too many attempts. Wait a moment and try again.',
+  rate_limited: 'Too many tries in a short time. Wait a minute, then try again.',
 };
+
+// The ticket's status line names the kind of failure in a few words, so an invalid code, a used
+// one, a lockout and a limit read apart at a glance.
+const REDEEM_KIND: Record<string, string> = {
+  bad_code: 'Invalid code',
+  code_disabled: 'Code disabled',
+  code_expired: 'Code expired',
+  already_redeemed: 'Already redeemed',
+  code_used_up: 'Already used',
+  code_not_started: 'Not started yet',
+  code_limit_reached: 'Account limit reached',
+  already_owned: 'Already owned',
+  already_subscribed: 'Already subscribed',
+  locked_out: 'Locked',
+  rate_limited: 'Too many tries',
+};
+
+/** A few words for the kind of failed redeem, or null when it isn't about the code (offline, server). */
+export function redeemKind(err: unknown): string | null {
+  return err instanceof ApiError ? (REDEEM_KIND[err.code] ?? null) : null;
+}
 
 /** Minutes out of the API's "Try again in 7 min." for a lockout, or null. */
 export function lockoutMinutes(message: string): number | null {

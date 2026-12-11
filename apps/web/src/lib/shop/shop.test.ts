@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api';
 import {
   centsFrom, centsText, shopSort, sortItems, codesFilename, contentsText, isBundle, ofKind, shopKind, codesText, fromLocalInput, itemState, lockoutMinutes, normaliseCode, orderRow, orderStatusText, codeProblem, plausibleCode, price,
-  redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput, keepSharedCode, CODE_MAX,
+  redeemKind, redeemMessage, saleEndText, settled, shopMessage, staffMessage, stockText, tidyCode, toLocalInput, keepSharedCode, CODE_MAX,
 } from './shop';
 
 describe('price', () => {
@@ -290,5 +290,17 @@ describe('keepSharedCode', () => {
     expect(kept.length).toBe(CODE_MAX * 4);
     expect(codeProblem(normaliseCode(kept))).toMatch(/too long/);
     expect(keepSharedCode(' k7qx-9mpa ')).toBe('K7QX-9MPA');
+  });
+});
+
+describe('redeemKind', () => {
+  const e = (code: string) => new ApiError('raw', code);
+  it('names an invalid, a used, a locked and a limited code apart', () => {
+    const kinds = ['bad_code', 'code_used_up', 'already_redeemed', 'locked_out', 'rate_limited', 'code_limit_reached'].map((c) => redeemKind(e(c)));
+    expect(kinds).toEqual(['Invalid code', 'Already used', 'Already redeemed', 'Locked', 'Too many tries', 'Account limit reached']);
+  });
+  it('has nothing to say when the failure isn’t about the code', () => {
+    expect(redeemKind(new Error('boom'))).toBeNull();
+    expect(redeemKind(e('offline'))).toBeNull();
   });
 });

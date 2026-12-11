@@ -35,7 +35,7 @@ export function menuLinks(id: string, activeSetIds?: readonly (string | null | u
     {
       href,
       label: 'Active emotes',
-      icon: 'smile',
+      icon: 'emote',
       match: (p) => (href.startsWith('/sets/') ? p === href : on(id, 'sets')(p)),
     },
     { href: profile(id, 'account'), label: 'Account', icon: 'user', match: (p) => on(id, 'account')(p) || on(id, 'editors')(p) },

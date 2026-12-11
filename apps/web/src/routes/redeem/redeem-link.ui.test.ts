@@ -61,7 +61,7 @@ describe('a shared code link', () => {
     render(Page);
     await vi.waitFor(() => expect(field().value).toBe('K7PX2QMWRT'));
     await fireEvent.click(screen.getByRole('button', { name: 'Redeem' }));
-    expect(await screen.findByText('This code has reached its redemption limit.')).toBeTruthy();
+    expect(await screen.findByText('This code has already been used as often as it can be.')).toBeTruthy();
     expect(sessionStorage.getItem(KEY)).toBe('K7PX2QMWRT');
     expect(field().value).toBe('K7PX2QMWRT');
   });

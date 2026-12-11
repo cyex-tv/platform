@@ -192,13 +192,10 @@
 </svelte:head>
 
 {#snippet about()}
-  <PanelBlock title="How it works">
+  <PanelBlock title="Where they show">
     <FactList
       items={[
-        { label: 'Visible', value: 'In Twitch and Kick chat for everyone with the extension' },
-        { label: 'Payments', value: 'Polar' },
-        { label: 'Delivery', value: 'Right after payment is confirmed' },
-        { label: 'Gifts', value: 'Available for any Twitch or Kick account that has signed in to cyex.tv' },
+        { label: 'Twitch and Kick chat', value: 'For everyone with the cyex.tv extension or cyex deck' },
       ]}
     />
   </PanelBlock>

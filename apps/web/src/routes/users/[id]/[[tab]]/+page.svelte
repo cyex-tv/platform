@@ -210,10 +210,10 @@
 {#snippet actions()}
   {#if canSwap}
     <button class="btn btn-s set-btn" type="button" aria-haspopup="dialog" title="Change the active set" onclick={() => swap()}>
-      <Icon name="zap" size={15} /><span class="set-name"><bdi>{chan?.set ? clean(chan.set.name) : 'No active set'}</bdi></span><Icon name="chevron-down" size={14} />
+      <Icon name="emote" size={15} /><span class="set-name"><bdi>{chan?.set ? clean(chan.set.name) : 'No active set'}</bdi></span><Icon name="chevron-down" size={14} />
     </button>
   {:else if chan?.set}
-    <a class="btn btn-s set-btn" href={activeHref(data.id, chan.platform)} aria-current={section === 'active' ? 'page' : undefined} title="Active emotes"><Icon name="zap" size={15} /><span class="set-name"><bdi>{clean(chan.set.name)}</bdi></span></a>
+    <a class="btn btn-s set-btn" href={activeHref(data.id, chan.platform)} aria-current={section === 'active' ? 'page' : undefined} title="Active emotes"><Icon name="emote" size={15} /><span class="set-name"><bdi>{clean(chan.set.name)}</bdi></span></a>
   {/if}
   {#if canOpenInAdmin(session.me)}
     <!-- Staff: straight to this account's admin page, from every tab. -->

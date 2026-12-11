@@ -172,7 +172,7 @@ const NAME: Partial<Record<SectionKey, string>> = {
 };
 const ICON: Record<SectionKey, RailItem['icon']> = {
   overview: 'gauge',
-  active: 'zap',
+  active: 'emote',
   uploads: 'upload',
   standing: 'trending',
   sets: 'folder',
