@@ -781,6 +781,9 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     let probe = &checked.probe;
 
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
+    // A blocked image is refused as blocked, before the duplicate check could name a taken-down
+    // copy of it; `store_file` checks again in the transaction.
+    check_blocklist(&mut conn, &checked).await?;
     check_similar(
         state,
         &mut conn,
