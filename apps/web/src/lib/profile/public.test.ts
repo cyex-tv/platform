@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { connectionUrl } from './public';
 
 describe('connectionUrl', () => {
+  it('has no page for a Discord handle', () => {
+    expect(connectionUrl('DISCORD', 'lumenfox')).toBeNull();
+  });
   it('links Twitch and Kick logins, lowercase', () => {
     expect(connectionUrl('TWITCH', 'SomeOne_1')).toBe('https://www.twitch.tv/someone_1');
     expect(connectionUrl('KICK', 'Some-One')).toBe('https://kick.com/some-one');

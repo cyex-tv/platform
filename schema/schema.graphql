@@ -3425,7 +3425,7 @@ type HiddenEmote {
 }
 
 """
-A Twitch or Kick account linked to a cyex.tv account.
+A Twitch, Kick or Discord account linked to a cyex.tv account.
 """
 type Identity {
 	platform: Platform!
@@ -5417,11 +5417,13 @@ type PersonalSetEntry {
 }
 
 """
-A streaming platform.
+A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
+sign-in only and never has one.
 """
 enum Platform {
 	TWITCH
 	KICK
+	DISCORD
 }
 
 """
@@ -5445,7 +5447,8 @@ type PublicGiftGoal {
 }
 
 """
-A linked Twitch or Kick account as anyone may see it: no IDs.
+A linked Twitch or Kick account as anyone may see it: no IDs. Discord (sign-in only) is never
+listed.
 """
 type PublicIdentity {
 	platform: Platform!
@@ -5971,6 +5974,11 @@ type Query {
 	is deprecated, with the sunset date of each. Public. Same as `GET /v1/meta`.
 	"""
 	meta: ApiMeta!
+	"""
+	The platforms sign-in is set up for on this server, so the site only offers those.
+	Twitch and Kick come first, Discord (sign-in only, no channel) last. Public.
+	"""
+	signInPlatforms: [Platform!]!
 	"""
 	The site announcement shown under the header right now, or null. Public; shared for a few
 	seconds, so a change shows within that.

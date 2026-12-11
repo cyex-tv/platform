@@ -109,7 +109,7 @@ fn found(location: &str, cookies: &[String]) -> ApiResult<Response> {
     Ok(response)
 }
 
-/// Start signing in with Twitch or Kick.
+/// Start signing in with Twitch, Kick or Discord.
 ///
 /// Redirects to the platform's consent page and sets a short-lived cookie holding `state`. With
 /// `link=true` and a signed-in session, the identity is linked to the current account instead.
@@ -117,7 +117,7 @@ fn found(location: &str, cookies: &[String]) -> ApiResult<Response> {
     get,
     path = "/v1/auth/{platform}/login",
     tag = "auth",
-    params(("platform" = Platform, Path, description = "`twitch` or `kick`."), LoginQuery),
+    params(("platform" = Platform, Path, description = "`twitch`, `kick` or `discord` (sign-in only; Discord has no channel)."), LoginQuery),
     responses(
         (status = 302, description = "Redirect to the platform's sign-in page."),
         (status = 400, description = "`unknown_platform` or `bad_return_to`.", body = ErrorBody),
@@ -153,7 +153,7 @@ async fn login(
     get,
     path = "/v1/auth/{platform}/callback",
     tag = "auth",
-    params(("platform" = Platform, Path, description = "`twitch` or `kick`."), CallbackQuery),
+    params(("platform" = Platform, Path, description = "`twitch`, `kick` or `discord` (sign-in only; Discord has no channel)."), CallbackQuery),
     responses(
         (status = 302, description = "Signed in. Redirects to `return_to`."),
         (status = 400, description = "`bad_state` (bad, expired or used `state`) or `declined` (the user canceled).", body = ErrorBody),

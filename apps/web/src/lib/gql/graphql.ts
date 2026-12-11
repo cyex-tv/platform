@@ -883,8 +883,12 @@ export type PermissionEffect =
   | 'ALLOW'
   | 'DENY';
 
-/** A streaming platform. */
+/**
+ * A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
+ * sign-in only and never has one.
+ */
 export type Platform =
+  | 'DISCORD'
   | 'KICK'
   | 'TWITCH';
 
@@ -3516,6 +3520,11 @@ export type SetNotificationPrefsMutationVariables = Exact<{
 
 
 export type SetNotificationPrefsMutation = { setNotificationPrefs: Array<{ kind: string, notify: boolean, toast: boolean, required: boolean }> };
+
+export type SignInPlatformsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type SignInPlatformsQuery = { signInPlatforms: Array<Platform> };
 
 export type StaffNotesQueryVariables = Exact<{
   accountId: string;
@@ -13032,6 +13041,11 @@ export const SetNotificationPrefsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SetNotificationPrefsMutation, SetNotificationPrefsMutationVariables>;
+export const SignInPlatformsDocument = new TypedDocumentString(`
+    query SignInPlatforms {
+  signInPlatforms
+}
+    `) as unknown as TypedDocumentString<SignInPlatformsQuery, SignInPlatformsQueryVariables>;
 export const StaffNotesDocument = new TypedDocumentString(`
     query StaffNotes($accountId: String!) {
   staffNotes(accountId: $accountId) {

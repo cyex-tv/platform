@@ -91,7 +91,7 @@ impl AuthError {
     /// Text for people. Never includes what the platform or the database said.
     pub fn message(&self) -> &'static str {
         match self {
-            Self::UnknownPlatform => "Platform must be twitch or kick.",
+            Self::UnknownPlatform => "Platform must be twitch, kick or discord.",
             Self::NotConfigured => "Signing in with this platform isn't available right now.",
             Self::BadReturnTo => "return_to must be a cyex.tv URL.",
             Self::SignedOut => "Sign in to use this.",

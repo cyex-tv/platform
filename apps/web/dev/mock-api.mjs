@@ -481,9 +481,13 @@ createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/v1/auth/app/revoke') return res.writeHead(200).end();
   }
-  if (req.method === 'GET' && /^\/v1\/auth\/(twitch|kick)\/login$/.test(url.pathname)) {
+  if (req.method === 'GET' && /^\/v1\/auth\/(twitch|kick|discord)\/login$/.test(url.pathname)) {
+    // The fake sign-in: linking from the account settings adds that platform's fake identity.
+    // Discord is identity only: no channel comes with it.
     if (url.searchParams.get('link') === 'true' && !IDENTITIES.some((i) => i.platform === 'KICK') && url.pathname.includes('kick'))
       IDENTITIES.push({ platform: 'KICK', platformUserId: '4815162', login: 'lumen_fox', displayName: 'lumen_fox', avatar: null });
+    if (url.searchParams.get('link') === 'true' && !IDENTITIES.some((i) => i.platform === 'DISCORD') && url.pathname.includes('discord'))
+      IDENTITIES.push({ platform: 'DISCORD', platformUserId: '80351110224678912', login: 'lumenfox', displayName: 'Lumen Fox', avatar: null });
     const back = url.searchParams.get('return_to') ?? '/';
     // A deleted account within its 30 days lands on /restore with a restore-only cookie.
     if (PENDING_DELETION) {

@@ -93,3 +93,10 @@ export const SET_NOTIFICATION_PREFS = graphql(`
     }
   }
 `);
+
+// Which platforms sign-in is set up for, so the site offers only those (Discord is optional).
+export const SIGN_IN_PLATFORMS = graphql(`
+  query SignInPlatforms {
+    signInPlatforms
+  }
+`);

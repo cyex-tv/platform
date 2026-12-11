@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-11-discord-sign-in',
+    date: '2026-12-11',
+    title: 'A new way to sign in',
+    items: [
+      'You can now sign in with Discord, next to Twitch and Kick, or connect it to your account in Account settings.',
+      'Discord is only a way to sign in: it has no channel here, and your Discord name never shows on your public profile.',
+    ],
+  },
+  {
     id: '2026-12-11-set-schedules',
     date: '2026-12-11',
     title: 'Set schedules',

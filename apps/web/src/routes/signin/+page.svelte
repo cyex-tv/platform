@@ -8,7 +8,7 @@
 
 <svelte:head>
   <title>Sign in - cyex.tv</title>
-  <meta name="description" content="Sign in to cyex.tv with Twitch or Kick." />
+  <meta name="description" content="Sign in to cyex.tv with Twitch, Kick or Discord." />
 </svelte:head>
 
 <!-- Sign-in links open the pop-up over the page you're on (lib/shell/signin.svelte.ts); this page is

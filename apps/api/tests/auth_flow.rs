@@ -1,4 +1,4 @@
-//! Signing in end to end against fake Twitch and Kick servers that answer with the fixtures in
+//! Signing in end to end against fake Twitch, Kick and Discord servers that answer with the fixtures in
 //! `tests/fixtures`. Each test gets its own database; they run when `CYEX_TV_TEST_DATABASE_URL`
 //! is set (CI sets it) and skip otherwise.
 //!
@@ -67,6 +67,7 @@ fn exchange(shared: &Shared, platform: Platform, form: HashMap<String, String>) 
         == Some(match platform {
             Platform::Twitch => "twitch-secret",
             Platform::Kick => "kick-secret",
+            Platform::Discord => "discord-secret",
         });
     let code = form.get("code").cloned().unwrap_or_default();
     if !secret_ok
@@ -79,7 +80,7 @@ fn exchange(shared: &Shared, platform: Platform, form: HashMap<String, String>) 
         )
             .into_response();
     }
-    if platform == Platform::Kick && !form.contains_key("code_verifier") {
+    if platform != Platform::Twitch && !form.contains_key("code_verifier") {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": "invalid_request", "error_description": "code_verifier required" })),
@@ -149,6 +150,37 @@ fn fake_platforms(shared: Shared) -> Router {
                 |State(s): State<Shared>, Query(q): Query<HashMap<String, String>>| async move {
                     let token = q.get("token").cloned().unwrap_or_default();
                     s.lock().unwrap().revoked.push((Platform::Kick, token));
+                    StatusCode::OK
+                },
+            ),
+        )
+        .route(
+            "/discord/api/oauth2/token",
+            post(
+                |State(s): State<Shared>, Form(f): Form<HashMap<String, String>>| async move {
+                    exchange(&s, Platform::Discord, f)
+                },
+            ),
+        )
+        .route(
+            "/discord/api/users/@me",
+            get(|headers: HeaderMap| async move {
+                let Some(id) = user_of(&headers, Platform::Discord) else {
+                    return StatusCode::UNAUTHORIZED.into_response();
+                };
+                let mut body = fixture("discord_users.json");
+                body["id"] = json!(id);
+                body["username"] = json!(format!("discord{id}"));
+                body["global_name"] = json!(format!("Discord {id}"));
+                Json(body).into_response()
+            }),
+        )
+        .route(
+            "/discord/api/oauth2/token/revoke",
+            post(
+                |State(s): State<Shared>, Form(f): Form<HashMap<String, String>>| async move {
+                    let token = f.get("token").cloned().unwrap_or_default();
+                    s.lock().unwrap().revoked.push((Platform::Discord, token));
                     StatusCode::OK
                 },
             ),
@@ -231,6 +263,7 @@ impl Harness {
         };
         cfg.twitch = Some(client("twitch-id", "twitch-secret", Platform::Twitch));
         cfg.kick = Some(client("kick-id", "kick-secret", Platform::Kick));
+        cfg.discord = Some(client("discord-id", "discord-secret", Platform::Discord));
         let state = AppState::new(db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()));
         Some(Self {
             app: cyex_tv_api::app(state),
@@ -585,6 +618,191 @@ async fn kick_sign_in_uses_pkce_and_never_stores_email() {
     .unwrap();
     assert_eq!(leaked, 0);
     drop(conn);
+    h.db.close().await;
+}
+
+#[tokio::test]
+async fn discord_sign_in_is_identity_only_and_never_a_channel() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+
+    let (authorize, state_cookie) = h.start(Platform::Discord, "", None).await;
+    assert!(authorize.path().ends_with("/discord/oauth2/authorize"));
+    assert_eq!(
+        query_param(&authorize, "scope").as_deref(),
+        Some("identify")
+    );
+    assert_eq!(
+        query_param(&authorize, "code_challenge_method").as_deref(),
+        Some("S256")
+    );
+    let challenge = query_param(&authorize, "code_challenge").unwrap();
+    let state = query_param(&authorize, "state").unwrap();
+
+    let reply = h
+        .callback(
+            Platform::Discord,
+            &format!("code=80351110224678912&state={state}"),
+            Some(&state_cookie),
+            None,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::FOUND, "{:?}", reply.body);
+    let verifier = {
+        let recorded = h.recorded.lock().unwrap();
+        let (platform, form) = recorded.token_forms.last().unwrap();
+        assert_eq!(*platform, Platform::Discord);
+        form["code_verifier"].clone()
+    };
+    assert_eq!(tokens::pkce_challenge(&verifier), challenge);
+    h.wait_for_revoke(Platform::Discord, "discord-token-80351110224678912")
+        .await;
+
+    let session = reply.cookie("cyex_tv_session").unwrap();
+    let me = h.me(&session).await;
+    let identity = &me["data"]["me"]["identities"][0];
+    assert_eq!(identity["platform"], "DISCORD");
+    assert_eq!(identity["platformUserId"], "80351110224678912");
+    assert_eq!(identity["login"], "discord80351110224678912");
+    assert_eq!(identity["displayName"], "Discord 80351110224678912");
+    assert_eq!(
+        identity["avatar"],
+        "https://cdn.discordapp.com/avatars/80351110224678912/8342729096ea3675442027381ff50dfe.png"
+    );
+
+    // No channel, and the account still has its sets.
+    let channels = h.gql("{ myChannels { platform } }", Some(&session)).await;
+    assert_eq!(channels["data"]["myChannels"], json!([]));
+    let sets = h.gql("{ mySets { name } }", Some(&session)).await;
+    assert_eq!(sets["data"]["mySets"].as_array().map(Vec::len), Some(2));
+    let mut conn = h.db.conn().await;
+    let channel_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM channels")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(channel_rows, 0);
+    // And the email Discord sent along is not stored.
+    let leaked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identities WHERE row_to_json(identities)::text LIKE '%example.com%'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(leaked, 0);
+    drop(conn);
+
+    // The site offers the three, in order, as configured.
+    let offered = h.gql("{ signInPlatforms }", None).await;
+    assert_eq!(
+        offered["data"]["signInPlatforms"],
+        json!(["TWITCH", "KICK", "DISCORD"])
+    );
+    h.db.close().await;
+}
+
+#[tokio::test]
+async fn discord_links_and_unlinks_by_the_same_rules() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let s = h.sign_in(Platform::Twitch, "9301", None, false).await;
+    let s = h.sign_in(Platform::Discord, "9302", Some(&s), true).await;
+    let me = h.me(&s).await;
+    let platforms: Vec<&str> = me["data"]["me"]["identities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["platform"].as_str().unwrap())
+        .collect();
+    assert_eq!(platforms, ["TWITCH", "DISCORD"]);
+
+    // Discord adds no channel; one Discord per account; someone else's Discord is refused.
+    let channels = h.gql("{ myChannels { platform } }", Some(&s)).await;
+    assert_eq!(
+        channels["data"]["myChannels"],
+        json!([{ "platform": "TWITCH" }])
+    );
+    let reply = h
+        .sign_in_reply(Platform::Discord, "9303", Some(&s), true)
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "platform_already_linked");
+    let other = h.sign_in(Platform::Kick, "9304", None, false).await;
+    let reply = h
+        .sign_in_reply(Platform::Discord, "9302", Some(&other), true)
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(reply.code(), "identity_taken");
+
+    // Unlink Discord; then Twitch is the last one and stays.
+    let reply = h
+        .gql(
+            "mutation { unlinkIdentity(platform: DISCORD) { identities { platform } } }",
+            Some(&s),
+        )
+        .await;
+    assert_eq!(
+        reply["data"]["unlinkIdentity"]["identities"],
+        json!([{ "platform": "TWITCH" }])
+    );
+    let reply = h
+        .gql(
+            "mutation { unlinkIdentity(platform: TWITCH) { id } }",
+            Some(&s),
+        )
+        .await;
+    assert_eq!(gql_code(&reply), "last_identity");
+
+    // A Discord-only account can't drop its Discord either, and signing in with it works.
+    let d = h.sign_in(Platform::Discord, "9305", None, false).await;
+    let reply = h
+        .gql(
+            "mutation { unlinkIdentity(platform: DISCORD) { id } }",
+            Some(&d),
+        )
+        .await;
+    assert_eq!(gql_code(&reply), "last_identity");
+    h.db.close().await;
+}
+
+#[tokio::test]
+async fn discord_without_a_client_answers_503_and_isnt_offered() {
+    let Some(h) = Harness::new().await else {
+        return;
+    };
+    let mut cfg = AuthConfig::from_source(|_| None).unwrap();
+    cfg.discord = None;
+    let state = AppState::new(h.db.pool.clone(), Arc::new(Auth::new(cfg).unwrap()));
+    let app = cyex_tv_api::app(state);
+    let reply = app
+        .clone()
+        .oneshot(
+            Request::get("/v1/auth/discord/login")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let request = Request::post("/v1/gql")
+        .header("content-type", "application/json")
+        .header("origin", "https://cyex.tv")
+        .body(Body::from(
+            json!({ "query": "{ signInPlatforms }" }).to_string(),
+        ))
+        .unwrap();
+    let bytes = app
+        .oneshot(request)
+        .await
+        .unwrap()
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["data"]["signInPlatforms"], json!([]));
     h.db.close().await;
 }
 

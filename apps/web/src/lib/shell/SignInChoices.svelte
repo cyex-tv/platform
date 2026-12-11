@@ -1,13 +1,17 @@
 <script lang="ts">
   // The way in, for the sign-in pop-up and the /signin page: the mark and the heading, Continue with
-  // Twitch or Kick (coming back to `back`; the platform colours only on the small marks), then how
+  // Twitch or Kick, and Discord when the server has it set up (coming back to `back`; the platform
+  // colours only on the small marks), then how
   // to add the other platform to an account you already have (so nobody makes a second one by
   // mistake), and the terms and privacy policy that signing in agrees to.
   import { signInUrl } from '$lib/api';
+  import Icon from '$lib/components/Icon.svelte';
   import Mark from '$lib/components/Mark.svelte';
+  import { signInPlatforms } from './signin-platforms.svelte';
 
   type Props = { back: string; /** The page's h1, or the pop-up's h2. */ page?: boolean; titleId: string };
   let { back, page = false, titleId }: Props = $props();
+  $effect(() => signInPlatforms.load());
 </script>
 
 <div class="signin">
@@ -30,9 +34,15 @@
       >
       <span class="nm">Continue with Kick</span>
     </a>
+    {#if signInPlatforms.discord}
+      <a class="choice" href={signInUrl('discord', back)}>
+        <span class="mark discord" aria-hidden="true"><Icon name="discord" size={18} /></span>
+        <span class="nm">Continue with Discord</span>
+      </a>
+    {/if}
   </div>
   <p class="connect">
-    <strong>Already signed up with the other platform?</strong>
+    <strong>Already signed up with another platform?</strong>
     Sign in with it, then connect this one in <a href="/me/account">account settings</a>, so you keep one account.
   </p>
   <p class="legal">By continuing, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
@@ -63,6 +73,7 @@
   .mark svg { display: block; }
   .twitch { color: var(--twitch); }
   .kick { color: var(--kick); background: #0b0e0f; }
+  .discord { color: var(--discord); }
   .mark path { fill: currentColor; }
   @media (hover: hover) { .choice:hover { background: var(--surface-2); border-color: var(--muted); } }
   @media (forced-colors: active) { .mark { forced-color-adjust: auto; } }

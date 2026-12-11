@@ -10,7 +10,7 @@
   import PaintedName from '$lib/cosmetics/PaintedName.svelte';
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { clean, count } from '$lib/format';
-  import { platformName } from '$lib/shell/account';
+  import { platformIcon, platformName } from '$lib/shell/account';
   import type { PublicProfile } from './data.svelte';
   import { connectionUrl } from './public';
   import { EDITORS_STEP, moreText, shown, showing } from './scale';
@@ -56,7 +56,7 @@
           {@const url = connectionUrl(c.platform, c.login)}
           {@const on = setOn(c.platform, c.login)}
           <li class="row">
-            <Icon name={c.platform === 'KICK' ? 'kick' : 'twitch'} size={16} />
+            <Icon name={platformIcon(c.platform)} size={16} />
             <span class="main">
               {#if url}
                 <a href={url} target="_blank" rel="noopener"><span class="sr-only">{`${platformName(c.platform)}: `}</span><bdi>{clean(c.login)}</bdi><span class="sr-only">{' (opens in a new tab)'}</span></a>
@@ -70,7 +70,7 @@
         {/each}
         {#each orphans as a (a.platform + a.login)}
           <li class="row">
-            <Icon name={a.platform === 'KICK' ? 'kick' : 'twitch'} size={16} />
+            <Icon name={platformIcon(a.platform)} size={16} />
             <span class="main">
               <span><span class="sr-only">{`${platformName(a.platform)}: `}</span><bdi>{clean(a.login)}</bdi></span>
               <span class="sub">Shows <a href="/sets/{encodeURIComponent(a.setId)}"><bdi>{clean(a.setName)}</bdi></a></span>

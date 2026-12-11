@@ -4,7 +4,9 @@ use async_graphql::{Context, Object, Result};
 
 use super::{api_error, caller, caller_opt, state};
 use crate::site;
-use cyex_tv_shared::model::{AccountCollection, Announcement, AnnouncementInput, NotificationPref};
+use cyex_tv_shared::model::{
+    AccountCollection, Announcement, AnnouncementInput, NotificationPref, Platform,
+};
 
 #[derive(Default)]
 pub struct SiteQuery;
@@ -15,6 +17,20 @@ impl SiteQuery {
     /// is deprecated, with the sunset date of each. Public. Same as `GET /v1/meta`.
     async fn meta(&self) -> crate::meta::ApiMeta {
         crate::meta::meta()
+    }
+
+    /// The platforms sign-in is set up for on this server, so the site only offers those.
+    /// Twitch and Kick come first, Discord (sign-in only, no channel) last. Public.
+    async fn sign_in_platforms(&self, ctx: &Context<'_>) -> Vec<Platform> {
+        let cfg = state(ctx).auth.config();
+        [
+            (Platform::Twitch, cfg.twitch.is_some()),
+            (Platform::Kick, cfg.kick.is_some()),
+            (Platform::Discord, cfg.discord.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(platform, on)| on.then_some(platform))
+        .collect()
     }
 
     /// The site announcement shown under the header right now, or null. Public; shared for a few
