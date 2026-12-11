@@ -17,12 +17,12 @@ The owner wants a "Wrapped" for 2027 later. Nothing is built for 2026. Tracking 
 ## Where each future Wrapped number comes from
 | Wrapped number | Source | Kind |
 |---|---|---|
-| Emotes the account uploaded this year | `emotes.created_at`, `uploaded_by` / owner | existing table |
-| Emotes imported this year | `emote_imports`, `emote_import_items` (`finished_at`) | existing table |
+| Emotes the account uploaded this year | `emotes.created_at` with `owner_account_id` (and `uploaded_by` when an editor uploaded) | existing table |
+| Emotes imported this year | `emote_imports.finished_at` per `account_id`, and `emote_import_items.done_at` where `outcome` is `imported`; `imported_emotes.imported_at` has one row per emote brought in | existing table |
 | Emotes added to sets this year | `emote_set_members.added_at`, `added_by` | existing table |
-| Edits, renames, removals, moderation actions | `audit_log.created_at`, actor and target | existing table |
-| Cosmetics earned and grants (subscriber rewards, gift goals, codes) | `subscriber_reward_grants`, `event_gift_goal_grants`, redeem and grant rows with their timestamps | existing table |
-| Subscription months and gifts | subscription and gift tables with their timestamps | existing table |
+| Edits, renames, removals, moderation actions | `audit_log.created_at`, `actor_account_id` and target | existing table |
+| Cosmetics earned and grants (subscriber rewards, gift goals, codes) | `subscriber_reward_grants.given_at`, `event_gift_goal_grants.given_at`, `code_redemptions.redeemed_at`, `badge_entitlements.granted_at`, `paint_entitlements.granted_at` | existing table |
+| Subscription months and gifts | `account_subscriptions` (`starts_at`, `ends_at`), `subscription_gifts` (`paid_at`, `buyer_id`, `recipient_id`, `months`), `polar_subscriptions` | existing table |
 | Account's first sign-in year, deck first sign-in | `accounts.created_at`, `deck_first_sign_in_at` | existing table |
 | How many channels showed the account's emotes at year end | `yearly_stats` `emote / channels_using` summed over the account's emotes | snapshot |
 | Most-used emote of the year (by channels) | `yearly_stats` `emote / channels_using`, ranked | snapshot |
