@@ -640,6 +640,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Sets",
+        "bad_schedule",
+        "The set schedule isn't valid.",
+        "`addSetSchedule` with a missing or unknown time zone, day or time, an end before the start, a one-off that is over, longer than 31 days or more than a year ahead, or an 11th schedule (400, ADR 0065).",
+    ),
+    e(
+        "Sets",
+        "schedule_overlap",
+        "The set schedule overlaps another one.",
+        "`addSetSchedule` whose times meet another schedule of the channel; the message names it and when (400, ADR 0065).",
+    ),
+    e(
+        "Sets",
         "personal_set_exists",
         "You already have a personal set.",
         "Creating a second personal set.",

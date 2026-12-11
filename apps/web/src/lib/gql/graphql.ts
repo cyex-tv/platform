@@ -1094,6 +1094,27 @@ export type SetKind =
   | 'GLOBAL'
   | 'PERSONAL';
 
+/**
+ * A new schedule. `ONCE` takes `startsAt` and `endsAt`; `WEEKLY` takes `days`, `startTime` and
+ * `endTime`. Times are local to `timeZone`: "2026-12-18T18:00" and "23:00".
+ */
+export type SetScheduleInput = {
+  days?: Array<number> | null | undefined;
+  endTime?: string | null | undefined;
+  endsAt?: string | null | undefined;
+  kind: SetScheduleKind;
+  setId: string;
+  startTime?: string | null | undefined;
+  startsAt?: string | null | undefined;
+  timeZone: string;
+};
+
+export type SetScheduleKind =
+  /** From one time until another, once. */
+  | 'ONCE'
+  /** On some days of each week, between two local times. */
+  | 'WEEKLY';
+
 /** Who can find and open a set. */
 export type SetVisibility =
   /** Anyone can open it, and it is listed on its owner's profile. New channel sets start here. */
@@ -3194,6 +3215,34 @@ export type RemoveSetEditorMutationVariables = Exact<{
 
 export type RemoveSetEditorMutation = { removeSetEditor: boolean };
 
+export type SetSchedulesFieldsFragment = { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null };
+
+export type ChannelSetSchedulesQueryVariables = Exact<{
+  platform: Platform;
+  id: string;
+}>;
+
+
+export type ChannelSetSchedulesQuery = { channelSetSchedules: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+
+export type AddSetScheduleMutationVariables = Exact<{
+  platform: Platform;
+  id: string;
+  input: SetScheduleInput;
+}>;
+
+
+export type AddSetScheduleMutation = { addSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+
+export type RemoveSetScheduleMutationVariables = Exact<{
+  platform: Platform;
+  id: string;
+  scheduleId: string;
+}>;
+
+
+export type RemoveSetScheduleMutation = { removeSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+
 export type PublicSetQueryVariables = Exact<{
   id: string;
 }>;
@@ -4733,6 +4782,31 @@ export const SetFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"SetFields"}) as unknown as TypedDocumentString<SetFieldsFragment, unknown>;
+export const SetSchedulesFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}
+    `, {"fragmentName":"SetSchedulesFields"}) as unknown as TypedDocumentString<SetSchedulesFieldsFragment, unknown>;
 export const ShopItemFieldsFragmentDoc = new TypedDocumentString(`
     fragment ShopItemFields on ShopItem {
   id
@@ -11670,6 +11744,93 @@ export const RemoveSetEditorDocument = new TypedDocumentString(`
   removeSetEditor(setId: $setId, accountId: $accountId)
 }
     `) as unknown as TypedDocumentString<RemoveSetEditorMutation, RemoveSetEditorMutationVariables>;
+export const ChannelSetSchedulesDocument = new TypedDocumentString(`
+    query ChannelSetSchedules($platform: Platform!, $id: String!) {
+  channelSetSchedules(platform: $platform, id: $id) {
+    ...SetSchedulesFields
+  }
+}
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}`) as unknown as TypedDocumentString<ChannelSetSchedulesQuery, ChannelSetSchedulesQueryVariables>;
+export const AddSetScheduleDocument = new TypedDocumentString(`
+    mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {
+  addSetSchedule(platform: $platform, id: $id, input: $input) {
+    ...SetSchedulesFields
+  }
+}
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}`) as unknown as TypedDocumentString<AddSetScheduleMutation, AddSetScheduleMutationVariables>;
+export const RemoveSetScheduleDocument = new TypedDocumentString(`
+    mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {
+  removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {
+    ...SetSchedulesFields
+  }
+}
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}`) as unknown as TypedDocumentString<RemoveSetScheduleMutation, RemoveSetScheduleMutationVariables>;
 export const PublicSetDocument = new TypedDocumentString(`
     query PublicSet($id: String!) {
   set(id: $id) {

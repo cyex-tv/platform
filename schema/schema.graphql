@@ -3916,6 +3916,17 @@ type Mutation {
 	"""
 	updateChannelSettings(platform: Platform!, id: String!, input: UpdateChannelSettingsInput!): Channel!
 	"""
+	Schedule one of the channel owner's channel sets: once (`startsAt` to `endsAt`) or weekly
+	(`days`, `startTime` to `endTime`), local to `timeZone`. When it ends the channel goes back
+	to the set picked by hand. Refused when it overlaps another schedule (`schedule_overlap`,
+	naming it); at most 10 per channel (`bad_schedule`).
+	"""
+	addSetSchedule(platform: Platform!, id: String!, input: SetScheduleInput!): SetSchedules!
+	"""
+	Remove a schedule. When it is running, the channel goes back to its normal set now.
+	"""
+	removeSetSchedule(platform: Platform!, id: String!, scheduleId: String!): SetSchedules!
+	"""
 	Create a channel set. Every account has its personal set from sign-up (one per account), so
 	`PERSONAL` answers `personal_set_exists` unless it was deleted. With `ownerId`, for an
 	account you edit with `SETS`.
@@ -5465,6 +5476,11 @@ type Query {
 	Sets you may make channel's active set, grouped by owner: the channel owner's first, then your own (when you are not the owner), then the accounts you edit with SETS, by display name. Only CHANNEL sets; groups without sets are left out. Empty when you may not pick this channel's active set. Signed-in only.
 	"""
 	channelActivatableSets(platform: Platform!, id: String!): [ActivatableSetGroup!]!
+	"""
+	A channel's set schedules, its active set and what happens next. Due switches are applied
+	first. The channel's owner and their account editors with `SETS` or `CHANNELS`.
+	"""
+	channelSetSchedules(platform: Platform!, id: String!): SetSchedules!
 	"""
 	A set with its emotes. Null when there is none, or when it is `PRIVATE` and you are not
 	its owner, an editor or staff (a channel's active set is always public).
@@ -7419,6 +7435,101 @@ enum SetKind {
 	it.
 	"""
 	EVENT
+}
+
+"""
+One schedule of a channel.
+"""
+type SetSchedule {
+	id: String!
+	setId: String!
+	setName: String!
+	kind: SetScheduleKind!
+	"""
+	The IANA zone its times are in ("Europe/Berlin").
+	"""
+	timeZone: String!
+	"""
+	`ONCE`: when it starts and ends (RFC 3339).
+	"""
+	startsAt: String
+	endsAt: String
+	"""
+	`WEEKLY`: the days it starts on, 1 Monday .. 7 Sunday, and its local times ("23:00").
+	An end at or before the start is the next day.
+	"""
+	days: [Int!]!
+	startTime: String
+	endTime: String
+}
+
+"""
+A new schedule. `ONCE` takes `startsAt` and `endsAt`; `WEEKLY` takes `days`, `startTime` and
+`endTime`. Times are local to `timeZone`: "2026-12-18T18:00" and "23:00".
+"""
+input SetScheduleInput {
+	setId: String!
+	kind: SetScheduleKind!
+	timeZone: String!
+	startsAt: String
+	endsAt: String
+	days: [Int!]
+	startTime: String
+	endTime: String
+}
+
+enum SetScheduleKind {
+	"""
+	From one time until another, once.
+	"""
+	ONCE
+	"""
+	On some days of each week, between two local times.
+	"""
+	WEEKLY
+}
+
+"""
+The next change on a channel's schedules.
+"""
+type SetScheduleNext {
+	"""
+	When (RFC 3339).
+	"""
+	at: String!
+	"""
+	True when a schedule starts then; false when the running one ends.
+	"""
+	starts: Boolean!
+	"""
+	The set active after it (none when the channel goes back to no set), and its name.
+	"""
+	setId: String
+	setName: String
+}
+
+"""
+A channel's schedules and what they do now.
+"""
+type SetSchedules {
+	"""
+	Oldest first.
+	"""
+	schedules: [SetSchedule!]!
+	"""
+	The channel's active set now, and its name.
+	"""
+	activeSetId: String
+	activeSetName: String
+	"""
+	The schedule whose window runs now, when it is in charge (a hand pick may have replaced
+	its set until the next start).
+	"""
+	runningId: String
+	"""
+	What happens next; none without schedules ahead.
+	"""
+	next: SetScheduleNext
 }
 
 """

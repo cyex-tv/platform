@@ -3309,6 +3309,8 @@
           "set_protected",
           "invalid_set_kind",
           "invalid_active_set",
+          "bad_schedule",
+          "schedule_overlap",
           "personal_set_exists",
           "bad_channel",
           "bad_set",
@@ -4063,6 +4065,18 @@
             "group": "Sets",
             "meaning": "The active set isn't one you may pick for this channel.",
             "when": "Setting a channel's active set to a set that isn't a channel set, or to a set of an account whose sets you don't manage."
+          },
+          {
+            "code": "bad_schedule",
+            "group": "Sets",
+            "meaning": "The set schedule isn't valid.",
+            "when": "`addSetSchedule` with a missing or unknown time zone, day or time, an end before the start, a one-off that is over, longer than 31 days or more than a year ahead, or an 11th schedule (400, ADR 0065)."
+          },
+          {
+            "code": "schedule_overlap",
+            "group": "Sets",
+            "meaning": "The set schedule overlaps another one.",
+            "when": "`addSetSchedule` whose times meet another schedule of the channel; the message names it and when (400, ADR 0065)."
           },
           {
             "code": "personal_set_exists",

@@ -48,6 +48,7 @@ pub mod roles;
 pub mod search;
 pub mod seasonal;
 pub mod sessions;
+pub mod set_schedules;
 pub mod set_slots;
 pub mod sets;
 pub mod shop;

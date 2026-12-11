@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-11-set-schedules',
+    date: '2026-12-11',
+    title: 'Set schedules',
+    items: [
+      'Your channel can switch its active set by itself: once (a subathon weekend) or every week (a night set from 23:00 to 07:00), in your time zone.',
+      'When a schedule ends, the channel goes back to the set you picked. Picking a set by hand during a schedule wins until the next one starts.',
+      'Find it on Channels, under the active set.',
+    ],
+  },
+  {
     id: '2026-12-10-subscription-days',
     date: '2026-12-10',
     title: 'Subscription page',

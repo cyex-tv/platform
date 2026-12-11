@@ -4,6 +4,7 @@
   // webhooks (ADR 0034, folded until opened). In your
   // profile's frame (MeFrame); the panel sums them up and links to what they depend on.
   import ChannelWebhooks from '$lib/account/ChannelWebhooks.svelte';
+  import ChannelSchedules from '$lib/channels/ChannelSchedules.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import FactRows from '$lib/components/FactRows.svelte';
   import LinkRows from '$lib/components/LinkRows.svelte';
@@ -100,6 +101,8 @@
     {#if options.length === 0}
       <p class="ui-hint none">{owner ? `${iso(owner)} has` : 'You have'} no channel sets yet. <a href={owner ? ownerSetsHref(ch.account.id) : '/me/sets'}>Create one</a>.</p>
     {/if}
+    <!-- Set schedules (ADR 0065): switch to another of these sets at set times, then back. -->
+    {#if options.length}<ChannelSchedules platform={ch.platform} id={ch.platformChannelId} {key} sets={options} activeSetId={ch.activeSetId} onactive={(id) => (ch.activeSetId = id)} />{/if}
     <Row label="Personal emotes" for="pe-{key}" inline hint="Show chatters’ personal sets in {owner ? 'this' : 'your'} chat.">
       <input id="pe-{key}" class="ui-switch" type="checkbox" aria-disabled={busy} checked={ch.allowPersonalEmotes}
         onchange={(e) => { const el = e.currentTarget; update(ch, { allowPersonalEmotes: el.checked }, () => (el.checked = ch.allowPersonalEmotes)); }} />

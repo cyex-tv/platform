@@ -107,6 +107,30 @@ pub(super) async fn may_activate(
     Err(bad("invalid_active_set", INVALID_ACTIVE_SET))
 }
 
+/// Makes `set_id` the channel's active set and tells clients (`channel.active_set_changed` on the
+/// channel's topic). The one path a hand pick and a set schedule (ADR 0065) take.
+pub(crate) async fn switch_active_set(
+    conn: &mut PgConnection,
+    ch: &channels::Channel,
+    set_id: Option<Uuid>,
+) -> ApiResult<channels::Channel> {
+    let updated = channels::set_active_set(&mut *conn, ch.id, set_id)
+        .await
+        .map_err(db_error)?;
+    outbox::publish(
+        conn,
+        &outbox::NewEvent {
+            event_type: EventType::ChannelActiveSetChanged,
+            topics: vec![outbox::channel_topic(ch.platform, &ch.platform_channel_id)],
+            set_id,
+            payload: json!({ "set_id": set_id.map(ids::to_text) }),
+        },
+    )
+    .await
+    .map_err(db_error)?;
+    Ok(updated)
+}
+
 /// The channel's owner, or the owner's account editors (audited): picking the active set needs
 /// `sets` or `channels`, the other settings need `channels` (ADR 0014, amendment 2026/11/22).
 /// Staff with `channels.manage_any` may pick the active set too, audited (ADR 0048). The active
@@ -183,20 +207,9 @@ pub async fn update_channel_settings(
             Some(set.id)
         };
         if set_id != ch.active_set_id {
-            updated = channels::set_active_set(&mut tx, ch.id, set_id)
-                .await
-                .map_err(db_error)?;
-            outbox::publish(
-                &mut tx,
-                &outbox::NewEvent {
-                    event_type: EventType::ChannelActiveSetChanged,
-                    topics: vec![outbox::channel_topic(ch.platform, &ch.platform_channel_id)],
-                    set_id,
-                    payload: json!({ "set_id": set_id.map(ids::to_text) }),
-                },
-            )
-            .await
-            .map_err(db_error)?;
+            updated = switch_active_set(&mut tx, &ch, set_id).await?;
+            // A hand pick wins over a running set schedule until its next start (ADR 0065).
+            crate::set_schedules::hand_pick(&mut tx, ch.id, set_id).await?;
         }
     }
     if let Some(allow) = input.allow_personal_emotes {
