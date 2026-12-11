@@ -798,7 +798,7 @@ describe('mock-api conformance with the real schema', () => {
     if (!meta.headers.get('x-cyex-api-version')) out.push('GET /v1/meta: no X-Cyex-Api-Version header');
 
     // Sign-in redirect and sign-out.
-    for (const platform of ['twitch', 'kick']) {
+    for (const platform of ['twitch', 'kick', 'discord']) {
       const r = await fetch(`${base}/v1/auth/${platform}/login?return_to=/x`, { redirect: 'manual' });
       stats.rest += 1;
       const known = openapi.paths['/v1/auth/{platform}/login'].get.responses['302'];

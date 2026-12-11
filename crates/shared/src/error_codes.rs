@@ -287,7 +287,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Auth",
         "unknown_platform",
-        "Platform must be twitch or kick.",
+        "Platform must be twitch, kick or discord.",
         "Specifying an unsupported platform for sign-in or linking.",
     ),
     e(

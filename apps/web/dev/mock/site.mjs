@@ -99,6 +99,8 @@ export function siteAnswer(q, v, session, admin) {
   const data = {};
   const needAdmin = () => (!session ? err('Sign in to use this.', 'signed_out') : !admin ? err('Requires site.announce.', 'forbidden') : null);
   if (/metas*{/.test(q)) data.meta = metaAnswer();
+  // MOCK_DISCORD=0: Discord sign-in isn't set up (the API leaves it out until its client is configured).
+  if (field('signInPlatforms')) data.signInPlatforms = process.env.MOCK_DISCORD === '0' ? ['TWITCH', 'KICK'] : ['TWITCH', 'KICK', 'DISCORD'];
   if (field('activeAnnouncement')) data.activeAnnouncement = activeAnnouncement();
   if (/\{\s*announcements\s*\{/.test(q)) {
     const no = needAdmin();

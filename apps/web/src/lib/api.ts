@@ -200,13 +200,13 @@ export function safeBack(back: string): string {
 }
 
 /** The address that starts signing in with a platform, and comes back to `back`. */
-export function signInUrl(platform: 'twitch' | 'kick', back = '/'): string {
+export function signInUrl(platform: 'twitch' | 'kick' | 'discord', back = '/'): string {
   const returnTo = encodeURIComponent(safeBack(back));
   return `${apiUrl()}/v1/auth/${platform}/login?return_to=${returnTo}`;
 }
 
 /** The address that links another platform to the signed-in account, and comes back to `back`. */
-export function linkUrl(platform: 'twitch' | 'kick', back = '/me/account'): string {
+export function linkUrl(platform: 'twitch' | 'kick' | 'discord', back = '/me/account'): string {
   return `${signInUrl(platform, back)}&link=true`;
 }
 

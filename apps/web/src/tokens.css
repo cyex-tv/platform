@@ -164,6 +164,7 @@
   --twitch: #9146ff;
   --twitch-logo: var(--twitch);
   --kick: #53fc18;
+  --discord: #5865f2;
 
   /* Overlays and emote sizes (cyex.tv components). */
   --scrim: rgb(0 0 0 / .55);

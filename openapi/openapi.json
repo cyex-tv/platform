@@ -448,7 +448,7 @@
           {
             "name": "platform",
             "in": "path",
-            "description": "`twitch` or `kick`.",
+            "description": "`twitch`, `kick` or `discord` (sign-in only; Discord has no channel).",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Platform"
@@ -531,14 +531,14 @@
         "tags": [
           "auth"
         ],
-        "summary": "Start signing in with Twitch or Kick.",
+        "summary": "Start signing in with Twitch, Kick or Discord.",
         "description": "Redirects to the platform's consent page and sets a short-lived cookie holding `state`. With\n`link=true` and a signed-in session, the identity is linked to the current account instead.",
         "operationId": "login",
         "parameters": [
           {
             "name": "platform",
             "in": "path",
-            "description": "`twitch` or `kick`.",
+            "description": "`twitch`, `kick` or `discord` (sign-in only; Discord has no channel).",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Platform"
@@ -3713,7 +3713,7 @@
           {
             "code": "unknown_platform",
             "group": "Auth",
-            "meaning": "Platform must be twitch or kick.",
+            "meaning": "Platform must be twitch, kick or discord.",
             "when": "Specifying an unsupported platform for sign-in or linking."
           },
           {
@@ -5672,10 +5672,11 @@
       },
       "Platform": {
         "type": "string",
-        "description": "A streaming platform.",
+        "description": "A platform an account can sign in with. Twitch and Kick have a channel each; Discord is\nsign-in only and never has one.",
         "enum": [
           "twitch",
-          "kick"
+          "kick",
+          "discord"
         ]
       },
       "PublicGiftGoal": {
@@ -6368,7 +6369,7 @@
     },
     {
       "name": "auth",
-      "description": "Sign-in with Twitch or Kick, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."
+      "description": "Sign-in with Twitch, Kick or Discord, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."
     },
     {
       "name": "emotes",

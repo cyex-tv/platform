@@ -17,20 +17,28 @@ pub use crate::public_limits::*;
 pub use crate::shop::*;
 pub use crate::site::*;
 
-/// A streaming platform.
+/// A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
+/// sign-in only and never has one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
     Twitch,
     Kick,
+    Discord,
 }
 
 impl Platform {
+    /// Whether a connection on this platform is a channel with emote sets. Discord is not.
+    pub fn has_channel(self) -> bool {
+        !matches!(self, Self::Discord)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Twitch => "twitch",
             Self::Kick => "kick",
+            Self::Discord => "discord",
         }
     }
 }
@@ -52,6 +60,7 @@ impl FromStr for Platform {
         match s {
             "twitch" => Ok(Self::Twitch),
             "kick" => Ok(Self::Kick),
+            "discord" => Ok(Self::Discord),
             other => Err(UnknownPlatform(other.to_owned())),
         }
     }
@@ -65,7 +74,7 @@ pub struct Health {
 
 // Accounts
 
-/// A Twitch or Kick account linked to a cyex.tv account.
+/// A Twitch, Kick or Discord account linked to a cyex.tv account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct Identity {
@@ -1464,7 +1473,8 @@ pub struct ChatterEmoteSets {
 
 // Search
 
-/// A linked Twitch or Kick account as anyone may see it: no IDs.
+/// A linked Twitch or Kick account as anyone may see it: no IDs. Discord (sign-in only) is never
+/// listed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
 pub struct PublicIdentity {
@@ -2744,7 +2754,7 @@ mod tests {
 
     #[test]
     fn platform_round_trips() {
-        for p in [Platform::Twitch, Platform::Kick] {
+        for p in [Platform::Twitch, Platform::Kick, Platform::Discord] {
             assert_eq!(p.as_str().parse::<Platform>().unwrap(), p);
             let json = serde_json::to_string(&p).unwrap();
             assert_eq!(json, format!("\"{p}\""));

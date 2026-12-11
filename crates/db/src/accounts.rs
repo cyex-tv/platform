@@ -1,4 +1,4 @@
-//! Accounts and their linked Twitch and Kick identities (ADR 0009).
+//! Accounts and their linked Twitch, Kick and Discord identities (ADR 0009).
 
 use chrono::{DateTime, Utc};
 use cyex_tv_shared::model::Platform;
@@ -301,12 +301,16 @@ pub async fn find_identity(
 }
 
 /// The account whose identity on `platform` has this login (case-insensitive). Logins change and
-/// can be reused, so the identity refreshed last wins.
+/// can be reused, so the identity refreshed last wins. Discord (sign-in only) is never looked up
+/// by its handle: nobody finds or adds someone through it.
 pub async fn find_by_login(
     conn: &mut PgConnection,
     platform: Platform,
     login: &str,
 ) -> DbResult<Option<Identity>> {
+    if !platform.has_channel() {
+        return Ok(None);
+    }
     Ok(sqlx::query_as(&format!(
         "SELECT {IDENTITY} FROM identities
          WHERE platform = $1 AND lower(login) = lower($2)

@@ -238,6 +238,8 @@ pub async fn account_profile(
         .await
         .map_err(db_error)?
         .into_iter()
+        // Discord is a private sign-in method: never shown on a public profile.
+        .filter(|i| i.platform.has_channel())
         .map(|i| PublicIdentity {
             platform: i.platform,
             login: i.login,

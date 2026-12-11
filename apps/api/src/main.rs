@@ -17,6 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (platform, configured) in [
         ("twitch", auth_cfg.twitch.is_some()),
         ("kick", auth_cfg.kick.is_some()),
+        ("discord", auth_cfg.discord.is_some()),
     ] {
         if !configured {
             tracing::warn!(

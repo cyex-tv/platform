@@ -63,5 +63,8 @@ export function platformName(p: string | null | undefined): string | null {
   return p ? `${p.charAt(0)}${p.slice(1).toLowerCase()}` : null;
 }
 
-/** "KICK" → "Kick", anything else "Twitch". */
-export const platformLabel = (p: string) => (p === 'KICK' ? 'Kick' : 'Twitch');
+/** "KICK" → "Kick", "DISCORD" → "Discord", anything else "Twitch". */
+export const platformLabel = (p: string) => (p === 'KICK' ? 'Kick' : p === 'DISCORD' ? 'Discord' : 'Twitch');
+
+/** The icon of a connection's platform. */
+export const platformIcon = (p: string) => (p === 'KICK' ? ('kick' as const) : p === 'DISCORD' ? ('discord' as const) : ('twitch' as const));

@@ -345,6 +345,7 @@ async fn linked(conn: &mut sqlx::PgConnection, account: Uuid) -> ApiResult<Vec<L
         .await
         .map_err(db_error)?
         .into_iter()
+        .filter(|i| i.platform.has_channel())
         .map(|i| Linked {
             platform: i.platform,
             platform_user_id: i.platform_user_id,
