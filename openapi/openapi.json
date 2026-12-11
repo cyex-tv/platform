@@ -3456,6 +3456,7 @@
           "bad_rule",
           "rule_in_use",
           "bad_permissions",
+          "bad_standing_settings",
           "unknown_permission",
           "role_name_taken",
           "built_in_role",
@@ -4835,6 +4836,12 @@
             "group": "Admin",
             "meaning": "Conflicting permissions in the list.",
             "when": "A role allows and denies the same permission."
+          },
+          {
+            "code": "bad_standing_settings",
+            "group": "Admin",
+            "meaning": "Standing settings out of range.",
+            "when": "A standing setting is outside its range, or two of them don't fit together (ADR 0070)."
           },
           {
             "code": "unknown_permission",

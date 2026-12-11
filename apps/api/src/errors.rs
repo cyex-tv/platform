@@ -99,6 +99,10 @@ pub fn db_error(err: DbError) -> ApiError {
         DbError::EmoteUnavailable => conflict("emote_unavailable", "This emote can't be used."),
         DbError::RoleNameTaken => conflict("role_name_taken", "A role with that name exists."),
         DbError::UnknownPermission(_) => bad("unknown_permission", "Unknown permission name."),
+        DbError::BadStandingSettings(_) => bad(
+            "bad_standing_settings",
+            "Those standing settings don't fit together. Check the ranges and try again.",
+        ),
         DbError::TooManyEditors => crate::editors::too_many_editors(),
         DbError::AlreadyEditor => conflict("already_editor", "That account is already an editor."),
         DbError::CosmeticNameTaken => conflict(

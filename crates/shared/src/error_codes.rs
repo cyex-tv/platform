@@ -1384,6 +1384,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Admin",
+        "bad_standing_settings",
+        "Standing settings out of range.",
+        "A standing setting is outside its range, or two of them don't fit together (ADR 0070).",
+    ),
+    e(
+        "Admin",
         "unknown_permission",
         "That permission doesn't exist.",
         "A role names an unknown permission.",

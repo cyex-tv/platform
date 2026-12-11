@@ -558,11 +558,12 @@ pub async fn takedown(
         // A takedown costs each owner karma (ADR 0041), once: not again for one already down.
         if emote.state != EmoteState::TakenDown {
             crate::karma::penalize(
+                state,
                 &mut tx,
                 emote.owner_account_id,
                 Some(emote.id),
                 caller.account_id,
-                crate::karma::REMOVED,
+                crate::karma::Penalty::Removed,
             )
             .await?;
         }

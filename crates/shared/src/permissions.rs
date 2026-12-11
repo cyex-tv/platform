@@ -127,6 +127,9 @@ pub const USERS_RESTRICTION_HISTORY: &str = "users.restriction_history";
 pub const USERS_KARMA: &str = "users.karma";
 /// Reset someone's upload standing to nothing. Audited.
 pub const USERS_KARMA_RESET: &str = "users.karma_reset";
+/// Tune uploader standing for everyone (ADR 0070): the points for instant approval, the floor,
+/// what approvals add and what denials, removals and time take. Audited.
+pub const STANDING_SETTINGS: &str = "standing.settings";
 
 // Finer permissions (ADR 0010, amendment 2026/12/04). Seven broad staff permissions are split the
 // same way as before: each finer one is a narrower part of what the broad one does, and the broad
@@ -263,6 +266,7 @@ pub const ALL: &[&str] = &[
     USERS_RESTRICTION_HISTORY,
     USERS_KARMA,
     USERS_KARMA_RESET,
+    STANDING_SETTINGS,
     AVATARS_REMOVE,
     AVATARS_RESTRICT,
     SHOP_REFUND,

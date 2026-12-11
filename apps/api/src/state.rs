@@ -44,6 +44,8 @@ pub struct AppState {
     pub reads: Arc<ReadCache>,
     /// The live site announcement, shared for as long as `reads` keeps entries (`site`).
     pub announcement: Arc<crate::site::AnnouncementCache>,
+    /// The live upload standing settings (`standing`, ADR 0070), kept for `standing::TTL`.
+    pub standing: Arc<crate::standing::RulesCache>,
     /// Requests per developer API key not yet written (ADR 0033, `developers::Usage::flush`).
     pub key_usage: Arc<crate::developers::Usage>,
     /// Developer API key lookups, found or not (`developers::KeyCache`).
@@ -87,6 +89,7 @@ impl AppState {
             payment_provider: PaymentProvider::default(),
             reads: Arc::new(ReadCache::disabled()),
             announcement: Arc::default(),
+            standing: Arc::default(),
             key_usage: Arc::default(),
             key_cache: Arc::default(),
             imports: Arc::new(crate::import::Imports::offline()),
@@ -106,15 +109,21 @@ impl AppState {
         let cache = Arc::new(ReadCache::new(ttl));
         let tapped = cache.clone();
         let announcement = self.announcement.clone();
+        let standing = self.standing.clone();
         self.hub
             .tap(Arc::new(move |event: &cyex_tv_db::outbox::Event| {
                 tapped.on_event(event);
-                if event.event_type == cyex_tv_db::outbox::CACHE_FORGET
-                    && cyex_tv_db::outbox::forget_keys(event)
+                if event.event_type == cyex_tv_db::outbox::CACHE_FORGET {
+                    let keys = cyex_tv_db::outbox::forget_keys(event);
+                    if keys
                         .iter()
                         .any(|k| k == crate::read_cache::ANNOUNCEMENT_KEY)
-                {
-                    announcement.clear();
+                    {
+                        announcement.clear();
+                    }
+                    if keys.iter().any(|k| k == crate::read_cache::STANDING_KEY) {
+                        standing.clear();
+                    }
                 }
             }));
         self.reads = cache;
@@ -170,6 +179,8 @@ impl AppState {
         for key in keys {
             if key == crate::read_cache::ANNOUNCEMENT_KEY {
                 self.announcement.clear();
+            } else if key == crate::read_cache::STANDING_KEY {
+                self.standing.clear();
             } else {
                 self.reads.forget(key);
             }
