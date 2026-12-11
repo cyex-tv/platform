@@ -102,6 +102,8 @@ export const HELP: HelpGroup[] = [
       'A badge is a small icon beside your name in chat, and a paint styles your username with custom colors, gradients, or animations. Viewers using the cyex.tv extension see them on Twitch and Kick.'],
     ['get-cosmetics', 'How do I get badges and paints?',
       'You can buy them in the [shop](/shop) (for yourself or as a gift), redeem a [code](/redeem), or receive them from the cyex.tv team. Once unlocked, equip them on your profile under Cosmetics.'],
+    ['deck-badge', 'Can I wear my cyex deck badge on cyex.tv?',
+      'Yes. Open the Cosmetics tab on [your profile](/me) and switch from cyex.tv to cyex deck, then pick one of your deck badges; it saves at once. It works through the Twitch account you linked to cyex.tv, so there is no second sign-in. In chat your cyex.tv badge and your deck badge show together. cyex Plus is only shown here; you manage it on cyex.app.'],
     ['who-sees-cosmetics', 'Who can see which cosmetics I own?',
       'Only you. Other people see the badge and paint you currently have equipped, never your full collection.'],
     ['shop-payments-refunds', 'How do payments and refunds work?',
