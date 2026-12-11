@@ -202,6 +202,7 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   PublicSet: (c) => ({ id: c.setId }),
   EditSet: (c) => ({ id: c.setId }),
   SetEditors: (c) => ({ id: c.setId }),
+  SetNameClashes: (c) => ({ id: c.setId }),
   ClaimEvent: () => ({ eventId: '01JD8XEVT000000000000000001' }),
   // The staff events (dev/mock/admin-events.mjs): the live one with holders, and the draft to delete.
   AdminEvent: () => ({ slug: '01JD8XEVA00000000000000001' }),

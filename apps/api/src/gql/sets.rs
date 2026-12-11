@@ -23,6 +23,23 @@ impl SetQuery {
             .map_err(api_error)
     }
 
+    /// Which names of a set you can edit are also used by the channel showing it on 7TV, BTTV
+    /// or FFZ (their channel sets and global sets), compared exactly, case included. On demand:
+    /// at most 6 requests to the providers, reused for 5 minutes (global sets for an hour), and
+    /// 20 checks an hour per account (`rate_limited`). Twitch's and Kick's own emotes aren't
+    /// compared. `not_found` or `forbidden` when you can't edit the set.
+    #[graphql(complexity = "30 + child_complexity")]
+    async fn set_name_clashes(
+        &self,
+        ctx: &Context<'_>,
+        set_id: String,
+    ) -> Result<catalog::NameClashReport> {
+        let caller = caller(ctx)?;
+        catalog::set_name_clashes(state(ctx), caller, &set_id)
+            .await
+            .map_err(api_error)
+    }
+
     /// Several sets at once, in the order asked, each once (ADR 0035): who may see what is the
     /// rule of `set`, and unknown or hidden sets are left out. At most 25 IDs (`too_many`); one
     /// call costs what that many `set` lookups would, in complexity and in the public reads

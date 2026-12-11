@@ -92,6 +92,8 @@ export const HELP: HelpGroup[] = [
       'Yes. Under [Channels](/me/channels), select Add schedule, pick a set, then choose every week (days, from and until) or one time. Times use your browser’s time zone, which is saved with the schedule. If you pick a set by hand while a schedule runs, your pick wins and stays until the next scheduled start. When the schedule ends, the channel goes back to the set it had before.'],
     ['set-full', 'My set is full. Can I get more slots?',
       'Channel sets hold up to 1.000 emotes by default. Remove emotes your chat no longer uses or create another set; staff can raise the capacity for larger channels.'],
+    ['check-names', 'What does Check names do?',
+      'On a set’s page, Check names compares the names in your set with your channel’s 7TV, BTTV and FFZ sets and their global sets, so two emotes don’t answer to the same word in chat. Names have to match exactly, capitals included. Twitch’s and Kick’s own emotes aren’t included. Results are kept for a few minutes, so checking again right away shows the same answer.'],
   ]),
   group('modifiers', 'Emote modifiers', [
     ['emote-modifiers', 'How do I use emote modifiers?',

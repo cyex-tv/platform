@@ -46,6 +46,7 @@ Served by the `campaignRuleCatalog` query (events, fields, types, operators, fix
 | `emotes.uploaded` | An emote was uploaded to the account, by itself or an editor (in the upload's transaction). | `uploads_total` (emotes ever uploaded to the account, not imported, deleted ones and this one included), `animated` (bool), `by_editor` (bool), `account_age_days` |
 | `account.created` | A first sign-in made the account (right after it, in a transaction of its own). | `platform` (text: `twitch`, `kick`) |
 | `account.linked` | Another platform's identity was linked to the account. | `platform` (text: `twitch`, `kick`), `identities_total` |
+| `app.deck_signed_in` | The account completed app sign-in (ADR 0021) from cyex deck for the first time. Fires once per account (a marker on the account, so later sign-ins and a signed-out session never repeat it); runs after the token exchange has committed, in a transaction of its own, and is not replayed. | `account_age_days` |
 
 Subscriptions have no single hook (purchase, gift, code, staff and campaign each give time), so there is no subscription event yet.
 

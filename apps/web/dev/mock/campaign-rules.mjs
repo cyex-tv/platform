@@ -27,6 +27,7 @@ const EVENTS = [
   { name: 'account.created', description: 'A first sign-in made the account.', fields: [f('platform', 'TEXT', 'The platform it signed in with.', PLATFORMS)] },
   { name: 'account.linked', description: "Another platform's identity was linked to the account.", fields: [
     f('platform', 'TEXT', 'The platform linked.', PLATFORMS), f('identities_total', 'INTEGER', 'Identities the account has now, this one included.'), AGE] },
+  { name: 'app.deck_signed_in', description: 'The account signed in from cyex deck for the first time (once per account).', fields: [AGE] },
 ];
 const pretty = (o) => JSON.stringify(o, null, 2);
 function template(e) {

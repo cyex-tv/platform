@@ -3,7 +3,7 @@
 //!
 //! - Staff (`campaigns.manage`) list, import (create or replace by id), check (a dry run), switch
 //!   and delete rules, and read the event catalog. Every change is audited.
-//! - Each event hook ([`emotes_imported`], [`emotes_uploaded`], [`after_sign_in`]) runs in the
+//! - Each event hook ([`emotes_imported`], [`emotes_uploaded`], [`after_sign_in`], [`after_app_sign_in`]) runs in the
 //!   event's own transaction: it loads the event's rules that are on and inside their window,
 //!   builds the payload only when there is one, and records a fire for each rule whose
 //!   conditions hold (once per account, or counted). The emote hooks run in a savepoint: a rule
@@ -157,6 +157,36 @@ async fn account_linked(
         )
         .int("account_age_days", age(conn, account).await?);
     fire(conn, account, &listening, &payload).await
+}
+
+/// `app.deck_signed_in`: the app session `session` of `client` was just made. Fires the rules
+/// only the first time the account signs in from cyex deck. A failure is logged, never shown:
+/// the app is signed in. The event is not replayed (ADR 0060).
+pub async fn after_app_sign_in(state: &AppState, session: Uuid, client: &str) {
+    if client != cyex_tv_auth::app::DECK.id {
+        return;
+    }
+    let run = async {
+        let mut conn = errors::conn(state).await?;
+        let mut tx = conn.begin().await.map_err(sqlx_error)?;
+        let first = db::claim_deck_first_sign_in(&mut tx, session, client)
+            .await
+            .map_err(db_error)?;
+        if let Some(account) = first {
+            let listening = listening(&mut tx, rules::DECK_SIGNED_IN).await?;
+            if !listening.is_empty() {
+                let payload = Payload::new().int("account_age_days", age(&mut tx, account).await?);
+                fire(&mut tx, account, &listening, &payload).await?;
+            }
+        }
+        tx.commit().await.map_err(sqlx_error)
+    };
+    if let Err(err) = run.await {
+        tracing::warn!(
+            code = err.code,
+            "campaign rules after an app sign-in failed"
+        );
+    }
 }
 
 /// What an event hook that must not fail its event returns: the rules that fired, or none when

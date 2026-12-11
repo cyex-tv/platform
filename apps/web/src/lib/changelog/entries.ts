@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-11-deck-sign-in',
+    date: '2026-12-11',
+    title: 'Deck sign-in and name clashes',
+    items: [
+      'Signing in to cyex deck with your cyex.tv account can now start a campaign, such as a free trial, once for your account.',
+      'A set you can edit has a new Name clashes panel: press Check names to see which of its names the channel also uses on 7TV, BTTV or FFZ, so one word never means two emotes.',
+    ],
+  },
+  {
     id: '2026-12-11-deck-cosmetics',
     date: '2026-12-11',
     title: 'Your cyex deck badges on cyex.tv',
