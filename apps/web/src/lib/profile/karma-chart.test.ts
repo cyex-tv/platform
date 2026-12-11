@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { approvalsTo, points, signed, step, stepChart } from './karma-chart';
+import { KIND_LABEL, approvalsTo, kindLabel, points, signed, step, stepChart } from './karma-chart';
+import { DEFAULT_RULES } from '$lib/standing/rules';
 
 const box = { width: 400, height: 200, left: 40, right: 10, top: 10, bottom: 20 };
 const day = (n: number) => new Date(Date.UTC(2027, 0, 1) + n * 86_400_000).toISOString();
@@ -41,6 +42,16 @@ describe('standing words', () => {
     expect(approvalsTo(36, 20)).toBe(12);
     // From 9: two at +1, then +2.
     expect(approvalsTo(4, 8)).toBe(3);
+  });
+  it('follows tuned standing rules (ADR 0070)', () => {
+    const tuned = { ...DEFAULT_RULES, step1Points: 5, step1UpTo: 2, step2UpTo: 3 };
+    expect([1, 2, 3, 4].map((s) => step(s, tuned))).toEqual([5, 5, 2, 3]);
+    expect(approvalsTo(12, 0, tuned)).toBe(3);
+    // Approvals that add nothing never get there.
+    expect(approvalsTo(5, 0, { ...DEFAULT_RULES, step1Points: 0, step2Points: 0, step3Points: 0 })).toBeNull();
+    expect(kindLabel('DECAY')).toBe('No uploads for 30 days');
+    expect(kindLabel('DECAY', { ...DEFAULT_RULES, decayDays: 7 })).toBe('No uploads for 7 days');
+    expect(kindLabel('APPROVED', tuned)).toBe(KIND_LABEL.APPROVED);
   });
   it('signs changes and says points', () => {
     expect(signed(3)).toBe('+3');

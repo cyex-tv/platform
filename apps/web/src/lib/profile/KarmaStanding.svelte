@@ -9,12 +9,18 @@
   import { count, date } from '$lib/format';
   import type { KarmaFieldsFragment } from '$lib/gql/graphql';
   import { points, signed } from './karma-chart';
+  import { loadStandingRules, standingRules } from '$lib/standing/live.svelte';
+  import { lowers } from '$lib/standing/rules';
+  import { onMount } from 'svelte';
 
   type Props = { karma: KarmaFieldsFragment; own?: boolean; breakdown?: string };
   let { karma, own = true, breakdown }: Props = $props();
 
   const pct = $derived(Math.round((Math.min(Math.max(karma.points, 0), karma.threshold) / karma.threshold) * 100));
   const toGo = $derived(Math.max(0, karma.threshold - karma.points));
+  // What lowers it, in the live numbers (ADR 0070); today's until they load.
+  const rules = $derived(standingRules());
+  onMount(() => void loadStandingRules());
 </script>
 
 {#snippet bar()}
@@ -47,7 +53,7 @@
         {points(toGo)} to go. At {count(karma.threshold)}, new uploads are listed without waiting for review.
       {/if}
     </p>
-    <p class="ui-hint line">{#if karma.paused}Paused: instant approval granted by staff.{:else}Lowered by: unlisted -3, removed -10, and -10 for every 30 days without an upload, down to 0{karma.nextDecayAt ? ` (next on ${date(karma.nextDecayAt)})` : ''}.{/if}</p>
+    <p class="ui-hint line">{#if karma.paused}Paused: instant approval granted by staff.{:else}Lowered by: {lowers(rules)}{karma.nextDecayAt ? ` (next on ${date(karma.nextDecayAt)})` : ''}.{/if}</p>
   </div>
 {/if}
 

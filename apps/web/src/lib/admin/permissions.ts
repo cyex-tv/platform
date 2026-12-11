@@ -56,6 +56,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       p('users.restriction_history', 'View restriction history', 'View every restriction placed on and lifted from an account, with who did it and why.'),
       p('users.karma', 'View upload standing', 'View another user’s upload standing (karma) and its history.'),
       p('users.karma_reset', 'Reset upload standing', 'Reset a user’s upload standing to 0 points with no streak.'),
+      p('standing.settings', 'Tune standing', 'Change the standing rules for everyone.'),
       p('editors.manage_any', "Manage any user’s editors", "Add, edit, and remove editors on any user’s account on their behalf."),
       p('uploads.grant_instant', 'Grant instant approval', 'Give an account instant approval directly: its uploads skip review whatever its upload standing, which is paused meanwhile. The account is notified.'),
     ],

@@ -72,6 +72,7 @@ export const SECTIONS: SectionGroup[] = [
     items: [
       { href: '/admin/users', label: 'Users', icon: 'users', text: 'Look up an account: restrictions, roles, billing, and staff notes.', any: USER_PAGE_PERMISSIONS },
       { href: '/admin/roles', label: 'Roles', icon: 'key', text: 'Manage permissions and limits by role.', any: ['roles.manage', 'roles.limits', 'roles.assign'] },
+      { href: '/admin/standing', label: 'Standing', icon: 'sliders', text: 'Tune upload standing for everyone: instant approval, points, gains and losses.', any: ['standing.settings'] },
       { href: '/admin/grants', label: 'Bulk grant', icon: 'user-plus', text: 'Grant a badge, paint, or role to multiple accounts at once.', any: ['cosmetics.grant', 'roles.assign', 'roles.manage'] },
       { href: '/admin/entitlements', label: 'Entitlement graph', icon: 'network', text: 'Trace how and by whom badges, paints, and roles were granted.', any: ['entitlements.view', 'cosmetics.grant'] },
     ],

@@ -188,6 +188,10 @@ function valueFor(type: GraphQLInputType, name: string, depth = 0): unknown {
 // Per-operation variables where the generic guess is not enough (the mock is a stateful fake).
 const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   Search: () => ({ query: 'cat' }),
+  // The defaults (ADR 0070): every number has its own range, and some hang on others.
+  SetStandingSettings: () => ({
+    input: { threshold: 100, floor: -50, decayFloor: 0, deniedPenalty: 3, removedPenalty: 10, decayPoints: 10, decayDays: 30, importedPoints: 1, step1Points: 1, step1UpTo: 10, step2Points: 2, step2UpTo: 20, step3Points: 3, seasonalMinPoints: 0 },
+  }),
   SetActiveGlobalSet: (c) => ({ id: c.globalSetId }),
   ScheduleGlobalSet: (c) => ({ id: c.globalSetId, startsAt: '2099-01-01T12:00:00.000Z', endsAt: '2099-01-02T12:00:00.000Z' }),
   FindPeople: () => ({ query: 'lumen' }),

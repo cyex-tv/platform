@@ -7,6 +7,8 @@
   import { onMount } from 'svelte';
   import { initDocs } from '$lib/docs/behaviour';
   import RailLayout from '$lib/shell/RailLayout.svelte';
+  import { count } from '$lib/format';
+  import { loadStandingRules, standingRules } from '$lib/standing/live.svelte';
 
   type Rule = { id: string; title: string; body: string[] };
   const RULES: Rule[] = [
@@ -78,7 +80,16 @@
   ];
 
   let root: HTMLDivElement;
-  onMount(() => initDocs(root, { filter: false }));
+  onMount(() => {
+    void loadStandingRules();
+    return initDocs(root, { filter: false });
+  });
+  // Upload standing quotes the live rules (ADR 0070). The page is prerendered with today's
+  // numbers (the defaults), and swaps in the live ones once they load.
+  const r = $derived(standingRules());
+  const n = (x: number) => count(x).replace(/^-/, '−');
+  const pts = (x: number) => `${n(x)} ${Math.abs(x) === 1 ? 'point' : 'points'}`;
+  const ordinal = (x: number) => `${n(x)}${x % 100 >= 11 && x % 100 <= 13 ? 'th' : x % 10 === 1 ? 'st' : x % 10 === 2 ? 'nd' : x % 10 === 3 ? 'rd' : 'th'}`;
 </script>
 
 <svelte:head>
@@ -145,13 +156,13 @@
         <p>A public listing puts an emote in search, browse, and on your profile, where anyone can find it. Moderators approve the listing when the emote follows every rule above and is useful to other channels: it reads clearly at chat size, its name and tags describe it, and it isn’t a copy of an emote that’s already listed.</p>
         <p>Emotes that flash or strobe aren’t listed publicly. Fast, high-contrast flashes can set off seizures in people with photosensitive epilepsy, and a listed emote can end up in any chat.</p>
         <p>Emotes that only make sense in one community, rough drafts, and close variations of a listed emote are usually kept unlisted rather than removed. An unlisted emote still works by link and in channel sets.</p>
-        <p>If you have instant approval, you can tick <strong>Keep unlisted</strong> when you upload an emote that might not be listed. It’s never sent for a public listing, so a listing decision on it can’t cost you points. Removing it for breaking the rules still costs 10, as for any emote. You can ask for a public listing later from the emote’s page; it then goes through review like any upload.</p>
+        <p>If you have instant approval, you can tick <strong>Keep unlisted</strong> when you upload an emote that might not be listed. It’s never sent for a public listing, so a listing decision on it can’t cost you points. Removing it for breaking the rules still costs {n(r.removedPenalty)}, as for any emote. You can ask for a public listing later from the emote’s page; it then goes through review like any upload.</p>
       </section>
 
       <section class="guide rule" id="standing" aria-labelledby="standing-title">
         <h2 id="standing-title">Upload standing</h2>
-        <p>Every account has an upload standing in points, shown on its profile for anyone to see. Each upload a moderator approves for public listing adds 1 point, 2 from the 11th approval in a row, and 3 from the 21st. A listing that’s denied or unlisted takes 3 points, and an emote removed by staff takes 10; both start the streak again. Every 30 days without an upload or an import takes 10, so any upload keeps your standing, whether or not it has been reviewed yet; time alone never takes points below 0. Denials and removals can take points down to −50.</p>
-        <p>At 100 points or more, your uploads get instant approval: their public listing is approved on upload, without waiting for review. Points go on above 100, so a later unlisting doesn’t have to take that away. Emotes approved instantly and imported emotes don’t earn points, and personal use is still reviewed as usual.</p>
+        <p>Every account has an upload standing in points, shown on its profile for anyone to see. Each upload a moderator approves for public listing adds {pts(r.step1Points)}, {n(r.step2Points)} from the {ordinal(r.step1UpTo + 1)} approval in a row, and {n(r.step3Points)} from the {ordinal(r.step2UpTo + 1)}. A listing that’s denied or unlisted takes {pts(r.deniedPenalty)}, and an emote removed by staff takes {n(r.removedPenalty)}; both start the streak again. {#if r.decayPoints > 0}Every {n(r.decayDays)} {r.decayDays === 1 ? 'day' : 'days'} without an upload or an import takes {n(r.decayPoints)}, so any upload keeps your standing, whether or not it has been reviewed yet; time alone never takes points below {n(r.decayFloor)}.{/if} Denials and removals can take points down to {n(r.floor)}.</p>
+        <p>At {n(r.threshold)} points or more, your uploads get instant approval: their public listing is approved on upload, without waiting for review. Points go on above {n(r.threshold)}, so a later unlisting doesn’t have to take that away. Emotes approved instantly and imported emotes don’t earn points, and personal use is still reviewed as usual.</p>
         <p>Staff can also give an account instant approval directly. While they do, its uploads are approved on upload and its standing is paused: nothing adds or takes points. When it ends, the standing carries on from where it was.</p>
       </section>
 
