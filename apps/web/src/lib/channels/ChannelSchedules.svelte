@@ -164,7 +164,7 @@
   {/if}
 </div>
 
-<Dialog bind:this={dlg} title="Add schedule" {busy} guard={touched} onsubmit={save}>
+<Dialog bind:this={dlg} class="sched-dialog" title="Add schedule" {busy} guard={touched} onsubmit={save}>
   <div class="form">
     <label class="field">
       <span class="lbl">Set</span>
@@ -215,7 +215,9 @@
   .tag { flex: none; font-size: var(--t-fine); color: var(--muted); }
   .link { padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; cursor: pointer; }
   .skel { height: 22px; margin-top: 6px; background: var(--surface-2); border-radius: 3px; }
-  .form { display: grid; gap: 12px; width: min(400px, 100%); min-width: 0; }
+  /* Wide enough for the seven days on one line; a phone still wraps them. */
+  :global(.ui-dialog.sched-dialog) { width: min(520px, calc(100vw - 24px)); }
+  .form { display: grid; gap: 12px; width: 100%; min-width: 0; }
   .field { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .lbl { padding: 0; font-size: var(--t-small); font-weight: 600; }
   .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
