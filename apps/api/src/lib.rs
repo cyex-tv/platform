@@ -23,6 +23,7 @@ pub mod console_token;
 pub mod cors;
 pub mod cosmetics;
 pub mod cursor;
+pub mod deck;
 pub mod developers;
 pub mod direct_upload;
 pub mod editors;

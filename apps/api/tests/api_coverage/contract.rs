@@ -122,6 +122,11 @@ fn with_fragments(op: &Doc, fragments: &HashMap<String, String>) -> String {
 /// Errors that a call may answer here, with why. Everything else must answer without errors.
 const EXPECTED: &[(&str, &str, &str)] = &[
     (
+        "PickDeckBadge",
+        "unavailable",
+        "no cyex deck partner secret in tests; deck_flow covers picks against a stand-in",
+    ),
+    (
         "StartCheckout",
         "checkout_unavailable",
         "no payment provider keys in tests; shop_flow covers checkout against stubs",
@@ -888,6 +893,18 @@ async fn every_site_operation() {
     }
     c.op(os, "MyCosmetics", json!({})).await;
     c.op(fs, "MyCosmetics", json!({ "accountId": tid })).await;
+    // cyex deck cosmetics (ADR 0064): off here (no partner secret), so only availability reads.
+    let data = c.op(os, "MyDeckCosmetics", json!({})).await;
+    c.check(
+        data["myDeckCosmetics"]["available"] == false,
+        format!("MyDeckCosmetics without a partner secret: {data}"),
+    );
+    c.op(
+        os,
+        "PickDeckBadge",
+        json!({ "twitchId": o.twitch_id, "badge": "founder" }),
+    )
+    .await;
     // A paint, then a badge: each operation sends one field, and the other pick stays.
     c.op(os, "SelectPaint", json!({ "paintId": paint })).await;
     let data = c.op(os, "SelectBadge", json!({ "badgeId": badge })).await;

@@ -22,6 +22,7 @@ mod bug_reports;
 mod campaigns;
 mod channels;
 mod cosmetics;
+mod deck;
 mod developers;
 mod editors;
 mod emotes;
@@ -70,6 +71,7 @@ pub struct Query(
     imports::ImportQuery,
     editors::EditorQuery,
     cosmetics::CosmeticQuery,
+    deck::DeckQuery,
     subscriber_rewards::SubscriberRewardQuery,
     campaigns::CampaignQuery,
     developers::DeveloperQuery,
@@ -97,6 +99,7 @@ pub struct Mutation(
     sets::SetMutation,
     editors::EditorMutation,
     cosmetics::CosmeticMutation,
+    deck::DeckMutation,
     subscriber_rewards::SubscriberRewardMutation,
     campaigns::CampaignMutation,
     shop::ShopMutation,

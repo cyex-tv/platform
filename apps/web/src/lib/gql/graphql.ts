@@ -2158,6 +2158,23 @@ export type SetAllCosmeticsMutationVariables = Exact<{
 
 export type SetAllCosmeticsMutation = { setAllCosmetics: { accountId: string, enabled: boolean, since: string | null, by: string | null } };
 
+export type DeckCosmeticsFieldsFragment = { available: boolean, twitchId: string | null, picked: string | null, shown: Array<string>, badges: Array<{ id: string, title: string, number: number | null, animated: boolean, images: Array<{ size: number, url: string }>, animatedImages: Array<{ size: number, url: string }> }>, plus: { active: boolean, status: string, shown: boolean, live: Array<{ size: number, url: string }> } };
+
+export type MyDeckCosmeticsQueryVariables = Exact<{
+  twitchId?: string | null | undefined;
+}>;
+
+
+export type MyDeckCosmeticsQuery = { myDeckCosmetics: { available: boolean, twitchId: string | null, picked: string | null, shown: Array<string>, badges: Array<{ id: string, title: string, number: number | null, animated: boolean, images: Array<{ size: number, url: string }>, animatedImages: Array<{ size: number, url: string }> }>, plus: { active: boolean, status: string, shown: boolean, live: Array<{ size: number, url: string }> } } };
+
+export type PickDeckBadgeMutationVariables = Exact<{
+  twitchId: string;
+  badge?: string | null | undefined;
+}>;
+
+
+export type PickDeckBadgeMutation = { pickDeckBadge: { available: boolean, twitchId: string | null, picked: string | null, shown: Array<string>, badges: Array<{ id: string, title: string, number: number | null, animated: boolean, images: Array<{ size: number, url: string }>, animatedImages: Array<{ size: number, url: string }> }>, plus: { active: boolean, status: string, shown: boolean, live: Array<{ size: number, url: string }> } } };
+
 export type MyApiKeysQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -4282,6 +4299,37 @@ export const CampaignRuleFieldsFragmentDoc = new TypedDocumentString(`
   updatedAt
 }
     `, {"fragmentName":"CampaignRuleFields"}) as unknown as TypedDocumentString<CampaignRuleFieldsFragment, unknown>;
+export const DeckCosmeticsFieldsFragmentDoc = new TypedDocumentString(`
+    fragment DeckCosmeticsFields on DeckCosmetics {
+  available
+  twitchId
+  picked
+  shown
+  badges {
+    id
+    title
+    number
+    animated
+    images {
+      size
+      url
+    }
+    animatedImages {
+      size
+      url
+    }
+  }
+  plus {
+    active
+    status
+    shown
+    live {
+      size
+      url
+    }
+  }
+}
+    `, {"fragmentName":"DeckCosmeticsFields"}) as unknown as TypedDocumentString<DeckCosmeticsFieldsFragment, unknown>;
 export const WebhookFieldsFragmentDoc = new TypedDocumentString(`
     fragment WebhookFields on Webhook {
   id
@@ -7621,6 +7669,76 @@ export const SetAllCosmeticsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SetAllCosmeticsMutation, SetAllCosmeticsMutationVariables>;
+export const MyDeckCosmeticsDocument = new TypedDocumentString(`
+    query MyDeckCosmetics($twitchId: String) {
+  myDeckCosmetics(twitchId: $twitchId) {
+    ...DeckCosmeticsFields
+  }
+}
+    fragment DeckCosmeticsFields on DeckCosmetics {
+  available
+  twitchId
+  picked
+  shown
+  badges {
+    id
+    title
+    number
+    animated
+    images {
+      size
+      url
+    }
+    animatedImages {
+      size
+      url
+    }
+  }
+  plus {
+    active
+    status
+    shown
+    live {
+      size
+      url
+    }
+  }
+}`) as unknown as TypedDocumentString<MyDeckCosmeticsQuery, MyDeckCosmeticsQueryVariables>;
+export const PickDeckBadgeDocument = new TypedDocumentString(`
+    mutation PickDeckBadge($twitchId: String!, $badge: String) {
+  pickDeckBadge(twitchId: $twitchId, badge: $badge) {
+    ...DeckCosmeticsFields
+  }
+}
+    fragment DeckCosmeticsFields on DeckCosmetics {
+  available
+  twitchId
+  picked
+  shown
+  badges {
+    id
+    title
+    number
+    animated
+    images {
+      size
+      url
+    }
+    animatedImages {
+      size
+      url
+    }
+  }
+  plus {
+    active
+    status
+    shown
+    live {
+      size
+      url
+    }
+  }
+}`) as unknown as TypedDocumentString<PickDeckBadgeMutation, PickDeckBadgeMutationVariables>;
 export const MyApiKeysDocument = new TypedDocumentString(`
     query MyApiKeys {
   myApiKeys {

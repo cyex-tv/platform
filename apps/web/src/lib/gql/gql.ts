@@ -128,6 +128,9 @@ type Documents = {
     "\n  mutation RevokeCosmetic($accountId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $reason: String) {\n    revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)\n  }\n": typeof types.RevokeCosmeticDocument,
     "\n  query AccountAllCosmetics($accountId: String!) {\n    accountAllCosmetics(accountId: $accountId) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": typeof types.AccountAllCosmeticsDocument,
     "\n  mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {\n    setAllCosmetics(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": typeof types.SetAllCosmeticsDocument,
+    "\n  fragment DeckCosmeticsFields on DeckCosmetics {\n    available\n    twitchId\n    picked\n    shown\n    badges {\n      id\n      title\n      number\n      animated\n      images {\n        size\n        url\n      }\n      animatedImages {\n        size\n        url\n      }\n    }\n    plus {\n      active\n      status\n      shown\n      live {\n        size\n        url\n      }\n    }\n  }\n": typeof types.DeckCosmeticsFieldsFragmentDoc,
+    "\n  query MyDeckCosmetics($twitchId: String) {\n    myDeckCosmetics(twitchId: $twitchId) {\n      ...DeckCosmeticsFields\n    }\n  }\n": typeof types.MyDeckCosmeticsDocument,
+    "\n  mutation PickDeckBadge($twitchId: String!, $badge: String) {\n    pickDeckBadge(twitchId: $twitchId, badge: $badge) {\n      ...DeckCosmeticsFields\n    }\n  }\n": typeof types.PickDeckBadgeDocument,
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": typeof types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": typeof types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": typeof types.RevokeApiKeyDocument,
@@ -490,6 +493,9 @@ const documents: Documents = {
     "\n  mutation RevokeCosmetic($accountId: String!, $kind: CosmeticKind!, $cosmeticId: String!, $reason: String) {\n    revokeCosmetic(accountId: $accountId, kind: $kind, cosmeticId: $cosmeticId, reason: $reason)\n  }\n": types.RevokeCosmeticDocument,
     "\n  query AccountAllCosmetics($accountId: String!) {\n    accountAllCosmetics(accountId: $accountId) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": types.AccountAllCosmeticsDocument,
     "\n  mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {\n    setAllCosmetics(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n": types.SetAllCosmeticsDocument,
+    "\n  fragment DeckCosmeticsFields on DeckCosmetics {\n    available\n    twitchId\n    picked\n    shown\n    badges {\n      id\n      title\n      number\n      animated\n      images {\n        size\n        url\n      }\n      animatedImages {\n        size\n        url\n      }\n    }\n    plus {\n      active\n      status\n      shown\n      live {\n        size\n        url\n      }\n    }\n  }\n": types.DeckCosmeticsFieldsFragmentDoc,
+    "\n  query MyDeckCosmetics($twitchId: String) {\n    myDeckCosmetics(twitchId: $twitchId) {\n      ...DeckCosmeticsFields\n    }\n  }\n": types.MyDeckCosmeticsDocument,
+    "\n  mutation PickDeckBadge($twitchId: String!, $badge: String) {\n    pickDeckBadge(twitchId: $twitchId, badge: $badge) {\n      ...DeckCosmeticsFields\n    }\n  }\n": types.PickDeckBadgeDocument,
     "\n  query MyApiKeys {\n    myApiKeys {\n      id\n      name\n      prefix\n      createdAt\n      lastUsedAt\n      usage {\n        day\n        requests\n      }\n    }\n  }\n": types.MyApiKeysDocument,
     "\n  mutation CreateApiKey($name: String!) {\n    createApiKey(name: $name) {\n      key\n      apiKey {\n        id\n        name\n        prefix\n        createdAt\n        lastUsedAt\n        usage {\n          day\n          requests\n        }\n      }\n    }\n  }\n": types.CreateApiKeyDocument,
     "\n  mutation RevokeApiKey($id: String!) {\n    revokeApiKey(id: $id)\n  }\n": types.RevokeApiKeyDocument,
@@ -1191,6 +1197,18 @@ export function graphql(source: "\n  query AccountAllCosmetics($accountId: Strin
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation SetAllCosmetics($accountId: String!, $enabled: Boolean!) {\n    setAllCosmetics(accountId: $accountId, enabled: $enabled) {\n      accountId\n      enabled\n      since\n      by\n    }\n  }\n"): typeof import('./graphql').SetAllCosmeticsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment DeckCosmeticsFields on DeckCosmetics {\n    available\n    twitchId\n    picked\n    shown\n    badges {\n      id\n      title\n      number\n      animated\n      images {\n        size\n        url\n      }\n      animatedImages {\n        size\n        url\n      }\n    }\n    plus {\n      active\n      status\n      shown\n      live {\n        size\n        url\n      }\n    }\n  }\n"): typeof import('./graphql').DeckCosmeticsFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query MyDeckCosmetics($twitchId: String) {\n    myDeckCosmetics(twitchId: $twitchId) {\n      ...DeckCosmeticsFields\n    }\n  }\n"): typeof import('./graphql').MyDeckCosmeticsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation PickDeckBadge($twitchId: String!, $badge: String) {\n    pickDeckBadge(twitchId: $twitchId, badge: $badge) {\n      ...DeckCosmeticsFields\n    }\n  }\n"): typeof import('./graphql').PickDeckBadgeDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

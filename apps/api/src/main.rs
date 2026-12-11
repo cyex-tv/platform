@@ -127,6 +127,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "CYEX_TV_CODES_KEY not set; new redeem codes are stored hash-only and can't be revealed"
         ),
     }
+    // cyex deck cosmetics on cyex.tv (ADR 0064). Unset: the feature reports unavailable.
+    match cyex_tv_api::deck::DeckConfig::from_source(|name| std::env::var(name).ok())? {
+        Some(deck) => state = state.with_deck(cyex_tv_api::deck::DeckPartner::new(deck)?),
+        None => tracing::info!("CYEX_PARTNER_SECRET not set; cyex deck cosmetics are unavailable"),
+    }
     let provider =
         cyex_tv_shared::config::PaymentProvider::from_source(|name| std::env::var(name).ok())?;
     tracing::info!(provider = provider.as_str(), "new shop checkouts go to");

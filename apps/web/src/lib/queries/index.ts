@@ -37,5 +37,6 @@ export * from './subscription';
 export * from './campaigns';
 export * from './bugs';
 export * from './seasonal';
+export * from './deck';
 export * from './set-schedules';
 export * from './modifiers';
