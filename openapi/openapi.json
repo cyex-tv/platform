@@ -3345,6 +3345,7 @@
           "bad_dimensions",
           "image_not_ready",
           "original_missing",
+          "deck_refused",
           "not_owned",
           "bad_badge",
           "bad_cosmetics",
@@ -4279,6 +4280,12 @@
             "group": "Cosmetics",
             "meaning": "The original file for this picture is missing from storage.",
             "when": "Reprocessing a picture whose original file is missing. Upload it again."
+          },
+          {
+            "code": "deck_refused",
+            "group": "Cosmetics",
+            "meaning": "cyex deck didn't take that pick.",
+            "when": "`pickDeckBadge` when cyex deck refuses the badge (ADR 0064); the message is cyex deck's own."
           },
           {
             "code": "not_owned",

@@ -2069,6 +2069,94 @@ type CustomAvatar {
 }
 
 """
+A one-time cyex deck badge the person owns.
+"""
+type DeckBadge {
+	"""
+	cyex-api's badge id (`founder`, `supporter`, …).
+	"""
+	id: String!
+	"""
+	Its title, e.g. `cyex founder`; with `number`, show `cyex founder #37`.
+	"""
+	title: String!
+	"""
+	On numbered badges only.
+	"""
+	number: Int
+	animated: Boolean!
+	"""
+	The still pictures, smallest first.
+	"""
+	images: [DeckImage!]!
+	"""
+	The animated pictures (WebP), smallest first; empty for still badges.
+	"""
+	animatedImages: [DeckImage!]!
+}
+
+"""
+One Twitch identity's cyex deck cosmetics.
+"""
+type DeckCosmetics {
+	"""
+	The cyex deck link is set up on this server. False: nothing else is filled in, and the
+	website hides the cyex deck side.
+	"""
+	available: Boolean!
+	"""
+	The Twitch user ID these belong to; null when none was asked for.
+	"""
+	twitchId: String
+	"""
+	The one-time badges owned, in store order (the list to pick from).
+	"""
+	badges: [DeckBadge!]!
+	"""
+	The picked one-time badge, or null for none.
+	"""
+	picked: String
+	"""
+	What chat shows now, in order: at most the pick, then `custom` (cyex Plus).
+	"""
+	shown: [String!]!
+	plus: DeckPlus!
+}
+
+"""
+One picture of a deck badge at one size.
+"""
+type DeckImage {
+	"""
+	Pixels: 18, 36, 72, 128, 256 or 512.
+	"""
+	size: Int!
+	url: String!
+}
+
+"""
+cyex Plus, as status only: the picture and uploads stay in the deck and on cyex.app.
+"""
+type DeckPlus {
+	"""
+	The plan is active now.
+	"""
+	active: Boolean!
+	"""
+	The newest picture's review: `none`, `pending`, `approved`, `rejected` or `removed`.
+	"""
+	status: String!
+	"""
+	The person shows their cyex Plus badge (only the deck changes this).
+	"""
+	shown: Boolean!
+	"""
+	The picture chat shows now (approved, plan active), smallest first; empty otherwise.
+	"""
+	live: [DeckImage!]!
+}
+
+"""
 Another emote that may be the same as one in the review queue.
 """
 type DuplicateCandidate {
@@ -4049,6 +4137,12 @@ type Mutation {
 	"""
 	revokeCosmetic(accountId: String!, kind: CosmeticKind!, cosmeticId: String!, reason: String): Boolean!
 	"""
+	Picks the one-time cyex deck badge one of your linked Twitch accounts shows in chat; null
+	shows none. Answers the cosmetics already changed. A pick cyex deck refuses is
+	`deck_refused` with cyex deck's own message.
+	"""
+	pickDeckBadge(twitchId: String!, badge: String): DeckCosmetics!
+	"""
 	Makes a reward from existing badges and paints. Needs `cosmetics.subscriber_rewards`.
 	"""
 	createSubscriberReward(input: SubscriberRewardInput!): SubscriberReward!
@@ -5840,6 +5934,13 @@ type Query {
 	`cosmeticId`. `perPage` is 1 to 100, default 50. Needs `cosmetics.grant`.
 	"""
 	cosmeticEntitlements(kind: CosmeticKind!, accountId: String, cosmeticId: String, page: Int, perPage: Int): EntitlementPage!
+	"""
+	The cyex deck badges of one of your linked Twitch accounts (primary or secondary), the
+	pick and cyex Plus as status. Without `twitchId`, only whether the link to cyex deck is
+	set up (`available`). A Twitch ID not linked to your account is `forbidden`; cyex deck
+	down or slow is `unavailable`.
+	"""
+	myDeckCosmetics(twitchId: String): DeckCosmetics!
 	"""
 	The Subscribers admin page: every reward (one per month step, every subscriber first)
 	with its badges and paints and how many accounts have it or wait for it, the running

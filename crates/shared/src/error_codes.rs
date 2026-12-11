@@ -856,6 +856,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Cosmetics",
+        "deck_refused",
+        "cyex deck didn't take that pick.",
+        "`pickDeckBadge` when cyex deck refuses the badge (ADR 0064); the message is cyex deck's own.",
+    ),
+    e(
+        "Cosmetics",
         "not_owned",
         "You don't own that cosmetic.",
         "Selecting a badge or paint the account doesn't own.",

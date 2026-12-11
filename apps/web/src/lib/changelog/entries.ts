@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-11-deck-cosmetics',
+    date: '2026-12-11',
+    title: 'Your cyex deck badges on cyex.tv',
+    items: [
+      'The Cosmetics tab has a cyex.tv | cyex deck switch: pick the cyex deck badge your Twitch account wears, right here.',
+      'Both badges show in chat together: your cyex.tv badge, then your cyex deck badge.',
+    ],
+  },
+  {
     id: '2026-12-10-subscription-days',
     date: '2026-12-10',
     title: 'Subscription page',

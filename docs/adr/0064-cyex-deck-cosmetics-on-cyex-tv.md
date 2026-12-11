@@ -19,18 +19,21 @@ The owner doesn't want a second sign-in: "both have to be linked to the same Twi
 
 ### The link between the two APIs (server to server)
 - Only the cyex.tv API talks to cyex-api; the website never calls cyex-api directly for this.
-- Requests are signed with HMAC-SHA256 over method, path, timestamp and body, using a shared secret that lives only in the two servers' secret stores (`CYEX_PARTNER_SECRET` on both sides). cyex-api rejects requests older than 60 seconds and repeated nonces.
+- The contract is the "Partner" section of the cyex badges spec (cyex-viewer `docs/badges/spec.md`); where this ADR and the spec differ, the spec wins.
+- Requests carry `X-Cyex-Partner: cyextv`, a timestamp, a fresh nonce and `X-Cyex-Signature: v1=<hex>`: HMAC-SHA256 over five lines (method, full path, timestamp, nonce, SHA-256 of the body), keyed with a shared secret that lives only in the two servers' secret stores (`CYEX_PARTNER_SECRET` on both sides; cyex.tv's base URL is `CYEX_PARTNER_URL`, default `https://api.cyex.app/badges/v1`). cyex-api refuses timestamps more than 60 seconds off and repeated nonces.
+- cyex.tv calls with a 3 second timeout and never retries; a pick that fails is left for the person to try again.
 - cyex.tv only calls for Twitch IDs that are linked to the signed-in account, at the moment of the call.
 - Endpoints, added to cyex-api under the deck module (additive, nothing existing changes):
-  - `GET /badges/v1/partner/users/{twitchId}`: the badges the user owns (with `number` where it applies), which one is picked, and the cyex Plus state (picture, review, active or not).
+  - `GET /badges/v1/partner/users/{twitchId}`: the one-time badges the user owns (with `number` where it applies), `equipped` (the pick as `main`, and `shown`, what chat shows), and the cyex Plus state (active, review, live picture). An unknown Twitch ID is a user with nothing, not a 404.
   - `PUT /badges/v1/partner/users/{twitchId}/pick`: `{ "badge": "<id>" | null }` picks the one-time badge, with the same rules as the deck's own pick. The cyex Plus picture and its uploads stay in the deck and on cyex.app.
-- cyex.tv shows cyex-api's own error text when a pick is refused.
-- Rate limits: cyex.tv limits per account; cyex-api limits per partner key.
+- cyex.tv shows cyex-api's own `message` when a pick is refused (GraphQL code `deck_refused`); cyex-api down, slow, not set up or refusing the signature all read "cyex deck can't be reached right now." (`unavailable`).
+- Rate limits: cyex.tv limits per account (30 calls a minute); cyex-api limits per partner key (120 a minute).
+- GraphQL on cyex.tv (additive): `myDeckCosmetics(twitchId)` (without `twitchId`, only `available`) and `pickDeckBadge(twitchId, badge)`. Without `CYEX_PARTNER_SECRET`, `available` is false and the website hides the deck side.
 
 ### On cyex.tv
 - The Cosmetics tab gets a `cyex.tv | cyex deck` switch on top (cyex.tv first), like the deck.
-- The deck side shows a chat preview with both badges, then the owned deck badges as a list (None first), as on the deck.
-- A link "Get deck badges" goes to the cyex.app store.
+- The deck side shows a chat preview with both badges (cyex.tv's, then the deck's as `shown`), then the owned deck badges as a list (None first), as on the deck. cyex Plus is status only, with a link to manage it on cyex.app.
+- Nothing owned: "No cyex deck badges yet" and a link to the cyex.app store. With more than one Twitch connection, a picker says which.
 - Previews on cyex.tv that show "how you look in chat" add the picked deck badge from the public `GET /badges/v1/users/{twitchId}`.
 
 ## Boundary
