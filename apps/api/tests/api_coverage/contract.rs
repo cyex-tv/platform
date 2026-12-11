@@ -122,6 +122,11 @@ fn with_fragments(op: &Doc, fragments: &HashMap<String, String>) -> String {
 /// Errors that a call may answer here, with why. Everything else must answer without errors.
 const EXPECTED: &[(&str, &str, &str)] = &[
     (
+        "PickDeckBadge",
+        "unavailable",
+        "no cyex deck partner secret in tests; deck_flow covers picks against a stand-in",
+    ),
+    (
         "StartCheckout",
         "checkout_unavailable",
         "no payment provider keys in tests; shop_flow covers checkout against stubs",
@@ -580,6 +585,43 @@ async fn every_site_operation() {
         json!({ "platform": "TWITCH", "id": o.twitch_id, "input": { "activeSetId": set1, "allowPersonalEmotes": true } }),
     )
     .await;
+    // Set schedules (ADR 0065): a nightly switch to the copy, read back, removed.
+    let added = c
+        .op(
+            os,
+            "AddSetSchedule",
+            json!({ "platform": "TWITCH", "id": o.twitch_id, "input": { "setId": set2, "kind": "WEEKLY", "timeZone": "Europe/Berlin", "days": [1, 2, 3, 4, 5, 6, 7], "startTime": "23:00", "endTime": "07:00" } }),
+        )
+        .await;
+    let schedule = added
+        .pointer("/addSetSchedule/schedules/0/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    c.check(
+        !schedule.is_empty()
+            && added
+                .pointer("/addSetSchedule/next")
+                .is_some_and(|n| !n.is_null()),
+        format!("AddSetSchedule: {added}"),
+    );
+    let read = c
+        .op(
+            os,
+            "ChannelSetSchedules",
+            json!({ "platform": "TWITCH", "id": o.twitch_id }),
+        )
+        .await;
+    c.check(
+        read.pointer("/channelSetSchedules/schedules/0/startTime") == Some(&json!("23:00")),
+        format!("ChannelSetSchedules: {read}"),
+    );
+    c.op(
+        os,
+        "RemoveSetSchedule",
+        json!({ "platform": "TWITCH", "id": o.twitch_id, "scheduleId": schedule }),
+    )
+    .await;
     // The profile's set picker (ADR 0048), under whatever name the site gives its operation.
     let pickers: Vec<String> = c
         .ops
@@ -852,6 +894,18 @@ async fn every_site_operation() {
     }
     c.op(os, "MyCosmetics", json!({})).await;
     c.op(fs, "MyCosmetics", json!({ "accountId": tid })).await;
+    // cyex deck cosmetics (ADR 0064): off here (no partner secret), so only availability reads.
+    let data = c.op(os, "MyDeckCosmetics", json!({})).await;
+    c.check(
+        data["myDeckCosmetics"]["available"] == false,
+        format!("MyDeckCosmetics without a partner secret: {data}"),
+    );
+    c.op(
+        os,
+        "PickDeckBadge",
+        json!({ "twitchId": o.twitch_id, "badge": "founder" }),
+    )
+    .await;
     // A paint, then a badge: each operation sends one field, and the other pick stays.
     c.op(os, "SelectPaint", json!({ "paintId": paint })).await;
     let data = c.op(os, "SelectBadge", json!({ "badgeId": badge })).await;
@@ -1537,9 +1591,23 @@ async fn every_site_operation() {
     let s_copy = emote(&w, &o, "covSeasonCopy", EmoteState::Approved).await;
     let s_fam_a = emote(&w, &o, "covSeasonFamA", EmoteState::Approved).await;
     let s_fam_b = emote(&w, &o, "covSeasonFamB", EmoteState::Approved).await;
+    let data = c.op(As::Nobody, "SignInPlatforms", json!({})).await;
+    c.check(
+        data["signInPlatforms"].is_array(),
+        format!("SignInPlatforms: {data}"),
+    );
     c.op(As::Nobody, "Seasons", json!({ "includeRetired": false }))
         .await;
     c.op(os, "Seasons", json!({ "includeRetired": true })).await;
+    let data = c
+        .op(As::Nobody, "EmoteModifiers", json!({ "perPage": 3 }))
+        .await;
+    c.check(
+        data["emoteModifiers"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        format!("EmoteModifiers: {data}"),
+    );
     let data = c.op(ts, "SeasonalPermit", json!({})).await;
     c.check(
         data["seasonalPermit"]["allowed"] == true,

@@ -129,6 +129,8 @@ async fn seventv_channel(fetch: &dyn Fetch, platform: Platform, id: &str) -> Nam
     let which = match platform {
         Platform::Twitch => "twitch",
         Platform::Kick => "kick",
+        // Sign-in only, no channel: `check` never asks.
+        Platform::Discord => return Ok(Arc::new(HashSet::new())),
     };
     let url = format!("https://7tv.io/v3/users/{which}/{id}");
     names_of(read_json(fetch, &url).await, |v, into| {
@@ -217,7 +219,8 @@ impl NameCache {
     pub async fn check(&self, fetch: &dyn Fetch, platform: Platform, id: &str) -> Found {
         let _turn = self.turn.lock().await;
         let mut found = Found::default();
-        if !safe_id(id) {
+        // Discord is sign-in only: it has no channel and no emote sets anywhere.
+        if platform == Platform::Discord || !safe_id(id) {
             return found;
         }
         let twitch = platform == Platform::Twitch;
@@ -268,6 +271,7 @@ fn platform_key(platform: Platform) -> &'static str {
     match platform {
         Platform::Twitch => "twitch",
         Platform::Kick => "kick",
+        Platform::Discord => "discord",
     }
 }
 

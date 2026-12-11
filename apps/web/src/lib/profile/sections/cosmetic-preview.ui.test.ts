@@ -9,6 +9,8 @@ const paint = (id: string, name: string) => ({ id, name, kind: 'LINEAR_GRADIENT'
 const owned = vi.hoisted(() => ({ value: null as any }));
 const gqlMock = vi.hoisted(() => ({ fn: vi.fn(async () => ({})) }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
+// The cyex deck side (ADR 0064) is off here: its own test is deck-cosmetics.ui.test.ts.
+vi.mock('./deck', async (orig) => ({ ...(await orig<typeof import('./deck')>()), deckAvailable: async () => false }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), gql: gqlMock.fn }));
 vi.mock('$lib/cosmetics/shop-lookup.svelte', () => ({
   shop: { items: [{ id: 'S1', name: 'Winter pack', available: true, priceCents: 499, currency: 'EUR', badges: [], paints: [{ id: 'P1' }] }], failed: false },

@@ -15,6 +15,7 @@ pub mod limit_errors;
 pub mod logging;
 pub mod metrics;
 pub mod model;
+pub mod modifiers;
 pub mod permissions;
 pub mod public_limits;
 pub mod ratelimit;

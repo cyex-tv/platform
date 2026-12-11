@@ -597,10 +597,11 @@ async fn accounts_window(
              FROM identities i
              JOIN accounts a ON a.id = i.account_id
                             AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
-             WHERE lower(i.login) LIKE '%' || $2 || '%'
-                OR lower(i.display_name) LIKE '%' || $2 || '%'
-                OR lower(i.login) % $1
-                OR lower(i.display_name) % $1
+             WHERE i.platform <> 'discord'
+               AND (lower(i.login) LIKE '%' || $2 || '%'
+                    OR lower(i.display_name) LIKE '%' || $2 || '%'
+                    OR lower(i.login) % $1
+                    OR lower(i.display_name) % $1)
              GROUP BY i.account_id
          )
          , ranked AS (

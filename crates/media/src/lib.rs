@@ -15,6 +15,7 @@ use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::imageops::FilterType;
 use image::{AnimationDecoder, DynamicImage, Frame, ImageDecoder, RgbaImage};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -262,6 +263,9 @@ pub struct Probe {
     pub first_frame: RgbaImage,
     /// The dHash of every frame, in order, without repeats. The first is the first frame's.
     pub frame_hashes: Vec<u64>,
+    /// A SHA-256 of the decoded pixels (see [`pixel_hash`]): the same for two files that show
+    /// exactly the same picture, whatever format or compression they are saved in.
+    pub pixel_hash: [u8; 32],
 }
 
 /// The format by magic bytes, never by name or declared type.
@@ -589,7 +593,9 @@ pub fn decode_frames(
 pub fn probe(bytes: &[u8], limits: &Limits) -> Result<Probe, MediaError> {
     let mut first: Option<RgbaImage> = None;
     let mut frame_hashes: Vec<u64> = Vec::new();
+    let mut pixels = PixelHasher::default();
     let (canvas, frames) = decode_frames(bytes, limits, &mut |_, frame, _| {
+        pixels.add(&frame);
         let hash = dhash(&frame);
         if !frame_hashes.contains(&hash) {
             frame_hashes.push(hash);
@@ -609,7 +615,43 @@ pub fn probe(bytes: &[u8], limits: &Limits) -> Result<Probe, MediaError> {
         animated: frames > 1,
         first_frame,
         frame_hashes,
+        pixel_hash: pixels.finish(),
     })
+}
+
+/// Hashes the decoded frames in order. Pixels that are fully transparent count as one value,
+/// so the colour a tool left under them doesn't make two identical pictures differ.
+#[derive(Default)]
+struct PixelHasher {
+    hasher: Sha256,
+    scratch: Vec<u8>,
+}
+
+impl PixelHasher {
+    fn add(&mut self, frame: &RgbaImage) {
+        self.hasher.update(frame.width().to_le_bytes());
+        self.hasher.update(frame.height().to_le_bytes());
+        self.scratch.clear();
+        self.scratch.extend_from_slice(frame.as_raw());
+        let (pixels, _) = self.scratch.as_chunks_mut::<4>();
+        for px in pixels {
+            if px[3] == 0 {
+                *px = [0; 4];
+            }
+        }
+        self.hasher.update(&self.scratch);
+    }
+
+    fn finish(self) -> [u8; 32] {
+        self.hasher.finalize().into()
+    }
+}
+
+/// The pixel hash of a single image (what [`Probe::pixel_hash`] is for a one-frame file).
+pub fn pixel_hash(image: &RgbaImage) -> [u8; 32] {
+    let mut hasher = PixelHasher::default();
+    hasher.add(image);
+    hasher.finish()
 }
 
 /// The 64-bit difference hash of an image: shrink to 9×8 grey, then one bit per neighbour pair

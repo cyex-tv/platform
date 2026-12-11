@@ -67,6 +67,9 @@ pub struct AppState {
     /// The server key new generated redeem codes are sealed with, so staff with `codes.reveal`
     /// can see them again (ADR 0059). `None`: codes are made as before and can't be revealed.
     pub codes_key: Option<Arc<crate::codes_key::CodesKey>>,
+    /// cyex-api's partner endpoints for cyex deck cosmetics (ADR 0064). `None` without
+    /// `CYEX_PARTNER_SECRET`: the feature reports unavailable.
+    pub deck: crate::deck::Deck,
 }
 
 impl AppState {
@@ -93,6 +96,7 @@ impl AppState {
             trending_ranks: Arc::default(),
             top_actors: Arc::default(),
             codes_key: None,
+            deck: None,
         }
     }
 
@@ -189,6 +193,11 @@ impl AppState {
 
     pub fn with_codes_key(mut self, key: crate::codes_key::CodesKey) -> Self {
         self.codes_key = Some(Arc::new(key));
+        self
+    }
+
+    pub fn with_deck(mut self, deck: crate::deck::DeckPartner) -> Self {
+        self.deck = Some(Arc::new(deck));
         self
     }
 

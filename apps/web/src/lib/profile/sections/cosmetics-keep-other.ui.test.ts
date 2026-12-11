@@ -7,6 +7,8 @@ const paint = (id: string, name: string) => ({ id, name, kind: 'LINEAR_GRADIENT'
 
 const calls = vi.hoisted(() => [] as { doc: string; vars: Record<string, unknown> }[]);
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
+// The cyex deck side (ADR 0064) is off here: its own test is deck-cosmetics.ui.test.ts.
+vi.mock('./deck', async (orig) => ({ ...(await orig<typeof import('./deck')>()), deckAvailable: async () => false }));
 vi.mock('$lib/api', async (orig) => ({
   ...(await orig<typeof import('$lib/api')>()),
   gql: vi.fn(async (doc: { toString(): string }, vars: Record<string, unknown>) => {

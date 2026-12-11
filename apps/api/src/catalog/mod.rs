@@ -68,6 +68,7 @@ use access::{
     edit_grant_entries, owner_grant, via_account_editor,
 };
 pub use access::{has, holds, holds_any, permissions_of, require_any, viewer};
+pub(crate) use channel_settings::switch_active_set;
 pub use channel_settings::{
     ACTIVATABLE_EDITED_ACCOUNTS_MAX, CHANNEL_EDITABLE_SETS_MAX, channel_activatable_sets,
     channel_editable_sets, update_channel_settings,

@@ -514,6 +514,8 @@ pub struct Limits {
     pub bug_reports_ip: Limiter,
     /// Seasonal versions suggested (ADR 0063): 10 an hour per account, 30 per IP.
     pub seasonal_links_account: Limiter,
+    /// cyex deck cosmetics calls (reads and picks, ADR 0064), per account: `deck::PER_MINUTE`.
+    pub deck: Limiter,
     pub seasonal_links_ip: Limiter,
     pub set_clones: Limiter,
     /// Name clash checks (they read other providers): 20 an hour per account.
@@ -561,6 +563,7 @@ impl Limits {
             redeem: Limiter::new(rates.redeem),
             bug_reports_account: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
             bug_reports_ip: Limiter::new(Rate::per_hour(BUG_REPORTS_PER_HOUR)),
+            deck: Limiter::new(Rate::per_minute(crate::deck::PER_MINUTE)),
             seasonal_links_account: Limiter::new(Rate::per_hour(
                 cyex_tv_shared::seasonal::LINKS_PER_HOUR_ACCOUNT,
             )),

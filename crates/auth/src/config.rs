@@ -43,6 +43,8 @@ pub struct AuthConfig {
     /// `None` when the platform's client isn't configured: its sign-in answers 503.
     pub twitch: Option<ProviderConfig>,
     pub kick: Option<ProviderConfig>,
+    /// Discord is sign-in only. Without a client the site doesn't offer the button.
+    pub discord: Option<ProviderConfig>,
     /// `CYEX_TV_OWNER_IDS` (ADR 0010).
     pub owners: Owners,
 }
@@ -89,6 +91,15 @@ impl AuthConfig {
                     endpoints: Endpoints::kick(),
                 },
             ),
+            discord: creds(
+                &get,
+                "CYEX_TV_DISCORD_CLIENT_ID",
+                "CYEX_TV_DISCORD_CLIENT_SECRET",
+            )?
+            .map(|creds| ProviderConfig {
+                creds,
+                endpoints: Endpoints::discord(),
+            }),
             public_url,
             site_url,
             cookie_domain,
@@ -169,7 +180,7 @@ mod tests {
         assert_eq!(cfg.site_origin(), "https://cyex.tv");
         assert_eq!(cfg.cookie_domain.as_deref(), Some("cyex.tv"));
         assert!(cfg.cookie_secure);
-        assert!(cfg.twitch.is_none() && cfg.kick.is_none());
+        assert!(cfg.twitch.is_none() && cfg.kick.is_none() && cfg.discord.is_none());
     }
 
     #[test]
@@ -213,6 +224,22 @@ mod tests {
         assert_eq!(
             load(&[("CYEX_TV_KICK_CLIENT_SECRET", "x")]).unwrap_err(),
             ConfigError::Missing("CYEX_TV_KICK_CLIENT_ID")
+        );
+    }
+
+    #[test]
+    fn discord_needs_both_halves() {
+        let cfg = load(&[
+            ("CYEX_TV_DISCORD_CLIENT_ID", "did"),
+            ("CYEX_TV_DISCORD_CLIENT_SECRET", "dsecret"),
+        ])
+        .unwrap();
+        let discord = cfg.discord.unwrap();
+        assert_eq!(discord.creds.client_id, "did");
+        assert!(!format!("{discord:?}").contains("dsecret"));
+        assert_eq!(
+            load(&[("CYEX_TV_DISCORD_CLIENT_ID", "x")]).unwrap_err(),
+            ConfigError::Missing("CYEX_TV_DISCORD_CLIENT_SECRET")
         );
     }
 

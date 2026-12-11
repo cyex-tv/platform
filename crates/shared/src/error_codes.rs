@@ -287,7 +287,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Auth",
         "unknown_platform",
-        "Platform must be twitch or kick.",
+        "Platform must be twitch, kick or discord.",
         "Specifying an unsupported platform for sign-in or linking.",
     ),
     e(
@@ -427,6 +427,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "blocked",
         "This image can't be uploaded.",
         "The image matches one that was permanently taken down (422).",
+    ),
+    e(
+        "Emotes",
+        "duplicate_emote",
+        "This image is already an emote.",
+        "An upload is the same file, or the same pixels, as an emote someone else has (409). `matches` names it when it is listed. Your own emotes and a seasonal version's family don't count.",
+    ),
+    e(
+        "Emotes",
+        "looks_like_existing",
+        "This image looks like an existing emote.",
+        "An upload is at least 90% like (at most 6 of 64 dHash bits differ) an emote someone else has (409). `matches` has up to 3. Send the same upload again with `upload_anyway=true` to go ahead.",
     ),
     e(
         "Emotes",
@@ -637,6 +649,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "invalid_active_set",
         "The active set isn't one you may pick for this channel.",
         "Setting a channel's active set to a set that isn't a channel set, or to a set of an account whose sets you don't manage.",
+    ),
+    e(
+        "Sets",
+        "bad_schedule",
+        "The set schedule isn't valid.",
+        "`addSetSchedule` with a missing or unknown time zone, day or time, an end before the start, a one-off that is over, longer than 31 days or more than a year ahead, or an 11th schedule (400, ADR 0065).",
+    ),
+    e(
+        "Sets",
+        "schedule_overlap",
+        "The set schedule overlaps another one.",
+        "`addSetSchedule` whose times meet another schedule of the channel; the message names it and when (400, ADR 0065).",
     ),
     e(
         "Sets",
@@ -853,6 +877,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "original_missing",
         "The original file for this picture is missing from storage.",
         "Reprocessing a picture whose original file is missing. Upload it again.",
+    ),
+    e(
+        "Cosmetics",
+        "deck_refused",
+        "cyex deck didn't take that pick.",
+        "`pickDeckBadge` when cyex deck refuses the badge (ADR 0064); the message is cyex deck's own.",
     ),
     e(
         "Cosmetics",

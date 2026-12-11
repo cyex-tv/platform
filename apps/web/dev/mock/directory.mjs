@@ -26,6 +26,7 @@ export const emoteChannels = (e, limit, offset = 0) => {
       account: k < 3 ? owner : { id: `01JD8XACC${String(k).padStart(17, '0')}`, displayName: login, avatar: null },
       activeSetId: SETS[k % SETS.length].id,
       allowPersonalEmotes: true,
+      modifiers: 'ALL',
     };
   });
 };

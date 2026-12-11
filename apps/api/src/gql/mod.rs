@@ -22,6 +22,7 @@ mod bug_reports;
 mod campaigns;
 mod channels;
 mod cosmetics;
+mod deck;
 mod developers;
 mod editors;
 mod emotes;
@@ -38,6 +39,7 @@ mod review;
 mod roles;
 mod search;
 mod seasonal;
+mod set_schedules;
 mod sets;
 mod shop;
 mod site;
@@ -57,6 +59,7 @@ pub use subscription::Subscription;
 pub struct Query(
     account::AccountQuery,
     channels::ChannelQuery,
+    set_schedules::SetScheduleQuery,
     sets::SetQuery,
     emotes::EmoteQuery,
     search::SearchQuery,
@@ -68,6 +71,7 @@ pub struct Query(
     imports::ImportQuery,
     editors::EditorQuery,
     cosmetics::CosmeticQuery,
+    deck::DeckQuery,
     subscriber_rewards::SubscriberRewardQuery,
     campaigns::CampaignQuery,
     developers::DeveloperQuery,
@@ -91,9 +95,11 @@ pub struct Mutation(
     account::AccountMutation,
     site::SiteMutation,
     channels::ChannelMutation,
+    set_schedules::SetScheduleMutation,
     sets::SetMutation,
     editors::EditorMutation,
     cosmetics::CosmeticMutation,
+    deck::DeckMutation,
     subscriber_rewards::SubscriberRewardMutation,
     campaigns::CampaignMutation,
     shop::ShopMutation,

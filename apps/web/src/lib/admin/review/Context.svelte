@@ -1,6 +1,6 @@
 <script lang="ts">
   // What a reviewer weighs beside the picture: the uploader's history here (earlier uploads, how
-  // many were approved, rejected or still wait), possible duplicates (the same file, then close
+  // many were approved, rejected or still wait), possible duplicates (the same file, then pictures 90% alike, then close
   // names) and the upload's own Activity and Notes, plus Approvals once it is resolved (staff
   // change either approval there, ADR 0039). Three side loads per upload; each keeps only its
   // latest answer. Used by the inspector and by the focus view.
@@ -147,7 +147,7 @@
   {:else if dupes === null}
     <p class="hint" aria-busy="true">Checking…</p>
   {:else if dupes.length === 0}
-    <p class="hint">No matching files or similar names found.</p>
+    <p class="hint">No matching files, pictures or similar names found.</p>
   {:else}
     <ul class="adm-strip" aria-label="Possible duplicates">
       {#each dupes as d (d.emote.id)}
@@ -156,7 +156,7 @@
             {#if pictures}<span class="mpic"><Thumb emote={d.emote} name="" box={32} /></span>{/if}
             <span class="mname"><bdi>{clean(d.emote.name)}</bdi></span>
             <span class="mstate">
-              {#if d.sameFile}<b class="bad">Same file</b>{:else}Name <span class="adm-num">{Math.round(d.similarity * 100)}%</span>{/if}
+              {#if d.sameFile}<b class="bad">Same file</b>{:else if d.picture}<b class="bad">Picture <span class="adm-num">{d.picture}%</span></b>{:else}Name <span class="adm-num">{Math.round(d.similarity * 100)}%</span>{/if}
               · <bdi>{clean(d.emote.owner?.displayName) || 'Unknown'}</bdi>
             </span>
           </a>

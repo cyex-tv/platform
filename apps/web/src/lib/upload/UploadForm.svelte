@@ -14,7 +14,11 @@
   // Files are checked in the browser first (type, 8 MB, 1000 × 1000 px). The upload shows its
   // progress and can be cancelled; one that sends nothing for 30 s stalls (UPLOAD_STALL_MS). A
   // refusal is said in words and the image stays to fix or retry. A file whose bytes are already a
-  // public emote says "Looks like <emote>" (same-file.ts); it can still be uploaded. When it goes
+  // public emote says "Looks like <emote>" (same-file.ts). On Upload the API checks the picture once
+  // more (duplicate check, owner 2026/12/11): the same file or pixels as someone else's emote is turned
+  // down (`duplicate_emote`, its match shown); one 90% alike or more pauses the upload on "Looks like an
+  // existing emote" with up to 3 previews, and Upload anyway sends it again (`upload_anyway`). Your own
+  // emotes and a seasonal version's family never count. When it goes
   // through, the dialog closes and the new emote's page opens. A file the rules turn down (a video,
   // AVIF, too big, too many frames) offers "Open in editor" (the dialog's other mode, `onedit`),
   // and so does any picked image, to crop or cut it first.
@@ -24,7 +28,7 @@
   // never instantly approved: the emote is reviewed first, then the link on its own ("Emote in
   // review" until the emote is approved). Off, with the API's reason, when `seasonalPermit` says no.
   import { goto } from '$app/navigation';
-  import { ApiError, gql, uploadEmote, type EmoteVisibility, type UploadFlags } from '$lib/api';
+  import { ApiError, gql, uploadEmote, type EmoteVisibility, type SimilarEmote, type UploadFlags } from '$lib/api';
   import { SEASONAL_PERMIT, SEASONS, UPLOAD_QUOTA } from '$lib/queries';
   import EmotePicker, { type PickedEmote } from '$lib/components/EmotePicker.svelte';
   import EmotePicture from '$lib/components/EmotePicture.svelte';
@@ -45,6 +49,7 @@
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
   import Confirm from '$lib/tool/Confirm.svelte';
   import LimitNote from '$lib/components/LimitNote.svelte';
+  import Thumb from '$lib/tool/Thumb.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { sameFileEmotes, sameFileLine, type SameFileEmote } from './same-file';
   import { DEFAULT_EMOTE_CAPS, MIN_EMOTE_HEIGHT, upload, uploadLimits, type EmoteCaps } from './upload.svelte';
@@ -86,6 +91,11 @@
   let over = $state(false);
   let note = $state<string | null>(null);
   let error = $state<string | null>(null);
+  // `looks_like_existing`: the picture is 90% or more like these emotes (never your own). The upload
+  // waits; "Upload anyway" sends it again with `upload_anyway`, which also dismisses this.
+  let lookalikes = $state<SimilarEmote[] | null>(null);
+  // `duplicate_emote`: the same picture as these emotes; refused, so the image has to change.
+  let sameAs = $state<SimilarEmote[]>([]);
   let progress = $state(0);
   let input: HTMLInputElement;
   let browse = $state<HTMLButtonElement>();
@@ -207,6 +217,8 @@
     const next: Picked = { file, url: URL.createObjectURL(file), width: 0, height: 0, sizeError: null, same: [] };
     picked = next;
     error = null;
+    lookalikes = null;
+    sameAs = [];
     progress = 0;
     // The name follows the file until you type your own.
     if (!name.trim() || name === prefilled) {
@@ -238,6 +250,8 @@
     tried = false;
     note = null;
     error = null;
+    lookalikes = null;
+    sameAs = [];
     progress = 0;
     queueMicrotask(() => browse?.focus());
   }
@@ -277,12 +291,21 @@
       return;
     }
     if (room?.full) return;
+    await send(false);
+  }
+
+  /** Sends the upload; `anyway` confirms one that looked like an existing emote. */
+  async function send(anyway: boolean) {
+    if (busy || !picked) return;
+    lookalikes = null;
+    sameAs = [];
+    error = null;
     busy = true;
     progress = 0;
     running = new AbortController();
     try {
       const link: Partial<Pick<UploadFlags, 'seasonalSeason' | 'seasonalOriginal'>> = seasonal && original ? { seasonalSeason: seasonKey, seasonalOriginal: original.id } : {};
-      const made = await uploadEmote(picked.file, name.trim(), tags, { zeroWidth, visibility: link.seasonalSeason ? 'PUBLIC' : visibility, keepUnlisted: keeping, ...link }, (p) => (progress = p), forOther ? owner!.id : null, {
+      const made = await uploadEmote(picked.file, name.trim(), tags, { zeroWidth, visibility: link.seasonalSeason ? 'PUBLIC' : visibility, keepUnlisted: keeping, ...(anyway ? { uploadAnyway: true } : {}), ...link }, (p) => (progress = p), forOther ? owner!.id : null, {
         signal: running.signal,
       });
       // A seasonal version is never approved on upload: the emote first, then its link (owner rule, 2026/12/09).
@@ -297,7 +320,10 @@
       onclose?.();
       await goto(href);
     } catch (err) {
-      if (!(err instanceof ApiError && err.code === 'aborted')) {
+      if (err instanceof ApiError && err.code === 'looks_like_existing' && err.matches.length) {
+        lookalikes = err.matches;
+      } else if (!(err instanceof ApiError && err.code === 'aborted')) {
+        if (err instanceof ApiError && err.code === 'duplicate_emote') sameAs = err.matches;
         error = err instanceof ApiError ? uploadProblem(err.code, err.message) : 'Couldn’t upload the emote. Try again.';
         if (err instanceof ApiError && err.code === 'too_many_pending') loadQuota();
       }
@@ -399,7 +425,15 @@
         <span>I accept the <a href="/guidelines" target="_blank" rel="noopener">rules and guidelines</a><span class="sr-only"> (opens in a new tab)</span></span>
       </label>
       {#if tried && !accepted && picked}<p class="ui-error note" id="accept-note-{uid}">Accept the rules and guidelines to upload.</p>{/if}
+      {#if lookalikes}
+        <div class="like" role="alert" data-testid="looks-like">
+          <p class="like-h">Looks like an existing emote</p>
+          {@render likeList(lookalikes)}
+          <button type="button" class="ui-btn secondary small" disabled={busy} onclick={() => send(true)}>Upload anyway</button>
+        </div>
+      {/if}
       {#if error}<p class="ui-error note" role="alert">{error}</p>{/if}
+      {#if sameAs.length}{@render likeList(sameAs)}{/if}
       <div class="actions">
         {#if busy}
           <button type="button" class="ui-btn ghost" onclick={cancel}>Cancel</button>
@@ -470,7 +504,7 @@
         {#if picked.same.length}
           {@const line = sameFileLine(picked.same)}
           <p class="same" role="status">
-            Looks like <a href="/emotes/{encodeURIComponent(picked.same[0].id)}" target="_blank" rel="noopener"><bdi>{clean(picked.same[0].name)}</bdi><span class="sr-only"> (opens in a new tab)</span></a>{#if line.by}{' '}<bdi>{clean(line.by)}</bdi>{/if}{line.more}, already on cyex.tv. You can add that one to your sets, or upload this anyway.
+            Looks like <a href="/emotes/{encodeURIComponent(picked.same[0].id)}" target="_blank" rel="noopener"><bdi>{clean(picked.same[0].name)}</bdi><span class="sr-only"> (opens in a new tab)</span></a>{#if line.by}{' '}<bdi>{clean(line.by)}</bdi>{/if}{line.more}, already on cyex.tv. You can add that one to your sets.
           </p>
         {/if}
       {:else}
@@ -488,6 +522,21 @@
     </ul>
   </div>
 </form>
+
+{#snippet likeList(list: SimilarEmote[])}
+  <ul class="like-list" aria-label="Existing emotes it looks like">
+    {#each list as m (m.id)}
+      <li>
+        <a href="/emotes/{encodeURIComponent(m.id)}" target="_blank" rel="noopener">
+          <span class="like-pic"><Thumb emote={m} name="" box={32} /></span>
+          <span class="like-name"><b><bdi>{clean(m.name)}</bdi></b>{#if m.owner}<span> by <bdi>{clean(m.owner)}</bdi></span>{/if}</span>
+          <span class="like-pct ui-mono">{m.similarity}%</span>
+          <span class="sr-only"> (opens in a new tab)</span>
+        </a>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 <style>
   /* Two columns: the form left, the drop zone right (its limits under it). From 760px down one column,
@@ -554,6 +603,15 @@
   .meta { min-width: 0; max-width: 100%; font-size: var(--t-fine); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .same { max-width: 52ch; font-size: var(--t-fine); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .same a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  .like { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface); }
+  .like-h { margin: 0; font-size: var(--t-small); font-weight: 600; color: var(--text); }
+  .like .small { justify-self: start; }
+  .like-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .like-list a { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; color: var(--text); text-decoration: none; }
+  .like-list a:hover .like-name b { text-decoration: underline; text-underline-offset: 2px; }
+  .like-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-fine); color: var(--muted); }
+  .like-name b { color: var(--text); font-weight: 600; }
+  .like-pct { font-size: var(--t-fine); color: var(--muted); font-variant-numeric: tabular-nums; }
   .bar { display: block; width: min(240px, 100%); height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--primary); transform-origin: 0 50%; transition: transform var(--fast) linear; }
   @media (prefers-reduced-motion: reduce) { :global(html:not([data-motion='full'])) .bar span { transition: none; } }

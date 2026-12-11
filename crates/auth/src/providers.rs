@@ -1,4 +1,4 @@
-//! Twitch and Kick: where their OAuth endpoints are, and what their answers look like
+//! Twitch, Kick and Discord: where their OAuth endpoints are, and what their answers look like
 //! (ADR 0009, `docs/research/kick-api.md`).
 
 use std::time::Duration;
@@ -43,11 +43,21 @@ impl Endpoints {
         }
     }
 
+    pub fn discord() -> Self {
+        Self {
+            authorize: fixed("https://discord.com/oauth2/authorize"),
+            token: fixed("https://discord.com/api/oauth2/token"),
+            user: fixed("https://discord.com/api/users/@me"),
+            revoke: fixed("https://discord.com/api/oauth2/token/revoke"),
+        }
+    }
+
     /// The same paths under another base, for tests against a local fixture server.
     pub fn at(base: &Url, platform: Platform) -> Self {
         let real = match platform {
             Platform::Twitch => Self::twitch(),
             Platform::Kick => Self::kick(),
+            Platform::Discord => Self::discord(),
         };
         let moved = |url: &Url| {
             let mut out = base.clone();
@@ -90,9 +100,10 @@ impl Provider {
         }
     }
 
-    /// Kick requires PKCE S256. Twitch doesn't document it, so it gets `state` only.
+    /// Kick requires PKCE S256 and Discord takes it. Twitch doesn't document it, so it gets
+    /// `state` only.
     pub fn uses_pkce(&self) -> bool {
-        self.platform == Platform::Kick
+        matches!(self.platform, Platform::Kick | Platform::Discord)
     }
 
     fn scope(&self) -> &'static str {
@@ -100,6 +111,8 @@ impl Provider {
             // Identity only: `helix/users` needs no scope for the caller's own public profile.
             Platform::Twitch => "",
             Platform::Kick => "user:read",
+            // Identity only: the user's ID, name and picture. No email, no servers.
+            Platform::Discord => "identify",
         }
     }
 
@@ -196,6 +209,22 @@ impl Provider {
                     )
                 })
             }
+            Platform::Discord => {
+                let u: DiscordUser = read_json(response, self.platform, "user").await?;
+                // `username` is the unique handle; `global_name` is what they go by.
+                let display = u.global_name.filter(|n| !n.trim().is_empty());
+                let avatar = u.avatar.filter(|h| {
+                    !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                });
+                let avatar = avatar
+                    .map(|hash| format!("https://cdn.discordapp.com/avatars/{}/{hash}.png", u.id));
+                Some((
+                    u.id,
+                    u.username.clone(),
+                    display.unwrap_or(u.username),
+                    avatar,
+                ))
+            }
         };
         let (id, login, display_name, avatar) = user
             .ok_or_else(|| AuthError::Platform(format!("{} user list was empty", self.platform)))?;
@@ -213,6 +242,12 @@ impl Provider {
             Platform::Kick => http
                 .post(self.endpoints.revoke.clone())
                 .query(&[("token", access_token), ("token_hint_type", "access_token")]),
+            Platform::Discord => http.post(self.endpoints.revoke.clone()).form(&[
+                ("client_id", self.creds.client_id.as_str()),
+                ("client_secret", self.creds.client_secret.as_str()),
+                ("token", access_token),
+                ("token_type_hint", "access_token"),
+            ]),
         };
         match request.send().await {
             Ok(response) if response.status().is_success() => {}
@@ -249,6 +284,14 @@ struct KickUser {
     user_id: i64,
     name: String,
     profile_picture: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DiscordUser {
+    id: String,
+    username: String,
+    global_name: Option<String>,
+    avatar: Option<String>,
 }
 
 async fn read_json<T: serde::de::DeserializeOwned>(
@@ -320,6 +363,7 @@ mod tests {
         let endpoints = match platform {
             Platform::Twitch => Endpoints::twitch(),
             Platform::Kick => Endpoints::kick(),
+            Platform::Discord => Endpoints::discord(),
         };
         Provider::new(
             platform,
@@ -361,6 +405,18 @@ mod tests {
         assert!(q.contains(&("code_challenge".into(), "chal".into())));
         assert!(q.contains(&("code_challenge_method".into(), "S256".into())));
         assert!(q.contains(&("response_type".into(), "code".into())));
+    }
+
+    #[test]
+    fn discord_authorize_url_asks_for_identify_only_with_pkce() {
+        let discord = provider(Platform::Discord);
+        assert!(discord.uses_pkce());
+        let url = discord.authorize_url("https://api.cyex.tv/cb", "st", Some("chal"));
+        assert_eq!(url.host_str(), Some("discord.com"));
+        assert_eq!(url.path(), "/oauth2/authorize");
+        let q = query(&url);
+        assert!(q.contains(&("scope".into(), "identify".into())));
+        assert!(q.contains(&("code_challenge_method".into(), "S256".into())));
     }
 
     #[test]

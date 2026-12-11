@@ -129,7 +129,8 @@ impl World {
             &mut conn,
             &NewFile {
                 sha256: &sha,
-                dhash: Some(i64::from(byte)),
+                // Every byte the same, so two files' pictures are far apart for the duplicate check.
+                dhash: Some(i64::from_ne_bytes([byte; 8])),
                 mime: "image/png",
                 width: 32,
                 height: 32,

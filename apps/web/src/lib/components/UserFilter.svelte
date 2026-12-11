@@ -15,6 +15,7 @@
   import { looks, wantLooks } from '$lib/cosmetics/store.svelte';
   import { lookUp, who } from '$lib/admin/names.svelte';
   import { clean, count as fmt } from '$lib/format';
+  import { platformIcon } from '$lib/shell/account';
   import { DEBOUNCE, loginHint, opensUp, queryOf, searchPeople, searchable, step, topList, type Person } from './user-filter';
 
   type Props = {
@@ -309,7 +310,7 @@
   function oninput() {
     dismissed = false;
   }
-  const where = (p: string) => (p === 'KICK' ? 'kick' : 'twitch');
+  const where = platformIcon;
 </script>
 
 {#snippet personRow(p: Person, i: number)}

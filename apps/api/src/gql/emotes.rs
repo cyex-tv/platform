@@ -15,6 +15,13 @@ pub struct EmoteQuery;
 
 #[Object]
 impl EmoteQuery {
+    /// The emote modifiers (`KEKW+w+f`: an emote name, then one to three codes each after a
+    /// `+`), in the order they are listed to people. Which ones a chat shows is the channel's
+    /// `modifiers` setting.
+    async fn emote_modifiers(&self) -> Vec<cyex_tv_shared::modifiers::Modifier> {
+        cyex_tv_shared::modifiers::MODIFIERS.to_vec()
+    }
+
     /// An emote. Pending ones are visible to their owner and to moderators only. The ID of an
     /// emote that was merged into another (ADR 0040) answers that emote, with `mergedInto` set
     /// to its ID: go there.

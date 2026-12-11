@@ -19,7 +19,7 @@
   import { dot } from '$lib/admin/role-color';
   import { looks, NO_LOOK, seedLook, wantLooks, type Look } from '$lib/cosmetics/store.svelte';
   import { clean, date } from '$lib/format';
-  import { platformName } from '$lib/shell/account';
+  import { platformIcon, platformName } from '$lib/shell/account';
   import { session } from '$lib/tool/session.svelte';
   import { myRoles, type PublicProfile } from './data.svelte';
   import FactPopover from './FactPopover.svelte';
@@ -175,7 +175,7 @@
                 {@const url = connectionUrl(c.platform, c.login)}
                 {@const on = setOn(c.platform, c.login)}
                 <li class="prow">
-                  <Icon name={c.platform === 'KICK' ? 'kick' : 'twitch'} size={16} />
+                  <Icon name={platformIcon(c.platform)} size={16} />
                   <span class="pmain">
                     {#if url}
                       <a href={url} target="_blank" rel="noopener"><span class="sr-only">{`${platformName(c.platform)}: `}</span><bdi>{clean(c.login)}</bdi><span class="sr-only">{' (opens in a new tab)'}</span></a>
@@ -188,7 +188,7 @@
               {/each}
               {#each orphans as a (a.platform + a.login)}
                 <li class="prow">
-                  <Icon name={a.platform === 'KICK' ? 'kick' : 'twitch'} size={16} />
+                  <Icon name={platformIcon(a.platform)} size={16} />
                   <span class="pmain">
                     <span><span class="sr-only">{`${platformName(a.platform)}: `}</span><bdi>{clean(a.login)}</bdi></span>
                     <span class="psub">Shows <a href="/sets/{encodeURIComponent(a.setId)}"><bdi>{clean(a.setName)}</bdi></a></span>
