@@ -875,8 +875,8 @@ export type PermissionEffect =
   | 'DENY';
 
 /**
- * A platform an account can sign in with. Twitch and Kick are streaming platforms with a
- * channel each; Discord is identity only and never has a channel (`has_channel`).
+ * A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
+ * sign-in only and never has one.
  */
 export type Platform =
   | 'DISCORD'

@@ -1536,6 +1536,11 @@ async fn every_site_operation() {
     let s_copy = emote(&w, &o, "covSeasonCopy", EmoteState::Approved).await;
     let s_fam_a = emote(&w, &o, "covSeasonFamA", EmoteState::Approved).await;
     let s_fam_b = emote(&w, &o, "covSeasonFamB", EmoteState::Approved).await;
+    let data = c.op(As::Nobody, "SignInPlatforms", json!({})).await;
+    c.check(
+        data["signInPlatforms"].is_array(),
+        format!("SignInPlatforms: {data}"),
+    );
     c.op(As::Nobody, "Seasons", json!({ "includeRetired": false }))
         .await;
     c.op(os, "Seasons", json!({ "includeRetired": true })).await;
