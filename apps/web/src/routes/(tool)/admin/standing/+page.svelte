@@ -52,7 +52,7 @@
         { key: 'deniedPenalty', label: 'Denied or unlisted', hint: () => 'A listing staff deny or unlist. Ends the streak.', unit: 'points' },
         { key: 'removedPenalty', label: 'Removed by staff', hint: () => 'Deleted or taken down. Ends the streak.', unit: 'points' },
         { key: 'decayPoints', label: 'Decay', hint: () => 'Taken without an upload or import. 0 turns it off.', unit: 'points' },
-        { key: 'decayDays', label: 'Decay every', hint: () => 'How long without an upload before decay.', unit: 'days' },
+        { key: 'decayDays', label: 'Decay every', hint: () => 'How long without an upload before decay. A change counts again from each account’s last upload, so a shorter period can take several decays at once.', unit: 'days' },
       ],
     },
   ];
@@ -185,8 +185,9 @@
 <style>
   .standing { display: grid; gap: 16px; margin: 0; }
   /* The role limits' look: flat groups, an uppercase head, label and box rows with hairlines. */
-  .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 0 28px; align-items: start; }
-  .group { margin: 0; padding: 0 0 8px; border: 0; background: none; min-width: 0; }
+  /* Columns, not a grid: a short group doesn't leave a gap under it until the next row. */
+  .groups { columns: 340px; column-gap: 28px; }
+  .group { margin: 0 0 16px; padding: 0 0 8px; border: 0; background: none; min-width: 0; break-inside: avoid; }
   .head { display: flex; align-items: center; min-height: 36px; padding: 0; margin-bottom: 2px;
     border-bottom: 1px solid var(--border); font-size: var(--t-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   ul { list-style: none; margin: 0; padding: 0; }
