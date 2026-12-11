@@ -7,6 +7,7 @@ use sqlx::postgres::{PgArgumentBuffer, PgTypeInfo, PgValueRef};
 use sqlx::{Decode, Encode, Postgres, Type};
 
 use crate::model::{ApprovalState, EmoteState, Platform, SetKind, SetVisibility};
+use crate::modifiers::EmoteModifierMode;
 use crate::review_hints::NameScript;
 
 macro_rules! text_enum {
@@ -41,5 +42,6 @@ text_enum!(
     ApprovalState,
     SetKind,
     SetVisibility,
-    NameScript
+    NameScript,
+    EmoteModifierMode
 );

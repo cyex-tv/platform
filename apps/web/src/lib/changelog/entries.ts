@@ -25,6 +25,16 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-11-emote-modifiers',
+    date: '2026-12-11',
+    title: 'Emote modifiers',
+    items: [
+      'Add a plus and a short code after an emote’s name to change how it shows: KEKW+w is twice as wide, KEKW+f flips it, KEKW+s spins. Up to three stack.',
+      'Help has the full list of codes, with an example of each.',
+      'Under Channels, pick which ones your chat shows: all, only the still ones, or none.',
+    ],
+  },
+  {
     id: '2026-12-10-subscription-days',
     date: '2026-12-10',
     title: 'Subscription page',

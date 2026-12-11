@@ -2352,6 +2352,10 @@
           "login": {
             "type": "string"
           },
+          "modifiers": {
+            "$ref": "#/components/schemas/EmoteModifierMode",
+            "description": "Which emote modifiers (`KEKW+w`) this channel's chat shows: `all`, `still` (only the ones\nthat don't move) or `off`. The table is `emoteModifiers`."
+          },
           "platform": {
             "$ref": "#/components/schemas/Platform"
           },
@@ -3054,6 +3058,15 @@
             "type": "boolean"
           }
         }
+      },
+      "EmoteModifierMode": {
+        "type": "string",
+        "description": "A channel's choice of which modifiers its chat shows.",
+        "enum": [
+          "all",
+          "still",
+          "off"
+        ]
       },
       "EmoteProcessing": {
         "type": "string",
