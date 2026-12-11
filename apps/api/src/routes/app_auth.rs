@@ -328,16 +328,24 @@ async fn token(
         user_agent: headers.get(USER_AGENT).and_then(|v| v.to_str().ok()),
     };
     match state.auth.app_token(&state.db, &req).await {
-        Ok(tokens) => no_store(
-            Json(TokenAnswer {
-                access_token: tokens.access_token,
-                token_type: "Bearer".to_owned(),
-                expires_in: tokens.expires_in,
-                refresh_token: tokens.refresh_token,
-                scope: tokens.scope,
-            })
-            .into_response(),
-        ),
+        Ok(tokens) => {
+            // A new sign-in (not a refresh): the deck's first one fires its campaign rules.
+            if req.grant_type == Some("authorization_code")
+                && let Some(client) = req.client_id
+            {
+                crate::campaign_rules::after_app_sign_in(&state, tokens.session_id, client).await;
+            }
+            no_store(
+                Json(TokenAnswer {
+                    access_token: tokens.access_token,
+                    token_type: "Bearer".to_owned(),
+                    expires_in: tokens.expires_in,
+                    refresh_token: tokens.refresh_token,
+                    scope: tokens.scope,
+                })
+                .into_response(),
+            )
+        }
         Err(err) => oauth_error(&err),
     }
 }

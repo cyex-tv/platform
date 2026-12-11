@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-11-deck-sign-in',
+    date: '2026-12-11',
+    title: 'cyex deck and campaigns',
+    items: [
+      'Signing in to cyex deck with your cyex.tv account can now start a campaign, such as a free trial, once for your account.',
+    ],
+  },
+  {
     id: '2026-12-10-subscription-days',
     date: '2026-12-10',
     title: 'Subscription page',

@@ -122,6 +122,7 @@ pub const EMOTES_IMPORTED: &str = "emotes.imported";
 pub const EMOTES_UPLOADED: &str = "emotes.uploaded";
 pub const ACCOUNT_CREATED: &str = "account.created";
 pub const ACCOUNT_LINKED: &str = "account.linked";
+pub const DECK_SIGNED_IN: &str = "app.deck_signed_in";
 
 /// Every event a rule can name, in the order the catalog lists them.
 pub const EVENTS: &[EventSpec] = &[
@@ -209,6 +210,11 @@ pub const EVENTS: &[EventSpec] = &[
             ),
             AGE,
         ],
+    },
+    EventSpec {
+        name: DECK_SIGNED_IN,
+        description: "The account signed in from cyex deck for the first time (once per account).",
+        fields: &[AGE],
     },
 ];
 

@@ -355,6 +355,10 @@ fn the_documented_template_and_examples_are_valid_rules() {
             "account-linked.json",
             include_str!("../../../../docs/campaign-rules/examples/account-linked.json"),
         ),
+        (
+            "app-deck-signed-in.json",
+            include_str!("../../../../docs/campaign-rules/examples/app-deck-signed-in.json"),
+        ),
     ];
     let mut events = Vec::new();
     for (name, text) in docs {

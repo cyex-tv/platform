@@ -236,6 +236,26 @@ pub async fn account_age_days(conn: &mut PgConnection, account: Uuid) -> DbResul
     .unwrap_or(0))
 }
 
+/// Marks the first app sign-in from cyex deck of the account behind app session `session`.
+/// Returns the account the first time (and only then), `None` for every later sign-in or when
+/// the session isn't a `client` one.
+pub async fn claim_deck_first_sign_in(
+    conn: &mut PgConnection,
+    session: Uuid,
+    client: &str,
+) -> DbResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "UPDATE accounts SET deck_first_sign_in_at = now()
+          WHERE deck_first_sign_in_at IS NULL
+            AND id = (SELECT account_id FROM sessions WHERE id = $1 AND app_client_id = $2)
+          RETURNING id",
+    )
+    .bind(session)
+    .bind(client)
+    .fetch_optional(conn)
+    .await?)
+}
+
 /// The account's imported emotes (every import), and those of import `import`.
 pub async fn imported_counts(
     conn: &mut PgConnection,
