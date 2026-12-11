@@ -1,4 +1,4 @@
-# 0064: Discord sign-in
+# 0067: Discord sign-in
 
 - Status: accepted (owner decision of 2026/12/11)
 - Date: 2026/12/11
