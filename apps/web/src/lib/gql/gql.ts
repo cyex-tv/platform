@@ -286,6 +286,10 @@ type Documents = {
     "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": typeof types.UpdateSetEmoteDocument,
     "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId)\n  }\n": typeof types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": typeof types.RemoveSetEditorDocument,
+    "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": typeof types.SetSchedulesFieldsFragmentDoc,
+    "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.ChannelSetSchedulesDocument,
+    "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.AddSetScheduleDocument,
+    "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.RemoveSetScheduleDocument,
     "\n  query PublicSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      visibility\n      capacity\n      slotsUsed\n      createdAt\n      owner {\n        id\n        displayName\n        avatar\n      }\n      emotes {\n        name\n        zeroWidth\n        addedAt\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": typeof types.PublicSetDocument,
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": typeof types.SetEditorsDocument,
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": typeof types.CloneSetDocument,
@@ -643,6 +647,10 @@ const documents: Documents = {
     "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": types.UpdateSetEmoteDocument,
     "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId)\n  }\n": types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": types.RemoveSetEditorDocument,
+    "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": types.SetSchedulesFieldsFragmentDoc,
+    "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": types.ChannelSetSchedulesDocument,
+    "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n": types.AddSetScheduleDocument,
+    "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n": types.RemoveSetScheduleDocument,
     "\n  query PublicSet($id: String!) {\n    set(id: $id) {\n      id\n      name\n      kind\n      visibility\n      capacity\n      slotsUsed\n      createdAt\n      owner {\n        id\n        displayName\n        avatar\n      }\n      emotes {\n        name\n        zeroWidth\n        addedAt\n        emote {\n          ...EmoteFields\n        }\n      }\n    }\n  }\n": types.PublicSetDocument,
     "\n  query SetEditors($id: String!) {\n    setEditors(setId: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": types.SetEditorsDocument,
     "\n  mutation CloneSet($id: String!, $name: String, $visibility: SetVisibility) {\n    cloneSet(id: $id, name: $name, visibility: $visibility) {\n      copied\n      skipped\n      set {\n        id\n        name\n      }\n    }\n  }\n": types.CloneSetDocument,
@@ -1813,6 +1821,22 @@ export function graphql(source: "\n  mutation RemoveSetEmote($setId: String!, $e
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n"): typeof import('./graphql').RemoveSetEditorDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n"): typeof import('./graphql').SetSchedulesFieldsFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n"): typeof import('./graphql').ChannelSetSchedulesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {\n    addSetSchedule(platform: $platform, id: $id, input: $input) {\n      ...SetSchedulesFields\n    }\n  }\n"): typeof import('./graphql').AddSetScheduleDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {\n    removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {\n      ...SetSchedulesFields\n    }\n  }\n"): typeof import('./graphql').RemoveSetScheduleDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

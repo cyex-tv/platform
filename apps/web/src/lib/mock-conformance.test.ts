@@ -225,6 +225,9 @@ const OVERRIDES: Record<string, (c: Ctx) => Record<string, unknown>> = {
   RemoveSetEmote: (c) => ({ setId: c.setId, emoteId: c.emoteId }),
   RemoveSetEditor: (c) => ({ setId: c.setId, accountId: c.otherAccount }),
   ChannelWebhooks: (c) => ({ platform: c.channelPlatform, id: c.channelId }),
+  ChannelSetSchedules: (c) => ({ platform: c.channelPlatform, id: c.channelId }),
+  AddSetSchedule: (c) => ({ platform: c.channelPlatform, id: c.channelId, input: { setId: c.setId, kind: 'WEEKLY', timeZone: 'Europe/Berlin', days: [1, 2, 3, 4, 5, 6, 7], startTime: '23:00', endTime: '07:00' } }),
+  RemoveSetSchedule: (c) => ({ platform: c.channelPlatform, id: c.channelId, scheduleId: '01JDSCHED00000000000000000Z' }),
   CreateWebhook: (c) => ({ platform: c.channelPlatform, id: c.channelId, input: { url: 'https://hooks.example.com/mock', events: ['SET_EMOTE_ADDED'] } }),
   UpdateWebhook: () => ({ id: '01JDEVH00K00000000000000A1', input: { enabled: true } }),
   RotateWebhookSecret: () => ({ id: '01JDEVH00K00000000000000A1' }),
@@ -446,6 +449,7 @@ const EXPECTED_ERRORS: Record<string, string> = {
   DeclineEmoteTransfer: 'retired with transfer requests (ADR 0039): always 410 transfer_requests_retired, as the API',
   StartSubscriptionCheckout: 'the mock account already has a subscription (MOCK_SUBSCRIPTION=active): already_subscribed, as the API',
   ClaimCampaignOffer: 'the mock account imported nothing and has a subscription: campaign_not_eligible, as the API',
+  RemoveSetSchedule: 'the placeholder names no schedule of the channel: not_found, as the API',
 };
 
 // ---- Checks ---------------------------------------------------------------------------------------

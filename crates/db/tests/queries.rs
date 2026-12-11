@@ -2160,6 +2160,7 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "open ones expired; the worker deletes them, finalized rows within a day",
         ),
         ("webhooks", "created_by", "set to NULL"),
+        ("set_schedules", "created_by", "set to NULL"),
         ("accounts", "all_cosmetics_by", "set to NULL"),
         ("accounts", "instant_approval_by", "set to NULL"),
         (

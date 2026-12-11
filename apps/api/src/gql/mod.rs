@@ -38,6 +38,7 @@ mod review;
 mod roles;
 mod search;
 mod seasonal;
+mod set_schedules;
 mod sets;
 mod shop;
 mod site;
@@ -57,6 +58,7 @@ pub use subscription::Subscription;
 pub struct Query(
     account::AccountQuery,
     channels::ChannelQuery,
+    set_schedules::SetScheduleQuery,
     sets::SetQuery,
     emotes::EmoteQuery,
     search::SearchQuery,
@@ -91,6 +93,7 @@ pub struct Mutation(
     account::AccountMutation,
     site::SiteMutation,
     channels::ChannelMutation,
+    set_schedules::SetScheduleMutation,
     sets::SetMutation,
     editors::EditorMutation,
     cosmetics::CosmeticMutation,

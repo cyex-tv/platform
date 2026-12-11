@@ -86,6 +86,8 @@ export const HELP: HelpGroup[] = [
       'A set of emotes that follows you into any channel that allows personal emotes. Only emotes approved for personal use can be added (pending or denied ones can’t). Every account starts with 3 slots by default (staff can raise limits via roles or overrides). You can set custom aliases in your personal set, and any channel owner can disable personal emotes in their chat.'],
     ['global-set', 'Why do some emotes work in every channel?',
       'Those belong to the global set, which is active in every chat automatically. The cyex.tv team keeps the global set small.'],
+    ['set-schedule', 'Can my channel switch sets on a schedule?',
+      'Yes. Under [Channels](/me/channels), select Add schedule, pick a set, then choose every week (days, from and until) or one time. Times use your browser’s time zone, which is saved with the schedule. If you pick a set by hand while a schedule runs, your pick wins and stays until the next scheduled start. When the schedule ends, the channel goes back to the set it had before.'],
     ['set-full', 'My set is full. Can I get more slots?',
       'Channel sets hold up to 1.000 emotes by default. Remove emotes your chat no longer uses or create another set; staff can raise the capacity for larger channels.'],
   ]),
