@@ -85,7 +85,7 @@
         <div class="mount"><ShowcaseArt kind="deck" /></div>
         <div class="text">
           <h3>cyex deck</h3>
-          <p>A lightweight Windows app for Twitch. Built-in cyex.tv emote support is coming in an update, with no setup needed.</p>
+          <p>A lightweight Windows app for Twitch with cyex.tv built in: emotes, badges, and paints, live as they change. Sign in to cyex.tv from the app to pick your own.</p>
           <div class="foot">
             <a class="btn btn-s" href={deck.url}><Icon name="download" size={16} />Download for Windows</a>
             <p class="fine">Version {deck.version}{deck.prerelease ? ' · Pre-release' : ''} · <a class="quiet" href="https://cyex.app/deck">About cyex deck</a></p>

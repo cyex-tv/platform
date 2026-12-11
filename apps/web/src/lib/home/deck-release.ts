@@ -17,8 +17,8 @@ export type DeckRelease = { url: string; version: string; prerelease: boolean };
 
 /** The offline fallback: the newest installer when this was written (move it with each release). */
 export const PINNED: Readonly<DeckRelease> = Object.freeze({
-  url: 'https://github.com/cyex-app/cyex-deck/releases/download/v0.1.09/cyex-deck_0.1.9_x64-setup.exe',
-  version: '0.1.09',
+  url: 'https://github.com/cyex-app/cyex-deck/releases/download/v0.1.12/cyex-deck_0.1.12_x64-setup.exe',
+  version: '0.1.12',
   prerelease: true,
 });
 
