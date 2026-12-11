@@ -8,7 +8,7 @@ export const ICON: Record<ActivityKind, IconName> = {
   added: 'plus',
   removed: 'minus',
   renamed: 'pencil',
-  active: 'zap',
+  active: 'emote',
   cosmetics: 'brush',
   uploaded: 'upload',
   created: 'folder',
