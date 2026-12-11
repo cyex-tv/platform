@@ -20,6 +20,7 @@ import { ADMIN_ENV, BASE, ME_ID, ME_SUMMARY, OPEN_ENV, ORIGIN, OWNERS, PORT } fr
 import { avatar, picture } from './mock/art.mjs';
 import { emoteAs } from './mock/merge.mjs';
 import { ALL, MINE, emote, nextUpload, trendAdds, trendPool, twitchUrl, wideOf } from './mock/emotes.mjs';
+import { MODIFIERS } from './mock/modifiers.mjs';
 import { CHANNELS, IDENTITIES, NOTES, PENDING_DELETION, RESTORE_COOKIE, accountHub, endConsoleToken, mintConsoleToken, setPendingDeletion, setRestoreCookie } from './mock/account.mjs';
 import { SETS } from './mock/set-data.mjs';
 import { FILE_EMOTES, NSFW_REFUSAL, PENDING, UNLISTED_REFUSAL, karmaHistoryOf, karmaOf, karmaUploaded } from './mock/review.mjs';
@@ -171,6 +172,12 @@ function baseAnswer(body, session, admin) {
   }
   if (q.includes('query Me') || /^\s*mutation/.test(q) || q.includes('query My') || q.includes('query EditSet'))
     return err('Sign in to use this.', 'signed_out');
+  if (q.includes('query EmoteModifiers')) {
+    // The table, and the first still public emotes as searchEmotes(query: "", animated: false) gives them.
+    const perPage = Math.min(100, Math.max(1, v.perPage ?? 24));
+    const items = ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC' && !e.animated).slice(0, perPage);
+    return { data: { emoteModifiers: MODIFIERS, searchEmotes: { items } } };
+  }
   if (q.includes('query EmoteTrending')) {
     const e = ALL.find((x) => x.id === v.id);
     const window = v.window ?? 'WEEK';
@@ -474,9 +481,13 @@ createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/v1/auth/app/revoke') return res.writeHead(200).end();
   }
-  if (req.method === 'GET' && /^\/v1\/auth\/(twitch|kick)\/login$/.test(url.pathname)) {
+  if (req.method === 'GET' && /^\/v1\/auth\/(twitch|kick|discord)\/login$/.test(url.pathname)) {
+    // The fake sign-in: linking from the account settings adds that platform's fake identity.
+    // Discord is identity only: no channel comes with it.
     if (url.searchParams.get('link') === 'true' && !IDENTITIES.some((i) => i.platform === 'KICK') && url.pathname.includes('kick'))
       IDENTITIES.push({ platform: 'KICK', platformUserId: '4815162', login: 'lumen_fox', displayName: 'lumen_fox', avatar: null });
+    if (url.searchParams.get('link') === 'true' && !IDENTITIES.some((i) => i.platform === 'DISCORD') && url.pathname.includes('discord'))
+      IDENTITIES.push({ platform: 'DISCORD', platformUserId: '80351110224678912', login: 'lumenfox', displayName: 'Lumen Fox', avatar: null });
     const back = url.searchParams.get('return_to') ?? '/';
     // A deleted account within its 30 days lands on /restore with a restore-only cookie.
     if (PENDING_DELETION) {
@@ -518,6 +529,10 @@ createServer(async (req, res) => {
     if (name === 'ratelimited') return json(res, 429, { error: 'rate_limited', message: 'That’s a lot of uploads. Try again in an hour.' });
     if (name === 'toobig') return json(res, 413, { error: 'too_large', message: 'The file is over 8 MB, the most an upload can be.', details: { limit: 8 * 1024 * 1024, current: 9 * 1024 * 1024 } });
     if (name === 'broken') return json(res, 422, { error: 'invalid_image', message: 'That file isn’t a valid image. Try a PNG, GIF, WebP or JPEG that opens elsewhere.' });
+    // The duplicate check (owner decision 2026-12-11). The names `lookalike` and `duplicate`, or the
+    // MOCK_SIMILAR switch (`close`: 90% or more like emotes of others, asked once; `same`: identical
+    // to one), stand in for it. `upload_anyway=true` goes past `close`, never past `same`.
+    const similarMode = name === 'lookalike' ? 'close' : name === 'duplicate' ? 'same' : process.env.MOCK_SIMILAR;
     // The flags, as the API reads them (POST /v1/emotes): true/1/on, false/0/off/empty.
     const flag = (k) => {
       const v = (field(k) ?? '').trim().toLowerCase();
@@ -526,6 +541,8 @@ createServer(async (req, res) => {
       return null;
     };
     const flags = { zeroWidth: flag('zero_width'), private: flag('private'), nsfw: flag('nsfw'), keep: flag('keep_unlisted') };
+    const anyway = flag('upload_anyway');
+    if (anyway === null) return json(res, 400, { error: 'bad_form', message: 'A flag is true or false.' });
     if (Object.values(flags).includes(null)) return json(res, 400, { error: 'bad_form', message: 'A flag is true or false.' });
     // NSFW emotes aren't allowed; `nsfw=false` is still taken (ADR 0020, amendment 2026/11/22).
     if (flags.nsfw) return json(res, 400, { error: 'nsfw_not_allowed', message: NSFW_REFUSAL });
@@ -571,6 +588,13 @@ createServer(async (req, res) => {
       if (!orig || orig.state !== 'APPROVED') return json(res, 400, { error: 'bad_seasonal_upload', message: 'The original isn’t an emote you can see.' });
       if (!admin && process.env.MOCK_SEASONAL_PERMIT === 'new') return json(res, 403, { error: 'account_too_new', message: 'Accounts can suggest seasonal versions once they are 14 days old.' });
       if (!admin && process.env.MOCK_SEASONAL_PERMIT === 'standing') return json(res, 403, { error: 'not_in_good_standing', message: 'Your account can’t suggest seasonal versions right now.' });
+    }
+    if (similarMode === 'same' || (similarMode === 'close' && !anyway)) {
+      const others = ALL.filter((e) => e.state === 'APPROVED' && e.owner && e.owner.id !== ME_ID && e.host).slice(0, 3);
+      const matches = restOf(others.map((emote, i) => ({ emote, similarity: similarMode === 'same' ? 100 : [94, 91, 90][i] })));
+      return similarMode === 'same'
+        ? json(res, 409, { error: 'duplicate_emote', message: 'This image is already an emote on cyex.tv, so it can’t be uploaded again.', matches })
+        : json(res, 409, { error: 'looks_like_existing', message: 'This looks like an existing emote. Upload it anyway if it is your own work.', matches });
     }
     await new Promise((r) => setTimeout(r, 700)); // long enough to see the progress
     const owner = forOther ? EDITOR_OF.find((g) => g.account.id === ownerId).account : ME_SUMMARY;

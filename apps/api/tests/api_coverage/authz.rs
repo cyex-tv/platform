@@ -52,6 +52,7 @@ const PUBLIC: &[&str] = &[
     "shopItem",
     "permissions",
     "activeAnnouncement",
+    "signInPlatforms",
     "accountCollection",
     "accountKarma",
     "accountKarmaHistory",
@@ -59,6 +60,7 @@ const PUBLIC: &[&str] = &[
     "meta",
     "seasons",
     "emoteSeasonal",
+    "emoteModifiers",
 ];
 
 /// Fields only staff (a role with the right permission, or the owner) may use.

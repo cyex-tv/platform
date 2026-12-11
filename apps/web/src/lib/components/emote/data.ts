@@ -30,7 +30,7 @@ export async function trendingOf(e: PageEmote, fetcher: typeof fetch = fetch): P
 export async function channelPage(id: string, offset: number, fetcher: typeof fetch = fetch): Promise<EmoteChannel[]> {
   const list = (await gqlRead(EMOTE_CHANNEL_USES, { id, limit: CHANNEL_PAGE, offset }, fetcher)).emoteChannelUses;
   return list.map((u) => ({
-    platform: u.channel.platform,
+    platform: u.channel.platform as EmoteChannel['platform'], // a channel is Twitch or Kick, never Discord
     login: u.channel.login,
     accountId: u.channel.account.id,
     displayName: u.channel.account.displayName,

@@ -354,6 +354,7 @@ pub async fn export(state: &AppState, caller: &Caller) -> ApiResult<String> {
                 "login": c.login,
                 "active_set_id": c.active_set_id.map(ids::to_text),
                 "allow_personal_emotes": c.allow_personal_emotes,
+                "modifiers": c.modifiers,
                 "created_at": views::time(c.created_at),
             })
         })

@@ -41,6 +41,9 @@ getrandom = "0.3"
 hmac = "0.12"
 http-body-util = "0.1"
 # Decoding only here; encoders come with the transcoder.
+# Channel set schedules (ADR 0065): local times in an IANA zone, DST included. The time zone
+# database is bundled so every container and test machine reads the same rules.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-fat", "tzdb-bundle-always"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 ravif = { version = "0.13", default-features = false, features = ["threading"] }
 # Animated AVIF (ADR 0012, amended): the AV1 encoder ravif uses, driven directly for image sequences.

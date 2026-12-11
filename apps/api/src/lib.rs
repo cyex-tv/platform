@@ -52,6 +52,7 @@ pub mod review;
 pub mod routes;
 pub mod search;
 pub mod seasonal;
+pub mod set_schedules;
 pub mod shop;
 pub mod short_cache;
 pub mod site;
@@ -129,7 +130,7 @@ impl utoipa::Modify for ErrorCodes {
     servers((url = "https://api.cyex.tv", description = "Production")),
     tags(
         (name = "system", description = "Health checks."),
-        (name = "auth", description = "Sign-in with Twitch or Kick, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."),
+        (name = "auth", description = "Sign-in with Twitch, Kick or Discord, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."),
         (name = "emotes", description = "Emote uploads."),
         (name = "cosmetics", description = "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."),
         (name = "avatars", description = "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."),

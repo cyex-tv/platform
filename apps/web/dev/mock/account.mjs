@@ -25,7 +25,7 @@ SETS.push({ id: '01JD8XSET000000000000DEFLT', name: ME_SUMMARY.displayName, kind
   emotes: [], editors: [], visibility: 'LISTED', createdAt: '2026-11-10T12:00:00.000Z' });
 
 export const CHANNELS = [
-  { platform: 'TWITCH', platformChannelId: '141981764', login: 'lumen_fox', activeSetId: SETS[0].id, allowPersonalEmotes: true, account: ME_SUMMARY },
+  { platform: 'TWITCH', platformChannelId: '141981764', login: 'lumen_fox', activeSetId: SETS[0].id, allowPersonalEmotes: true, modifiers: 'ALL', account: ME_SUMMARY },
 ];
 export const IDENTITIES = [
   { platform: 'TWITCH', platformUserId: '141981764', login: 'lumen_fox', displayName: 'lumen_fox', avatar: ME_SUMMARY.avatar },
@@ -116,7 +116,7 @@ const exportDoc = () => JSON.stringify({
   account: { id: ME_ID, created_at: '2026-11-10T12:00:00.000Z', uploads_blocked: false },
   identities: IDENTITIES.map((i) => ({ platform: i.platform.toLowerCase(), platform_user_id: i.platformUserId, login: i.login, display_name: i.displayName, avatar: i.avatar, linked_at: '2026-11-10T12:00:00.000Z', refreshed_at: '2026-11-17T08:00:00.000Z' })),
   sessions: SESSIONS,
-  channels: CHANNELS.map((c) => ({ platform: c.platform.toLowerCase(), platform_channel_id: c.platformChannelId, login: c.login, active_set_id: c.activeSetId, allow_personal_emotes: c.allowPersonalEmotes, created_at: '2026-11-10T12:00:00.000Z' })),
+  channels: CHANNELS.map((c) => ({ platform: c.platform.toLowerCase(), platform_channel_id: c.platformChannelId, login: c.login, active_set_id: c.activeSetId, allow_personal_emotes: c.allowPersonalEmotes, modifiers: (c.modifiers ?? 'ALL').toLowerCase(), created_at: '2026-11-10T12:00:00.000Z' })),
   emotes: MINE, sets: SETS.filter((x) => x.owner?.id === ME_ID).map(setOut),
   set_editors: SETS.filter((x) => x.owner?.id === ME_ID && x.editors.length).map((x) => ({ set_id: x.id, editor_ids: x.editors.map((e) => e.id) })),
   account_editors: ACCOUNT_EDITORS.map((e) => ({ account_id: ME_ID, editor_id: e.account.id, permissions: e.permissions.map((f) => f.toLowerCase()), granted_at: e.grantedAt })),

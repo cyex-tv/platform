@@ -72,6 +72,7 @@ export const EMOTE_DUPLICATES = graphql(`
     emoteDuplicates(emoteId: $emoteId) {
       sameFile
       similarity
+      picture
       emote {
         ...EmoteFields
       }

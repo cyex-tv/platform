@@ -179,3 +179,56 @@ describe('upload form leave guard', () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 });
+
+describe('upload form duplicate check', () => {
+  const match = (id: string, name: string, owner: string, similarity: number) => ({
+    id,
+    name,
+    owner,
+    similarity,
+    host: `https://cdn.test/emotes/${id}`,
+    animated: false,
+    files: [{ name: '1x.webp', width: 32, height: 32, isStatic: false }],
+  });
+  const fill = async (user: ReturnType<typeof userEvent.setup>) => {
+    session.me = { id: 'ME', identities: [{ displayName: 'me' }], permissions: [], roles: [] } as unknown as typeof session.me;
+    render(UploadDropHarness);
+    await drop(document.querySelector('.drop')!, [png()]);
+    await user.click(screen.getByRole('checkbox', { name: /I accept/ }));
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+  };
+
+  it('warns "Looks like an existing emote" with up to 3 previews, and Upload anyway dismisses it and sends again', async () => {
+    const { ApiError } = await import('$lib/api');
+    uploadEmote.mockRejectedValueOnce(
+      new ApiError('This looks like an existing emote.', 'looks_like_existing', [match('A1', 'catJAM', 'Fern', 94), match('A2', 'catJAM2', 'Moss', 91)]),
+    );
+    uploadEmote.mockResolvedValueOnce({ id: 'E9', name: 'cat', state: 'PENDING' });
+    const user = userEvent.setup();
+    await fill(user);
+    const warning = await screen.findByTestId('looks-like');
+    expect(warning.textContent).toMatch(/Looks like an existing emote/);
+    const links = within(warning).getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/emotes/A1', '/emotes/A2']);
+    expect(warning.textContent).toMatch(/catJAM.*by Fern.*94%/);
+    expect(goto).not.toHaveBeenCalled();
+    // The first send did not confirm; the second does.
+    expect(uploadEmote.mock.calls[0][3]).not.toHaveProperty('uploadAnyway');
+    await user.click(within(warning).getByRole('button', { name: 'Upload anyway' }));
+    await waitFor(() => expect(uploadEmote).toHaveBeenCalledTimes(2));
+    expect(uploadEmote.mock.calls[1][3]).toMatchObject({ uploadAnyway: true });
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/me/emotes/E9'));
+    expect(screen.queryByTestId('looks-like')).toBeNull();
+  });
+
+  it('shows nothing when the upload goes through, and an identical picture is refused with its match and no Upload anyway', async () => {
+    const { ApiError } = await import('$lib/api');
+    uploadEmote.mockRejectedValueOnce(new ApiError('This image is already an emote on cyex.tv, so it can’t be uploaded again.', 'duplicate_emote', [match('A1', 'catJAM', 'Fern', 100)]));
+    const user = userEvent.setup();
+    await fill(user);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/already an emote/);
+    expect(screen.queryByTestId('looks-like')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload anyway' })).toBeNull();
+    expect(screen.getByRole('link', { name: /catJAM/ }).getAttribute('href')).toBe('/emotes/A1');
+  });
+});

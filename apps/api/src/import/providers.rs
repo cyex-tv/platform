@@ -452,6 +452,8 @@ async fn seventv(fetch: &dyn Fetch, linked: &[Linked]) -> Result<Lookup, LookupE
         let platform = match l.platform {
             Platform::Twitch => "TWITCH",
             Platform::Kick => "KICK",
+            // Not a channel: nothing to look up on a streaming platform.
+            Platform::Discord => continue,
         };
         let body = json!({
             "query": SEVENTV_QUERY,

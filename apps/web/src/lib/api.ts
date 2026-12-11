@@ -38,9 +38,45 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly code: string,
+    /** `duplicate_emote` and `looks_like_existing` (an upload): the emotes it looks like, closest first. */
+    readonly matches: SimilarEmote[] = [],
   ) {
     super(message);
   }
+}
+
+/** An existing emote an upload looks like: enough for a small preview and a link. */
+export type SimilarEmote = {
+  id: string;
+  name: string;
+  /** The owner's display name, when it has one. */
+  owner: string | null;
+  /** 0 to 100 (100: the same file or pixels). */
+  similarity: number;
+  host: string;
+  animated: boolean;
+  files: { name: string; width: number; height: number; isStatic: boolean }[];
+};
+
+/** The API's `matches` (REST, snake_case), read defensively into the shape the form shows. */
+function similarFrom(raw: unknown): SimilarEmote[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SimilarEmote[] = [];
+  for (const item of raw) {
+    const emote = (item as { emote?: Record<string, unknown> } | null)?.emote;
+    if (!emote || typeof emote.id !== 'string' || typeof emote.name !== 'string') continue;
+    const files = Array.isArray(emote.files) ? (emote.files as Record<string, unknown>[]) : [];
+    out.push({
+      id: emote.id,
+      name: emote.name,
+      owner: typeof (emote.owner as { display_name?: unknown } | null)?.display_name === 'string' ? (emote.owner as { display_name: string }).display_name : null,
+      similarity: Number((item as { similarity?: unknown }).similarity) || 0,
+      host: typeof emote.host === 'string' ? emote.host : '',
+      animated: emote.animated === true,
+      files: files.map((f) => ({ name: String(f.name), width: Number(f.width) || 0, height: Number(f.height) || 0, isStatic: f.is_static === true })),
+    });
+  }
+  return out.slice(0, 3);
 }
 
 type Fetch = typeof fetch;
@@ -200,13 +236,13 @@ export function safeBack(back: string): string {
 }
 
 /** The address that starts signing in with a platform, and comes back to `back`. */
-export function signInUrl(platform: 'twitch' | 'kick', back = '/'): string {
+export function signInUrl(platform: 'twitch' | 'kick' | 'discord', back = '/'): string {
   const returnTo = encodeURIComponent(safeBack(back));
   return `${apiUrl()}/v1/auth/${platform}/login?return_to=${returnTo}`;
 }
 
 /** The address that links another platform to the signed-in account, and comes back to `back`. */
-export function linkUrl(platform: 'twitch' | 'kick', back = '/me/account'): string {
+export function linkUrl(platform: 'twitch' | 'kick' | 'discord', back = '/me/account'): string {
   return `${signInUrl(platform, back)}&link=true`;
 }
 
@@ -214,8 +250,8 @@ export function linkUrl(platform: 'twitch' | 'kick', back = '/me/account'): stri
 async function restError(response: Response): Promise<ApiError> {
   if (response.status === 429) return new ApiError('Too many requests. Try again in a moment.', 'rate_limited');
   try {
-    const body = (await response.json()) as { error?: string; message?: string };
-    return seen(new ApiError(body.message ?? 'Something went wrong. Try again.', body.error ?? 'error'));
+    const body = (await response.json()) as { error?: string; message?: string; matches?: unknown };
+    return seen(new ApiError(body.message ?? 'Something went wrong. Try again.', body.error ?? 'error', similarFrom(body.matches)));
   } catch {
     return new ApiError(serverMessage(), 'bad_answer');
   }
@@ -240,6 +276,8 @@ export type UploadFlags = {
   seasonalSeason: string;
   /** The emote this upload is the seasonal version of (its ID). */
   seasonalOriginal: string;
+  /** Go ahead although the picture looks like an existing emote (`looks_like_existing`). */
+  uploadAnyway: boolean;
 };
 
 /**
@@ -254,6 +292,7 @@ export function uploadForm(file: Blob, name: string, tags: string[], flags?: Par
   if (tags.length) form.set('tags', tags.join(','));
   if (flags?.zeroWidth) form.set('zero_width', 'true');
   if (flags?.keepUnlisted) form.set('keep_unlisted', 'true');
+  if (flags?.uploadAnyway) form.set('upload_anyway', 'true');
   if (flags?.seasonalSeason) form.set('seasonal_season', flags.seasonalSeason);
   if (flags?.seasonalOriginal) form.set('seasonal_original', flags.seasonalOriginal);
   if (flags?.visibility === 'PRIVATE') form.set('private', 'true');

@@ -156,6 +156,7 @@ pub(crate) async fn account_hits(
                     .remove(id)
                     .unwrap_or_default()
                     .into_iter()
+                    .filter(|i| i.platform.has_channel())
                     .map(|i| PublicIdentity {
                         platform: i.platform,
                         login: i.login,

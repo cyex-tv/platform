@@ -15,7 +15,7 @@ Read `PLAN.md` (the plan) and `PROGRESS.md` (where we are, short) before any wor
 
 ## Code map
 One line per area; each area has its own file in each layer, so branches touching different areas do not collide.
-- GraphQL: `apps/api/src/gql/<area>.rs` (one file per area, each with its query and mutation part; `mod.rs` merges them in schema order, `extensions.rs` has app scopes and socket rules, `subscription.rs` the events subscription). Areas: account, channels, sets, emotes, search, profile, activity, personal, editors, cosmetics, site, shop, review, roles, audit, moderation, admin, entitlements, deck.
+- GraphQL: `apps/api/src/gql/<area>.rs` (one file per area, each with its query and mutation part; `mod.rs` merges them in schema order, `extensions.rs` has app scopes and socket rules, `subscription.rs` the events subscription). Areas: account, channels, sets, emotes, search, profile, activity, personal, editors, cosmetics, site, shop, review, roles, audit, moderation, admin, entitlements, set_schedules, deck.
 - API logic: `apps/api/src/<area>.rs` (account, activity, admin, catalog, codes, cosmetics, editors, moderation, personal, review, search, shop, site, staff, transfers, upload); REST in `apps/api/src/routes/`.
 - Database queries: `crates/db/src/<area>.rs` (accounts, channels, emotes, editors, cosmetics, codes, audit, notifications, personal, roles, ...); migrations in `crates/db/migrations`.
 - Shared types and permissions: `crates/shared/src` (`model.rs`, `permissions.rs`).

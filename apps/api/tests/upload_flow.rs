@@ -144,6 +144,17 @@ const BOUNDARY: &str = "cyextvboundary7MA4YWxkTrZu0gW";
 /// A multipart body: text fields, then the file if given.
 fn form(fields: &[(&str, &str)], file: Option<&[u8]>) -> Vec<u8> {
     let mut body = Vec::new();
+    // These tests upload many alike pictures from several accounts: skip the duplicate check's
+    // pause (`looks_like_existing`). The duplicate-check tests in upload_flow.rs send
+    // `upload_anyway` themselves, which turns this off.
+    if !fields.iter().any(|(name, _)| *name == "upload_anyway") {
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"upload_anyway\"\r\n\r\ntrue\r\n"
+            )
+            .as_bytes(),
+        );
+    }
     for (name, value) in fields {
         body.extend_from_slice(
             format!(
@@ -540,11 +551,11 @@ async fn a_duplicate_reuses_the_file() {
     let Some(w) = World::new(true).await else {
         return;
     };
+    // The same account uploads its own picture again: the emote is new, the file is shared.
     let alice = w.user("3").await;
-    let bob = w.user("4").await;
     let file = png(64, 64, 9);
     let first = w.upload(&alice, "first", &file).await;
-    let second = w.upload(&bob, "second", &file).await;
+    let second = w.upload(&alice, "second", &file).await;
     assert_eq!(first.status, StatusCode::ACCEPTED);
     assert_eq!(second.status, StatusCode::ACCEPTED);
     assert_ne!(first.body["id"], second.body["id"]);
@@ -553,6 +564,129 @@ async fn a_duplicate_reuses_the_file() {
     assert_eq!(w.count("SELECT count(*) FROM emotes").await, 2);
     assert_eq!(w.count("SELECT count(*) FROM jobs").await, 1);
     assert_eq!(w.store.keys().len(), 1);
+    w.db.close().await;
+}
+
+/// Makes alice's first emote public (what an approval does), so anyone can see it.
+async fn list_all(w: &World) {
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE emotes SET state = 'approved', listing_review = 'approved'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_same_picture_as_someone_elses_emote_is_refused() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let alice = w.user("61").await;
+    let bob = w.user("62").await;
+    let file = png(64, 64, 61);
+    assert_eq!(
+        w.upload(&alice, "first", &file).await.status,
+        StatusCode::ACCEPTED
+    );
+
+    // The same file: refused, though alice's emote is still in review (nothing is named).
+    let r = w.upload(&bob, "copy", &file).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.body["error"], "duplicate_emote");
+    assert!(r.body.get("matches").is_none(), "{}", r.body);
+    // `upload_anyway` never overrides it.
+    let r = w
+        .post(
+            Some(&bob),
+            form(&[("name", "copy"), ("upload_anyway", "true")], Some(&file)),
+        )
+        .await;
+    assert_eq!(r.body["error"], "duplicate_emote");
+
+    // Once it is listed, the answer names it, with the picture's similarity.
+    list_all(&w).await;
+    let r = w.upload(&bob, "copy", &file).await;
+    assert_eq!(r.body["error"], "duplicate_emote");
+    assert_eq!(r.body["matches"][0]["emote"]["name"], "first");
+    assert_eq!(r.body["matches"][0]["similarity"], 100);
+
+    // The same decoded pixels in another file (lossless WebP instead of PNG) are the same picture.
+    let webp = encode(&picture(64, 64, 61), ImageFormat::WebP);
+    let r = w.upload(&bob, "copy", &webp).await;
+    assert_eq!(r.body["error"], "duplicate_emote", "{}", r.body);
+
+    // Your own emotes never count: alice can upload her picture again.
+    assert_eq!(
+        w.upload(&alice, "again", &file).await.status,
+        StatusCode::ACCEPTED
+    );
+    // Nothing was stored for the refused uploads.
+    assert_eq!(
+        w.count("SELECT count(*) FROM emotes WHERE name = 'copy'")
+            .await,
+        0
+    );
+    w.db.close().await;
+}
+
+/// Sets the dHash of every stored file but `file`'s to `file`'s own with the `flip` bits flipped.
+async fn set_other_hashes(w: &World, file: &[u8], flip: i64) {
+    let probe = cyex_tv_media::probe(file, &cyex_tv_media::Limits::emote()).unwrap();
+    let own = i64::from_ne_bytes(probe.frame_hashes[0].to_ne_bytes());
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE files SET dhash = $1 WHERE sha256 <> $2")
+        .bind(own ^ flip)
+        .bind(&Sha256::digest(file)[..])
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_picture_90_percent_alike_asks_first() {
+    let Some(w) = World::new(true).await else {
+        return;
+    };
+    let alice = w.user("63").await;
+    let bob = w.user("64").await;
+    assert_eq!(
+        w.upload(&alice, "original", &png(64, 64, 70)).await.status,
+        StatusCode::ACCEPTED
+    );
+    list_all(&w).await;
+    // Bob's picture is another file with other pixels, but the same picture to the eye. The test
+    // sets alice's hash a chosen number of bits away from his, so the edge is exact.
+    let ask = |file: &[u8], anyway: &str| {
+        form(
+            &[("name", "lookalike"), ("upload_anyway", anyway)],
+            Some(file),
+        )
+    };
+    let file = png(64, 64, 71);
+    set_other_hashes(&w, &file, 0b11_1111).await;
+
+    // 6 of 64 bits differ: 90% alike, so it asks.
+    let r = w.post(Some(&bob), ask(&file, "false")).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.body["error"], "looks_like_existing");
+    assert_eq!(r.body["matches"][0]["emote"]["name"], "original");
+    assert_eq!(r.body["matches"][0]["similarity"], 91);
+    assert_eq!(
+        w.count("SELECT count(*) FROM emotes WHERE name = 'lookalike'")
+            .await,
+        0
+    );
+    // "Upload anyway" sends it again with the field.
+    let r = w.post(Some(&bob), ask(&file, "true")).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+
+    // 7 bits differ: below 90%, nothing is said. (Bob's own emote is still in review, so it isn't
+    // named either.)
+    let carol = w.user("65").await;
+    let other = png(64, 64, 72);
+    set_other_hashes(&w, &other, 0b111_1111).await;
+    let r = w.post(Some(&carol), ask(&other, "false")).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
     w.db.close().await;
 }
 

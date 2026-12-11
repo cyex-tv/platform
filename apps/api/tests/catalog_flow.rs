@@ -668,6 +668,66 @@ async fn channel_sets_pending_emotes_and_public_reads() {
 }
 
 #[tokio::test]
+async fn emote_modifiers_setting_and_table() {
+    let Some(w) = World::new().await else { return };
+    let alice = w.user("211").await;
+    let bob = w.user("212").await;
+
+    // The table, for clients to follow.
+    let r = w
+        .gql(None, "{ emoteModifiers { code name moving } }", json!({}))
+        .await;
+    let table = r["data"]["emoteModifiers"].as_array().expect("table");
+    assert_eq!(table.len(), 10, "{r}");
+    assert_eq!(
+        table[0],
+        json!({ "code": "w", "name": "Wide", "moving": false })
+    );
+    assert_eq!(table[9]["code"], "rb");
+
+    // Every channel starts with all of them, in GraphQL and the REST read.
+    let read = "query($id: String!) { channel(platform: TWITCH, id: $id) { modifiers } }";
+    let r = w.gql(None, read, json!({ "id": "211" })).await;
+    assert_eq!(r["data"]["channel"]["modifiers"], "ALL", "{r}");
+    let channel = w.get("/v1/channels/twitch/211", None).await;
+    assert_eq!(channel.body["modifiers"], "all");
+
+    let update = "mutation($id: String!, $m: EmoteModifierMode) { updateChannelSettings(platform: TWITCH, id: $id, input: { modifiers: $m }) { modifiers allowPersonalEmotes } }";
+    let r = w
+        .gql(Some(&alice), update, json!({ "id": "211", "m": "STILL" }))
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["modifiers"], "STILL",
+        "{r}"
+    );
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["allowPersonalEmotes"],
+        true
+    );
+    // The cached read is dropped at once.
+    let channel = w.get("/v1/channels/twitch/211", None).await;
+    assert_eq!(channel.body["modifiers"], "still");
+
+    // Someone else's channel, and a value that isn't one.
+    let r = w
+        .gql(Some(&bob), update, json!({ "id": "211", "m": "OFF" }))
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(Some(&alice), update, json!({ "id": "211", "m": "SOME" }))
+        .await;
+    assert!(r["errors"].is_array(), "{r}");
+    let r = w
+        .gql(Some(&alice), update, json!({ "id": "211", "m": "OFF" }))
+        .await;
+    assert_eq!(
+        r["data"]["updateChannelSettings"]["modifiers"], "OFF",
+        "{r}"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
 async fn active_set_and_channel_reads() {
     let Some(w) = World::new().await else { return };
     let alice = w.user("201").await;

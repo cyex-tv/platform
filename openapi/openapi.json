@@ -448,7 +448,7 @@
           {
             "name": "platform",
             "in": "path",
-            "description": "`twitch` or `kick`.",
+            "description": "`twitch`, `kick` or `discord` (sign-in only; Discord has no channel).",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Platform"
@@ -531,14 +531,14 @@
         "tags": [
           "auth"
         ],
-        "summary": "Start signing in with Twitch or Kick.",
+        "summary": "Start signing in with Twitch, Kick or Discord.",
         "description": "Redirects to the platform's consent page and sets a short-lived cookie holding `state`. With\n`link=true` and a signed-in session, the identity is linked to the current account instead.",
         "operationId": "login",
         "parameters": [
           {
             "name": "platform",
             "in": "path",
-            "description": "`twitch` or `kick`.",
+            "description": "`twitch`, `kick` or `discord` (sign-in only; Discord has no channel).",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Platform"
@@ -1200,7 +1200,7 @@
           "emotes"
         ],
         "summary": "Upload an emote. It starts `pending`: usable in your own sets, hidden from everyone else until a\nmoderator approves it. Manage it afterwards through GraphQL.",
-        "description": "PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.\n`keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips\nasking for a public listing: the emote is usable at once, stays unlisted and out of review,\nand no listing verdict on it moves the owner's karma (a removal by staff still costs);\n`requestEmoteListing` asks later.\n`seasonal_season` (a season's key) with `seasonal_original` (an emote ID) uploads a seasonal\nversion of that emote (ADR 0063): both are checked before the file is decoded, the link waits\nfor its own review, and the upload never gets instant approval.",
+        "description": "PNG, APNG, GIF, WebP (still or animated) or JPEG; at most 8 MB, 1000×1000 px and 1000\nframes. Sign in first (with the cookie, from `https://cyex.tv`). At most 20 uploads an hour.\nAn emote is public unless the form makes it private. The flags `zero_width` and `private` may\nbe set at once (each `true` or `false`, default `false`), and `visibility` (`public` or\n`private`; with `private` too, they must agree; `unlisted` is for staff with `emotes.flags`,\n`bad_visibility` for anyone else); `updateEmote` changes them later. NSFW emotes aren't\nallowed: `nsfw=true` is `nsfw_not_allowed` (`nsfw=false` is still taken). `owner_id` uploads for an account you edit\nwith `EMOTE_UPLOAD` (ADR 0014): it owns the emote, and the upload counts against both of you.\n`keep_unlisted=true` (only when the owner has instant approval, ADR 0041 amendment 2) skips\nasking for a public listing: the emote is usable at once, stays unlisted and out of review,\nand no listing verdict on it moves the owner's karma (a removal by staff still costs);\n`requestEmoteListing` asks later.\n`seasonal_season` (a season's key) with `seasonal_original` (an emote ID) uploads a seasonal\nversion of that emote (ADR 0063): both are checked before the file is decoded, the link waits\nfor its own review, and the upload never gets instant approval.\n`upload_anyway=true` (as `zero_width`) goes ahead although the picture looks like an existing\nemote (`looks_like_existing`); the same file or pixels as someone else's emote is\n`duplicate_emote` and stays refused.",
         "operationId": "upload_emote",
         "requestBody": {
           "content": {
@@ -1254,7 +1254,7 @@
             }
           },
           "409": {
-            "description": "`too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.",
+            "description": "`duplicate_emote`: the picture is the same file or the same pixels as an emote someone else has (not yours, not in the seasonal original's family); `matches` names it when it is listed. `looks_like_existing`: at least 90% alike (at most 6 of 64 dHash bits differ) to such an emote; `matches` has up to 3, closest first, each with `similarity` (0 to 100). Nothing was stored: send the same form again with `upload_anyway=true` to upload anyway (it never overrides `duplicate_emote`). `too_many_pending` (emotes only): the owner already has as many emotes waiting for review as it may (20 unless its roles say otherwise; `uploadQuota`). `details` has `limit` and `current`. For a seasonal version also `too_many_seasonal_links`, `version_same_file` or `version_in_family`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2352,6 +2352,10 @@
           "login": {
             "type": "string"
           },
+          "modifiers": {
+            "$ref": "#/components/schemas/EmoteModifierMode",
+            "description": "Which emote modifiers (`KEKW+w`) this channel's chat shows: `all`, `still` (only the ones\nthat don't move) or `off`. The table is `emoteModifiers`."
+          },
           "platform": {
             "$ref": "#/components/schemas/Platform"
           },
@@ -3055,6 +3059,15 @@
           }
         }
       },
+      "EmoteModifierMode": {
+        "type": "string",
+        "description": "A channel's choice of which modifiers its chat shows.",
+        "enum": [
+          "all",
+          "still",
+          "off"
+        ]
+      },
       "EmoteProcessing": {
         "type": "string",
         "description": "Whether an emote's image is made. Separate from [`EmoteState`] (review), so adding it\nbreaks nobody: a client that doesn't know it keeps showing `Processing` as before.",
@@ -3203,6 +3216,16 @@
             "type": "string",
             "description": "One of the `ErrorCode` values."
           },
+          "matches": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SimilarEmote"
+            },
+            "description": "Only on `looks_like_existing` and `duplicate_emote` (an upload): up to 3 existing emotes\nthe picture looks like, closest first, so a client can show them."
+          },
           "message": {
             "type": "string"
           }
@@ -3274,6 +3297,8 @@
           "invalid_image",
           "too_large",
           "blocked",
+          "duplicate_emote",
+          "looks_like_existing",
           "bad_sha256",
           "emote_unavailable",
           "emote_private",
@@ -3309,6 +3334,8 @@
           "set_protected",
           "invalid_set_kind",
           "invalid_active_set",
+          "bad_schedule",
+          "schedule_overlap",
           "personal_set_exists",
           "bad_channel",
           "bad_set",
@@ -3714,7 +3741,7 @@
           {
             "code": "unknown_platform",
             "group": "Auth",
-            "meaning": "Platform must be twitch or kick.",
+            "meaning": "Platform must be twitch, kick or discord.",
             "when": "Specifying an unsupported platform for sign-in or linking."
           },
           {
@@ -3854,6 +3881,18 @@
             "group": "Emotes",
             "meaning": "This image can't be uploaded.",
             "when": "The image matches one that was permanently taken down (422)."
+          },
+          {
+            "code": "duplicate_emote",
+            "group": "Emotes",
+            "meaning": "This image is already an emote.",
+            "when": "An upload is the same file, or the same pixels, as an emote someone else has (409). `matches` names it when it is listed. Your own emotes and a seasonal version's family don't count."
+          },
+          {
+            "code": "looks_like_existing",
+            "group": "Emotes",
+            "meaning": "This image looks like an existing emote.",
+            "when": "An upload is at least 90% like (at most 6 of 64 dHash bits differ) an emote someone else has (409). `matches` has up to 3. Send the same upload again with `upload_anyway=true` to go ahead."
           },
           {
             "code": "bad_sha256",
@@ -4064,6 +4103,18 @@
             "group": "Sets",
             "meaning": "The active set isn't one you may pick for this channel.",
             "when": "Setting a channel's active set to a set that isn't a channel set, or to a set of an account whose sets you don't manage."
+          },
+          {
+            "code": "bad_schedule",
+            "group": "Sets",
+            "meaning": "The set schedule isn't valid.",
+            "when": "`addSetSchedule` with a missing or unknown time zone, day or time, an end before the start, a one-off that is over, longer than 31 days or more than a year ahead, or an 11th schedule (400, ADR 0065)."
+          },
+          {
+            "code": "schedule_overlap",
+            "group": "Sets",
+            "meaning": "The set schedule overlaps another one.",
+            "when": "`addSetSchedule` whose times meet another schedule of the channel; the message names it and when (400, ADR 0065)."
           },
           {
             "code": "personal_set_exists",
@@ -5679,10 +5730,11 @@
       },
       "Platform": {
         "type": "string",
-        "description": "A streaming platform.",
+        "description": "A platform an account can sign in with. Twitch and Kick have a channel each; Discord is\nsign-in only and never has one.",
         "enum": [
           "twitch",
-          "kick"
+          "kick",
+          "discord"
         ]
       },
       "PublicGiftGoal": {
@@ -6018,6 +6070,26 @@
           }
         }
       },
+      "SimilarEmote": {
+        "type": "object",
+        "description": "An existing emote whose picture looks like an upload's. An upload that is refused or paused\nfor it names up to 3 (`looks_like_existing`, `duplicate_emote`).",
+        "required": [
+          "emote",
+          "similarity"
+        ],
+        "properties": {
+          "emote": {
+            "$ref": "#/components/schemas/Emote",
+            "description": "With its name, owner, host and files, enough to show a small preview and link to it."
+          },
+          "similarity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How alike the pictures are, 0 to 100: 100 for the same file or pixels, else from how many\nof the 64 dHash bits differ (90 or more is a match).",
+            "minimum": 0
+          }
+        }
+      },
       "TagLimits": {
         "type": "object",
         "description": "Tags on an emote.",
@@ -6234,6 +6306,13 @@
             ],
             "description": "Comma-separated."
           },
+          "upload_anyway": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As `zero_width`. Go ahead although the picture looks like an existing emote\n(`looks_like_existing`, 409). The same file or pixels as someone else's is\n`duplicate_emote` whatever this says."
+          },
           "visibility": {
             "type": [
               "string",
@@ -6375,7 +6454,7 @@
     },
     {
       "name": "auth",
-      "description": "Sign-in with Twitch or Kick, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."
+      "description": "Sign-in with Twitch, Kick or Discord, and desktop app sign-in (authorization code with PKCE and a loopback redirect, ADR 0021)."
     },
     {
       "name": "emotes",
