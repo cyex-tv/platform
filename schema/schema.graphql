@@ -1431,6 +1431,11 @@ type Channel {
 	Whether other people's personal emotes show in this channel.
 	"""
 	allowPersonalEmotes: Boolean!
+	"""
+	Which emote modifiers (`KEKW+w`) this channel's chat shows: `all`, `still` (only the ones
+	that don't move) or `off`. The table is `emoteModifiers`.
+	"""
+	modifiers: EmoteModifierMode!
 }
 
 """
@@ -2576,6 +2581,43 @@ type EmoteMergeResult {
 	Sets that held both: the source's membership was dropped, the target's kept.
 	"""
 	collapsed: [MergeCollapse!]!
+}
+
+"""
+One modifier: its code, its name and whether it moves.
+"""
+type EmoteModifier {
+	"""
+	Lowercase, case-sensitive: `w`, `f`, `rb`.
+	"""
+	code: String!
+	"""
+	What people see: "Wide", "Flip".
+	"""
+	name: String!
+	"""
+	Whether it animates. Moving ones are left off under reduced motion and when the channel's
+	`modifiers` setting is `still`.
+	"""
+	moving: Boolean!
+}
+
+"""
+A channel's choice of which modifiers its chat shows.
+"""
+enum EmoteModifierMode {
+	"""
+	Every modifier.
+	"""
+	ALL
+	"""
+	Only the ones that don't move.
+	"""
+	STILL
+	"""
+	None: `KEKW+w` stays plain text.
+	"""
+	OFF
 }
 
 """
@@ -5513,6 +5555,12 @@ type Query {
 	"""
 	globalSet: EmoteSet!
 	"""
+	The emote modifiers (`KEKW+w+f`: an emote name, then one to three codes each after a
+	`+`), in the order they are listed to people. Which ones a chat shows is the channel's
+	`modifiers` setting.
+	"""
+	emoteModifiers: [EmoteModifier!]!
+	"""
 	An emote. Pending ones are visible to their owner and to moderators only. The ID of an
 	emote that was merged into another (ADR 0040) answers that emote, with `mergedInto` set
 	to its ID: go there.
@@ -8238,6 +8286,10 @@ input UpdateChannelSettingsInput {
 	"""
 	activeSetId: String
 	allowPersonalEmotes: Boolean
+	"""
+	Which emote modifiers the chat shows. Needs the same permission as `allowPersonalEmotes`.
+	"""
+	modifiers: EmoteModifierMode
 }
 
 input UpdateEmoteInput {

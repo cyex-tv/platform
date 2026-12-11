@@ -1,0 +1,53 @@
+/* Emote modifiers (lib/emotes/modifiers.ts). A modified emote is `.mod` (sized from --ew and --eh,
+   the emote's width and height in the line) around its <img>. Sizes change the box, so the line
+   makes room (Wide takes twice the width, Tall makes the line taller, nothing overlaps the line
+   above). Flips, spin and shake use the separate scale, rotate and translate properties so they
+   combine; the moving ones are named through variables so any of them can run together. Moving
+   ones stop under reduced motion (the effect is left off). */
+.mod {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: calc(var(--ew, 28px) * var(--mw, 1) * var(--ms, 1));
+  height: calc(var(--eh, 28px) * var(--mh, 1) * var(--ms, 1));
+  vertical-align: middle;
+}
+.mod > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  animation-name: var(--an-s, none), var(--an-sh, none), var(--an-rb, none);
+  animation-duration: 2s, 0.5s, 3s;
+  animation-timing-function: linear, steps(1, end), linear;
+  animation-iteration-count: infinite;
+}
+.mod-w { --mw: 2; }
+.mod-t { --mh: 1.6; }
+.mod-sm { --ms: 0.6; }
+.mod-g { opacity: 0.5; }
+.mod-f > img { scale: -1 1; }
+.mod-fv > img { scale: 1 -1; }
+.mod-f.mod-fv > img { scale: -1 -1; }
+.mod-s { --an-s: mod-spin; }
+.mod-sh { --an-sh: mod-shake; }
+.mod-rb { --an-rb: mod-rainbow; }
+
+/* Over: drawn on the emote before it, centred and bottom-aligned, taking no width of its own. */
+.mod-stack { position: relative; display: inline-block; vertical-align: middle; }
+.mod-stack > .mod { vertical-align: bottom; }
+.mod-stack > .mod-over { position: absolute; bottom: 0; left: 50%; margin-left: calc(var(--ew, 28px) * var(--mw, 1) * var(--ms, 1) / -2); }
+
+@keyframes mod-spin { to { rotate: 360deg; } }
+@keyframes mod-shake {
+  0% { translate: 1px 0; }
+  20% { translate: -1px 1px; }
+  40% { translate: 1px -1px; }
+  60% { translate: -1px 0; }
+  80% { translate: 0 1px; }
+}
+@keyframes mod-rainbow { from { filter: hue-rotate(0deg); } to { filter: hue-rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mod > img { animation: none; }
+}

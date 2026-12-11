@@ -20,6 +20,7 @@ import { ADMIN_ENV, BASE, ME_ID, ME_SUMMARY, OPEN_ENV, ORIGIN, OWNERS, PORT } fr
 import { avatar, picture } from './mock/art.mjs';
 import { emoteAs } from './mock/merge.mjs';
 import { ALL, MINE, emote, nextUpload, trendAdds, trendPool, twitchUrl, wideOf } from './mock/emotes.mjs';
+import { MODIFIERS } from './mock/modifiers.mjs';
 import { CHANNELS, IDENTITIES, NOTES, PENDING_DELETION, RESTORE_COOKIE, accountHub, endConsoleToken, mintConsoleToken, setPendingDeletion, setRestoreCookie } from './mock/account.mjs';
 import { SETS } from './mock/set-data.mjs';
 import { FILE_EMOTES, NSFW_REFUSAL, PENDING, UNLISTED_REFUSAL, karmaHistoryOf, karmaOf, karmaUploaded } from './mock/review.mjs';
@@ -171,6 +172,12 @@ function baseAnswer(body, session, admin) {
   }
   if (q.includes('query Me') || /^\s*mutation/.test(q) || q.includes('query My') || q.includes('query EditSet'))
     return err('Sign in to use this.', 'signed_out');
+  if (q.includes('query EmoteModifiers')) {
+    // The table, and the first still public emotes as searchEmotes(query: "", animated: false) gives them.
+    const perPage = Math.min(100, Math.max(1, v.perPage ?? 24));
+    const items = ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC' && !e.animated).slice(0, perPage);
+    return { data: { emoteModifiers: MODIFIERS, searchEmotes: { items } } };
+  }
   if (q.includes('query EmoteTrending')) {
     const e = ALL.find((x) => x.id === v.id);
     const window = v.window ?? 'WEEK';

@@ -89,6 +89,12 @@ export const HELP: HelpGroup[] = [
     ['set-full', 'My set is full. Can I get more slots?',
       'Channel sets hold up to 1.000 emotes by default. Remove emotes your chat no longer uses or create another set; staff can raise the capacity for larger channels.'],
   ]),
+  group('modifiers', 'Emote modifiers', [
+    ['emote-modifiers', 'How do I use emote modifiers?',
+      'Type an emote’s name, then a plus and a short code, with no spaces: `KEKW+w` shows it twice as wide. Up to three codes stack, like `KEKW+w+f`. Codes are lowercase. An unknown code or more than three leave the word as plain text, and one message shows at most 8 modified emotes. They work on emotes from any provider, in chat clients that support them.'],
+    ['modifiers-in-my-channel', 'Can I turn modifiers off in my channel?',
+      'Yes. Under [Channels](/me/channels), pick All, Still only (no Spin, Shake or Rainbow), or Off. Editors with the channel settings permission can change it too. Moving modifiers also stay still for anyone whose system asks for reduced motion.'],
+  ]),
   group('editors', 'Editors', [
     ['what-are-editors', 'What are editors?',
       'People you trust to manage your emotes and sets, usually your channel moderators. Add them by Twitch or Kick username under [Editors](/me/editors) once they’ve signed in to cyex.tv at least once.'],

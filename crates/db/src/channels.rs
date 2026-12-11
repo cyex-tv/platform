@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use cyex_tv_shared::model::Platform;
+use cyex_tv_shared::modifiers::EmoteModifierMode;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
@@ -18,12 +19,14 @@ pub struct Channel {
     pub login: String,
     pub active_set_id: Option<Uuid>,
     pub allow_personal_emotes: bool,
+    /// Which emote modifiers the chat shows.
+    pub modifiers: EmoteModifierMode,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 const CHANNEL: &str = "id, account_id, platform, platform_channel_id, login, active_set_id, \
-                       allow_personal_emotes, created_at, updated_at";
+                       allow_personal_emotes, modifiers, created_at, updated_at";
 
 /// Makes the channel for a broadcaster's identity, or refreshes its login and owner.
 pub async fn upsert(
@@ -159,6 +162,23 @@ pub async fn set_allow_personal_emotes(
     ))
     .bind(id)
     .bind(allow)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(DbError::NotFound)
+}
+
+pub async fn set_modifiers(
+    conn: &mut PgConnection,
+    id: Uuid,
+    mode: EmoteModifierMode,
+) -> DbResult<Channel> {
+    sqlx::query_as(&format!(
+        "UPDATE channels SET modifiers = $2, updated_at = now()
+         WHERE id = $1
+         RETURNING {CHANNEL}"
+    ))
+    .bind(id)
+    .bind(mode)
     .fetch_optional(conn)
     .await?
     .ok_or(DbError::NotFound)

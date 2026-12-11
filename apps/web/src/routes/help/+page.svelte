@@ -8,6 +8,7 @@
   import { onMount } from 'svelte';
   import { initDocs } from '$lib/docs/behaviour';
   import Prose from '$lib/docs/Prose.svelte';
+  import ModifierGuide from '$lib/help/ModifierGuide.svelte';
   import State from '$lib/components/State.svelte';
   import RailLayout from '$lib/shell/RailLayout.svelte';
   import { registerShortcuts } from '$lib/shell/shortcuts.svelte';
@@ -115,6 +116,7 @@
             <section class="guide" id={q.id} hidden={!shown.has(q.id)}>
               <h3>{q.q}</h3>
               <Prose paras={q.a} />
+              {#if q.id === 'emote-modifiers'}<ModifierGuide />{/if}
             </section>
           {/each}
         </div>

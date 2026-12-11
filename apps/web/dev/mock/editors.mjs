@@ -74,9 +74,9 @@ export const PUBLIC_SETS = [
     emotes: ALL.slice(8, 52).map((e) => member(e)) },
 ];
 export const EDITOR_CHANNELS = [
-  { platform: 'TWITCH', platformChannelId: '55500001', login: 'quietoak', activeSetId: SETS[2].id, allowPersonalEmotes: true, account: OTHERS[0] },
-  { platform: 'KICK', platformChannelId: '55500002', login: 'quietoak', activeSetId: null, allowPersonalEmotes: false, account: OTHERS[0] },
-  { platform: 'TWITCH', platformChannelId: '55500003', login: 'sunnyfern', activeSetId: SHARED_SETS[1].id, allowPersonalEmotes: true, account: OTHERS[4] },
+  { platform: 'TWITCH', platformChannelId: '55500001', login: 'quietoak', activeSetId: SETS[2].id, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[0] },
+  { platform: 'KICK', platformChannelId: '55500002', login: 'quietoak', activeSetId: null, allowPersonalEmotes: false, modifiers: 'STILL', account: OTHERS[0] },
+  { platform: 'TWITCH', platformChannelId: '55500003', login: 'sunnyfern', activeSetId: SHARED_SETS[1].id, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[4] },
 ];
 // The sets of the accounts the mock account edits: theirs among SETS (per-set grants) and SHARED_SETS.
 export const editorSets = () => [...SETS, ...SHARED_SETS].filter((s) => s.owner && EDITOR_OF.some((g) => g.account.id === s.owner.id) && coversSet(s.owner.id, s.id));
@@ -96,7 +96,7 @@ export function myEditableChannels() {
   const list = [
     ...CHANNELS.map((channel) => ({ role: 'OWNER', channel })),
     ...editorChannels().map((channel) => ({ role: 'ACCOUNT_EDITOR', channel })),
-    { role: 'SET_EDITOR', channel: { platform: 'TWITCH', platformChannelId: '55500009', login: 'Nora_byte', activeSetId: null, allowPersonalEmotes: true, account: OTHERS[1] } },
+    { role: 'SET_EDITOR', channel: { platform: 'TWITCH', platformChannelId: '55500009', login: 'Nora_byte', activeSetId: null, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[1] } },
   ];
   return list.sort((a, b) => rank[a.role] - rank[b.role] || a.channel.login.localeCompare(b.channel.login, 'en', { sensitivity: 'base' }) || a.channel.platform.localeCompare(b.channel.platform));
 }
