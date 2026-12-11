@@ -51,6 +51,7 @@ pub mod review;
 pub mod routes;
 pub mod search;
 pub mod seasonal;
+pub mod set_schedules;
 pub mod shop;
 pub mod short_cache;
 pub mod site;

@@ -902,7 +902,7 @@ pub async fn channel_counts(
 #[doc(hidden)]
 pub const EMOTE_CHANNELS_SQL: &str =
     "SELECT c.id, c.account_id, c.platform, c.platform_channel_id, c.login, c.active_set_id,
-                c.allow_personal_emotes, c.created_at, c.updated_at
+                c.allow_personal_emotes, c.modifiers, c.created_at, c.updated_at
          FROM emote_set_members m
          JOIN channels c ON c.active_set_id = m.set_id
          JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
@@ -942,7 +942,7 @@ pub struct ChannelUse {
 #[doc(hidden)]
 pub const EMOTE_CHANNEL_USES_SQL: &str =
     "SELECT c.id, c.account_id, c.platform, c.platform_channel_id, c.login, c.active_set_id,
-                c.allow_personal_emotes, c.created_at, c.updated_at,
+                c.allow_personal_emotes, c.modifiers, c.created_at, c.updated_at,
                 s.name AS set_name, m.name AS alias, m.added_at
          FROM emote_set_members m
          JOIN channels c ON c.active_set_id = m.set_id

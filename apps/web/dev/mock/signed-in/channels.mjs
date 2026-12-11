@@ -4,6 +4,7 @@ import { SETS } from '../set-data.mjs';
 import { EDITOR_OF, SHARED_SETS, coversSet, editorChannels, editorOfOut, editorSets, flagsOn } from '../editors.mjs';
 import { ME_ID, ME_SUMMARY } from '../config.mjs';
 import { err, findSet } from '../sets.mjs';
+import { addSchedule, handPick, removeSchedule, schedulesOf } from '../set-schedules.mjs';
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 export function signedInChannels(op, body, v, ADMIN) {
@@ -18,7 +19,8 @@ export function signedInChannels(op, body, v, ADMIN) {
       // Picking the active set: SETS (or CHANNELS, as before); the other settings: CHANNELS.
       if (!c || (!held.includes('CHANNELS') && !held.includes('SETS')))
         return err('Only the channel’s owner and its account editors can change it.', 'forbidden');
-      if (v.input.allowPersonalEmotes !== undefined && v.input.allowPersonalEmotes !== null && !held.includes('CHANNELS'))
+      const settings = [v.input.allowPersonalEmotes, v.input.modifiers].some((x) => x !== undefined && x !== null);
+      if (settings && !held.includes('CHANNELS'))
         return err('Only the channel’s owner and its account editors with the channel settings permission can change its settings.', 'forbidden');
       if (v.input.activeSetId) {
         const target = findSet(v.input.activeSetId);
@@ -26,13 +28,37 @@ export function signedInChannels(op, body, v, ADMIN) {
         if (!target || target.kind !== 'CHANNEL' || !activatable(c).some((g) => g.sets.some((s) => s.id === target.id)))
           return err('You can only put a channel set here that you manage.', 'invalid_active_set');
       }
-      if (v.input.activeSetId !== undefined) c.activeSetId = v.input.activeSetId || null;
-      if (v.input.allowPersonalEmotes !== undefined) c.allowPersonalEmotes = v.input.allowPersonalEmotes;
-      return { data: { updateChannelSettings: { activeSetId: c.activeSetId, allowPersonalEmotes: c.allowPersonalEmotes } } };
+      if (v.input.activeSetId !== undefined) {
+        c.activeSetId = v.input.activeSetId || null;
+        handPick(c, c.activeSetId);
+      }
+      if (v.input.allowPersonalEmotes !== undefined && v.input.allowPersonalEmotes !== null) c.allowPersonalEmotes = v.input.allowPersonalEmotes;
+      if (v.input.modifiers) c.modifiers = v.input.modifiers;
+      return { data: { updateChannelSettings: { activeSetId: c.activeSetId, allowPersonalEmotes: c.allowPersonalEmotes, modifiers: c.modifiers ?? 'ALL' } } };
     }
     case 'ChannelActivatableSets': {
       const c = [...CHANNELS, ...editorChannels()].find((x) => x.platform === v.platform && x.platformChannelId === v.id);
       return { data: { channelActivatableSets: c ? activatable(c) : [] } };
+    }
+    // Set schedules (ADR 0065): the owner and account editors with SETS or CHANNELS.
+    case 'ChannelSetSchedules':
+    case 'AddSetSchedule':
+    case 'RemoveSetSchedule': {
+      const c = [...CHANNELS, ...editorChannels()].find((x) => x.platform === v.platform && x.platformChannelId === v.id);
+      if (!c) return err('Not found.', 'not_found');
+      const held = flagsOn(c.account.id);
+      if (!held.includes('CHANNELS') && !held.includes('SETS')) return err('Only the channel owner and their account editors can schedule its sets.', 'forbidden');
+      const field = op === 'ChannelSetSchedules' ? 'channelSetSchedules' : op === 'AddSetSchedule' ? 'addSetSchedule' : 'removeSetSchedule';
+      if (op === 'AddSetSchedule') {
+        schedulesOf(c);
+        const refused = addSchedule(c, v.input);
+        if (refused) return refused;
+      }
+      if (op === 'RemoveSetSchedule') {
+        const refused = removeSchedule(c, v.scheduleId);
+        if (refused) return refused;
+      }
+      return { data: { [field]: schedulesOf(c) } };
     }
     // The profile (your profile is your dashboard): channels and sets, roles, editors.
     default:

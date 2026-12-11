@@ -60,6 +60,7 @@ const PUBLIC: &[&str] = &[
     "meta",
     "seasons",
     "emoteSeasonal",
+    "emoteModifiers",
 ];
 
 /// Fields only staff (a role with the right permission, or the owner) may use.

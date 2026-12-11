@@ -125,6 +125,12 @@ function similarity(a, b) {
   for (const t of x) if (y.has(t)) both++;
   return both / (x.size + y.size - both);
 }
+// Pictures the mock calls close (90% or more), as `<emote under review>:<other emote>` -> percent. The first
+// pending sample looks like the first approved one, so the review queue's strip shows a picture match.
+export const PICTURE_MATCHES = new Map();
+PENDING.forEach((e, i) => {
+  if (i % 6 === 2) PICTURE_MATCHES.set(`${e.id}:${ALL[(i * 3 + 1) % ALL.length].id}`, 93);
+});
 // Possible duplicates of an emote, as emoteDuplicates answers: the same file first (in the mock, the
 // same uploaded bytes, or a pending sample drawn with an approved emote's picture), then names at
 // least half alike.
@@ -135,10 +141,16 @@ export function duplicatesOf(id) {
   const seen = new Set();
   return [...ALL, ...PENDING, ...RESOLVED, ...MINE]
     .filter((e) => e.id !== id)
-    .map((e) => ({ emote: e, sameFile: sameFile.has(e) || Boolean(e.host && e.host === me.host && e.state === 'APPROVED'),
-      similarity: e.name.toLowerCase() === me.name.toLowerCase() ? 1 : Math.round(similarity(e.name, me.name) * 100) / 100 }))
-    .filter((d) => (d.sameFile || d.similarity >= 0.5) && !seen.has(d.emote.id) && seen.add(d.emote.id))
-    .sort((a, b) => Number(b.sameFile) - Number(a.sameFile) || b.similarity - a.similarity)
+    .map((e) => {
+      const same = sameFile.has(e) || Boolean(e.host && e.host === me.host && e.state === 'APPROVED');
+      return { emote: e, sameFile: same,
+        similarity: e.name.toLowerCase() === me.name.toLowerCase() ? 1 : Math.round(similarity(e.name, me.name) * 100) / 100,
+        // Pictures 90% alike or more (the API's dHash check): the same file is 100; a few samples are
+        // close; never the uploader's own emotes. The mock has no hashes, so the samples are fixed.
+        picture: e.owner?.id === me.owner?.id ? null : same ? 100 : PICTURE_MATCHES.get(`${id}:${e.id}`) ?? null };
+    })
+    .filter((d) => (d.sameFile || d.similarity >= 0.5 || d.picture) && !seen.has(d.emote.id) && seen.add(d.emote.id))
+    .sort((a, b) => Number(b.sameFile) - Number(a.sameFile) || (b.picture ?? 0) - (a.picture ?? 0) || b.similarity - a.similarity)
     .slice(0, 12);
 }
 /** Approved emotes whose personal use waits for a reviewer (the personal queue, ADR 0039), upload order. */

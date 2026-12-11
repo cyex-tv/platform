@@ -580,6 +580,43 @@ async fn every_site_operation() {
         json!({ "platform": "TWITCH", "id": o.twitch_id, "input": { "activeSetId": set1, "allowPersonalEmotes": true } }),
     )
     .await;
+    // Set schedules (ADR 0065): a nightly switch to the copy, read back, removed.
+    let added = c
+        .op(
+            os,
+            "AddSetSchedule",
+            json!({ "platform": "TWITCH", "id": o.twitch_id, "input": { "setId": set2, "kind": "WEEKLY", "timeZone": "Europe/Berlin", "days": [1, 2, 3, 4, 5, 6, 7], "startTime": "23:00", "endTime": "07:00" } }),
+        )
+        .await;
+    let schedule = added
+        .pointer("/addSetSchedule/schedules/0/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    c.check(
+        !schedule.is_empty()
+            && added
+                .pointer("/addSetSchedule/next")
+                .is_some_and(|n| !n.is_null()),
+        format!("AddSetSchedule: {added}"),
+    );
+    let read = c
+        .op(
+            os,
+            "ChannelSetSchedules",
+            json!({ "platform": "TWITCH", "id": o.twitch_id }),
+        )
+        .await;
+    c.check(
+        read.pointer("/channelSetSchedules/schedules/0/startTime") == Some(&json!("23:00")),
+        format!("ChannelSetSchedules: {read}"),
+    );
+    c.op(
+        os,
+        "RemoveSetSchedule",
+        json!({ "platform": "TWITCH", "id": o.twitch_id, "scheduleId": schedule }),
+    )
+    .await;
     // The profile's set picker (ADR 0048), under whatever name the site gives its operation.
     let pickers: Vec<String> = c
         .ops
@@ -1544,6 +1581,15 @@ async fn every_site_operation() {
     c.op(As::Nobody, "Seasons", json!({ "includeRetired": false }))
         .await;
     c.op(os, "Seasons", json!({ "includeRetired": true })).await;
+    let data = c
+        .op(As::Nobody, "EmoteModifiers", json!({ "perPage": 3 }))
+        .await;
+    c.check(
+        data["emoteModifiers"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        format!("EmoteModifiers: {data}"),
+    );
     let data = c.op(ts, "SeasonalPermit", json!({})).await;
     c.check(
         data["seasonalPermit"]["allowed"] == true,

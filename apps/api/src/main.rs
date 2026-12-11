@@ -185,6 +185,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
+    // Channel set schedules (ADR 0065): due switches, applied within a minute.
+    let schedules = state.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            if let Err(err) = cyex_tv_api::set_schedules::apply_due(&schedules).await {
+                tracing::warn!(error = %err.message, "applying set schedules failed");
+            }
+        }
+    });
     let flush_at_exit = state.clone();
     let app = cyex_tv_api::app(state);
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;

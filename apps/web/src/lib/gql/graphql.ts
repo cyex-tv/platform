@@ -507,6 +507,15 @@ export type EmoteLifecycleKind =
   /** Made public, unlisted or private (`detail`). */
   | 'VISIBILITY_CHANGED';
 
+/** A channel's choice of which modifiers its chat shows. */
+export type EmoteModifierMode =
+  /** Every modifier. */
+  | 'ALL'
+  /** None: `KEKW+w` stays plain text. */
+  | 'OFF'
+  /** Only the ones that don't move. */
+  | 'STILL';
+
 /**
  * Whether an emote's image is made. Separate from [`EmoteState`] (review), so adding it
  * breaks nobody: a client that doesn't know it keeps showing `Processing` as before.
@@ -1098,6 +1107,27 @@ export type SetKind =
   | 'GLOBAL'
   | 'PERSONAL';
 
+/**
+ * A new schedule. `ONCE` takes `startsAt` and `endsAt`; `WEEKLY` takes `days`, `startTime` and
+ * `endTime`. Times are local to `timeZone`: "2026-12-18T18:00" and "23:00".
+ */
+export type SetScheduleInput = {
+  days?: Array<number> | null | undefined;
+  endTime?: string | null | undefined;
+  endsAt?: string | null | undefined;
+  kind: SetScheduleKind;
+  setId: string;
+  startTime?: string | null | undefined;
+  startsAt?: string | null | undefined;
+  timeZone: string;
+};
+
+export type SetScheduleKind =
+  /** From one time until another, once. */
+  | 'ONCE'
+  /** On some days of each week, between two local times. */
+  | 'WEEKLY';
+
 /** Who can find and open a set. */
 export type SetVisibility =
   /** Anyone can open it, and it is listed on its owner's profile. New channel sets start here. */
@@ -1275,6 +1305,8 @@ export type UpdateChannelSettingsInput = {
    */
   activeSetId?: string | null | undefined;
   allowPersonalEmotes?: boolean | null | undefined;
+  /** Which emote modifiers the chat shows. Needs the same permission as `allowPersonalEmotes`. */
+  modifiers?: EmoteModifierMode | null | undefined;
 };
 
 export type UpdateEmoteInput = {
@@ -2502,10 +2534,17 @@ export type DismissImportPromptMutationVariables = Exact<{ [key: string]: never;
 
 export type DismissImportPromptMutation = { dismissImportPrompt: boolean };
 
+export type EmoteModifiersQueryVariables = Exact<{
+  perPage?: number | null | undefined;
+}>;
+
+
+export type EmoteModifiersQuery = { emoteModifiers: Array<{ code: string, name: string, moving: boolean }>, searchEmotes: { items: Array<{ id: string, name: string, host: string, animated: boolean, processing: EmoteProcessing, flags: { wide: boolean, zeroWidth: boolean }, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }> } };
+
 export type MyChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MyChannelsQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, account: { id: string, displayName: string } }>, mySets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, account: { id: string, displayName: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string } }> };
+export type MyChannelsQuery = { myChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, modifiers: EmoteModifierMode, account: { id: string, displayName: string } }>, mySets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorChannels: Array<{ platform: Platform, platformChannelId: string, login: string, activeSetId: string | null, allowPersonalEmotes: boolean, modifiers: EmoteModifierMode, account: { id: string, displayName: string } }>, editorSets: Array<{ id: string, name: string, kind: SetKind, owner: { id: string } | null }>, editorOf: Array<{ permissions: Array<EditorPermission>, account: { id: string } }> };
 
 export type UpdateChannelMutationVariables = Exact<{
   platform: Platform;
@@ -2514,7 +2553,7 @@ export type UpdateChannelMutationVariables = Exact<{
 }>;
 
 
-export type UpdateChannelMutation = { updateChannelSettings: { activeSetId: string | null, allowPersonalEmotes: boolean } };
+export type UpdateChannelMutation = { updateChannelSettings: { activeSetId: string | null, allowPersonalEmotes: boolean, modifiers: EmoteModifierMode } };
 
 export type MyEmotesQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -2689,7 +2728,7 @@ export type EmoteDuplicatesQueryVariables = Exact<{
 }>;
 
 
-export type EmoteDuplicatesQuery = { emoteDuplicates: Array<{ sameFile: boolean, similarity: number, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
+export type EmoteDuplicatesQuery = { emoteDuplicates: Array<{ sameFile: boolean, similarity: number, picture: number | null, emote: { id: string, name: string, state: EmoteState, processing: EmoteProcessing, animated: boolean, tags: Array<string>, host: string, createdAt: string, channelCount: number, visibility: EmoteVisibility, approvals: { publicListing: ApprovalState, personalUse: ApprovalState, listingRequested: boolean }, flags: { zeroWidth: boolean, private: boolean, wide: boolean }, owner: { id: string, displayName: string, avatar: string | null } | null, deleted: { at: string } | null, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> };
 
 export type ReviewReasonsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -3197,6 +3236,34 @@ export type RemoveSetEditorMutationVariables = Exact<{
 
 
 export type RemoveSetEditorMutation = { removeSetEditor: boolean };
+
+export type SetSchedulesFieldsFragment = { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null };
+
+export type ChannelSetSchedulesQueryVariables = Exact<{
+  platform: Platform;
+  id: string;
+}>;
+
+
+export type ChannelSetSchedulesQuery = { channelSetSchedules: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+
+export type AddSetScheduleMutationVariables = Exact<{
+  platform: Platform;
+  id: string;
+  input: SetScheduleInput;
+}>;
+
+
+export type AddSetScheduleMutation = { addSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
+
+export type RemoveSetScheduleMutationVariables = Exact<{
+  platform: Platform;
+  id: string;
+  scheduleId: string;
+}>;
+
+
+export type RemoveSetScheduleMutation = { removeSetSchedule: { activeSetId: string | null, activeSetName: string | null, runningId: string | null, schedules: Array<{ id: string, setId: string, setName: string, kind: SetScheduleKind, timeZone: string, startsAt: string | null, endsAt: string | null, days: Array<number>, startTime: string | null, endTime: string | null }>, next: { at: string, starts: boolean, setId: string | null, setName: string | null } | null } };
 
 export type PublicSetQueryVariables = Exact<{
   id: string;
@@ -4742,6 +4809,31 @@ export const SetFieldsFragmentDoc = new TypedDocumentString(`
     isStatic
   }
 }`, {"fragmentName":"SetFields"}) as unknown as TypedDocumentString<SetFieldsFragment, unknown>;
+export const SetSchedulesFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}
+    `, {"fragmentName":"SetSchedulesFields"}) as unknown as TypedDocumentString<SetSchedulesFieldsFragment, unknown>;
 export const ShopItemFieldsFragmentDoc = new TypedDocumentString(`
     fragment ShopItemFields on ShopItem {
   id
@@ -8873,6 +8965,34 @@ export const DismissImportPromptDocument = new TypedDocumentString(`
   dismissImportPrompt
 }
     `) as unknown as TypedDocumentString<DismissImportPromptMutation, DismissImportPromptMutationVariables>;
+export const EmoteModifiersDocument = new TypedDocumentString(`
+    query EmoteModifiers($perPage: Int) {
+  emoteModifiers {
+    code
+    name
+    moving
+  }
+  searchEmotes(query: "", perPage: $perPage, animated: false) {
+    items {
+      id
+      name
+      host
+      animated
+      processing
+      flags {
+        wide
+        zeroWidth
+      }
+      files {
+        name
+        width
+        height
+        isStatic
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<EmoteModifiersQuery, EmoteModifiersQueryVariables>;
 export const MyChannelsDocument = new TypedDocumentString(`
     query MyChannels {
   myChannels {
@@ -8881,6 +9001,7 @@ export const MyChannelsDocument = new TypedDocumentString(`
     login
     activeSetId
     allowPersonalEmotes
+    modifiers
     account {
       id
       displayName
@@ -8900,6 +9021,7 @@ export const MyChannelsDocument = new TypedDocumentString(`
     login
     activeSetId
     allowPersonalEmotes
+    modifiers
     account {
       id
       displayName
@@ -8926,6 +9048,7 @@ export const UpdateChannelDocument = new TypedDocumentString(`
   updateChannelSettings(platform: $platform, id: $id, input: $input) {
     activeSetId
     allowPersonalEmotes
+    modifiers
   }
 }
     `) as unknown as TypedDocumentString<UpdateChannelMutation, UpdateChannelMutationVariables>;
@@ -9561,6 +9684,7 @@ export const EmoteDuplicatesDocument = new TypedDocumentString(`
   emoteDuplicates(emoteId: $emoteId) {
     sameFile
     similarity
+    picture
     emote {
       ...EmoteFields
     }
@@ -11679,6 +11803,93 @@ export const RemoveSetEditorDocument = new TypedDocumentString(`
   removeSetEditor(setId: $setId, accountId: $accountId)
 }
     `) as unknown as TypedDocumentString<RemoveSetEditorMutation, RemoveSetEditorMutationVariables>;
+export const ChannelSetSchedulesDocument = new TypedDocumentString(`
+    query ChannelSetSchedules($platform: Platform!, $id: String!) {
+  channelSetSchedules(platform: $platform, id: $id) {
+    ...SetSchedulesFields
+  }
+}
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}`) as unknown as TypedDocumentString<ChannelSetSchedulesQuery, ChannelSetSchedulesQueryVariables>;
+export const AddSetScheduleDocument = new TypedDocumentString(`
+    mutation AddSetSchedule($platform: Platform!, $id: String!, $input: SetScheduleInput!) {
+  addSetSchedule(platform: $platform, id: $id, input: $input) {
+    ...SetSchedulesFields
+  }
+}
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}`) as unknown as TypedDocumentString<AddSetScheduleMutation, AddSetScheduleMutationVariables>;
+export const RemoveSetScheduleDocument = new TypedDocumentString(`
+    mutation RemoveSetSchedule($platform: Platform!, $id: String!, $scheduleId: String!) {
+  removeSetSchedule(platform: $platform, id: $id, scheduleId: $scheduleId) {
+    ...SetSchedulesFields
+  }
+}
+    fragment SetSchedulesFields on SetSchedules {
+  schedules {
+    id
+    setId
+    setName
+    kind
+    timeZone
+    startsAt
+    endsAt
+    days
+    startTime
+    endTime
+  }
+  activeSetId
+  activeSetName
+  runningId
+  next {
+    at
+    starts
+    setId
+    setName
+  }
+}`) as unknown as TypedDocumentString<RemoveSetScheduleMutation, RemoveSetScheduleMutationVariables>;
 export const PublicSetDocument = new TypedDocumentString(`
     query PublicSet($id: String!) {
   set(id: $id) {

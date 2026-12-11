@@ -567,6 +567,10 @@ pub struct Channel {
     pub active_set_id: Option<String>,
     /// Whether other people's personal emotes show in this channel.
     pub allow_personal_emotes: bool,
+    /// Which emote modifiers (`KEKW+w`) this channel's chat shows: `all`, `still` (only the ones
+    /// that don't move) or `off`. The table is `emoteModifiers`.
+    #[serde(default)]
+    pub modifiers: crate::modifiers::EmoteModifierMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -578,6 +582,9 @@ pub struct UpdateChannelSettings {
     /// string clears it.
     pub active_set_id: Option<String>,
     pub allow_personal_emotes: Option<bool>,
+    /// Which emote modifiers the chat shows. Needs the same permission as `allowPersonalEmotes`.
+    #[serde(default)]
+    pub modifiers: Option<crate::modifiers::EmoteModifierMode>,
 }
 
 // Emotes
@@ -1052,6 +1059,10 @@ pub struct UploadEmote {
     pub seasonal_season: Option<String>,
     /// The emote this upload is a seasonal version of, with `seasonal_season`.
     pub seasonal_original: Option<String>,
+    /// As `zero_width`. Go ahead although the picture looks like an existing emote
+    /// (`looks_like_existing`, 409). The same file or pixels as someone else's is
+    /// `duplicate_emote` whatever this says.
+    pub upload_anyway: Option<String>,
     #[schema(value_type = String, format = Binary)]
     pub file: Vec<u8>,
 }
@@ -1851,6 +1862,21 @@ pub struct DuplicateCandidate {
     pub same_file: bool,
     /// How alike the names are, 0 to 1.
     pub similarity: f64,
+    /// How alike the pictures are, 0 to 100 (100: the same file or the same pixels), when the
+    /// picture is a close match (90 or more). Null when only the name or the file brought it up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<u8>,
+}
+
+/// An existing emote whose picture looks like an upload's. An upload that is refused or paused
+/// for it names up to 3 (`looks_like_existing`, `duplicate_emote`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SimilarEmote {
+    /// With its name, owner, host and files, enough to show a small preview and link to it.
+    pub emote: Emote,
+    /// How alike the pictures are, 0 to 100: 100 for the same file or pixels, else from how many
+    /// of the 64 dHash bits differ (90 or more is a match).
+    pub similarity: u8,
 }
 
 /// One login from a pasted list, and the account it names (none when it names no account, or
