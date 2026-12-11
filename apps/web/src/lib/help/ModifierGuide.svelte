@@ -1,6 +1,6 @@
 <script lang="ts">
   // /help, "How do I use emote modifiers?": the modifier table with a live example of each, drawn
-  // with ModifiedText on a real still emote. The table is the site's copy until the API's answers
+  // with ModifiedText on a real emote. The table is the site's copy until the API's answers
   // (`emoteModifiers`), so the prerendered page already has it; the examples' space is reserved
   // so nothing jumps when the emote arrives. No emote (the API is down): the code alone.
   import { onMount } from 'svelte';
@@ -11,6 +11,9 @@
   import { EMOTE_MODIFIERS } from '$lib/queries';
 
   type Example = { name: string; picture: Picture };
+  // The emotes the examples show: Sipin, and Well under it in the Over example. If one is gone
+  // (deleted, or the API leaves it out), the first plain still emotes stand in.
+  const FEATURED = ['120874614065725440', '120874611263930368'] as const;
   let table = $state<readonly Modifier[]>(MODIFIERS);
   let base = $state<Example | null>(null);
   let under = $state<Example | null>(null);
@@ -18,12 +21,15 @@
 
   onMount(() => {
     let live = true;
-    gqlPublic(EMOTE_MODIFIERS, { perPage: 24 })
+    gqlPublic(EMOTE_MODIFIERS, { ids: [...FEATURED], perPage: 24 })
       .then((r) => {
         if (!live) return;
         if (r.emoteModifiers.length) table = r.emoteModifiers;
         // Square, plain emotes with simple names read best in the examples.
-        const fit = r.searchEmotes.items.filter((e) => !e.flags.wide && !e.flags.zeroWidth && /^[A-Za-z0-9_]+$/.test(e.name));
+        const plain = (e: (typeof r.featured)[number]) => !e.flags.wide && !e.flags.zeroWidth && /^[A-Za-z0-9_]+$/.test(e.name);
+        const chosen = FEATURED.map((id) => r.featured.find((e) => e.id === id)).filter((e): e is (typeof r.featured)[number] => e !== undefined && plain(e));
+        const spare = r.searchEmotes.items.filter((e) => plain(e) && !chosen.some((c) => c.name === e.name));
+        const fit = [...chosen, ...spare];
         base = fit[0] ? { name: fit[0].name, picture: fit[0] } : null;
         under = fit[1] ? { name: fit[1].name, picture: fit[1] } : null;
         failed = !base;

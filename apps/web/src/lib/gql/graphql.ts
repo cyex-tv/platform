@@ -2559,11 +2559,12 @@ export type DismissImportPromptMutationVariables = Exact<{ [key: string]: never;
 export type DismissImportPromptMutation = { dismissImportPrompt: boolean };
 
 export type EmoteModifiersQueryVariables = Exact<{
+  ids: Array<string | number> | string | number;
   perPage?: number | null | undefined;
 }>;
 
 
-export type EmoteModifiersQuery = { emoteModifiers: Array<{ code: string, name: string, moving: boolean }>, searchEmotes: { items: Array<{ id: string, name: string, host: string, animated: boolean, processing: EmoteProcessing, flags: { wide: boolean, zeroWidth: boolean }, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }> } };
+export type EmoteModifiersQuery = { emoteModifiers: Array<{ code: string, name: string, moving: boolean }>, featured: Array<{ id: string, name: string, host: string, animated: boolean, processing: EmoteProcessing, flags: { wide: boolean, zeroWidth: boolean }, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }>, searchEmotes: { items: Array<{ id: string, name: string, host: string, animated: boolean, processing: EmoteProcessing, flags: { wide: boolean, zeroWidth: boolean }, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }> } };
 
 export type MyChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -9098,11 +9099,28 @@ export const DismissImportPromptDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<DismissImportPromptMutation, DismissImportPromptMutationVariables>;
 export const EmoteModifiersDocument = new TypedDocumentString(`
-    query EmoteModifiers($perPage: Int) {
+    query EmoteModifiers($ids: [ID!]!, $perPage: Int) {
   emoteModifiers {
     code
     name
     moving
+  }
+  featured: emotes(ids: $ids) {
+    id
+    name
+    host
+    animated
+    processing
+    flags {
+      wide
+      zeroWidth
+    }
+    files {
+      name
+      width
+      height
+      isStatic
+    }
   }
   searchEmotes(query: "", perPage: $perPage, animated: false) {
     items {
