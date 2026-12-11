@@ -87,7 +87,7 @@
   .combos { margin: 0; padding: 0; list-style: none; }
   .combos li { border-bottom: 1px solid var(--border); }
   .note { margin: 10px 0 0; font-size: var(--text-hint, .78rem); color: var(--muted); }
-  @media (max-width: 560px) {
+  @media (max-width: 639.98px) {
     .effect { display: none; }
     .typed { min-width: 0; }
   }
