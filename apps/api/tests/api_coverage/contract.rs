@@ -619,6 +619,7 @@ async fn every_site_operation() {
         json!({ "id": set1, "page": 1, "perPage": 200 }),
     )
     .await;
+    c.op(os, "SetNameClashes", json!({ "id": set1 })).await;
     c.op(os, "MySets", json!({})).await;
     c.op(os, "MySetNames", json!({})).await;
     c.op(os, "MyChannels", json!({})).await;
