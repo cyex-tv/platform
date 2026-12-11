@@ -43,6 +43,8 @@ const replay = /** @type {const} */ (`sha256-${createHash('sha256').update('this
 const AVATARS = ['https://static-cdn.jtvnw.net', 'https://files.kick.com'];
 // The emote import's previews (ADR 0043): your emotes as the platform you bring them from shows them.
 const IMPORT_CDNS = ['https://cdn.7tv.app', 'https://cdn.betterttv.net', 'https://cdn.frankerfacez.com'];
+// cyex deck badge and cyex Plus pictures on the profile's Cosmetics tab (lib/profile/sections/DeckCosmetics.svelte).
+const DECK_BADGES = ['https://api.cyex.app'];
 
 // The shop's checkout (Paddle.js, loaded only when someone starts a purchase; ADR 0016). Paddle
 // publishes no list of hosts for a Content Security Policy, so these were found by loading Paddle.js
@@ -88,7 +90,7 @@ export default {
         'style-src-elem': ['self', ...PADDLE_STYLE],
         'style-src-attr': ['unsafe-inline'],
         'font-src': ['self'],
-        'img-src': ['self', 'data:', 'blob:', 'https://cdn.cyex.tv', ...cdn, ...AVATARS, ...IMPORT_CDNS, api, ...mock],
+        'img-src': ['self', 'data:', 'blob:', 'https://cdn.cyex.tv', ...cdn, ...AVATARS, ...IMPORT_CDNS, ...DECK_BADGES, api, ...mock],
         // GitHub's release list: the front page reads which cyex deck installer is newest (src/lib/home/deck.svelte.ts).
         // The CDN: an emote's Download and GIF export fetch the file (lib/components/emote/download.ts).
         'connect-src': ['self', api, 'https://cdn.cyex.tv', ...cdn, 'https://api.github.com', ...mock],
