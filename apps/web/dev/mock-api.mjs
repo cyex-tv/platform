@@ -146,6 +146,15 @@ function baseAnswer(body, session, admin) {
   if (/emoteActivityPage\s*\(/.test(q)) return emoteActivityPageAnswer(v);
   if (/accountActivity\s*\(/.test(q)) return activityAnswer(v);
   if (/emoteActivity\s*\(/.test(q)) return emoteActivityAnswer(v);
+  if (q.includes('query EmoteModifiers')) {
+    // Before the bulk answers, which would take its emotes(ids:) for a lookup. The table, the
+    // featured emotes the mock has (none of the real ids), and the first still public emotes as
+    // searchEmotes(query: "", animated: false) gives them.
+    const perPage = Math.min(100, Math.max(1, v.perPage ?? 24));
+    const items = ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC' && !e.animated).slice(0, perPage);
+    const featured = (v.ids ?? []).map((id) => ALL.find((e) => e.id === id && e.state === 'APPROVED')).filter(Boolean);
+    return { data: { emoteModifiers: MODIFIERS, featured, searchEmotes: { items } } };
+  }
   const bulk = bulkAnswer(q, v, session);
   if (bulk) return bulk;
   if (session) {
@@ -172,12 +181,6 @@ function baseAnswer(body, session, admin) {
   }
   if (q.includes('query Me') || /^\s*mutation/.test(q) || q.includes('query My') || q.includes('query EditSet'))
     return err('Sign in to use this.', 'signed_out');
-  if (q.includes('query EmoteModifiers')) {
-    // The table, and the first still public emotes as searchEmotes(query: "", animated: false) gives them.
-    const perPage = Math.min(100, Math.max(1, v.perPage ?? 24));
-    const items = ALL.filter((e) => e.state === 'APPROVED' && e.visibility === 'PUBLIC' && !e.animated).slice(0, perPage);
-    return { data: { emoteModifiers: MODIFIERS, searchEmotes: { items } } };
-  }
   if (q.includes('query EmoteTrending')) {
     const e = ALL.find((x) => x.id === v.id);
     const window = v.window ?? 'WEEK';
