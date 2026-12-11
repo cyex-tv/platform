@@ -5,9 +5,11 @@
 use std::collections::{BTreeSet, HashMap};
 
 use cyex_tv_auth::Caller;
-use cyex_tv_db::{accounts, ids, reads, review};
+use cyex_tv_db::{accounts, ids, reads, review, similar};
 use cyex_tv_shared::error::ApiResult;
-use cyex_tv_shared::model::{AccountSummary, DuplicateCandidate, Emote, LoginMatch, Platform};
+use cyex_tv_shared::model::{
+    AccountSummary, DuplicateCandidate, Emote, LoginMatch, Platform, SimilarEmote,
+};
 use cyex_tv_shared::permissions;
 use cyex_tv_shared::text;
 use serde_json::json;
@@ -64,21 +66,71 @@ pub async fn duplicates(
     let hits = reads::duplicates(&mut conn, id, DUPLICATES_MAX)
         .await
         .map_err(db_error)?;
-    let wanted: Vec<Uuid> = hits.iter().map(|h| h.id).collect();
+    // Pictures that are 90% alike or more, whatever their names: one more query.
+    let looks_like = similar::find_for_emote(&mut conn, id, DUPLICATES_MAX)
+        .await
+        .map_err(db_error)?;
+    let picture_of: HashMap<Uuid, u8> = looks_like
+        .iter()
+        .map(|m| (m.emote_id, m.similarity()))
+        .collect();
+    // Same file or same name first (as before), then the picture-only matches, closest first.
+    let mut wanted: Vec<Uuid> = hits.iter().map(|h| h.id).collect();
+    let name_side = wanted.len();
+    let picture_only: Vec<Uuid> = looks_like
+        .iter()
+        .map(|m| m.emote_id)
+        .filter(|id| !wanted[..name_side].contains(id))
+        .collect();
+    wanted.extend(picture_only);
+    wanted.truncate(usize::try_from(DUPLICATES_MAX).unwrap_or(usize::MAX));
     let built = emotes_in_order(state, &mut conn, &wanted).await?;
     let hit_of: HashMap<String, &reads::DuplicateHit> =
         hits.iter().map(|h| (ids::to_text(h.id), h)).collect();
+    let picture_text: HashMap<String, u8> = picture_of
+        .iter()
+        .map(|(id, p)| (ids::to_text(*id), *p))
+        .collect();
     Ok(built
         .into_iter()
-        .filter_map(|emote| {
-            let hit = hit_of.get(&emote.id)?;
-            Some(DuplicateCandidate {
-                same_file: hit.same_file,
-                similarity: f64::from((hit.similarity * 100.0).round() / 100.0),
+        .map(|emote| {
+            let hit = hit_of.get(&emote.id);
+            let picture = picture_text.get(&emote.id).copied();
+            DuplicateCandidate {
+                same_file: hit.is_some_and(|h| h.same_file),
+                similarity: hit.map_or(0.0, |h| f64::from((h.similarity * 100.0).round() / 100.0)),
+                picture,
                 emote,
-            })
+            }
         })
         .collect())
+}
+
+/// The emotes of `hits` with their pictures, in the same order and each with its similarity.
+/// Their IDs are the public ones, as every REST answer has them.
+pub async fn similar_emotes(
+    state: &AppState,
+    conn: &mut PgConnection,
+    hits: &[similar::Match],
+) -> ApiResult<Vec<SimilarEmote>> {
+    if hits.is_empty() {
+        return Ok(Vec::new());
+    }
+    let wanted: Vec<Uuid> = hits.iter().map(|h| h.emote_id).collect();
+    let built = emotes_in_order(state, conn, &wanted).await?;
+    let by_id: HashMap<String, u8> = hits
+        .iter()
+        .map(|h| (ids::to_text(h.emote_id), h.similarity()))
+        .collect();
+    let list: Vec<SimilarEmote> = built
+        .into_iter()
+        .filter_map(|emote| {
+            let similarity = *by_id.get(&emote.id)?;
+            Some(SimilarEmote { emote, similarity })
+        })
+        .collect();
+    let json = crate::public_ids::publish(state, &list).await?;
+    serde_json::from_value(json).map_err(|_| cyex_tv_shared::error::ApiError::internal())
 }
 
 /// Public emotes made from the file whose sha256 is `sha256` (64 hex digits), oldest first, at

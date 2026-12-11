@@ -25,6 +25,26 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-11-duplicate-check',
+    date: '2026-12-11',
+    title: 'Duplicate check',
+    items: [
+      'Uploading a picture someone else already has as an emote is turned down, and points you to it.',
+      'A picture that looks 90% or more like an existing emote now asks first: it shows up to 3 matches, and Upload anyway goes ahead.',
+      'Your own emotes and seasonal versions of the same emote never count.',
+    ],
+  },
+  {
+    id: '2026-12-11-emote-modifiers',
+    date: '2026-12-11',
+    title: 'Emote modifiers',
+    items: [
+      'Add a plus and a short code after an emote’s name to change how it shows: KEKW+w is twice as wide, KEKW+f flips it, KEKW+s spins. Up to three stack.',
+      'Help has the full list of codes, with an example of each.',
+      'Under Channels, pick which ones your chat shows: all, only the still ones, or none.',
+    ],
+  },
+  {
     id: '2026-12-10-subscription-days',
     date: '2026-12-10',
     title: 'Subscription page',

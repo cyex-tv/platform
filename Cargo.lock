@@ -784,6 +784,7 @@ dependencies = [
  "png",
  "rav1e",
  "ravif",
+ "sha2",
  "thiserror",
  "webp-animation",
 ]

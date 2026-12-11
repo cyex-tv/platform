@@ -65,6 +65,17 @@ fn png(seed: u8) -> Vec<u8> {
 
 fn form(fields: &[(&str, &str)], file: &[u8]) -> Vec<u8> {
     let mut body = Vec::new();
+    // These tests upload many alike pictures from several accounts: skip the duplicate check's
+    // pause (`looks_like_existing`). The duplicate-check tests in upload_flow.rs send
+    // `upload_anyway` themselves, which turns this off.
+    if !fields.iter().any(|(name, _)| *name == "upload_anyway") {
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"upload_anyway\"\r\n\r\ntrue\r\n"
+            )
+            .as_bytes(),
+        );
+    }
     for (name, value) in fields {
         body.extend_from_slice(
             format!(

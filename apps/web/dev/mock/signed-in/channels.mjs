@@ -19,7 +19,8 @@ export function signedInChannels(op, body, v, ADMIN) {
       // Picking the active set: SETS (or CHANNELS, as before); the other settings: CHANNELS.
       if (!c || (!held.includes('CHANNELS') && !held.includes('SETS')))
         return err('Only the channel’s owner and its account editors can change it.', 'forbidden');
-      if (v.input.allowPersonalEmotes !== undefined && v.input.allowPersonalEmotes !== null && !held.includes('CHANNELS'))
+      const settings = [v.input.allowPersonalEmotes, v.input.modifiers].some((x) => x !== undefined && x !== null);
+      if (settings && !held.includes('CHANNELS'))
         return err('Only the channel’s owner and its account editors with the channel settings permission can change its settings.', 'forbidden');
       if (v.input.activeSetId) {
         const target = findSet(v.input.activeSetId);
@@ -31,8 +32,9 @@ export function signedInChannels(op, body, v, ADMIN) {
         c.activeSetId = v.input.activeSetId || null;
         handPick(c, c.activeSetId);
       }
-      if (v.input.allowPersonalEmotes !== undefined) c.allowPersonalEmotes = v.input.allowPersonalEmotes;
-      return { data: { updateChannelSettings: { activeSetId: c.activeSetId, allowPersonalEmotes: c.allowPersonalEmotes } } };
+      if (v.input.allowPersonalEmotes !== undefined && v.input.allowPersonalEmotes !== null) c.allowPersonalEmotes = v.input.allowPersonalEmotes;
+      if (v.input.modifiers) c.modifiers = v.input.modifiers;
+      return { data: { updateChannelSettings: { activeSetId: c.activeSetId, allowPersonalEmotes: c.allowPersonalEmotes, modifiers: c.modifiers ?? 'ALL' } } };
     }
     case 'ChannelActivatableSets': {
       const c = [...CHANNELS, ...editorChannels()].find((x) => x.platform === v.platform && x.platformChannelId === v.id);

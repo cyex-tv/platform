@@ -9,6 +9,7 @@ export const MY_CHANNELS = graphql(`
       login
       activeSetId
       allowPersonalEmotes
+      modifiers
       account {
         id
         displayName
@@ -28,6 +29,7 @@ export const MY_CHANNELS = graphql(`
       login
       activeSetId
       allowPersonalEmotes
+      modifiers
       account {
         id
         displayName
@@ -55,6 +57,7 @@ export const UPDATE_CHANNEL = graphql(`
     updateChannelSettings(platform: $platform, id: $id, input: $input) {
       activeSetId
       allowPersonalEmotes
+      modifiers
     }
   }
 `);

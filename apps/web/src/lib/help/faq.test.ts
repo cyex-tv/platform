@@ -11,9 +11,9 @@ const routed = (path: string) => {
 };
 
 describe('help questions', () => {
-  it('has the eight groups in order', () => {
+  it('has the nine groups in order', () => {
     expect(HELP.map((g) => g.title)).toEqual([
-      'Getting started', 'Browser extension', 'Uploading and review', 'Sets and channels', 'Editors', 'Cosmetics and shop', 'Account and privacy', 'Moderation and takedowns',
+      'Getting started', 'Browser extension', 'Uploading and review', 'Sets and channels', 'Emote modifiers', 'Editors', 'Cosmetics and shop', 'Account and privacy', 'Moderation and takedowns',
     ]);
   });
 

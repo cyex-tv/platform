@@ -11,6 +11,7 @@
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import Row from '$lib/components/Row.svelte';
   import Section from '$lib/components/Section.svelte';
+  import Segmented from '$lib/components/Segmented.svelte';
   import MeFrame from '$lib/profile/MeFrame.svelte';
   import { count } from '$lib/format';
   import { sectionHref } from '$lib/profile/rows';
@@ -18,7 +19,7 @@
   import { clean, iso } from '$lib/format';
   import { ownerSetsHref, permissionLabels } from '$lib/tool/editors';
   import { gql } from '$lib/api';
-  import type { MyChannelsQuery } from '$lib/gql/graphql';
+  import type { EmoteModifierMode, MyChannelsQuery } from '$lib/gql/graphql';
   import { MY_CHANNELS, UPDATE_CHANNEL } from '$lib/queries';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import { loader } from '$lib/tool/loader.svelte';
@@ -48,7 +49,14 @@
       .filter((g) => g.channels.length),
   );
 
-  async function update(ch: Channel, input: { activeSetId?: string; allowPersonalEmotes?: boolean }, revert: () => void) {
+  // Emote modifiers (`KEKW+w`): which ones the chat shows.
+  const MODIFIER_OPTIONS: { value: EmoteModifierMode; label: string }[] = [
+    { value: 'ALL', label: 'All' },
+    { value: 'STILL', label: 'Still only' },
+    { value: 'OFF', label: 'Off' },
+  ];
+
+  async function update(ch: Channel, input: { activeSetId?: string; allowPersonalEmotes?: boolean; modifiers?: EmoteModifierMode }, revert: () => void) {
     const key = `${ch.platform}:${ch.platformChannelId}`;
     if (saving.has(key)) return revert();
     saving = new Set([...saving, key]);
@@ -56,6 +64,7 @@
       const r = await gql(UPDATE_CHANNEL, { platform: ch.platform, id: ch.platformChannelId, input });
       ch.activeSetId = r.updateChannelSettings.activeSetId;
       ch.allowPersonalEmotes = r.updateChannelSettings.allowPersonalEmotes;
+      ch.modifiers = r.updateChannelSettings.modifiers;
       notify('Saved. Chat updates within seconds.');
     } catch (err) {
       // The control goes back to what is saved, not the value that failed.
@@ -107,9 +116,20 @@
       <input id="pe-{key}" class="ui-switch" type="checkbox" aria-disabled={busy} checked={ch.allowPersonalEmotes}
         onchange={(e) => { const el = e.currentTarget; update(ch, { allowPersonalEmotes: el.checked }, () => (el.checked = ch.allowPersonalEmotes)); }} />
     </Row>
+    <!-- Editors need the channel settings permission for this (as for webhooks). -->
+    {#if hooks}
+    <Row label="Emote modifiers" hint={modifiersHint}>
+      <Segmented label="Emote modifiers in {owner ? 'this' : 'your'} chat" size="s" options={MODIFIER_OPTIONS} value={ch.modifiers}
+        onchange={(v) => { const before = ch.modifiers; ch.modifiers = v; update(ch, { modifiers: v }, () => (ch.modifiers = before)); }} />
+    </Row>
+    {/if}
     <!-- Webhooks (ADR 0034): the owner, and editors with the channel settings permission. -->
     {#if hooks}<ChannelWebhooks platform={ch.platform} id={ch.platformChannelId} {key} />{/if}
   </div>
+{/snippet}
+
+{#snippet modifiersHint()}
+  <span class="mh">Effects like <code>KEKW+w</code>. Still only leaves out the moving ones. <a href="/help#emote-modifiers">How they work</a></span>
 {/snippet}
 
 {#snippet side()}
@@ -186,4 +206,6 @@
   .none { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--border); }
   .none a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
   .none-set { color: var(--muted); }
+  .mh code { font-family: var(--font-mono); font-size: .95em; }
+  .mh a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 </style>

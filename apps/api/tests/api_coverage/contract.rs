@@ -1576,6 +1576,15 @@ async fn every_site_operation() {
     c.op(As::Nobody, "Seasons", json!({ "includeRetired": false }))
         .await;
     c.op(os, "Seasons", json!({ "includeRetired": true })).await;
+    let data = c
+        .op(As::Nobody, "EmoteModifiers", json!({ "perPage": 3 }))
+        .await;
+    c.check(
+        data["emoteModifiers"]
+            .as_array()
+            .is_some_and(|m| !m.is_empty()),
+        format!("EmoteModifiers: {data}"),
+    );
     let data = c.op(ts, "SeasonalPermit", json!({})).await;
     c.check(
         data["seasonalPermit"]["allowed"] == true,

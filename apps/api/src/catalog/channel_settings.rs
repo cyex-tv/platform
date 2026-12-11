@@ -183,7 +183,7 @@ pub async fn update_channel_settings(
                 "Only the channel owner, account editors with the sets permission and staff with channels.manage_any can choose its active set.",
             ));
         }
-        if input.allow_personal_emotes.is_some() && !channels {
+        if (input.allow_personal_emotes.is_some() || input.modifiers.is_some()) && !channels {
             return Err(forbidden(
                 "Only the channel owner and account editors with the channel settings permission can change its settings.",
             ));
@@ -217,14 +217,31 @@ pub async fn update_channel_settings(
             .await
             .map_err(db_error)?;
     }
+    if let Some(mode) = input.modifiers {
+        updated = channels::set_modifiers(&mut tx, ch.id, mode)
+            .await
+            .map_err(db_error)?;
+    }
+    // Settings clients aren't told about by an event: the cached channel read is dropped.
+    let settings_changed = updated.allow_personal_emotes != ch.allow_personal_emotes
+        || updated.modifiers != ch.modifiers;
+    let forget = if settings_changed {
+        let keys = vec![outbox::channel_topic(ch.platform, &ch.platform_channel_id)];
+        outbox::publish_cache_forget(&mut tx, &keys)
+            .await
+            .map_err(db_error)?;
+        Some(keys)
+    } else {
+        None
+    };
     // Editors and staff are always audited; the owner's own changes are too, for their activity
     // feed. Staff rows are marked with their permission, which the feed leaves out.
-    let changed = updated.active_set_id != ch.active_set_id
-        || updated.allow_personal_emotes != ch.allow_personal_emotes;
+    let changed = updated.active_set_id != ch.active_set_id || settings_changed;
     if by_other || changed {
         let mut after = json!({
             "active_set_id": updated.active_set_id.map(ids::to_text),
             "allow_personal_emotes": updated.allow_personal_emotes,
+            "modifiers": updated.modifiers,
         });
         if by_staff {
             after["via"] = json!(permissions::CHANNELS_MANAGE_ANY);
@@ -237,6 +254,7 @@ pub async fn update_channel_settings(
                     Some(json!({
                         "active_set_id": ch.active_set_id.map(ids::to_text),
                         "allow_personal_emotes": ch.allow_personal_emotes,
+                        "modifiers": ch.modifiers,
                     })),
                     Some(if by_editor {
                         via_account_editor(Some(after))
@@ -249,6 +267,9 @@ pub async fn update_channel_settings(
         .await?;
     }
     tx.commit().await.map_err(sqlx_error)?;
+    if let Some(keys) = forget {
+        state.forget_cached(&keys);
+    }
     views::channel(&mut conn, &updated)
         .await
         .map_err(db_error)?

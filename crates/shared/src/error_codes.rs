@@ -430,6 +430,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Emotes",
+        "duplicate_emote",
+        "This image is already an emote.",
+        "An upload is the same file, or the same pixels, as an emote someone else has (409). `matches` names it when it is listed. Your own emotes and a seasonal version's family don't count.",
+    ),
+    e(
+        "Emotes",
+        "looks_like_existing",
+        "This image looks like an existing emote.",
+        "An upload is at least 90% like (at most 6 of 64 dHash bits differ) an emote someone else has (409). `matches` has up to 3. Send the same upload again with `upload_anyway=true` to go ahead.",
+    ),
+    e(
+        "Emotes",
         "bad_sha256",
         "A sha256 is not 64 hex digits.",
         "A review call names an image by a malformed hash.",

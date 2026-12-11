@@ -52,6 +52,7 @@ pub mod set_schedules;
 pub mod set_slots;
 pub mod sets;
 pub mod shop;
+pub mod similar;
 pub mod staff;
 pub mod subscriber_rewards;
 pub mod subscription_gifts;
