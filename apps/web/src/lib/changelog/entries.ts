@@ -15,6 +15,17 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-11-deck-download',
+    date: '2026-12-11',
+    title: 'Download cyex deck, and smaller fixes',
+    items: [
+      'Downloads has a Download for Windows button for cyex deck, which now has cyex.tv built in: emotes, badges and paints.',
+      'The front page shows personal emotes and emote modifiers.',
+      'Redeeming a code now says what went wrong: an invalid code, one that was already used, too many tries, or a reached limit.',
+      'Active emotes has the same emote icon as in cyex deck, and the schedule dialog fits all seven days on one line.',
+    ],
+  },
+  {
     id: '2026-12-11-deck-sign-in',
     date: '2026-12-11',
     title: 'Deck sign-in and name clashes',
