@@ -37,7 +37,7 @@
     Object.fromEntries([base, under].filter((e): e is Example => !!e).map((e) => [e.name, e.picture])),
   );
   // Over needs an emote before it: the second emote under the first.
-  const sample = (m: Modifier) => (m.code === 'o' && under ? `${under.name} ${name}+o` : `${name}+${m.code}`);
+  const sample = (m: Modifier) => (m.code === 'o' && under ? `${under.name} ${name}+o+sm` : `${name}+${m.code}`);
   const combos = $derived([`${name}+w+f`, `${name}+t+g`, `${name}+sm+s`]);
 </script>
 
