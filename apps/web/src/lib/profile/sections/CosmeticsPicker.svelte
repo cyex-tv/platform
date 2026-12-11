@@ -36,6 +36,7 @@
   // The cyex deck side (ADR 0064): only on your own profile, and only when the API has it set up.
   let deckOn = $state(false);
   let side = $state<'tv' | 'deck'>('tv');
+  const deckShown = $derived(mine && deckOn && side === 'deck');
   let twitchChoice = $state<string | null>(null);
   const SIDES = [
     { value: 'tv' as const, label: 'cyex.tv' },
@@ -114,9 +115,9 @@
   </label>
 {/snippet}
 
-<PageHead title="Cosmetics" line={mine ? 'Choose the badge and name paint shown in Twitch and Kick chat for everyone using cyex.tv.' : `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.`}>
+<PageHead title="Cosmetics" line={!mine ? `Cosmetics shown for ${iso(clean(name))} in chat. You’re editing their profile.` : deckShown ? 'Choose the cyex deck badge shown next to your name in Twitch chat, in cyex deck and the cyex.tv extension.' : 'Choose the badge and name paint shown in Twitch and Kick chat for everyone using cyex.tv.'}>
   {#snippet actions()}
-    {#if mine}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
+    {#if mine && !deckShown}<a class="btn btn-s" href="/shop"><Icon name="shopping-bag" size={15} />Browse the shop</a>{/if}
   {/snippet}
 </PageHead>
 
