@@ -13,13 +13,14 @@
   import PanelBlock from '$lib/components/PanelBlock.svelte';
   import InspectorLayout from '$lib/shell/InspectorLayout.svelte';
   import { browserOf, type Browser } from '$lib/components/home/pick';
+  import { deck, refreshDeck } from '$lib/home/deck.svelte';
 
   type Target = 'chrome' | 'firefox' | 'deck';
   type Info = {
     id: Target;
     name: string;
     also: string;
-    status: 'testing' | 'coming';
+    status: 'testing' | 'coming' | 'ready';
     store: string;
     steps: { text: string; code?: string; after?: string }[];
     facts: [string, string][];
@@ -54,13 +55,14 @@
     {
       id: 'deck',
       name: 'cyex deck',
-      also: 'Lightweight Twitch desktop app for Windows. cyex.tv emote support is on the way.',
-      status: 'coming',
-      store: 'Available now for Twitch. cyex.tv emote support is coming in a future update.',
+      also: 'Lightweight Twitch desktop app for Windows, with cyex.tv built in.',
+      status: 'ready',
+      store: 'cyex.tv emotes, badges, and paints are built in. Sign in to cyex.tv from Accounts in the app to pick your own.',
       steps: [],
-      facts: [['Status', 'Coming soon'], ['Platform', 'Windows'], ['Chat', 'Twitch'], ['cyex.tv emotes', 'In an update']],
+      facts: [['Status', 'Pre-release'], ['Platform', 'Windows'], ['Chat', 'Twitch'], ['cyex.tv', 'Built in']],
     },
   ];
+  const STATUS: Record<Info['status'], string> = { testing: 'Early testing', coming: 'Coming soon', ready: 'Pre-release' };
   const HASH: Record<string, Target> = { chrome: 'chrome', edge: 'chrome', opera: 'chrome', brave: 'chrome', firefox: 'firefox', deck: 'deck' };
 
   let browser = $state<Browser>('other');
@@ -69,6 +71,7 @@
   let asked = $state<string | null>(null);
   onMount(() => {
     browser = browserOf(navigator.userAgent);
+    refreshDeck();
     hash = HASH[location.hash.slice(1)] ?? null;
     asked = new URLSearchParams(location.search).get('target');
   });
@@ -99,14 +102,14 @@
 
 <svelte:head>
   <title>Download - cyex.tv</title>
-  <meta name="description" content="The cyex.tv extension for Chrome and Firefox: where it stands, and how to try the test build today." />
+  <meta name="description" content="cyex deck for Windows, and the cyex.tv extension for Chrome and Firefox: where each stands, and how to get it." />
   <meta property="og:title" content="Download" />
 </svelte:head>
 
 {#snippet panel()}
   <div class="who">
     <p class="pname">{#if picked === yours}<Icon name="check" size={14} stroke={2.6} />{/if}{info.name}</p>
-    <p class="pstat"><span class="dot" class:off={info.status === 'coming'} aria-hidden="true"></span>{info.status === 'testing' ? 'Early testing' : 'Coming soon'}{#if picked === yours}<span class="mine">Your browser</span>{/if}</p>
+    <p class="pstat"><span class="dot" class:off={info.status === 'coming'} aria-hidden="true"></span>{STATUS[info.status]}{#if picked === yours}<span class="mine">Your browser</span>{/if}</p>
   </div>
   {#if info.steps.length}
     <PanelBlock title="Build from source">
@@ -128,6 +131,12 @@
   {:else}
     <PanelBlock title="Availability">
       <p class="pb-hint">{info.store}</p>
+      {#if picked === 'deck'}
+        <div class="get">
+          <a class="btn btn-s" href={deck.url}><Icon name="download" size={15} />Download for Windows</a>
+          <p class="pb-hint">Version {deck.version}{deck.prerelease ? ' · Pre-release' : ''} · <a class="link inline" href="https://cyex.app/deck">About cyex deck</a></p>
+        </div>
+      {/if}
     </PanelBlock>
   {/if}
   <PanelBlock title="Details">
@@ -150,7 +159,7 @@
   {#snippet head()}
     <header class="page-head">
       <h1 class="page-title">Download</h1>
-      <p class="line">Use cyex.tv emotes, badges, and paints in Twitch and Kick chat. The extension is in early testing and isn’t in browser stores yet, but you can build and try it today.</p>
+      <p class="line">Use cyex.tv emotes, badges, and paints in Twitch and Kick chat. cyex deck has them built in. The browser extension is in early testing and isn’t in browser stores yet, but you can build and try it today.</p>
     </header>
   {/snippet}
 
@@ -164,7 +173,7 @@
             <span class="stage" aria-hidden="true"><span class="word">{t.id === 'deck' ? 'deck' : t.name}</span></span>
             <span class="nm">{#if picked === t.id}<Icon name="check" size={13} stroke={2.6} />{/if}{t.name}{#if t.id === yours}<span class="mine">Your browser</span>{/if}</span>
             <span class="also">{t.also}</span>
-            <span class="st"><span class="dot" class:off={t.status === 'coming'} aria-hidden="true"></span>{t.status === 'testing' ? 'Early testing' : 'Coming soon'}</span>
+            <span class="st"><span class="dot" class:off={t.status === 'coming'} aria-hidden="true"></span>{STATUS[t.status]}</span>
           </a>
         </li>
       {/each}
@@ -182,7 +191,7 @@
 
   <section class="sec" aria-labelledby="clients-title">
     <h2 class="label" id="clients-title">Chat clients and bots</h2>
-    <p class="sub">No chat client has built-in cyex.tv emotes yet. The API is public and needs no key, so any client, bot, or overlay can read a channel’s set. <a class="link inline" href="/developers">Developers</a></p>
+    <p class="sub">Besides cyex deck, no chat client has cyex.tv emotes built in yet. The API is public and needs no key, so any client, bot, or overlay can read a channel’s set. <a class="link inline" href="/developers">Developers</a></p>
   </section>
 </InspectorLayout>
 
@@ -191,6 +200,7 @@
   .page-head { padding-bottom: 20px; }
   .line { margin-top: 6px; max-width: 62ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); }
   /* Flat sections: an uppercase label on a hairline, no boxes. */
+  .get { display: grid; justify-items: start; gap: 8px; margin-top: 12px; }
   .sec { display: grid; gap: 0; }
   .sec + .sec { margin-top: 32px; }
   .label { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em;

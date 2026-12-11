@@ -61,7 +61,7 @@ describe('deck release', () => {
   });
 
   it('reads back only a well-formed kept answer', () => {
-    const ok = { at: 1, url: PINNED.url, version: '0.1.09', prerelease: true };
+    const ok = { at: 1, url: PINNED.url, version: PINNED.version, prerelease: true };
     expect(validCache(ok)).toEqual(ok);
     expect(validCache({ ...ok, url: 'https://evil.test/a_x64-setup.exe' })).toBeNull();
     expect(validCache({ ...ok, at: 'soon' })).toBeNull();

@@ -34,4 +34,11 @@ describe('the deck showcase picture', () => {
     expect(body).toContain('x="9" y="22" width="32" height="36"');
     expect(body).toContain('x="79" y="22" width="32" height="36"');
   });
+
+  it('lights exactly one part in every picture', () => {
+    for (const kind of ['extension', 'deck', 'api', 'cosmetics', 'personal', 'modifiers'] as const) {
+      const { body } = render(ShowcaseArt, { props: { kind } });
+      expect(body.match(/class="lit[ "]/g), kind).toHaveLength(1);
+    }
+  });
 });

@@ -1,12 +1,12 @@
 <script lang="ts" module>
-  export type ArtKind = 'extension' | 'deck' | 'api' | 'cosmetics';
+  export type ArtKind = 'extension' | 'deck' | 'api' | 'cosmetics' | 'personal' | 'modifiers';
 </script>
 
 <script lang="ts">
   import { DECK_PANES } from './showcase-geometry';
   // The small picture at the top of each front-page box, in the hero logo's language: open bars
   // on one 120 × 80 grid, ink lines, and exactly one lit part with the logo's glow. Same size,
-  // stroke and light in every box, so the four read as a set. When its box is hovered, the lit
+  // stroke and light in every box, so they read as a set. When its box is hovered, the lit
   // part moves a few pixels (not under reduced motion).
   type Props = { kind: ArtKind };
   let { kind }: Props = $props();
@@ -56,6 +56,20 @@
     <path class="ink dim" d="M16 32h18M16 40h12M16 48h16M86 32h18M86 40h14M86 48h10" />
     <path class="ink" d="M41 40h38" />
     {@render lit(50, 35, 20, 10)}
+  {:else if kind === 'personal'}
+    <!-- Three chat windows, one in front of the other: your message in the front one ends in a lit
+         emote, the same one you carry into the chats behind it. -->
+    <rect class="ink dim" x="31" y="9" width="78" height="44" />
+    <rect class="ink dim plate" x="21" y="18" width="78" height="44" />
+    <rect class="ink plate" x="11" y="27" width="78" height="44" />
+    <path class="ink" d="M19 41h28" />
+    {@render lit(53, 35, 12, 12)}
+    <path class="ink dim" d="M19 57h40" />
+  {:else if kind === 'modifiers'}
+    <!-- An emote, a plus, and the same emote made wide and lit: Name+w. -->
+    <rect class="ink" x="12" y="28" width="24" height="24" />
+    <path class="ink" d="M46 40h10M51 35v10" />
+    {@render lit(66, 28, 42, 24)}
   {:else}
     <!-- Two name plates: the front one with a lit badge, the one behind it quieter. -->
     <rect class="ink dim" x="25" y="45" width="82" height="20" />

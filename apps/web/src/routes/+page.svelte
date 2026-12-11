@@ -85,7 +85,7 @@
         <div class="mount"><ShowcaseArt kind="deck" /></div>
         <div class="text">
           <h3>cyex deck</h3>
-          <p>A lightweight Windows app for Twitch. Built-in cyex.tv emote support is coming in an update, with no setup needed.</p>
+          <p>A lightweight Windows app for Twitch with cyex.tv built in: emotes, badges, and paints, live as they change. Sign in to cyex.tv from the app to pick your own.</p>
           <div class="foot">
             <a class="btn btn-s" href={deck.url}><Icon name="download" size={16} />Download for Windows</a>
             <p class="fine">Version {deck.version}{deck.prerelease ? ' · Pre-release' : ''} · <a class="quiet" href="https://cyex.app/deck">About cyex deck</a></p>
@@ -100,6 +100,28 @@
           <div class="foot">
             <a class="btn btn-s" href="/shop">Open the shop <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
             <p class="fine">Badges and paints for sale</p>
+          </div>
+        </div>
+      </li>
+      <li class="show" use:reveal>
+        <div class="mount"><ShowcaseArt kind="personal" /></div>
+        <div class="text">
+          <h3>Personal emotes</h3>
+          <p>A set of your own that comes with you into every Twitch and Kick chat that allows personal emotes. Add emotes approved for personal use and give them the names you like.</p>
+          <div class="foot">
+            <a class="btn btn-s" href="/help#personal-set">How it works <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
+            <p class="fine">Channels can turn personal emotes off</p>
+          </div>
+        </div>
+      </li>
+      <li class="show" use:reveal>
+        <div class="mount"><ShowcaseArt kind="modifiers" /></div>
+        <div class="text">
+          <h3>Emote modifiers</h3>
+          <p>Add a short code after an emote to change how it shows: <code>KEKW+w</code> makes it wide, <code>+f</code> flips it, <code>+rb</code> makes it a rainbow. Up to three at once, in every channel that allows them.</p>
+          <div class="foot">
+            <a class="btn btn-s" href="/help#emote-modifiers">See every modifier <span class="arrow"><Icon name="arrow-right" size={16} /></span></a>
+            <p class="fine">In the cyex.tv extension</p>
           </div>
         </div>
       </li>
