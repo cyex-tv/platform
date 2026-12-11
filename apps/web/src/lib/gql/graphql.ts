@@ -2566,8 +2566,6 @@ export type EmoteModifiersQueryVariables = Exact<{
 
 export type EmoteModifiersQuery = { emoteModifiers: Array<{ code: string, name: string, moving: boolean }>, featured: Array<{ id: string, name: string, host: string, animated: boolean, processing: EmoteProcessing, flags: { wide: boolean, zeroWidth: boolean }, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }>, searchEmotes: { items: Array<{ id: string, name: string, host: string, animated: boolean, processing: EmoteProcessing, flags: { wide: boolean, zeroWidth: boolean }, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> }> } };
 
-export type ModifierExampleFragment = { id: string, name: string, host: string, animated: boolean, processing: EmoteProcessing, flags: { wide: boolean, zeroWidth: boolean }, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> };
-
 export type MyChannelsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -4416,25 +4414,6 @@ export const ImportJobFieldsFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"ImportJobFields"}) as unknown as TypedDocumentString<ImportJobFieldsFragment, unknown>;
-export const ModifierExampleFragmentDoc = new TypedDocumentString(`
-    fragment ModifierExample on Emote {
-  id
-  name
-  host
-  animated
-  processing
-  flags {
-    wide
-    zeroWidth
-  }
-  files {
-    name
-    width
-    height
-    isStatic
-  }
-}
-    `, {"fragmentName":"ModifierExample"}) as unknown as TypedDocumentString<ModifierExampleFragment, unknown>;
 export const EmoteFieldsFragmentDoc = new TypedDocumentString(`
     fragment EmoteFields on Emote {
   id
@@ -9127,31 +9106,43 @@ export const EmoteModifiersDocument = new TypedDocumentString(`
     moving
   }
   featured: emotes(ids: $ids) {
-    ...ModifierExample
+    id
+    name
+    host
+    animated
+    processing
+    flags {
+      wide
+      zeroWidth
+    }
+    files {
+      name
+      width
+      height
+      isStatic
+    }
   }
   searchEmotes(query: "", perPage: $perPage, animated: false) {
     items {
-      ...ModifierExample
+      id
+      name
+      host
+      animated
+      processing
+      flags {
+        wide
+        zeroWidth
+      }
+      files {
+        name
+        width
+        height
+        isStatic
+      }
     }
   }
 }
-    fragment ModifierExample on Emote {
-  id
-  name
-  host
-  animated
-  processing
-  flags {
-    wide
-    zeroWidth
-  }
-  files {
-    name
-    width
-    height
-    isStatic
-  }
-}`) as unknown as TypedDocumentString<EmoteModifiersQuery, EmoteModifiersQueryVariables>;
+    `) as unknown as TypedDocumentString<EmoteModifiersQuery, EmoteModifiersQueryVariables>;
 export const MyChannelsDocument = new TypedDocumentString(`
     query MyChannels {
   myChannels {

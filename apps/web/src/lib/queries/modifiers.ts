@@ -11,30 +11,40 @@ export const EMOTE_MODIFIERS = graphql(`
       moving
     }
     featured: emotes(ids: $ids) {
-      ...ModifierExample
+      id
+      name
+      host
+      animated
+      processing
+      flags {
+        wide
+        zeroWidth
+      }
+      files {
+        name
+        width
+        height
+        isStatic
+      }
     }
     searchEmotes(query: "", perPage: $perPage, animated: false) {
       items {
-        ...ModifierExample
+        id
+        name
+        host
+        animated
+        processing
+        flags {
+          wide
+          zeroWidth
+        }
+        files {
+          name
+          width
+          height
+          isStatic
+        }
       }
-    }
-  }
-
-  fragment ModifierExample on Emote {
-    id
-    name
-    host
-    animated
-    processing
-    flags {
-      wide
-      zeroWidth
-    }
-    files {
-      name
-      width
-      height
-      isStatic
     }
   }
 `);
