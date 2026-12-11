@@ -475,6 +475,7 @@ fn channel_of(ch: &channels::Channel, summaries: &HashMap<Uuid, Summary>) -> Opt
         account: summary(summaries, Some(ch.account_id))?,
         active_set_id: ch.active_set_id.map(ids::to_text),
         allow_personal_emotes: ch.allow_personal_emotes,
+        modifiers: ch.modifiers,
     })
 }
 

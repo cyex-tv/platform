@@ -558,6 +558,10 @@ pub struct Channel {
     pub active_set_id: Option<String>,
     /// Whether other people's personal emotes show in this channel.
     pub allow_personal_emotes: bool,
+    /// Which emote modifiers (`KEKW+w`) this channel's chat shows: `all`, `still` (only the ones
+    /// that don't move) or `off`. The table is `emoteModifiers`.
+    #[serde(default)]
+    pub modifiers: crate::modifiers::EmoteModifierMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -569,6 +573,9 @@ pub struct UpdateChannelSettings {
     /// string clears it.
     pub active_set_id: Option<String>,
     pub allow_personal_emotes: Option<bool>,
+    /// Which emote modifiers the chat shows. Needs the same permission as `allowPersonalEmotes`.
+    #[serde(default)]
+    pub modifiers: Option<crate::modifiers::EmoteModifierMode>,
 }
 
 // Emotes
