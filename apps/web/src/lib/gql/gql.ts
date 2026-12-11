@@ -208,7 +208,7 @@ type Documents = {
     "\n  mutation RequeueEmotes($ids: [String!]!) {\n    requeueEmotes(ids: $ids) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": typeof types.RequeueEmotesDocument,
     "\n  mutation SetEmoteFlags($id: String!, $input: EmoteFlagsInput!) {\n    setEmoteFlags(id: $id, input: $input) {\n      ...EmoteFields\n    }\n  }\n": typeof types.SetEmoteFlagsDocument,
     "\n  mutation DismissReports($ids: [String!]!, $note: String) {\n    dismissReports(ids: $ids, note: $note) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": typeof types.DismissReportsDocument,
-    "\n  query EmoteDuplicates($emoteId: String!) {\n    emoteDuplicates(emoteId: $emoteId) {\n      sameFile\n      similarity\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.EmoteDuplicatesDocument,
+    "\n  query EmoteDuplicates($emoteId: String!) {\n    emoteDuplicates(emoteId: $emoteId) {\n      sameFile\n      similarity\n      picture\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.EmoteDuplicatesDocument,
     "\n  query ReviewReasons {\n    reviewReasons\n  }\n": typeof types.ReviewReasonsDocument,
     "\n  mutation SetReviewReasons($reasons: [String!]!) {\n    setReviewReasons(reasons: $reasons)\n  }\n": typeof types.SetReviewReasonsDocument,
     "\n  query AccountsByLogin($logins: [String!]!) {\n    accountsByLogin(logins: $logins) {\n      login\n      problem\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.AccountsByLoginDocument,
@@ -564,7 +564,7 @@ const documents: Documents = {
     "\n  mutation RequeueEmotes($ids: [String!]!) {\n    requeueEmotes(ids: $ids) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": types.RequeueEmotesDocument,
     "\n  mutation SetEmoteFlags($id: String!, $input: EmoteFlagsInput!) {\n    setEmoteFlags(id: $id, input: $input) {\n      ...EmoteFields\n    }\n  }\n": types.SetEmoteFlagsDocument,
     "\n  mutation DismissReports($ids: [String!]!, $note: String) {\n    dismissReports(ids: $ids, note: $note) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": types.DismissReportsDocument,
-    "\n  query EmoteDuplicates($emoteId: String!) {\n    emoteDuplicates(emoteId: $emoteId) {\n      sameFile\n      similarity\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": types.EmoteDuplicatesDocument,
+    "\n  query EmoteDuplicates($emoteId: String!) {\n    emoteDuplicates(emoteId: $emoteId) {\n      sameFile\n      similarity\n      picture\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n": types.EmoteDuplicatesDocument,
     "\n  query ReviewReasons {\n    reviewReasons\n  }\n": types.ReviewReasonsDocument,
     "\n  mutation SetReviewReasons($reasons: [String!]!) {\n    setReviewReasons(reasons: $reasons)\n  }\n": types.SetReviewReasonsDocument,
     "\n  query AccountsByLogin($logins: [String!]!) {\n    accountsByLogin(logins: $logins) {\n      login\n      problem\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.AccountsByLoginDocument,
@@ -1502,7 +1502,7 @@ export function graphql(source: "\n  mutation DismissReports($ids: [String!]!, $
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query EmoteDuplicates($emoteId: String!) {\n    emoteDuplicates(emoteId: $emoteId) {\n      sameFile\n      similarity\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n"): typeof import('./graphql').EmoteDuplicatesDocument;
+export function graphql(source: "\n  query EmoteDuplicates($emoteId: String!) {\n    emoteDuplicates(emoteId: $emoteId) {\n      sameFile\n      similarity\n      picture\n      emote {\n        ...EmoteFields\n      }\n    }\n  }\n"): typeof import('./graphql').EmoteDuplicatesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

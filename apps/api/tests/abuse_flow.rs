@@ -165,7 +165,7 @@ impl World {
     /// Uploads `file` as `name`; returns the reply status and body.
     async fn upload(&self, user: &User, name: &str, file: &[u8]) -> (StatusCode, Value) {
         let mut body = format!(
-            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"e.png\"\r\n\r\n"
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"upload_anyway\"\r\n\r\ntrue\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"e.png\"\r\n\r\n"
         )
         .into_bytes();
         body.extend_from_slice(file);

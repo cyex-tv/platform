@@ -2081,6 +2081,11 @@ type DuplicateCandidate {
 	How alike the names are, 0 to 1.
 	"""
 	similarity: Float!
+	"""
+	How alike the pictures are, 0 to 100 (100: the same file or the same pixels), when the
+	picture is a close match (90 or more). Null when only the name or the file brought it up.
+	"""
+	picture: Int
 }
 
 """

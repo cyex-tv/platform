@@ -772,12 +772,17 @@ describe('mock-api conformance with the real schema', () => {
     for (const [label, body] of [['POST /v1/emotes', emBody], ['POST /v1/cosmetics/images', firstBody]] as const)
       for (const field of openapi.components.schemas.UploadResult.required) if (!(field in (body ?? {}))) out.push(`${label}: the answer has no \`${field}\` (UploadResult)`);
     if (firstBody?.state !== 'processing' || emBody?.state !== 'pending') out.push('uploads: states are processing (picture) and pending (emote)');
-    for (const [name, status] of [['blocked', 422], ['ratelimited', 429], ['toobig', 413], ['broken', 422]] as const) {
+    for (const [name, status] of [['blocked', 422], ['ratelimited', 429], ['toobig', 413], ['broken', 422], ['lookalike', 409], ['duplicate', 409]] as const) {
       const r = await post('/v1/emotes', form({ name }));
       stats.rest += 1;
       checkResponse('post', '/v1/emotes', r.status, await r.json(), `POST /v1/emotes (${name})`, out);
       if (r.status !== status) out.push(`POST /v1/emotes (${name}): status ${r.status}, expected ${status}`);
     }
+    // A lookalike goes through once the upload is confirmed.
+    const anyway = await post('/v1/emotes', form({ name: 'lookalike', upload_anyway: 'true' }));
+    stats.rest += 1;
+    checkResponse('post', '/v1/emotes', anyway.status, await anyway.json(), 'POST /v1/emotes (upload_anyway)', out);
+    if (anyway.status !== 202) out.push(`POST /v1/emotes (upload_anyway): status ${anyway.status}, expected 202`);
     // NSFW emotes aren't allowed (ADR 0020, amendment 2026/11/22). (Unlisted is staff-only; this
     // mock runs as staff, so that refusal is the API's flow tests' to check.)
     for (const [label, fields, code] of [['nsfw', { name: 'nsfwTry', nsfw: 'true' }, 'nsfw_not_allowed']] as const) {
