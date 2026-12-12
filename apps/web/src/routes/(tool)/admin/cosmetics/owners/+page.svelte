@@ -219,7 +219,9 @@
   .which select { width: 100%; }
   .who { display: flex; gap: 8px; margin-left: auto; flex: 1 1 220px; min-width: 0; }
   :global(.adm-shell .adm-toolbar) .who .adm-find { flex: 1; max-width: none; }
-  .tile { height: 100px; justify-items: center; text-align: center; }
+  .tile { height: 116px; justify-items: center; text-align: center; }
+  .tile .nm { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .tile .nm > bdi { overflow: visible; white-space: normal; }
   /* The sheet's picture rule (admin.css) sizes an image from its file; a badge here is 32px tall, whole, at its own aspect ratio. */
   .tile .pic { height: 44px; max-width: 100%; overflow: hidden; font-size: 18px; font-weight: 700; }
   .tile .pic :global(img) { height: 32px; max-height: 32px; width: auto; max-width: 100%; object-fit: contain; }
