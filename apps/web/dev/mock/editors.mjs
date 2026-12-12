@@ -74,7 +74,7 @@ export const PUBLIC_SETS = [
     emotes: ALL.slice(8, 52).map((e) => member(e)) },
 ];
 export const EDITOR_CHANNELS = [
-  { platform: 'TWITCH', platformChannelId: '55500001', login: 'quietoak', activeSetId: SETS[2].id, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[0] },
+  { platform: 'TWITCH', platformChannelId: '55500001', login: 'quietoak', activeSetId: SETS.find((x) => x.id === '01JD8XSET00000000000000OAK').id, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[0] },
   { platform: 'KICK', platformChannelId: '55500002', login: 'quietoak', activeSetId: null, allowPersonalEmotes: false, modifiers: 'STILL', account: OTHERS[0] },
   { platform: 'TWITCH', platformChannelId: '55500003', login: 'sunnyfern', activeSetId: SHARED_SETS[1].id, allowPersonalEmotes: true, modifiers: 'ALL', account: OTHERS[4] },
 ];
