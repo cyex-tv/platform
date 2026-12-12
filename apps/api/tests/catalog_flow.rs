@@ -1125,9 +1125,7 @@ async fn personal_sets_and_the_chatter_lookup() {
 
     // A personal set can't be deleted, or renamed, by its owner.
     let delete = "mutation($id: String!) { deleteSet(id: $id) }";
-    let r = w
-        .gql(Some(&alice), delete, json!({ "id": personal }))
-        .await;
+    let r = w.gql(Some(&alice), delete, json!({ "id": personal })).await;
     assert_eq!(code(&r), "set_protected");
     let r = w
         .gql(
@@ -1167,12 +1165,14 @@ async fn personal_sets_and_the_chatter_lookup() {
         .gql(Some(&admin), delete, json!({ "id": default_id }))
         .await;
     assert_eq!(r["data"]["deleteSet"], true, "{r}");
-    let r = w
-        .gql(Some(&admin), delete, json!({ "id": personal }))
-        .await;
+    let r = w.gql(Some(&admin), delete, json!({ "id": personal })).await;
     assert_eq!(r["data"]["deleteSet"], true, "{r}");
     let r = w
-        .gql(None, r#"{ personalSet(platform: TWITCH, id: "501") { id name emotes { id } } }"#, json!({}))
+        .gql(
+            None,
+            r#"{ personalSet(platform: TWITCH, id: "501") { id name emotes { id } } }"#,
+            json!({}),
+        )
         .await;
     assert_ne!(r["data"]["personalSet"]["id"], json!(personal), "{r}");
     assert_eq!(r["data"]["personalSet"]["name"], "Personal", "{r}");
