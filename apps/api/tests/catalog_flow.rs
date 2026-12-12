@@ -1170,7 +1170,7 @@ async fn personal_sets_and_the_chatter_lookup() {
     let r = w
         .gql(
             None,
-            r#"{ personalSet(platform: TWITCH, id: "501") { id name emotes { id } } }"#,
+            r#"{ personalSet(platform: TWITCH, id: "501") { id name emotes { name } } }"#,
             json!({}),
         )
         .await;
