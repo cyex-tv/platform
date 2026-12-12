@@ -5,7 +5,8 @@
   // is drawn. Rename and remove are on every tile for the pointer; from the keyboard the grid is one tab
   // stop (arrows move by its real columns, Home and End jump, Enter opens the emote), the
   // context-menu key, Shift+F10 or the ⋯ on the focused tile open Rename and Remove, and Delete
-  // asks to remove.
+  // asks to remove. One emote can be in a set several times under different names (aliases):
+  // each name is a slot of its own here, renamed and removed on its own.
   import { onDestroy, tick, untrack } from 'svelte';
   import Capacity from '$lib/components/Capacity.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -13,7 +14,8 @@
   import { ApiError, gql } from '$lib/api';
   import type { SetEmotesQuery } from '$lib/gql/graphql';
   import { ADD_SET_EMOTE, REMOVE_SET_EMOTE, SET_EMOTES, UPDATE_SET_EMOTE } from '$lib/queries';
-  import { nameProblem } from '$lib/rules';
+  import { liveNameProblem } from '$lib/name-rules.svelte';
+  import { slotProblem } from '$lib/sets/add-as.svelte';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import LoadMore from '$lib/components/LoadMore.svelte';
   import type { CardEmote } from '$lib/components/EmoteTile.svelte';
@@ -44,7 +46,7 @@
   let { setId, capacity, used, rev = 0, onchange, personal = false }: Props = $props();
   let gridEl = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
-  /** Emotes with a remove on its way: one request per row, however often it is pressed. */
+  /** Slots (by name) with a remove on its way: one request per row, however often it is pressed. */
   let removing = $state(new Set<string>());
 
   let items = $state<Member[]>([]);
@@ -60,6 +62,7 @@
   let filter = $state('');
   /** What the list was read with: the filter, a moment after typing stops. */
   let asked = $state('');
+  /** The slot being renamed, by its name in the set. */
   let editing = $state<string | null>(null);
   let alias = $state('');
   let zeroWidth = $state(false);
@@ -68,7 +71,8 @@
   /** Why the rename failed, in the dialog (a toast would sit behind it). */
   let failure = $state('');
   let dialog: Dialog;
-  const aliasError = $derived(nameProblem(alias));
+  // The name as it was is fine (a switched-off script blocks new names only).
+  const aliasError = $derived(editing !== null && alias.trim() === editing ? null : liveNameProblem(alias));
 
   let token = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -146,11 +150,15 @@
   });
 
   const byId = $derived(new Map(items.map((m) => [m.emote.id, m])));
+  /** Every slot by its name in the set. */
+  const byName = $derived(new Map(items.map((m) => [m.name, m])));
+  /** The slot a tile shows: its set name is `shownName` when it differs from the emote's. */
+  const slotOf = (e: CardEmote) => byName.get(e.shownName ?? e.name);
   const aliasChanged = $derived.by(() => {
-    const m = byId.get(editing ?? '');
+    const m = byName.get(editing ?? '');
     return !!m && (alias !== m.name || zeroWidth !== m.zeroWidth);
   });
-  const aliasFor = $derived(clean(byId.get(editing ?? '')?.emote.name ?? ''));
+  const aliasFor = $derived(clean(byName.get(editing ?? '')?.emote.name ?? ''));
   // View only: the sort changes the order drawn here, never what is saved. It waits until every
   // emote is loaded: sorting part of the set would put the wrong ones first.
   let sortBy = $state<Sort>('default');
@@ -162,7 +170,7 @@
   );
 
   function edit(m: Member) {
-    editing = m.emote.id;
+    editing = m.name;
     alias = m.name;
     zeroWidth = m.zeroWidth;
     failure = '';
@@ -174,16 +182,18 @@
     if (!editing || aliasError || saving) return;
     saving = true;
     failure = '';
+    const from = editing;
+    const slot = byName.get(from);
+    if (!slot) return;
+    const to = alias.trim();
     try {
-      await gql(UPDATE_SET_EMOTE, { setId, emoteId: editing, input: { name: alias.trim(), zeroWidth } });
-      const id = editing;
-      const from = items.find((m) => m.emote.id === id)?.name ?? '';
-      items = items.map((m) => (m.emote.id === id ? { ...m, name: alias.trim(), zeroWidth } : m));
+      await gql(UPDATE_SET_EMOTE, { setId, emoteId: slot.emote.id, name: from, input: { name: to, zeroWidth } });
+      items = items.map((m) => (m.name === from ? { ...m, name: to, zeroWidth } : m));
       dialog.close();
       notify('Saved.');
-      void onchange({ kind: 'rename', id, from, to: alias.trim() });
+      void onchange({ kind: 'rename', id: slot.emote.id, from, to });
     } catch (err) {
-      failure = err instanceof ApiError && err.message ? err.message : 'Couldn’t save. Try again.';
+      failure = err instanceof ApiError && err.code !== 'bad_name' && err.code !== 'name_script_off' ? slotProblem(err, iso(to)) : err instanceof ApiError && err.message ? err.message : 'Couldn’t save. Try again.';
     } finally {
       saving = false;
     }
@@ -224,16 +234,18 @@
   }
 
   function memberAt(i: number) {
-    const id = tiles[i]?.id;
-    return id ? byId.get(id) : undefined;
+    const t = tiles[i];
+    return t ? slotOf(t) : undefined;
   }
+  /** Where a slot's tile is in the grid. */
+  const tileIndex = (name: string) => tiles.findIndex((t) => (t.shownName ?? t.name) === name);
 
   function openMenu(i: number) {
     const el = tileEls()[i];
     const m = memberAt(i);
     if (!el || !m) return;
     const r = el.getBoundingClientRect();
-    menu = { id: m.emote.id, x: r.right - 8 - 160, y: r.top + 38 };
+    menu = { id: m.name, x: r.right - 8 - 160, y: r.top + 38 };
   }
   function closeMenu(refocus: boolean) {
     menu = null;
@@ -243,9 +255,9 @@
   function askRemove(i: number) {
     const el = tileEls()[i];
     const m = memberAt(i);
-    if (!el || !m || removing.has(m.emote.id)) return;
+    if (!el || !m || removing.has(m.name)) return;
     const r = el.getBoundingClientRect();
-    asking = { id: m.emote.id, x: r.left + r.width / 2, y: r.bottom - 6 };
+    asking = { id: m.name, x: r.left + r.width / 2, y: r.bottom - 6 };
     void tick().then(() => anchor?.click());
   }
 
@@ -283,19 +295,20 @@
 
   async function remove(m: Member, viaKeyboard = false) {
     const id = m.emote.id;
+    const name = m.name;
     // One remove at a time, and a beat after it: the grid closes the gap under the pointer, so a
     // double-click would otherwise remove the emote that slid into place.
     if (removing.size || Date.now() < settleUntil) return;
-    removing = new Set([...removing, id]);
+    removing = new Set([...removing, name]);
     // Focus goes to the row that takes this one's place (the next, or the last), not the page.
-    const at = tiles.findIndex((t) => t.id === id);
+    const at = tileIndex(name);
     try {
-      await gql(REMOVE_SET_EMOTE, { setId, emoteId: id });
-      notify(`${iso(m.name)} removed.`, false, { ms: 6000, action: { label: 'Undo', run: () => void undoRemove(m) } });
-      items = items.filter((x) => x.emote.id !== id);
+      await gql(REMOVE_SET_EMOTE, { setId, emoteId: id, name });
+      notify(`${iso(name)} removed.`, false, { ms: 6000, action: { label: 'Undo', run: () => void undoRemove(m) } });
+      items = items.filter((x) => x.name !== name);
       total = Math.max(0, total - 1);
       removedSince += 1;
-      await onchange({ kind: 'remove', id, name: m.name });
+      await onchange({ kind: 'remove', id, name, stillIn: items.some((x) => x.emote.id === id) });
       await tick();
       if (viaKeyboard) {
         if (tiles.length) focusTile(Math.min(at, tiles.length - 1));
@@ -310,7 +323,7 @@
     } finally {
       settleUntil = Date.now() + 500;
       const left = new Set(removing);
-      left.delete(id);
+      left.delete(name);
       removing = left;
     }
   }
@@ -359,10 +372,11 @@
         }}
       >
         {#snippet below(e)}
-          {@const m = byId.get(e.id)}
+          {@const m = slotOf(e)}
           {#if m}
+            {#if m.name !== m.emote.name}<span class="of" title="Alias of {clean(m.emote.name)}">alias of <bdi>{clean(m.emote.name)}</bdi></span>{/if}
             <button class="more" type="button" tabindex="-1" aria-label="More for {iso(m.name)}" aria-haspopup="menu"
-              onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); menu = { id: m.emote.id, x: r.right - 160, y: r.bottom + 4 }; active = Math.max(0, tiles.findIndex((t) => t.id === m.emote.id)); }}>
+              onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); menu = { id: m.name, x: r.right - 160, y: r.bottom + 4 }; active = Math.max(0, tileIndex(m.name)); }}>
               <Icon name="more" size={16} />
             </button>
             <button class="ui-icon" type="button" tabindex="-1" aria-label="Rename {iso(m.name)}" title="Rename" onclick={() => edit(m)}>
@@ -381,11 +395,11 @@
 </section>
 
 {#if menu}
-  {@const mm = byId.get(menu.id)}
+  {@const mm = byName.get(menu.id)}
   {#if mm}
     <SetEmoteMenu name={clean(mm.name)} x={menu.x} y={menu.y}
       onrename={() => { closeMenu(false); edit(mm); }}
-      onremove={() => { const i = tiles.findIndex((t) => t.id === mm.emote.id); closeMenu(true); askRemove(i); }}
+      onremove={() => { const i = tileIndex(mm.name); closeMenu(true); askRemove(i); }}
       onclose={closeMenu} />
   {/if}
 {/if}
@@ -393,7 +407,7 @@
 <!-- The ask for Delete and the menu's Remove: the usual bubble, anchored under the tile. -->
 {#if asking}
   {@const at = asking}
-  {@const am = byId.get(at.id)}
+  {@const am = byName.get(at.id)}
   <Confirm label="Remove" confirm="Click again to remove" onconfirm={() => am && remove(am, true)}>
     {#snippet trigger(props)}
       <button bind:this={anchor} class="anchor" type="button" tabindex="-1" aria-label="Remove {am ? iso(am.name) : 'emote'}" {...props}
@@ -407,7 +421,7 @@
   <label class="ui-field">
     <span class="ui-label">Name in this set</span>
     <input class="ui-input" bind:value={alias} maxlength="100" spellcheck="false" aria-invalid={aliasError ? 'true' : undefined} />
-    {#if aliasError}<span class="ui-error">{aliasError}</span>{:else if failure}<span class="ui-error" role="alert">{failure}</span>{:else}<span class="ui-hint">Only applies to this set. The emote’s original name won’t change.</span>{/if}
+    {#if aliasError}<span class="ui-error">{aliasError}</span>{:else if failure}<span class="ui-error" role="alert">{failure}</span>{:else}<span class="ui-hint">Only applies to this set. The emote’s original name{#if aliasFor && aliasFor !== clean(alias.trim())} (<bdi>{aliasFor}</bdi>){/if} won’t change.</span>{/if}
   </label>
   <label class="ui-row">
     <div><strong>Zero-width</strong><span class="ui-hint">Drawn over the emote before it.</span></div>
@@ -431,7 +445,9 @@
   .find :global(svg) { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--dim); pointer-events: none; }
   .filter { width: 100%; height: var(--ctl-h); min-height: var(--ctl-h); padding-left: 34px; }
   @media (max-width: 639.98px) { .find { flex-basis: 100%; } .bar-row :global(.sort) { margin-left: 0; } }
-  .grid :global(.below) { min-height: 36px; }
+  .grid :global(.below) { min-height: 36px; flex-wrap: wrap; }
+  .of { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center;
+    font-size: var(--t-fine); color: var(--dim); }
   .grid :global(li) { position: relative; }
   /* ⋯ on the tile that has keyboard focus: the menu's button, in the tile's top-right corner (the pointer has the buttons under it). */
   .more { position: absolute; top: 6px; right: 6px; z-index: 1; display: none; place-items: center; width: var(--ctl-s); height: var(--ctl-s);

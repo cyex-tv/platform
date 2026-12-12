@@ -19,7 +19,8 @@
   import { clean, iso } from '$lib/format';
   import type { ApprovalDecision, ApprovalState } from '$lib/gql/graphql';
   import { ACCOUNT, EMOTE_REVIEW_APPROVALS, SEARCH_ACCOUNTS, TRANSFER_EMOTE, UPDATE_EMOTE } from '$lib/queries';
-  import { TAG_MAX, cleanTag, nameProblem, tagsProblem } from '$lib/rules';
+  import { TAG_MAX, cleanTag, tagsProblem } from '$lib/rules';
+  import { liveNameProblem } from '$lib/name-rules.svelte';
   import { can } from '$lib/tool/session.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { TOO_WIDE_FOR_PERSONAL, tooWideForPersonal } from '$lib/admin/queue';
@@ -52,7 +53,8 @@
   let isPrivate = $state(false);
   let saving = $state(false);
   let saveError = $state('');
-  const nameError = $derived(nameProblem(name));
+  // Only a changed name is held to the live rules (a switched-off script blocks new names only).
+  const nameError = $derived(name.trim() === emote.name ? null : liveNameProblem(name));
   const tagError = $derived(tagsProblem(tags));
   const changed = $derived(
     name.trim() !== emote.name ||

@@ -29,6 +29,11 @@
   let failed = $state<number | null>(null);
 
   const rows = $derived(pages.get(at) ?? []);
+  /** The names it has in that channel's set when any differs from its own (it can be there under several). */
+  function asNames(c: EmoteChannel): string[] {
+    const all = c.aliases?.length ? c.aliases : c.alias ? [c.alias] : [];
+    return all.some((n) => n !== name) ? all.map((n) => clean(n)) : [];
+  }
   $effect(() => wantLooks(rows.map((c) => c.accountId)));
   const last = $derived(total !== null ? Math.max(0, Math.ceil(total / CHANNEL_PAGE) - 1) : rows.length < CHANNEL_PAGE ? at : at + 1);
 
@@ -85,8 +90,9 @@
               <span class="platform">{platformLabel(c.platform)}</span>
             </span>
             {#if c.setName}
-              <span class="set" title="in {clean(c.setName)}{c.alias && c.alias !== name ? ` as ${clean(c.alias)}` : ''}">
-                in <bdi>{clean(c.setName)}</bdi>{#if c.alias && c.alias !== name}<span class="alias">{' as '}<bdi>{clean(c.alias)}</bdi></span>{/if}
+              {@const as = asNames(c)}
+              <span class="set" title="in {clean(c.setName)}{as.length ? ` as ${as.join(', ')}` : ''}">
+                in <bdi>{clean(c.setName)}</bdi>{#if as.length}<span class="alias">{' as '}<bdi>{as.join(', ')}</bdi></span>{/if}
               </span>
             {/if}
           </span>

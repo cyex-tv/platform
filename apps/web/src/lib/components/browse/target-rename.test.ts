@@ -3,7 +3,7 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { target, type TargetSet } from './target.svelte';
 
 const set = (id: string, name: string): TargetSet => ({
-  id, name, capacity: 10, held: new SvelteSet(), items: new SvelteMap(), active: false,
+  id, name, capacity: 10, held: new SvelteSet(), slots: new SvelteSet(), items: new SvelteMap(), active: false,
   ownerId: 'me', ownerName: 'me', mine: true, channels: []
 });
 

@@ -6,6 +6,21 @@ import { SETS } from '../set-data.mjs';
 import { EDITOR_CHANNELS, EDITOR_OF, SHARED_SETS, editorChannels, editorOfOut, editorSets, flagsOn } from '../editors.mjs';
 import { PUBLIC_ONLY, capRange, err, findEmote, findSet, forbidden, mayView, personalSlots, setOut, setRights } from '../sets.mjs';
 import { badCursor, pageOf } from '../cursor.mjs';
+import { nameRuleProblem } from '../names.mjs';
+
+/**
+ * The slot an update or remove means: by its name when given (`name`), else the emote's only slot.
+ * A set can hold one emote several times under different names; without a name that is ambiguous.
+ */
+function slotOf(s, v) {
+  const mine = s.emotes.filter((m) => m.emote.id === v.emoteId);
+  if (v.name != null) {
+    const m = mine.find((x) => x.name === v.name);
+    return m ? { m } : { error: err('That emote isn’t in this set under that name.', 'not_found') };
+  }
+  if (mine.length > 1) return { error: err('This emote is in the set more than once; name the one to change.', 'member_ambiguous') };
+  return mine.length ? { m: mine[0] } : { error: err('That emote isn’t in this set.', 'not_found') };
+}
 
 // The signed-in operations of this area, by operation name: null when the operation is not here.
 let newSets = 0;
@@ -15,7 +30,7 @@ export function signedInSets(op, body, v, ADMIN) {
     case 'MySets':
       return { data: { mySets: SETS.map(setOut), editorSets: editorSets().map(setOut), editorOf: editorOfOut() } };
     case 'MySetNames':
-      return { data: { mySets: SETS.map((s) => ({ id: s.id, name: s.name, kind: s.kind, emotes: s.emotes.map((m) => ({ emote: { id: m.emote.id } })) })) } };
+      return { data: { mySets: SETS.map((s) => ({ id: s.id, name: s.name, kind: s.kind, emotes: s.emotes.map((m) => ({ name: m.name, emote: { id: m.emote.id } })) })) } };
     case 'SetEditors': {
       const s = findSet(v.id);
       if (!s || !mayView(s, true)) return err('That set doesn’t exist.', 'not_found');
@@ -142,17 +157,35 @@ export function signedInSets(op, body, v, ADMIN) {
       if (s.kind === 'PERSONAL' && e.approvals?.personalUse !== 'APPROVED')
         return err(e.approvals?.personalUse === 'DENIED' ? 'That emote was not approved for personal use, so it can’t go in a personal set.'
           : 'That emote isn’t approved for personal use yet. A personal set takes only emotes approved for personal use.', 'personal_use_not_approved');
+      // The name in the set: the alias when given (checked as a new name), else the emote's own.
+      // Each name is a slot: the same emote can be in the set again under another name.
+      const as = v.input?.name?.trim() || e.name;
+      if (v.input?.name) {
+        const bad = nameRuleProblem(as);
+        if (bad) return err(bad.message, bad.code);
+      }
+      const holder = s.emotes.find((m) => m.name === as);
+      if (holder) return holder.emote.id === e.id ? err('This emote is already in the set under that name.', 'already_in_set') : err('Another emote in this set has that name.', 'name_taken');
       if (s.emotes.length >= s.capacity) return err('The set is full.', 'set_full');
-      if (s.emotes.some((m) => m.name === e.name)) return err('Another emote in this set has that name.', 'name_taken');
-      s.emotes.push(member(e, v.input?.name ?? e.name));
-      return { data: { addSetEmote: { name: e.name } } };
+      const m = member(e, as);
+      if (v.input?.zeroWidth != null) m.zeroWidth = v.input.zeroWidth;
+      s.emotes.push(m);
+      return { data: { addSetEmote: { name: as } } };
     }
     case 'UpdateSetEmote': {
       const own = findSet(v.setId);
       if (!own || !mayView(own, true)) return err('Not found.', 'not_found');
       if (!setRights(own, ADMIN).emotes) return forbidden();
-      const m = findSet(v.setId).emotes.find((x) => x.emote.id === v.emoteId);
-      if (v.input.name) m.name = v.input.name;
+      const { m, error } = slotOf(own, v);
+      if (error) return error;
+      if (v.input.name && v.input.name.trim() !== m.name) {
+        const to = v.input.name.trim();
+        const bad = nameRuleProblem(to);
+        if (bad) return err(bad.message, bad.code);
+        const holder = own.emotes.find((x) => x.name === to);
+        if (holder) return holder.emote.id === m.emote.id ? err('This emote is already in the set under that name.', 'already_in_set') : err('Another emote in this set has that name.', 'name_taken');
+        m.name = to;
+      }
       if (v.input.zeroWidth !== undefined) m.zeroWidth = v.input.zeroWidth;
       return { data: { updateSetEmote: { name: m.name, zeroWidth: m.zeroWidth } } };
     }
@@ -160,7 +193,10 @@ export function signedInSets(op, body, v, ADMIN) {
       const s = findSet(v.setId);
       if (!s || !mayView(s, true)) return err('Not found.', 'not_found');
       if (!setRights(s, ADMIN).emotes) return forbidden();
-      s.emotes = s.emotes.filter((m) => m.emote.id !== v.emoteId);
+      // Removing what isn't there is fine (as before); only an emote with several names needs `name`.
+      const { m, error } = slotOf(s, v);
+      if (error && error.errors[0].extensions.code === 'member_ambiguous') return error;
+      if (m) s.emotes = s.emotes.filter((x) => x !== m);
       return { data: { removeSetEmote: true } };
     }
     case 'RemoveSetEditor': {

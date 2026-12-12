@@ -32,7 +32,7 @@
   import { session } from '$lib/tool/session.svelte';
   import { endDrag, startDrag } from './drag';
   // Not imported as `target`: the test runner's module rewrite would also rename Svelte's `new.target`.
-  import { target as store, setLabel, type SetItem } from './target.svelte';
+  import { target as store, setLabel, slotsOf, type SetItem } from './target.svelte';
   import type { MenuExtras } from './menu-extras.svelte';
 
   type Props = {
@@ -59,7 +59,7 @@
   // The set Add goes to: emotes already in it get an "In set" mark (the tile menu says Remove for them).
   const held = $derived.by(() => {
     const t = store.current;
-    return t ? { set: t, name: clean(t.name), label: setLabel(t), has: (id: string) => t.held.has(id) } : null;
+    return t ? { set: t, name: clean(t.name), label: setLabel(t), has: (id: string) => t.held.has(id), as: (e: CardEmote) => slotsOf(t, e.id).filter((n) => n !== e.name) } : null;
   });
   // Signed in with a set to add to: every tile gets its + (outside Select mode).
   const adding = $derived(!!session.me && !session.ended && !!held);
@@ -70,7 +70,9 @@
     if (!h || busy.has(e.id)) return;
     busy.add(e.id);
     try {
-      if (h.has(e.id)) await store.take(h.set, [e.id]);
+      // A tile showing one of the emote's names in the set (a set page) takes out that slot only.
+      if (h.has(e.id) && e.shownName && h.set.items.get(e.shownName)?.id === e.id) await store.takeSlots(h.set, [e.shownName]);
+      else if (h.has(e.id)) await store.take(h.set, [e.id]);
       else await store.put(h.set, [asItem(e)]);
     } finally {
       busy.delete(e.id);
@@ -372,7 +374,7 @@
 >
   {#if long}<a class="skip" href="#{endId}" onclick={skip}>Skip results</a>{/if}
   <ul class="grid" class:capped={columns} style:--cols={columns} aria-label={label} aria-busy={loading}>
-    {#each items as e, i (e.id)}
+    {#each items as e, i (e.id + (e.shownName ?? ''))}
       <li data-id={e.id}>
         <EmoteTile
           emote={e}
@@ -381,6 +383,7 @@
           selected={picked.has(e.id)}
           rank={ranked ? i + 1 : undefined}
           inSet={held?.has(e.id) ? held.name : undefined}
+          inSetAs={held?.has(e.id) ? held.as(e) : undefined}
         />
         {#if adding && !selecting && held}
           {@const on = held.has(e.id)}

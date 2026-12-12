@@ -21,6 +21,8 @@ export type EmoteChannel = {
   setId?: string;
   setName?: string;
   alias?: string;
+  /** Every name it has in that set, oldest first (one emote can be in a set under several names). */
+  aliases?: string[];
   addedAt?: string;
 };
 

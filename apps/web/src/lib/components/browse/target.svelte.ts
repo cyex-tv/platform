@@ -1,8 +1,9 @@
 // The sets the browse page adds to: yours and those you edit with EMOTES (never a global one).
 // One of them is the target ("Adding to"): it starts as your channel's active set, and a pick is
 // remembered on this device. Every set knows which emotes it holds (`held`, so a tile can say
-// "In Main" and a menu Add or Remove) and their pictures (`items`, for the tray), and adds and
-// removes one emote with the same mutations the set editor uses.
+// "In Main" and a menu Add or Remove) and its slots (`items`, by name, for the tray and the
+// counts: one emote can be in a set several times under different names, each a slot), and adds
+// and removes one slot with the same mutations the set editor uses.
 //
 // `put` and `take` are what the page's controls call (the tile's +, its menu, a drop on the rail,
 // the tray): they refuse a full set before asking the API, say what happened in a toast with Undo,
@@ -16,8 +17,9 @@ import { grantOn } from '$lib/tool/editors';
 import { notify } from '$lib/tool/notices.svelte';
 import { session } from '$lib/tool/session.svelte';
 import { ADD_SET_EMOTE, MY_CHANNELS, MY_SETS, REMOVE_SET_EMOTE } from '$lib/queries';
+import { isNameClash, openAddAs } from '$lib/sets/add-as.svelte';
 
-/** An emote as the tray shows it. */
+/** An emote as the tray shows it: `id` is the emote's, `name` its name in the set (the slot). */
 export type SetItem = Picture & { id: string; name: string };
 
 export type TargetSet = {
@@ -26,8 +28,11 @@ export type TargetSet = {
   /** CHANNEL or PERSONAL (the set menu offers "Set active" on channel sets only). Left out by older callers. */
   kind?: string;
   capacity: number;
+  /** Ids of the emotes it holds (in one slot or more). */
   held: SvelteSet<string>;
-  /** The emotes it holds, oldest first (the tray lists them newest first). */
+  /** Its slots' names: one per name, so the size is what counts against the capacity. */
+  slots: SvelteSet<string>;
+  /** Its slots by name with their pictures, oldest first (the tray lists them newest first). */
   items: SvelteMap<string, SetItem>;
   /** A channel shows it (LIVE). */
   active: boolean;
@@ -62,8 +67,35 @@ export function setLabel(s: Pick<TargetSet, 'name' | 'mine' | 'ownerName'>): str
   return s.mine || !s.ownerName ? clean(s.name) : `${clean(s.ownerName)} · ${clean(s.name)}`;
 }
 
-/** Room left in a set. */
-export const free = (s: Pick<TargetSet, 'capacity' | 'held'>) => Math.max(0, s.capacity - s.held.size);
+/** Room left in a set (each slot takes one, so an emote under two names takes two). */
+export const free = (s: Pick<TargetSet, 'capacity' | 'slots'>) => Math.max(0, s.capacity - s.slots.size);
+
+/**
+ * Follows a change made elsewhere (the set editor) that has no picture with it: the counts and the
+ * "In set" marks move at once; the tray gets the slot's picture on the next read.
+ */
+export function followSlot(
+  s: TargetSet,
+  change: { kind: 'add' | 'remove'; id: string; name: string; stillIn?: boolean } | { kind: 'rename'; id: string; from: string; to: string },
+) {
+  if (change.kind === 'rename') {
+    const item = s.items.get(change.from);
+    s.slots.delete(change.from);
+    s.items.delete(change.from);
+    s.slots.add(change.to);
+    if (item) s.items.set(change.to, { ...item, name: change.to });
+  } else if (change.kind === 'add') {
+    s.slots.add(change.name);
+    s.held.add(change.id);
+  } else {
+    s.slots.delete(change.name);
+    s.items.delete(change.name);
+    if (!change.stillIn) s.held.delete(change.id);
+  }
+}
+
+/** The names an emote has in a set, oldest first. */
+export const slotsOf = (s: Pick<TargetSet, 'items'>, emoteId: string): string[] => [...s.items.values()].filter((i) => i.id === emoteId).map((i) => i.name);
 
 class Target {
   sets = $state<TargetSet[] | null>(null);
@@ -117,12 +149,16 @@ class Target {
         this.sets = [...byId.values()].map((s) => {
           const held = old.get(s.id)?.held ?? new SvelteSet<string>();
           const items = old.get(s.id)?.items ?? new SvelteMap<string, SetItem>();
+          const slots = old.get(s.id)?.slots ?? new SvelteSet<string>();
           held.clear();
           items.clear();
+          slots.clear();
           const members = [...s.emotes].sort((a, b) => (a.addedAt ?? '').localeCompare(b.addedAt ?? ''));
           for (const m of members) {
             held.add(m.emote.id);
-            items.set(m.emote.id, { id: m.emote.id, name: m.name || m.emote.name, host: m.emote.host, animated: m.emote.animated, files: m.emote.files });
+            const name = m.name || m.emote.name;
+            slots.add(name);
+            items.set(name, { id: m.emote.id, name, host: m.emote.host, animated: m.emote.animated, files: m.emote.files });
           }
           const mine = own.has(s.id);
           return {
@@ -131,6 +167,7 @@ class Target {
             kind: s.kind,
             capacity: s.capacity,
             held,
+            slots,
             items,
             active: active.has(s.id),
             ownerId: s.owner?.id ?? '',
@@ -164,19 +201,49 @@ class Target {
     }
   }
 
-  /** Adds one emote to a set (the chosen one by default); throws the API's error. */
-  async add(emoteId: string, set = this.current, item?: SetItem) {
-    if (!set) return;
-    await gql(ADD_SET_EMOTE, { setId: set.id, emoteId });
+  /**
+   * Adds one emote to a set (the chosen one by default), under `name` or its own name; returns the
+   * name it went in under. Throws the API's error.
+   */
+  async add(emoteId: string, set = this.current, item?: SetItem, name?: string): Promise<string> {
+    if (!set) return '';
+    const r = await gql(ADD_SET_EMOTE, name ? { setId: set.id, emoteId, input: { name } } : { setId: set.id, emoteId });
+    // The name it went in under: the API's answer, else what was asked (its own name for a quick add).
+    const as = r.addSetEmote?.name || name || item?.name || '';
     set.held.add(emoteId);
-    if (item) set.items.set(emoteId, item);
+    set.slots.add(as);
+    if (item) set.items.set(as, { ...item, id: emoteId, name: as });
+    return as;
   }
 
+  /** Takes one slot (by its name in the set) out of a set. */
+  async removeSlot(set: TargetSet, name: string) {
+    const item = set.items.get(name);
+    if (!item) return;
+    await gql(REMOVE_SET_EMOTE, { setId: set.id, emoteId: item.id, name });
+    set.items.delete(name);
+    set.slots.delete(name);
+    if (!slotsOf(set, item.id).length) set.held.delete(item.id);
+  }
+
+  /** Takes every slot of one emote out of a set. */
   async remove(emoteId: string, set = this.current) {
     if (!set) return;
-    await gql(REMOVE_SET_EMOTE, { setId: set.id, emoteId });
-    set.held.delete(emoteId);
-    set.items.delete(emoteId);
+    for (const name of slotsOf(set, emoteId)) await this.removeSlot(set, name);
+  }
+
+  /** "Add as…" for one emote and set: the dialog, then the slot here. */
+  addAs(set: TargetSet, item: SetItem, start?: string) {
+    openAddAs({
+      setId: set.id,
+      setLabel: setLabel(set),
+      emote: { id: item.id, name: item.name },
+      start,
+      names: new Set(set.slots),
+      send: async (name) => {
+        await this.add(item.id, set, item, name);
+      },
+    });
   }
 
   /**
@@ -187,31 +254,39 @@ class Target {
     const label = setLabel(set);
     const fresh = emotes.filter((e) => !set.held.has(e.id));
     if (!fresh.length) {
-      notify(emotes.length === 1 ? `${clean(emotes[0].name)} is already in ${label}.` : `All selected emotes are already in ${label}.`);
+      if (emotes.length === 1) {
+        const e = emotes[0];
+        const as = slotsOf(set, e.id);
+        const where = as.length === 1 && as[0] !== e.name ? ` as ${clean(as[0])}` : '';
+        notify(`${clean(e.name)} is already in ${label}${where}.`, false, { ms: 6000, action: { label: 'Add as…', run: () => this.addAs(set, e) } });
+      } else notify(`All selected emotes are already in ${label}.`);
       return [];
     }
     const room = free(set);
     if (room === 0) {
-      notify(`${label} is full (${set.held.size}/${set.capacity}). Remove an emote first.`, true);
+      notify(`${label} is full (${set.slots.size}/${set.capacity}). Remove an emote first.`, true);
       return [];
     }
+    /** The slots that went in, by name (for Undo). */
     const added: string[] = [];
+    let clash: SetItem | null = null;
     let taken = 0;
     let failed = 0;
     let overflow = Math.max(0, fresh.length - room);
     let message = '';
     for (const e of fresh.slice(0, room)) {
       try {
-        await this.add(e.id, set, e);
-        added.push(e.id);
+        added.push(await this.add(e.id, set, e));
       } catch (err) {
         const code = err instanceof ApiError ? err.code : '';
         if (code === 'set_full') {
           overflow += 1;
           break;
         }
-        if (code === 'name_taken') taken += 1;
-        else {
+        if (isNameClash(err)) {
+          taken += 1;
+          clash = e;
+        } else {
           failed += 1;
           message = err instanceof Error ? err.message : '';
         }
@@ -231,36 +306,47 @@ class Target {
     const all = [text, ...extra].join(' ');
     if (added.length) {
       notify(all, false, { ms: 6000, action: { label: 'Undo', run: () => void this.#undoAdd(set, added) } });
+    } else if (one && clash) {
+      // A name clash of a quick add: offer the same emote under another name.
+      const again = clash;
+      notify(all, true, { ms: 8000, action: { label: 'Add under another name', run: () => this.addAs(set, again, again.name) } });
     } else notify(all, true);
-    return added;
+    return added.map((name) => set.items.get(name)?.id ?? '').filter(Boolean);
   }
 
-  /** Takes emotes out of `set`, with Undo in the toast. */
+  /** Takes emotes out of `set` (every slot of each), with Undo in the toast. Returns the ids taken out. */
   async take(set: TargetSet, ids: readonly string[]): Promise<string[]> {
+    const names = ids.flatMap((id) => slotsOf(set, id));
+    const gone = await this.takeSlots(set, names);
+    const left = new Set([...set.items.values()].map((i) => i.id));
+    return ids.filter((id) => !left.has(id) && gone.some((g) => g.id === id));
+  }
+
+  /** Takes slots (by name) out of `set`, with Undo in the toast. Returns the slots taken out. */
+  async takeSlots(set: TargetSet, names: readonly string[]): Promise<SetItem[]> {
     const label = setLabel(set);
-    const kept = ids.filter((id) => set.held.has(id));
-    const back = kept.map((id) => set.items.get(id)).filter(Boolean) as SetItem[];
-    const name = kept.length === 1 ? clean(set.items.get(kept[0])?.name ?? 'it') : '';
-    const out: string[] = [];
+    const back = names.map((n) => set.items.get(n)).filter(Boolean) as SetItem[];
+    const name = back.length === 1 ? clean(back[0].name) : '';
+    const out: SetItem[] = [];
     let failed = '';
-    for (const id of kept) {
+    for (const item of back) {
       try {
-        await this.remove(id, set);
-        out.push(id);
+        await this.removeSlot(set, item.name);
+        out.push(item);
       } catch (err) {
         failed = err instanceof Error ? err.message : 'Couldn’t remove the emote. Try again.';
       }
     }
     if (out.length) {
       const text = name ? `Removed ${name} from ${label}.` : `Removed ${out.length} from ${label}.`;
-      notify(text, false, { ms: 6000, action: { label: 'Undo', run: () => void this.#undoTake(set, back.filter((b) => out.includes(b.id))) } });
+      notify(text, false, { ms: 6000, action: { label: 'Undo', run: () => void this.#undoTake(set, out) } });
     } else if (failed) notify(failed, true);
     return out;
   }
 
-  async #undoAdd(set: TargetSet, ids: string[]) {
+  async #undoAdd(set: TargetSet, names: string[]) {
     try {
-      for (const id of ids) await this.remove(id, set);
+      for (const name of names) await this.removeSlot(set, name);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Couldn’t undo that.', true);
     }
@@ -268,7 +354,7 @@ class Target {
 
   async #undoTake(set: TargetSet, items: SetItem[]) {
     try {
-      for (const e of items) await this.add(e.id, set, e);
+      for (const e of items) await this.add(e.id, set, e, e.name);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Couldn’t undo that.', true);
     }

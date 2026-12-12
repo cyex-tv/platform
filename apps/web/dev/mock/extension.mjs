@@ -73,7 +73,7 @@ export function extensionRead(method, pathname, body, query = new URLSearchParam
       const since = Number(query.get('since'));
       const out = setBody(s);
       const full = since !== out.version;
-      return { status: 200, body: { id: out.id, version: out.version, since, full, set: full ? out : null, name: out.name, added: [], renamed: [], updated: [], removedIds: [] } };
+      return { status: 200, body: { id: out.id, version: out.version, since, full, set: full ? out : null, name: out.name, added: [], renamed: [], updated: [], removedIds: [], removedNames: [] } };
     }
     return { status: 200, body: setBody(s) };
   }

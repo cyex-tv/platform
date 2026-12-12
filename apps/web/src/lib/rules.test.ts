@@ -1,19 +1,75 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_UPLOAD_BYTES, cleanTag, fileProblem, isWide, nameFromFile, nameProblem, parseTags, tagsProblem } from './rules';
+import { MAX_UPLOAD_BYTES, NAME_CHARS_MESSAGE, NAME_LENGTH_MESSAGE, cleanTag, fileProblem, isWide, nameFromFile, nameProblem, nameScriptsOf, parseTags, tagsProblem } from './rules';
 import { addTags } from './components/tag-input';
 
 describe('rules', () => {
   it('checks names like the API', () => {
     expect(nameProblem('catJAM')).toBeNull();
     expect(nameProblem('  ')).toBe('Enter a name.');
-    expect(nameProblem('two words')).toBe('Names can’t contain spaces.');
-    expect(nameProblem('x'.repeat(101))).toBe('Up to 100 characters.');
+    expect(nameProblem('two words')).toBe(NAME_CHARS_MESSAGE);
+    expect(nameProblem('x'.repeat(101))).toBe(NAME_LENGTH_MESSAGE);
     expect(nameProblem('ぽ'.repeat(100))).toBeNull();
+    expect(NAME_CHARS_MESSAGE).toBe("Names can use letters, digits and _ - . : ; ! ? ' ( ) < > = + * & # ^ ~.");
+  });
+
+  it('takes letters of every script, digits of any script and the listed symbols', () => {
+    const samples: Record<string, string> = {
+      latin: 'AaÑß', cyrillic: 'ЖжЯя', greek: 'Ωω', armenian: 'Աա', georgian: 'ქართ', hebrew: 'שלום', arabic: 'ابج',
+      syriac: 'ܐܒ', thaana: 'ދިވެ', devanagari: 'नमस्ते', bengali: 'বাংলা', gurmukhi: 'ਪੰਜਾਬੀ', gujarati: 'ગુજરાતી',
+      oriya: 'ଓଡ଼ିଆ', tamil: 'தமிழ்', telugu: 'తెలుగు', kannada: 'ಕನ್ನಡ', malayalam: 'മലയാളം', sinhala: 'සිංහල',
+      thai: 'ไทย', lao: 'ລາວ', tibetan: 'བོད', myanmar: 'မြန်မာ', khmer: 'ខ្មែរ', ethiopic: 'አማርኛ', mongolian: 'ᠮᠣᠩ',
+      han: '汉字漢', hiragana: 'ひらがな', katakana: 'カタカナ', bopomofo: 'ㄅㄆ', hangul: '한국어', other: 'ᏣᎳᎩᐃᓄ',
+    };
+    for (const [id, text] of Object.entries(samples)) {
+      expect(nameProblem(text), id).toBeNull();
+      expect(nameScriptsOf([...text][0]), id).toEqual([id]);
+    }
+    expect(nameProblem("a_-.:;!?'()<>=+*&#^~1")).toBeNull();
+    expect(nameProblem('٣٤٥')).toBeNull();
+    expect(nameProblem('catJAM汉Жж')).toBeNull();
+  });
+
+  it('refuses emoji, other symbols, spaces and hidden characters', () => {
+    for (const bad of ['cat😀', '❤', 'a b', 'a\u00a0b', 'a\u200bb', 'a\u200db', 'a\u0007', 'a$', 'a@b', 'a/b', 'a,b', 'a"b', 'a%', '©', 'a|b', 'aʹ', '½']) {
+      expect(nameProblem(bad), JSON.stringify(bad)).toBe(NAME_CHARS_MESSAGE);
+    }
+  });
+
+  it('takes combining marks only after a letter', () => {
+    expect(nameProblem('e\u0301')).toBeNull();
+    expect(nameProblem('e\u0301\u0302')).toBeNull();
+    expect(nameProblem('\u0301e')).toBe(NAME_CHARS_MESSAGE);
+    expect(nameProblem('1\u0301')).toBe(NAME_CHARS_MESSAGE);
+    expect(nameProblem('_\u0301')).toBe(NAME_CHARS_MESSAGE);
+  });
+
+  it('refuses scripts staff switched off, checking length and characters first', () => {
+    const rules = {
+      scripts: [
+        { id: 'latin', name: 'Latin', enabled: true },
+        { id: 'arabic', name: 'Arabic', enabled: false },
+        { id: 'hiragana', name: 'Hiragana', enabled: false },
+        { id: 'katakana', name: 'Katakana', enabled: true },
+        { id: 'other', name: 'Other scripts', enabled: false },
+      ],
+    };
+    expect(nameProblem('ابج', rules)).toBe('Names in Arabic are switched off for now.');
+    expect(nameProblem('ok٣', rules)).toBe('Names in Arabic are switched off for now.');
+    expect(nameProblem('ᏣᎳᎩ', rules)).toBe('Names in Other scripts are switched off for now.');
+    expect(nameProblem('ok123', rules)).toBeNull();
+    expect(nameProblem('ا😀', rules)).toBe(NAME_CHARS_MESSAGE);
+    expect(nameProblem('ا'.repeat(101), rules)).toBe(NAME_LENGTH_MESSAGE);
+    // The long vowel mark is both Hiragana and Katakana: off only when both are.
+    expect(nameScriptsOf('ー')).toEqual(['hiragana', 'katakana']);
+    expect(nameProblem('ー', rules)).toBeNull();
+    const bothOff = { scripts: rules.scripts.map((s) => (s.id === 'katakana' ? { ...s, enabled: false } : s)) };
+    expect(nameProblem('ー', bothOff)).toBe('Names in Hiragana are switched off for now.');
   });
 
   it('makes a name from a file name', () => {
     expect(nameFromFile('catJAM.gif')).toBe('catJAM');
     expect(nameFromFile('cat jam\t2.final.webp')).toBe('catjam2.final');
+    expect(nameFromFile('cat 😀 jam$.png')).toBe('catjam');
     expect(nameFromFile('.png')).toBe('');
     expect(nameProblem(nameFromFile(`${'x'.repeat(140)}.png`))).toBeNull();
   });

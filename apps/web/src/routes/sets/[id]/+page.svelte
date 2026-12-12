@@ -43,6 +43,7 @@
   import { sectionHref } from '$lib/profile/rows';
   import { forgetProfile } from '$lib/profile/data.svelte';
   import { deleteRule, staffEditsSet, type MenuExtras } from '$lib/components/browse/menu-extras.svelte';
+  import type { CardEmote } from '$lib/components/EmoteTile.svelte';
   import { target as sets } from '$lib/components/browse/target.svelte';
   import { notify } from '$lib/tool/notices.svelte';
   import { REMOVE_SET_EMOTE } from '$lib/queries';
@@ -93,7 +94,9 @@
 
   // Emotes taken out of the set or deleted from the tile menu, until the page is read again.
   const gone = new SvelteSet<string>();
-  const members = $derived((s?.emotes ?? []).filter((m) => !gone.has(m.emote.id)));
+  /** Slots (names in the set) taken out: one emote can be in the set under several names. */
+  const goneNames = new SvelteSet<string>();
+  const members = $derived((s?.emotes ?? []).filter((m) => !gone.has(m.emote.id) && !goneNames.has(m.name)));
   let query = $state('');
   const needle = $derived(query.trim());
   // View only: the sort changes what is drawn, not the set.
@@ -139,18 +142,20 @@
     if (session.me) sets.ensure();
   });
   const canChange = $derived(!!s && !!session.me && (mine || !!asTarget || staffEditsSet(s.kind)));
-  async function removeHere(ids: string[]) {
+  async function removeHere(_ids: string[], tiles: CardEmote[]) {
     if (!s) return;
+    // Each tile is one slot: its name in the set.
+    const slots = tiles.map((e) => ({ id: e.id, name: e.shownName ?? e.name }));
     if (asTarget) {
-      for (const id of await sets.take(asTarget, ids)) gone.add(id);
+      for (const out of await sets.takeSlots(asTarget, slots.map((x) => x.name))) goneNames.add(out.name);
       return;
     }
     let failed = '';
     let n = 0;
-    for (const emoteId of ids) {
+    for (const slot of slots) {
       try {
-        await gql(REMOVE_SET_EMOTE, { setId: s.id, emoteId });
-        gone.add(emoteId);
+        await gql(REMOVE_SET_EMOTE, { setId: s.id, emoteId: slot.id, name: slot.name });
+        goneNames.add(slot.name);
         n += 1;
       } catch (e) {
         failed = e instanceof ApiError ? e.message : 'Couldn’t remove the emote. Try again.';

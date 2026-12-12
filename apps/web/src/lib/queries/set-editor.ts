@@ -215,9 +215,11 @@ export const ADD_SET_EMOTE = graphql(`
   }
 `);
 
+// A set can hold one emote several times under different names (aliases): `name` is the slot
+// (its current name) to rename or remove. The site always sends it.
 export const UPDATE_SET_EMOTE = graphql(`
-  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $input: UpdateSetEmoteInput!) {
-    updateSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {
+  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {
+    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {
       name
       zeroWidth
     }
@@ -225,8 +227,8 @@ export const UPDATE_SET_EMOTE = graphql(`
 `);
 
 export const REMOVE_SET_EMOTE = graphql(`
-  mutation RemoveSetEmote($setId: String!, $emoteId: String!) {
-    removeSetEmote(setId: $setId, emoteId: $emoteId)
+  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {
+    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)
   }
 `);
 

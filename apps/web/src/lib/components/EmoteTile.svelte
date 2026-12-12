@@ -84,8 +84,11 @@
     rank?: number;
     /** The browse target set's name when the emote is already in it: an "In set" mark. */
     inSet?: string;
+    /** Its names in that set when they differ from its own (aliases), for the mark's title. */
+    inSetAs?: readonly string[];
   };
-  let { emote: e, density = 'comfortable', creator = true, labels = true, href, eager = false, note, status, onpick, selected = false, rank, inSet }: Props = $props();
+  let { emote: e, density = 'comfortable', creator = true, labels = true, href, eager = false, note, status, onpick, selected = false, rank, inSet, inSetAs = [] }: Props = $props();
+  const inSetText = $derived(inSet ? `${inSet}${inSetAs.length ? ` as ${inSetAs.map((n) => clean(n)).join(', ')}` : ''}` : '');
   const flags = $derived(tileFlags(e));
   const name = $derived(clean(e.shownName ?? e.name));
   const owner = $derived(e.owner ? clean(e.owner.displayName) : '');
@@ -134,7 +137,7 @@ ${added}` : ''));
     <span class="status">
       {#if status}{@render status()}{:else if note}<span class="ui-chip {noteTone(note)}">{note}</span>{/if}
       {#if rank}<span class="rank" class:top={rank <= 3}><span class="sr-only">Trending </span>#{rank}</span>{/if}
-      {#if inSet}<span class="mark in" title="Already in {inSet}"><Icon name="check" size={12} /><span class="mk">In <bdi>{inSet}</bdi></span></span>{/if}
+      {#if inSet}<span class="mark in" title="Already in {inSetText}"><Icon name="check" size={12} /><span class="mk">In <bdi>{inSet}</bdi></span></span>{/if}
       {#each flags as f (f.key)}<span class="flag {f.key}" data-tip={f.tip} title="" aria-hidden="true"><Icon name={f.icon} size={12} /></span>{/each}
     </span>
   {/if}
@@ -149,7 +152,7 @@ ${added}` : ''));
   {#if creator && owner}<span class="by"><PaintedName name={owner} {paint} color={ownerId ? looks[ownerId]?.nameColor : null} /></span>{/if}
   {#if kinds.length}<span class="sr-only">, {kinds.join(', ')}</span>{/if}
   {#if flags.length}<span class="sr-only">, {flags.map((f) => f.label.toLowerCase()).join(', ')}</span>{/if}
-  {#if inSet}<span class="sr-only">, already in {inSet}</span>{/if}
+  {#if inSet}<span class="sr-only">, already in {inSetText}</span>{/if}
 </a>
 
 <style>

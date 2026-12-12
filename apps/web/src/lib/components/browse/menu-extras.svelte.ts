@@ -11,8 +11,12 @@ const can = (p: string) => (session.me?.permissions ?? []).includes(p);
 import type { CardEmote } from '../EmoteTile.svelte';
 
 export type MenuExtras = {
-  /** The set the page shows, when the viewer may take emotes out of it. */
-  here?: { id: string; remove: (ids: string[]) => Promise<unknown> | void } | null;
+  /**
+   * The set the page shows, when the viewer may take emotes out of it. `emotes` are the tiles
+   * themselves: a set can hold one emote under several names, and a tile is one of them (its
+   * `shownName`, or its own name).
+   */
+  here?: { id: string; remove: (ids: string[], emotes: CardEmote[]) => Promise<unknown> | void } | null;
   /** Whether the viewer may delete this emote. */
   deletable?: (e: CardEmote) => boolean;
   /** An emote was deleted from the menu: the page drops its tile. */

@@ -16,6 +16,7 @@ export const MY_SET_NAMES = graphql(`
       name
       kind
       emotes {
+        name
         emote {
           id
         }
@@ -143,6 +144,7 @@ export const EMOTE_CHANNEL_USES = graphql(`
       setId
       setName
       alias
+      aliases
       addedAt
       channel {
         platform

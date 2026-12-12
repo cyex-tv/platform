@@ -114,7 +114,7 @@ describe('tile menu, per viewer', () => {
     open({ here: { id: 'S1', remove }, deletable: (e: { owner?: { id: string } }) => e.owner?.id === 'OWN' });
     const menu = screen.getByRole('menu');
     await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Remove from this set' }));
-    expect(remove).toHaveBeenCalledWith(['E1']);
+    expect(remove).toHaveBeenCalledWith(['E1'], [expect.objectContaining({ id: 'E1' })]);
   });
 
   it('Delete emote asks first, then deletes and tells the page', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SET_PAGE, appendPage, applyChange, morePages, replayChanges, pagesAfter, pagesFor } from './set-paging';
 import { appendResults, showingLine } from './add-emotes';
 
-const m = (id: string) => ({ emote: { id } });
+const m = (id: string, name = id.toUpperCase()) => ({ name, emote: { id } });
 
 describe('set editor paging', () => {
   it('draws 120 at a time, like the public set page', () => {
@@ -28,6 +28,12 @@ describe('set editor paging', () => {
     expect([...m.ids]).toEqual(['b', 'c']);
     expect([...m.names].sort()).toEqual(['Bee', 'C']);
   });
+  it('keeps an emote in the lists when one of its names leaves and another stays', () => {
+    let m = { ids: new Set(['a']), names: new Set(['A', 'alias']) };
+    m = applyChange(m, { kind: 'remove', id: 'a', name: 'alias', stillIn: true });
+    expect([...m.ids]).toEqual(['a']);
+    expect([...m.names]).toEqual(['A']);
+  });
   it('lists the pages after the first that a thousand emotes need', () => {
     expect(morePages(1000, 200)).toEqual([2, 3, 4, 5]);
     expect(morePages(200, 200)).toEqual([]);
@@ -35,6 +41,9 @@ describe('set editor paging', () => {
   });
   it('appends a page without repeating what is on screen', () => {
     expect(appendPage([m('a'), m('b')], [m('b'), m('c')]).map((x) => x.emote.id)).toEqual(['a', 'b', 'c']);
+  });
+  it('keeps every name of an emote that is in the set more than once', () => {
+    expect(appendPage([m('a'), m('b')], [m('b'), m('a', 'alias'), m('c')]).map((x) => x.name)).toEqual(['A', 'B', 'alias', 'C']);
   });
 });
 

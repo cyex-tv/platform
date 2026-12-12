@@ -147,8 +147,9 @@
                 {@const inIt = viewer.has(s)}
                 {@const live = viewer.live.has(s.id)}
                 {@const block = s.kind === 'PERSONAL' && !inIt ? personalBlock(approvals) : null}
-                <li>
-                  <button type="button" class="set" aria-disabled={inIt || !!block || viewer.adding !== null} onclick={() => !inIt && !block && viewer.add(s.id)}>
+                {@const as = viewer.namesIn(s).filter((n) => n !== name)}
+                <li class="row">
+                  <button type="button" class="set" aria-disabled={inIt || !!block || viewer.adding !== null} onclick={() => !inIt && !block && viewer.add(s.id, name)}>
                     <span class="set-text">
                       <span class="set-name" title={clean(s.name)}><Name value={s.name} /></span>
                       {#if block}<span class="live fine">{block}</span>{:else if live}<span class="live fine"><Icon name="tv" size={12} />On your channel</span>{/if}
@@ -156,13 +157,41 @@
                     {#if viewer.adding === s.id}
                       <span class="state fine">Adding…</span>
                     {:else if inIt}
-                      <span class="state fine"><Icon name="check" size={14} />{viewer.added === s.id ? 'Added' : 'In this set'}</span>
+                      <span class="state fine" title={as.length ? `In this set as ${as.map((n) => clean(n)).join(', ')}` : undefined}>
+                        <Icon name="check" size={14} />{viewer.added === s.id ? 'Added' : as.length ? 'In set as' : 'In this set'}
+                        {#if as.length && viewer.added !== s.id}<bdi class="as">{as.map((n) => clean(n)).join(', ')}</bdi>{/if}
+                      </span>
                     {/if}
                   </button>
+                  <!-- "Add as…": a name of your own, also for a set that holds the emote already. -->
+                  <button
+                    type="button"
+                    class="alias"
+                    aria-label="Add {shown} to {clean(s.name)} under another name"
+                    title="Add as…"
+                    disabled={!!block || viewer.adding !== null}
+                    onclick={() => {
+                      addOpen = false;
+                      viewer.addAs(s.id, name);
+                    }}><Icon name="pencil" size={14} /></button>
                 </li>
               {/each}
             </ul>
-            {#if viewer.addError}<p class="note fine err" role="alert">{viewer.addError}</p>{/if}
+            {#if viewer.addError}
+              <p class="note fine err" role="alert">
+                {viewer.addError}
+                {#if viewer.clash}
+                  {@const at = viewer.clash}
+                  <button
+                    type="button"
+                    class="link fine"
+                    onclick={() => {
+                      addOpen = false;
+                      viewer.addAs(at, name);
+                    }}>Add under another name</button>
+                {/if}
+              </p>
+            {/if}
           {/if}
         </div>
         {#snippet footer()}
@@ -289,7 +318,16 @@
   .live { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
   .live :global(.icon) { color: var(--accent-text); }
   .set[aria-disabled='true'] .set-name { color: var(--muted); }
-  .state { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .state { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 50%; min-width: 0; }
+  .state .as { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row { display: flex; align-items: stretch; gap: 2px; }
+  .row .set { flex: 1; min-width: 0; }
+  .alias { flex: none; width: 36px; display: grid; place-items: center; border: 0; border-radius: var(--radius-btn); background: none;
+    color: var(--muted); cursor: pointer; transition: background-color var(--fast), color var(--fast); touch-action: manipulation; }
+  .alias:disabled { opacity: .5; cursor: default; }
+  .alias:focus-visible { outline-offset: -2px; }
+  :global(html[data-input='touch']) .alias { width: 44px; }
+  @media (hover: hover) { .alias:not(:disabled):hover { background: var(--surface-2); color: var(--text); } }
   .set:focus-visible, .item:focus-visible, .back:focus-visible { outline-offset: -2px; }
   @media (hover: hover) {
     .set:hover:not([aria-disabled='true']), .item:hover, .back:hover { background: var(--surface-2); }

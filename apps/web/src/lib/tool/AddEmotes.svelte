@@ -2,7 +2,8 @@
   // Find emotes to add: one plain search field, searched when you press Enter (never while you
   // type). Results are your own matching uploads (pending ones too, except for a personal set,
   // which takes approved emotes only), then everyone's approved emotes without the ones you hid
-  // for yourself, in a list of its own height with an Add button on each.
+  // for yourself, in a list of its own height with an Add button on each, and "as…" beside it to
+  // add the emote under a name of your own (also one already in the set: each name is a slot).
   import { tick } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
@@ -15,7 +16,8 @@
   import { session } from './session.svelte';
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
-  import { nameProblem } from '$lib/rules';
+  import { liveNameProblem } from '$lib/name-rules.svelte';
+  import { isNameClash, slotProblem } from '$lib/sets/add-as.svelte';
   import { PERSONAL_NOT_APPROVED, personalBlock } from '$lib/components/emote/approvals';
   import { RESULT_PAGE, appendResults, freeName, mergeResults, showingLine } from './add-emotes';
 
@@ -43,10 +45,12 @@
   let moreProblem = $state('');
   let problem = $state<string | null>(null);
   let busy = $state<string | null>(null);
-  /** The emote whose name is taken here, being added under another name. */
+  /** The emote being added under a name of your own ("as…", or its name is taken here). */
   let renaming = $state<string | null>(null);
   let alias = $state('');
-  const aliasProblem = $derived(nameProblem(alias) ?? (names.has(alias.trim()) ? 'Another emote in this set already has that name.' : null));
+  /** What the API said about the name tried last (taken, already in the set as that). */
+  let aliasFailure = $state('');
+  const aliasProblem = $derived(aliasFailure || liveNameProblem(alias) || (names.has(alias.trim()) ? 'Another emote in this set already has that name.' : null));
 
   function askName(e: EmoteFieldsFragment) {
     if (renaming === e.id) {
@@ -54,6 +58,7 @@
       return;
     }
     renaming = e.id;
+    aliasFailure = '';
     alias = freeName(e.name, names);
   }
   let token = 0;
@@ -135,7 +140,14 @@
       (next ?? findEl)?.focus();
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
-      else fail(err);
+      else if (isNameClash(err) || (as && err instanceof ApiError && (err.code === 'bad_name' || err.code === 'name_script_off'))) {
+        // Said under the name field, opened for another name if it wasn't already.
+        if (renaming !== e.id) {
+          renaming = e.id;
+          alias = freeName(e.name, names);
+        }
+        aliasFailure = slotProblem(err, iso(as ?? e.name));
+      } else fail(err);
     } finally {
       busy = null;
     }
@@ -182,17 +194,23 @@
             <button class="ui-btn small add secondary" type="button" disabled={full || busy === e.id} aria-expanded={renaming === e.id}
               aria-label="Name taken. Add {iso(e.name)} under another name" onclick={() => askName(e)}>Add as…</button>
           {:else}
+            <button class="ui-btn small add ghost" type="button" disabled={full || busy === e.id} aria-expanded={renaming === e.id}
+              aria-label="Add {iso(e.name)} under another name" title="Add as…" onclick={() => askName(e)}>as…</button>
             <button class="ui-btn small add {inSet ? 'ghost' : 'secondary'}" type="button" disabled={inSet || full || busy === e.id}
               aria-label="{inSet ? 'Added' : 'Add'} {iso(e.name)}" onclick={() => add(e)}>
               {inSet ? 'Added' : busy === e.id ? 'Adding…' : 'Add'}
             </button>
           {/if}
-          {#if clash && renaming === e.id}
+          {#if !block && renaming === e.id}
             <form class="alias" onsubmit={(ev) => { ev.preventDefault(); if (!aliasProblem) add(e, alias.trim()); }}>
-              <p class="ui-hint">Another emote in this set is already named <bdi>{iso(e.name)}</bdi>. Add this one as:</p>
+              <p class="ui-hint">
+                {#if clash}Another emote in this set is already named <bdi>{iso(e.name)}</bdi>. Add this one as:
+                {:else if inSet}It’s in this set already. Add it again, under another name, as:
+                {:else}Add <bdi>{iso(e.name)}</bdi> under a name of your own:{/if}
+              </p>
               <div class="alias-row">
                 <input class="ui-input" bind:value={alias} maxlength="100" spellcheck="false" aria-label="Name in this set"
-                  aria-invalid={aliasProblem ? 'true' : undefined} />
+                  oninput={() => (aliasFailure = '')} aria-invalid={aliasProblem ? 'true' : undefined} />
                 <button class="ui-btn small primary" type="submit" disabled={!!aliasProblem || busy === e.id}>{busy === e.id ? 'Adding…' : 'Add'}</button>
               </div>
               {#if aliasProblem}<span class="ui-error" role="alert">{aliasProblem}</span>{/if}

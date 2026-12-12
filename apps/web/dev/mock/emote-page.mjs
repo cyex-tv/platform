@@ -70,10 +70,13 @@ export function emoteChannelUses(e, limit, offset) {
   return emoteChannels(e, limit, offset).map((c, i) => {
     const k = i + offset;
     const set = SETS.find((s) => s.id === c.activeSetId) ?? SETS[0];
+    // Every name it has there, oldest first: now and then renamed, and now and then in twice.
+    const aliases = k % 5 === 4 ? [`${e.name}2`] : k % 7 === 6 ? [e.name, `${e.name}_alt`] : [e.name];
     return {
       setId: set.id,
       setName: set.name,
-      alias: k % 5 === 4 ? `${e.name}2` : e.name,
+      alias: aliases[aliases.length - 1],
+      aliases,
       addedAt: new Date(Date.now() - (k + 1) * 97 * 60_000).toISOString(),
       channel: c,
     };

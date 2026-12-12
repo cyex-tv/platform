@@ -174,12 +174,12 @@ describe('adding to a personal set', () => {
 
   it('is disabled with the reason while pending, and for a denial', async () => {
     const v = await actions({ publicListing: 'APPROVED', personalUse: 'PENDING' });
-    const personal = screen.getByRole('button', { name: /Mine/ });
+    const personal = screen.getByRole('button', { name: /^Mine/ });
     expect(personal.getAttribute('aria-disabled')).toBe('true');
     expect(personal.textContent).toContain('Not approved for personal use yet');
     await fireEvent.click(personal);
     expect(gql.mock.calls.some((c) => (c[1] as { setId?: string })?.setId)).toBe(false);
-    expect(screen.getByRole('button', { name: /Channel/ }).getAttribute('aria-disabled')).toBe('false');
+    expect(screen.getByRole('button', { name: /^Channel/ }).getAttribute('aria-disabled')).toBe('false');
     expect(v.adding).toBeNull();
   });
 
@@ -187,7 +187,7 @@ describe('adding to a personal set', () => {
     expect(personalBlock({ personalUse: 'DENIED' })).toBe('Not approved for personal use');
     expect(personalBlock({ personalUse: 'APPROVED' })).toBeNull();
     await actions({ publicListing: 'APPROVED', personalUse: 'APPROVED' });
-    expect(screen.getByRole('button', { name: /Mine/ }).getAttribute('aria-disabled')).toBe('false');
+    expect(screen.getByRole('button', { name: /^Mine/ }).getAttribute('aria-disabled')).toBe('false');
   });
 
   it('maps personal_use_not_approved to its message', async () => {
