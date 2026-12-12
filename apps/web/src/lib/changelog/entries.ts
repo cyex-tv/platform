@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-12-protected-sets',
+    date: '2026-12-12',
+    title: 'Your own sets stay put',
+    items: [
+      'The set named after you, made when you signed up, can no longer be deleted. You can still rename it.',
+      'Your Personal set can be neither renamed nor deleted.',
+      'The guidelines now say how many points each imported emote adds to your upload standing.',
+    ],
+  },
+  {
     id: '2026-12-11-deck-download',
     date: '2026-12-11',
     title: 'Download cyex deck, and smaller fixes',
