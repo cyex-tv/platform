@@ -20,6 +20,8 @@
   let tried = $state(false);
 
   const req = $derived(addAs.request);
+  // What the dialog shows: the last request, kept while it fades out after closing.
+  let view = $state<{ own: string; setLabel: string } | null>(null);
   const own = $derived(req ? req.emote.name : '');
   const local = $derived.by(() => {
     if (!req) return null;
@@ -33,6 +35,7 @@
 
   async function begin() {
     name = req?.start ?? own;
+    view = req ? { own, setLabel: req.setLabel } : null;
     failure = '';
     tried = false;
     busy = false;
@@ -71,8 +74,8 @@
 </script>
 
 <Dialog bind:this={dlg} title="Add as…" titleId="{uid}-title" {busy} onsubmit={save} onclose={closeAddAs}>
-  {#if req}
-    <p class="lead">Add <bdi>{clean(own)}</bdi> to <bdi>{req.setLabel}</bdi> under a name of your own. The same emote can be in a set several times under different names; each takes a slot.</p>
+  {#if view}
+    <p class="lead">Add <bdi>{clean(view.own)}</bdi> to <bdi>{view.setLabel}</bdi> under a name of your own. The same emote can be in a set several times under different names; each takes a slot.</p>
     <label class="ui-field">
       <span class="ui-label">Name in this set</span>
       <input

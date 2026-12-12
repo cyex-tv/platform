@@ -19,9 +19,9 @@ export const ENTRIES: Entry[] = [
     date: '2026-12-12',
     title: 'Emotes under a name of your own',
     items: [
-      'Add an emote to a set under another name with Add as…, wherever you add emotes. The same emote can be in a set several times under different names, and each name takes a slot.',
-      'If the name is already used in the set, you are offered to add it under another name. Rename or remove each name on its own in the set editor, where a renamed one shows which emote it is.',
-      "Emote names can use letters of any language, digits, and the symbols _ . : ; ? ' ( ) < > = + * & # ^ ~ as well as a hyphen and an exclamation mark. Spaces, emoji and other symbols can’t be used. This counts for uploads, renames and names in a set.",
+      'Add as… puts an emote in a set under a name of your own, wherever you add emotes. The same emote can be in one set several times under different names, and each name takes a slot.',
+      'In the set editor you rename or remove each name on its own, and a renamed emote shows which emote it is.',
+      "Emote names can use letters of any language, digits, the hyphen, the exclamation mark and _ . : ; ? ' ( ) < > = + * & # ^ ~. Spaces, emoji and other symbols can’t be used.",
     ],
   },
   {

@@ -125,7 +125,7 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: var(--t-small); cursor: pointer; }
   .txt { display: grid; gap: 1px; min-width: 0; }
   .item.changed .lbl { font-weight: 600; }
-  .sample { font-size: var(--t-fine); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sample { text-align: left; font-size: var(--t-fine); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item.off .lbl { color: var(--muted); }
   .row:has(input:disabled) { cursor: default; }
   .sum { display: grid; gap: 6px; max-width: 760px; padding-top: 12px; border-top: 1px solid var(--border); }
