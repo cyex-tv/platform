@@ -1032,7 +1032,7 @@ async fn import_one(
     )
     .await;
     // An import earns a flat +1 and restarts the decay clock (ADR 0041, amendment 3).
-    crate::karma::import_made(&mut tx, account, emote.id)
+    crate::karma::import_made(state, &mut tx, account, emote.id)
         .await
         .map_err(|e| internal(&format!("{e:?}")))?;
     tx.commit().await.map_err(|e| internal(&e))?;

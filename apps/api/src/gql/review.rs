@@ -4,12 +4,12 @@ use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     ApprovalsInput, AuditEntry, BatchOutcome, DuplicateCandidate, Emote, EmoteNote,
     EmoteVisibility, KarmaHistory, LoginMatch, ReviewQueue, ReviewQueueFacets, ReviewQueueFilter,
-    ReviewQueueOrder, ReviewVerdict, UploaderKarma,
+    ReviewQueueOrder, ReviewVerdict, StandingSettings, StandingSettingsInput, UploaderKarma,
 };
 use cyex_tv_shared::permissions;
 
 use super::{api_error, caller, caller_opt, heavy_read, state};
-use crate::{idempotency, karma, moderation, review};
+use crate::{idempotency, karma, moderation, review, standing};
 
 #[derive(Default)]
 pub struct ReviewQuery;
@@ -129,6 +129,20 @@ impl ReviewQuery {
             .map_err(api_error)
     }
 
+    /// The upload standing rules everyone is held to now (ADR 0070): the points for instant
+    /// approval, the floor, what approvals add and what denials, removals and time take. Public;
+    /// `updatedBy` only for callers with `standing.settings`.
+    async fn standing_settings(&self, ctx: &Context<'_>) -> Result<StandingSettings> {
+        standing::settings(state(ctx), caller_opt(ctx))
+            .await
+            .map_err(api_error)
+    }
+
+    /// The default upload standing rules (ADR 0070), for "Reset to defaults". Public.
+    async fn standing_settings_defaults(&self) -> StandingSettings {
+        standing::defaults()
+    }
+
     /// An account's "Instant approval" flag (ADR 0041, amendment 2; see `setInstantApproval`).
     /// Needs `uploads.grant_instant` or `users.karma`.
     async fn account_instant_approval(
@@ -231,6 +245,20 @@ impl ReviewMutation {
     ) -> Result<UploaderKarma> {
         let caller = caller(ctx)?;
         karma::reset(state(ctx), caller, &account_id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Change the upload standing rules for everyone (ADR 0070). Needs `standing.settings`. Every
+    /// number is checked against its range (`bad_standing_settings` names the field). Audited
+    /// (`standing.settings_changed`); applies at once. Stored points are never rewritten.
+    async fn set_standing_settings(
+        &self,
+        ctx: &Context<'_>,
+        input: StandingSettingsInput,
+    ) -> Result<StandingSettings> {
+        let caller = caller(ctx)?;
+        standing::set(state(ctx), caller, &input)
             .await
             .map_err(api_error)
     }

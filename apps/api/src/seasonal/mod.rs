@@ -283,7 +283,7 @@ pub(crate) async fn is_reviewer(conn: &mut PgConnection, caller: &Caller) -> Api
 
 /// The age and standing checks for making links: skipped for reviewers. Returns whether the
 /// caller is one.
-async fn standing(conn: &mut PgConnection, caller: &Caller) -> ApiResult<bool> {
+async fn standing(state: &AppState, conn: &mut PgConnection, caller: &Caller) -> ApiResult<bool> {
     if is_reviewer(&mut *conn, caller).await? {
         return Ok(true);
     }
@@ -301,10 +301,12 @@ async fn standing(conn: &mut PgConnection, caller: &Caller) -> ApiResult<bool> {
     if !holds(&mut *conn, caller, permissions::EMOTES_UPLOAD).await? {
         return Err(errors::not_in_good_standing());
     }
+    // ADR 0070: the least points that may suggest links is a standing setting (default 0).
+    let rules = crate::standing::rules(state, &mut *conn).await?;
     let k = karma::get(&mut *conn, caller.account_id)
         .await
         .map_err(db_error)?;
-    if crate::karma::current(&k, Utc::now()) < 0 {
+    if !crate::karma::seasonal_standing(&rules, &k, Utc::now()) {
         return Err(errors::not_in_good_standing());
     }
     Ok(false)
@@ -347,7 +349,7 @@ fn hourly(state: &AppState, caller: &Caller, ip: &str) -> ApiResult<()> {
 pub async fn permit(state: &AppState, caller: &Caller) -> ApiResult<SeasonalPermit> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let reviewer = is_reviewer(&mut conn, caller).await?;
-    let checked = match standing(&mut conn, caller).await {
+    let checked = match standing(state, &mut conn, caller).await {
         Ok(_) => caps(&mut conn, caller.account_id).await,
         Err(err) => Err(err),
     };
@@ -438,7 +440,7 @@ pub async fn check_upload(
     original: &str,
 ) -> ApiResult<UploadLink> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let reviewer = standing(&mut conn, caller).await?;
+    let reviewer = standing(state, &mut conn, caller).await?;
     let season = taking_season(&mut conn, season).await?;
     // An upload answers one status for every bad form field (400), so an original nobody can
     // see is `bad_seasonal_upload` here, saying no more than `not_found` would.
@@ -576,7 +578,7 @@ pub async fn suggest(
     input: &SuggestSeasonalInput,
 ) -> ApiResult<SeasonalLink> {
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
-    let reviewer = standing(&mut conn, caller).await?;
+    let reviewer = standing(state, &mut conn, caller).await?;
     let season = taking_season(&mut conn, &input.season).await?;
     let version = nameable(&mut conn, caller, reviewer, &input.version_id).await?;
     let original = nameable(&mut conn, caller, reviewer, &input.original_id).await?;

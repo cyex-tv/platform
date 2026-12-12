@@ -1176,6 +1176,38 @@ export type ShopItemInput = {
   visible?: boolean | null | undefined;
 };
 
+/** What `setStandingSettings` saves: every number at once. */
+export type StandingSettingsInput = {
+  /** 1 to 365. */
+  decayDays: number;
+  /** From `floor` to below `threshold`. */
+  decayFloor: number;
+  /** 0 to 1000. */
+  decayPoints: number;
+  /** 0 to 1000. */
+  deniedPenalty: number;
+  /** -1000 to 0. */
+  floor: number;
+  /** 0 to 100. */
+  importedPoints: number;
+  /** `deniedPenalty` to 1000. */
+  removedPenalty: number;
+  /** From `floor` to `threshold`. */
+  seasonalMinPoints: number;
+  /** 0 to 100. */
+  step1Points: number;
+  /** 1 to 9999. */
+  step1UpTo: number;
+  /** 0 to 100. */
+  step2Points: number;
+  /** Above `step1UpTo`, up to 10000. */
+  step2UpTo: number;
+  /** 0 to 100. */
+  step3Points: number;
+  /** 1 to 10000. */
+  threshold: number;
+};
+
 export type StartImportInput = {
   /**
    * The emotes to bring in, by `externalId` (at most 1000). Left out: every emote the preview
@@ -3653,6 +3685,23 @@ export type EntitlementHoldersQueryVariables = Exact<{
 
 
 export type EntitlementHoldersQuery = { entitlementHolders: Array<{ kind: GrantKind, itemId: string, itemName: string, accountId: string, source: GrantSource, reason: string | null, grantedBy: string | null, grantedAt: string | null, orderId: string | null, orderName: string | null, orderStatus: string | null, codeBatchId: string | null, codeBatchName: string | null, rewardId: string | null, rewardMonths: number | null, months: number | null, revokedAt: string | null, revokedBy: string | null, revokeReason: string | null, active: boolean }> };
+
+export type StandingSettingsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StandingSettingsQuery = { standingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null }, standingSettingsDefaults: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number } };
+
+export type StandingRulesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StandingRulesQuery = { standingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number } };
+
+export type SetStandingSettingsMutationVariables = Exact<{
+  input: StandingSettingsInput;
+}>;
+
+
+export type SetStandingSettingsMutation = { setStandingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null } };
 
 export type SubscriberRewardFieldsFragment = { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, endsAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, hiddenInHub: boolean, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
@@ -13476,6 +13525,92 @@ export const EntitlementHoldersDocument = new TypedDocumentString(`
   revokeReason
   active
 }`) as unknown as TypedDocumentString<EntitlementHoldersQuery, EntitlementHoldersQueryVariables>;
+export const StandingSettingsDocument = new TypedDocumentString(`
+    query StandingSettings {
+  standingSettings {
+    threshold
+    floor
+    decayFloor
+    deniedPenalty
+    removedPenalty
+    decayPoints
+    decayDays
+    importedPoints
+    step1Points
+    step1UpTo
+    step2Points
+    step2UpTo
+    step3Points
+    seasonalMinPoints
+    updatedAt
+    updatedBy {
+      id
+      displayName
+    }
+  }
+  standingSettingsDefaults {
+    threshold
+    floor
+    decayFloor
+    deniedPenalty
+    removedPenalty
+    decayPoints
+    decayDays
+    importedPoints
+    step1Points
+    step1UpTo
+    step2Points
+    step2UpTo
+    step3Points
+    seasonalMinPoints
+  }
+}
+    `) as unknown as TypedDocumentString<StandingSettingsQuery, StandingSettingsQueryVariables>;
+export const StandingRulesDocument = new TypedDocumentString(`
+    query StandingRules {
+  standingSettings {
+    threshold
+    floor
+    decayFloor
+    deniedPenalty
+    removedPenalty
+    decayPoints
+    decayDays
+    importedPoints
+    step1Points
+    step1UpTo
+    step2Points
+    step2UpTo
+    step3Points
+    seasonalMinPoints
+  }
+}
+    `) as unknown as TypedDocumentString<StandingRulesQuery, StandingRulesQueryVariables>;
+export const SetStandingSettingsDocument = new TypedDocumentString(`
+    mutation SetStandingSettings($input: StandingSettingsInput!) {
+  setStandingSettings(input: $input) {
+    threshold
+    floor
+    decayFloor
+    deniedPenalty
+    removedPenalty
+    decayPoints
+    decayDays
+    importedPoints
+    step1Points
+    step1UpTo
+    step2Points
+    step2UpTo
+    step3Points
+    seasonalMinPoints
+    updatedAt
+    updatedBy {
+      id
+      displayName
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SetStandingSettingsMutation, SetStandingSettingsMutationVariables>;
 export const SubscriberRewardsDocument = new TypedDocumentString(`
     query SubscriberRewards {
   subscriberRewards {

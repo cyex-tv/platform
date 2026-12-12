@@ -389,7 +389,7 @@ pub async fn quota(
         max_fps: int(i64::from(EmoteRules::MAX_FPS)),
         max_aspect: int(i64::from(EmoteRules::MAX_ASPECT)),
         max_tall: int(i64::from(EmoteRules::MAX_TALL)),
-        instant_approval: crate::karma::has_instant_approval(&mut conn, owner).await?,
+        instant_approval: crate::karma::has_instant_approval(state, &mut conn, owner).await?,
     })
 }
 
@@ -748,7 +748,9 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
             "That account can't upload right now, so editors can't upload for it either.",
         ));
     }
-    if input.flags.keep_unlisted && !crate::karma::has_instant_approval(&mut conn, owner).await? {
+    if input.flags.keep_unlisted
+        && !crate::karma::has_instant_approval(state, &mut conn, owner).await?
+    {
         return Err(keep_unlisted_not_allowed());
     }
     let allowed = Allowed {
@@ -867,7 +869,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
         .await?;
     }
     // Any upload starts the owner's decay clock again (ADR 0041, amendment 2).
-    crate::karma::upload_made(&mut tx, owner).await?;
+    crate::karma::upload_made(state, &mut tx, owner).await?;
     // Campaign trigger rules on `emotes.uploaded` (ADR 0060), in a savepoint of the upload's
     // transaction: a failing rule is logged and rolled back, and the upload carries on.
     crate::campaign_rules::emotes_uploaded(&mut tx, owner, probe.animated, for_someone).await;
@@ -876,7 +878,7 @@ pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResu
     let via = if seasonal.is_some() {
         None
     } else {
-        crate::karma::instant_approval_via(&mut tx, owner).await?
+        crate::karma::instant_approval_via(state, &mut tx, owner).await?
     };
     if input.flags.keep_unlisted {
         if via.is_none() {

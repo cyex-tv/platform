@@ -37,6 +37,7 @@ import { PERSONAL_FIELDS, personalLists } from './mock/personal.mjs';
 import { eventsAnswer } from './mock/events.mjs';
 import { topPeopleAnswer } from './mock/top-people.mjs';
 import { META, noteOff, siteAnswer } from './mock/site.mjs';
+import { standingAnswer } from './mock/standing.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
 import { signedIn } from './mock/signed-in/index.mjs';
 import { avatarArt, setAvatarScenario, uploadAvatar, userAvatars } from './mock/avatars.mjs';
@@ -111,6 +112,10 @@ function newFields(q, v, session, admin = false) {
   const site = siteAnswer(q, v, session, admin);
   if (site?.errors) return site;
   if (site) parts.push(site);
+  // Upload standing settings (ADR 0070): public reads, the write for ADMIN.
+  const standing = standingAnswer(q, v, session, admin);
+  if (standing?.errors) return standing;
+  if (standing) parts.push(standing);
   // Seasonal emotes (ADR 0063): the public reads here, and the refusal of the signed-in ones when signed out.
   const seasonal = seasonalPublic(q, v, session, admin);
   if (seasonal?.errors) return seasonal;

@@ -17,7 +17,9 @@
   import type { KarmaFieldsFragment, KarmaHistoryFieldsFragment } from '$lib/gql/graphql';
   import { ACCOUNT_KARMA_HISTORY, MY_KARMA_HISTORY } from '$lib/queries';
   import PageHead from '$lib/tool/PageHead.svelte';
-  import { KIND_LABEL, approvalsTo, points, signed, stepChart } from '../karma-chart';
+  import { approvalsTo, kindLabel, points, signed, stepChart } from '../karma-chart';
+  import { loadStandingRules, standingRules } from '$lib/standing/live.svelte';
+  import { stepBands } from '$lib/standing/rules';
 
   let { accountId, mine = true }: { accountId: string; mine?: boolean } = $props();
 
@@ -44,16 +46,22 @@
       failed = true;
     }
   }
-  onMount(() => void load());
+  onMount(() => {
+    void load();
+    void loadStandingRules();
+  });
+  // The numbers the words quote (ADR 0070): the live rules, today's until they load.
+  const rules = $derived(standingRules());
 
   const toGo = $derived(karma ? Math.max(0, karma.threshold - karma.points) : 0);
   const pct = $derived(karma ? Math.round((Math.min(Math.max(karma.points, 0), karma.threshold) / karma.threshold) * 100) : 0);
-  const needed = $derived(karma ? approvalsTo(toGo, karma.streak) : 0);
+  const needed = $derived(karma ? approvalsTo(toGo, karma.streak, rules) : 0);
   const status = $derived.by(() => {
     if (!karma) return '';
     const who = mine ? 'You have' : 'This account has';
     if (karma.paused) return `${who} instant approval from staff: new uploads are listed without waiting for review, and nothing changes the points until it ends.`;
     if (karma.instantApproval) return `${who} instant approval: new uploads are listed without waiting for review.${karma.points > karma.threshold ? ` ${points(karma.points - karma.threshold)} above it, so an unlisting can be absorbed.` : ''}`;
+    if (needed === null) return `${points(toGo)} more to instant approval.`;
     return `${points(toGo)} more to instant approval: about ${count(needed)} more ${needed === 1 ? 'approval' : 'approvals'} at ${mine ? 'your' : 'the'} current streak.`;
   });
   const range = $derived(history?.series.length ? { lo: Math.min(...history.series.map((p) => p.points)), hi: Math.max(...history.series.map((p) => p.points)) } : null);
@@ -103,7 +111,7 @@
   <!-- 2. The three numbers that move it. -->
   <dl class="tiles">
     <div><dt>Streak</dt><dd>{count(karma.streak)}</dd><span class="sub">Next approval {signed(karma.nextApprovalAdds)}</span></div>
-    <div><dt>Next decay</dt><dd>{#if karma.nextDecayAt}<span class="mono">{date(karma.nextDecayAt)}</span>{:else}None{/if}</dd><span class="sub">{karma.paused ? 'Paused' : karma.nextDecayAt ? '-10 unless there is an upload first' : karma.points <= 0 ? 'Time takes nothing below 0' : 'No upload yet'}</span></div>
+    <div><dt>Next decay</dt><dd>{#if karma.nextDecayAt}<span class="mono">{date(karma.nextDecayAt)}</span>{:else}None{/if}</dd><span class="sub">{karma.paused ? 'Paused' : karma.nextDecayAt ? `-${count(rules.decayPoints)} unless there is an upload first` : karma.points <= rules.decayFloor ? `Time takes nothing below ${count(rules.decayFloor)}` : 'No upload yet'}</span></div>
     <div><dt>Lowest / highest</dt><dd>{range ? `${count(range.lo)} / ${count(range.hi)}` : '0 / 0'}</dd><span class="sub">Over the changes below</span></div>
   </dl>
 
@@ -127,13 +135,13 @@
         {#each chart.dots as d, i (i)}
           {@const e = dotEvents[i]}
           <button type="button" class="dot" class:on={active === i} tabindex={i === (focusAt ?? chart.dots.length - 1) ? 0 : -1} onkeydown={(ev) => stepDot(ev, i)} style:left="{d.x}px" style:top="{d.y}px"
-            aria-label="{date(d.at)}: {e ? KIND_LABEL[e.kind] : ''}{e?.emoteName ? ` ${e.emoteName}` : ''}, {e ? signed(e.delta) : ''}, {count(d.points)} points"
+            aria-label="{date(d.at)}: {e ? kindLabel(e.kind, rules) : ''}{e?.emoteName ? ` ${e.emoteName}` : ''}, {e ? signed(e.delta) : ''}, {count(d.points)} points"
             onpointerenter={() => (active = i)} onpointerleave={() => (active = null)} onfocus={() => (active = focusAt = i)} onblur={() => (active = null)}></button>
         {/each}
         {#if tip}
           <div class="tip" role="presentation" style:left="{tip.dot.x}px" style:top="{tip.dot.y}px" class:flip={tip.dot.x > box.width / 2}>
             <span class="tip-d mono">{date(tip.dot.at)}</span>
-            {#if tip.e}<span>{KIND_LABEL[tip.e.kind]}{#if tip.e.emoteName}: <bdi>{clean(tip.e.emoteName)}</bdi>{/if}</span>
+            {#if tip.e}<span>{kindLabel(tip.e.kind, rules)}{#if tip.e.emoteName}: <bdi>{clean(tip.e.emoteName)}</bdi>{/if}</span>
               <span class="tip-n"><b class:up={tip.e.delta > 0} class:down={tip.e.delta < 0}>{signed(tip.e.delta)}</b> to {count(tip.dot.points)}</span>{/if}
           </div>
         {/if}
@@ -148,7 +156,7 @@
         {#each history.events.slice(0, shown) as e, i (i)}
           <li>
             <span class="when mono">{date(e.at)}</span>
-            <span class="what">{KIND_LABEL[e.kind]}{#if e.emoteName}<span class="em">{#if e.emoteId}<a href={emoteHref(e.emoteId)}><bdi>{clean(e.emoteName)}</bdi></a>{:else}<bdi>{clean(e.emoteName)}</bdi> (deleted){/if}</span>{/if}</span>
+            <span class="what">{kindLabel(e.kind, rules)}{#if e.emoteName}<span class="em">{#if e.emoteId}<a href={emoteHref(e.emoteId)}><bdi>{clean(e.emoteName)}</bdi></a>{:else}<bdi>{clean(e.emoteName)}</bdi> (deleted){/if}</span>{/if}</span>
             <span class="delta" class:up={e.delta > 0} class:down={e.delta < 0}>{signed(e.delta)}</span>
             <span class="after">{count(e.pointsAfter)}</span>
           </li>
@@ -166,16 +174,16 @@
   <details class="rules">
     <summary><span class="chev"><Icon name="chevron-right" size={14} /></span>How it works</summary>
     <dl>
-      <div><dt>Approved upload, 1st to 10th in a row</dt><dd class="up">+1</dd></div>
-      <div><dt>11th to 20th in a row</dt><dd class="up">+2</dd></div>
-      <div><dt>21st in a row and on</dt><dd class="up">+3</dd></div>
-      <div><dt>Listing denied or unlisted</dt><dd class="down">-3</dd></div>
-      <div><dt>Removed by staff</dt><dd class="down">-10</dd></div>
-      <div><dt>Every 30 days without an upload or import, down to 0</dt><dd class="down">-10</dd></div>
+      {#each stepBands(rules) as b, i (i)}
+        <div><dt>{i === 0 ? `Approved upload, ${b.label}` : b.label[0].toUpperCase() + b.label.slice(1)}</dt><dd class="up">{signed(b.points)}</dd></div>
+      {/each}
+      <div><dt>Listing denied or unlisted</dt><dd class="down">{signed(-rules.deniedPenalty)}</dd></div>
+      <div><dt>Removed by staff</dt><dd class="down">{signed(-rules.removedPenalty)}</dd></div>
+      {#if rules.decayPoints > 0}<div><dt>Every {count(rules.decayDays)} {rules.decayDays === 1 ? 'day' : 'days'} without an upload or import, down to {count(rules.decayFloor)}</dt><dd class="down">{signed(-rules.decayPoints)}</dd></div>{/if}
       <div><dt>Lowest possible</dt><dd>{count(karma.floor)}</dd></div>
       <div><dt>Instant approval from</dt><dd>{count(karma.threshold)}</dd></div>
     </dl>
-    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the 30 days, approved or not, so a long review queue never costs points, and time alone never takes points below 0. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Each imported emote adds a flat +1 and leaves the streak alone. Uploads approved instantly earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
+    <p class="ui-hint pad">A denial, unlisting or removal also ends the streak. Any upload or import counts against the {count(rules.decayDays)} {rules.decayDays === 1 ? 'day' : 'days'}, approved or not, so a long review queue never costs points, and time alone never takes points below {count(rules.decayFloor)}. Points go on above {count(karma.threshold)}, so an unlisting there doesn’t take instant approval away. Each imported emote adds a flat {signed(rules.importedPoints)} and leaves the streak alone. Uploads approved instantly earn nothing, each emote counts once, and a listing decision on an emote kept unlisted by choice never counts (a removal does). While staff have granted instant approval, nothing changes the points.</p>
   </details>
   </div>
 {/if}

@@ -80,6 +80,9 @@ pub enum DbError {
     /// The cosmetic is in another gift goal (ADR 0053).
     #[error("the cosmetic is in another gift goal")]
     CosmeticInGoal,
+    /// The standing settings break one of the table's CHECKs (ADR 0070); the constraint's name.
+    #[error("the standing settings are out of range: {0}")]
+    BadStandingSettings(String),
 }
 
 pub type DbResult<T> = Result<T, DbError>;

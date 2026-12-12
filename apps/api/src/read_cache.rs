@@ -125,6 +125,8 @@ pub const GLOBAL_SET_KEY: &str = "set:global";
 pub const COSMETICS_KEY: &str = outbox::COSMETICS_TOPIC;
 /// Not a read-cache entry: the live announcement (`site`), dropped by the same event.
 pub const ANNOUNCEMENT_KEY: &str = "announcement";
+/// Not a read-cache entry: the live standing settings (`standing`, ADR 0070), dropped the same way.
+pub const STANDING_KEY: &str = "standing";
 
 pub fn emote_key(id: Uuid) -> String {
     format!("emote:{}", cyex_tv_db::ids::to_text(id))

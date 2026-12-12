@@ -2,6 +2,7 @@
 // steps, the 100 line, and what each change was. Pure, so it is tested.
 import { count } from '$lib/format';
 import type { KarmaEventKind } from '$lib/gql/graphql';
+import { DEFAULT_RULES, stepFor, type StandingRules } from '$lib/standing/rules';
 
 export type Point = { at: string; points: number };
 export type Box = { width: number; height: number; left: number; right: number; top: number; bottom: number };
@@ -73,14 +74,25 @@ export const KIND_LABEL: Record<KarmaEventKind, string> = {
   IMPORTED: 'Imported',
 };
 
-/** What an approval adds when it makes the streak `streak` (ADR 0041): +1 to the 10th, +2 to the 20th, +3 after. */
-export const step = (streak: number) => (streak <= 10 ? 1 : streak <= 20 ? 2 : 3);
+/** What an approval adds when it makes the streak `streak` (ADR 0041; ADR 0070: by default +1 to the 10th, +2 to the 20th, +3 after). */
+export const step = (streak: number, rules: StandingRules = DEFAULT_RULES) => stepFor(rules, streak);
 
-/** How many approvals in a row, from `streak`, earn `toGo` points (0 when nothing is left to earn). */
-export function approvalsTo(toGo: number, streak: number): number {
+/**
+ * How many approvals in a row, from `streak`, earn `toGo` points (0 when nothing is left to
+ * earn); null when approvals can't get there (rules where they add nothing).
+ */
+export function approvalsTo(toGo: number, streak: number, rules: StandingRules = DEFAULT_RULES): number | null {
   let n = 0;
-  for (let sum = 0, s = streak; sum < toGo; n++) sum += step(++s);
+  for (let sum = 0, s = streak; sum < toGo; n++) {
+    if (n >= 100_000) return null;
+    sum += step(++s, rules);
+  }
   return n;
+}
+
+/** A change's kind as words; the decay names the live number of days. */
+export function kindLabel(kind: KarmaEventKind, rules: StandingRules = DEFAULT_RULES): string {
+  return kind === 'DECAY' ? `No uploads for ${count(rules.decayDays)} ${rules.decayDays === 1 ? 'day' : 'days'}` : KIND_LABEL[kind];
 }
 
 /** A change as text: +3, -10, 0. */

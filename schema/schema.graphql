@@ -4507,6 +4507,12 @@ type Mutation {
 	"""
 	resetAccountKarma(accountId: String!): UploaderKarma!
 	"""
+	Change the upload standing rules for everyone (ADR 0070). Needs `standing.settings`. Every
+	number is checked against its range (`bad_standing_settings` names the field). Audited
+	(`standing.settings_changed`); applies at once. Stored points are never rewritten.
+	"""
+	setStandingSettings(input: StandingSettingsInput!): StandingSettings!
+	"""
 	Turn an account's "Instant approval" on or off (ADR 0041, amendment 2). While on, its
 	uploads are approved instantly whatever its points, and its rating is paused; turned off,
 	the rating resumes where it was (the paused time doesn't count for decay). Needs
@@ -6297,6 +6303,16 @@ type Query {
 	"""
 	accountKarma(accountId: String!): UploaderKarma!
 	"""
+	The upload standing rules everyone is held to now (ADR 0070): the points for instant
+	approval, the floor, what approvals add and what denials, removals and time take. Public;
+	`updatedBy` only for callers with `standing.settings`.
+	"""
+	standingSettings: StandingSettings!
+	"""
+	The default upload standing rules (ADR 0070), for "Reset to defaults". Public.
+	"""
+	standingSettingsDefaults: StandingSettings!
+	"""
 	An account's "Instant approval" flag (ADR 0041, amendment 2; see `setInstantApproval`).
 	Needs `uploads.grant_instant` or `users.karma`.
 	"""
@@ -8006,6 +8022,130 @@ type StaffNote {
 	createdAt: String!
 }
 
+"""
+The numbers of uploader standing (ADR 0041) everyone is held to. Staff with
+`standing.settings` tune them; the defaults are `standingSettingsDefaults`.
+"""
+type StandingSettings {
+	"""
+	Points from which new uploads get their public listing approved on upload.
+	"""
+	threshold: Int!
+	"""
+	The lowest points go.
+	"""
+	floor: Int!
+	"""
+	Decay alone never takes points below this; penalties still go down to `floor`.
+	"""
+	decayFloor: Int!
+	"""
+	What a public listing denied, or an emote unlisted, by staff takes.
+	"""
+	deniedPenalty: Int!
+	"""
+	What an emote deleted or taken down by staff takes.
+	"""
+	removedPenalty: Int!
+	"""
+	What every `decayDays` without an upload or import take.
+	"""
+	decayPoints: Int!
+	decayDays: Int!
+	"""
+	What an imported emote adds.
+	"""
+	importedPoints: Int!
+	"""
+	What an approval adds while the streak is 1 to `step1UpTo`.
+	"""
+	step1Points: Int!
+	step1UpTo: Int!
+	"""
+	What an approval adds while the streak is above `step1UpTo` and up to `step2UpTo`.
+	"""
+	step2Points: Int!
+	step2UpTo: Int!
+	"""
+	What an approval adds while the streak is above `step2UpTo`.
+	"""
+	step3Points: Int!
+	"""
+	The least points that may suggest seasonal links.
+	"""
+	seasonalMinPoints: Int!
+	"""
+	When they were last saved (the migration's time until someone saves). Null for the defaults.
+	"""
+	updatedAt: String
+	"""
+	Who saved them last. Only for callers with `standing.settings`; null otherwise.
+	"""
+	updatedBy: AccountSummary
+}
+
+"""
+What `setStandingSettings` saves: every number at once.
+"""
+input StandingSettingsInput {
+	"""
+	1 to 10000.
+	"""
+	threshold: Int!
+	"""
+	-1000 to 0.
+	"""
+	floor: Int!
+	"""
+	From `floor` to below `threshold`.
+	"""
+	decayFloor: Int!
+	"""
+	0 to 1000.
+	"""
+	deniedPenalty: Int!
+	"""
+	`deniedPenalty` to 1000.
+	"""
+	removedPenalty: Int!
+	"""
+	0 to 1000.
+	"""
+	decayPoints: Int!
+	"""
+	1 to 365.
+	"""
+	decayDays: Int!
+	"""
+	0 to 100.
+	"""
+	importedPoints: Int!
+	"""
+	0 to 100.
+	"""
+	step1Points: Int!
+	"""
+	1 to 9999.
+	"""
+	step1UpTo: Int!
+	"""
+	0 to 100.
+	"""
+	step2Points: Int!
+	"""
+	Above `step1UpTo`, up to 10000.
+	"""
+	step2UpTo: Int!
+	"""
+	0 to 100.
+	"""
+	step3Points: Int!
+	"""
+	From `floor` to `threshold`.
+	"""
+	seasonalMinPoints: Int!
+}
+
 input StartImportInput {
 	provider: ImportProvider!
 	"""
@@ -8800,16 +8940,16 @@ type UploaderKarma {
 	"""
 	streak: Int!
 	"""
-	What the next reviewer-approved upload adds: 1 for the 1st to 10th in a streak, 2 for
-	the 11th to 20th, 3 after that.
+	What the next reviewer-approved upload adds: by default 1 for the 1st to 10th in a
+	streak, 2 for the 11th to 20th, 3 after that (`standingSettings`, ADR 0070).
 	"""
 	nextApprovalAdds: Int!
 	"""
-	Points needed for instant approval (100).
+	Points needed for instant approval (by default 100; `standingSettings`).
 	"""
 	threshold: Int!
 	"""
-	The lowest points can go (-50).
+	The lowest points can go (by default -50; `standingSettings`).
 	"""
 	floor: Int!
 	"""

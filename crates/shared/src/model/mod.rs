@@ -16,6 +16,7 @@ pub use crate::developers::*;
 pub use crate::public_limits::*;
 pub use crate::shop::*;
 pub use crate::site::*;
+pub use crate::standing::*;
 
 /// A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
 /// sign-in only and never has one.
@@ -1680,12 +1681,12 @@ pub struct UploaderKarma {
     pub points: i32,
     /// Reviewer-approved uploads in a row since the last denial, unlisting or removal.
     pub streak: i32,
-    /// What the next reviewer-approved upload adds: 1 for the 1st to 10th in a streak, 2 for
-    /// the 11th to 20th, 3 after that.
+    /// What the next reviewer-approved upload adds: by default 1 for the 1st to 10th in a
+    /// streak, 2 for the 11th to 20th, 3 after that (`standingSettings`, ADR 0070).
     pub next_approval_adds: i32,
-    /// Points needed for instant approval (100).
+    /// Points needed for instant approval (by default 100; `standingSettings`).
     pub threshold: i32,
-    /// The lowest points can go (-50).
+    /// The lowest points can go (by default -50; `standingSettings`).
     pub floor: i32,
     /// New uploads get their public listing approved on upload.
     pub instant_approval: bool,

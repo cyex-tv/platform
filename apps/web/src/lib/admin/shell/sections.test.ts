@@ -24,6 +24,11 @@ describe('admin sections', () => {
     expect(rows(adminRail(only('campaigns.manage'), {}, '/admin'))).toEqual(['/admin', '/admin/campaigns']);
     expect(rows(adminRail(only('codes.manage'), {}, '/admin'))).not.toContain('/admin/campaigns');
   });
+  it('lists Standing under People for standing.settings only', () => {
+    expect(rows(adminRail(only('standing.settings'), {}, '/admin'))).toEqual(['/admin', '/admin/standing']);
+    expect(rows(adminRail(only('users.karma', 'users.karma_reset'), {}, '/admin'))).not.toContain('/admin/standing');
+    expect(SECTIONS.find((g) => g.label === 'People')?.items.map((i) => i.href)).toContain('/admin/standing');
+  });
   it('keeps Overview for everyone and drops empty groups', () => {
     const g = adminRail(only(), {}, '/admin');
     expect(g).toHaveLength(1);

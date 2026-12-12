@@ -3,6 +3,7 @@ import { ME_ID, OTHERS } from './config.mjs';
 import { ALL, MINE, NOW, emote } from './emotes.mjs';
 import { findEmote } from './sets.mjs';
 import { badCursor, pageOf } from './cursor.mjs';
+import { STANDING } from './standing.mjs';
 
 // Names in other scripts the sample uploads take now and then (ADR 0046).
 const NAMES_ELSEWHERE = ['кекВ', 'ضحك', 'смех', 'わらい', 'γέλιο', 'ржака', 'قطة', '웃음', 'ขำ', 'हँसी'];
@@ -263,7 +264,7 @@ export function karmaOf(id) {
   const periods = k.decayFrom ? Math.floor((at - Date.parse(k.decayFrom)) / (30 * DAY)) : 0;
   const points = k.points <= 0 ? k.points : Math.max(0, k.points - 10 * periods);
   const nextDecayAt = k.decayFrom && points > 0 && paused === null ? new Date(Date.parse(k.decayFrom) + (periods + 1) * 30 * DAY).toISOString() : null;
-  return { points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: 100, floor: -50, instantApproval: paused !== null || points >= 100, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
+  return { points, streak: k.streak, nextApprovalAdds: stepFor(k.streak + 1), threshold: STANDING.threshold, floor: STANDING.floor, instantApproval: paused !== null || points >= STANDING.threshold, lastApprovedAt: k.lastApprovedAt, nextDecayAt, paused: paused !== null };
 }
 /** `accountInstantApproval` / `setInstantApproval`'s answer. */
 export const instantFlagOf = (id) => ({ accountId: id, enabled: INSTANT_FLAG.has(id), since: INSTANT_FLAG.get(id)?.since ?? null, by: INSTANT_FLAG.get(id)?.by ?? null });

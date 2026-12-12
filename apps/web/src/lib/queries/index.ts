@@ -40,3 +40,4 @@ export * from './seasonal';
 export * from './deck';
 export * from './set-schedules';
 export * from './modifiers';
+export * from './standing';

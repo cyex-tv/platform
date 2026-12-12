@@ -789,7 +789,7 @@ async fn review(
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     require_any(&mut tx, caller, &[permissions::EMOTES_REVIEW]).await?;
-    review_in(&mut tx, caller, id, to, why.as_deref(), visibility).await?;
+    review_in(state, &mut tx, caller, id, to, why.as_deref(), visibility).await?;
     tx.commit().await.map_err(sqlx_error)?;
 
     let after = row(&mut conn, id).await?.ok_or_else(not_found)?;
@@ -831,7 +831,7 @@ pub async fn review_batch(
             out.failed.push(batch_failure(&raw, &not_found()));
             continue;
         };
-        match review_in(&mut tx, caller, id, to, why.as_deref(), visibility).await {
+        match review_in(state, &mut tx, caller, id, to, why.as_deref(), visibility).await {
             Ok(()) => out.done.push(ids::to_text(id)),
             Err(err) if err.code == "not_pending" || err.code == "not_found" => {
                 out.failed.push(batch_failure(&raw, &err));
@@ -930,6 +930,7 @@ pub(crate) fn batch_failure(id: &str, err: &ApiError) -> BatchFailure {
 /// One verdict inside the caller's transaction: the state, the visibility, its audit row, the
 /// owner's notice and the set events. `not_found` / `not_pending` before anything is written.
 async fn review_in(
+    state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     id: Uuid,
@@ -970,6 +971,7 @@ async fn review_in(
     }
     let after = row(&mut *conn, id).await?.ok_or_else(not_found)?;
     crate::karma::listing_moved(
+        state,
         &mut *conn,
         before.owner,
         id,
@@ -1096,7 +1098,7 @@ pub async fn review_approvals(
             out.failed.push(batch_failure(&raw, &not_found()));
             continue;
         };
-        match approvals_in(&mut tx, caller, id, &verdict).await {
+        match approvals_in(state, &mut tx, caller, id, &verdict).await {
             Ok(()) => out.done.push(ids::to_text(id)),
             Err(err)
                 if err.code == "not_pending"
@@ -1123,6 +1125,7 @@ struct Verdict<'a> {
 /// One emote of [`review_approvals`], inside the caller's transaction. Nothing is written before
 /// every check has passed, so a `not_pending` leaves the batch's other writes alone.
 async fn approvals_in(
+    state: &AppState,
     conn: &mut PgConnection,
     caller: &Caller,
     id: Uuid,
@@ -1198,6 +1201,7 @@ async fn approvals_in(
     }
     let after = row(&mut *conn, id).await?.ok_or_else(not_found)?;
     crate::karma::listing_moved(
+        state,
         &mut *conn,
         before.owner,
         id,
@@ -1497,6 +1501,7 @@ pub async fn update(
     // Staff setting the listing here counts as in review (ADR 0041); a resubmission only makes it
     // pending, which changes nothing.
     crate::karma::listing_moved(
+        state,
         &mut tx,
         before.owner,
         id,
@@ -1702,6 +1707,7 @@ pub async fn set_flags(
     .map_err(db_error)?;
     let after = row(&mut tx, id).await?.ok_or_else(not_found)?;
     crate::karma::listing_moved(
+        state,
         &mut tx,
         before.owner,
         id,
@@ -1777,11 +1783,12 @@ pub async fn delete(state: &AppState, caller: &Caller, id: &str) -> ApiResult<bo
         && !editor_of_owner(&mut tx, caller, found.owner, EditorPermission::EmoteManage).await?
     {
         crate::karma::penalize(
+            state,
             &mut tx,
             found.owner,
             Some(id),
             caller.account_id,
-            crate::karma::REMOVED,
+            crate::karma::Penalty::Removed,
         )
         .await?;
     }

@@ -26,6 +26,7 @@ pub mod shutdown;
 pub mod site;
 #[cfg(feature = "sqlx")]
 mod sql;
+pub mod standing;
 pub mod text;
 pub mod upload;
 pub mod webhooks;
