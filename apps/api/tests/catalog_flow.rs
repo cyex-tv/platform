@@ -1167,16 +1167,24 @@ async fn personal_sets_and_the_chatter_lookup() {
     assert_eq!(r["data"]["deleteSet"], true, "{r}");
     let r = w.gql(Some(&admin), delete, json!({ "id": personal })).await;
     assert_eq!(r["data"]["deleteSet"], true, "{r}");
-    let r = w
-        .gql(
-            None,
-            r#"{ personalSet(platform: TWITCH, id: "501") { id name emotes { name } } }"#,
-            json!({}),
-        )
-        .await;
-    assert_ne!(r["data"]["personalSet"]["id"], json!(personal), "{r}");
-    assert_eq!(r["data"]["personalSet"]["name"], "Personal", "{r}");
-    assert_eq!(r["data"]["personalSet"]["emotes"], json!([]), "{r}");
+    // A fresh, empty "Personal" set takes its place (the chatter lookup skips empty ones).
+    let fresh = {
+        let mut conn = w.db.conn().await;
+        let set = cyex_tv_db::sets::personal_for(&mut conn, alice.id)
+            .await
+            .unwrap()
+            .expect("a new personal set");
+        let members: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM emote_set_members WHERE set_id = $1")
+                .bind(set.id)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        (set.id, set.name, members)
+    };
+    assert_ne!(w.db.public(fresh.0).await, personal);
+    assert_eq!(fresh.1, "Personal");
+    assert_eq!(fresh.2, 0);
     w.db.close().await;
 }
 
