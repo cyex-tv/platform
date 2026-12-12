@@ -884,7 +884,10 @@ async fn import_one(
     {
         return Err(Miss::Skipped(ALREADY.to_owned()));
     }
-    let name = crate::catalog::member_name(c.name.trim())
+    let blocked = crate::name_settings::blocked(state, &mut conn)
+        .await
+        .map_err(|e| internal(&e.message))?;
+    let name = crate::catalog::member_name(c.name.trim(), &blocked)
         .map_err(|e| Miss::Failed(e.message))?
         .to_owned();
     let tags = usable_tags(&c.tags);

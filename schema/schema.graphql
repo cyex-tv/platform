@@ -2393,9 +2393,14 @@ type EmoteChannelUse {
 	setId: String!
 	setName: String!
 	"""
-	What the emote is typed as in that set (its own name unless renamed there).
+	What the emote is typed as in that set (its own name unless renamed there). When it is in
+	the set more than once (ADR 0071), the name of the newest slot.
 	"""
 	alias: String!
+	"""
+	Every name the emote has in that set, oldest first (ADR 0071).
+	"""
+	aliases: [String!]!
 	addedAt: String!
 }
 
@@ -4091,17 +4096,24 @@ type Mutation {
 	"""
 	deleteSet(id: String!): Boolean!
 	"""
-	Add an emote to a set. Personal sets take approved emotes only.
+	Add an emote to a set. Personal sets take approved emotes only. `input.name` adds it under
+	another name (an alias, ADR 0071): the same emote can be in a set several times under
+	different names, each taking a slot. `name_taken` when the name is used by another emote,
+	`already_in_set` when this emote has it already.
 	"""
 	addSetEmote(setId: String!, emoteId: String!, input: AddSetEmoteInput): SetEmote!
 	"""
-	Rename an emote in a set, or change its zero-width flag there.
+	Rename an emote in a set, or change its zero-width flag there. `name` is the name of the
+	slot to change (ADR 0071); without it the emote's only slot in the set, or
+	`member_ambiguous` when it is in the set more than once.
 	"""
-	updateSetEmote(setId: String!, emoteId: String!, input: UpdateSetEmoteInput!): SetEmote!
+	updateSetEmote(setId: String!, emoteId: String!, name: String, input: UpdateSetEmoteInput!): SetEmote!
 	"""
-	Remove an emote from a set.
+	Remove an emote from a set. `name` is the name of the slot to remove (ADR 0071); without it
+	the emote's only slot in the set, or `member_ambiguous` when it is in the set more than
+	once. False when there was no such slot.
 	"""
-	removeSetEmote(setId: String!, emoteId: String!): Boolean!
+	removeSetEmote(setId: String!, emoteId: String!, name: String): Boolean!
 	"""
 	Make someone an editor of a set. Its owner, or their account editors with `EDITORS` and
 	`EMOTES`.
@@ -4512,6 +4524,13 @@ type Mutation {
 	(`standing.settings_changed`); applies at once. Stored points are never rewritten.
 	"""
 	setStandingSettings(input: StandingSettingsInput!): StandingSettings!
+	"""
+	Switch scripts off for new emote names (ADR 0071): `blocked` lists the ids of the scripts
+	to switch off, every other one is on. At least one has to stay on (`bad_name_scripts`).
+	Needs `names.settings`. Names already in use stay. Audited (`names.scripts_changed`);
+	applies at once.
+	"""
+	setNameScripts(blocked: [String!]!): NameRules!
 	"""
 	Turn an account's "Instant approval" on or off (ADR 0041, amendment 2). While on, its
 	uploads are approved instantly whatever its points, and its rating is paused; turned off,
@@ -5101,6 +5120,48 @@ type NameLimits {
 	A badge's tooltip.
 	"""
 	tooltip: TextLimit!
+}
+
+"""
+One script of the emote name rule (ADR 0071) and whether new names may use it.
+"""
+type NameRuleScript {
+	"""
+	Stable id (`latin`, `cyrillic`, ..., `other` for every script without its own entry).
+	"""
+	id: String!
+	"""
+	Its name in English.
+	"""
+	name: String!
+	"""
+	A few letters of it.
+	"""
+	sample: String!
+	"""
+	False when staff switched it off: new names can't use it; names already in use stay.
+	"""
+	enabled: Boolean!
+}
+
+"""
+What emote names may be made of (`nameRules`, ADR 0071): letters of the enabled scripts
+(combining marks right after a letter), decimal digits, and `symbols`. 1 to 100 characters.
+"""
+type NameRules {
+	scripts: [NameRuleScript!]!
+	"""
+	Every symbol a name may use, one after another: ``_-.:;!?'()<>=+*&#^~``.
+	"""
+	symbols: String!
+	"""
+	When staff last changed the scripts; null if never.
+	"""
+	updatedAt: String
+	"""
+	Who did. Only for callers with `names.settings`; null otherwise.
+	"""
+	updatedBy: AccountSummary
 }
 
 """
@@ -6312,6 +6373,11 @@ type Query {
 	The default upload standing rules (ADR 0070), for "Reset to defaults". Public.
 	"""
 	standingSettingsDefaults: StandingSettings!
+	"""
+	What emote names may be made of now (ADR 0071): the scripts (and whether each is on),
+	and the symbols. Public; `updatedBy` only for callers with `names.settings`.
+	"""
+	nameRules: NameRules!
 	"""
 	An account's "Instant approval" flag (ADR 0041, amendment 2; see `setInstantApproval`).
 	Needs `uploads.grant_instant` or `users.karma`.
@@ -7595,8 +7661,10 @@ type SetCapacityRange {
 
 """
 What changed in a set after a version (`setChanges`, `GET /v1/sets/{id}?since=`; ADR 0035).
-Apply `added`, `renamed` and `updated` as upserts by `emote.id`, and `removedIds` as deletes;
-then keep `version`. With `full: true` the change log doesn't reach back to `since` (or
+A set holds slots, each an emote under a name (the same emote can be there under several
+names, ADR 0071). Delete `removedNames`, then apply `added`, `renamed` and `updated` as upserts
+by `name`; then keep `version`. Clients that keep one entry per emote can instead apply them
+by `emote.id` and `removedIds` as deletes, as before. With `full: true` the change log doesn't reach back to `since` (or
 `since` is not a version this set had): replace your copy with `set` instead.
 """
 type SetChanges {
@@ -7634,9 +7702,16 @@ type SetChanges {
 	"""
 	updated: [SetEmote!]!
 	"""
-	Emotes no longer in the set as you see it (removed, taken down, deleted, hidden).
+	Emotes no longer in the set at all as you see it (removed, taken down, deleted, hidden):
+	their last slot went.
 	"""
 	removedIds: [String!]!
+	"""
+	Names no longer in the set as you see it (ADR 0071): a slot removed, renamed away (its old
+	name) or hidden. Clients that keep a set by name drop these before applying `added` and
+	`renamed`; clients that keep it by emote can use `removedIds`.
+	"""
+	removedNames: [String!]!
 }
 
 """

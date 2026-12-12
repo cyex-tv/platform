@@ -46,6 +46,9 @@ pub struct AppState {
     pub announcement: Arc<crate::site::AnnouncementCache>,
     /// The live upload standing settings (`standing`, ADR 0070), kept for `standing::TTL`.
     pub standing: Arc<crate::standing::RulesCache>,
+    /// The scripts switched off for new emote names (`name_settings`, ADR 0071), kept for
+    /// `name_settings::TTL`.
+    pub names: Arc<crate::name_settings::NamesCache>,
     /// Requests per developer API key not yet written (ADR 0033, `developers::Usage::flush`).
     pub key_usage: Arc<crate::developers::Usage>,
     /// Developer API key lookups, found or not (`developers::KeyCache`).
@@ -90,6 +93,7 @@ impl AppState {
             reads: Arc::new(ReadCache::disabled()),
             announcement: Arc::default(),
             standing: Arc::default(),
+            names: Arc::default(),
             key_usage: Arc::default(),
             key_cache: Arc::default(),
             imports: Arc::new(crate::import::Imports::offline()),
@@ -110,6 +114,7 @@ impl AppState {
         let tapped = cache.clone();
         let announcement = self.announcement.clone();
         let standing = self.standing.clone();
+        let names = self.names.clone();
         self.hub
             .tap(Arc::new(move |event: &cyex_tv_db::outbox::Event| {
                 tapped.on_event(event);
@@ -123,6 +128,9 @@ impl AppState {
                     }
                     if keys.iter().any(|k| k == crate::read_cache::STANDING_KEY) {
                         standing.clear();
+                    }
+                    if keys.iter().any(|k| k == crate::read_cache::NAMES_KEY) {
+                        names.clear();
                     }
                 }
             }));
@@ -181,6 +189,8 @@ impl AppState {
                 self.announcement.clear();
             } else if key == crate::read_cache::STANDING_KEY {
                 self.standing.clear();
+            } else if key == crate::read_cache::NAMES_KEY {
+                self.names.clear();
             } else {
                 self.reads.forget(key);
             }

@@ -579,6 +579,22 @@ async fn add_member_once(
         return Err(DbError::SetFull);
     }
 
+    // A slot is named by (set, name) (ADR 0071): the same emote may be in the set again under
+    // another name. The same emote under the same name is "already in the set".
+    let name = new.name.unwrap_or(&emote.name);
+    let holder: Option<Uuid> = sqlx::query_scalar(
+        "SELECT emote_id FROM emote_set_members WHERE set_id = $1 AND name = $2",
+    )
+    .bind(set_id)
+    .bind(name)
+    .fetch_optional(&mut *tx)
+    .await?;
+    match holder {
+        Some(holder) if holder == new.emote_id => return Err(DbError::AlreadyInSet),
+        Some(_) => return Err(DbError::NameTaken),
+        None => {}
+    }
+
     let member = sqlx::query_as(&format!(
         "INSERT INTO emote_set_members (set_id, emote_id, name, zero_width, added_by)
          VALUES ($1, $2, $3, $4, $5)
@@ -586,7 +602,7 @@ async fn add_member_once(
     ))
     .bind(set_id)
     .bind(new.emote_id)
-    .bind(new.name.unwrap_or(&emote.name))
+    .bind(name)
     .bind(new.zero_width.unwrap_or(emote.zero_width))
     .bind(new.added_by)
     .fetch_one(&mut *tx)
@@ -597,32 +613,61 @@ async fn add_member_once(
 
 fn member_conflict(err: sqlx::Error) -> DbError {
     match unique_violation(&err) {
-        Some("emote_set_members_pkey") => DbError::AlreadyInSet,
-        Some("emote_set_members_set_id_name_key") => DbError::NameTaken,
+        // The key is (set_id, name) since ADR 0071.
+        Some("emote_set_members_pkey") => DbError::NameTaken,
         _ => err.into(),
     }
 }
 
-/// Renames an emote in a set, or changes its zero-width flag there. Like every member write, it
-/// locks the set first and then the member row (`add_member`'s order), so two writes of one set
-/// never wait on each other in a circle; tried again on a deadlock (see `retrying!`).
+/// The name of the emote's slot in a set (ADR 0071): `slot` when given and it is a slot of this
+/// emote, else the emote's only slot there. `NotFound` when there is none, `MemberAmbiguous` when
+/// `slot` is missing and the emote is in the set more than once.
+pub async fn slot_name(
+    conn: &mut PgConnection,
+    set_id: Uuid,
+    emote_id: Uuid,
+    slot: Option<&str>,
+) -> DbResult<String> {
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM emote_set_members
+         WHERE set_id = $1 AND emote_id = $2 AND ($3::text IS NULL OR name = $3)
+         ORDER BY added_at, name",
+    )
+    .bind(set_id)
+    .bind(emote_id)
+    .bind(slot)
+    .fetch_all(conn)
+    .await?;
+    match names.as_slice() {
+        [] => Err(DbError::NotFound),
+        [one] => Ok(one.clone()),
+        _ => Err(DbError::MemberAmbiguous),
+    }
+}
+
+/// Renames one slot of an emote in a set, or changes its zero-width flag there (`slot` names it;
+/// see [`slot_name`]). Like every member write, it locks the set first and then the member row
+/// (`add_member`'s order), so two writes of one set never wait on each other in a circle; tried
+/// again on a deadlock (see `retrying!`).
 pub async fn update_member(
     conn: &mut PgConnection,
     set_id: Uuid,
     emote_id: Uuid,
+    slot: Option<&str>,
     name: Option<&str>,
     zero_width: Option<bool>,
 ) -> DbResult<Member> {
     retrying!(conn, |tx| {
         lock_set(&mut *tx, set_id).await?;
+        let current = slot_name(&mut *tx, set_id, emote_id, slot).await?;
         sqlx::query_as(&format!(
             "UPDATE emote_set_members
              SET name = coalesce($3, name), zero_width = coalesce($4, zero_width)
-             WHERE set_id = $1 AND emote_id = $2
+             WHERE set_id = $1 AND name = $2
              RETURNING {MEMBER}"
         ))
         .bind(set_id)
-        .bind(emote_id)
+        .bind(&current)
         .bind(name)
         .bind(zero_width)
         .fetch_optional(&mut *tx)
@@ -632,19 +677,22 @@ pub async fn update_member(
     })
 }
 
-/// Takes an emote out of a set: the set locked first, then the member row (see `update_member`).
+/// Takes one slot of an emote out of a set (`slot` names it; see [`slot_name`]): the set locked
+/// first, then the member row (see `update_member`).
 pub async fn remove_member(
     conn: &mut PgConnection,
     set_id: Uuid,
     emote_id: Uuid,
+    slot: Option<&str>,
 ) -> DbResult<Member> {
     retrying!(conn, |tx| {
         lock_set(&mut *tx, set_id).await?;
+        let current = slot_name(&mut *tx, set_id, emote_id, slot).await?;
         sqlx::query_as(&format!(
-            "DELETE FROM emote_set_members WHERE set_id = $1 AND emote_id = $2 RETURNING {MEMBER}"
+            "DELETE FROM emote_set_members WHERE set_id = $1 AND name = $2 RETURNING {MEMBER}"
         ))
         .bind(set_id)
-        .bind(emote_id)
+        .bind(&current)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(DbError::NotFound)
@@ -654,7 +702,7 @@ pub async fn remove_member(
 /// A set's emotes in the order they were added.
 pub async fn members(conn: &mut PgConnection, set_id: Uuid) -> DbResult<Vec<Member>> {
     Ok(sqlx::query_as(&format!(
-        "SELECT {MEMBER} FROM emote_set_members WHERE set_id = $1 ORDER BY added_at, emote_id"
+        "SELECT {MEMBER} FROM emote_set_members WHERE set_id = $1 ORDER BY added_at, emote_id, name"
     ))
     .bind(set_id)
     .fetch_all(conn)
@@ -722,6 +770,11 @@ pub async fn can_edit(conn: &mut PgConnection, account_id: Uuid, set_id: Uuid) -
 pub struct Change {
     pub version: i64,
     pub emote_id: Option<Uuid>,
+    /// The slot's name in the set (for `renamed`, the new one). Null on rows from before
+    /// ADR 0071 and for `set`.
+    pub name: Option<String>,
+    /// For `renamed`: the slot's name before.
+    pub old_name: Option<String>,
     /// `added`, `removed`, `renamed` (the member's name or zero-width flag in the set), `emote`
     /// (the emote itself, or its file) or `set` (the set's name).
     pub kind: String,
@@ -741,7 +794,7 @@ pub async fn changes_since(
     limit: i64,
 ) -> DbResult<Vec<Change>> {
     Ok(sqlx::query_as(
-        "SELECT version, emote_id, kind FROM emote_set_changes
+        "SELECT version, emote_id, name, old_name, kind FROM emote_set_changes
          WHERE set_id = $1 AND version > $2 AND version <= $3
          ORDER BY version, id
          LIMIT $4",

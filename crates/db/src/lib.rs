@@ -33,6 +33,7 @@ pub mod imports;
 pub mod jobs;
 pub mod karma;
 pub mod keyset;
+pub mod name_settings;
 pub mod notifications;
 pub mod oauth_states;
 pub mod outbox;

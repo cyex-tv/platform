@@ -40,6 +40,7 @@ pub mod limits;
 pub mod merge;
 pub mod meta;
 pub mod moderation;
+pub mod name_settings;
 pub mod paddle;
 pub mod paging;
 pub mod personal;

@@ -49,6 +49,7 @@ pub async fn set_changes(
         renamed: Vec::new(),
         updated: Vec::new(),
         removed_ids: Vec::new(),
+        removed_names: Vec::new(),
     };
     if !reachable || changes.len() as i64 > SET_CHANGES_MAX {
         let built = views::set(&mut tx, &set, &viewer, &state.cdn_url)
@@ -59,29 +60,53 @@ pub async fn set_changes(
         answer.set = Some(built);
         return Ok(Some(answer));
     }
-    // Each touched emote once, with every kind of change it had, in the order first touched.
+    // Each touched emote once, in the order first touched; the kinds of change each slot had
+    // (by emote and name, ADR 0071); rows from before slots had names apply to every slot of
+    // their emote. Every name a change row mentions may have left the set.
     let mut touched: Vec<Uuid> = Vec::new();
-    let mut kinds: HashMap<Uuid, HashSet<String>> = HashMap::new();
+    let mut slot_kinds: HashMap<(Uuid, String), HashSet<String>> = HashMap::new();
+    let mut emote_kinds: HashMap<Uuid, HashSet<String>> = HashMap::new();
+    let mut names: Vec<String> = Vec::new();
     for change in changes {
-        if let Some(emote) = change.emote_id {
-            if !kinds.contains_key(&emote) {
-                touched.push(emote);
-            }
-            kinds.entry(emote).or_default().insert(change.kind);
+        let Some(emote) = change.emote_id else {
+            continue;
+        };
+        if !touched.contains(&emote) {
+            touched.push(emote);
         }
+        for name in [&change.name, &change.old_name].into_iter().flatten() {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        match change.name {
+            Some(name) => slot_kinds
+                .entry((emote, name))
+                .or_default()
+                .insert(change.kind),
+            None => emote_kinds.entry(emote).or_default().insert(change.kind),
+        };
     }
     let present = views::set_members_among(&mut tx, &set, &viewer, &state.cdn_url, &touched)
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(sqlx_error)?;
     let mut still: HashSet<Uuid> = HashSet::new();
+    let mut still_names: HashSet<String> = HashSet::new();
     for member in present {
         let Some(emote) = ids::from_text(&member.emote.id) else {
             continue;
         };
         still.insert(emote);
-        let had = kinds.get(&emote);
-        let has = |k: &str| had.is_some_and(|h| h.contains(k));
+        still_names.insert(member.name.clone());
+        let slot = slot_kinds.get(&(emote, member.name.clone()));
+        let all = emote_kinds.get(&emote);
+        let has =
+            |k: &str| slot.is_some_and(|h| h.contains(k)) || all.is_some_and(|h| h.contains(k));
+        if slot.is_none() && all.is_none() {
+            // Another slot of a touched emote: unchanged.
+            continue;
+        }
         if has("added") || has("removed") {
             answer.added.push(member);
         } else if has("renamed") {
@@ -94,6 +119,10 @@ pub async fn set_changes(
         .iter()
         .filter(|e| !still.contains(e))
         .map(|e| ids::to_text(*e))
+        .collect();
+    answer.removed_names = names
+        .into_iter()
+        .filter(|n| !still_names.contains(n))
         .collect();
     Ok(Some(answer))
 }
