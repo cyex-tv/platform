@@ -1846,6 +1846,25 @@ async fn every_site_operation() {
         json!({ "reasons": ["Blurry", "Not an emote"] }),
     )
     .await;
+    let data = c.op(As::Nobody, "StandingRules", json!({})).await;
+    c.check(
+        data["standingSettings"]["threshold"] == 100,
+        format!("StandingRules: {data}"),
+    );
+    let data = c.op(os, "StandingSettings", json!({})).await;
+    let defaults = data["standingSettingsDefaults"].clone();
+    c.check(
+        defaults["threshold"] == 100,
+        format!("StandingSettings: {data}"),
+    );
+    // Saving the defaults again changes nothing, so later operations keep today's numbers.
+    let data = c
+        .op(os, "SetStandingSettings", json!({ "input": defaults }))
+        .await;
+    c.check(
+        data["setStandingSettings"]["threshold"] == 100,
+        format!("SetStandingSettings: {data}"),
+    );
     let e_report2 = emote(&w, &t, "covWorse", EmoteState::Approved).await;
     let report2 = c
         .id(
