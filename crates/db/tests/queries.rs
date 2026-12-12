@@ -2420,6 +2420,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "who last changed the ready reject reasons",
         ),
         (
+            "standing_settings",
+            "updated_by",
+            "who last changed the upload standing settings",
+        ),
+        (
             "emote_transfer_requests",
             "resolved_by",
             "who answered a request",
