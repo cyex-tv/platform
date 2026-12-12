@@ -3319,6 +3319,8 @@
           "capacity_too_low",
           "capacity_over_limit",
           "bad_capacity",
+          "member_ambiguous",
+          "name_script_off",
           "name_taken",
           "already_in_set",
           "set_in_use",
@@ -3456,6 +3458,7 @@
           "bad_rule",
           "rule_in_use",
           "bad_permissions",
+          "bad_name_scripts",
           "bad_standing_settings",
           "unknown_permission",
           "role_name_taken",
@@ -4014,6 +4017,18 @@
             "group": "Sets",
             "meaning": "Capacity isn't a valid number.",
             "when": "Capacity must be a whole number from 1 to 1.000.000."
+          },
+          {
+            "code": "member_ambiguous",
+            "group": "Sets",
+            "meaning": "The emote is in the set more than once.",
+            "when": "Renaming or removing an emote that is in the set under several names without naming the slot (ADR 0071)."
+          },
+          {
+            "code": "name_script_off",
+            "group": "General",
+            "meaning": "Names in that script are switched off.",
+            "when": "A new emote name (upload, rename, alias or import) uses a script staff switched off for now (ADR 0071)."
           },
           {
             "code": "name_taken",
@@ -4836,6 +4851,12 @@
             "group": "Admin",
             "meaning": "Conflicting permissions in the list.",
             "when": "A role allows and denies the same permission."
+          },
+          {
+            "code": "bad_name_scripts",
+            "group": "Admin",
+            "meaning": "Those scripts can't be switched off.",
+            "when": "An unknown script id, or switching every script off (ADR 0071)."
           },
           {
             "code": "bad_standing_settings",
@@ -5871,7 +5892,7 @@
       },
       "SetChanges": {
         "type": "object",
-        "description": "What changed in a set after a version (`setChanges`, `GET /v1/sets/{id}?since=`; ADR 0035).\nApply `added`, `renamed` and `updated` as upserts by `emote.id`, and `removedIds` as deletes;\nthen keep `version`. With `full: true` the change log doesn't reach back to `since` (or\n`since` is not a version this set had): replace your copy with `set` instead.",
+        "description": "What changed in a set after a version (`setChanges`, `GET /v1/sets/{id}?since=`; ADR 0035).\nA set holds slots, each an emote under a name (the same emote can be there under several\nnames, ADR 0071). Delete `removedNames`, then apply `added`, `renamed` and `updated` as upserts\nby `name`; then keep `version`. Clients that keep one entry per emote can instead apply them\nby `emote.id` and `removedIds` as deletes, as before. With `full: true` the change log doesn't reach back to `since` (or\n`since` is not a version this set had): replace your copy with `set` instead.",
         "required": [
           "id",
           "version",
@@ -5907,7 +5928,14 @@
             "items": {
               "type": "string"
             },
-            "description": "Emotes no longer in the set as you see it (removed, taken down, deleted, hidden)."
+            "description": "Emotes no longer in the set at all as you see it (removed, taken down, deleted, hidden):\ntheir last slot went."
+          },
+          "removed_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names no longer in the set as you see it (ADR 0071): a slot removed, renamed away (its old\nname) or hidden. Clients that keep a set by name drop these before applying `added` and\n`renamed`; clients that keep it by emote can use `removedIds`."
           },
           "renamed": {
             "type": "array",

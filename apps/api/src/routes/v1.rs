@@ -1644,6 +1644,7 @@ mod tests {
             renamed: Vec::new(),
             updated: Vec::new(),
             removed_ids: Vec::new(),
+            removed_names: Vec::new(),
         };
         // Nothing new, one change, and a client a few versions behind.
         assert!(is_kept_delta(&delta(41, 41, false)));

@@ -34,7 +34,7 @@
   let result = $state<{ text: string; after: string } | null>(null);
   const said = $derived(result && result.after === ids.join() ? result.text : '');
   const set = $derived(addTarget.current);
-  const preview = $derived(set ? plan(ids, set.held, set.capacity - set.held.size) : null);
+  const preview = $derived(set ? plan(ids, set.held, set.capacity - set.slots.size) : null);
   const addNow = $derived(addState(ids.length, preview));
 
   $effect(() => {
@@ -56,7 +56,7 @@
         sent.push(id);
       } catch (e) {
         const code = e instanceof ApiError ? e.code : '';
-        if (code === 'name_taken') taken += 1;
+        if (code === 'name_taken' || code === 'already_in_set') taken += 1;
         else if (code === 'set_full') overflow += p.add.length - i;
         else failed += 1;
         if (code === 'set_full') break;

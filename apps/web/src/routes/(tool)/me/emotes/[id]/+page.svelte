@@ -15,7 +15,9 @@
   import { editorOf, type Grant } from '$lib/profile/data.svelte';
   import { emoteCan } from '$lib/tool/editors';
   import { sectionHref } from '$lib/profile/rows';
-  import { TAG_MAX, cleanTag, nameProblem, tagsProblem } from '$lib/rules';
+  import { TAG_MAX, cleanTag, tagsProblem } from '$lib/rules';
+  import { liveNameProblem } from '$lib/name-rules.svelte';
+  import { isNameClash, openAddAs, slotProblem } from '$lib/sets/add-as.svelte';
   import RetryNote from '$lib/components/RetryNote.svelte';
   import { quiet } from '$lib/quiet';
   import TagInput from '$lib/components/TagInput.svelte';
@@ -42,7 +44,8 @@
 
   let emote = $state<EmoteFieldsFragment | null>(null);
   let slow = $state(false);
-  let sets = $state<{ id: string; name: string; kind: string }[]>([]);
+  /** Your sets, each with the names this emote has in it (none, one, or several aliases). */
+  let sets = $state<{ id: string; name: string; kind: string; names: string[]; all: Set<string> }[]>([]);
   let target = $state('');
 
   let name = $state('');
@@ -55,7 +58,8 @@
   /** Sets this emote was added to here: they stay in the list, marked, so the picker doesn't jump to another set. */
   let addedTo = $state(new Set<string>());
   let grants = $state<readonly Grant[] | null>(null);
-  const nameError = $derived(nameProblem(name));
+  // Only a changed name is held to the live rules (a switched-off script blocks new names only).
+  const nameError = $derived(name.trim() === (emote?.name ?? '') ? null : liveNameProblem(name));
   const tagError = $derived(tagsProblem(tags));
   const mine = $derived(emote?.owner?.id === session.me?.id);
   // Editors of the owner's account with Manage on every set edit and delete as the owner does
@@ -128,9 +132,11 @@
     setsFailed = false;
     void quiet(
       gql(MY_SETS, {}).then((r) => {
-        sets = r.mySets.filter((s) => s.kind !== 'GLOBAL' && !s.emotes.some((m) => m.emote.id === id));
+        sets = r.mySets
+          .filter((s) => s.kind !== 'GLOBAL')
+          .map((s) => ({ id: s.id, name: s.name, kind: s.kind, names: s.emotes.filter((m) => m.emote.id === id).map((m) => m.name), all: new Set(s.emotes.map((m) => m.name)) }));
         addedTo = new Set();
-        target = (sets.find((s) => !blocked(s.kind)) ?? sets[0])?.id ?? '';
+        target = (sets.find((s) => !blocked(s.kind) && !s.names.length) ?? sets.find((s) => !blocked(s.kind)) ?? sets[0])?.id ?? '';
       }),
       'your sets',
       () => (setsFailed = true),
@@ -176,28 +182,45 @@
   const blocked = (kind: string) => (kind === 'PERSONAL' ? personalBlock(emote?.approvals) : null);
   // One short line per set: its name, its kind unless the name already says it ("Personal"), and
   // why it can't take the emote in two words (a hint under the picker says the rest).
-  function optionLabel(s: { id: string; name: string; kind: string }): string {
+  function optionLabel(s: { id: string; name: string; kind: string; names: string[] }): string {
     const kind = s.kind === 'PERSONAL' ? 'personal' : 'channel';
     const name = iso(s.name);
     const base = s.name.trim().toLowerCase() === kind ? name : `${name} (${kind})`;
     if (addedTo.has(s.id)) return `${base} · added`;
+    if (s.names.length) return `${base} · in set as ${s.names.map((n) => iso(n)).join(', ')}`;
     if (!blocked(s.kind)) return base;
     return `${base} · ${emote?.approvals?.personalUse === 'DENIED' ? 'not approved' : 'awaiting approval'}`;
   }
+  const chosen = $derived(sets.find((s) => s.id === target));
+  /** The quick add (under the emote's own name) can't go in: added here, in the set already, or not approved for it. */
+  const quickOff = $derived(!chosen || addedTo.has(chosen.id) || chosen.names.length > 0 || !!blocked(chosen.kind));
+  function slotAdded(setId: string, as: string) {
+    sets = sets.map((s) => (s.id === setId ? { ...s, names: [...s.names, as], all: new Set([...s.all, as]) } : s));
+    addedTo = new Set([...addedTo, setId]);
+  }
   async function addTo() {
-    if (!emote || !target || adding || addedTo.has(target) || blocked(sets.find((s) => s.id === target)?.kind ?? '')) return;
+    if (!emote || !target || adding || quickOff) return;
     adding = true;
+    const setId = target;
     try {
-      await gql(ADD_SET_EMOTE, { setId: target, emoteId: emote.id });
-      const set = sets.find((s) => s.id === target);
+      const r = await gql(ADD_SET_EMOTE, { setId, emoteId: emote.id });
+      const set = sets.find((s) => s.id === setId);
       notify(`Added to ${set ? iso(set.name) : 'the set'}.`);
-      addedTo = new Set([...addedTo, target]);
+      slotAdded(setId, r.addSetEmote.name);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
-      else fail(err);
+      else if (isNameClash(err)) {
+        notify(slotProblem(err, iso(emote.name)), true, { ms: 8000, action: { label: 'Add under another name', run: () => addAsTo(setId) } });
+      } else fail(err);
     } finally {
       adding = false;
     }
+  }
+  /** "Add as…": the emote under a name of your own, also in a set that holds it already. */
+  function addAsTo(setId = target) {
+    const set = sets.find((s) => s.id === setId);
+    if (!emote || !set || blocked(set.kind)) return;
+    openAddAs({ setId, setLabel: iso(set.name), emote: { id: emote.id, name: emote.name }, start: emote.name, names: set.all, onadded: (as) => slotAdded(setId, as) });
   }
   const one = $derived(emote ? size(emote) : { width: 0, height: 0 });
   const files = $derived(emote ? scaleFiles(emote.files) : []);
@@ -231,15 +254,17 @@
         {#if sets.length}
           <div class="add">
             <select class="ui-input" bind:value={target} aria-label="Set">
-              {#each sets as s}<option value={s.id} disabled={!!blocked(s.kind) || addedTo.has(s.id)}>{optionLabel(s)}</option>{/each}
+              {#each sets as s}<option value={s.id} disabled={!!blocked(s.kind)}>{optionLabel(s)}</option>{/each}
             </select>
-            <button class="ui-btn secondary" type="button" disabled={adding || addedTo.has(target) || !!blocked(sets.find((s) => s.id === target)?.kind ?? '')} onclick={addTo}>Add</button>
+            <button class="ui-btn secondary" type="button" disabled={adding || quickOff} onclick={addTo}>Add</button>
+            <button class="ui-btn secondary" type="button" disabled={adding || !chosen || !!blocked(chosen.kind)} onclick={() => addAsTo()}>Add as…</button>
           </div>
+          <p class="pb-hint">Add as… puts it in under a name of your own; a set can hold it several times under different names.</p>
           {#if sets.some((s) => blocked(s.kind))}<p class="pb-hint">Personal sets take it once it’s approved for personal use.</p>{/if}
         {:else if setsFailed}
           <RetryNote onretry={loadSets}>Couldn’t load your sets.</RetryNote>
         {:else}
-          <p class="pb-hint">Already in all your sets, or you don’t have any sets yet.</p>
+          <p class="pb-hint">You don’t have any sets yet.</p>
         {/if}
       </PanelBlock>
     {/if}
@@ -360,7 +385,7 @@
   .err { margin: 6px 0 0; }
   .flags { padding: 4px 0 0; }
   .save { margin-top: 12px; }
-  .add { display: flex; gap: 8px; }
-  .add select { flex: 1; min-width: 0; }
+  .add { display: flex; flex-wrap: wrap; gap: 8px; }
+  .add select { flex: 1 1 140px; min-width: 0; }
   @media (max-width: 639.98px) { .name-in { width: 100%; } }
 </style>

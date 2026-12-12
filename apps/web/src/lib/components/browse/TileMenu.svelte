@@ -22,7 +22,7 @@
   import Icon from '../Icon.svelte';
   import type { CardEmote } from '../EmoteTile.svelte';
   import { FILTER_FROM, filterGroups, groupSets } from './set-filter';
-  import { target as store, setLabel, type SetItem, type TargetSet } from './target.svelte';
+  import { target as store, setLabel, slotsOf, type SetItem, type TargetSet } from './target.svelte';
   import type { MenuExtras } from './menu-extras.svelte';
   import { gql } from '$lib/api';
   import { DELETE_EMOTE } from '$lib/queries';
@@ -78,6 +78,15 @@
     onclose(true);
     void store.put(s, items);
   }
+  /** "Add as…": the one emote under a name of your own (also when the set holds it already). */
+  function putAs(s: TargetSet) {
+    if (!one) return;
+    const item = asItems([one])[0];
+    onclose(false);
+    store.addAs(s, { ...item, name: one.name });
+  }
+  /** "In set as NAME", or the names when it is there more than once. */
+  const asText = (s: TargetSet) => (one ? slotsOf(s, one.id).map((n) => clean(n)).join(', ') : '');
   function takeOut(s: TargetSet, which: string[]) {
     onclose(true);
     void store.take(s, which);
@@ -106,9 +115,10 @@
 
   function removeHere() {
     const which = ids;
+    const tiles = emotes;
     const run = here?.remove;
     onclose(true);
-    void run?.(which);
+    void run?.(which, tiles);
   }
 
   const canDelete = $derived(!!one && !!session.me && !!deletable?.(one));
@@ -218,7 +228,7 @@
     }
   }
 
-  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (s.held.size / s.capacity) * 100) : 0);
+  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (s.slots.size / s.capacity) * 100) : 0);
 </script>
 
 <svelte:window onscroll={() => onclose(false)} onresize={() => onclose(false)} onblur={() => onclose(false)} />
@@ -257,11 +267,12 @@
         <p class="grp" role="presentation"><bdi>{g.label}</bdi>{#if g.key !== 'mine'}<span>{' · editor'}</span>{/if}</p>
         {#each g.sets as s (s.id)}
           {@const all = ids.every((id) => s.held.has(id))}
-          <button role="menuitem" class="ui-menu-item item set" type="button" tabindex="-1" aria-disabled={all} onclick={() => !all && putIn(s, emotes)}>
+          <!-- One emote a set holds already: still offered, under another name ("Add as…"). -->
+          <button role="menuitem" class="ui-menu-item item set" type="button" tabindex="-1" aria-disabled={all && !one} onclick={() => (all ? one && putAs(s) : putIn(s, emotes))}>
             <Icon name={all ? 'check' : 'folder'} size={14} />
-            <span class="lbl"><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live">Live</span>{/if}</span>
-            <span class="fill" aria-hidden="true"><span class="meter" class:full={s.held.size >= s.capacity}><i style:width="{pct(s)}%"></i></span>{count(s.held.size)}/{count(s.capacity)}</span>
-            <span class="sr-only">, {count(s.held.size)} of {count(s.capacity)} used{all ? ', already holds it' : ''}</span>
+            <span class="lbl"><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live">Live</span>{/if}{#if all && one}<span class="as">as <bdi>{asText(s)}</bdi></span>{/if}</span>
+            <span class="fill" aria-hidden="true"><span class="meter" class:full={s.slots.size >= s.capacity}><i style:width="{pct(s)}%"></i></span>{count(s.slots.size)}/{count(s.capacity)}</span>
+            <span class="sr-only">, {count(s.slots.size)} of {count(s.capacity)} used{all ? (one ? ', already holds it; add under another name' : ', already holds it') : ''}</span>
           </button>
         {/each}
       {:else}
@@ -285,6 +296,11 @@
       {#if notInTarget.length}
         <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => putIn(set, emotes.filter((e) => notInTarget.includes(e.id)))}>
           <Icon name="plus" size={14} /><span class="lbl">Add {one ? '' : `${count(notInTarget.length)} `}to <bdi>{setLabel(set)}</bdi></span>
+        </button>
+      {/if}
+      {#if one}
+        <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => putAs(set)}>
+          <Icon name="pencil" size={14} /><span class="lbl">Add to <bdi>{setLabel(set)}</bdi> as…</span>
         </button>
       {/if}
       {#if inTarget.length && set.id !== here?.id}
@@ -367,6 +383,7 @@
   .grp span { font-weight: 400; color: var(--dim); }
   .set .lbl { display: flex; align-items: center; gap: 6px; }
   .set .lbl bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .as { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-fine); color: var(--dim); }
   .live { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
   .fill { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-fine); color: var(--dim); font-variant-numeric: tabular-nums; }
   .meter { width: 36px; height: 3px; border-radius: var(--radius-sm); background: var(--border); overflow: hidden; }

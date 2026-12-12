@@ -970,8 +970,12 @@ pub struct EmoteChannelUse {
     pub channel: Channel,
     pub set_id: String,
     pub set_name: String,
-    /// What the emote is typed as in that set (its own name unless renamed there).
+    /// What the emote is typed as in that set (its own name unless renamed there). When it is in
+    /// the set more than once (ADR 0071), the name of the newest slot.
     pub alias: String,
+    /// Every name the emote has in that set, oldest first (ADR 0071).
+    #[serde(default)]
+    pub aliases: Vec<String>,
     pub added_at: String,
 }
 
@@ -1256,8 +1260,10 @@ pub struct EmoteSet {
 }
 
 /// What changed in a set after a version (`setChanges`, `GET /v1/sets/{id}?since=`; ADR 0035).
-/// Apply `added`, `renamed` and `updated` as upserts by `emote.id`, and `removedIds` as deletes;
-/// then keep `version`. With `full: true` the change log doesn't reach back to `since` (or
+/// A set holds slots, each an emote under a name (the same emote can be there under several
+/// names, ADR 0071). Delete `removedNames`, then apply `added`, `renamed` and `updated` as upserts
+/// by `name`; then keep `version`. Clients that keep one entry per emote can instead apply them
+/// by `emote.id` and `removedIds` as deletes, as before. With `full: true` the change log doesn't reach back to `since` (or
 /// `since` is not a version this set had): replace your copy with `set` instead.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
@@ -1279,8 +1285,42 @@ pub struct SetChanges {
     pub renamed: Vec<SetEmote>,
     /// Members whose emote changed (its files, flags, state or own name).
     pub updated: Vec<SetEmote>,
-    /// Emotes no longer in the set as you see it (removed, taken down, deleted, hidden).
+    /// Emotes no longer in the set at all as you see it (removed, taken down, deleted, hidden):
+    /// their last slot went.
     pub removed_ids: Vec<String>,
+    /// Names no longer in the set as you see it (ADR 0071): a slot removed, renamed away (its old
+    /// name) or hidden. Clients that keep a set by name drop these before applying `added` and
+    /// `renamed`; clients that keep it by emote can use `removedIds`.
+    #[serde(default)]
+    pub removed_names: Vec<String>,
+}
+
+/// One script of the emote name rule (ADR 0071) and whether new names may use it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct NameRuleScript {
+    /// Stable id (`latin`, `cyrillic`, ..., `other` for every script without its own entry).
+    pub id: String,
+    /// Its name in English.
+    pub name: String,
+    /// A few letters of it.
+    pub sample: String,
+    /// False when staff switched it off: new names can't use it; names already in use stay.
+    pub enabled: bool,
+}
+
+/// What emote names may be made of (`nameRules`, ADR 0071): letters of the enabled scripts
+/// (combining marks right after a letter), decimal digits, and `symbols`. 1 to 100 characters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct NameRules {
+    pub scripts: Vec<NameRuleScript>,
+    /// Every symbol a name may use, one after another: ``_-.:;!?'()<>=+*&#^~``.
+    pub symbols: String,
+    /// When staff last changed the scripts; null if never.
+    pub updated_at: Option<String>,
+    /// Who did. Only for callers with `names.settings`; null otherwise.
+    pub updated_by: Option<AccountSummary>,
 }
 
 /// What you may set a set's capacity to (`setCapacityRange`; ADR 0017, amendment 2026/11/22).

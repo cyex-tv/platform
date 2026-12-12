@@ -447,16 +447,18 @@ pub async fn set_members_among(
         .collect())
 }
 
-/// One member as `SetEmote`, for the answer to a set edit (the editor sees pending emotes).
+/// One slot (by its name in the set) as `SetEmote`, for the answer to a set edit (the editor
+/// sees pending emotes).
 pub async fn member(
     conn: &mut PgConnection,
     set_id: Uuid,
-    emote_id: Uuid,
+    name: &str,
     cdn_url: &str,
 ) -> DbResult<Option<SetEmote>> {
-    let Some(row) = reads::member(conn, set_id, emote_id).await? else {
+    let Some(row) = reads::member(conn, set_id, name).await? else {
         return Ok(None);
     };
+    let emote_id = row.emote_id;
     let tags = reads::tags(conn, &[emote_id]).await?;
     let owners: Vec<Uuid> = [row.emote_owner, row.added_by]
         .into_iter()

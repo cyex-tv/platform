@@ -18,24 +18,119 @@ export const UPLOAD_FORMATS = 'PNG, APNG, GIF, WebP, or JPEG';
 export const TAG_MAX = 10;
 export const TAG_LENGTH = 32;
 
-/** An emote name's problem, or null when it's fine: 1 to 100 characters, no spaces. */
-export function nameProblem(raw: string): string | null {
+/** The symbols an emote name may use besides letters and digits, as the API's name rule. */
+export const NAME_SYMBOLS = "_-.:;!?'()<>=+*&#^~";
+/** The API's words for a name's length and characters. */
+export const NAME_LENGTH_MESSAGE = 'Emote names must be 1 to 100 characters.';
+export const NAME_CHARS_MESSAGE = `Names can use letters, digits and ${[...NAME_SYMBOLS].join(' ')}.`;
+
+/**
+ * The scripts staff can switch on and off, by the API's ids, each with its Unicode script. The
+ * "other" entry stands for every real script without its own entry.
+ */
+const SCRIPT_TESTS: readonly (readonly [string, RegExp, RegExp])[] = (
+  [
+    ['latin', 'Latin'],
+    ['cyrillic', 'Cyrillic'],
+    ['greek', 'Greek'],
+    ['armenian', 'Armenian'],
+    ['georgian', 'Georgian'],
+    ['hebrew', 'Hebrew'],
+    ['arabic', 'Arabic'],
+    ['syriac', 'Syriac'],
+    ['thaana', 'Thaana'],
+    ['devanagari', 'Devanagari'],
+    ['bengali', 'Bengali'],
+    ['gurmukhi', 'Gurmukhi'],
+    ['gujarati', 'Gujarati'],
+    ['oriya', 'Oriya'],
+    ['tamil', 'Tamil'],
+    ['telugu', 'Telugu'],
+    ['kannada', 'Kannada'],
+    ['malayalam', 'Malayalam'],
+    ['sinhala', 'Sinhala'],
+    ['thai', 'Thai'],
+    ['lao', 'Lao'],
+    ['tibetan', 'Tibetan'],
+    ['myanmar', 'Myanmar'],
+    ['khmer', 'Khmer'],
+    ['ethiopic', 'Ethiopic'],
+    ['mongolian', 'Mongolian'],
+    ['han', 'Han'],
+    ['hiragana', 'Hiragana'],
+    ['katakana', 'Katakana'],
+    ['bopomofo', 'Bopomofo'],
+    ['hangul', 'Hangul'],
+  ] as const
+).map(([id, script]) => [id, new RegExp(`^\\p{Script=${script}}$`, 'u'), new RegExp(`^\\p{Script_Extensions=${script}}$`, 'u')] as const);
+
+const COMMON_OR_INHERITED = /^[\p{Script=Common}\p{Script=Inherited}]$/u;
+/** Script_Extensions naming no real script: only Common, or only Inherited. */
+const NO_REAL_SCRIPT = /^[\p{Script_Extensions=Common}\p{Script_Extensions=Inherited}]$/u;
+const LETTER = /^\p{L}$/u;
+const MARK = /^\p{M}$/u;
+const DIGIT = /^\p{Nd}$/u;
+
+/**
+ * The toggle entries a character belongs to, by its script (or, for a Common or Inherited one, its
+ * Script_Extensions): none for a character without a real script (ASCII digits, most marks), "other"
+ * for a real script without its own entry.
+ */
+export function nameScriptsOf(ch: string): string[] {
+  if (COMMON_OR_INHERITED.test(ch)) {
+    if (NO_REAL_SCRIPT.test(ch)) return [];
+    const ids = SCRIPT_TESTS.filter(([, , scx]) => scx.test(ch)).map(([id]) => id);
+    return ids.length ? ids : ['other'];
+  }
+  const own = SCRIPT_TESTS.find(([, sc]) => sc.test(ch));
+  return [own ? own[0] : 'other'];
+}
+
+/** The live name rules, as the `nameRules` query answers them: which scripts are on. */
+export type NameRulesLike = { scripts: readonly { id: string; name: string; enabled: boolean }[] };
+
+/**
+ * An emote name's problem, or null when it's fine, as the API checks it: 1 to 100 characters;
+ * letters of any script, decimal digits, combining marks right after a letter (or after such a
+ * mark) and the symbols in `NAME_SYMBOLS`; and no script staff switched off (`rules`, from
+ * `nameRules`; none off when left out). A character with several scripts is refused only when all
+ * of them are off.
+ */
+export function nameProblem(raw: string, rules?: NameRulesLike | null): string | null {
   const name = raw.trim();
-  const length = [...name].length;
-  if (length === 0) return 'Enter a name.';
-  if (length > 100) return 'Up to 100 characters.';
-  if (/[\s\p{Cc}]/u.test(name)) return 'Names can’t contain spaces.';
+  const chars = [...name];
+  if (chars.length === 0) return 'Enter a name.';
+  if (chars.length > 100) return NAME_LENGTH_MESSAGE;
+  let afterLetter = false;
+  for (const ch of chars) {
+    if (LETTER.test(ch)) {
+      if (COMMON_OR_INHERITED.test(ch) && NO_REAL_SCRIPT.test(ch)) return NAME_CHARS_MESSAGE;
+      afterLetter = true;
+    } else if (MARK.test(ch)) {
+      if (!afterLetter) return NAME_CHARS_MESSAGE;
+    } else if (DIGIT.test(ch) || NAME_SYMBOLS.includes(ch)) {
+      afterLetter = false;
+    } else {
+      return NAME_CHARS_MESSAGE;
+    }
+  }
+  const off = new Map((rules?.scripts ?? []).filter((s) => !s.enabled).map((s) => [s.id, s.name]));
+  if (off.size === 0) return null;
+  for (const ch of chars) {
+    const ids = nameScriptsOf(ch);
+    if (ids.length > 0 && ids.every((id) => off.has(id))) return `Names in ${off.get(ids[0])} are switched off for now.`;
+  }
   return null;
 }
 
 /**
- * A name made from a file's name, for the upload form: no extension, no spaces or control
- * characters between words (they join, "cat jam.gif" is "catjam"), at most 100 characters. Empty
+ * A name made from a file's name, for the upload form: no extension, no spaces or other characters
+ * a name can't use (the rest joins, "cat jam.gif" is "catjam"), at most 100 characters. Empty
  * when nothing usable is left.
  */
 export function nameFromFile(file: string): string {
   const base = file.replace(/\.[^.]+$/, '');
-  return [...base.replace(/[\s\p{Cc}]+/gu, '')].slice(0, 100).join('');
+  return [...base.replace(/[^\p{L}\p{M}\p{Nd}_\-.:;!?'()<>=+*&#^~]+/gu, '')].slice(0, 100).join('');
 }
 
 /**

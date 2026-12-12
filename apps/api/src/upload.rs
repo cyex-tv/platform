@@ -675,7 +675,8 @@ pub(crate) async fn deny_wide_personal(
 }
 
 pub async fn upload(state: &AppState, caller: &Caller, input: Upload) -> ApiResult<Emote> {
-    let name = member_name(input.name.trim())?.to_owned();
+    let blocked = crate::name_settings::blocked_now(state).await?;
+    let name = member_name(input.name.trim(), &blocked)?.to_owned();
     let tags = clean_tags(&input.tags)?;
     let Some(store) = state.store.clone() else {
         return Err(ApiError::unavailable("Uploads aren't available right now."));

@@ -119,6 +119,7 @@ pub async fn emote_channel_uses(
                     .unwrap_or_default(),
                 set_name: u.set_name,
                 alias: u.alias,
+                aliases: u.aliases,
                 added_at: views::time(u.added_at),
             })
         })

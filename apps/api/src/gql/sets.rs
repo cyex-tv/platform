@@ -226,7 +226,10 @@ impl SetMutation {
             .map_err(api_error)
     }
 
-    /// Add an emote to a set. Personal sets take approved emotes only.
+    /// Add an emote to a set. Personal sets take approved emotes only. `input.name` adds it under
+    /// another name (an alias, ADR 0071): the same emote can be in a set several times under
+    /// different names, each taking a slot. `name_taken` when the name is used by another emote,
+    /// `already_in_set` when this emote has it already.
     async fn add_set_emote(
         &self,
         ctx: &Context<'_>,
@@ -246,29 +249,42 @@ impl SetMutation {
         .map_err(api_error)
     }
 
-    /// Rename an emote in a set, or change its zero-width flag there.
+    /// Rename an emote in a set, or change its zero-width flag there. `name` is the name of the
+    /// slot to change (ADR 0071); without it the emote's only slot in the set, or
+    /// `member_ambiguous` when it is in the set more than once.
     async fn update_set_emote(
         &self,
         ctx: &Context<'_>,
         set_id: String,
         emote_id: String,
+        name: Option<String>,
         input: UpdateSetEmote,
     ) -> Result<SetEmote> {
         let caller = caller(ctx)?;
-        catalog::update_set_emote(state(ctx), caller, &set_id, &emote_id, &input)
-            .await
-            .map_err(api_error)
+        catalog::update_set_emote(
+            state(ctx),
+            caller,
+            &set_id,
+            &emote_id,
+            name.as_deref(),
+            &input,
+        )
+        .await
+        .map_err(api_error)
     }
 
-    /// Remove an emote from a set.
+    /// Remove an emote from a set. `name` is the name of the slot to remove (ADR 0071); without it
+    /// the emote's only slot in the set, or `member_ambiguous` when it is in the set more than
+    /// once. False when there was no such slot.
     async fn remove_set_emote(
         &self,
         ctx: &Context<'_>,
         set_id: String,
         emote_id: String,
+        name: Option<String>,
     ) -> Result<bool> {
         let caller = caller(ctx)?;
-        catalog::remove_set_emote(state(ctx), caller, &set_id, &emote_id)
+        catalog::remove_set_emote(state(ctx), caller, &set_id, &emote_id, name.as_deref())
             .await
             .map_err(api_error)
     }

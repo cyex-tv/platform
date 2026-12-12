@@ -148,7 +148,7 @@ type Documents = {
     "\n  mutation UpdateAccountEditor($ownerId: String, $accountId: String!, $permissions: [EditorPermission!]!, $setIds: [String!]) {\n    updateAccountEditor(ownerId: $ownerId, accountId: $accountId, permissions: $permissions, setIds: $setIds) {\n      ...AccountEditorFields\n    }\n  }\n": typeof types.UpdateAccountEditorDocument,
     "\n  mutation RemoveAccountEditor($ownerId: String, $accountId: String!) {\n    removeAccountEditor(ownerId: $ownerId, accountId: $accountId)\n  }\n": typeof types.RemoveAccountEditorDocument,
     "\n  mutation ReportEmote($id: String!, $reason: String!) {\n    reportEmote(id: $id, reason: $reason) {\n      id\n    }\n  }\n": typeof types.ReportEmoteDocument,
-    "\n  query MySetNames {\n    mySets {\n      id\n      name\n      kind\n      emotes {\n        emote {\n          id\n        }\n      }\n    }\n  }\n": typeof types.MySetNamesDocument,
+    "\n  query MySetNames {\n    mySets {\n      id\n      name\n      kind\n      emotes {\n        name\n        emote {\n          id\n        }\n      }\n    }\n  }\n": typeof types.MySetNamesDocument,
     "\n  query SearchByOwner($owner: String!, $page: Int, $perPage: Int, $sort: EmoteSort, $after: String) {\n    searchEmotes(query: \"\", owner: $owner, page: $page, perPage: $perPage, sort: $sort, after: $after) {\n      total\n      page\n      perPage\n      next\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.SearchByOwnerDocument,
     "\n  query AdminAccount($accountId: String!) {\n    adminAccount(accountId: $accountId) {\n      id\n      displayName\n      avatar\n      createdAt\n      uploadsBlocked\n      ticketsBlocked\n      bugReportsBlocked\n      blocked\n      uploadsBlockedUntil\n      ticketsBlockedUntil\n      bugReportsBlockedUntil\n      blockedUntil\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.AdminAccountDocument,
     "\n  mutation TransferEmote($id: String!, $toAccountId: String!) {\n    transferEmote(id: $id, toAccountId: $toAccountId) {\n      ...EmoteFields\n    }\n  }\n": typeof types.TransferEmoteDocument,
@@ -157,7 +157,7 @@ type Documents = {
     "\n  query PublicAccount($id: String!) {\n    account(id: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": typeof types.PublicAccountDocument,
     "\n  query EmoteChannels($id: String!, $limit: Int, $offset: Int) {\n    emoteChannels(id: $id, limit: $limit, offset: $offset) {\n      platform\n      login\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.EmoteChannelsDocument,
     "\n  mutation RestoreEmote($id: String!) {\n    restoreEmote(id: $id) {\n      id\n      name\n    }\n  }\n": typeof types.RestoreEmoteDocument,
-    "\n  query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {\n    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {\n      setId\n      setName\n      alias\n      addedAt\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": typeof types.EmoteChannelUsesDocument,
+    "\n  query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {\n    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {\n      setId\n      setName\n      alias\n      aliases\n      addedAt\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": typeof types.EmoteChannelUsesDocument,
     "\n  query EmoteLifecycle($emoteId: String!, $before: String, $limit: Int) {\n    emoteLifecycle(emoteId: $emoteId, before: $before, limit: $limit) {\n      next\n      entries {\n        id\n        kind\n        at\n        detail\n        previous\n        actor {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": typeof types.EmoteLifecycleDocument,
     "\n  mutation EmoteReviewApprovals($ids: [String!]!, $input: ApprovalsInput!, $idempotencyKey: String) {\n    reviewApprovals(ids: $ids, input: $input, idempotencyKey: $idempotencyKey) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": typeof types.EmoteReviewApprovalsDocument,
     "\n  mutation RequestEmoteListing($id: String!) {\n    requestEmoteListing(id: $id) {\n      ...EmoteFields\n    }\n  }\n": typeof types.RequestEmoteListingDocument,
@@ -190,6 +190,8 @@ type Documents = {
     "\n  query MyEmotes($page: Int, $perPage: Int) {\n    myEmotes(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": typeof types.MyEmotesDocument,
     "\n  mutation UpdateEmote($id: String!, $input: UpdateEmoteInput!) {\n    updateEmote(id: $id, input: $input) {\n      ...EmoteFields\n    }\n  }\n": typeof types.UpdateEmoteDocument,
     "\n  mutation DeleteEmote($id: String!) {\n    deleteEmote(id: $id)\n  }\n": typeof types.DeleteEmoteDocument,
+    "\n  query NameRules {\n    nameRules {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.NameRulesDocument,
+    "\n  mutation SetNameScripts($blocked: [String!]!) {\n    setNameScripts(blocked: $blocked) {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.SetNameScriptsDocument,
     "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n": typeof types.PersonalListsDocument,
     "\n  query HiddenLists {\n    hiddenEmotes {\n      emoteId\n      hiddenAt\n      emote {\n        ...EmoteFields\n      }\n    }\n    hiddenCreators {\n      accountId\n      hiddenAt\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": typeof types.HiddenListsDocument,
     "\n  mutation HideEmote($id: String!) {\n    hideEmote(id: $id)\n  }\n": typeof types.HideEmoteDocument,
@@ -286,8 +288,8 @@ type Documents = {
     "\n  query SetCapacityRange($id: String!) {\n    setCapacityRange(id: $id) {\n      min\n      max\n      ownerMax\n      used\n      staff\n      unlocked\n    }\n  }\n": typeof types.SetCapacityRangeDocument,
     "\n  query SetMenu($id: String!) {\n    setCapacityRange(id: $id) {\n      min\n      max\n      ownerMax\n      used\n      staff\n      unlocked\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n      allSets\n      setIds\n    }\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n  }\n": typeof types.SetMenuDocument,
     "\n  mutation AddSetEmote($setId: String!, $emoteId: String!, $input: AddSetEmoteInput) {\n    addSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {\n      name\n    }\n  }\n": typeof types.AddSetEmoteDocument,
-    "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": typeof types.UpdateSetEmoteDocument,
-    "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId)\n  }\n": typeof types.RemoveSetEmoteDocument,
+    "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": typeof types.UpdateSetEmoteDocument,
+    "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)\n  }\n": typeof types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": typeof types.RemoveSetEditorDocument,
     "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": typeof types.SetSchedulesFieldsFragmentDoc,
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": typeof types.ChannelSetSchedulesDocument,
@@ -517,7 +519,7 @@ const documents: Documents = {
     "\n  mutation UpdateAccountEditor($ownerId: String, $accountId: String!, $permissions: [EditorPermission!]!, $setIds: [String!]) {\n    updateAccountEditor(ownerId: $ownerId, accountId: $accountId, permissions: $permissions, setIds: $setIds) {\n      ...AccountEditorFields\n    }\n  }\n": types.UpdateAccountEditorDocument,
     "\n  mutation RemoveAccountEditor($ownerId: String, $accountId: String!) {\n    removeAccountEditor(ownerId: $ownerId, accountId: $accountId)\n  }\n": types.RemoveAccountEditorDocument,
     "\n  mutation ReportEmote($id: String!, $reason: String!) {\n    reportEmote(id: $id, reason: $reason) {\n      id\n    }\n  }\n": types.ReportEmoteDocument,
-    "\n  query MySetNames {\n    mySets {\n      id\n      name\n      kind\n      emotes {\n        emote {\n          id\n        }\n      }\n    }\n  }\n": types.MySetNamesDocument,
+    "\n  query MySetNames {\n    mySets {\n      id\n      name\n      kind\n      emotes {\n        name\n        emote {\n          id\n        }\n      }\n    }\n  }\n": types.MySetNamesDocument,
     "\n  query SearchByOwner($owner: String!, $page: Int, $perPage: Int, $sort: EmoteSort, $after: String) {\n    searchEmotes(query: \"\", owner: $owner, page: $page, perPage: $perPage, sort: $sort, after: $after) {\n      total\n      page\n      perPage\n      next\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": types.SearchByOwnerDocument,
     "\n  query AdminAccount($accountId: String!) {\n    adminAccount(accountId: $accountId) {\n      id\n      displayName\n      avatar\n      createdAt\n      uploadsBlocked\n      ticketsBlocked\n      bugReportsBlocked\n      blocked\n      uploadsBlockedUntil\n      ticketsBlockedUntil\n      bugReportsBlockedUntil\n      blockedUntil\n      identities {\n        platform\n        platformUserId\n        login\n        displayName\n        avatar\n      }\n    }\n  }\n": types.AdminAccountDocument,
     "\n  mutation TransferEmote($id: String!, $toAccountId: String!) {\n    transferEmote(id: $id, toAccountId: $toAccountId) {\n      ...EmoteFields\n    }\n  }\n": types.TransferEmoteDocument,
@@ -526,7 +528,7 @@ const documents: Documents = {
     "\n  query PublicAccount($id: String!) {\n    account(id: $id) {\n      id\n      displayName\n      avatar\n    }\n  }\n": types.PublicAccountDocument,
     "\n  query EmoteChannels($id: String!, $limit: Int, $offset: Int) {\n    emoteChannels(id: $id, limit: $limit, offset: $offset) {\n      platform\n      login\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.EmoteChannelsDocument,
     "\n  mutation RestoreEmote($id: String!) {\n    restoreEmote(id: $id) {\n      id\n      name\n    }\n  }\n": types.RestoreEmoteDocument,
-    "\n  query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {\n    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {\n      setId\n      setName\n      alias\n      addedAt\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": types.EmoteChannelUsesDocument,
+    "\n  query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {\n    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {\n      setId\n      setName\n      alias\n      aliases\n      addedAt\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": types.EmoteChannelUsesDocument,
     "\n  query EmoteLifecycle($emoteId: String!, $before: String, $limit: Int) {\n    emoteLifecycle(emoteId: $emoteId, before: $before, limit: $limit) {\n      next\n      entries {\n        id\n        kind\n        at\n        detail\n        previous\n        actor {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n": types.EmoteLifecycleDocument,
     "\n  mutation EmoteReviewApprovals($ids: [String!]!, $input: ApprovalsInput!, $idempotencyKey: String) {\n    reviewApprovals(ids: $ids, input: $input, idempotencyKey: $idempotencyKey) {\n      done\n      failed {\n        id\n        code\n        message\n      }\n    }\n  }\n": types.EmoteReviewApprovalsDocument,
     "\n  mutation RequestEmoteListing($id: String!) {\n    requestEmoteListing(id: $id) {\n      ...EmoteFields\n    }\n  }\n": types.RequestEmoteListingDocument,
@@ -559,6 +561,8 @@ const documents: Documents = {
     "\n  query MyEmotes($page: Int, $perPage: Int) {\n    myEmotes(page: $page, perPage: $perPage) {\n      total\n      items {\n        ...EmoteFields\n      }\n    }\n  }\n": types.MyEmotesDocument,
     "\n  mutation UpdateEmote($id: String!, $input: UpdateEmoteInput!) {\n    updateEmote(id: $id, input: $input) {\n      ...EmoteFields\n    }\n  }\n": types.UpdateEmoteDocument,
     "\n  mutation DeleteEmote($id: String!) {\n    deleteEmote(id: $id)\n  }\n": types.DeleteEmoteDocument,
+    "\n  query NameRules {\n    nameRules {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.NameRulesDocument,
+    "\n  mutation SetNameScripts($blocked: [String!]!) {\n    setNameScripts(blocked: $blocked) {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.SetNameScriptsDocument,
     "\n  query PersonalLists {\n    hiddenEmotes {\n      emoteId\n    }\n    hiddenCreators {\n      accountId\n    }\n  }\n": types.PersonalListsDocument,
     "\n  query HiddenLists {\n    hiddenEmotes {\n      emoteId\n      hiddenAt\n      emote {\n        ...EmoteFields\n      }\n    }\n    hiddenCreators {\n      accountId\n      hiddenAt\n      account {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n": types.HiddenListsDocument,
     "\n  mutation HideEmote($id: String!) {\n    hideEmote(id: $id)\n  }\n": types.HideEmoteDocument,
@@ -655,8 +659,8 @@ const documents: Documents = {
     "\n  query SetCapacityRange($id: String!) {\n    setCapacityRange(id: $id) {\n      min\n      max\n      ownerMax\n      used\n      staff\n      unlocked\n    }\n  }\n": types.SetCapacityRangeDocument,
     "\n  query SetMenu($id: String!) {\n    setCapacityRange(id: $id) {\n      min\n      max\n      ownerMax\n      used\n      staff\n      unlocked\n    }\n    editorOf {\n      account {\n        id\n      }\n      permissions\n      allSets\n      setIds\n    }\n    myChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n    editorChannels {\n      platform\n      platformChannelId\n      login\n      activeSetId\n      account {\n        id\n      }\n    }\n  }\n": types.SetMenuDocument,
     "\n  mutation AddSetEmote($setId: String!, $emoteId: String!, $input: AddSetEmoteInput) {\n    addSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {\n      name\n    }\n  }\n": types.AddSetEmoteDocument,
-    "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": types.UpdateSetEmoteDocument,
-    "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId)\n  }\n": types.RemoveSetEmoteDocument,
+    "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n": types.UpdateSetEmoteDocument,
+    "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)\n  }\n": types.RemoveSetEmoteDocument,
     "\n  mutation RemoveSetEditor($setId: String!, $accountId: String!) {\n    removeSetEditor(setId: $setId, accountId: $accountId)\n  }\n": types.RemoveSetEditorDocument,
     "\n  fragment SetSchedulesFields on SetSchedules {\n    schedules {\n      id\n      setId\n      setName\n      kind\n      timeZone\n      startsAt\n      endsAt\n      days\n      startTime\n      endTime\n    }\n    activeSetId\n    activeSetName\n    runningId\n    next {\n      at\n      starts\n      setId\n      setName\n    }\n  }\n": types.SetSchedulesFieldsFragmentDoc,
     "\n  query ChannelSetSchedules($platform: Platform!, $id: String!) {\n    channelSetSchedules(platform: $platform, id: $id) {\n      ...SetSchedulesFields\n    }\n  }\n": types.ChannelSetSchedulesDocument,
@@ -1288,7 +1292,7 @@ export function graphql(source: "\n  mutation ReportEmote($id: String!, $reason:
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query MySetNames {\n    mySets {\n      id\n      name\n      kind\n      emotes {\n        emote {\n          id\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').MySetNamesDocument;
+export function graphql(source: "\n  query MySetNames {\n    mySets {\n      id\n      name\n      kind\n      emotes {\n        name\n        emote {\n          id\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').MySetNamesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1324,7 +1328,7 @@ export function graphql(source: "\n  mutation RestoreEmote($id: String!) {\n    
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {\n    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {\n      setId\n      setName\n      alias\n      addedAt\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').EmoteChannelUsesDocument;
+export function graphql(source: "\n  query EmoteChannelUses($id: String!, $limit: Int, $offset: Int) {\n    emoteChannelUses(id: $id, limit: $limit, offset: $offset) {\n      setId\n      setName\n      alias\n      aliases\n      addedAt\n      channel {\n        platform\n        login\n        account {\n          id\n          displayName\n          avatar\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').EmoteChannelUsesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1453,6 +1457,14 @@ export function graphql(source: "\n  mutation UpdateEmote($id: String!, $input: 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteEmote($id: String!) {\n    deleteEmote(id: $id)\n  }\n"): typeof import('./graphql').DeleteEmoteDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query NameRules {\n    nameRules {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n"): typeof import('./graphql').NameRulesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetNameScripts($blocked: [String!]!) {\n    setNameScripts(blocked: $blocked) {\n      scripts {\n        id\n        name\n        sample\n        enabled\n      }\n      symbols\n      updatedAt\n      updatedBy {\n        id\n        displayName\n        avatar\n      }\n    }\n  }\n"): typeof import('./graphql').SetNameScriptsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1840,11 +1852,11 @@ export function graphql(source: "\n  mutation AddSetEmote($setId: String!, $emot
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n"): typeof import('./graphql').UpdateSetEmoteDocument;
+export function graphql(source: "\n  mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {\n    updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {\n      name\n      zeroWidth\n    }\n  }\n"): typeof import('./graphql').UpdateSetEmoteDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId)\n  }\n"): typeof import('./graphql').RemoveSetEmoteDocument;
+export function graphql(source: "\n  mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {\n    removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)\n  }\n"): typeof import('./graphql').RemoveSetEmoteDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

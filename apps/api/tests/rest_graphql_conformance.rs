@@ -674,7 +674,7 @@ async fn rest_and_graphql_answer_the_same() {
     w.add(set, e3, &streamer, None).await;
     {
         let mut conn = w.db.conn().await;
-        sets::update_member(&mut conn, set, e1, Some("AlphaRenamed"), Some(true))
+        sets::update_member(&mut conn, set, e1, None, Some("AlphaRenamed"), Some(true))
             .await
             .unwrap();
         emotes::update(

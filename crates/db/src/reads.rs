@@ -595,10 +595,10 @@ pub fn newest_members_sql() -> String {
                AND (e.state = 'approved'
                     OR (e.state = 'pending'
                         AND ($2 OR m.set_id = ANY($3) OR e.owner_account_id = $4)))
-             ORDER BY m.added_at DESC, m.emote_id DESC
+             ORDER BY m.added_at DESC, m.emote_id DESC, m.name DESC
              LIMIT $5
          ) t
-         ORDER BY t.set_id, t.added_at DESC, t.emote_id DESC",
+         ORDER BY t.set_id, t.added_at DESC, t.emote_id DESC, t.name DESC",
         member_columns!()
     )
 }
@@ -621,11 +621,13 @@ pub async fn newest_members(
         .await?)
 }
 
-/// The keys a set's members are ordered by: oldest added first, then emote ID.
+/// The keys a set's members are ordered by: oldest added first, then emote ID, then the name in
+/// the set (one emote can have several slots, ADR 0071).
 pub fn member_keys() -> Vec<Key> {
     vec![
         Key::asc("m.added_at", KeyType::Time),
         Key::asc("m.emote_id", KeyType::Uuid),
+        Key::asc("m.name", KeyType::Text),
     ]
 }
 
@@ -668,7 +670,7 @@ pub async fn members_page(
          JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
          LEFT JOIN files f ON f.id = e.file_id
          WHERE {RULE} AND {position}
-         ORDER BY m.added_at, m.emote_id
+         ORDER BY m.added_at, m.emote_id, m.name
          LIMIT $6 OFFSET $7",
         member_columns!(),
         keyset::columns(&keys)
@@ -737,15 +739,15 @@ pub async fn visible_counts(
 /// The members of the given sets, oldest first within each set.
 pub async fn members(conn: &mut PgConnection, set_ids: &[Uuid]) -> DbResult<Vec<MemberRow>> {
     Ok(sqlx::query_as(&format!(
-        "{MEMBER_ROW} WHERE m.set_id = ANY($1) ORDER BY m.set_id, m.added_at, m.emote_id"
+        "{MEMBER_ROW} WHERE m.set_id = ANY($1) ORDER BY m.set_id, m.added_at, m.emote_id, m.name"
     ))
     .bind(set_ids)
     .fetch_all(conn)
     .await?)
 }
 
-/// The members of one set among `emote_ids` (deleted emotes left out), oldest first: what a
-/// delta read (ADR 0035) shows of the members that changed.
+/// The members of one set among `emote_ids` (deleted emotes left out), every slot of each,
+/// oldest first: what a delta read (ADR 0035) shows of the members that changed.
 pub async fn members_among(
     conn: &mut PgConnection,
     set_id: Uuid,
@@ -755,7 +757,7 @@ pub async fn members_among(
         return Ok(Vec::new());
     }
     Ok(sqlx::query_as(&format!(
-        "{MEMBER_ROW} WHERE m.set_id = $1 AND m.emote_id = ANY($2) ORDER BY m.added_at, m.emote_id"
+        "{MEMBER_ROW} WHERE m.set_id = $1 AND m.emote_id = ANY($2) ORDER BY m.added_at, m.emote_id, m.name"
     ))
     .bind(set_id)
     .bind(emote_ids)
@@ -763,19 +765,19 @@ pub async fn members_among(
     .await?)
 }
 
-/// One member of one set, if the emote is in it and not deleted.
+/// One slot of one set by its name there, if its emote is not deleted.
 pub async fn member(
     conn: &mut PgConnection,
     set_id: Uuid,
-    emote_id: Uuid,
+    name: &str,
 ) -> DbResult<Option<MemberRow>> {
-    Ok(sqlx::query_as(&format!(
-        "{MEMBER_ROW} WHERE m.set_id = $1 AND m.emote_id = $2"
-    ))
-    .bind(set_id)
-    .bind(emote_id)
-    .fetch_optional(conn)
-    .await?)
+    Ok(
+        sqlx::query_as(&format!("{MEMBER_ROW} WHERE m.set_id = $1 AND m.name = $2"))
+            .bind(set_id)
+            .bind(name)
+            .fetch_optional(conn)
+            .await?,
+    )
 }
 
 /// Tags of each emote, sorted.
@@ -907,10 +909,13 @@ pub const EMOTE_CHANNELS_SQL: &str =
          JOIN channels c ON c.active_set_id = m.set_id
          JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
          WHERE m.emote_id = $1
+           AND NOT EXISTS (SELECT 1 FROM emote_set_members n
+                           WHERE n.set_id = m.set_id AND n.emote_id = m.emote_id
+                             AND (n.added_at, n.name) > (m.added_at, m.name))
          ORDER BY m.added_at DESC, c.id
          LIMIT $2 OFFSET $3";
 
-/// Channels whose active set holds the emote, the most recently added first, `offset` rows in.
+/// Channels whose active set holds the emote (once each, however many slots it has there), the most recently added first, `offset` rows in.
 /// Channels of deleted or blocked accounts are left out.
 pub async fn emote_channels(
     conn: &mut PgConnection,
@@ -933,7 +938,10 @@ pub struct ChannelUse {
     #[sqlx(flatten)]
     pub channel: crate::channels::Channel,
     pub set_name: String,
+    /// The name of its newest slot there.
     pub alias: String,
+    /// Every name it has there (ADR 0071), oldest first.
+    pub aliases: Vec<String>,
     pub added_at: DateTime<Utc>,
 }
 
@@ -943,12 +951,18 @@ pub struct ChannelUse {
 pub const EMOTE_CHANNEL_USES_SQL: &str =
     "SELECT c.id, c.account_id, c.platform, c.platform_channel_id, c.login, c.active_set_id,
                 c.allow_personal_emotes, c.modifiers, c.created_at, c.updated_at,
-                s.name AS set_name, m.name AS alias, m.added_at
+                s.name AS set_name, m.name AS alias, m.added_at,
+                ARRAY(SELECT n.name FROM emote_set_members n
+                      WHERE n.set_id = m.set_id AND n.emote_id = m.emote_id
+                      ORDER BY n.added_at, n.name) AS aliases
          FROM emote_set_members m
          JOIN channels c ON c.active_set_id = m.set_id
          JOIN emote_sets s ON s.id = m.set_id AND s.visibility = 'listed'
          JOIN accounts a ON a.id = c.account_id AND a.deleted_at IS NULL AND (a.blocked_at IS NULL OR a.blocked_until <= now())
          WHERE m.emote_id = $1
+           AND NOT EXISTS (SELECT 1 FROM emote_set_members n
+                           WHERE n.set_id = m.set_id AND n.emote_id = m.emote_id
+                             AND (n.added_at, n.name) > (m.added_at, m.name))
          ORDER BY m.added_at DESC, c.id
          LIMIT $2 OFFSET $3";
 

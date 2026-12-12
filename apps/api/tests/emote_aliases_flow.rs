@@ -1,0 +1,421 @@
+//! Emote aliases and name scripts (ADR 0071): an emote can be in a set several times under
+//! different names, each slot counts against the capacity, renames and removals name the slot
+//! (`member_ambiguous` without it when there are several), deltas report slots by name
+//! (`removedNames`), and staff with `names.settings` switch scripts off for new names.
+//! Through the real router against a real Postgres; runs when `CYEX_TV_TEST_DATABASE_URL` is set
+//! (CI sets it), skips otherwise.
+
+mod common;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use chrono::Duration;
+use common::TestDb;
+use cyex_tv_api::state::AppState;
+use cyex_tv_auth::{Auth, AuthConfig, cookies, tokens};
+use cyex_tv_db::accounts::{self, Profile};
+use cyex_tv_db::emotes::{self, NewEmote};
+use cyex_tv_db::roles;
+use cyex_tv_db::sessions::{self, SessionKind};
+use cyex_tv_shared::model::{EmoteState, Platform};
+use cyex_tv_shared::permissions;
+use cyex_tv_storage::Store;
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const SITE: &str = "https://cyex.tv";
+
+struct User {
+    id: Uuid,
+    token: String,
+}
+
+struct World {
+    db: TestDb,
+    app: Router,
+}
+
+fn code(response: &Value) -> &str {
+    response["errors"][0]["extensions"]["code"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+const CREATE_SET: &str =
+    "mutation($n: String!, $k: SetKind!) { createSet(input: { name: $n, kind: $k }) { id } }";
+const ADD: &str = "mutation($s: String!, $e: String!, $i: AddSetEmoteInput) { addSetEmote(setId: $s, emoteId: $e, input: $i) { name } }";
+
+impl World {
+    async fn new() -> Option<Self> {
+        let db = TestDb::new().await?;
+        let auth = Arc::new(Auth::new(AuthConfig::from_source(|_| None).unwrap()).unwrap());
+        let state = AppState::new(db.pool.clone(), auth)
+            .with_cdn_url("https://cdn.example.test")
+            .with_store(Store::memory());
+        Some(Self {
+            app: cyex_tv_api::app(state),
+            db,
+        })
+    }
+
+    /// A Twitch user named `login` with a website session and the given permissions (one role).
+    async fn user(&self, twitch_id: &str, login: &str, perms: &[&str]) -> User {
+        let mut conn = self.db.conn().await;
+        let signed = accounts::sign_in(
+            &mut conn,
+            Profile {
+                platform: Platform::Twitch,
+                platform_user_id: twitch_id,
+                login,
+                display_name: login,
+                avatar: None,
+            },
+        )
+        .await
+        .unwrap();
+        if !perms.is_empty() {
+            let role = roles::create(
+                &mut conn,
+                &roles::NewRole {
+                    name: &format!("staff {twitch_id}"),
+                    description: None,
+                    position: 1,
+                    permissions: perms,
+                    created_by: None,
+                },
+            )
+            .await
+            .unwrap();
+            roles::assign(&mut conn, signed.account.id, role.id, None)
+                .await
+                .unwrap();
+        }
+        let token = tokens::random_token();
+        sessions::create(
+            &mut conn,
+            &tokens::hash(&token),
+            signed.account.id,
+            SessionKind::Site,
+            Duration::days(1),
+        )
+        .await
+        .unwrap();
+        User {
+            id: signed.account.id,
+            token,
+        }
+    }
+
+    /// An emote of `owner` in `state` (both approvals follow it), by its public ID.
+    async fn emote_in(&self, owner: &User, name: &str, state: EmoteState) -> String {
+        let mut conn = self.db.conn().await;
+        let e = emotes::create(
+            &mut conn,
+            &NewEmote {
+                owner_account_id: owner.id,
+                name,
+                ..NewEmote::default()
+            },
+        )
+        .await
+        .unwrap();
+        if state != EmoteState::Pending {
+            emotes::set_state(&mut conn, e.id, state).await.unwrap();
+        }
+        drop(conn);
+        self.db.public(e.id).await
+    }
+
+    async fn approved(&self, owner: &User, name: &str) -> String {
+        self.emote_in(owner, name, EmoteState::Approved).await
+    }
+
+    async fn gql(&self, user: Option<&User>, query: &str, variables: Value) -> Value {
+        let mut request = Request::post("/v1/gql")
+            .header("content-type", "application/json")
+            .header("origin", SITE);
+        if let Some(user) = user {
+            request = request.header("cookie", format!("{}={}", cookies::SESSION, user.token));
+        }
+        let request = request
+            .body(Body::from(
+                json!({ "query": query, "variables": variables }).to_string(),
+            ))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn ok(&self, user: &User, query: &str, variables: Value) -> Value {
+        let body = self.gql(Some(user), query, variables).await;
+        assert!(body["errors"].is_null(), "{body}");
+        body["data"].clone()
+    }
+}
+
+const UPDATE: &str = "mutation($s: String!, $e: String!, $n: String, $i: UpdateSetEmoteInput!) { updateSetEmote(setId: $s, emoteId: $e, name: $n, input: $i) { name zeroWidth } }";
+const REMOVE: &str = "mutation($s: String!, $e: String!, $n: String) { removeSetEmote(setId: $s, emoteId: $e, name: $n) }";
+const SET: &str =
+    "query($id: String!) { set(id: $id) { version capacity emotes { name emote { id name } } } }";
+const CHANGES: &str = "query($id: String!, $since: Int!) { setChanges(id: $id, since: $since) { full added { name emote { id } } renamed { name emote { id } } removedIds removedNames } }";
+const RULES: &str = "{ nameRules { scripts { id name enabled } symbols updatedBy { id } } }";
+const SET_SCRIPTS: &str = "mutation($b: [String!]!) { setNameScripts(blocked: $b) { scripts { id enabled } updatedBy { id } } }";
+const RENAME_EMOTE: &str =
+    "mutation($id: String!, $n: String!) { updateEmote(id: $id, input: { name: $n }) { name } }";
+
+impl World {
+    async fn set_of(&self, user: &User, name: &str) -> String {
+        self.ok(user, CREATE_SET, json!({ "n": name, "k": "CHANNEL" }))
+            .await["createSet"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    async fn add(&self, user: &User, set: &str, emote: &str, name: Option<&str>) -> Value {
+        self.gql(
+            Some(user),
+            ADD,
+            json!({ "s": set, "e": emote, "i": { "name": name } }),
+        )
+        .await
+    }
+
+    async fn names(&self, user: &User, set: &str) -> Vec<(String, String)> {
+        let data = self.ok(user, SET, json!({ "id": set })).await;
+        data["set"]["emotes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                (
+                    m["name"].as_str().unwrap().to_owned(),
+                    m["emote"]["id"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    async fn count(&self, sql: &str) -> i64 {
+        let mut conn = self.db.conn().await;
+        sqlx::query_scalar(sql).fetch_one(&mut *conn).await.unwrap()
+    }
+
+    async fn version(&self, user: &User, set: &str) -> i64 {
+        self.ok(user, SET, json!({ "id": set })).await["set"]["version"]
+            .as_i64()
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn one_emote_takes_several_named_slots() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1001", "alice", &[]).await;
+    let kekw = w.approved(&alice, "KEKW").await;
+    let other = w.approved(&alice, "Other").await;
+    let set = w.set_of(&alice, "Main").await;
+
+    assert!(w.add(&alice, &set, &kekw, None).await["errors"].is_null());
+    // The same emote under its own name again: already in the set.
+    assert_eq!(
+        code(&w.add(&alice, &set, &kekw, None).await),
+        "already_in_set"
+    );
+    // Under another name: a second slot.
+    let body = w.add(&alice, &set, &kekw, Some("LUL")).await;
+    assert_eq!(body["data"]["addSetEmote"]["name"], "LUL", "{body}");
+    // Another emote can't take a name in use.
+    assert_eq!(
+        code(&w.add(&alice, &set, &other, Some("LUL")).await),
+        "name_taken"
+    );
+    // Names are checked: emoji are refused.
+    assert_eq!(
+        code(&w.add(&alice, &set, &other, Some("Other😀")).await),
+        "bad_name"
+    );
+    let names = w.names(&alice, &set).await;
+    assert_eq!(
+        names,
+        [
+            ("KEKW".to_owned(), kekw.clone()),
+            ("LUL".to_owned(), kekw.clone())
+        ]
+    );
+
+    // Without naming the slot, renames and removals are ambiguous.
+    let body = w
+        .gql(
+            Some(&alice),
+            UPDATE,
+            json!({ "s": set, "e": kekw, "i": { "name": "X" } }),
+        )
+        .await;
+    assert_eq!(code(&body), "member_ambiguous");
+    let body = w
+        .gql(Some(&alice), REMOVE, json!({ "s": set, "e": kekw }))
+        .await;
+    assert_eq!(code(&body), "member_ambiguous");
+
+    // Renaming one slot leaves the other.
+    let since = w.version(&alice, &set).await;
+    let data = w
+        .ok(
+            &alice,
+            UPDATE,
+            json!({ "s": set, "e": kekw, "n": "LUL", "i": { "name": "OMEGALUL" } }),
+        )
+        .await;
+    assert_eq!(data["updateSetEmote"]["name"], "OMEGALUL");
+    let delta = w
+        .ok(&alice, CHANGES, json!({ "id": set, "since": since }))
+        .await["setChanges"]
+        .clone();
+    assert_eq!(delta["full"], false, "{delta}");
+    assert_eq!(delta["renamed"][0]["name"], "OMEGALUL", "{delta}");
+    assert_eq!(delta["renamed"].as_array().unwrap().len(), 1, "{delta}");
+    assert_eq!(delta["removedNames"], json!(["LUL"]), "{delta}");
+    assert_eq!(delta["removedIds"], json!([]), "{delta}");
+
+    // Removing one slot keeps the emote in the set; removing the last reports it gone.
+    let since = w.version(&alice, &set).await;
+    let data = w
+        .ok(
+            &alice,
+            REMOVE,
+            json!({ "s": set, "e": kekw, "n": "OMEGALUL" }),
+        )
+        .await;
+    assert_eq!(data["removeSetEmote"], true);
+    let delta = w
+        .ok(&alice, CHANGES, json!({ "id": set, "since": since }))
+        .await["setChanges"]
+        .clone();
+    assert_eq!(delta["removedNames"], json!(["OMEGALUL"]), "{delta}");
+    assert_eq!(delta["removedIds"], json!([]), "{delta}");
+    // With one slot left, the old calls without a name work as before.
+    let data = w.ok(&alice, REMOVE, json!({ "s": set, "e": kekw })).await;
+    assert_eq!(data["removeSetEmote"], true);
+    let delta = w
+        .ok(&alice, CHANGES, json!({ "id": set, "since": since }))
+        .await["setChanges"]
+        .clone();
+    assert_eq!(delta["removedIds"], json!([kekw]), "{delta}");
+    let data = w
+        .ok(&alice, REMOVE, json!({ "s": set, "e": kekw, "n": "KEKW" }))
+        .await;
+    assert_eq!(data["removeSetEmote"], false);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn adding_under_new_names_counts_against_the_capacity() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1002", "alice2", &[]).await;
+    let kekw = w.approved(&alice, "KEKW").await;
+    let set = w.set_of(&alice, "Small").await;
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE emote_sets SET capacity = 2 WHERE name = 'Small'")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert!(w.add(&alice, &set, &kekw, None).await["errors"].is_null());
+    assert!(w.add(&alice, &set, &kekw, Some("A")).await["errors"].is_null());
+    assert_eq!(
+        code(&w.add(&alice, &set, &kekw, Some("B")).await),
+        "set_full"
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn staff_switch_scripts_off_for_new_names_only() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let staff = w
+        .user("1003", "staff", &[permissions::NAMES_SETTINGS])
+        .await;
+    let alice = w.user("1004", "alice3", &[]).await;
+    let emote = w.approved(&alice, "Привет").await;
+    let set = w.set_of(&alice, "Main").await;
+
+    // Everyone reads the rules; every script is on.
+    let rules = w.gql(None, RULES, json!({})).await;
+    let scripts = rules["data"]["nameRules"]["scripts"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(scripts.iter().all(|s| s["enabled"] == true), "{rules}");
+    assert_eq!(rules["data"]["nameRules"]["symbols"], "_-.:;!?'()<>=+*&#^~");
+
+    // Without the permission: forbidden. All off: refused.
+    let body = w
+        .gql(Some(&alice), SET_SCRIPTS, json!({ "b": ["cyrillic"] }))
+        .await;
+    assert_eq!(code(&body), "forbidden", "{body}");
+    let all: Vec<&str> = scripts.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    let body = w.gql(Some(&staff), SET_SCRIPTS, json!({ "b": all })).await;
+    assert_eq!(code(&body), "bad_name_scripts", "{body}");
+    let body = w
+        .gql(Some(&staff), SET_SCRIPTS, json!({ "b": ["klingon"] }))
+        .await;
+    assert_eq!(code(&body), "bad_name_scripts", "{body}");
+
+    let data = w
+        .ok(&staff, SET_SCRIPTS, json!({ "b": ["cyrillic"] }))
+        .await;
+    let off = data["setNameScripts"]["scripts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "cyrillic")
+        .unwrap()
+        .clone();
+    assert_eq!(off["enabled"], false);
+    assert!(data["setNameScripts"]["updatedBy"]["id"].is_string());
+    assert_eq!(
+        w.count("SELECT count(*) FROM audit_log WHERE action = 'names.scripts_changed'")
+            .await,
+        1
+    );
+
+    // New names in Cyrillic are refused with the script named; existing ones stay usable.
+    let body = w.add(&alice, &set, &emote, Some("Пока")).await;
+    assert_eq!(code(&body), "name_script_off", "{body}");
+    assert!(
+        body["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Cyrillic"),
+        "{body}"
+    );
+    assert!(w.add(&alice, &set, &emote, None).await["errors"].is_null());
+    assert!(w.add(&alice, &set, &emote, Some("Hello")).await["errors"].is_null());
+    let body = w
+        .gql(
+            Some(&alice),
+            RENAME_EMOTE,
+            json!({ "id": emote, "n": "Мир" }),
+        )
+        .await;
+    assert_eq!(code(&body), "name_script_off", "{body}");
+
+    // Switched back on, it works again at once.
+    w.ok(&staff, SET_SCRIPTS, json!({ "b": [] })).await;
+    assert!(w.add(&alice, &set, &emote, Some("Пока")).await["errors"].is_null());
+    w.db.close().await;
+}

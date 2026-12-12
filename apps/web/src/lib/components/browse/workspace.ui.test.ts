@@ -28,12 +28,12 @@ const set = (id: string, name: string, owner: typeof ME, emotes: ReturnType<type
   id, name, kind: 'NORMAL', visibility: 'PUBLIC', capacity, owner, emotes,
 });
 let n = 0;
-let calls: { op: string; setId: string; emoteId: string }[] = [];
+let calls: { op: string; setId: string; emoteId: string; name?: string; input?: { name: string } }[] = [];
 
 /** `mine` of your own sets (the first is Main, shown on your channel), plus `theirs` of nora's. */
 function answer(mine: number, theirs: string[] = [], over: { mainEmotes?: ReturnType<typeof member>[]; mainCap?: number; extra?: ReturnType<typeof set>[] } = {}) {
   const me = { ...ME };
-  gql.mockImplementation(async (doc: string, vars: { setId: string; emoteId: string }) => {
+  gql.mockImplementation(async (doc: string, vars: { setId: string; emoteId: string; name?: string; input?: { name: string } }) => {
     if (doc.includes('query MySets'))
       return {
         mySets: Array.from({ length: mine }, (_, i) =>
@@ -225,7 +225,7 @@ describe('the tile’s +', () => {
     // The tray lists it, newest first.
     expect(screen.getByRole('list', { name: 'Emotes in Main' }).textContent).toMatch(/fernYawn/);
     lastToast()!.action!.run!();
-    await waitFor(() => expect(calls.at(-1)).toEqual({ op: 'remove', setId: 'S0', emoteId: 'E1' }));
+    await waitFor(() => expect(calls.at(-1)).toEqual({ op: 'remove', setId: 'S0', emoteId: 'E1', name: 'fernYawn' }));
     await waitFor(() => expect(within(tile('fernYawn')).getByRole('button', { name: 'Add fernYawn to Main' })).toBeTruthy());
   });
 
@@ -260,7 +260,7 @@ describe('the tile menu', () => {
     await fireEvent.contextMenu(tile('peaPaws').querySelector('.tile')!, { clientX: 40, clientY: 40 });
     const menu = await screen.findByRole('menu');
     await user.click(within(menu).getByRole('menuitem', { name: /Remove from nora_byte · Hype/ }));
-    await waitFor(() => expect(calls).toEqual([{ op: 'remove', setId: 'N0', emoteId: 'E2' }]));
+    await waitFor(() => expect(calls).toEqual([{ op: 'remove', setId: 'N0', emoteId: 'E2', name: 'peaPaws' }]));
   });
 
   it('opens "Add to…" with the right arrow and comes back with the left', async () => {
@@ -324,11 +324,26 @@ describe('the tray', () => {
     const list = screen.getByRole('list', { name: 'Emotes in Main' });
     expect([...list.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['toadLoaf', 'fernYawn']);
     await user.click(within(list).getByRole('button', { name: 'Remove toadLoaf from Main' }));
-    await waitFor(() => expect(calls).toEqual([{ op: 'remove', setId: 'S0', emoteId: 'E3' }]));
+    await waitFor(() => expect(calls).toEqual([{ op: 'remove', setId: 'S0', emoteId: 'E3', name: 'toadLoaf' }]));
     expect([...list.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['fernYawn']);
     expect(lastToast()?.text).toBe('Removed toadLoaf from Main.');
     lastToast()!.action!.run!();
-    await waitFor(() => expect(calls.at(-1)).toEqual({ op: 'add', setId: 'S0', emoteId: 'E3' }));
+    // Undo puts the same slot back: the emote under the name it had.
+    await waitFor(() => expect(calls.at(-1)).toEqual({ op: 'add', setId: 'S0', emoteId: 'E3', input: { name: 'toadLoaf' } }));
+  });
+
+  it('counts and removes each name of an emote that is in the set twice, one at a time', async () => {
+    const user = userEvent.setup();
+    await workspace(2, [], { mainEmotes: [member('E1', 'fernYawn'), { ...member('E1', 'fernYawn'), name: 'sleepy', addedAt: '2026-11-05T00:00:00Z' }] });
+    const list = screen.getByRole('list', { name: 'Emotes in Main' });
+    expect([...list.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['sleepy', 'fernYawn']);
+    expect(target.current?.slots.size).toBe(2);
+    await user.click(within(list).getByRole('button', { name: 'Remove sleepy from Main' }));
+    await waitFor(() => expect(calls).toEqual([{ op: 'remove', setId: 'S0', emoteId: 'E1', name: 'sleepy' }]));
+    // The other name stays, so the emote is still in the set.
+    expect([...list.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['fernYawn']);
+    expect(target.current?.held.has('E1')).toBe(true);
+    expect(target.current?.slots.size).toBe(1);
   });
 
   it('folds to a strip and opens again', async () => {

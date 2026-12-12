@@ -117,17 +117,10 @@ pub(super) fn set_name(raw: &str) -> ApiResult<String> {
     Ok(name.to_owned())
 }
 
-/// Names emotes are typed as in a set: 1 to 100 characters, no spaces.
-pub(crate) fn member_name(raw: &str) -> ApiResult<&str> {
-    let len = raw.chars().count();
-    if len == 0 || len > 100 || raw.chars().any(char::is_whitespace) || text::has_unsafe(raw, false)
-    {
-        return Err(bad(
-            "bad_name",
-            "Emote names must be 1 to 100 characters with no spaces.",
-        ));
-    }
-    Ok(raw)
+/// New emote names and names in a set (ADR 0071): 1 to 100 characters of the name rule
+/// (`name_rules`), none of a script in `blocked` (switched off by staff, `name_settings`).
+pub(crate) fn member_name<'a>(raw: &'a str, blocked: &[String]) -> ApiResult<&'a str> {
+    crate::name_settings::check_name(raw, blocked)
 }
 
 pub(super) fn default_capacity(kind: SetKind) -> i32 {

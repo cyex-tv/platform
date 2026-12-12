@@ -1421,7 +1421,15 @@ pub async fn update(
     input: &UpdateEmote,
 ) -> ApiResult<Emote> {
     let id = parse_id(id)?;
-    let name = input.name.as_deref().map(member_name).transpose()?;
+    let blocked = match input.name {
+        Some(_) => crate::name_settings::blocked_now(state).await?,
+        None => Vec::new(),
+    };
+    let name = input
+        .name
+        .as_deref()
+        .map(|n| member_name(n, &blocked))
+        .transpose()?;
     let tags = input.tags.as_deref().map(clean_tags).transpose()?;
     let mut conn = state.db.acquire().await.map_err(sqlx_error)?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;

@@ -29,6 +29,8 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 unicode-normalization.workspace = true
+unicode-properties.workspace = true
+unicode-script.workspace = true
 url.workspace = true
 utoipa.workspace = true
 

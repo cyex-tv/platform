@@ -2331,7 +2331,7 @@ export type ReportEmoteMutation = { reportEmote: { id: string } };
 export type MySetNamesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MySetNamesQuery = { mySets: Array<{ id: string, name: string, kind: SetKind, emotes: Array<{ emote: { id: string } }> }> };
+export type MySetNamesQuery = { mySets: Array<{ id: string, name: string, kind: SetKind, emotes: Array<{ name: string, emote: { id: string } }> }> };
 
 export type SearchByOwnerQueryVariables = Exact<{
   owner: string;
@@ -2406,7 +2406,7 @@ export type EmoteChannelUsesQueryVariables = Exact<{
 }>;
 
 
-export type EmoteChannelUsesQuery = { emoteChannelUses: Array<{ setId: string, setName: string, alias: string, addedAt: string, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } } }> };
+export type EmoteChannelUsesQuery = { emoteChannelUses: Array<{ setId: string, setName: string, alias: string, aliases: Array<string>, addedAt: string, channel: { platform: Platform, login: string, account: { id: string, displayName: string, avatar: string | null } } }> };
 
 export type EmoteLifecycleQueryVariables = Exact<{
   emoteId: string;
@@ -2634,6 +2634,18 @@ export type DeleteEmoteMutationVariables = Exact<{
 
 
 export type DeleteEmoteMutation = { deleteEmote: boolean };
+
+export type NameRulesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type NameRulesQuery = { nameRules: { symbols: string, updatedAt: string | null, scripts: Array<{ id: string, name: string, sample: string, enabled: boolean }>, updatedBy: { id: string, displayName: string, avatar: string | null } | null } };
+
+export type SetNameScriptsMutationVariables = Exact<{
+  blocked: Array<string> | string;
+}>;
+
+
+export type SetNameScriptsMutation = { setNameScripts: { symbols: string, updatedAt: string | null, scripts: Array<{ id: string, name: string, sample: string, enabled: boolean }>, updatedBy: { id: string, displayName: string, avatar: string | null } | null } };
 
 export type PersonalListsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -3272,6 +3284,7 @@ export type AddSetEmoteMutation = { addSetEmote: { name: string } };
 export type UpdateSetEmoteMutationVariables = Exact<{
   setId: string;
   emoteId: string;
+  name?: string | null | undefined;
   input: UpdateSetEmoteInput;
 }>;
 
@@ -3281,6 +3294,7 @@ export type UpdateSetEmoteMutation = { updateSetEmote: { name: string, zeroWidth
 export type RemoveSetEmoteMutationVariables = Exact<{
   setId: string;
   emoteId: string;
+  name?: string | null | undefined;
 }>;
 
 
@@ -8042,6 +8056,7 @@ export const MySetNamesDocument = new TypedDocumentString(`
     name
     kind
     emotes {
+      name
       emote {
         id
       }
@@ -8365,6 +8380,7 @@ export const EmoteChannelUsesDocument = new TypedDocumentString(`
     setId
     setName
     alias
+    aliases
     addedAt
     channel {
       platform
@@ -9349,6 +9365,44 @@ export const DeleteEmoteDocument = new TypedDocumentString(`
   deleteEmote(id: $id)
 }
     `) as unknown as TypedDocumentString<DeleteEmoteMutation, DeleteEmoteMutationVariables>;
+export const NameRulesDocument = new TypedDocumentString(`
+    query NameRules {
+  nameRules {
+    scripts {
+      id
+      name
+      sample
+      enabled
+    }
+    symbols
+    updatedAt
+    updatedBy {
+      id
+      displayName
+      avatar
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<NameRulesQuery, NameRulesQueryVariables>;
+export const SetNameScriptsDocument = new TypedDocumentString(`
+    mutation SetNameScripts($blocked: [String!]!) {
+  setNameScripts(blocked: $blocked) {
+    scripts {
+      id
+      name
+      sample
+      enabled
+    }
+    symbols
+    updatedAt
+    updatedBy {
+      id
+      displayName
+      avatar
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SetNameScriptsMutation, SetNameScriptsMutationVariables>;
 export const PersonalListsDocument = new TypedDocumentString(`
     query PersonalLists {
   hiddenEmotes {
@@ -11985,16 +12039,16 @@ export const AddSetEmoteDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<AddSetEmoteMutation, AddSetEmoteMutationVariables>;
 export const UpdateSetEmoteDocument = new TypedDocumentString(`
-    mutation UpdateSetEmote($setId: String!, $emoteId: String!, $input: UpdateSetEmoteInput!) {
-  updateSetEmote(setId: $setId, emoteId: $emoteId, input: $input) {
+    mutation UpdateSetEmote($setId: String!, $emoteId: String!, $name: String, $input: UpdateSetEmoteInput!) {
+  updateSetEmote(setId: $setId, emoteId: $emoteId, name: $name, input: $input) {
     name
     zeroWidth
   }
 }
     `) as unknown as TypedDocumentString<UpdateSetEmoteMutation, UpdateSetEmoteMutationVariables>;
 export const RemoveSetEmoteDocument = new TypedDocumentString(`
-    mutation RemoveSetEmote($setId: String!, $emoteId: String!) {
-  removeSetEmote(setId: $setId, emoteId: $emoteId)
+    mutation RemoveSetEmote($setId: String!, $emoteId: String!, $name: String) {
+  removeSetEmote(setId: $setId, emoteId: $emoteId, name: $name)
 }
     `) as unknown as TypedDocumentString<RemoveSetEmoteMutation, RemoveSetEmoteMutationVariables>;
 export const RemoveSetEditorDocument = new TypedDocumentString(`

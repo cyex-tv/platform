@@ -28,6 +28,7 @@
   import { whatsNew } from '$lib/changelog/seen.svelte';
   import { openUpload, upload, opensDialog, uploadFor, uploadParam, withoutUploadParam } from '$lib/upload/upload.svelte';
   import { importFlow } from '$lib/import/import.svelte';
+  import { addAs } from '$lib/sets/add-as.svelte';
 
   let { children } = $props();
   // One shell for every route: AppHeader, main, Footer (left out where a page's data says `footer: 'none'`). Pages (and the signed-in group's layout)
@@ -159,6 +160,11 @@
   $effect(() => {
     if (session.me && importFlow.open && !ImportDialog) void import('$lib/import/ImportDialog.svelte').then((m) => (ImportDialog = m.default));
   });
+  // "Add as…" (an emote under a name of your own in a set), built the first time it is used.
+  let AddAsDialog = $state.raw<Component | null>(null);
+  $effect(() => {
+    if (session.me && addAs.request && !AddAsDialog) void import('$lib/sets/AddAsDialog.svelte').then((m) => (AddAsDialog = m.default));
+  });
   $effect(() => {
     if (shortcuts.open && !ShortcutSheet) void import('$lib/shell/ShortcutSheet.svelte').then((m) => (ShortcutSheet = m.default));
   });
@@ -218,6 +224,7 @@
 {#if session.me && UploadDialog}<UploadDialog />{/if}
 {#if session.me && BugReportDialog}<BugReportDialog />{/if}
 {#if session.me && ImportDialog}<ImportDialog />{/if}
+{#if session.me && AddAsDialog}<AddAsDialog />{/if}
 {#if ImportPrompt}<ImportPrompt path={page.url.pathname} />{/if}
 {#if CampaignPopup && session.me}<CampaignPopup path={page.url.pathname} />{/if}
 <SignInDialog />

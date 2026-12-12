@@ -4,6 +4,8 @@ import { ApiError, gql } from '$lib/api';
 import type { MySetNamesQuery } from '$lib/gql/graphql';
 import { PERSONAL_NOT_APPROVED } from './approvals';
 import { ADD_SET_EMOTE, MY_CHANNELS, MY_SET_NAMES, REPORT_EMOTE } from '$lib/queries';
+import { clean } from '$lib/format';
+import { isNameClash, openAddAs, slotProblem } from '$lib/sets/add-as.svelte';
 
 export type ViewerSet = MySetNamesQuery['mySets'][number];
 
@@ -17,6 +19,8 @@ export class Viewer {
   added = $state<string | null>(null);
   addError = $state<string | null>(null);
   adding = $state<string | null>(null);
+  /** The set a quick add hit a name clash in: the picker offers "Add under another name". */
+  clash = $state<string | null>(null);
   reported = $state(false);
   private started = false;
 
@@ -30,6 +34,11 @@ export class Viewer {
 
   has(set: ViewerSet): boolean {
     return set.emotes.some((m) => m.emote.id === this.emoteId);
+  }
+
+  /** The names this emote has in a set (it can be there several times under different names). */
+  namesIn(set: ViewerSet): string[] {
+    return set.emotes.filter((m) => m.emote.id === this.emoteId).map((m) => m.name);
   }
 
   async load() {
@@ -48,20 +57,49 @@ export class Viewer {
     }
   }
 
-  async add(setId: string) {
+  async add(setId: string, ownName = '') {
     if (this.adding) return;
     this.adding = setId;
     this.addError = null;
+    this.clash = null;
     try {
-      await gql(ADD_SET_EMOTE, { setId, emoteId: this.emoteId });
-      const set = this.sets.find((s) => s.id === setId);
-      if (set) set.emotes.push({ emote: { id: this.emoteId } });
-      this.added = setId;
+      const r = await gql(ADD_SET_EMOTE, { setId, emoteId: this.emoteId });
+      this.#slot(setId, r.addSetEmote.name);
     } catch (e) {
-      this.addError = e instanceof ApiError && e.code === 'personal_use_not_approved' ? PERSONAL_NOT_APPROVED : e instanceof Error ? e.message : 'Couldn’t add the emote. Try again.';
+      if (isNameClash(e)) this.clash = setId;
+      this.addError =
+        e instanceof ApiError && e.code === 'personal_use_not_approved'
+          ? PERSONAL_NOT_APPROVED
+          : isNameClash(e)
+            ? slotProblem(e, clean(ownName))
+            : e instanceof Error
+              ? e.message
+              : 'Couldn’t add the emote. Try again.';
     } finally {
       this.adding = null;
     }
+  }
+
+  /** "Add as…": the emote under a name of your own in a set (also one that holds it already). */
+  addAs(setId: string, ownName: string) {
+    const set = this.sets.find((s) => s.id === setId);
+    if (!set) return;
+    this.addError = null;
+    this.clash = null;
+    openAddAs({
+      setId,
+      setLabel: clean(set.name),
+      emote: { id: this.emoteId, name: ownName },
+      start: ownName,
+      names: new Set(set.emotes.map((m) => m.name)),
+      onadded: (name) => this.#slot(setId, name),
+    });
+  }
+
+  #slot(setId: string, name: string) {
+    const set = this.sets.find((s) => s.id === setId);
+    if (set) set.emotes.push({ name, emote: { id: this.emoteId } });
+    this.added = setId;
   }
 
   /** Sends a report. Throws with a message to show when it fails. */

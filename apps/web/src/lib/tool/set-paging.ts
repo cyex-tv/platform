@@ -22,10 +22,14 @@ export function pagesAfter(read: number, removed: number): number[] {
 /** Who is in a set: the ids and the names the Add panel checks against. */
 export type Members = { ids: Set<string>; names: Set<string> };
 
-/** A change the editor made itself, so the member lists follow it without being read again. */
+/**
+ * A change the editor made itself, so the member lists follow it without being read again. A set
+ * can hold one emote several times under different names (slots): `name` is the slot, and a
+ * remove with `stillIn` leaves the emote in the set under another name.
+ */
 export type MemberChange =
   | { kind: 'add'; id: string; name: string }
-  | { kind: 'remove'; id: string; name: string }
+  | { kind: 'remove'; id: string; name: string; stillIn?: boolean }
   | { kind: 'rename'; id: string; from: string; to: string };
 
 /** The members after `c`. */
@@ -36,7 +40,7 @@ export function applyChange(m: Members, c: MemberChange): Members {
     ids.add(c.id);
     names.add(c.name);
   } else if (c.kind === 'remove') {
-    ids.delete(c.id);
+    if (!c.stillIn) ids.delete(c.id);
     names.delete(c.name);
   } else {
     names.delete(c.from);
@@ -45,10 +49,14 @@ export function applyChange(m: Members, c: MemberChange): Members {
   return { ids, names };
 }
 
-/** Adds a page to the list without repeating an emote that is on screen already (emotes added meanwhile shift the pages). */
-export function appendPage<T extends { emote: { id: string } }>(items: readonly T[], page: readonly T[]): T[] {
-  const have = new Set(items.map((m) => m.emote.id));
-  return [...items, ...page.filter((m) => !have.has(m.emote.id))];
+/**
+ * Adds a page to the list without repeating a slot that is on screen already (emotes added
+ * meanwhile shift the pages). Slots are told apart by their name in the set: the same emote can
+ * be there more than once under different names.
+ */
+export function appendPage<T extends { name: string }>(items: readonly T[], page: readonly T[]): T[] {
+  const have = new Set(items.map((m) => m.name));
+  return [...items, ...page.filter((m) => !have.has(m.name))];
 }
 
 /** Every page after the first that `total` emotes need, with `per` to a page. */

@@ -3,8 +3,9 @@
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
     ApprovalsInput, AuditEntry, BatchOutcome, DuplicateCandidate, Emote, EmoteNote,
-    EmoteVisibility, KarmaHistory, LoginMatch, ReviewQueue, ReviewQueueFacets, ReviewQueueFilter,
-    ReviewQueueOrder, ReviewVerdict, StandingSettings, StandingSettingsInput, UploaderKarma,
+    EmoteVisibility, KarmaHistory, LoginMatch, NameRules, ReviewQueue, ReviewQueueFacets,
+    ReviewQueueFilter, ReviewQueueOrder, ReviewVerdict, StandingSettings, StandingSettingsInput,
+    UploaderKarma,
 };
 use cyex_tv_shared::permissions;
 
@@ -143,6 +144,14 @@ impl ReviewQuery {
         standing::defaults()
     }
 
+    /// What emote names may be made of now (ADR 0071): the scripts (and whether each is on),
+    /// and the symbols. Public; `updatedBy` only for callers with `names.settings`.
+    async fn name_rules(&self, ctx: &Context<'_>) -> Result<NameRules> {
+        crate::name_settings::rules(state(ctx), caller_opt(ctx))
+            .await
+            .map_err(api_error)
+    }
+
     /// An account's "Instant approval" flag (ADR 0041, amendment 2; see `setInstantApproval`).
     /// Needs `uploads.grant_instant` or `users.karma`.
     async fn account_instant_approval(
@@ -259,6 +268,17 @@ impl ReviewMutation {
     ) -> Result<StandingSettings> {
         let caller = caller(ctx)?;
         standing::set(state(ctx), caller, &input)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Switch scripts off for new emote names (ADR 0071): `blocked` lists the ids of the scripts
+    /// to switch off, every other one is on. At least one has to stay on (`bad_name_scripts`).
+    /// Needs `names.settings`. Names already in use stay. Audited (`names.scripts_changed`);
+    /// applies at once.
+    async fn set_name_scripts(&self, ctx: &Context<'_>, blocked: Vec<String>) -> Result<NameRules> {
+        let caller = caller(ctx)?;
+        crate::name_settings::set_scripts(state(ctx), caller, &blocked)
             .await
             .map_err(api_error)
     }

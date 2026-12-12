@@ -348,11 +348,11 @@ export const guides: Guide[] = [
   {
     id: 'delta-sync',
     title: 'Delta sync',
-    search: 'delta sync since version changes setChanges resync full etag poll',
+    search: 'delta sync since version changes setChanges resync full etag poll removedNames removed_names',
     blocks: [
       p('Every set has a `version` that increments whenever its visible contents change: an emote is added, removed, or renamed, the set is renamed, or a member emote updates (approved, taken down, or files ready). Store `version` alongside your cached set and request only subsequent changes via [GET /v1/sets/{id}?since=<version>](#rest-get_set) over REST or `setChanges(id:, since:)` in GraphQL.'),
-      { t: 'pre', code: `curl -s '${baseUrl}/v1/sets/${EX.setId}?since=41'\n\n{ "id": "${EX.setId}", "version": 44, "since": 41, "full": false, "set": null,\n  "name": "Main", "added": [ … ], "renamed": [ … ], "updated": [ … ], "removed_ids": ["${EX.emoteId}"] }` },
-      p('Upsert `added`, `renamed`, and `updated` by emote ID (each entry is the full current set emote), delete emotes listed in `removed_ids` (`removedIds` in GraphQL), and store the new `version`. Deltas are idempotent. If nothing changed, all arrays are empty and `version` matches what you sent.'),
+      { t: 'pre', code: `curl -s '${baseUrl}/v1/sets/${EX.setId}?since=41'\n\n{ "id": "${EX.setId}", "version": 44, "since": 41, "full": false, "set": null,\n  "name": "Main", "added": [ … ], "renamed": [ … ], "updated": [ … ],\n  "removed_ids": ["${EX.emoteId}"], "removed_names": ["catJAM"] }` },
+      p('Upsert `added`, `renamed`, and `updated` (each entry is the full current set emote), drop the names listed in `removed_names` (`removedNames` in GraphQL), and store the new `version`. A set can hold one emote several times under different names (see [Sets and channels](#sets-and-channels)), so key your copy by the name in the set: `removed_names` lists every name no longer in the set, and `removed_ids` (`removedIds`) the emotes whose last name left it. Deltas are idempotent. If nothing changed, all arrays are empty and `version` matches what you sent.'),
       p('The change log retains 7 days and up to the last 1.000 versions of a set. If `since` is older than that, ahead of the current version, or too far behind, the response sets `full: true` and returns the entire set in `set` so you can replace your local copy. `ETag` and `If-None-Match` work on both delta and full responses. Deltas don’t track an emote’s `channel_count`, owner name, or tags; fetch the full set periodically if you display those.'),
       note('Prefer live events (`set.emote_added`, etc.) for real-time updates. Use deltas to catch up after reconnecting or when a set’s `ETag` changes without fetching the full set.'),
     ],
@@ -481,10 +481,12 @@ export const guides: Guide[] = [
   {
     id: 'sets-and-channels',
     title: 'Sets and channels',
-    search: 'set channel personal global active capacity',
+    search: 'set channel personal global active capacity alias slot name_taken already_in_set member_ambiguous name rules script bad_name name_script_off',
     blocks: [
       p(`A channel is identified by its platform and broadcaster user ID: Twitch’s user \`id\` (for example \`${EX.twitchId}\`) or Kick’s \`broadcaster_user_id\`. Store the ID, as logins can change.`),
-      p('Each channel points to one active set. A set holds up to `capacity` emotes, each with an alias that can differ from the emote’s original name.'),
+      p('Each channel points to one active set. A set holds up to `capacity` slots: an emote under a name (its alias), which can differ from the emote’s original name. The same emote can be in a set several times under different names, and each one takes a slot. A slot is known by its set and its name.'),
+      p('[addSetEmote](#gql-mutation-addSetEmote) adds under the emote’s own name, or under `input.name`. It returns `name_taken` when another emote in the set has that name, and `already_in_set` when this emote already has it there. [updateSetEmote](#gql-mutation-updateSetEmote) and [removeSetEmote](#gql-mutation-removeSetEmote) take an optional `name`, the current name of the slot to change; without it, an emote that is in the set more than once returns `member_ambiguous`. Always send `name` when you know it.'),
+      p('Emote names (uploads, renames, aliases, and imports) are 1 to 100 characters: letters of any script, digits of any script, and `_ - . : ; ! ? \' ( ) < > = + * & # ^ ~`. A combining mark has to follow a letter. Spaces, emoji, and other symbols return `bad_name`. Single scripts can be switched off for new names for a while (`name_script_off`); [nameRules](#gql-query-nameRules) lists which scripts are on. Names already given stay as they are.'),
       fmt(
         ['CHANNEL', 'A channel’s emotes. Channels can maintain multiple sets and switch which one is active.'],
         ['GLOBAL', 'The cyex.tv global set, available in every channel.'],

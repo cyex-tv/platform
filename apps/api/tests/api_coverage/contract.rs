@@ -544,16 +544,29 @@ async fn every_site_operation() {
         json!({ "setId": set1, "emoteId": e2, "input": { "name": "covKekw", "zeroWidth": false } }),
     )
     .await;
+    // The same emote again under another name (ADR 0071): slots are named.
+    c.op(
+        os,
+        "AddSetEmote",
+        json!({ "setId": set1, "emoteId": e2, "input": { "name": "covKekw2" } }),
+    )
+    .await;
     c.op(
         os,
         "UpdateSetEmote",
-        json!({ "setId": set1, "emoteId": e2, "input": { "zeroWidth": true } }),
+        json!({ "setId": set1, "emoteId": e2, "name": "covKekw", "input": { "zeroWidth": true } }),
     )
     .await;
     c.op(
         os,
         "RemoveSetEmote",
-        json!({ "setId": set1, "emoteId": e2 }),
+        json!({ "setId": set1, "emoteId": e2, "name": "covKekw2" }),
+    )
+    .await;
+    c.op(
+        os,
+        "RemoveSetEmote",
+        json!({ "setId": set1, "emoteId": e2, "name": "covKekw" }),
     )
     .await;
     c.op(
@@ -1864,6 +1877,18 @@ async fn every_site_operation() {
     c.check(
         data["setStandingSettings"]["threshold"] == 100,
         format!("SetStandingSettings: {data}"),
+    );
+    let data = c.op(As::Nobody, "NameRules", json!({})).await;
+    c.check(
+        data["nameRules"]["scripts"][0]["id"] == "latin"
+            && data["nameRules"]["scripts"][0]["enabled"] == true,
+        format!("NameRules: {data}"),
+    );
+    // Saving no switched off scripts changes nothing, so later names keep passing.
+    let data = c.op(os, "SetNameScripts", json!({ "blocked": [] })).await;
+    c.check(
+        data["setNameScripts"]["symbols"] == "_-.:;!?'()<>=+*&#^~",
+        format!("SetNameScripts: {data}"),
     );
     let e_report2 = emote(&w, &t, "covWorse", EmoteState::Approved).await;
     let report2 = c

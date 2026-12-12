@@ -499,10 +499,10 @@ pub async fn resubmit(conn: &mut PgConnection, id: Uuid) -> DbResult<Option<Emot
     .await?)
 }
 
-/// The sets an emote is in.
+/// The sets an emote is in, each once (it may be in one under several names, ADR 0071).
 pub async fn sets_containing(conn: &mut PgConnection, id: Uuid) -> DbResult<Vec<Uuid>> {
     Ok(sqlx::query_scalar(
-        "SELECT set_id FROM emote_set_members WHERE emote_id = $1 ORDER BY set_id",
+        "SELECT DISTINCT set_id FROM emote_set_members WHERE emote_id = $1 ORDER BY set_id",
     )
     .bind(id)
     .fetch_all(conn)
@@ -573,7 +573,7 @@ pub struct KeptMember {
 pub async fn kept_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<Vec<KeptMember>> {
     Ok(sqlx::query_as(
         "SELECT set_id, name, zero_width, added_by FROM emote_deleted_members
-         WHERE emote_id = $1 ORDER BY added_at, set_id",
+         WHERE emote_id = $1 ORDER BY added_at, set_id, name",
     )
     .bind(id)
     .fetch_all(conn)
@@ -861,10 +861,11 @@ pub async fn merge_plan(
     target: Uuid,
 ) -> DbResult<MergeOutcome> {
     let collapsed: Vec<CollapsedMembership> = sqlx::query_as(
-        "SELECT m.set_id, m.name AS dropped_name, t.name AS kept_name
+        "SELECT DISTINCT ON (m.set_id, m.name) m.set_id, m.name AS dropped_name,
+                t.name AS kept_name
          FROM emote_set_members m
          JOIN emote_set_members t ON t.set_id = m.set_id AND t.emote_id = $2
-         WHERE m.emote_id = $1 ORDER BY m.set_id",
+         WHERE m.emote_id = $1 ORDER BY m.set_id, m.name, t.added_at, t.name",
     )
     .bind(source)
     .bind(target)

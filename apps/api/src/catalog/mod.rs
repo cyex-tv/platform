@@ -109,11 +109,18 @@ mod tests {
         assert!(set_name("   ").is_err());
         assert!(set_name(&"a".repeat(101)).is_err());
         assert!(set_name("a\u{0}b").is_err());
-        assert_eq!(member_name("KEKW").unwrap(), "KEKW");
-        assert!(member_name("two words").is_err());
-        assert!(member_name("").is_err());
-        assert!(member_name(&"é".repeat(100)).is_ok());
-        assert!(member_name(&"é".repeat(101)).is_err());
+        let none: Vec<String> = Vec::new();
+        assert_eq!(member_name("KEKW", &none).unwrap(), "KEKW");
+        assert!(member_name("two words", &none).is_err());
+        assert!(member_name("", &none).is_err());
+        assert!(member_name(&"é".repeat(100), &none).is_ok());
+        assert!(member_name(&"é".repeat(101), &none).is_err());
+        assert!(member_name("Kappa😀", &none).is_err());
+        let off = vec!["latin".to_owned()];
+        assert_eq!(
+            member_name("KEKW", &off).unwrap_err().code,
+            "name_script_off"
+        );
     }
 
     #[test]

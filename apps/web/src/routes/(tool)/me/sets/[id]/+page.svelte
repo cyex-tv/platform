@@ -14,7 +14,7 @@
   import FactRows from '$lib/components/FactRows.svelte';
   import MeFrame from '$lib/profile/MeFrame.svelte';
   import Capacity from '$lib/components/Capacity.svelte';
-  import { target as setStore } from '$lib/components/browse/target.svelte';
+  import { followSlot, target as setStore } from '$lib/components/browse/target.svelte';
   import { forgetProfile } from '$lib/profile/data.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -131,10 +131,9 @@
   let sinceRead: MemberChange[] = [];
   function track(change: MemberChange) {
     sinceRead.push(change);
-    // The rail's counts (Your sets, 7/1,000) read the shared sets list: keep its member ids in step.
+    // The rail's counts (Your sets, 7/1,000) read the shared sets list: keep its slots in step.
     const shared = set ? setStore.byId(set.id) : undefined;
-    if (shared && change.kind === 'add') shared.held.add(change.id);
-    else if (shared && change.kind === 'remove') shared.held.delete(change.id);
+    if (shared) followSlot(shared, change);
     members = applyChange(members, change);
   }
   /** The set the lists were asked for. */

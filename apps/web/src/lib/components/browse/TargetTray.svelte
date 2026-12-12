@@ -21,7 +21,7 @@
   });
   const items = $derived(set ? [...set.items.values()].reverse() : []);
   const shown = $derived(items.slice(0, steps * STEP));
-  const pct = $derived(set && set.capacity > 0 ? Math.min(100, (set.held.size / set.capacity) * 100) : 0);
+  const pct = $derived(set && set.capacity > 0 ? Math.min(100, (set.slots.size / set.capacity) * 100) : 0);
   // Under reduced motion animated emotes show their first frame, as everywhere.
   const still = (e: { animated: boolean; files: { name: string }[] }) => reduced.on && e.animated && e.files.some((f) => f.name === '1x_static.webp');
 </script>
@@ -29,13 +29,13 @@
 {#if !open}
   <div class="strip">
     <IconButton icon="chevron-left" label={set ? `Show ${setLabel(set)}` : 'Show set'} tip="none" onclick={ontoggle} aria-expanded="false" />
-    {#if set}<span class="vt" aria-hidden="true">{clean(set.name)} · {count(set.held.size)}</span>{/if}
+    {#if set}<span class="vt" aria-hidden="true">{clean(set.name)} · {count(set.slots.size)}</span>{/if}
   </div>
 {:else}
   <div class="tray">
     <div class="head">
       <h2 class="t"><span class="sr-only">In </span><bdi>{set ? setLabel(set) : 'Your set'}</bdi></h2>
-      {#if set}<span class="ct">{count(set.held.size)}/{count(set.capacity)}</span>{/if}
+      {#if set}<span class="ct">{count(set.slots.size)}/{count(set.capacity)}</span>{/if}
       <IconButton icon="chevron-right" label="Hide set" size="s" tip="none" onclick={ontoggle} aria-expanded="true" />
     </div>
     {#if !set}
@@ -49,11 +49,11 @@
         <p class="msg">{clean(set.name)} is empty. Use <b>+</b> on an emote to add it here.</p>
       {:else}
         <ul class="rows" aria-label="Emotes in {clean(set.name)}">
-          {#each shown as e (e.id)}
+          {#each shown as e (e.name)}
             <li class="row">
               <span class="pic"><img src="{e.host}/{still(e) ? '1x_static' : '1x'}.webp" alt="" loading="lazy" decoding="async" width="40" height="28" /></span>
               <a class="nm" href="/emotes/{encodeURIComponent(e.id)}"><bdi>{clean(e.name)}</bdi></a>
-              <IconButton icon="minus" label="Remove {clean(e.name)} from {clean(set.name)}" size="s" tip="none" onclick={() => store.take(set, [e.id])} />
+              <IconButton icon="minus" label="Remove {clean(e.name)} from {clean(set.name)}" size="s" tip="none" onclick={() => store.takeSlots(set, [e.name])} />
             </li>
           {/each}
         </ul>

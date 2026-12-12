@@ -64,6 +64,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 ulid = { version = "1", features = ["uuid"] }
 unicode-normalization = "0.1"
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
+unicode-script = "0.5"
 url = "2"
 utoipa = "5"
 utoipa-axum = "0.2"

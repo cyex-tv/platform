@@ -43,7 +43,8 @@
   import { editorOf, type Grant } from '$lib/profile/data.svelte';
   import { emoteCan, uploadTargets } from '$lib/tool/editors';
   import { session } from '$lib/tool/session.svelte';
-  import { TAG_MAX, UPLOAD_ACCEPT, cleanTag, fileProblem, nameFromFile, nameProblem, tagsProblem, uploadProblem } from '$lib/rules';
+  import { TAG_MAX, UPLOAD_ACCEPT, cleanTag, fileProblem, nameFromFile, tagsProblem, uploadProblem } from '$lib/rules';
+  import { liveNameProblem } from '$lib/name-rules.svelte';
   import EmoteFlags from '$lib/tool/EmoteFlags.svelte';
   import LocalPreview from '$lib/tool/LocalPreview.svelte';
   import LeaveGuard from '$lib/tool/LeaveGuard.svelte';
@@ -174,7 +175,7 @@
   });
 
   const fileError = $derived(picked ? (fileProblem(picked.file, caps.maxBytes) ?? picked.sizeError) : null);
-  const nameError = $derived(tried || name !== prefilled ? nameProblem(name) : null);
+  const nameError = $derived(tried || name !== prefilled ? liveNameProblem(name) : null);
   const tagError = $derived(tagsProblem(tags));
   const NAME_MAX = 100;
   const dirty = $derived(!!picked || !!name.trim() || tags.length > 0 || seasonalOn);
@@ -278,7 +279,7 @@
       return;
     }
     if (fileError) return;
-    if (nameProblem(name) || tagError) {
+    if (liveNameProblem(name) || tagError) {
       nameInput?.focus();
       return;
     }

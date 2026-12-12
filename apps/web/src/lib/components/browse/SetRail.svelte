@@ -112,7 +112,7 @@
     list[next]?.focus();
   }
 
-  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (s.held.size / s.capacity) * 100) : 0);
+  const pct = (s: TargetSet) => (s.capacity > 0 ? Math.min(100, (s.slots.size / s.capacity) * 100) : 0);
 
   // ---- The set menu, and renaming a row in place.
   let acts = $state<SetActions>();
@@ -177,13 +177,13 @@
             <ul class="sets">
               {#each g.sets as s (s.id)}
                 {@const chosen = store.chosenId === s.id}
-                {@const full = s.held.size >= s.capacity}
+                {@const full = s.slots.size >= s.capacity}
                 <li>
                   {#if renaming === s.id}
                   <div class="set renaming" class:chosen>
                     <span class="ico" aria-hidden="true"><Icon name="pencil" size={14} /></span>
                     <span class="nm"><InlineRename id={s.id} name={s.name} ondone={(n) => renamed(s.id, n)} /></span>
-                    <span class="ct" aria-hidden="true">{count(s.held.size)}/{count(s.capacity)}</span>
+                    <span class="ct" aria-hidden="true">{count(s.slots.size)}/{count(s.capacity)}</span>
                     <span class="meter" class:full aria-hidden="true"><i style:width="{pct(s)}%"></i></span>
                   </div>
                   {:else}
@@ -209,7 +209,7 @@
                   >
                     <span class="ico" aria-hidden="true"><Icon name={chosen ? 'check' : 'folder'} size={14} /></span>
                     <span class="nm" title={clean(s.name)}><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live" title="A channel shows this set">Live</span>{/if}</span>
-                    <span class="ct" class:full><span aria-hidden="true">{count(s.held.size)}/{count(s.capacity)}</span><span class="sr-only">, {count(s.held.size)} of {count(s.capacity)} used</span></span>
+                    <span class="ct" class:full><span aria-hidden="true">{count(s.slots.size)}/{count(s.capacity)}</span><span class="sr-only">, {count(s.slots.size)} of {count(s.capacity)} used</span></span>
                     <span class="meter" class:full aria-hidden="true"><i style:width="{pct(s)}%"></i></span>
                   </button>
                   {/if}

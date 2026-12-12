@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-12-emote-aliases',
+    date: '2026-12-12',
+    title: 'Emotes under a name of your own',
+    items: [
+      'Add as… puts an emote in a set under a name of your own, wherever you add emotes. The same emote can be in one set several times under different names, and each name takes a slot.',
+      'In the set editor you rename or remove each name on its own, and a renamed emote shows which emote it is.',
+      "Emote names can use letters of any language, digits, the hyphen, the exclamation mark and _ . : ; ? ' ( ) < > = + * & # ^ ~. Spaces, emoji and other symbols can’t be used.",
+    ],
+  },
+  {
     id: '2026-12-12-protected-sets',
     date: '2026-12-12',
     title: 'Your own sets stay put',

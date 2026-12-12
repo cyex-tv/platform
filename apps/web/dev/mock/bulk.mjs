@@ -22,7 +22,7 @@ export function changesOf(id, since, session) {
   const out = setOut(s);
   const version = out.version ?? 0;
   const full = since !== version;
-  return { id: out.id, version, since, full, set: full ? out : null, name: out.name, added: [], renamed: [], updated: [], removedIds: [] };
+  return { id: out.id, version, since, full, set: full ? out : null, name: out.name, added: [], renamed: [], updated: [], removedIds: [], removedNames: [] };
 }
 
 /** Answers the bulk and delta operations; null for anything else. */

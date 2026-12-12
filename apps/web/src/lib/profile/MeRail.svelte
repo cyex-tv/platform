@@ -44,8 +44,8 @@
     href: `/me/sets/${encodeURIComponent(s.id)}`,
     label: clean(s.name),
     icon: 'folder',
-    count: `${fmt(s.held.size)}/${fmt(s.capacity)}`,
-    meter: { used: s.held.size, capacity: s.capacity },
+    count: `${fmt(s.slots.size)}/${fmt(s.capacity)}`,
+    meter: { used: s.slots.size, capacity: s.capacity },
     live: s.active,
     current: setShown(s.id),
   });

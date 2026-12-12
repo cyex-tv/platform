@@ -562,6 +562,18 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Sets",
+        "member_ambiguous",
+        "The emote is in the set more than once.",
+        "Renaming or removing an emote that is in the set under several names without naming the slot (ADR 0071).",
+    ),
+    e(
+        "General",
+        "name_script_off",
+        "Names in that script are switched off.",
+        "A new emote name (upload, rename, alias or import) uses a script staff switched off for now (ADR 0071).",
+    ),
+    e(
+        "Sets",
         "name_taken",
         "That name is already in use.",
         "Duplicate emote name within a set, or duplicate badge or paint name.",
@@ -1381,6 +1393,12 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "bad_permissions",
         "Conflicting permissions in the list.",
         "A role allows and denies the same permission.",
+    ),
+    e(
+        "Admin",
+        "bad_name_scripts",
+        "Those scripts can't be switched off.",
+        "An unknown script id, or switching every script off (ADR 0071).",
     ),
     e(
         "Admin",

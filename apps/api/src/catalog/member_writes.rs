@@ -9,7 +9,15 @@ pub async fn add_set_emote(
 ) -> ApiResult<SetEmote> {
     let set_id = parse_id(set_id)?;
     let emote_id = parse_id(emote_id)?;
-    let alias = input.name.as_deref().map(member_name).transpose()?;
+    let blocked = match input.name {
+        Some(_) => crate::name_settings::blocked_now(state).await?,
+        None => Vec::new(),
+    };
+    let alias = input
+        .name
+        .as_deref()
+        .map(|n| member_name(n, &blocked))
+        .transpose()?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, set_id).await?;
@@ -82,32 +90,54 @@ pub async fn add_set_emote(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    views::member(&mut conn, set_id, emote_id, &state.cdn_url)
+    views::member(&mut conn, set_id, &member.name, &state.cdn_url)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)
 }
 
+/// Renames one slot of an emote in a set or changes its zero-width flag. `slot` is the slot's
+/// name now; without it the emote's only slot in the set (`member_ambiguous` if it has several,
+/// ADR 0071).
 pub async fn update_set_emote(
     state: &AppState,
     caller: &Caller,
     set_id: &str,
     emote_id: &str,
+    slot: Option<&str>,
     input: &UpdateSetEmote,
 ) -> ApiResult<SetEmote> {
     let set_id = parse_id(set_id)?;
     let emote_id = parse_id(emote_id)?;
-    let name = input.name.as_deref().map(member_name).transpose()?;
+    let blocked = match input.name {
+        Some(_) => crate::name_settings::blocked_now(state).await?,
+        None => Vec::new(),
+    };
+    let name = input
+        .name
+        .as_deref()
+        .map(|n| member_name(n, &blocked))
+        .transpose()?;
     let mut conn = conn(state).await?;
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, set_id).await?;
     let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
-    let previous = reads::member(&mut tx, set_id, emote_id)
+    let current = sets::slot_name(&mut tx, set_id, emote_id, slot)
         .await
         .map_err(db_error)?;
-    let member = sets::update_member(&mut tx, set_id, emote_id, name, input.zero_width)
+    let previous = reads::member(&mut tx, set_id, &current)
         .await
         .map_err(db_error)?;
+    let member = sets::update_member(
+        &mut tx,
+        set_id,
+        emote_id,
+        Some(&current),
+        name,
+        input.zero_width,
+    )
+    .await
+    .map_err(db_error)?;
     publish_member_event(
         &mut tx,
         &set,
@@ -130,18 +160,20 @@ pub async fn update_set_emote(
     .await?;
     tx.commit().await.map_err(sqlx_error)?;
 
-    views::member(&mut conn, set_id, emote_id, &state.cdn_url)
+    views::member(&mut conn, set_id, &member.name, &state.cdn_url)
         .await
         .map_err(db_error)?
         .ok_or_else(not_found)
 }
 
-/// False when the emote wasn't in the set.
+/// Takes one slot of an emote out of a set: `slot` names it, else the emote's only slot there
+/// (`member_ambiguous` if it has several, ADR 0071). False when there was no such slot.
 pub async fn remove_set_emote(
     state: &AppState,
     caller: &Caller,
     set_id: &str,
     emote_id: &str,
+    slot: Option<&str>,
 ) -> ApiResult<bool> {
     let set_id = parse_id(set_id)?;
     let emote_id = parse_id(emote_id)?;
@@ -149,7 +181,7 @@ pub async fn remove_set_emote(
     let mut tx = conn.begin().await.map_err(sqlx_error)?;
     let set = load_set(&mut tx, set_id).await?;
     let grant = edit_grant_entries(&mut tx, caller, &set, EditorPermission::Emotes).await?;
-    let member = match sets::remove_member(&mut tx, set_id, emote_id).await {
+    let member = match sets::remove_member(&mut tx, set_id, emote_id, slot).await {
         Ok(member) => member,
         Err(DbError::NotFound) => return Ok(false),
         Err(err) => return Err(db_error(err)),

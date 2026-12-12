@@ -705,13 +705,13 @@ async fn deltas_bring_a_copy_up_to_date_and_old_versions_get_a_full_resync() {
             .await
             .unwrap();
         }
-        sets::update_member(&mut conn, set, c, Some("Gam"), None)
+        sets::update_member(&mut conn, set, c, None, Some("Gam"), None)
             .await
             .unwrap();
-        sets::update_member(&mut conn, set, a, Some("Alf"), None)
+        sets::update_member(&mut conn, set, a, None, Some("Alf"), None)
             .await
             .unwrap();
-        sets::remove_member(&mut conn, set, b).await.unwrap();
+        sets::remove_member(&mut conn, set, b, None).await.unwrap();
         sets::rename(&mut conn, set, "Main2").await.unwrap();
     }
     let now = w.version(set).await;

@@ -986,12 +986,19 @@ async fn set_membership_rules() {
 
     // Rename inside the set.
     assert!(matches!(
-        sets::update_member(&mut c, alice_set.id, other, Some("pending"), None).await,
+        sets::update_member(&mut c, alice_set.id, other, None, Some("pending"), None).await,
         Err(DbError::NameTaken)
     ));
-    let moved = sets::update_member(&mut c, alice_set.id, other, Some("other3"), Some(false))
-        .await
-        .unwrap();
+    let moved = sets::update_member(
+        &mut c,
+        alice_set.id,
+        other,
+        None,
+        Some("other3"),
+        Some(false),
+    )
+    .await
+    .unwrap();
     assert_eq!(moved.name, "other3");
     assert!(!moved.zero_width);
 
@@ -1003,11 +1010,51 @@ async fn set_membership_rules() {
         .collect();
     assert_eq!(names, ["approved", "pending", "other3"]);
 
-    sets::remove_member(&mut c, alice_set.id, other)
+    // The same emote again under another name (ADR 0071): a second slot. Writes that don't name
+    // the slot are then ambiguous; naming it changes that slot only.
+    let alias = sets::add_member(
+        &mut c,
+        alice_set.id,
+        NewMember {
+            name: Some("other4"),
+            ..member(other)
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((alias.emote_id, alias.name.as_str()), (other, "other4"));
+    assert!(matches!(
+        sets::update_member(&mut c, alice_set.id, other, None, Some("x"), None).await,
+        Err(DbError::MemberAmbiguous)
+    ));
+    assert!(matches!(
+        sets::remove_member(&mut c, alice_set.id, other, None).await,
+        Err(DbError::MemberAmbiguous)
+    ));
+    assert!(matches!(
+        sets::remove_member(&mut c, alice_set.id, other, Some("approved")).await,
+        Err(DbError::NotFound)
+    ));
+    let renamed = sets::update_member(
+        &mut c,
+        alice_set.id,
+        other,
+        Some("other4"),
+        Some("other5"),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(renamed.name, "other5");
+    sets::remove_member(&mut c, alice_set.id, other, Some("other5"))
+        .await
+        .unwrap();
+
+    sets::remove_member(&mut c, alice_set.id, other, None)
         .await
         .unwrap();
     assert!(matches!(
-        sets::remove_member(&mut c, alice_set.id, other).await,
+        sets::remove_member(&mut c, alice_set.id, other, None).await,
         Err(DbError::NotFound)
     ));
 
@@ -2423,6 +2470,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "standing_settings",
             "updated_by",
             "who last changed the upload standing settings",
+        ),
+        (
+            "name_settings",
+            "updated_by",
+            "who last switched scripts for emote names on or off",
         ),
         (
             "emote_transfer_requests",

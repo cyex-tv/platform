@@ -127,6 +127,8 @@ pub const COSMETICS_KEY: &str = outbox::COSMETICS_TOPIC;
 pub const ANNOUNCEMENT_KEY: &str = "announcement";
 /// Not a read-cache entry: the live standing settings (`standing`, ADR 0070), dropped the same way.
 pub const STANDING_KEY: &str = "standing";
+/// Not a read-cache entry: the scripts switched off for emote names (`name_settings`, ADR 0071).
+pub const NAMES_KEY: &str = "names";
 
 pub fn emote_key(id: Uuid) -> String {
     format!("emote:{}", cyex_tv_db::ids::to_text(id))

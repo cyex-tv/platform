@@ -92,7 +92,7 @@ pub async fn create(
              FROM emote_set_members m
              JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
              WHERE m.set_id = $2
-             ORDER BY m.added_at, m.emote_id
+             ORDER BY m.added_at, m.emote_id, m.name
              LIMIT $4",
         )
         .bind(id)

@@ -38,6 +38,7 @@ export async function channelPage(id: string, offset: number, fetcher: typeof fe
     setId: u.setId,
     setName: u.setName,
     alias: u.alias,
+    aliases: u.aliases ?? [],
     addedAt: u.addedAt,
   }));
 }
