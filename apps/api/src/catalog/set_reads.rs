@@ -80,10 +80,18 @@ pub async fn set_changes(
             }
         }
         match change.name {
-            Some(name) => slot_kinds
-                .entry((emote, name))
-                .or_default()
-                .insert(change.kind),
+            Some(name) => {
+                // A rename carries the slot's earlier changes over to its new name, so a slot
+                // added and then renamed still reads as added.
+                let earlier = change
+                    .old_name
+                    .as_ref()
+                    .filter(|old| **old != name)
+                    .and_then(|old| slot_kinds.remove(&(emote, old.clone())));
+                let kinds = slot_kinds.entry((emote, name)).or_default();
+                kinds.extend(earlier.into_iter().flatten());
+                kinds.insert(change.kind)
+            }
             None => emote_kinds.entry(emote).or_default().insert(change.kind),
         };
     }
