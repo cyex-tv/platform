@@ -225,7 +225,7 @@
     <form method="dialog" onsubmit={(e) => { e.preventDefault(); void confirmRemove(); }}>
       <div class="body">
         <h2 id="del-title">Delete <bdi>{clean(removing.set.name)}</bdi>?</h2>
-        <p class="ui-hint">The emotes themselves won’t be deleted, only this set. This can’t be undone.</p>
+        <p class="ui-hint">{removing.set.kind === 'PERSONAL' ? 'A new, empty personal set takes its place; the emotes themselves remain. This can’t be undone.' : 'The emotes themselves won’t be deleted, only this set. This can’t be undone.'}</p>
         {#if removeError}<p class="ui-error" role="alert">{removeError}</p>{/if}
       </div>
       <footer>

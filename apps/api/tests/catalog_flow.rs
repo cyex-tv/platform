@@ -1123,15 +1123,68 @@ async fn personal_sets_and_the_chatter_lookup() {
     );
     assert_eq!(r["data"]["personalSet"], Value::Null);
 
-    // A personal set can't be deleted.
+    // A personal set can't be deleted, or renamed, by its owner.
+    let delete = "mutation($id: String!) { deleteSet(id: $id) }";
+    let r = w.gql(Some(&alice), delete, json!({ "id": personal })).await;
+    assert_eq!(code(&r), "set_protected");
     let r = w
         .gql(
             Some(&alice),
-            "mutation($id: String!) { deleteSet(id: $id) }",
+            "mutation($id: String!) { updateSet(id: $id, input: { name: \"Other\" }) { name } }",
             json!({ "id": personal }),
         )
         .await;
-    assert_eq!(code(&r), "set_protected");
+    assert_eq!(code(&r), "set_protected", "{r}");
+
+    // Nor is the default set, though it can be renamed.
+    let default = {
+        let mut conn = w.db.conn().await;
+        cyex_tv_db::sets::create_default(&mut conn, alice.id, "alice")
+            .await
+            .unwrap()
+            .id
+    };
+    let default_id = w.db.public(default).await;
+    let r = w
+        .gql(Some(&alice), delete, json!({ "id": default_id }))
+        .await;
+    assert_eq!(code(&r), "set_protected", "{r}");
+    let r = w
+        .gql(
+            Some(&alice),
+            "mutation($id: String!) { updateSet(id: $id, input: { name: \"Renamed\" }) { name } }",
+            json!({ "id": default_id }),
+        )
+        .await;
+    assert_eq!(r["data"]["updateSet"]["name"], "Renamed", "{r}");
+
+    // Staff with sets.edit_any delete both; the personal set comes back empty.
+    let admin = w.user("503").await;
+    w.grant(&admin, "sets.edit_any").await;
+    let r = w
+        .gql(Some(&admin), delete, json!({ "id": default_id }))
+        .await;
+    assert_eq!(r["data"]["deleteSet"], true, "{r}");
+    let r = w.gql(Some(&admin), delete, json!({ "id": personal })).await;
+    assert_eq!(r["data"]["deleteSet"], true, "{r}");
+    // A fresh, empty "Personal" set takes its place (the chatter lookup skips empty ones).
+    let fresh = {
+        let mut conn = w.db.conn().await;
+        let set = cyex_tv_db::sets::personal_for(&mut conn, alice.id)
+            .await
+            .unwrap()
+            .expect("a new personal set");
+        let members: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM emote_set_members WHERE set_id = $1")
+                .bind(set.id)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        (set.id, set.name, members)
+    };
+    assert_ne!(w.db.public(fresh.0).await, personal);
+    assert_eq!(fresh.1, "Personal");
+    assert_eq!(fresh.2, 0);
     w.db.close().await;
 }
 
