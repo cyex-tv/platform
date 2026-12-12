@@ -1600,7 +1600,11 @@ async fn every_site_operation() {
         .await;
     c.op(os, "Seasons", json!({ "includeRetired": true })).await;
     let data = c
-        .op(As::Nobody, "EmoteModifiers", json!({ "perPage": 3 }))
+        .op(
+            As::Nobody,
+            "EmoteModifiers",
+            json!({ "ids": [e1], "perPage": 3 }),
+        )
         .await;
     c.check(
         data["emoteModifiers"]
