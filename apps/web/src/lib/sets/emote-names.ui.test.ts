@@ -127,8 +127,10 @@ describe('Names in a set', () => {
     expect(onchange).toHaveBeenCalledWith({ kind: 'remove', id: 'E', name: 'vibe', stillIn: true });
     const toast = toasts.find((t) => t.action?.label === 'Undo');
     expect(toast?.text).toBe('Removed vibe from Main.');
-    toast?.action?.run?.();
+    // The toast sits behind the open dialog, so the dialog offers Undo too.
+    await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(row('vibe')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(onchange).toHaveBeenLastCalledWith({ kind: 'add', id: 'E', name: 'vibe' });
     expect(held.get('vibe')).toBe('E');
   });

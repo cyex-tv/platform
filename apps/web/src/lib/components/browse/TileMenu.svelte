@@ -81,10 +81,11 @@
   /** "Names in <set>": every name the one emote has in a set, and more (also when it isn't there yet). */
   function putAs(s: TargetSet) {
     if (!one) return;
-    const item = asItems([one])[0];
+    // Everything read before the menu closes: its props go with it.
+    const item = { ...asItems([one])[0], name: one.name };
     const owner = one.owner?.displayName ?? null;
     onclose(false);
-    store.names(s, { ...item, name: one.name }, owner);
+    store.names(s, item, owner);
   }
   /** "In set as NAME", or the names when it is there more than once. */
   const asText = (s: TargetSet) => (one ? slotsOf(s, one.id).map((n) => clean(n)).join(', ') : '');

@@ -13,7 +13,7 @@
   import { liveNameProblem } from '$lib/name-rules.svelte';
   import { ADD_SET_EMOTE, REMOVE_SET_EMOTE, SET_SLOTS, UPDATE_SET_EMOTE } from '$lib/queries';
   import Thumb from '$lib/tool/Thumb.svelte';
-  import { notify } from '$lib/tool/notices.svelte';
+  import { dismiss, notify } from '$lib/tool/notices.svelte';
   import { closeNames, emoteNames, nameUsed, slotProblem, type NamesRequest } from './names.svelte';
 
   const PAGE = 200;
@@ -35,6 +35,10 @@
   let addText = $state('');
   let addBusy = $state(false);
   let addFailure = $state('');
+  /** The name removed last, with Undo in the dialog too (a toast behind an open dialog can't be pressed). */
+  let removed = $state<string | null>(null);
+  /** The toasts with Undo, by name: an Undo used in one place leaves the other. */
+  const undoToasts = new Map<string, number>();
   /** For screen readers: what the last change did. */
   let said = $state('');
   let token = 0;
@@ -105,6 +109,7 @@
     addText = req.start ?? '';
     addFailure = '';
     said = '';
+    removed = null;
     loading = true;
     loadProblem = '';
     if (!dlg.isOpen()) dlg.open();
@@ -144,6 +149,7 @@
       used += 1;
       rows = [...rows, { name, draft: name, busy: false, failure: '' }];
       addText = '';
+      removed = null;
       said = name === req.emote.name ? `Added ${clean(name)} to ${setLabel}.` : `Added as ${clean(name)}.`;
       follow({ kind: 'add', id: req.emote.id, name }, req);
     } catch (err) {
@@ -169,6 +175,7 @@
       slots = slots.map((s) => (s.name === from ? { ...s, name } : s));
       row.name = name;
       row.draft = name;
+      removed = null;
       said = `Renamed ${clean(from)} to ${clean(name)}.`;
       follow({ kind: 'rename', id: req.emote.id, from, to: name }, req);
     } catch (err) {
@@ -192,7 +199,8 @@
       rows = rows.filter((r) => r !== row);
       const stillIn = rows.length > 0;
       said = `Removed ${clean(name)}.`;
-      notify(`Removed ${clean(name)} from ${req.set.label}.`, false, { ms: 6000, action: { label: 'Undo', run: () => void undo(req, name) } });
+      removed = name;
+      undoToasts.set(name, notify(`Removed ${clean(name)} from ${req.set.label}.`, false, { ms: 6000, action: { label: 'Undo', run: () => void undo(req, name) } }));
       follow({ kind: 'remove', id: req.emote.id, name, stillIn }, req);
       await tick();
       const inputs = listEl?.querySelectorAll<HTMLInputElement>('input');
@@ -205,6 +213,10 @@
 
   /** Puts a removed name back, also after the dialog closed. */
   async function undo(req: NamesRequest, name: string) {
+    if (removed === name) removed = null;
+    const toast = undoToasts.get(name);
+    if (toast !== undefined) dismiss(toast);
+    undoToasts.delete(name);
     try {
       await gql(ADD_SET_EMOTE, { setId: req.set.id, emoteId: req.emote.id, input: { name } });
       if (view === req && dlg.isOpen() && !rows.some((r) => r.name === name)) {
@@ -250,7 +262,7 @@
     <div class="head">
       {#if view.emote.picture}<Thumb emote={view.emote.picture} name={clean(own)} box={48} />{:else}<span class="pic-none" aria-hidden="true"></span>{/if}
       <p class="sub">
-        <bdi class="own">{clean(own)}</bdi>{#if view.emote.owner}<span class="by"> by <bdi>{clean(view.emote.owner)}</bdi></span>{/if}
+        <bdi class="own">{clean(own)}</bdi>{#if view.emote.owner}<span class="by">{` by `}<bdi>{clean(view.emote.owner)}</bdi></span>{/if}
       </p>
       {#if capacity !== null}<span class="count ui-mono"><Capacity {used} {capacity} /></span>{/if}
     </div>
@@ -297,6 +309,11 @@
           </li>
         {/each}
       </ul>
+    {/if}
+
+    {#if removed}
+      {@const back = removed}
+      <p class="undo">Removed <bdi>{clean(back)}</bdi>. <button class="link" type="button" onclick={() => view && undo(view, back)}>Undo</button></p>
     {/if}
 
     <label class="lbl" for="{uid}-add">{rows.length ? 'Add another name' : 'Add to this set'}</label>
@@ -350,4 +367,7 @@
   .remove:disabled { opacity: .5; cursor: progress; }
   @media (hover: hover) { .remove:not(:disabled):hover { color: var(--red); } }
   .add { margin-bottom: 4px; }
+  .undo { margin: 0 0 12px; font-size: var(--t-small); color: var(--muted); overflow-wrap: anywhere; }
+  .undo .link { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-text); text-decoration: underline; cursor: pointer; }
+  .rows { padding: 3px; margin: -3px -3px 13px; }
 </style>
