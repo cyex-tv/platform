@@ -64,7 +64,6 @@ pub struct Member {
     pub emote_id: Uuid,
     /// The name in this set.
     pub name: String,
-    pub zero_width: bool,
     pub added_by: Option<Uuid>,
     pub added_at: DateTime<Utc>,
 }
@@ -85,12 +84,12 @@ pub struct PersonalSet {
     pub set: Set,
 }
 
-/// What to add to a set. `None` takes the emote's own name and zero-width flag.
+/// What to add to a set. `None` takes the emote's own name. Zero-width is the emote's own flag,
+/// never a slot's (ADR 0071, addendum).
 #[derive(Clone, Copy, Debug)]
 pub struct NewMember<'a> {
     pub emote_id: Uuid,
     pub name: Option<&'a str>,
-    pub zero_width: Option<bool>,
     pub added_by: Option<Uuid>,
 }
 
@@ -101,7 +100,7 @@ const SET: &str = "id, owner_account_id, name, kind,
                         THEN personal_set_capacity(owner_account_id, capacity_override)
                         ELSE capacity END AS capacity,
                    capacity_override, created_at, updated_at, visibility, version, change_floor, is_default";
-const MEMBER: &str = "set_id, emote_id, name, zero_width, added_by, added_at";
+const MEMBER: &str = "set_id, emote_id, name, added_by, added_at";
 const EDITOR: &str = "set_id, account_id, granted_by, granted_at";
 
 /// Makes a channel or personal set with the default capacity and visibility. One personal set
@@ -603,7 +602,9 @@ async fn add_member_once(
     .bind(set_id)
     .bind(new.emote_id)
     .bind(name)
-    .bind(new.zero_width.unwrap_or(emote.zero_width))
+    // The column is still written (the emote's flag at the time) but never read: every answer
+    // shows the emote's own flag (ADR 0071, addendum).
+    .bind(emote.zero_width)
     .bind(new.added_by)
     .fetch_one(&mut *tx)
     .await
@@ -645,8 +646,7 @@ pub async fn slot_name(
     }
 }
 
-/// Renames one slot of an emote in a set, or changes its zero-width flag there (`slot` names it;
-/// see [`slot_name`]). Like every member write, it locks the set first and then the member row
+/// Renames one slot of an emote in a set (`slot` names it; see [`slot_name`]). Like every member write, it locks the set first and then the member row
 /// (`add_member`'s order), so two writes of one set never wait on each other in a circle; tried
 /// again on a deadlock (see `retrying!`).
 pub async fn update_member(
@@ -654,22 +654,20 @@ pub async fn update_member(
     set_id: Uuid,
     emote_id: Uuid,
     slot: Option<&str>,
-    name: Option<&str>,
-    zero_width: Option<bool>,
+    name: &str,
 ) -> DbResult<Member> {
     retrying!(conn, |tx| {
         lock_set(&mut *tx, set_id).await?;
         let current = slot_name(&mut *tx, set_id, emote_id, slot).await?;
         sqlx::query_as(&format!(
             "UPDATE emote_set_members
-             SET name = coalesce($3, name), zero_width = coalesce($4, zero_width)
+             SET name = $3
              WHERE set_id = $1 AND name = $2
              RETURNING {MEMBER}"
         ))
         .bind(set_id)
         .bind(&current)
         .bind(name)
-        .bind(zero_width)
         .fetch_optional(&mut *tx)
         .await
         .map_err(member_conflict)?

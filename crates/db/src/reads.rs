@@ -20,12 +20,11 @@ pub struct MemberRow {
     pub emote_id: Uuid,
     /// The name in the set.
     pub name: String,
-    pub zero_width: bool,
     pub added_by: Option<Uuid>,
     pub added_at: DateTime<Utc>,
     pub emote_owner: Option<Uuid>,
     pub emote_name: String,
-    /// The emote's own zero-width flag; `zero_width` is the set's.
+    /// The emote's own zero-width flag, which every slot of it follows (ADR 0071, addendum).
     pub emote_zero_width: bool,
     pub private: bool,
     pub unlisted: bool,
@@ -550,7 +549,7 @@ pub async fn emotes_by_owner_page(
 
 macro_rules! member_columns {
     () => {
-        "m.set_id, m.emote_id, m.name, m.zero_width, m.added_by, m.added_at,
+        "m.set_id, m.emote_id, m.name, m.added_by, m.added_at,
                 e.owner_account_id AS emote_owner, e.name AS emote_name,
                 e.zero_width AS emote_zero_width, e.private, e.unlisted, e.nsfw,
                 e.animated, e.state, e.listing_review, e.personal_review,

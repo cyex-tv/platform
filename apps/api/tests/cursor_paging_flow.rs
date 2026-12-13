@@ -365,7 +365,6 @@ async fn set_and_owner_lists_walk_by_cursor() {
                 sets::NewMember {
                     emote_id: id,
                     name: None,
-                    zero_width: None,
                     added_by: Some(owner),
                 },
             )

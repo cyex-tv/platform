@@ -88,7 +88,7 @@ pub async fn create(
     if let Some(from) = copy_from {
         sqlx::query(
             "INSERT INTO emote_set_members (set_id, emote_id, name, zero_width, added_by)
-             SELECT $1, m.emote_id, m.name, m.zero_width, $3
+             SELECT $1, m.emote_id, m.name, e.zero_width, $3
              FROM emote_set_members m
              JOIN emotes e ON e.id = m.emote_id AND e.deleted_at IS NULL
              WHERE m.set_id = $2

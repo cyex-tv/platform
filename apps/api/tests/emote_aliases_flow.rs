@@ -341,6 +341,77 @@ async fn adding_under_new_names_counts_against_the_capacity() {
     w.db.close().await;
 }
 
+const ZW_SET: &str = "query($id: String!) { set(id: $id) { version emotes { name zeroWidth emote { flags { zeroWidth } } } } }";
+const ZW_EMOTE: &str = "mutation($id: String!) { updateEmote(id: $id, input: { zeroWidth: true }) { flags { zeroWidth } } }";
+
+/// Zero-width is the emote's own flag (ADR 0071, addendum): a slot reports it, a set can't set it,
+/// and a change of the emote's flag bumps the sets holding it.
+#[tokio::test]
+async fn zero_width_is_the_emotes_own_flag() {
+    let Some(w) = World::new().await else {
+        return;
+    };
+    let alice = w.user("1003", "alice3", &[]).await;
+    let kekw = w.approved(&alice, "KEKW").await;
+    let set = w.set_of(&alice, "Main").await;
+    let flags = |set: &Value| -> Vec<(String, bool)> {
+        set["emotes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                assert_eq!(m["zeroWidth"], m["emote"]["flags"]["zeroWidth"], "{m}");
+                (
+                    m["name"].as_str().unwrap().to_owned(),
+                    m["zeroWidth"].as_bool().unwrap(),
+                )
+            })
+            .collect()
+    };
+
+    // The input's zeroWidth is ignored on add.
+    let body = w
+        .gql(
+            Some(&alice),
+            ADD,
+            json!({ "s": set, "e": kekw, "i": { "zeroWidth": true } }),
+        )
+        .await;
+    assert!(body["errors"].is_null(), "{body}");
+    assert!(w.add(&alice, &set, &kekw, Some("LUL")).await["errors"].is_null());
+    let read = w.ok(&alice, ZW_SET, json!({ "id": set })).await["set"].clone();
+    assert_eq!(
+        flags(&read),
+        [("KEKW".to_owned(), false), ("LUL".to_owned(), false)]
+    );
+
+    // An update that only sends zeroWidth changes nothing and answers with the slot.
+    let version = read["version"].as_i64().unwrap();
+    let data = w
+        .ok(
+            &alice,
+            UPDATE,
+            json!({ "s": set, "e": kekw, "n": "LUL", "i": { "zeroWidth": true } }),
+        )
+        .await;
+    assert_eq!(
+        data["updateSetEmote"],
+        json!({ "name": "LUL", "zeroWidth": false })
+    );
+    assert_eq!(w.version(&alice, &set).await, version);
+
+    // The emote's own flag changes: every slot follows, and the set's version moves on.
+    let data = w.ok(&alice, ZW_EMOTE, json!({ "id": kekw })).await;
+    assert_eq!(data["updateEmote"]["flags"]["zeroWidth"], true);
+    let read = w.ok(&alice, ZW_SET, json!({ "id": set })).await["set"].clone();
+    assert!(read["version"].as_i64().unwrap() > version, "{read}");
+    assert_eq!(
+        flags(&read),
+        [("KEKW".to_owned(), true), ("LUL".to_owned(), true)]
+    );
+    w.db.close().await;
+}
+
 #[tokio::test]
 async fn staff_switch_scripts_off_for_new_names_only() {
     let Some(w) = World::new().await else {

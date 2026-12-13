@@ -150,7 +150,6 @@ impl World {
             sets::NewMember {
                 emote_id: emote.id,
                 name: None,
-                zero_width: None,
                 added_by: Some(owner.id),
             },
         )

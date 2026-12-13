@@ -124,7 +124,6 @@ impl World {
             sets::NewMember {
                 emote_id: self.db.row(emote).await,
                 name: None,
-                zero_width: None,
                 added_by: Some(owner.id),
             },
         )

@@ -82,7 +82,6 @@ pub async fn restore(state: &AppState, caller: &Caller, id: &str) -> ApiResult<E
             sets::NewMember {
                 emote_id: id,
                 name: Some(&m.name),
-                zero_width: Some(m.zero_width),
                 added_by: m.added_by,
             },
         )

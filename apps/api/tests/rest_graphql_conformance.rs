@@ -596,7 +596,6 @@ impl World {
             sets::NewMember {
                 emote_id: emote,
                 name,
-                zero_width: None,
                 added_by: Some(by.id),
             },
         )
@@ -674,7 +673,7 @@ async fn rest_and_graphql_answer_the_same() {
     w.add(set, e3, &streamer, None).await;
     {
         let mut conn = w.db.conn().await;
-        sets::update_member(&mut conn, set, e1, None, Some("AlphaRenamed"), Some(true))
+        sets::update_member(&mut conn, set, e1, None, "AlphaRenamed")
             .await
             .unwrap();
         emotes::update(
@@ -711,7 +710,6 @@ async fn rest_and_graphql_answer_the_same() {
             sets::NewMember {
                 emote_id: e1,
                 name: None,
-                zero_width: None,
                 added_by: Some(streamer.id),
             },
         )
@@ -726,7 +724,6 @@ async fn rest_and_graphql_answer_the_same() {
             sets::NewMember {
                 emote_id: e2,
                 name: Some("MineBeta"),
-                zero_width: None,
                 added_by: Some(chatter.id),
             },
         )

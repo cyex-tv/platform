@@ -303,7 +303,8 @@ async fn memberships_move_with_their_names_and_duplicates_collapse() {
     let source = w.approved(&alice, "Pogg").await;
     let target = w.approved(&bob, "Pog").await;
 
-    // A: the source under an alias, zero-width. B: both, under different names. Personal: the
+    // A: the source under an alias (the zero-width sent with it is ignored: it is the emote's own
+    // flag, ADR 0071 addendum). B: both, under different names. Personal: the
     // source in carol's personal set.
     let a = w.set_of(&carol, "A").await;
     let b = w.set_of(&carol, "B").await;
@@ -344,10 +345,10 @@ async fn memberships_move_with_their_names_and_duplicates_collapse() {
         json!([{ "setId": b, "setName": "B", "keptName": "PogTarget", "droppedName": "Pogg" }])
     );
 
-    // Every membership names the target, with its own name and flag.
+    // Every membership names the target, with its own name and the target's own zero-width flag.
     assert_eq!(
         members(&w.set(&carol, &a).await),
-        [(target.clone(), "PogAlias".to_owned(), true)]
+        [(target.clone(), "PogAlias".to_owned(), false)]
     );
     assert_eq!(
         members(&w.set(&carol, &b).await),

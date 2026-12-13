@@ -565,14 +565,13 @@ pub async fn keep_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<u64
 pub struct KeptMember {
     pub set_id: Uuid,
     pub name: String,
-    pub zero_width: bool,
     pub added_by: Option<Uuid>,
 }
 
 /// The memberships kept for a deleted emote, oldest first. Rows of deleted sets are gone.
 pub async fn kept_memberships(conn: &mut PgConnection, id: Uuid) -> DbResult<Vec<KeptMember>> {
     Ok(sqlx::query_as(
-        "SELECT set_id, name, zero_width, added_by FROM emote_deleted_members
+        "SELECT set_id, name, added_by FROM emote_deleted_members
          WHERE emote_id = $1 ORDER BY added_at, set_id, name",
     )
     .bind(id)

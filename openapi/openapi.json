@@ -6012,7 +6012,8 @@
             "description": "The name in this set. Differs from `emote.name` when the set renamed it."
           },
           "zero_width": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The emote's own zero-width flag (the same as `emote.flags.zeroWidth`): a set can't change\nit."
           }
         }
       },

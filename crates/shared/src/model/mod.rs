@@ -1207,6 +1207,8 @@ impl FromStr for SetVisibility {
 pub struct SetEmote {
     /// The name in this set. Differs from `emote.name` when the set renamed it.
     pub name: String,
+    /// The emote's own zero-width flag (the same as `emote.flags.zeroWidth`): a set can't change
+    /// it.
     pub zero_width: bool,
     pub added_by: Option<String>,
     /// Who added it, by name: the set's owner, one of its editors, or staff. Null when nobody
@@ -1435,6 +1437,7 @@ pub struct UpdateSet {
 pub struct AddSetEmote {
     /// Rename it in this set. Defaults to the emote's own name.
     pub name: Option<String>,
+    /// Ignored: zero-width is the emote's own flag.
     pub zero_width: Option<bool>,
 }
 
@@ -1443,6 +1446,7 @@ pub struct AddSetEmote {
 #[cfg_attr(feature = "graphql", graphql(name = "UpdateSetEmoteInput"))]
 pub struct UpdateSetEmote {
     pub name: Option<String>,
+    /// Ignored: zero-width is the emote's own flag.
     pub zero_width: Option<bool>,
 }
 

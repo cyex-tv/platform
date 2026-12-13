@@ -144,7 +144,6 @@ async fn seed(db: &TestDb) -> Made {
                 sets::NewMember {
                     emote_id: emote,
                     name: None,
-                    zero_width: None,
                     added_by: Some(who),
                 },
             )
