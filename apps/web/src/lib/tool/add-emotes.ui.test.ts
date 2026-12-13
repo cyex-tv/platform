@@ -11,7 +11,7 @@ const emote = { id: 'E1', name: 'catJAM', state: 'APPROVED', tags: ['cat'], host
 describe('Add emotes search', () => {
   it('an answer that arrives after the field was emptied is dropped', async () => {
     gql.mockImplementation(() => new Promise((res) => (pending.resolve = res)));
-    render(AddEmotes, { setId: 'S', personal: false, taken: new Set<string>(), names: new Set<string>(), full: false, onadded: () => {} });
+    render(AddEmotes, { setId: 'S', setName: 'Main', personal: false, taken: new Set<string>(), names: new Set<string>(), full: false, onadded: () => {}, onnames: () => {} });
     const input = document.getElementById('add-find') as HTMLInputElement;
     const form = input.form!;
     await fireEvent.input(input, { target: { value: 'cat' } });
@@ -31,7 +31,7 @@ describe('Add emotes search', () => {
     gql
       .mockResolvedValueOnce({ searchEmotes: { items: [emote], total: 2, next: 'cursor-1' } })
       .mockResolvedValueOnce({ searchEmotes: { items: [second], total: 2, next: null } });
-    render(AddEmotes, { setId: 'S', personal: false, taken: new Set<string>(), names: new Set<string>(), full: false, onadded: () => {} });
+    render(AddEmotes, { setId: 'S', setName: 'Main', personal: false, taken: new Set<string>(), names: new Set<string>(), full: false, onadded: () => {}, onnames: () => {} });
     const input = document.getElementById('add-find') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'cat' } });
     await fireEvent.submit(input.form!);

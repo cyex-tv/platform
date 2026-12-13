@@ -76,6 +76,7 @@ export type AddAccountEditorInput = {
 export type AddSetEmoteInput = {
   /** Rename it in this set. Defaults to the emote's own name. */
   name?: string | null | undefined;
+  /** Ignored: zero-width is the emote's own flag. */
   zeroWidth?: boolean | null | undefined;
 };
 
@@ -1408,6 +1409,7 @@ export type UpdateRoleInput = {
 
 export type UpdateSetEmoteInput = {
   name?: string | null | undefined;
+  /** Ignored: zero-width is the emote's own flag. */
   zeroWidth?: boolean | null | undefined;
 };
 
@@ -3235,6 +3237,15 @@ export type SetMembersQueryVariables = Exact<{
 
 
 export type SetMembersQuery = { setEmotes: { total: number, items: Array<{ name: string, emote: { id: string } }> } };
+
+export type SetSlotsQueryVariables = Exact<{
+  id: string;
+  page?: number | null | undefined;
+  perPage?: number | null | undefined;
+}>;
+
+
+export type SetSlotsQuery = { set: { id: string, capacity: number, slotsUsed: number } | null, setEmotes: { total: number, items: Array<{ name: string, emote: { id: string } }> } };
 
 export type CreateSetMutationVariables = Exact<{
   input: CreateSetInput;
@@ -11958,6 +11969,24 @@ export const SetMembersDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SetMembersQuery, SetMembersQueryVariables>;
+export const SetSlotsDocument = new TypedDocumentString(`
+    query SetSlots($id: String!, $page: Int, $perPage: Int) {
+  set(id: $id) {
+    id
+    capacity
+    slotsUsed
+  }
+  setEmotes(id: $id, page: $page, perPage: $perPage) {
+    total
+    items {
+      name
+      emote {
+        id
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SetSlotsQuery, SetSlotsQueryVariables>;
 export const CreateSetDocument = new TypedDocumentString(`
     mutation CreateSet($input: CreateSetInput!) {
   createSet(input: $input) {

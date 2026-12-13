@@ -1,6 +1,6 @@
 <script lang="ts">
   // The menu of one emote in the set editor (the context-menu key, Shift+F10 or the ⋯ on the
-  // focused tile): Rename and Remove. Under the tile's corner, 8px inside the window, in the top
+  // focused tile): Names (every name of its emote in the set) and Remove. Under the tile's corner, 8px inside the window, in the top
   // layer; ↑ ↓ Home End move, Escape, Tab, a click outside, scrolling or resizing close it and
   // focus goes back to the tile. The cyex menu pattern of sets/SetMenu.
   import { tick } from 'svelte';
@@ -76,7 +76,7 @@
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="ui-menu menu" role="menu" aria-label="Emote {name}" popover="manual" bind:this={el} style:left="{left}px" style:top="{top}px"
   {onkeydown} oncontextmenu={(e) => e.preventDefault()} in:pop={{ duration: 120 }} data-testid="set-emote-menu">
-  <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={onrename}><Icon name="pencil" size={14} /><span>Rename</span></button>
+  <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={onrename}><Icon name="pencil" size={14} /><span>Names…</span></button>
   <hr />
   <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={onremove}><Icon name="trash" size={14} /><span>Remove</span></button>
 </div>

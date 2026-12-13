@@ -1,21 +1,20 @@
 <script lang="ts">
-  import Dialog from '$lib/components/Dialog.svelte';
   // The emotes of a set, a page at a time (a set can hold a thousand): the first 120, Load more
   // for the next, and Filter asks the API, so it looks through the whole set and not just what
   // is drawn. Rename and remove are on every tile for the pointer; from the keyboard the grid is one tab
   // stop (arrows move by its real columns, Home and End jump, Enter opens the emote), the
-  // context-menu key, Shift+F10 or the ⋯ on the focused tile open Rename and Remove, and Delete
+  // context-menu key, Shift+F10 or the ⋯ on the focused tile open Names and Remove, and Delete
   // asks to remove. One emote can be in a set several times under different names (aliases):
-  // each name is a slot of its own here, renamed and removed on its own.
+  // each name is a slot (a tile) of its own here; the pencil opens "Names in <set>" for its emote
+  // (EmoteNamesDialog), where every name it has here is renamed, removed or added.
   import { onDestroy, tick, untrack } from 'svelte';
   import Capacity from '$lib/components/Capacity.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Meter from '$lib/components/Meter.svelte';
   import { ApiError, gql } from '$lib/api';
   import type { SetEmotesQuery } from '$lib/gql/graphql';
-  import { ADD_SET_EMOTE, REMOVE_SET_EMOTE, SET_EMOTES, UPDATE_SET_EMOTE } from '$lib/queries';
-  import { liveNameProblem } from '$lib/name-rules.svelte';
-  import { slotProblem } from '$lib/sets/add-as.svelte';
+  import { ADD_SET_EMOTE, REMOVE_SET_EMOTE, SET_EMOTES } from '$lib/queries';
+  import { openNames } from '$lib/sets/names.svelte';
   import EmoteGrid from '$lib/components/EmoteGrid.svelte';
   import LoadMore from '$lib/components/LoadMore.svelte';
   import type { CardEmote } from '$lib/components/EmoteTile.svelte';
@@ -34,6 +33,8 @@
   type Member = SetEmotesQuery['setEmotes']['items'][number];
   type Props = {
     setId: string;
+    /** The set's name, for "Names in <set>". */
+    setName: string;
     capacity: number;
     used: number;
     /** Bumped when emotes were added from outside: the pages are read again. */
@@ -43,7 +44,7 @@
     /** A personal set: members not approved for personal use are flagged (ADR 0039; they stay). */
     personal?: boolean;
   };
-  let { setId, capacity, used, rev = 0, onchange, personal = false }: Props = $props();
+  let { setId, setName, capacity, used, rev = 0, onchange, personal = false }: Props = $props();
   let gridEl = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
   /** Slots (by name) with a remove on its way: one request per row, however often it is pressed. */
@@ -62,17 +63,6 @@
   let filter = $state('');
   /** What the list was read with: the filter, a moment after typing stops. */
   let asked = $state('');
-  /** The slot being renamed, by its name in the set. */
-  let editing = $state<string | null>(null);
-  let alias = $state('');
-  let zeroWidth = $state(false);
-  /** The rename is on its way: a second press sends nothing. */
-  let saving = $state(false);
-  /** Why the rename failed, in the dialog (a toast would sit behind it). */
-  let failure = $state('');
-  let dialog: Dialog;
-  // The name as it was is fine (a switched-off script blocks new names only).
-  const aliasError = $derived(editing !== null && alias.trim() === editing ? null : liveNameProblem(alias));
 
   let token = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -154,49 +144,24 @@
   const byName = $derived(new Map(items.map((m) => [m.name, m])));
   /** The slot a tile shows: its set name is `shownName` when it differs from the emote's. */
   const slotOf = (e: CardEmote) => byName.get(e.shownName ?? e.name);
-  const aliasChanged = $derived.by(() => {
-    const m = byName.get(editing ?? '');
-    return !!m && (alias !== m.name || zeroWidth !== m.zeroWidth);
-  });
-  const aliasFor = $derived(clean(byName.get(editing ?? '')?.emote.name ?? ''));
   // View only: the sort changes the order drawn here, never what is saved. It waits until every
   // emote is loaded: sorting part of the set would put the wrong ones first.
   let sortBy = $state<Sort>('default');
   const shownSort = $derived(sortWhenLoaded(sortBy, items.length, total));
   const allLoaded = $derived(items.length >= total);
-  /** An emote as this set shows it: its set name when renamed, zero-width as set here. */
-  const tiles = $derived<CardEmote[]>(
-    sortMembers(items, shownSort).map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined, flags: { ...m.emote.flags, zeroWidth: m.zeroWidth } })),
-  );
+  /** An emote as this set shows it: its set name when renamed (zero-width is the emote's own). */
+  const tiles = $derived<CardEmote[]>(sortMembers(items, shownSort).map((m) => ({ ...m.emote, shownName: m.name !== m.emote.name ? m.name : undefined })));
 
+  /** "Names in <set>" for the slot's emote: every name it has here. The grid follows each change. */
   function edit(m: Member) {
-    editing = m.name;
-    alias = m.name;
-    zeroWidth = m.zeroWidth;
-    failure = '';
-    dialog.open();
-  }
-
-  async function save(e: SubmitEvent) {
-    e.preventDefault();
-    if (!editing || aliasError || saving) return;
-    saving = true;
-    failure = '';
-    const from = editing;
-    const slot = byName.get(from);
-    if (!slot) return;
-    const to = alias.trim();
-    try {
-      await gql(UPDATE_SET_EMOTE, { setId, emoteId: slot.emote.id, name: from, input: { name: to, zeroWidth } });
-      items = items.map((m) => (m.name === from ? { ...m, name: to, zeroWidth } : m));
-      dialog.close();
-      notify('Saved.');
-      void onchange({ kind: 'rename', id: slot.emote.id, from, to });
-    } catch (err) {
-      failure = err instanceof ApiError && err.code !== 'bad_name' && err.code !== 'name_script_off' ? slotProblem(err, iso(to)) : err instanceof ApiError && err.message ? err.message : 'Couldn’t save. Try again.';
-    } finally {
-      saving = false;
-    }
+    openNames({
+      set: { id: setId, label: clean(setName) },
+      emote: { id: m.emote.id, name: m.emote.name, owner: m.emote.owner?.displayName ?? null, picture: m.emote },
+      onchange: async (change) => {
+        await read(true);
+        await onchange(change);
+      },
+    });
   }
 
   // ---- Keyboard: one tab stop for the whole grid (roving), arrows by the real columns.
@@ -285,7 +250,7 @@
   let settleUntil = 0;
   async function undoRemove(m: Member) {
     try {
-      await gql(ADD_SET_EMOTE, { setId, emoteId: m.emote.id, input: { name: m.name, zeroWidth: m.zeroWidth } });
+      await gql(ADD_SET_EMOTE, { setId, emoteId: m.emote.id, input: { name: m.name } });
       await onchange({ kind: 'add', id: m.emote.id, name: m.name });
       await read(true);
     } catch (err) {
@@ -379,7 +344,7 @@
               onclick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); menu = { id: m.name, x: r.right - 160, y: r.bottom + 4 }; active = Math.max(0, tileIndex(m.name)); }}>
               <Icon name="more" size={16} />
             </button>
-            <button class="ui-icon" type="button" tabindex="-1" aria-label="Rename {iso(m.name)}" title="Rename" onclick={() => edit(m)}>
+            <button class="ui-icon" type="button" tabindex="-1" aria-label="Names of {iso(m.emote.name)} in this set" title="Names in {clean(setName)}…" onclick={() => edit(m)}>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" /></svg>
             </button>
             <button class="ui-icon danger" type="button" tabindex="-1" aria-label="Remove {iso(m.name)}" title="Remove"
@@ -416,22 +381,6 @@
   </Confirm>
 {/if}
 
-<Dialog bind:this={dialog} titleId="alias-title" busy={saving} guard={aliasChanged} onsubmit={save}>
-  {#snippet heading()}Rename {#if aliasFor}<bdi>{aliasFor}</bdi>{:else}the emote{/if} in this set{/snippet}
-  <label class="ui-field">
-    <span class="ui-label">Name in this set</span>
-    <input class="ui-input" bind:value={alias} maxlength="100" spellcheck="false" aria-invalid={aliasError ? 'true' : undefined} />
-    {#if aliasError}<span class="ui-error">{aliasError}</span>{:else if failure}<span class="ui-error" role="alert">{failure}</span>{:else}<span class="ui-hint">Only applies to this set. The emote’s original name{#if aliasFor && aliasFor !== clean(alias.trim())} (<bdi>{aliasFor}</bdi>){/if} won’t change.</span>{/if}
-  </label>
-  <label class="ui-row">
-    <div><strong>Zero-width</strong><span class="ui-hint">Drawn over the emote before it.</span></div>
-    <input class="ui-switch" type="checkbox" bind:checked={zeroWidth} />
-  </label>
-  {#snippet footer()}
-    <button class="ui-btn secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="ui-btn primary" type="submit" disabled={!!aliasError || saving}>{saving ? 'Saving…' : 'Save'}</button>
-  {/snippet}
-</Dialog>
 
 <style>
   .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 52px; padding: 6px 0; margin-bottom: 16px;
@@ -458,5 +407,4 @@
   .foot { margin-top: 16px; }
   @media (hover: hover) { .danger:hover { color: var(--red); } }
   .danger[aria-disabled='true'] { opacity: .5; cursor: progress; }
-  .ui-row .ui-hint { display: block; }
 </style>

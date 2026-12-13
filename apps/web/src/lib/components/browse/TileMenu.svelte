@@ -78,12 +78,13 @@
     onclose(true);
     void store.put(s, items);
   }
-  /** "Add as…": the one emote under a name of your own (also when the set holds it already). */
+  /** "Names in <set>": every name the one emote has in a set, and more (also when it isn't there yet). */
   function putAs(s: TargetSet) {
     if (!one) return;
     const item = asItems([one])[0];
+    const owner = one.owner?.displayName ?? null;
     onclose(false);
-    store.addAs(s, { ...item, name: one.name });
+    store.names(s, { ...item, name: one.name }, owner);
   }
   /** "In set as NAME", or the names when it is there more than once. */
   const asText = (s: TargetSet) => (one ? slotsOf(s, one.id).map((n) => clean(n)).join(', ') : '');
@@ -267,12 +268,12 @@
         <p class="grp" role="presentation"><bdi>{g.label}</bdi>{#if g.key !== 'mine'}<span>{' · editor'}</span>{/if}</p>
         {#each g.sets as s (s.id)}
           {@const all = ids.every((id) => s.held.has(id))}
-          <!-- One emote a set holds already: still offered, under another name ("Add as…"). -->
+          <!-- One emote a set holds already: its names there ("Names in <set>"). -->
           <button role="menuitem" class="ui-menu-item item set" type="button" tabindex="-1" aria-disabled={all && !one} onclick={() => (all ? one && putAs(s) : putIn(s, emotes))}>
             <Icon name={all ? 'check' : 'folder'} size={14} />
             <span class="lbl"><bdi>{clean(s.name)}</bdi>{#if s.active}<span class="live">Live</span>{/if}{#if all && one}<span class="as">as <bdi>{asText(s)}</bdi></span>{/if}</span>
             <span class="fill" aria-hidden="true"><span class="meter" class:full={s.slots.size >= s.capacity}><i style:width="{pct(s)}%"></i></span>{count(s.slots.size)}/{count(s.capacity)}</span>
-            <span class="sr-only">, {count(s.slots.size)} of {count(s.capacity)} used{all ? (one ? ', already holds it; add under another name' : ', already holds it') : ''}</span>
+            <span class="sr-only">, {count(s.slots.size)} of {count(s.capacity)} used{all ? (one ? ', already holds it; open its names there' : ', already holds it') : ''}</span>
           </button>
         {/each}
       {:else}
@@ -300,7 +301,7 @@
       {/if}
       {#if one}
         <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => putAs(set)}>
-          <Icon name="pencil" size={14} /><span class="lbl">Add to <bdi>{setLabel(set)}</bdi> as…</span>
+          <Icon name="pencil" size={14} /><span class="lbl">Names in <bdi>{setLabel(set)}</bdi>…</span>
         </button>
       {/if}
       {#if inTarget.length && set.id !== here?.id}

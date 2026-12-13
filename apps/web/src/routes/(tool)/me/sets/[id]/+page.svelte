@@ -123,6 +123,13 @@
     rev++;
   }
 
+  // A change made in the names dialog opened from Add emotes: the grid reads its pages again too.
+  async function namesChanged(change: MemberChange) {
+    track(change);
+    await L.reload();
+    rev++;
+  }
+
   // Who is in the set (ids and names only, 200 to a request) for the Add panel's "Added" and
   // name clashes; the grid itself reads pages of 120 with pictures, so nothing waits for this.
   let members = $state({ ids: new Set<string>(), names: new Set<string>() });
@@ -405,8 +412,8 @@
         {/snippet}
       </PageHead>
     {/snippet}
-    <SetEmotes setId={set.id} capacity={set.capacity} used={set.slotsUsed} {rev} onchange={load} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} />
-    <AddEmotes setId={set.id} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} {taken} {names} {full} onadded={added} />
+    <SetEmotes setId={set.id} setName={set.name} capacity={set.capacity} used={set.slotsUsed} {rev} onchange={load} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} />
+    <AddEmotes setId={set.id} setName={set.name} personal={set.kind === 'PERSONAL' || set.kind === 'EVENT'} {taken} {names} {full} onadded={added} onnames={namesChanged} />
   </MeFrame>
 {/if}
 {/snippet}

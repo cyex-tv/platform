@@ -1,6 +1,7 @@
 <script lang="ts">
   // An emote's actions, kept together: Add to set (the sets on your own channels first, marked "On
-  // your channel"), Edit for the owner and for staff (`onedit` opens the edit pop-up; a personal
+  // your channel"; a set that doesn't hold the emote adds it under its own name in one click, one
+  // that holds it shows its names there and opens "Names in <set>", as does every row's pencil), Edit for the owner and for staff (`onedit` opens the edit pop-up; a personal
   // set is disabled, with the reason, until the emote is approved for personal use), and a More menu with Copy link, Copy image link
   // (the CDN file by format and size, in the same panel), Hide for me and
   // Hide everything by the creator (signed in; Show again once hidden), Report (opens in the same
@@ -77,6 +78,11 @@
     mergeDialog?.open();
   }
   const canDownload = $derived(!!picture && picture.files.length > 0);
+  /** "Names in <set>" for this emote; the set picker closes first. */
+  function openNamesIn(setId: string, start?: string) {
+    addOpen = false;
+    viewer.names(setId, { name, owner: owner?.displayName ?? null, picture: picture ?? null }, start);
+  }
 
   const signIn = $derived(`/signin?back=${encodeURIComponent(page.url.pathname)}`);
   const link = () => page.url.origin + (path ?? page.url.pathname);
@@ -147,9 +153,11 @@
                 {@const inIt = viewer.has(s)}
                 {@const live = viewer.live.has(s.id)}
                 {@const block = s.kind === 'PERSONAL' && !inIt ? personalBlock(approvals) : null}
-                {@const as = viewer.namesIn(s).filter((n) => n !== name)}
+                {@const as = viewer.namesIn(s).map((n) => clean(n)).join(', ')}
                 <li class="row">
-                  <button type="button" class="set" aria-disabled={inIt || !!block || viewer.adding !== null} onclick={() => !inIt && !block && viewer.add(s.id, name)}>
+                  <button type="button" class="set" aria-disabled={(!inIt && !!block) || viewer.adding !== null}
+                    aria-haspopup={inIt ? 'dialog' : undefined}
+                    onclick={() => (inIt ? viewer.adding === null && openNamesIn(s.id) : !block && viewer.add(s.id, name))}>
                     <span class="set-text">
                       <span class="set-name" title={clean(s.name)}><Name value={s.name} /></span>
                       {#if block}<span class="live fine">{block}</span>{:else if live}<span class="live fine"><Icon name="tv" size={12} />On your channel</span>{/if}
@@ -157,23 +165,19 @@
                     {#if viewer.adding === s.id}
                       <span class="state fine">Adding…</span>
                     {:else if inIt}
-                      <span class="state fine" title={as.length ? `In this set as ${as.map((n) => clean(n)).join(', ')}` : undefined}>
-                        <Icon name="check" size={14} />{viewer.added === s.id ? 'Added' : as.length ? 'In set as' : 'In this set'}
-                        {#if as.length && viewer.added !== s.id}<bdi class="as">{as.map((n) => clean(n)).join(', ')}</bdi>{/if}
+                      <span class="state fine" title="In this set as {as}">
+                        <Icon name="check" size={14} /><span class="as">as <bdi>{as}</bdi></span>
                       </span>
                     {/if}
                   </button>
-                  <!-- "Add as…": a name of your own, also for a set that holds the emote already. -->
                   <button
                     type="button"
                     class="alias"
-                    aria-label="Add {shown} to {clean(s.name)} under another name"
-                    title="Add as…"
+                    aria-label="Names in {clean(s.name)}…"
+                    title="Names in {clean(s.name)}…"
+                    aria-haspopup="dialog"
                     disabled={!!block || viewer.adding !== null}
-                    onclick={() => {
-                      addOpen = false;
-                      viewer.addAs(s.id, name);
-                    }}><Icon name="pencil" size={14} /></button>
+                    onclick={() => openNamesIn(s.id)}><Icon name="pencil" size={14} /></button>
                 </li>
               {/each}
             </ul>
@@ -185,10 +189,7 @@
                   <button
                     type="button"
                     class="link fine"
-                    onclick={() => {
-                      addOpen = false;
-                      viewer.addAs(at, name);
-                    }}>Add under another name</button>
+                    onclick={() => openNamesIn(at, name)}>Add under another name</button>
                 {/if}
               </p>
             {/if}
