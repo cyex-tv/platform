@@ -193,7 +193,6 @@ pub async fn clone_set(
             NewMember {
                 emote_id,
                 name: Some(&member.name),
-                zero_width: Some(member.zero_width),
                 added_by: Some(caller.account_id),
             },
         )

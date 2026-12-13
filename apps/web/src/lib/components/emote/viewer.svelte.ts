@@ -5,7 +5,8 @@ import type { MySetNamesQuery } from '$lib/gql/graphql';
 import { PERSONAL_NOT_APPROVED } from './approvals';
 import { ADD_SET_EMOTE, MY_CHANNELS, MY_SET_NAMES, REPORT_EMOTE } from '$lib/queries';
 import { clean } from '$lib/format';
-import { isNameClash, openAddAs, slotProblem } from '$lib/sets/add-as.svelte';
+import type { Picture } from '$lib/emote';
+import { isNameClash, openNames, slotProblem } from '$lib/sets/names.svelte';
 
 export type ViewerSet = MySetNamesQuery['mySets'][number];
 
@@ -80,19 +81,26 @@ export class Viewer {
     }
   }
 
-  /** "Add as…": the emote under a name of your own in a set (also one that holds it already). */
-  addAs(setId: string, ownName: string) {
+  /** "Names in <set>": every name the emote has in one of your sets, and more (also when it isn't in it yet). */
+  names(setId: string, emote: { name: string; owner?: string | null; picture?: Picture | null }, start?: string) {
     const set = this.sets.find((s) => s.id === setId);
     if (!set) return;
     this.addError = null;
     this.clash = null;
-    openAddAs({
-      setId,
-      setLabel: clean(set.name),
-      emote: { id: this.emoteId, name: ownName },
-      start: ownName,
-      names: new Set(set.emotes.map((m) => m.name)),
-      onadded: (name) => this.#slot(setId, name),
+    openNames({
+      set: { id: setId, label: clean(set.name) },
+      emote: { id: this.emoteId, ...emote },
+      start,
+      onchange: (c) => {
+        const now = this.sets.find((s) => s.id === setId);
+        if (!now) return;
+        if (c.kind === 'add') this.#slot(setId, c.name);
+        else if (c.kind === 'rename') now.emotes = now.emotes.map((m) => (m.name === c.from ? { ...m, name: c.to } : m));
+        else {
+          now.emotes = now.emotes.filter((m) => m.name !== c.name);
+          if (this.added === setId && !this.has(now)) this.added = null;
+        }
+      },
     });
   }
 

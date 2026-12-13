@@ -19,9 +19,12 @@ export const ENTRIES: Entry[] = [
     date: '2026-12-12',
     title: 'Emotes under a name of your own',
     items: [
-      'Add as… puts an emote in a set under a name of your own, wherever you add emotes. The same emote can be in one set several times under different names, and each name takes a slot.',
-      'In the set editor you rename or remove each name on its own, and a renamed emote shows which emote it is.',
+      'The same emote can be in one set several times under different names, and each name takes a slot.',
+      'Names in a set, one dialog wherever you add emotes, lists every name an emote has in that set. Rename or remove each one in place, or add another name; the original name is marked.',
+      'Adding with one click still uses the emote’s own name. If that name is taken in the set, Add under another name opens the same dialog.',
+      'In the set editor the pencil on an emote opens its names, and an emote under another name shows which emote it is.',
       "Emote names can use letters of any language, digits, the hyphen, the exclamation mark and _ . : ; ? ' ( ) < > = + * & # ^ ~. Spaces, emoji and other symbols can’t be used.",
+      'Zero-width now always follows the emote itself: it is set when the emote is uploaded or edited, the same in every set.',
     ],
   },
   {

@@ -2,8 +2,10 @@
   // Find emotes to add: one plain search field, searched when you press Enter (never while you
   // type). Results are your own matching uploads (pending ones too, except for a personal set,
   // which takes approved emotes only), then everyone's approved emotes without the ones you hid
-  // for yourself, in a list of its own height with an Add button on each, and "as…" beside it to
-  // add the emote under a name of your own (also one already in the set: each name is a slot).
+  // for yourself, in a list of its own height with an Add button on each (the emote's own name),
+  // and a pencil beside it for "Names in <set>" (EmoteNamesDialog): the emote under names of your
+  // own, also one already in the set (each name is a slot). A quick add that hits a name clash
+  // offers "Add under another name", which opens the same dialog.
   import { tick } from 'svelte';
   import { ApiError, gql } from '$lib/api';
   import type { EmoteFieldsFragment } from '$lib/gql/graphql';
@@ -16,19 +18,31 @@
   import { session } from './session.svelte';
   import { STATE_LABEL } from './state';
   import { fail, notify } from './notices.svelte';
-  import { liveNameProblem } from '$lib/name-rules.svelte';
-  import { isNameClash, slotProblem } from '$lib/sets/add-as.svelte';
+  import { isNameClash, openNames, slotProblem, type NamesChange } from '$lib/sets/names.svelte';
   import { PERSONAL_NOT_APPROVED, personalBlock } from '$lib/components/emote/approvals';
-  import { RESULT_PAGE, appendResults, freeName, mergeResults, showingLine } from './add-emotes';
+  import { RESULT_PAGE, appendResults, mergeResults, showingLine } from './add-emotes';
 
   let {
     setId,
+    setName,
     personal,
     taken,
     names,
     full,
     onadded,
-  }: { setId: string; personal: boolean; taken: Set<string>; names: Set<string>; full: boolean; onadded: (added: { id: string; name: string }) => unknown } = $props();
+    onnames,
+  }: {
+    setId: string;
+    /** The set's name, for "Names in <set>". */
+    setName: string;
+    personal: boolean;
+    taken: Set<string>;
+    names: Set<string>;
+    full: boolean;
+    onadded: (added: { id: string; name: string }) => unknown;
+    /** A change made in the names dialog opened from here. */
+    onnames: (change: NamesChange) => unknown;
+  } = $props();
   let listEl = $state<HTMLElement>();
   let findEl = $state<HTMLInputElement>();
 
@@ -45,21 +59,14 @@
   let moreProblem = $state('');
   let problem = $state<string | null>(null);
   let busy = $state<string | null>(null);
-  /** The emote being added under a name of your own ("as…", or its name is taken here). */
-  let renaming = $state<string | null>(null);
-  let alias = $state('');
-  /** What the API said about the name tried last (taken, already in the set as that). */
-  let aliasFailure = $state('');
-  const aliasProblem = $derived(aliasFailure || liveNameProblem(alias) || (names.has(alias.trim()) ? 'Another emote in this set already has that name.' : null));
-
-  function askName(e: EmoteFieldsFragment) {
-    if (renaming === e.id) {
-      renaming = null;
-      return;
-    }
-    renaming = e.id;
-    aliasFailure = '';
-    alias = freeName(e.name, names);
+  /** "Names in <set>" for one emote; `start` fills the add field (a quick add that clashed). */
+  function openNamesFor(e: EmoteFieldsFragment, start?: string) {
+    openNames({
+      set: { id: setId, label: clean(setName) },
+      emote: { id: e.id, name: e.name, owner: e.owner?.displayName ?? null, picture: e },
+      start,
+      onchange: onnames,
+    });
   }
   let token = 0;
 
@@ -123,16 +130,15 @@
     }
   }
 
-  async function add(e: EmoteFieldsFragment, as?: string) {
+  async function add(e: EmoteFieldsFragment) {
     if (busy || (personal && personalBlock(e.approvals))) return;
     busy = e.id;
     // The pressed button turns into "Added" (disabled): focus moves on to the next Add.
     const at = (results ?? []).findIndex((r) => r.id === e.id);
     try {
-      await gql(ADD_SET_EMOTE, { setId, emoteId: e.id, input: as ? { name: as } : null });
-      notify(`${iso(as ?? e.name)} added.`);
-      renaming = null;
-      await onadded({ id: e.id, name: as ?? e.name });
+      const r = await gql(ADD_SET_EMOTE, { setId, emoteId: e.id, input: null });
+      notify(`${iso(r.addSetEmote.name)} added.`);
+      await onadded({ id: e.id, name: r.addSetEmote.name });
       busy = null;
       await tick();
       const buttons = [...(listEl?.querySelectorAll<HTMLButtonElement>('button.add') ?? [])];
@@ -140,13 +146,8 @@
       (next ?? findEl)?.focus();
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
-      else if (isNameClash(err) || (as && err instanceof ApiError && (err.code === 'bad_name' || err.code === 'name_script_off'))) {
-        // Said under the name field, opened for another name if it wasn't already.
-        if (renaming !== e.id) {
-          renaming = e.id;
-          alias = freeName(e.name, names);
-        }
-        aliasFailure = slotProblem(err, iso(as ?? e.name));
+      else if (isNameClash(err)) {
+        notify(slotProblem(err, iso(e.name)), true, { ms: 8000, action: { label: 'Add under another name', run: () => openNamesFor(e, e.name) } });
       } else fail(err);
     } finally {
       busy = null;
@@ -191,30 +192,15 @@
           {#if block}
             <button class="ui-btn small add ghost" type="button" disabled aria-label="Add {iso(e.name)}: {block}" title={block}>Add</button>
           {:else if clash}
-            <button class="ui-btn small add secondary" type="button" disabled={full || busy === e.id} aria-expanded={renaming === e.id}
-              aria-label="Name taken. Add {iso(e.name)} under another name" onclick={() => askName(e)}>Add as…</button>
+            <button class="ui-btn small add secondary" type="button" disabled={full || busy === e.id} aria-haspopup="dialog"
+              aria-label="Name taken. Add {iso(e.name)} under another name" onclick={() => openNamesFor(e, e.name)}>Add as…</button>
           {:else}
-            <button class="ui-btn small add ghost" type="button" disabled={full || busy === e.id} aria-expanded={renaming === e.id}
-              aria-label="Add {iso(e.name)} under another name" title="Add as…" onclick={() => askName(e)}>as…</button>
+            <button class="ui-icon names" type="button" disabled={busy === e.id} aria-haspopup="dialog"
+              aria-label="Names of {iso(e.name)} in {iso(setName)}" title="Names in {clean(setName)}…" onclick={() => openNamesFor(e)}><Icon name="pencil" size={15} /></button>
             <button class="ui-btn small add {inSet ? 'ghost' : 'secondary'}" type="button" disabled={inSet || full || busy === e.id}
               aria-label="{inSet ? 'Added' : 'Add'} {iso(e.name)}" onclick={() => add(e)}>
               {inSet ? 'Added' : busy === e.id ? 'Adding…' : 'Add'}
             </button>
-          {/if}
-          {#if !block && renaming === e.id}
-            <form class="alias" onsubmit={(ev) => { ev.preventDefault(); if (!aliasProblem) add(e, alias.trim()); }}>
-              <p class="ui-hint">
-                {#if clash}Another emote in this set is already named <bdi>{iso(e.name)}</bdi>. Add this one as:
-                {:else if inSet}It’s in this set already. Add it again, under another name, as:
-                {:else}Add <bdi>{iso(e.name)}</bdi> under a name of your own:{/if}
-              </p>
-              <div class="alias-row">
-                <input class="ui-input" bind:value={alias} maxlength="100" spellcheck="false" aria-label="Name in this set"
-                  oninput={() => (aliasFailure = '')} aria-invalid={aliasProblem ? 'true' : undefined} />
-                <button class="ui-btn small primary" type="submit" disabled={!!aliasProblem || busy === e.id}>{busy === e.id ? 'Adding…' : 'Add'}</button>
-              </div>
-              {#if aliasProblem}<span class="ui-error" role="alert">{aliasProblem}</span>{/if}
-            </form>
           {/if}
         </li>
       {/each}
@@ -239,14 +225,10 @@
   .field .ui-btn { flex: none; }
   .results { max-height: 360px; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); }
   .results > li { padding: 6px 0; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
-  .alias { flex-basis: 100%; display: grid; gap: 6px; padding: 4px 0 8px 52px; }
-  .alias .ui-hint { margin: 0; }
-  .alias-row { display: flex; gap: 8px; }
-  .alias-row input { flex: 1; min-width: 0; }
   .who { display: grid; flex: 1; min-width: 0; line-height: 1.3; color: inherit; text-decoration: none; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   @media (hover: hover) { .who:hover .name { text-decoration: underline; } }
-  .add { flex: none; }
+  .add, .names { flex: none; }
   .more { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
   .more p { margin: 0; }
 </style>

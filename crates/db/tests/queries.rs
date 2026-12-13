@@ -72,7 +72,6 @@ fn member(emote_id: Uuid) -> NewMember<'static> {
     NewMember {
         emote_id,
         name: None,
-        zero_width: None,
         added_by: None,
     }
 }
@@ -973,7 +972,6 @@ async fn set_membership_rules() {
     ));
     let renamed_in = NewMember {
         name: Some("other2"),
-        zero_width: Some(true),
         added_by: Some(alice),
         ..member(other)
     };
@@ -981,26 +979,17 @@ async fn set_membership_rules() {
         .await
         .unwrap();
     assert_eq!(added.name, "other2");
-    assert!(added.zero_width);
     assert_eq!(added.added_by, Some(alice));
 
     // Rename inside the set.
     assert!(matches!(
-        sets::update_member(&mut c, alice_set.id, other, None, Some("pending"), None).await,
+        sets::update_member(&mut c, alice_set.id, other, None, "pending").await,
         Err(DbError::NameTaken)
     ));
-    let moved = sets::update_member(
-        &mut c,
-        alice_set.id,
-        other,
-        None,
-        Some("other3"),
-        Some(false),
-    )
-    .await
-    .unwrap();
+    let moved = sets::update_member(&mut c, alice_set.id, other, None, "other3")
+        .await
+        .unwrap();
     assert_eq!(moved.name, "other3");
-    assert!(!moved.zero_width);
 
     let names: Vec<_> = sets::members(&mut c, alice_set.id)
         .await
@@ -1024,7 +1013,7 @@ async fn set_membership_rules() {
     .unwrap();
     assert_eq!((alias.emote_id, alias.name.as_str()), (other, "other4"));
     assert!(matches!(
-        sets::update_member(&mut c, alice_set.id, other, None, Some("x"), None).await,
+        sets::update_member(&mut c, alice_set.id, other, None, "x").await,
         Err(DbError::MemberAmbiguous)
     ));
     assert!(matches!(
@@ -1035,16 +1024,9 @@ async fn set_membership_rules() {
         sets::remove_member(&mut c, alice_set.id, other, Some("approved")).await,
         Err(DbError::NotFound)
     ));
-    let renamed = sets::update_member(
-        &mut c,
-        alice_set.id,
-        other,
-        Some("other4"),
-        Some("other5"),
-        None,
-    )
-    .await
-    .unwrap();
+    let renamed = sets::update_member(&mut c, alice_set.id, other, Some("other4"), "other5")
+        .await
+        .unwrap();
     assert_eq!(renamed.name, "other5");
     sets::remove_member(&mut c, alice_set.id, other, Some("other5"))
         .await

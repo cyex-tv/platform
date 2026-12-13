@@ -87,7 +87,7 @@ describe('set aliases', () => {
     expect(code(ambiguous)).toBe('member_ambiguous');
     expect(ambiguous.errors[0].message).toBe('This emote is in the set more than once; name the one to change.');
     expect((await gql(UPDATE, { setId: set.id, emoteId: e.id, name: 'aliasOne', input: { name: 'aliasTwo' } })).data.updateSetEmote.name).toBe('aliasTwo');
-    expect(code(await gql(UPDATE, { setId: set.id, emoteId: e.id, name: 'aliasTwo', input: { name: first.name } }))).toBe('already_in_set');
+    expect(code(await gql(UPDATE, { setId: set.id, emoteId: e.id, name: 'aliasTwo', input: { name: first.name } }))).toBe('name_taken'); // as the API: the key is (set, name)
 
     expect(code(await gql(REMOVE, { setId: set.id, emoteId: e.id }))).toBe('member_ambiguous');
     expect((await gql(REMOVE, { setId: set.id, emoteId: e.id, name: 'aliasTwo' })).data.removeSetEmote).toBe(true);

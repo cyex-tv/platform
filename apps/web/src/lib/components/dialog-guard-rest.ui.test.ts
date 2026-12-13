@@ -98,31 +98,24 @@ describe('gift a shop item', () => {
   });
 });
 
-describe('rename in a set', () => {
+describe('names in a set', () => {
   const member = (name: string, zeroWidth = false) => ({
     name, zeroWidth, addedAt: '2026-01-01T00:00:00Z',
     emote: { id: 'e1', name: 'wave', host: '//cdn.test/e1', animated: false, processing: 'READY', files: [{ name: '1x.webp', width: 32, height: 32, isStatic: true }], state: 'APPROVED', flags: { zeroWidth: false, animated: false }, owner: null, approvals: null },
   });
 
-  it('asks when the name or zero-width differs from what it opened with', async () => {
+  it('opens the emote’s names in the set from the pencil (no rename dialog of its own)', async () => {
     gqlMock.mockResolvedValue({ setEmotes: { total: 1, items: [member('wave')] } });
     const { default: SetEmotes } = await import('$lib/tool/SetEmotes.svelte');
-    render(SetEmotes, { setId: 's1', capacity: 100, used: 1, onchange: vi.fn() });
-    const open = async () => fireEvent.click(await screen.findByRole('button', { name: /^Rename .?wave.?$/ }));
-    await open();
-    const dialog = document.querySelector('dialog[open]') as HTMLDialogElement;
-    const field = dialog.querySelector<HTMLInputElement>('input.ui-input')!;
-    expect(esc(dialog)).toBe(false); // as opened: no question
-    dialog.close();
-    await open();
-    await fireEvent.input(field, { target: { value: 'wave2' } });
-    await expectGuard(dialog, field, 'wave2');
-    // Typing the name back to what it was is not a change.
-    await open();
-    await fireEvent.input(field, { target: { value: 'wave2' } });
-    await fireEvent.input(field, { target: { value: 'wave' } });
-    expect(esc(dialog)).toBe(false);
-    dialog.close();
+    const { emoteNames } = await import('$lib/sets/names.svelte');
+    emoteNames.request = null;
+    render(SetEmotes, { setId: 's1', setName: 'Main', capacity: 100, used: 1, onchange: vi.fn() });
+    await fireEvent.click(await screen.findByRole('button', { name: /^Names of .?wave.? in this set$/ }));
+    const req = emoteNames.request as { set: unknown; emote: { id: string } } | null;
+    expect(req?.set).toEqual({ id: 's1', label: 'Main' });
+    expect(req?.emote.id).toBe('e1');
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    emoteNames.request = null;
   });
 
   it('ignores a second remove while the grid settles, and offers Undo', async () => {
@@ -136,7 +129,7 @@ describe('rename in a set', () => {
     const { default: SetEmotes } = await import('$lib/tool/SetEmotes.svelte');
     const { toasts } = await import('$lib/tool/notices.svelte');
     toasts.length = 0;
-    render(SetEmotes, { setId: 's1', capacity: 100, used: 2, onchange: vi.fn() });
+    render(SetEmotes, { setId: 's1', setName: 'Main', capacity: 100, used: 2, onchange: vi.fn() });
     const trash = await screen.findByRole('button', { name: /^Remove .?wave.?$/ });
     await fireEvent.click(trash);
     await fireEvent.click(await screen.findByRole('button', { name: /^Remove .?hello.?$/ }));

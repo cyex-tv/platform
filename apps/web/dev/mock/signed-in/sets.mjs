@@ -70,6 +70,16 @@ export function signedInSets(op, body, v, ADMIN) {
     }
     // setEmotes: a page of a set's members, oldest first; query keeps the name in the set or the
     // emote's own name (any case, literally); perPage is 1 to 200, default 120.
+    // The names dialog: the set's capacity and slots with a page of its members (names and ids).
+    case 'SetSlots': {
+      const s = findSet(v.id);
+      if (!s || !mayView(s, true)) return { data: { set: null, setEmotes: { total: 0, items: [] } } };
+      const all = [...s.emotes].sort((a, b) => a.addedAt.localeCompare(b.addedAt));
+      const p = pageOf(all, v, 120, 200);
+      if (!p) return badCursor();
+      return { data: { set: { id: s.id, capacity: s.capacity, slotsUsed: s.emotes.length },
+        setEmotes: { total: all.length, items: p.items.map((m) => ({ name: m.name, emote: { id: m.emote.id } })) } } };
+    }
     case 'SetEmotes':
     case 'SetMembers': {
       const s = findSet(v.id);
@@ -167,9 +177,8 @@ export function signedInSets(op, body, v, ADMIN) {
       const holder = s.emotes.find((m) => m.name === as);
       if (holder) return holder.emote.id === e.id ? err('This emote is already in the set under that name.', 'already_in_set') : err('Another emote in this set has that name.', 'name_taken');
       if (s.emotes.length >= s.capacity) return err('The set is full.', 'set_full');
-      const m = member(e, as);
-      if (v.input?.zeroWidth != null) m.zeroWidth = v.input.zeroWidth;
-      s.emotes.push(m);
+      // zeroWidth in the input is ignored: it is the emote's own flag (ADR 0071, addendum).
+      s.emotes.push(member(e, as));
       return { data: { addSetEmote: { name: as } } };
     }
     case 'UpdateSetEmote': {
@@ -182,12 +191,12 @@ export function signedInSets(op, body, v, ADMIN) {
         const to = v.input.name.trim();
         const bad = nameRuleProblem(to);
         if (bad) return err(bad.message, bad.code);
-        const holder = own.emotes.find((x) => x.name === to);
-        if (holder) return holder.emote.id === m.emote.id ? err('This emote is already in the set under that name.', 'already_in_set') : err('Another emote in this set has that name.', 'name_taken');
+        // Any slot holding the name, this emote's too, is name_taken (the API's key is (set, name)).
+        if (own.emotes.some((x) => x.name === to)) return err('Another emote in this set has that name.', 'name_taken');
         m.name = to;
       }
-      if (v.input.zeroWidth !== undefined) m.zeroWidth = v.input.zeroWidth;
-      return { data: { updateSetEmote: { name: m.name, zeroWidth: m.zeroWidth } } };
+      // zeroWidth is ignored: the slot shows the emote's own flag.
+      return { data: { updateSetEmote: { name: m.name, zeroWidth: m.emote.flags.zeroWidth } } };
     }
     case 'RemoveSetEmote': {
       const s = findSet(v.setId);

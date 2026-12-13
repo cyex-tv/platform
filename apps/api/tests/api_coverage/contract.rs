@@ -541,7 +541,7 @@ async fn every_site_operation() {
     c.op(
         os,
         "AddSetEmote",
-        json!({ "setId": set1, "emoteId": e2, "input": { "name": "covKekw", "zeroWidth": false } }),
+        json!({ "setId": set1, "emoteId": e2, "input": { "name": "covKekw" } }),
     )
     .await;
     // The same emote again under another name (ADR 0071): slots are named.
@@ -554,7 +554,7 @@ async fn every_site_operation() {
     c.op(
         os,
         "UpdateSetEmote",
-        json!({ "setId": set1, "emoteId": e2, "name": "covKekw", "input": { "zeroWidth": true } }),
+        json!({ "setId": set1, "emoteId": e2, "name": "covKekw", "input": { "name": "covKekwR" } }),
     )
     .await;
     c.op(
@@ -566,7 +566,7 @@ async fn every_site_operation() {
     c.op(
         os,
         "RemoveSetEmote",
-        json!({ "setId": set1, "emoteId": e2, "name": "covKekw" }),
+        json!({ "setId": set1, "emoteId": e2, "name": "covKekwR" }),
     )
     .await;
     c.op(
@@ -666,6 +666,12 @@ async fn every_site_operation() {
         os,
         "SetEmotes",
         json!({ "id": set1, "query": "a", "page": 1, "perPage": 120 }),
+    )
+    .await;
+    c.op(
+        os,
+        "SetSlots",
+        json!({ "id": set1, "page": 1, "perPage": 200 }),
     )
     .await;
     c.op(

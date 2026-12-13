@@ -56,7 +56,6 @@ pub async fn add_set_emote(
         NewMember {
             emote_id,
             name: alias,
-            zero_width: input.zero_width,
             added_by: Some(caller.account_id),
         },
     )
@@ -96,9 +95,10 @@ pub async fn add_set_emote(
         .ok_or_else(not_found)
 }
 
-/// Renames one slot of an emote in a set or changes its zero-width flag. `slot` is the slot's
-/// name now; without it the emote's only slot in the set (`member_ambiguous` if it has several,
-/// ADR 0071).
+/// Renames one slot of an emote in a set. `slot` is the slot's name now; without it the emote's
+/// only slot in the set (`member_ambiguous` if it has several, ADR 0071). `input.zero_width` is
+/// ignored: zero-width is the emote's own flag (ADR 0071, addendum), so a call without a name
+/// changes nothing and answers with the slot as it is.
 pub async fn update_set_emote(
     state: &AppState,
     caller: &Caller,
@@ -125,19 +125,19 @@ pub async fn update_set_emote(
     let current = sets::slot_name(&mut tx, set_id, emote_id, slot)
         .await
         .map_err(db_error)?;
+    let Some(name) = name else {
+        tx.commit().await.map_err(sqlx_error)?;
+        return views::member(&mut conn, set_id, &current, &state.cdn_url)
+            .await
+            .map_err(db_error)?
+            .ok_or_else(not_found);
+    };
     let previous = reads::member(&mut tx, set_id, &current)
         .await
         .map_err(db_error)?;
-    let member = sets::update_member(
-        &mut tx,
-        set_id,
-        emote_id,
-        Some(&current),
-        name,
-        input.zero_width,
-    )
-    .await
-    .map_err(db_error)?;
+    let member = sets::update_member(&mut tx, set_id, emote_id, Some(&current), name)
+        .await
+        .map_err(db_error)?;
     publish_member_event(
         &mut tx,
         &set,
@@ -152,10 +152,8 @@ pub async fn update_set_emote(
         grant,
         "set.emote_updated",
         &set,
-        previous.map(|p| {
-            json!({ "emote_id": ids::to_text(emote_id), "name": p.name, "zero_width": p.zero_width })
-        }),
-        Some(json!({ "emote_id": ids::to_text(emote_id), "name": member.name, "zero_width": member.zero_width })),
+        previous.map(|p| json!({ "emote_id": ids::to_text(emote_id), "name": p.name })),
+        Some(json!({ "emote_id": ids::to_text(emote_id), "name": member.name })),
     )
     .await?;
     tx.commit().await.map_err(sqlx_error)?;

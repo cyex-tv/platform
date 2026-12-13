@@ -218,7 +218,8 @@ fn set_emote(
 ) -> SetEmote {
     SetEmote {
         name: row.name.clone(),
-        zero_width: row.zero_width,
+        // The emote's own flag: a slot has none of its own (ADR 0071, addendum).
+        zero_width: row.emote_zero_width,
         added_by: row.added_by.map(ids::to_text),
         added_by_user: summary(summaries, row.added_by),
         added_at: time(row.added_at),

@@ -62,7 +62,6 @@ fn member(emote_id: Uuid) -> NewMember<'static> {
     NewMember {
         emote_id,
         name: None,
-        zero_width: None,
         added_by: None,
     }
 }

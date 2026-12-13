@@ -187,7 +187,6 @@ async fn staff_switch_the_active_global_set_and_every_read_follows() {
             sets::NewMember {
                 emote_id: e.id,
                 name: None,
-                zero_width: None,
                 added_by: None,
             },
         )

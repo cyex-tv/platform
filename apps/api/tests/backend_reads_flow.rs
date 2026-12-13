@@ -200,7 +200,6 @@ impl World {
             NewMember {
                 emote_id: emote,
                 name: None,
-                zero_width: None,
                 added_by: Some(by.id),
             },
         )

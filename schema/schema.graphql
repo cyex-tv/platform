@@ -452,6 +452,9 @@ input AddSetEmoteInput {
 	Rename it in this set. Defaults to the emote's own name.
 	"""
 	name: String
+	"""
+	Ignored: zero-width is the emote's own flag.
+	"""
 	zeroWidth: Boolean
 }
 
@@ -7722,6 +7725,10 @@ type SetEmote {
 	The name in this set. Differs from `emote.name` when the set renamed it.
 	"""
 	name: String!
+	"""
+	The emote's own zero-width flag (the same as `emote.flags.zeroWidth`): a set can't change
+	it.
+	"""
 	zeroWidth: Boolean!
 	addedBy: String
 	"""
@@ -8881,6 +8888,9 @@ input UpdateRoleInput {
 
 input UpdateSetEmoteInput {
 	name: String
+	"""
+	Ignored: zero-width is the emote's own flag.
+	"""
 	zeroWidth: Boolean
 }
 

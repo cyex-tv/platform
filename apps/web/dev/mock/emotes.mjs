@@ -225,4 +225,12 @@ export const trendPool = (window) =>
     (a, b) => trendAdds(b, window) - trendAdds(a, window) || b.channelCount - a.channelCount || a.id.localeCompare(b.id),
   );
 
-export const member = (e, name = e.name) => ({ name, zeroWidth: e.flags.zeroWidth, addedAt: e.createdAt, emote: e });
+// zeroWidth follows the emote's own flag (a set can't change it, ADR 0071 addendum).
+export const member = (e, name = e.name) => ({
+  name,
+  get zeroWidth() {
+    return e.flags.zeroWidth;
+  },
+  addedAt: e.createdAt,
+  emote: e,
+});

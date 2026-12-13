@@ -17,7 +17,7 @@
   import { sectionHref } from '$lib/profile/rows';
   import { TAG_MAX, cleanTag, tagsProblem } from '$lib/rules';
   import { liveNameProblem } from '$lib/name-rules.svelte';
-  import { isNameClash, openAddAs, slotProblem } from '$lib/sets/add-as.svelte';
+  import { isNameClash, openNames, slotProblem, type NamesChange } from '$lib/sets/names.svelte';
   import RetryNote from '$lib/components/RetryNote.svelte';
   import { quiet } from '$lib/quiet';
   import TagInput from '$lib/components/TagInput.svelte';
@@ -186,8 +186,8 @@
     const kind = s.kind === 'PERSONAL' ? 'personal' : 'channel';
     const name = iso(s.name);
     const base = s.name.trim().toLowerCase() === kind ? name : `${name} (${kind})`;
+    if (s.names.length) return `${base} · as ${s.names.map((n) => iso(n)).join(', ')}`;
     if (addedTo.has(s.id)) return `${base} · added`;
-    if (s.names.length) return `${base} · in set as ${s.names.map((n) => iso(n)).join(', ')}`;
     if (!blocked(s.kind)) return base;
     return `${base} · ${emote?.approvals?.personalUse === 'DENIED' ? 'not approved' : 'awaiting approval'}`;
   }
@@ -210,17 +210,41 @@
     } catch (err) {
       if (err instanceof ApiError && err.code === 'personal_use_not_approved') notify(PERSONAL_NOT_APPROVED, true);
       else if (isNameClash(err)) {
-        notify(slotProblem(err, iso(emote.name)), true, { ms: 8000, action: { label: 'Add under another name', run: () => addAsTo(setId) } });
+        notify(slotProblem(err, iso(emote.name)), true, { ms: 8000, action: { label: 'Add under another name', run: () => namesIn(setId, emote?.name) } });
       } else fail(err);
     } finally {
       adding = false;
     }
   }
-  /** "Add as…": the emote under a name of your own, also in a set that holds it already. */
-  function addAsTo(setId = target) {
+  /** "Names in <set>": every name the emote has in a set, and more (also one that doesn't hold it yet). */
+  function namesIn(setId = target, start?: string) {
     const set = sets.find((s) => s.id === setId);
-    if (!emote || !set || blocked(set.kind)) return;
-    openAddAs({ setId, setLabel: iso(set.name), emote: { id: emote.id, name: emote.name }, start: emote.name, names: set.all, onadded: (as) => slotAdded(setId, as) });
+    if (!emote || !set || (blocked(set.kind) && !set.names.length)) return;
+    openNames({
+      set: { id: setId, label: clean(set.name) },
+      emote: { id: emote.id, name: emote.name, owner: emote.owner?.displayName ?? null, picture: emote },
+      start,
+      onchange: (c) => namesChanged(setId, c),
+    });
+  }
+  function namesChanged(setId: string, c: NamesChange) {
+    if (c.kind === 'add') return slotAdded(setId, c.name);
+    sets = sets.map((s) => {
+      if (s.id !== setId) return s;
+      const all = new Set(s.all);
+      if (c.kind === 'rename') {
+        all.delete(c.from);
+        all.add(c.to);
+        return { ...s, names: s.names.map((n) => (n === c.from ? c.to : n)), all };
+      }
+      all.delete(c.name);
+      return { ...s, names: s.names.filter((n) => n !== c.name), all };
+    });
+    if (c.kind === 'remove' && !c.stillIn) {
+      const left = new Set(addedTo);
+      left.delete(setId);
+      addedTo = left;
+    }
   }
   const one = $derived(emote ? size(emote) : { width: 0, height: 0 });
   const files = $derived(emote ? scaleFiles(emote.files) : []);
@@ -257,9 +281,9 @@
               {#each sets as s}<option value={s.id} disabled={!!blocked(s.kind)}>{optionLabel(s)}</option>{/each}
             </select>
             <button class="ui-btn secondary" type="button" disabled={adding || quickOff} onclick={addTo}>Add</button>
-            <button class="ui-btn secondary" type="button" disabled={adding || !chosen || !!blocked(chosen.kind)} onclick={() => addAsTo()}>Add as…</button>
+            <button class="ui-btn secondary" type="button" aria-haspopup="dialog" disabled={adding || !chosen || (!!blocked(chosen.kind) && !chosen.names.length)} onclick={() => namesIn()}>Names…</button>
           </div>
-          <p class="pb-hint">Add as… puts it in under a name of your own; a set can hold it several times under different names.</p>
+          <p class="pb-hint">Names… shows its names in the set and adds more: a set can hold it several times under different names.</p>
           {#if sets.some((s) => blocked(s.kind))}<p class="pb-hint">Personal sets take it once it’s approved for personal use.</p>{/if}
         {:else if setsFailed}
           <RetryNote onretry={loadSets}>Couldn’t load your sets.</RetryNote>

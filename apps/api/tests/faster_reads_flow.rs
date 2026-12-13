@@ -158,7 +158,6 @@ impl World {
                 sets::NewMember {
                     emote_id: *m,
                     name: None,
-                    zero_width: None,
                     added_by: Some(owner.id),
                 },
             )
@@ -557,7 +556,6 @@ async fn every_write_path_bumps_the_set_version_and_logs_the_change() {
             sets::NewMember {
                 emote_id: p,
                 name: None,
-                zero_width: None,
                 added_by: None,
             },
         )
@@ -698,17 +696,16 @@ async fn deltas_bring_a_copy_up_to_date_and_old_versions_get_a_full_resync() {
                 sets::NewMember {
                     emote_id: e,
                     name: None,
-                    zero_width: None,
                     added_by: None,
                 },
             )
             .await
             .unwrap();
         }
-        sets::update_member(&mut conn, set, c, None, Some("Gam"), None)
+        sets::update_member(&mut conn, set, c, None, "Gam")
             .await
             .unwrap();
-        sets::update_member(&mut conn, set, a, None, Some("Alf"), None)
+        sets::update_member(&mut conn, set, a, None, "Alf")
             .await
             .unwrap();
         sets::remove_member(&mut conn, set, b, None).await.unwrap();

@@ -17,7 +17,7 @@ import { grantOn } from '$lib/tool/editors';
 import { notify } from '$lib/tool/notices.svelte';
 import { session } from '$lib/tool/session.svelte';
 import { ADD_SET_EMOTE, MY_CHANNELS, MY_SETS, REMOVE_SET_EMOTE } from '$lib/queries';
-import { isNameClash, openAddAs } from '$lib/sets/add-as.svelte';
+import { isNameClash, openNames } from '$lib/sets/names.svelte';
 
 /** An emote as the tray shows it: `id` is the emote's, `name` its name in the set (the slot). */
 export type SetItem = Picture & { id: string; name: string };
@@ -232,16 +232,21 @@ class Target {
     for (const name of slotsOf(set, emoteId)) await this.removeSlot(set, name);
   }
 
-  /** "Add as…" for one emote and set: the dialog, then the slot here. */
-  addAs(set: TargetSet, item: SetItem, start?: string) {
-    openAddAs({
-      setId: set.id,
-      setLabel: setLabel(set),
-      emote: { id: item.id, name: item.name },
+  /**
+   * "Names in <set>" for one emote: every name it has there, and more. `owner` is the uploader's
+   * name; `start` fills the add field (a quick add that clashed). The set here follows each change.
+   */
+  names(set: TargetSet, item: SetItem, owner?: string | null, start?: string) {
+    openNames({
+      set: { id: set.id, label: setLabel(set) },
+      emote: { id: item.id, name: item.name, owner, picture: item },
       start,
-      names: new Set(set.slots),
-      send: async (name) => {
-        await this.add(item.id, set, item, name);
+      onchange: (c) => {
+        if (c.kind === 'add') {
+          set.held.add(item.id);
+          set.slots.add(c.name);
+          set.items.set(c.name, { ...item, name: c.name });
+        } else followSlot(set, c);
       },
     });
   }
@@ -258,7 +263,7 @@ class Target {
         const e = emotes[0];
         const as = slotsOf(set, e.id);
         const where = as.length === 1 && as[0] !== e.name ? ` as ${clean(as[0])}` : '';
-        notify(`${clean(e.name)} is already in ${label}${where}.`, false, { ms: 6000, action: { label: 'Add as…', run: () => this.addAs(set, e) } });
+        notify(`${clean(e.name)} is already in ${label}${where}.`, false, { ms: 6000, action: { label: 'Names…', run: () => this.names(set, e) } });
       } else notify(`All selected emotes are already in ${label}.`);
       return [];
     }
@@ -309,7 +314,7 @@ class Target {
     } else if (one && clash) {
       // A name clash of a quick add: offer the same emote under another name.
       const again = clash;
-      notify(all, true, { ms: 8000, action: { label: 'Add under another name', run: () => this.addAs(set, again, again.name) } });
+      notify(all, true, { ms: 8000, action: { label: 'Add under another name', run: () => this.names(set, again, null, again.name) } });
     } else notify(all, true);
     return added.map((name) => set.items.get(name)?.id ?? '').filter(Boolean);
   }

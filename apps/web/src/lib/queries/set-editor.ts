@@ -127,6 +127,26 @@ export const SET_MEMBERS = graphql(`
   }
 `);
 
+// Every slot of a set (names and emote ids, 200 to a page) with its capacity: the names dialog.
+export const SET_SLOTS = graphql(`
+  query SetSlots($id: String!, $page: Int, $perPage: Int) {
+    set(id: $id) {
+      id
+      capacity
+      slotsUsed
+    }
+    setEmotes(id: $id, page: $page, perPage: $perPage) {
+      total
+      items {
+        name
+        emote {
+          id
+        }
+      }
+    }
+  }
+`);
+
 export const CREATE_SET = graphql(`
   mutation CreateSet($input: CreateSetInput!) {
     createSet(input: $input) {
