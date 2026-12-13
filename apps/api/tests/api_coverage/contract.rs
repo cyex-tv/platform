@@ -670,6 +670,12 @@ async fn every_site_operation() {
     .await;
     c.op(
         os,
+        "SetSlots",
+        json!({ "id": set1, "page": 1, "perPage": 200 }),
+    )
+    .await;
+    c.op(
+        os,
         "SetMembers",
         json!({ "id": set1, "page": 1, "perPage": 200 }),
     )

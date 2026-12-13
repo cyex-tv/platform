@@ -294,12 +294,12 @@
                 maxlength="100"
                 autocomplete="off"
                 spellcheck="false"
-                aria-label="Name {clean(row.name)}{row.name === own ? ', original name' : ''}"
+                aria-label="Name {clean(row.name)}"
                 aria-invalid={problem ? 'true' : undefined}
                 aria-describedby={problem ? `${uid}-row${i}` : undefined}
                 disabled={row.busy}
               />
-              {#if row.name === own}<span class="chip" aria-hidden="true">Original name</span>{/if}
+              {#if row.name === own}<span class="chip">Original name</span>{/if}
               </span>
               {#if canSave}
                 <button class="ui-btn primary small" type="button" disabled={row.busy} onclick={() => save(row)}>{row.busy ? 'Saving…' : 'Save'}</button>
