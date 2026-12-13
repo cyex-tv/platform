@@ -302,7 +302,7 @@
               {#if row.name === own}<span class="chip">Original name</span>{/if}
               </span>
               {#if canSave}
-                <button class="ui-btn primary small" type="button" disabled={row.busy} onclick={() => save(row)}>{row.busy ? 'Saving…' : 'Save'}</button>
+                <button class="ui-btn primary" type="button" disabled={row.busy} onclick={() => save(row)}>{row.busy ? 'Saving…' : 'Save'}</button>
               {/if}
               <button class="ui-icon remove" type="button" aria-label="Remove {clean(row.name)}" title="Remove {clean(row.name)}" disabled={row.busy} onclick={() => remove(row)}>
                 <Icon name="trash" size={16} />
