@@ -284,20 +284,23 @@
           {@const canSave = dirty(row) && !!row.draft.trim() && !problem}
           <li>
             <div class="row">
+              <span class="field">
               <input
                 class="ui-input"
+                class:own={row.name === own}
                 bind:value={row.draft}
                 oninput={() => (row.failure = '')}
                 onkeydown={(e) => rowKey(e, row)}
                 maxlength="100"
                 autocomplete="off"
                 spellcheck="false"
-                aria-label="Name {clean(row.name)}"
+                aria-label="Name {clean(row.name)}{row.name === own ? ', original name' : ''}"
                 aria-invalid={problem ? 'true' : undefined}
                 aria-describedby={problem ? `${uid}-row${i}` : undefined}
                 disabled={row.busy}
               />
-              {#if row.name === own}<span class="chip">Original name</span>{/if}
+              {#if row.name === own}<span class="chip" aria-hidden="true">Original name</span>{/if}
+              </span>
               {#if canSave}
                 <button class="ui-btn primary small" type="button" disabled={row.busy} onclick={() => save(row)}>{row.busy ? 'Saving…' : 'Save'}</button>
               {/if}
@@ -361,7 +364,10 @@
   .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .row input { flex: 1; min-width: 0; }
   .row .ui-btn { flex: none; }
-  .chip { flex: none; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
+  .field { position: relative; flex: 1; min-width: 0; display: flex; }
+  .field input { flex: 1; min-width: 0; }
+  .field input.own { padding-right: 112px; }
+  .chip { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
     font-size: var(--t-fine); color: var(--muted); white-space: nowrap; }
   .remove { flex: none; }
   .remove:disabled { opacity: .5; cursor: progress; }
