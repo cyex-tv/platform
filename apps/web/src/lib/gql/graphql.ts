@@ -3728,6 +3728,22 @@ export type SetStandingSettingsMutationVariables = Exact<{
 
 export type SetStandingSettingsMutation = { setStandingSettings: { threshold: number, floor: number, decayFloor: number, deniedPenalty: number, removedPenalty: number, decayPoints: number, decayDays: number, importedPoints: number, step1Points: number, step1UpTo: number, step2Points: number, step2UpTo: number, step3Points: number, seasonalMinPoints: number, updatedAt: string | null, updatedBy: { id: string, displayName: string } | null } };
 
+export type StatDayFieldsFragment = { day: string, accountsNew: number, accountsTotal: number, linksTwitch: number, linksKick: number, linksDiscord: number, identitiesTwitch: number, identitiesKick: number, identitiesDiscord: number, activeAccounts: number, visitors: number, emotesUploaded: number, emotesImported: number, emotesApproved: number, emotesRejected: number, emotesLive: number, setAdds: number, setRemoves: number, slotsTotal: number, channelAdds: number, channelRemoves: number, channelsNew: number, channelsTotal: number, setsNew: number, setsTotal: number, reportsNew: number };
+
+export type SiteStatsQueryVariables = Exact<{
+  days?: number | null | undefined;
+}>;
+
+
+export type SiteStatsQuery = { siteStats: { rangeDays: number, from: string, to: string, updatedAt: string | null, activeSince: string | null, visitorsSince: string | null, days: Array<{ day: string, accountsNew: number, accountsTotal: number, linksTwitch: number, linksKick: number, linksDiscord: number, identitiesTwitch: number, identitiesKick: number, identitiesDiscord: number, activeAccounts: number, visitors: number, emotesUploaded: number, emotesImported: number, emotesApproved: number, emotesRejected: number, emotesLive: number, setAdds: number, setRemoves: number, slotsTotal: number, channelAdds: number, channelRemoves: number, channelsNew: number, channelsTotal: number, setsNew: number, setsTotal: number, reportsNew: number }>, previousDays: Array<{ day: string, accountsNew: number, accountsTotal: number, linksTwitch: number, linksKick: number, linksDiscord: number, identitiesTwitch: number, identitiesKick: number, identitiesDiscord: number, activeAccounts: number, visitors: number, emotesUploaded: number, emotesImported: number, emotesApproved: number, emotesRejected: number, emotesLive: number, setAdds: number, setRemoves: number, slotsTotal: number, channelAdds: number, channelRemoves: number, channelsNew: number, channelsTotal: number, setsNew: number, setsTotal: number, reportsNew: number }>, topEmotes: Array<{ channels: number, sets: number, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }>, mostAdded: Array<{ channelsAdded: number, channelsRemoved: number, emote: { id: string, name: string, host: string, animated: boolean, files: Array<{ name: string, format: ImageFormat, scale: number, width: number, height: number, size: number, isStatic: boolean }> } }> } };
+
+export type SiteMoneyStatsQueryVariables = Exact<{
+  days?: number | null | undefined;
+}>;
+
+
+export type SiteMoneyStatsQuery = { siteMoneyStats: { rangeDays: number, from: string, to: string, days: Array<{ day: string, orders: number, subscriptionPayments: number, revenue: Array<{ currency: string, cents: number }> }>, previousDays: Array<{ day: string, orders: number, subscriptionPayments: number, revenue: Array<{ currency: string, cents: number }> }> } };
+
 export type SubscriberRewardFieldsFragment = { id: string, minMonths: number, note: string | null, state: SubscriberRewardState, launchAt: string | null, launchedAt: string | null, endsAt: string | null, holders: number, waiting: number, createdAt: string, updatedAt: string, items: Array<{ kind: CosmeticKind, id: string, name: string, hiddenInHub: boolean, badge: { id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } } | null, paint: { id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null } | null }> };
 
 export type SubscriberRewardRunFieldsFragment = { id: string, trigger: SubscriberRunTrigger, state: SubscriberRunState, rewardId: string | null, launched: number, given: number, accounts: number, error: string | null, createdAt: string, startedAt: string | null, finishedAt: string | null, requestedBy: { id: string, displayName: string } | null };
@@ -5223,6 +5239,36 @@ export const GrantFieldsFragmentDoc = new TypedDocumentString(`
   active
 }
     `, {"fragmentName":"GrantFields"}) as unknown as TypedDocumentString<GrantFieldsFragment, unknown>;
+export const StatDayFieldsFragmentDoc = new TypedDocumentString(`
+    fragment StatDayFields on StatDay {
+  day
+  accountsNew
+  accountsTotal
+  linksTwitch
+  linksKick
+  linksDiscord
+  identitiesTwitch
+  identitiesKick
+  identitiesDiscord
+  activeAccounts
+  visitors
+  emotesUploaded
+  emotesImported
+  emotesApproved
+  emotesRejected
+  emotesLive
+  setAdds
+  setRemoves
+  slotsTotal
+  channelAdds
+  channelRemoves
+  channelsNew
+  channelsTotal
+  setsNew
+  setsTotal
+  reportsNew
+}
+    `, {"fragmentName":"StatDayFields"}) as unknown as TypedDocumentString<StatDayFieldsFragment, unknown>;
 export const SubscriberRewardFieldsFragmentDoc = new TypedDocumentString(`
     fragment SubscriberRewardFields on SubscriberReward {
   id
@@ -13694,6 +13740,116 @@ export const SetStandingSettingsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<SetStandingSettingsMutation, SetStandingSettingsMutationVariables>;
+export const SiteStatsDocument = new TypedDocumentString(`
+    query SiteStats($days: Int) {
+  siteStats(days: $days) {
+    rangeDays
+    from
+    to
+    updatedAt
+    activeSince
+    visitorsSince
+    days {
+      ...StatDayFields
+    }
+    previousDays {
+      ...StatDayFields
+    }
+    topEmotes {
+      channels
+      sets
+      emote {
+        id
+        name
+        host
+        animated
+        files {
+          name
+          format
+          scale
+          width
+          height
+          size
+          isStatic
+        }
+      }
+    }
+    mostAdded {
+      channelsAdded
+      channelsRemoved
+      emote {
+        id
+        name
+        host
+        animated
+        files {
+          name
+          format
+          scale
+          width
+          height
+          size
+          isStatic
+        }
+      }
+    }
+  }
+}
+    fragment StatDayFields on StatDay {
+  day
+  accountsNew
+  accountsTotal
+  linksTwitch
+  linksKick
+  linksDiscord
+  identitiesTwitch
+  identitiesKick
+  identitiesDiscord
+  activeAccounts
+  visitors
+  emotesUploaded
+  emotesImported
+  emotesApproved
+  emotesRejected
+  emotesLive
+  setAdds
+  setRemoves
+  slotsTotal
+  channelAdds
+  channelRemoves
+  channelsNew
+  channelsTotal
+  setsNew
+  setsTotal
+  reportsNew
+}`) as unknown as TypedDocumentString<SiteStatsQuery, SiteStatsQueryVariables>;
+export const SiteMoneyStatsDocument = new TypedDocumentString(`
+    query SiteMoneyStats($days: Int) {
+  siteMoneyStats(days: $days) {
+    rangeDays
+    from
+    to
+    days {
+      day
+      orders
+      subscriptionPayments
+      revenue {
+        currency
+        cents
+      }
+    }
+    previousDays {
+      day
+      orders
+      subscriptionPayments
+      revenue {
+        currency
+        cents
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SiteMoneyStatsQuery, SiteMoneyStatsQueryVariables>;
 export const SubscriberRewardsDocument = new TypedDocumentString(`
     query SubscriberRewards {
   subscriberRewards {

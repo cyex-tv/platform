@@ -89,6 +89,7 @@ export function can(permission: string): boolean {
 
 /** The permissions that open a part of the admin pages. */
 export const ADMIN_PERMISSIONS = [
+  'stats.view',
   'emotes.review',
   'emotes.takedown',
   'roles.manage',
