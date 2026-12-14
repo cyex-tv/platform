@@ -132,6 +132,9 @@ pub const USERS_KARMA_RESET: &str = "users.karma_reset";
 pub const STANDING_SETTINGS: &str = "standing.settings";
 /// Switch scripts on and off for new emote names (ADR 0071). Audited.
 pub const NAMES_SETTINGS: &str = "names.settings";
+/// See the statistics page (ADR 0072): growth, signed-in accounts and visitors per day, emotes
+/// and where they are in sets and channels. Money figures there also need `shop.orders`.
+pub const STATS_VIEW: &str = "stats.view";
 
 // Finer permissions (ADR 0010, amendment 2026/12/04). Seven broad staff permissions are split the
 // same way as before: each finer one is a narrower part of what the broad one does, and the broad
@@ -302,6 +305,7 @@ pub const ALL: &[&str] = &[
     BUGS_MANAGE,
     SEASONS_MANAGE,
     SEASONAL_REVIEW,
+    STATS_VIEW,
 ];
 
 /// What anyone with `roles.manage` may add to the built-in User role, which every account holds

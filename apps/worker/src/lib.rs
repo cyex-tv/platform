@@ -31,6 +31,7 @@ pub mod avif_backfill;
 pub mod cosmetics;
 pub mod polar;
 pub mod purge;
+pub mod stats;
 pub mod subscriber_rewards;
 pub mod transcode;
 pub mod uploads;
@@ -798,7 +799,8 @@ pub async fn refresh_channel_counts(db: &PgPool) -> Result<u64, cyex_tv_db::DbEr
 }
 
 /// Runs jobs until `shutdown` resolves, cleans up every `clean_every`, recounts the queued
-/// channel counts every [`CHANNEL_COUNTS_EVERY`] and queues the subscriber reward runs.
+/// channel counts every [`CHANNEL_COUNTS_EVERY`], queues the subscriber reward runs and counts
+/// the site statistics every [`stats::TICK_EVERY`].
 pub async fn run(
     ctx: Ctx,
     handlers: Handlers,
@@ -814,6 +816,9 @@ pub async fn run(
     // Subscriber rewards (ADR 0050): the first tick is at once, so a missed slot is caught up.
     let mut rewards = tokio::time::interval(subscriber_rewards::TICK_EVERY);
     rewards.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Site statistics (ADR 0072): the first tick is at once, so the backfill runs on start.
+    let mut site_stats = tokio::time::interval(stats::TICK_EVERY);
+    site_stats.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(shutdown);
     loop {
         // Drain what's due.
@@ -869,6 +874,13 @@ pub async fn run(
                     Ok(false) => {}
                     Ok(true) => tracing::info!("subscriber reward run queued"),
                     Err(err) => tracing::error!(error = %err, "queueing the subscriber reward run failed"),
+                }
+            }
+            _ = site_stats.tick() => {
+                match stats::tick(&ctx.db, Utc::now()).await {
+                    Ok(done) if done.backfilled => tracing::info!("site statistics backfilled"),
+                    Ok(_) => {}
+                    Err(err) => tracing::error!(error = %err, "counting site statistics failed"),
                 }
             }
             note = listener.recv() => {

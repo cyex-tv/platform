@@ -17,6 +17,7 @@ pub use crate::public_limits::*;
 pub use crate::shop::*;
 pub use crate::site::*;
 pub use crate::standing::*;
+pub use crate::stats::*;
 
 /// A platform an account can sign in with. Twitch and Kick have a channel each; Discord is
 /// sign-in only and never has one.
