@@ -69,6 +69,8 @@ const PUBLIC: &[&str] = &[
 /// Fields only staff (a role with the right permission, or the owner) may use.
 const STAFF: &[&str] = &[
     // Queries.
+    "siteStats",
+    "siteMoneyStats",
     "cosmeticImage",
     "cosmeticEntitlements",
     "orders",

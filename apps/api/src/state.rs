@@ -75,6 +75,9 @@ pub struct AppState {
     /// cyex-api's partner endpoints for cyex deck cosmetics (ADR 0064). `None` without
     /// `CYEX_PARTNER_SECRET`: the feature reports unavailable.
     pub deck: crate::deck::Deck,
+    /// The statistics page's answers (ADR 0072), off unless `with_stats_cache` turns them on,
+    /// and the day's visitor salt.
+    pub stats: Arc<crate::stats::Stats>,
 }
 
 impl AppState {
@@ -104,6 +107,7 @@ impl AppState {
             top_actors: Arc::default(),
             codes_key: None,
             deck: None,
+            stats: Arc::default(),
         }
     }
 
@@ -178,6 +182,13 @@ impl AppState {
     ) -> Self {
         self.trending_ranks = Arc::new(crate::short_cache::ShortCache::new(trending));
         self.top_actors = Arc::new(crate::short_cache::ShortCache::new(actors));
+        self
+    }
+
+    /// Keeps the statistics page's answers for `ttl` (zero: off). Only callers whose
+    /// permissions were checked read them.
+    pub fn with_stats_cache(mut self, ttl: std::time::Duration) -> Self {
+        self.stats = Arc::new(crate::stats::Stats::cached(ttl));
         self
     }
 

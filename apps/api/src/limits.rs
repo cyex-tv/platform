@@ -887,6 +887,8 @@ fn class<'a>(limits: &'a Limits, method: &Method, path: &str) -> Option<&'a Limi
         (&Method::POST, "/v1/personal-sets/lookup" | "/v1/sets/lookup" | "/v1/channels/lookup") => {
             Some(&limits.reads)
         }
+        // The website's visit beacon (ADR 0072), one per page load.
+        (&Method::POST, "/v1/visit") => Some(&limits.reads),
         (&Method::GET | &Method::HEAD, p) if p.starts_with("/v1/") => Some(&limits.reads),
         _ => None,
     }
