@@ -55,7 +55,7 @@
       { label: 'Visitors per day', value: avg(days, 'visitors', site.visitorsSince), was: has ? avg(before, 'visitors', site.visitorsSince) : null, note: 'average' },
       { label: 'Emotes uploaded', value: sum(days, 'emotesUploaded'), was: has ? sum(before, 'emotesUploaded') : null },
       { label: 'Live emotes', value: last(days, 'emotesLive'), was: has ? last(before, 'emotesLive') : null, total: true },
-      { label: 'Emote slots in sets', value: last(days, 'slotsTotal'), was: has ? last(before, 'slotsTotal') : null, total: true },
+      { label: 'Slots in sets', value: last(days, 'slotsTotal'), was: has ? last(before, 'slotsTotal') : null, total: true },
       { label: 'Channels linked', value: last(days, 'channelsTotal'), was: has ? last(before, 'channelsTotal') : null, total: true },
     ];
   });
@@ -241,7 +241,7 @@
         {/if}
       </section>
 
-      <section class="panel" class:stale aria-labelledby="st-top">
+      <section class="panel top" class:stale aria-labelledby="st-top">
         <header><h2 class="adm-label" id="st-top">In the most channels</h2><span class="hint">In sets and channels now, not chat use</span></header>
         {#if !site}
           <div class="hold-l"><PanelState problem={S.error} what="emotes" onretry={S.reload} /></div>
@@ -330,6 +330,8 @@
 
   .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 28px 28px; }
   .breakdowns { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 28px; align-items: start; }
+  /* The long top-emotes list takes two rows, so the short lists beside it stack instead of leaving a gap. */
+  .breakdowns > .top { grid-row: span 2; }
   .panel { min-width: 0; border-top: 1px solid var(--border); }
   .panel header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-height: 40px; padding: 10px 0 6px; }
   .panel header .hint { font-size: var(--t-fine); color: var(--dim); }
