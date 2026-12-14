@@ -15,6 +15,14 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-14-visitor-count',
+    date: '2026-12-14',
+    title: 'Privacy policy: daily visitor count',
+    items: [
+      'The website now counts how many people visit each day, without cookies: only the daily total is kept. The privacy policy says how.',
+    ],
+  },
+  {
     id: '2026-12-12-emote-aliases',
     date: '2026-12-12',
     title: 'Emotes under a name of your own',

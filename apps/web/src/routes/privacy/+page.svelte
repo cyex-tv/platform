@@ -10,7 +10,7 @@
   import { paragraphs, type Segment } from '$lib/docs/example';
   import RailLayout from '$lib/shell/RailLayout.svelte';
 
-  const EFFECTIVE = '2026/11/28';
+  const EFFECTIVE = '2026/12/14';
 
   type Section = { id: string; title: string; paras: Segment[][] };
   const sec = (id: string, title: string, body: string): Section => ({ id, title, paras: paragraphs(body) });
@@ -26,6 +26,8 @@ Account and sign-in: When you sign in with Twitch or Kick, we store your numeric
 Content and activity: We store emotes you upload (including private original files used only for moderation and transcoding), your emote sets, linked channels, editor permissions, reports you submit, your private “Hide for me” lists, notifications, webhooks, and public profile activity entries. With each upload we also store the country it came from, as Cloudflare reports it (a two-letter code, never your IP address); only our staff see it, to review uploads.
 
 Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/account). Your IP address is used in memory for rate limits and lockouts and isn’t stored in our database. Our CDN’s access logs record it for a short time (rotated automatically), and Cloudflare handles it as our network provider. We don’t sell it or use it for profiling.
+
+Visitor count: To know how many people visit the website each day, we count each browser once per day from a one-way hash of its IP address and browser label, mixed with a random value that is deleted at the end of the day. No cookie is set, and only the daily total is kept.
 
 Shop and billing: If you buy or gift cosmetics in the [shop](/shop), we store order records (item, buyer, recipient, price, status, and Polar or Paddle transaction and refund IDs). Card numbers and payment details go directly to the payment provider and never reach cyex.tv.`,
     ),
