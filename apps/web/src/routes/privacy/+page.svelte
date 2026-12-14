@@ -72,7 +72,7 @@ After permanent erasure, your personal profile, linked identities, sets, channel
       'Your rights and contact',
       `cyex.tv is operated from Switzerland under the Swiss Federal Act on Data Protection (FADP), and respects applicable rights under the EU GDPR and UK GDPR. Depending on where you live, you may have the right to access, export, correct, or delete your personal data, or object to certain processing. Most of these are self-service under [Account](/me/account). Your name and picture come from Twitch or Kick and update each time you sign in.
 
-If you need help with a privacy request, have questions about this policy, or want to report personal information uploaded without consent, email abuse@cyex.tv. If you email us, we use your email address only to respond to your request. You also have the right to lodge a complaint with the Swiss Federal Data Protection and Information Commissioner (FDPIC) or your local data protection authority.`,
+For a privacy request or a question about this policy, email privacy@cyex.tv. To report personal information uploaded without consent, email abuse@cyex.tv. If you email us, we use your email address only to respond to your request. You also have the right to lodge a complaint with the Swiss Federal Data Protection and Information Commissioner (FDPIC) or your local data protection authority.`,
     ),
   ];
 
@@ -134,7 +134,7 @@ If you need help with a privacy request, have questions about this policy, or wa
         </section>
       {/each}
 
-      <p class="docs-end">Manage your data and sessions under <a href="/me/account">Account</a>. Privacy questions or personal-image takedowns: <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>.</p>
+      <p class="docs-end">Manage your data and sessions under <a href="/me/account">Account</a>. Privacy questions: <a href="mailto:privacy@cyex.tv">privacy@cyex.tv</a>. Personal-image takedowns: <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>.</p>
     </div>
 
     <aside class="dp-panel" aria-label="Privacy summary">
@@ -149,6 +149,7 @@ If you need help with a privacy request, have questions about this policy, or wa
           <div class="dp-fact"><dt>Ad trackers</dt><dd>None</dd></div>
           <div class="dp-fact"><dt>Chat messages</dt><dd>Never logged</dd></div>
           <div class="dp-fact"><dt>Deletion window</dt><dd>30 days</dd></div>
+          <div class="dp-fact"><dt>Contact</dt><dd><a href="mailto:privacy@cyex.tv">privacy@cyex.tv</a></dd></div>
           <div class="dp-fact"><dt>Payments</dt><dd>Polar</dd></div>
         </dl>
       </section>

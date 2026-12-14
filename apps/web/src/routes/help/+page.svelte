@@ -160,6 +160,7 @@
         <ul class="dp-rows">
           <li><a class="dp-row" href="https://github.com/cyex-tv/platform/issues"><span>Issue tracker</span>{@render chev()}</a></li>
           <li><a class="dp-row" href="mailto:abuse@cyex.tv"><span>abuse@cyex.tv</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="mailto:privacy@cyex.tv"><span>privacy@cyex.tv</span>{@render chev()}</a></li>
           <li><a class="dp-row" href="/developers"><span>Developers</span>{@render chev()}</a></li>
         </ul>
       </section>
