@@ -1,16 +1,16 @@
 <script lang="ts">
   // The admin pages' frame: a full-height rail on the left (flush with the window's edge, a
   // hairline beside it, as the browse page's set rail), the page on the right. The rail sticks
-  // under the header while it fits the window and scrolls with the page when it doesn't, so it
-  // never has a scroll bar of its own (owner rule). Groups fold; the current row is bold with an
-  // accent icon. Under 900px the rail becomes a sticky "Admin" bar whose button opens the same
+  // under the header and is its own scroll container (owner rule of 2026/12/14, replacing "no
+  // scroll bar of its own"): it stays mounted across admin pages, so moving between them keeps it
+  // where it was instead of jumping to its top, and a current row out of view is brought into it.
+  // Groups fold; the current row is bold with an accent icon. Under 900px the rail becomes a sticky "Admin" bar whose button opens the same
   // rows in a bottom sheet.
   import type { Snippet } from 'svelte';
   import BottomSheet from '$lib/components/BottomSheet.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { count as fmt } from '$lib/format';
   import { arrowNav, type RailGroup } from '$lib/shell/rail';
-  import { fitSticky } from './fit';
   import '../admin.css';
 
   type Props = {
@@ -31,6 +31,25 @@
   const stop = $derived(current?.href ?? flat[0]?.href);
   const has = (c: unknown) => c !== undefined && c !== null && c !== '';
   const shown = (c: number | string | undefined) => (typeof c === 'number' ? fmt(c) : c);
+
+  // Brings the current row into the rail's view when it is outside it (a page opened from a link,
+  // or a reload), without moving the page; a row already in view leaves the rail where it was.
+  let rail = $state<HTMLElement>();
+  $effect(() => {
+    void current?.href;
+    const box = rail;
+    if (!box) return;
+    const row = box.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row) return;
+    const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const bottom = top + row.offsetHeight;
+    const pad = 8;
+    // What of the rail the window shows: the announcement bar above it (it scrolls away) pushes
+    // its foot below the window's edge at first.
+    const seen = Math.min(box.clientHeight, window.innerHeight - box.getBoundingClientRect().top);
+    if (top - pad < box.scrollTop) box.scrollTop = Math.max(0, top - pad - 28);
+    else if (bottom + pad > box.scrollTop + seen) box.scrollTop = bottom + pad - seen;
+  });
 
   let sheet = $state(false);
   // Placeholder rows (label widths in %) for the rail before the permissions say which rows it has.
@@ -70,7 +89,7 @@
 {/snippet}
 
 <div class="wrap adm-shell">
-  <aside class="rail" aria-label="Admin sections" use:fitSticky>
+  <aside class="rail" aria-label="Admin sections" bind:this={rail}>
     <div class="head"><span class="label">Admin</span></div>
     {#if loading}
       <div class="nav" aria-hidden="true" data-testid="rail-skeleton">
@@ -104,11 +123,15 @@
   @media (min-width: 900px) {
     .adm-shell { grid-template-columns: 232px minmax(0, 1fr); column-gap: 24px; --adm-top: var(--top-h); }
     .bar { display: none; }
-    /* Full height, flush with the window's left edge, a hairline on its right: the set rail's shape. */
+    /* Full height, flush with the window's left edge, a hairline on its right: the set rail's shape.
+       Exactly the window's height under the header, scrolling inside itself when its rows are
+       taller; a scroll that reaches its end stays in it rather than moving the page. */
     .rail { display: flex; flex-direction: column; position: sticky; top: var(--top-h); align-self: start;
-      min-height: calc(100svh - var(--top-h)); margin-left: calc(-1 * var(--page-pad)); padding: 16px 12px 16px var(--page-pad);
+      height: calc(100svh - var(--top-h)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+      margin-left: calc(-1 * var(--page-pad)); padding: 16px 12px 16px var(--page-pad);
       border-right: 1px solid var(--border); }
-    .rail:global([data-tall]) { position: relative; top: auto; }
+    .rail > :global(*) { flex: none; }
   }
 
   .head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; margin-bottom: 8px; }
