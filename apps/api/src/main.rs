@@ -90,6 +90,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cyex_tv_api::short_cache::DEFAULT_TOP_ACTORS_TTL,
         )?,
     );
+    // The statistics page (ADR 0072) is read by a few staff; a minute old is fine.
+    state = state.with_stats_cache(cyex_tv_api::stats::TTL);
     if let Ok(cdn) = std::env::var("CYEX_TV_CDN_URL") {
         state = state.with_cdn_url(&cdn);
     }

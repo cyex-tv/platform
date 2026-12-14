@@ -4016,6 +4016,42 @@ type MergeCollapse {
 	droppedName: String!
 }
 
+"""
+An amount in the smallest unit of a currency.
+"""
+type MoneyAmount {
+	"""
+	ISO 4217, upper case.
+	"""
+	currency: String!
+	cents: Int!
+}
+
+"""
+One day of money: shop orders paid (refunded ones included) and subscription payments, as
+taken, tax included.
+"""
+type MoneyDay {
+	day: String!
+	orders: Int!
+	subscriptionPayments: Int!
+	"""
+	Per currency, largest first.
+	"""
+	revenue: [MoneyAmount!]!
+}
+
+"""
+Money on the statistics page (`siteMoneyStats`). Needs `stats.view` and `shop.orders`.
+"""
+type MoneyStats {
+	rangeDays: Int!
+	from: String!
+	to: String!
+	days: [MoneyDay!]!
+	previousDays: [MoneyDay!]!
+}
+
 type Mutation {
 	"""
 	Unlink a platform from your account. The last identity can't be removed, and a
@@ -6573,6 +6609,20 @@ type Query {
 	"""
 	accountSessions(accountId: String!): [AccountSession!]!
 	"""
+	The statistics page: every day of the last `days` (default 30, at most 3660; 0 for every
+	day there is) and as many days before them, with growth, signed-in accounts and visitors
+	per day, emotes, sets, channels and reports; the emotes the most channels show and the ones
+	they added most in the range. Days are Berlin calendar days; counts are at most minutes
+	old, totals about an hour. Never chat usage: cyex.tv doesn't count it. Needs `stats.view`.
+	"""
+	siteStats(days: Int): SiteStats!
+	"""
+	Money per day for the same range as `siteStats`: shop orders paid (refunded ones included)
+	and subscription payments, as taken per currency, tax included. Needs `stats.view` and
+	`shop.orders`.
+	"""
+	siteMoneyStats(days: Int): MoneyStats!
+	"""
 	An account's subscriptions: past, current and to come. There are no subscriptions yet,
 	so this is empty until there are. Needs `billing.view`, `subscriptions.manage` or
 	`shop.orders`.
@@ -8062,6 +8112,46 @@ input ShopItemInput {
 }
 
 """
+The statistics page (`siteStats`). Needs `stats.view`.
+"""
+type SiteStats {
+	"""
+	The days asked for; 0 for all of them.
+	"""
+	rangeDays: Int!
+	"""
+	The first and last day of `days` (the last is today).
+	"""
+	from: String!
+	to: String!
+	"""
+	When today's numbers were last counted; null before the worker's first run.
+	"""
+	updatedAt: String
+	"""
+	The first day signed-in accounts and visitors were counted (they have no history before).
+	"""
+	activeSince: String
+	visitorsSince: String
+	"""
+	Every day of the range, oldest first.
+	"""
+	days: [StatDay!]!
+	"""
+	The same number of days just before, for the change against them; empty for all days.
+	"""
+	previousDays: [StatDay!]!
+	"""
+	The emotes the most channels show now (refreshed about hourly).
+	"""
+	topEmotes: [StatEmoteUse!]!
+	"""
+	The emotes the most channels added in the range.
+	"""
+	mostAdded: [StatEmoteAdds!]!
+}
+
+"""
 A gift as staff see it (`accountSubscriptionGifts`): the buyer always, anonymous or not.
 """
 type StaffGift {
@@ -8235,6 +8325,98 @@ input StartImportInput {
 	ticks by default.
 	"""
 	externalIds: [String!]
+}
+
+"""
+One day of the statistics page. Flows (`...New`, adds, uploads) are what happened that day;
+totals (`...Total`, `emotesLive`, `identities...`) are how many there were at its end (today:
+now). Totals before the first day the worker counted them are the rows that still exist, by
+the day they were made.
+"""
+type StatDay {
+	day: String!
+	accountsNew: Int!
+	accountsTotal: Int!
+	"""
+	Connections linked that day, per platform (a new account links its first one).
+	"""
+	linksTwitch: Int!
+	linksKick: Int!
+	linksDiscord: Int!
+	"""
+	Accounts with a connection on each platform.
+	"""
+	identitiesTwitch: Int!
+	identitiesKick: Int!
+	identitiesDiscord: Int!
+	"""
+	Accounts signed in on the website that day.
+	"""
+	activeAccounts: Int!
+	"""
+	Unique website visitors, counted anonymously (no cookies; ADR 0072).
+	"""
+	visitors: Int!
+	emotesUploaded: Int!
+	"""
+	Of `emotesUploaded`, the ones imported from another platform.
+	"""
+	emotesImported: Int!
+	"""
+	Review decisions that day.
+	"""
+	emotesApproved: Int!
+	emotesRejected: Int!
+	"""
+	Approved emotes that aren't deleted.
+	"""
+	emotesLive: Int!
+	"""
+	Emotes put in and taken out of sets.
+	"""
+	setAdds: Int!
+	setRemoves: Int!
+	"""
+	Emote slots in use across every set.
+	"""
+	slotsTotal: Int!
+	"""
+	Channels that added or removed an emote (each channel once per emote and hour).
+	"""
+	channelAdds: Int!
+	channelRemoves: Int!
+	channelsNew: Int!
+	channelsTotal: Int!
+	"""
+	Channel and personal sets made (the global sets are not counted).
+	"""
+	setsNew: Int!
+	setsTotal: Int!
+	reportsNew: Int!
+}
+
+"""
+An emote channels added in the range.
+"""
+type StatEmoteAdds {
+	emote: Emote!
+	channelsAdded: Int!
+	channelsRemoved: Int!
+}
+
+"""
+An emote and where it is: the channels showing it and the sets holding it.
+"""
+type StatEmoteUse {
+	emote: Emote!
+	"""
+	Channels whose active set holds it.
+	"""
+	channels: Int!
+	"""
+	Sets holding it, active or not.
+	"""
+	sets: Int!
 }
 
 """

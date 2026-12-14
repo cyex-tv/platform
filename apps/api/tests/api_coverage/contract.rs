@@ -1896,6 +1896,30 @@ async fn every_site_operation() {
         data["setNameScripts"]["symbols"] == "_-.:;!?'()<>=+*&#^~",
         format!("SetNameScripts: {data}"),
     );
+    // Site statistics (ADR 0072): the page and its money, before the worker's first count.
+    let data = c.op(os, "SiteStats", json!({ "days": 7 })).await;
+    c.check(
+        data["siteStats"]["days"]
+            .as_array()
+            .is_some_and(|d| d.len() == 7)
+            && data["siteStats"]["previousDays"]
+                .as_array()
+                .is_some_and(|d| d.len() == 7),
+        format!("SiteStats: {data}"),
+    );
+    let data = c.op(os, "SiteMoneyStats", json!({ "days": 7 })).await;
+    c.check(
+        data["siteMoneyStats"]["days"]
+            .as_array()
+            .is_some_and(|d| d.len() == 7),
+        format!("SiteMoneyStats: {data}"),
+    );
+    // The visit beacon the site's layout sends: always 204, counted or not.
+    let r = w.post_empty(ts, "/v1/visit").await;
+    c.check(
+        r.status == StatusCode::NO_CONTENT,
+        format!("POST /v1/visit: {} {}", r.status, r.body),
+    );
     let e_report2 = emote(&w, &t, "covWorse", EmoteState::Approved).await;
     let report2 = c
         .id(

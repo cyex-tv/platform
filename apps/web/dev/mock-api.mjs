@@ -39,6 +39,7 @@ import { topPeopleAnswer } from './mock/top-people.mjs';
 import { META, noteOff, siteAnswer } from './mock/site.mjs';
 import { standingAnswer } from './mock/standing.mjs';
 import { namesAnswer } from './mock/names.mjs';
+import { statsAnswer } from './mock/stats.mjs';
 import { UPLOAD_FILES, mosaicPng, multipart, probeImage } from './mock/uploads.mjs';
 import { signedIn } from './mock/signed-in/index.mjs';
 import { avatarArt, setAvatarScenario, uploadAvatar, userAvatars } from './mock/avatars.mjs';
@@ -121,6 +122,10 @@ function newFields(q, v, session, admin = false) {
   const names = namesAnswer(q, v, session, admin);
   if (names?.errors) return names;
   if (names) parts.push(names);
+  // Site statistics (ADR 0072): the staff page, for ADMIN.
+  const stats = statsAnswer(q, v, session, admin);
+  if (stats?.errors) return stats;
+  if (stats) parts.push(stats);
   // Seasonal emotes (ADR 0063): the public reads here, and the refusal of the signed-in ones when signed out.
   const seasonal = seasonalPublic(q, v, session, admin);
   if (seasonal?.errors) return seasonal;
@@ -523,6 +528,8 @@ createServer(async (req, res) => {
   }
   // A route that never answers, for timeout checks.
   if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/health/ready')) return res.writeHead(200, { 'content-type': 'application/json' }).end('{"status":"ok"}');
+  // The visit beacon (ADR 0072): seen, nothing said back; the mock counts nothing.
+  if (req.method === 'POST' && url.pathname === '/v1/visit') return res.writeHead(204).end();
   if (req.method === 'GET' && url.pathname === '/v1/meta') return res.writeHead(200, { 'content-type': 'application/json', 'x-cyex-api-version': META.api_version }).end(JSON.stringify(META));
   if (url.pathname === '/mock/hang') return;
   if (req.method === 'POST' && url.pathname === '/v1/emotes') {

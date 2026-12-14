@@ -28,6 +28,7 @@ pub mod site;
 #[cfg(feature = "sqlx")]
 mod sql;
 pub mod standing;
+pub mod stats;
 pub mod text;
 pub mod upload;
 pub mod webhooks;

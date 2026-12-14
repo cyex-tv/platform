@@ -29,6 +29,11 @@ describe('admin sections', () => {
     expect(rows(adminRail(only('standing.settings'), {}, '/admin'))).not.toContain('/admin/names');
     expect(SECTIONS.find((g) => g.label === 'People')?.items.map((i) => i.href)).toContain('/admin/names');
   });
+  it('lists Statistics under System for stats.view only', () => {
+    expect(rows(adminRail(only('stats.view'), {}, '/admin'))).toEqual(['/admin', '/admin/stats']);
+    expect(rows(adminRail(only('shop.orders', 'audit.view'), {}, '/admin'))).not.toContain('/admin/stats');
+    expect(SECTIONS.find((g) => g.label === 'System')?.items.map((i) => i.href)).toContain('/admin/stats');
+  });
   it('lists Standing under People for standing.settings only', () => {
     expect(rows(adminRail(only('standing.settings'), {}, '/admin'))).toEqual(['/admin', '/admin/standing']);
     expect(rows(adminRail(only('users.karma', 'users.karma_reset'), {}, '/admin'))).not.toContain('/admin/standing');

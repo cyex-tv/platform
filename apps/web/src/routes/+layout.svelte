@@ -29,6 +29,7 @@
   import { openUpload, upload, opensDialog, uploadFor, uploadParam, withoutUploadParam } from '$lib/upload/upload.svelte';
   import { importFlow } from '$lib/import/import.svelte';
   import { emoteNames } from '$lib/sets/names.svelte';
+  import { countVisit } from '$lib/shell/visit';
 
   let { children } = $props();
   // One shell for every route: AppHeader, main, Footer (left out where a page's data says `footer: 'none'`). Pages (and the signed-in group's layout)
@@ -56,6 +57,8 @@
   $effect(() => {
     loadMe().catch(() => {});
   });
+  // The anonymous daily visitor count (ADR 0072): one cookie-less beacon per page load.
+  $effect(() => countVisit());
   // Whether this device is signed in, for app.html's first-paint hint (data-signed on <html>).
   $effect(() => {
     if (!session.known) return;

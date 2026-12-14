@@ -1963,6 +1963,20 @@
           }
         }
       }
+    },
+    "/v1/visit": {
+      "post": {
+        "tags": [
+          "visits"
+        ],
+        "summary": "Sent once by each page load of the website. Counted once a day per visitor, from a hash of\nthe address and user agent with a salt that is thrown away with the day; only the daily total\nis kept, and no cookie is read or set. Requests from anywhere but the site's pages (other\norigins, browser extensions, scripts) and bots are not counted. Always answers 204.",
+        "operationId": "visit",
+        "responses": {
+          "204": {
+            "description": "Seen; counted or not, nothing is said."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6503,6 +6517,10 @@
     {
       "name": "avatars",
       "description": "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."
+    },
+    {
+      "name": "visits",
+      "description": "The website's anonymous daily visitor count (ADR 0072): no cookies, only daily totals are kept."
     },
     {
       "name": "shop",

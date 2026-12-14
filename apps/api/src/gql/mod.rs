@@ -43,6 +43,7 @@ mod set_schedules;
 mod sets;
 mod shop;
 mod site;
+mod stats;
 mod subscriber_rewards;
 mod subscription;
 
@@ -84,6 +85,7 @@ pub struct Query(
     moderation::ModerationQuery,
     bug_reports::BugReportQuery,
     admin::AdminQuery,
+    stats::StatsQuery,
     entitlements::EntitlementQuery,
     roles::RoleQuery,
     avatars::AvatarQuery,

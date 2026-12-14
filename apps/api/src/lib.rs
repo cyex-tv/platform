@@ -60,6 +60,7 @@ pub mod site;
 pub mod staff;
 pub mod standing;
 pub mod state;
+pub mod stats;
 pub mod subscriber_rewards;
 pub mod subscription;
 pub mod subscription_gifts;
@@ -136,6 +137,7 @@ impl utoipa::Modify for ErrorCodes {
         (name = "emotes", description = "Emote uploads."),
         (name = "cosmetics", description = "cyex.tv chat badges and name paints (ADR 0015): the catalog, chatters' picks, and staff picture uploads."),
         (name = "avatars", description = "Custom profile pictures for subscribers (ADR 0051): the upload, and chatters' pictures for chat clients."),
+        (name = "visits", description = "The website's anonymous daily visitor count (ADR 0072): no cookies, only daily totals are kept."),
         (name = "shop", description = "Cosmetics shop webhook for Paddle (ADR 0016). Items, checkout, orders, and codes are handled via GraphQL."),
         (name = "reads", description = "Public, cacheable reads for chat clients. Every response includes `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` (seconds until the allowance is full again); `429` responses also include `Retry-After`. Bots can send a developer API key via `Authorization: Bearer cyex_live_...` (created on your cyex.tv profile, ADR 0033) to read the same data under a separate limit, which the headers then describe.")
     )
@@ -149,6 +151,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .merge(routes::v1::router())
         .merge(routes::uploads::router())
         .merge(routes::app_auth::router())
+        .merge(routes::visits::router())
 }
 
 /// The service, ready to serve: REST, GraphQL (`POST /v1/gql`, GraphiQL on `GET`) and GraphQL
