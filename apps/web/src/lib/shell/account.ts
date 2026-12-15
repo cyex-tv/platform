@@ -25,7 +25,7 @@ export function activeEmotesHref(id: string, activeSetIds?: readonly (string | n
 }
 
 /**
- * The account menu's list after Profile: your cosmetics, your active emotes and your account (with Editors), all on the profile.
+ * The account menu's list after Profile: your cosmetics, your active emotes and your Editors, all on the profile (Account is a Settings tab).
  * `activeSetIds` are the sets your channels show; leave it out until they are loaded.
  */
 export function menuLinks(id: string, activeSetIds?: readonly (string | null | undefined)[] | null): ShellLink[] {
@@ -38,12 +38,12 @@ export function menuLinks(id: string, activeSetIds?: readonly (string | null | u
       icon: 'emote',
       match: (p) => (href.startsWith('/sets/') ? p === href : on(id, 'sets')(p)),
     },
-    { href: profile(id, 'account'), label: 'Account', icon: 'user', match: (p) => on(id, 'account')(p) || on(id, 'editors')(p) },
+    { href: profile(id, 'editors'), label: 'Editors', icon: 'users', match: on(id, 'editors') },
   ];
 }
 
 
-/** Settings (Appearance, Notifications, Hidden, Billing); Account and Editors are on your profile. */
+/** Settings (Appearance, Profile picture, Account, Notifications, Hidden, Billing); Editors is on your profile. */
 export const SETTINGS: ShellLink = {
   href: '/me/settings',
   label: 'Settings',

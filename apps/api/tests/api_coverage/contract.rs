@@ -684,7 +684,7 @@ async fn every_site_operation() {
     c.op(os, "MySets", json!({})).await;
     c.op(os, "MySetNames", json!({})).await;
     c.op(os, "MyChannels", json!({})).await;
-    // The developer platform (ADR 0033, 0034): a key on the Account tab, a webhook on the channel.
+    // The developer platform (ADR 0033, 0034): a key in Settings → Account, a webhook on the channel.
     let key = c
         .id(
             os,
@@ -2372,7 +2372,7 @@ async fn every_site_operation() {
         me["errors"].is_null(),
         format!("the console token doesn't read me: {me}"),
     );
-    // The Account tab shows its expiry (ADR 0029), never the token.
+    // Settings → Account shows its expiry (ADR 0029), never the token.
     let data = c.op(ts, "MyConsoleToken", json!({})).await;
     c.check(
         data["myConsoleToken"]["id"] == r.body["session_id"]

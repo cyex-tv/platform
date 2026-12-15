@@ -43,7 +43,7 @@
   </div>
   <p class="connect">
     <strong>Already signed up with another platform?</strong>
-    Sign in with it, then connect this one in <a href="/me/account">account settings</a>, so you keep one account.
+    Sign in with it, then connect this one in <a href="/me/settings/account">account settings</a>, so you keep one account.
   </p>
   <p class="legal">By continuing, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
 </div>

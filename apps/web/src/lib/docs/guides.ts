@@ -162,7 +162,7 @@ export const guides: Guide[] = [
         ['Code', 'Single-use, valid for 2 minutes. A wrong verifier invalidates it; reusing a code revokes the session it created.'],
         ['Access token', 'Valid for 1 hour. After that, the API returns `signed_out` until you refresh.'],
         ['Refresh token', 'Valid for 60 days, reset on each refresh. Each token is single-use: presenting an already-used token revokes the entire session, so never retry a refresh with an old token.'],
-        ['Signing out', 'Using Sign out everywhere on your profile’s Account tab revokes the app along with all other sessions.'],
+        ['Signing out', 'Using Sign out everywhere in Settings → Account revokes the app along with all other sessions.'],
         ['Limits', '`/v1/auth/app/*` shares the sign-in limit (30 requests per minute per IP); GraphQL requests count against normal account limits.'],
       ),
       p('Scopes control which mutations a token can run. Queries are limited to public reads, your own account, sets, emotes, channels, cosmetics, and `channelEditableSets`. Any other query or mutation returns `insufficient_scope`, and uploads are rejected. Standard permission checks still apply (set owner, account editors with `EMOTES`, set editors, and set capacity); staff permissions never apply to app tokens.'),
@@ -192,9 +192,9 @@ export const guides: Guide[] = [
       { t: 'pre', code: `curl -s '${baseUrl}/v1/gql' \\\n  -H 'authorization: Bearer <token>' \\\n  -H 'content-type: application/json' \\\n  -d '{"query":"{ me { id displayName } }"}'` },
       table(
         ['Permissions', 'Matches your account and roles. Owner-only operations and website-only actions (deleting your account, exporting your data, signing out other sessions, creating another token) aren’t allowed.'],
-        ['Lifetime', '3 days from creation, regardless of activity. Your Account tab shows when it expires and lets you generate a new one.'],
+        ['Lifetime', '3 days from creation, regardless of activity. Settings → Account shows when it expires and lets you generate a new one.'],
         ['One at a time', 'Creating a new token revokes the previous one. Limited to 5 per hour.'],
-        ['Revoking', 'Signing out in any browser or app, or using Sign out everywhere on your Account tab, revokes it. You can also revoke it by calling [Sign out](#rest-logout) with the token, calling [revokeSession](#gql-mutation-revokeSession) with its `session_id`, or creating a new token. [mySessions](#gql-query-mySessions) lists it as `Console token`, and [myConsoleToken](#gql-query-myConsoleToken) returns its expiration.'],
+        ['Revoking', 'Signing out in any browser or app, or using Sign out everywhere in Settings → Account, revokes it. You can also revoke it by calling [Sign out](#rest-logout) with the token, calling [revokeSession](#gql-mutation-revokeSession) with its `session_id`, or creating a new token. [mySessions](#gql-query-mySessions) lists it as `Console token`, and [myConsoleToken](#gql-query-myConsoleToken) returns its expiration.'],
       ),
       p('Under the hood, `cyextv.token()` calls [Make a personal API token](#rest-export_token) (or the [createConsoleToken](#gql-mutation-createConsoleToken) mutation), which is restricted to browser sessions on cyex.tv.'),
       note('Anyone with this token can act as your account until it expires or is revoked. Don’t share it in chats or third-party sites, and revoke it when you’re done. Your browser session stays in an `HttpOnly` cookie that scripts can’t read; this is the only way to obtain a personal token.'),
@@ -207,7 +207,7 @@ export const guides: Guide[] = [
     blocks: [
       lede('Bots and high-volume tools can use a developer API key for dedicated read-only rate limits instead of sharing a per-IP allowance.'),
       ol(
-        'Sign in on cyex.tv, open your profile’s Account tab, and go to Developers.',
+        'Sign in on cyex.tv, open Settings → Account, and go to Developers.',
         'Give the key a name (use one per bot or tool so you can revoke them individually) and create it. Copy it immediately: it’s only shown once.',
         'Send it as `Authorization: Bearer cyex_live_…` on REST read endpoints and `POST /v1/gql` queries.',
       ),
@@ -216,7 +216,7 @@ export const guides: Guide[] = [
         ['Permissions', 'Public reads only. Requests using an API key run unauthenticated: they never act as your account, carry no roles, and ignore session cookies. Mutations, uploads, sign-in, and WebSockets return `api_key_read_only`.'],
         ['Rate limit', '3.000 requests per minute per key and 3.000 per minute across all keys on an account, replacing the per-IP read and GraphQL limits. `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` reflect the tighter of the two.'],
         ['Maximum', 'Up to 10 keys per account. Keys can only be created on cyex.tv, not with an API token.'],
-        ['Usage', 'The Account tab shows each key’s prefix, creation and last-used times, and daily request counts for the last 30 days ([myApiKeys](#gql-query-myApiKeys)).'],
+        ['Usage', 'Settings → Account shows each key’s prefix, creation and last-used times, and daily request counts for the last 30 days ([myApiKeys](#gql-query-myApiKeys)).'],
         ['Revoking', 'Revoking disables a key within 30 seconds ([revokeApiKey](#gql-mutation-revokeApiKey)). Deleting your account or receiving a staff block also revokes all keys. Signing out does not, so bots keep running.'],
       ),
       note('Revoked or nonexistent keys return `401 api_key_invalid`. Keep keys on your server: a leaked key can only access public data, but it consumes your rate limit.'),

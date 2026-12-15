@@ -1,5 +1,5 @@
 <script lang="ts">
-  // An old address (Account, Editors, Notifications) whose page moved to your profile's owner-only
+  // An old address (Editors, Notifications) whose page moved to your profile's owner-only
   // tabs: it opens the tab, the #hash kept (and Notifications' ?f= and ?n=) (the (tool) layout signs you in first, so `session.me` is set).
   import { goto } from '$app/navigation';
   import { page } from '$app/state';

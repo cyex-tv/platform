@@ -32,6 +32,8 @@ export const IDENTITIES = [
 ];
 // MOCK_KICK=1: the mock account has Kick linked too (to try the display name choice and Disconnect).
 if (process.env.MOCK_KICK === '1') IDENTITIES.push({ platform: 'KICK', platformUserId: '4815162', login: 'lumenfox_kick', displayName: 'LumenFoxKick', avatar: null });
+// MOCK_DISCORD_LINK=1: Discord is linked too (the About panel and Settings → Account show it; no channel, name only).
+if (process.env.MOCK_DISCORD_LINK === '1') IDENTITIES.push({ platform: 'DISCORD', platformUserId: '80351110224678912', login: 'lumen.fox', displayName: 'Lumen Fox', avatar: null });
 // setDisplayPlatform: which identity the account goes by (null: Twitch first). Listed first, and
 // the account's name everywhere follows it.
 export let DISPLAY_PLATFORM = null;

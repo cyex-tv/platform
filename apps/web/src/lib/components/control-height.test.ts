@@ -213,7 +213,7 @@ describe('Row actions and touch targets share one size', () => {
   const classes = (f: string) => elements(read(f)).filter((e) => e.classes.includes('ui-btn') || e.tag === 'Confirm');
   it('the account, editors, channel, emote and set rows use 36px buttons, never .small', () => {
     const files = [
-      '../account/ApiTokenPanel.svelte', '../account/DataPanel.svelte', '../account/DeleteAccount.svelte', '../profile/sections/AccountSection.svelte',
+      '../account/ApiTokenPanel.svelte', '../account/DataPanel.svelte', '../account/DeleteAccount.svelte', '../account/AccountSection.svelte',
       '../profile/sections/EditorsSection.svelte',
     ];
     for (const f of files) expect(classes(f).filter((e) => e.classes.includes('small')).map((e) => `${f}:${e.line}`), f).toEqual([]);

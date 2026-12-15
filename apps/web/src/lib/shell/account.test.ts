@@ -1,17 +1,16 @@
-// The account menu's places (2026/11/22): Account (with Editors) is a tab on your profile; the
-// Settings row covers only /me/settings.
+// The account menu's places: Editors is a tab on your profile, Account a Settings tab (2026/12/15); the
+// Settings row covers /me/settings (Account included).
 import { describe, expect, it } from 'vitest';
 import { SETTINGS, activeEmotesHref, menuLinks } from './account';
 
 describe('account menu links', () => {
-  it('lists Cosmetics, Active emotes and Account', () => {
+  it('lists Cosmetics, Active emotes and Editors', () => {
     const links = menuLinks('a1');
-    expect(links.map((l) => l.label)).toEqual(['Cosmetics', 'Active emotes', 'Account']);
-    const account = links.find((l) => l.label === 'Account')!;
-    expect(account.href).toBe('/users/a1/account');
-    expect(account.match('/users/a1/account')).toBe(true);
-    expect(account.match('/users/a1/editors')).toBe(true);
-    expect(account.match('/users/a1/sets')).toBe(false);
+    expect(links.map((l) => l.label)).toEqual(['Cosmetics', 'Active emotes', 'Editors']);
+    const editors = links.find((l) => l.label === 'Editors')!;
+    expect(editors.href).toBe('/users/a1/editors');
+    expect(editors.match('/users/a1/editors')).toBe(true);
+    expect(editors.match('/users/a1/sets')).toBe(false);
   });
 
   it('sends Active emotes to the one active set, else to the Emote sets tab', () => {
@@ -39,6 +38,7 @@ describe('account menu links', () => {
     expect(SETTINGS.href).toBe('/me/settings');
     expect(SETTINGS.match('/me/settings/appearance')).toBe(true);
     expect(SETTINGS.match('/me/editors')).toBe(false);
+    expect(SETTINGS.match('/me/settings/account')).toBe(true);
     expect(SETTINGS.match('/me/account')).toBe(false);
   });
 });

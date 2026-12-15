@@ -5,7 +5,7 @@ import { COPY } from './components/problem';
 describe('safeBack', () => {
   it('keeps paths on this site', () => {
     expect(safeBack('/')).toBe('/');
-    expect(safeBack('/me/account?tab=1')).toBe('/me/account?tab=1');
+    expect(safeBack('/me/settings/account?tab=1')).toBe('/me/settings/account?tab=1');
   });
 
   it('falls back to / for anything else', () => {
