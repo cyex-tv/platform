@@ -322,6 +322,43 @@ impl Polar {
         checkout_of(&value)
     }
 
+    /// `POST /v1/products/`: a one-off, private, one-time product with one fixed price, for a
+    /// cart's total (ADR 0073). `name` is cut to Polar's 64 characters (at least 3);
+    /// `amount_cents` is in the smallest unit of `currency`. Needs `products:write`. Returns the
+    /// product's ID.
+    pub async fn create_cart_product(
+        &self,
+        name: &str,
+        description: &str,
+        amount_cents: i64,
+        currency: &str,
+        order_id: &str,
+    ) -> Result<String, PolarError> {
+        let value = self
+            .post(
+                "/v1/products/",
+                cart_product_body(name, description, amount_cents, currency, order_id),
+            )
+            .await?;
+        value["id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .ok_or(PolarError::Shape)
+    }
+
+    /// `PATCH /v1/products/{id}` with `is_archived: true`: the product can't be bought any more.
+    /// Needs `products:write`.
+    pub async fn archive_product(&self, product_id: &str) -> Result<(), PolarError> {
+        self.send(
+            reqwest::Method::PATCH,
+            &safe_path("/v1/products/", product_id)?,
+            Some(json!({ "is_archived": true })),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `POST /v1/checkouts/` for the renewing subscription's product, tagged with the buyer's
     /// account ID (metadata is never what finds the account; the checkout ID stored by the
     /// caller is).
@@ -636,6 +673,34 @@ fn checkout_of(value: &Value) -> Result<Checkout, PolarError> {
     })
 }
 
+/// The body of a cart's one-off product: one-time (no `recurring_interval`), `private` (not
+/// listed in Polar's storefront), one fixed price, tagged with our order.
+fn cart_product_body(
+    name: &str,
+    description: &str,
+    amount_cents: i64,
+    currency: &str,
+    order_id: &str,
+) -> Value {
+    let mut name: String = name.trim().chars().take(64).collect();
+    while name.chars().count() < 3 {
+        name.push('.');
+    }
+    let description: String = description.chars().take(2000).collect();
+    json!({
+        "name": name,
+        "description": description,
+        "recurring_interval": null,
+        "visibility": "private",
+        "prices": [{
+            "amount_type": "fixed",
+            "price_amount": amount_cents,
+            "price_currency": currency.to_ascii_lowercase(),
+        }],
+        "metadata": { "cyex_tv_order_id": order_id, "cyex_tv_kind": "cart" },
+    })
+}
+
 /// The request that schedules a change of product for the next period (no proration now).
 fn product_change_body(product_id: &str) -> Value {
     json!({ "product_id": product_id, "proration_behavior": "next_period" })
@@ -868,6 +933,24 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    #[test]
+    fn a_cart_product_is_private_one_time_and_priced_once() {
+        let body = cart_product_body("cyex.tv order ab12", "Gold, Silver", 1497, "EUR", "o1");
+        assert_eq!(body["name"], "cyex.tv order ab12");
+        assert_eq!(body["visibility"], "private");
+        assert!(body["recurring_interval"].is_null());
+        assert_eq!(
+            body["prices"],
+            json!([{ "amount_type": "fixed", "price_amount": 1497, "price_currency": "eur" }])
+        );
+        assert_eq!(body["metadata"]["cyex_tv_order_id"], "o1");
+        // Polar's name is 3 to 64 characters.
+        let long = "x".repeat(80);
+        let body = cart_product_body(&long, "", 1, "eur", "o1");
+        assert_eq!(body["name"].as_str().unwrap().len(), 64);
+        assert_eq!(cart_product_body("a", "", 1, "eur", "o1")["name"], "a..");
+    }
 
     fn load(pairs: &[(&str, &str)]) -> Result<PolarConfig, ConfigError> {
         let map: HashMap<String, String> = pairs
