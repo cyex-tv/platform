@@ -33,6 +33,7 @@
 {:else if flow.phase === 'confirming'}
   <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Confirming your payment…">
     This usually takes a few seconds.
+    {#snippet actions()}<button class="btn btn-s" type="button" onclick={dismiss}>Stop waiting</button>{/snippet}
   </State></div>
 {:else if flow.phase === 'slow'}
   <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Still confirming…">

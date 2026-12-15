@@ -55,11 +55,16 @@ const KEY = 'cyex-shop-order';
 const POLL_MS = 2500;
 const SLOW_MS = 90_000;
 const GIVE_UP_MS = 15 * 60_000;
+/** How long a purchase picked up after a reload waits before it offers Check again and Dismiss. */
+const RESUMED_MS = 20_000;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let since = 0;
 let reopen: (() => void) | null = null;
 let gen = 0;
+// A purchase picked up from an earlier page (a reload, or back from the hosted page): nobody is
+// paying in a window here, so it never blocks a new checkout and gives up on waiting quickly.
+let resumed = false;
 // One idempotency key per purchase: buying the same item for the same person again after a start
 // that failed or ran out of time sends the same key, so a start that did go through answers with
 // its first order instead of making a second. A start that answered ends the purchase's key.
@@ -124,7 +129,7 @@ function poll(id: string, mine: number) {
     }
     if (mine !== gen) return;
     const waited = Date.now() - since;
-    if (waited > GIVE_UP_MS) {
+    if (waited > (resumed ? RESUMED_MS : GIVE_UP_MS)) {
       stop();
       // Say so instead of going quiet; a payment window still open keeps its own state.
       if (flow.phase === 'confirming' || flow.phase === 'slow') flow.phase = 'stalled';
@@ -141,8 +146,9 @@ function poll(id: string, mine: number) {
  * for why the order couldn't start (the item dialog shows it where the person is looking).
  */
 export async function buy(purchase: Purchase): Promise<string | null> {
-  if (flow.phase === 'starting' || flow.phase === 'paying' || flow.phase === 'confirming') return 'You have a payment in progress. Finish or close it first.';
+  if (flow.phase === 'starting' || flow.phase === 'paying' || (flow.phase === 'confirming' && !resumed)) return 'You have a payment in progress. Finish or close it first.';
   const mine = ++gen;
+  resumed = false;
   stop();
   flow.purchase = purchase;
   flow.order = null;
@@ -262,6 +268,7 @@ export async function retry(): Promise<void> {
 /** Asks again after the checking stopped: the same wait as a fresh confirmation. */
 export function checkAgain() {
   if (flow.phase !== 'stalled' || !flow.order) return;
+  resumed = false;
   since = Date.now();
   flow.phase = 'confirming';
   poll(flow.order.id, gen);
@@ -284,6 +291,7 @@ export function dismiss() {
   stop();
   keep(null);
   reopen = null;
+  resumed = false;
   flow.phase = 'idle';
   flow.purchase = null;
   flow.order = null;
@@ -312,6 +320,7 @@ export async function resume(): Promise<void> {
     flow.order = order;
     since = Date.now();
     if (settled(order.status as OrderStatus)) return finish(order);
+    resumed = true;
     flow.phase = 'confirming';
     poll(id, mine);
   } catch {
