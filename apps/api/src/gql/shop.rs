@@ -248,6 +248,56 @@ impl ShopMutation {
         .map_err(api_error)
     }
 
+    /// Start paying for a cart: up to 25 different items, for yourself, in one currency, paid at
+    /// once through Polar (ADR 0073). Prices come from the items. Answers the checkout to open,
+    /// like `startCheckout`; the order (with `cart` and `lines`) turns `PAID` once Polar
+    /// confirms. Asking again for the same cart within the hour hands out the same checkout;
+    /// another cart replaces the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate`,
+    /// `cart_mixed_currency`; `item_unavailable`, `sold_out` and `already_owned` name the item;
+    /// `checkout_unavailable` without Polar.
+    ///
+    /// `idempotencyKey`: as for `startCheckout`, for the same list of items.
+    async fn start_cart_checkout(
+        &self,
+        ctx: &Context<'_>,
+        item_ids: Vec<String>,
+        idempotency_key: Option<String>,
+    ) -> Result<Checkout> {
+        let caller = caller(ctx)?;
+        let state = state(ctx);
+        let trimmed: Vec<&str> = item_ids.iter().map(|s| s.trim()).collect();
+        let request = serde_json::json!({ "itemIds": trimmed });
+        idempotency::once(
+            state,
+            caller,
+            idempotency::op::START_CART_CHECKOUT,
+            idempotency_key.as_deref(),
+            request,
+            || shop::start_cart_checkout(state, caller, &item_ids),
+        )
+        .await
+        .map_err(api_error)
+    }
+
+    /// Refund one item of a paid cart order (ADR 0073): asks Polar to refund that item's price
+    /// (its tax share comes with it) and takes back only its cosmetics (those no other item of the
+    /// order, other order, code or staff grant covers). The order turns `REFUNDED` when its last
+    /// item is. `already_refunded`, `refund_in_progress` (tried again after 10 minutes),
+    /// `not_refundable`, `refund_unavailable` without Polar, `refund_failed` when Polar says no
+    /// (nothing changed). Needs `shop.refund`. Audited.
+    async fn refund_order_line(
+        &self,
+        ctx: &Context<'_>,
+        order_id: String,
+        line_id: String,
+        reason: String,
+    ) -> Result<Order> {
+        let caller = caller(ctx)?;
+        shop::refund_order_line(state(ctx), caller, &order_id, &line_id, &reason)
+            .await
+            .map_err(api_error)
+    }
+
     /// Refund a paid order: asks the provider it was paid through (Polar or Paddle) for a full
     /// refund when it is set up, and takes the
     /// cosmetics back at once (only those no other paid order, code or staff grant covers).

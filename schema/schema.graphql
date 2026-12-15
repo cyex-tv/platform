@@ -4354,6 +4354,27 @@ type Mutation {
 	"""
 	startCheckout(itemId: String!, recipient: RecipientInput, idempotencyKey: String): Checkout!
 	"""
+	Start paying for a cart: up to 25 different items, for yourself, in one currency, paid at
+	once through Polar (ADR 0073). Prices come from the items. Answers the checkout to open,
+	like `startCheckout`; the order (with `cart` and `lines`) turns `PAID` once Polar
+	confirms. Asking again for the same cart within the hour hands out the same checkout;
+	another cart replaces the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate`,
+	`cart_mixed_currency`; `item_unavailable`, `sold_out` and `already_owned` name the item;
+	`checkout_unavailable` without Polar.
+	
+	`idempotencyKey`: as for `startCheckout`, for the same list of items.
+	"""
+	startCartCheckout(itemIds: [String!]!, idempotencyKey: String): Checkout!
+	"""
+	Refund one item of a paid cart order (ADR 0073): asks Polar to refund that item's price
+	(its tax share comes with it) and takes back only its cosmetics (those no other item of the
+	order, other order, code or staff grant covers). The order turns `REFUNDED` when its last
+	item is. `already_refunded`, `refund_in_progress` (tried again after 10 minutes),
+	`not_refundable`, `refund_unavailable` without Polar, `refund_failed` when Polar says no
+	(nothing changed). Needs `shop.refund`. Audited.
+	"""
+	refundOrderLine(orderId: String!, lineId: String!, reason: String!): Order!
+	"""
 	Refund a paid order: asks the provider it was paid through (Polar or Paddle) for a full
 	refund when it is set up, and takes the
 	cosmetics back at once (only those no other paid order, code or staff grant covers).
@@ -5333,6 +5354,65 @@ type Order {
 	look at it by hand. Only for holders of `shop.orders`.
 	"""
 	refundRejectedAt: String
+	"""
+	A cart order (ADR 0073): several items paid at once, listed in `lines`. `itemId` and
+	`itemName` are then its first item and a summary.
+	"""
+	cart: Boolean!
+	"""
+	The items of a cart order, in the order they were added; empty for a one-item order.
+	"""
+	lines: [OrderLine!]!
+}
+
+"""
+One item of a cart order, at its price when the checkout started.
+"""
+type OrderLine {
+	id: String!
+	itemId: String!
+	"""
+	The item's name when it was bought.
+	"""
+	itemName: String!
+	"""
+	The item's price when the checkout started, in cents (before tax).
+	"""
+	amountCents: Int!
+	status: OrderLineStatus!
+	"""
+	Why it couldn't be given (`item_empty`, `owned_already`, `recipient_gone`). Only for
+	holders of `shop.orders`.
+	"""
+	unfulfilledReason: String
+	"""
+	Staff note. Only for holders of `shop.orders`.
+	"""
+	refundReason: String
+	refundedAt: String
+}
+
+"""
+Where one item of a cart order stands.
+"""
+enum OrderLineStatus {
+	"""
+	The order isn't paid yet (or failed).
+	"""
+	PENDING
+	"""
+	Paid; its cosmetics were given. Also while a staff refund of it is being sent.
+	"""
+	GRANTED
+	"""
+	Paid, but nothing could be given (its cosmetics are gone, or were owned by then): staff
+	refund it.
+	"""
+	UNFULFILLED
+	"""
+	Refunded; its cosmetics were taken back.
+	"""
+	REFUNDED
 }
 
 type OrderPage {

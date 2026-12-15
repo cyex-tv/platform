@@ -22,10 +22,10 @@
   import State from '$lib/components/State.svelte';
   import { clean, clock, count, date, dateTime, iso } from '$lib/format';
   import type { OrderStatus as Status } from '$lib/gql/graphql';
-  import { ADMIN_ORDERS, ORDER_TOP_BUYERS, REFUND_ORDER, SHOP_ITEMS } from '$lib/queries';
+  import { ADMIN_ORDERS, ORDER_TOP_BUYERS, REFUND_ORDER, REFUND_ORDER_LINE, SHOP_ITEMS } from '$lib/queries';
   import Gate from '$lib/shop/Gate.svelte';
   import { loadShopCounts } from '$lib/shop/counts.svelte';
-  import { orderStatusText, price, providerName, staffMessage, type OrderStatus } from '$lib/shop/shop';
+  import { lineStatusText, orderStatusText, price, providerName, staffMessage, type LineStatus, type OrderStatus } from '$lib/shop/shop';
   import LoadGate from '$lib/tool/LoadGate.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -79,6 +79,24 @@
       throw e;
     }
   }
+
+  // One line of a cart order, refunded on its own (same reason dialog; the provider refunds that line's amount).
+  let lineTarget = $state<{ order: Row; line: Row['lines'][number] } | null>(null);
+  let refundLine: ReasonDialog;
+  async function doRefundLine(reason: string) {
+    if (!lineTarget) return;
+    const { order, line } = lineTarget;
+    try {
+      const r = await gql(REFUND_ORDER_LINE, { orderId: order.id, lineId: line.id, reason });
+      notify(`${iso(line.itemName)} refunded. Cosmetics revoked.`);
+      L.set(L.data ? { ...L.data, items: L.data.items.map((o) => (o.id === r.refundOrderLine.id ? r.refundOrderLine : o)) } : null);
+      loadShopCounts();
+    } catch (e) {
+      if (e instanceof ApiError && ['already_refunded', 'refund_in_progress', 'refund_failed'].includes(e.code)) void L.reload();
+      throw e;
+    }
+  }
+  const lineRefundable = (o: Row, l: Row['lines'][number]) => o.status === 'PAID' && (l.status === 'GRANTED' || l.status === 'UNFULFILLED');
 
   const amount = (o: Row) =>
     o.status === 'PAID' || o.status === 'REFUNDED' ? price(o.paidTotalCents ?? o.amountCents, o.paidCurrency ?? o.currency) : price(o.amountCents, o.currency);
@@ -229,6 +247,29 @@
               {#if o.failedAt}<dt>Not completed</dt><dd class="mono">{dateTime(o.failedAt)}</dd>{/if}
             </dl>
           </section>
+          {#if o.cart && o.lines.length}
+            <section class="adm-sec">
+              <h3 class="adm-label">Items in this order <span class="n">{count(o.lines.length)}</span></h3>
+              <ul class="lines" aria-label="Items in this order">
+                {#each o.lines as l (l.id)}
+                  <li>
+                    <div class="lrow">
+                      <span class="lname"><bdi>{clean(l.itemName)}</bdi></span>
+                      <span class="adm-num">{price(l.amountCents, o.currency)}</span>
+                    </div>
+                    <div class="lrow">
+                      <span class="adm-flags"><span class:ok={l.status === 'GRANTED'} class:warn={l.status === 'UNFULFILLED'}>{lineStatusText(l.status as LineStatus, true)}</span></span>
+                      {#if canRefund && lineRefundable(o, l)}
+                        <button class="ui-btn danger small" type="button" aria-label="Refund {clean(l.itemName)}" onclick={() => { lineTarget = { order: o, line: l }; refundLine.open(); }}>Refund</button>
+                      {/if}
+                    </div>
+                    {#if l.unfulfilledReason}<p class="reason"><bdi>{clean(l.unfulfilledReason)}</bdi></p>{/if}
+                    {#if l.refundReason}<p class="reason">Refund reason: <bdi>{clean(l.refundReason)}</bdi></p>{/if}
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
           {#if o.refundReason}
             <section class="adm-sec">
               <h3 class="adm-label">Refund reason <span class="n">Staff only</span></h3>
@@ -240,7 +281,7 @@
               <div class="adm-acts">
                 <button class="ui-btn danger small" type="button" onclick={() => { target = o; refund.open(); }}>Refund</button>
               </div>
-              <p class="ui-hint">Refunds the full amount with the provider that took the payment and revokes the cosmetics.</p>
+              <p class="ui-hint">{o.cart ? 'Refunds every item not refunded yet' : 'Refunds the full amount'} with the provider that took the payment and revokes the cosmetics.</p>
             </section>
           {/if}
         </div>
@@ -249,6 +290,7 @@
   </Split>
 
   <ReasonDialog bind:this={refund} title={target ? `Refund ${iso(target.itemName)}` : 'Refund'} hint="Staff only. Hidden from the buyer. 1 to 500 characters." action="Refund" danger max={500} describe={staffMessage} onsubmit={doRefund} />
+  <ReasonDialog bind:this={refundLine} title={lineTarget ? `Refund ${iso(lineTarget.line.itemName)}` : 'Refund'} hint="Staff only. Hidden from the buyer. 1 to 500 characters." action="Refund" danger max={500} describe={staffMessage} onsubmit={doRefundLine} />
 </Gate>
 
 <style>
@@ -259,6 +301,8 @@
   .tablebox { container-type: inline-size; }
   .when { width: 136px; }
   .buyer { width: 24%; }
+  /* A cart's total can be wider than one item's price: it stays on one line. */
+  td.num { white-space: nowrap; }
   @media (min-width: 720px) {
     @container (max-width: 759.98px) {
       .sec, .tm { display: none; }
@@ -271,6 +315,10 @@
   .none { margin: 0; padding: 16px; font-size: var(--t-small); color: var(--dim); }
   .flag { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--t-small); font-weight: 600; }
   .flag :global(svg) { flex: none; margin-top: 2px; color: var(--red); }
+  .lines { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--border); }
+  .lines li { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .lrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+  .lname { min-width: 0; font-size: var(--t-small); font-weight: 600; overflow-wrap: anywhere; }
   .reason { margin: 0; font-size: var(--t-small); overflow-wrap: anywhere; }
   .link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent-text); cursor: pointer; text-align: right; }
   .link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }

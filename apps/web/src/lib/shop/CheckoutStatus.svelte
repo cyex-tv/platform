@@ -6,6 +6,7 @@
   import Problem from '$lib/components/Problem.svelte';
   import State from '$lib/components/State.svelte';
   import { clean } from '$lib/format';
+  import { price } from './shop';
   import { sectionHref } from '$lib/profile/rows';
   import { session } from '$lib/tool/session.svelte';
   import { again, checkAgain, dismiss, flow, resume, retry } from './checkout.svelte';
@@ -14,7 +15,9 @@
     resume();
   });
 
-  const item = $derived(clean(flow.purchase?.itemName) || 'your item');
+  // A cart order names itself by a summary ("Gold badge + 2 more") and lists its lines when paid.
+  const lines = $derived(flow.order?.cart ? (flow.order.lines ?? []) : []);
+  const item = $derived(clean(flow.order?.cart ? flow.order.itemName : flow.purchase?.itemName) || 'your item');
   const to = $derived(clean(flow.purchase?.to ?? flow.purchase?.gift?.login));
   const gift = $derived(!!flow.purchase?.gift || !!flow.purchase?.to || !!flow.purchase?.resumedGift);
 </script>
@@ -51,7 +54,14 @@
   </State></div>
 {:else if flow.phase === 'paid'}
   <div class="status"><h2 class="label">Payment</h2><State bare title={gift ? 'Gift sent' : 'Purchase complete'}>
-    {#if gift}
+    {#if lines.length}
+      Your order has been added to your Cosmetics. Equip it there to use it in chat.
+      <span class="lines" role="list" aria-label="In this order">
+        {#each lines as l (l.id)}
+          <span role="listitem" class="ln"><span class="nm"><bdi>{clean(l.itemName)}</bdi></span><span class="amt">{price(l.amountCents, flow.order?.currency ?? 'EUR')}</span></span>
+        {/each}
+      </span>
+    {:else if gift}
       <bdi>{item}</bdi> has been sent to <bdi>{to || 'them'}</bdi>. They can equip it in Cosmetics.
     {:else}
       <bdi>{item}</bdi> has been added to your Cosmetics. Equip it there to use it in chat.
@@ -73,5 +83,9 @@
   .label { display: flex; align-items: center; min-height: 40px; margin: 0; font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em;
     text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--border); }
   .status :global(.state.bare) { justify-items: start; text-align: left; padding: 20px 0; }
+  .lines { margin: 12px 0 0; display: grid; width: min(420px, 100%); border-top: 1px solid var(--border); text-align: left; }
+  .lines .ln { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
+  .lines .nm { min-width: 0; overflow-wrap: anywhere; }
+  .lines .amt { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
   .status :global(.state.bare .actions) { justify-content: flex-start; }
 </style>

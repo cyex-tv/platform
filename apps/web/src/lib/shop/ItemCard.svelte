@@ -1,7 +1,7 @@
 <script lang="ts">
   // One item for sale, a cell of the shop's sheet (cells share hairlines, no gaps): the item large on
   // your own name (ItemStage), its name and price, what it is, and under it the two things to do:
-  // Buy (straight to the payment window, no detour) and the gift button (who gets it, in a dialog).
+  // Buy (straight to the payment window, no detour), the gift button (who gets it, in a dialog) and the cart button (in the cart: a check; again to take it out).
   // The stage and the text are one link (/shop?item=<id>) that opens the item in full in the panel
   // on the right, or the dialog on narrow windows, and in a new tab too. Owned items (bought, granted, from a code, all cosmetics, anything) have one full-width Gift
   // button in place of Buy and the small gift button. Signed out, Buy and the gift ask to sign in and come back.
@@ -11,6 +11,7 @@
   import { clean } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
   import { notify } from '$lib/tool/notices.svelte';
+  import { CART_FULL_TEXT, cart, toggleCart } from './cart.svelte';
   import { buy, flow } from './checkout.svelte';
   import { openGift } from './gift-item.svelte';
   import ItemStage from './ItemStage.svelte';
@@ -32,6 +33,13 @@
   const starting = $derived(flow.phase === 'starting' && flow.purchase?.itemId === item.id && !flow.purchase.gift);
   const label = $derived(clean(item.name));
   const back = $derived(`/signin?back=${encodeURIComponent(`/shop?item=${item.id}`)}`);
+
+  const inCart = $derived(cart.ids.includes(item.id));
+  // Not for sale (sold out, ended, hidden) or already yours: no cart button.
+  const carted = $derived(item.available && !item.owned && !soldOut);
+  function pick() {
+    if (toggleCart(item.id) === 'full') notify(CART_FULL_TEXT, true);
+  }
 
   async function quick() {
     const said = await buy({ itemId: item.id, itemName: item.name, gift: null, to: null });
@@ -59,6 +67,7 @@
     {#if !signedIn}
       <a class="btn btn-s btn-primary go" href={back} aria-label="Sign in to buy {label}">Buy</a>
       <IconButton icon="gift" label="Sign in to gift {label}" href={back} variant="outline" tip="top" />
+      {#if carted}<IconButton icon={inCart ? 'check' : 'shopping-bag'} label={inCart ? `Remove ${label} from cart` : `Add ${label} to cart`} variant="outline" tip="top" class={inCart ? 'in' : ''} onclick={pick} />{/if}
     {:else}
       {#if item.owned}
         <button class="btn btn-s go" type="button" disabled={!item.available} aria-label="Gift {label}" onclick={() => openGift(item)}><Icon name="gift" size={14} />Gift</button>
@@ -69,6 +78,7 @@
           <button class="btn btn-s btn-primary go" type="button" disabled={!item.available || starting} aria-label="Buy {label} for {price(item.priceCents, item.currency)}" onclick={quick}>{starting ? 'Starting…' : 'Buy'}</button>
         {/if}
         <IconButton icon="gift" label="Gift {label}" variant="outline" tip="top" disabled={!item.available} onclick={() => openGift(item)} />
+        {#if carted}<IconButton icon={inCart ? 'check' : 'shopping-bag'} label={inCart ? `Remove ${label} from cart` : `Add ${label} to cart`} variant="outline" tip="top" class={inCart ? 'in' : ''} onclick={pick} />{/if}
       {/if}
     {/if}
   </div>
@@ -92,6 +102,7 @@
   .low { color: var(--text); font-weight: 600; }
   .acts { display: flex; align-items: center; gap: 8px; padding: 0 16px 16px; }
   .go { flex: 1; justify-content: center; }
+  .acts :global(.ib.in) { color: var(--accent-text); }
   .own { display: inline-flex; align-items: center; gap: 6px; height: var(--ctl-h); font-size: var(--t-small); font-weight: 600; color: var(--muted); }
   .own :global(svg) { color: var(--accent-text); }
   @media (hover: hover) {

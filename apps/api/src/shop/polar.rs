@@ -368,6 +368,29 @@ async fn refund(conn: &mut PgConnection, data: &Value) -> ApiResult<()> {
     if !matches!(status, "succeeded" | "failed" | "canceled") {
         return Ok(());
     }
+    // A cart line's refund (ADR 0073) that failed or was canceled after its cosmetics were taken
+    // back: the line is flagged for staff.
+    if status != "succeeded"
+        && let Some(refund_id) = data["id"].as_str()
+        && db::mark_line_refund_rejected(conn, refund_id)
+            .await
+            .map_err(db_error)?
+    {
+        return record_audit(
+            conn,
+            None,
+            Audit::new(
+                "shop.refund_rejected",
+                "shop_order",
+                data["order_id"].as_str().unwrap_or_default(),
+            )
+            .change(
+                None,
+                Some(json!({ "provider_adjustment_id": refund_id, "action": "refund", "line": true, "flagged": true })),
+            ),
+        )
+        .await;
+    }
     let Some(polar_order) = data["order_id"].as_str() else {
         return Ok(());
     };
@@ -439,6 +462,7 @@ mod tests {
             is_gift: false,
             provider_canceled_at: None,
             cancel_failed_at: None,
+            is_cart: false,
         }
     }
 

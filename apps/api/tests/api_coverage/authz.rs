@@ -139,6 +139,7 @@ const STAFF: &[&str] = &[
     "updateShopItem",
     "deleteShopItem",
     "refundOrder",
+    "refundOrderLine",
     "refundSubscriptionPayment",
     "refundSubscriptionGift",
     "createCodeBatch",

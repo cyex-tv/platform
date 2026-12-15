@@ -15,6 +15,16 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-15-shop-cart',
+    date: '2026-12-15',
+    title: 'A cart in the shop',
+    items: [
+      'Pick as many items as you like with the cart button on a card or an item, then pay for all of them at once from the Cart button at the top of the shop. Buy still pays for one item straight away.',
+      'The cart is kept on this device for your account, up to 25 items in one currency. Items that sold out, are no longer on sale or that you already own are marked and left out of the total.',
+      'Your orders list the items of a cart order under it.',
+    ],
+  },
+  {
     id: '2026-12-15-account-in-settings',
     date: '2026-12-15',
     title: 'Account moves back to settings, all connections show on profiles',

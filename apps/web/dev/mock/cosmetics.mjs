@@ -84,6 +84,13 @@ export const PAINTS = [
   // before the 512 px size (Make larger sizes).
   paintOf('01JD8XPNT000000000000000004', 'Sample Mosaic', 'IMAGE', { color: '#FF7A45', image: C_IMAGES[2] }),
   paintOf('01JD8XPNT000000000000000005', 'Sample Mosaic (old)', 'IMAGE', { color: '#3BA7FF', createdAt: '2026-09-20T12:00:00.000Z', image: C_IMAGES[3] }),
+  // Not owned by anyone: the shop's cart items (dev/mock/shop.mjs).
+  paintOf('01JD8XPNT000000000000000006', 'Sample Dusk', 'LINEAR_GRADIENT', { angle: 120, color: '#7B61FF',
+    stops: [{ at: 0, color: '#7B61FF' }, { at: 1, color: '#FF5A1F' }] }),
+  paintOf('01JD8XPNT000000000000000007', 'Sample Mint', 'LINEAR_GRADIENT', { angle: 60, color: '#3DDC97',
+    stops: [{ at: 0, color: '#3DDC97' }, { at: 1, color: '#3BA7FF' }] }),
+  paintOf('01JD8XPNT000000000000000008', 'Sample Rose', 'LINEAR_GRADIENT', { angle: 30, color: '#FF3D7F',
+    stops: [{ at: 0, color: '#FF3D7F' }, { at: 1, color: '#FFB020' }] }),
 ];
 // Who owns what (entitlements) and what each account shows. Two of the made-up channel accounts
 // (emoteChannels, k = 4 and 6) wear paints too, so an emote's channel list shows several.

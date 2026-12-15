@@ -105,13 +105,21 @@ const SHOP: Record<string, string> = {
   payment_provider_error: 'The payment provider returned an unexpected response. Nothing was charged. Try again in a moment.',
   checkout_busy: 'Checkout is still starting. Try again in a moment.',
   checkout_failed: 'Couldn’t start checkout. Nothing was charged. Try again in a moment.',
+  cart_empty: 'Your cart is empty. Add an item first.',
+  cart_too_large: 'A cart holds up to 25 items. Remove some and try again.',
+  cart_duplicate: 'An item is in your cart twice. Remove the extra one and try again.',
+  cart_mixed_currency: 'The items in your cart are priced in different currencies. Check out one currency at a time.',
   unknown_client: 'Couldn’t verify this connection. Reload the page and try again.',
   rate_limited: 'Too many attempts. Wait a moment and try again.',
   not_found: 'That doesn’t exist anymore.',
 };
 
-/** The sentence for an error from startCheckout (and the other shop reads). `gift` tunes already_owned. */
-export function shopMessage(err: unknown, gift = false): string {
+// What the API says about one item of a cart names that item, so a cart shows its sentence as it is.
+const CART_ITEM = new Set(['item_unavailable', 'sold_out', 'already_owned']);
+
+/** The sentence for an error from startCheckout or startCartCheckout (and the other shop reads). `gift` tunes already_owned; `cart` keeps the API's sentence naming the item. */
+export function shopMessage(err: unknown, gift = false, cart = false): string {
+  if (cart && err instanceof ApiError && CART_ITEM.has(err.code) && err.message) return err.message;
   if (!(err instanceof ApiError)) return `${SERVER} Nothing was charged.`;
   if (err.code === 'offline') return unreachableMessage();
   // A call that ran out of time may still have been done: never promise "nothing was charged". Trying
@@ -253,6 +261,22 @@ export function orderStatusText(status: OrderStatus): string {
       return 'Refunded';
     case 'FAILED':
       return 'Not completed';
+  }
+}
+
+export type LineStatus = 'PENDING' | 'GRANTED' | 'UNFULFILLED' | 'REFUNDED';
+
+/** What one line of a cart order reads as (staff's reasons are never part of it); '' when there is nothing to say. */
+export function lineStatusText(status: LineStatus, staff = false): string {
+  switch (status) {
+    case 'PENDING':
+      return 'Pending';
+    case 'GRANTED':
+      return staff ? 'Given' : '';
+    case 'UNFULFILLED':
+      return staff ? 'Not given, refund it' : 'We’re sorting this out';
+    case 'REFUNDED':
+      return 'Refunded';
   }
 }
 
@@ -404,4 +428,56 @@ export function safeCheckoutUrl(u: string | null | undefined): string | null {
 /** What an item is, in one word: Bundle, Paint, Badge (Item when it holds nothing yet). */
 export function kindText(i: { badges: readonly unknown[]; paints: readonly unknown[] }): string {
   return isBundle(i) ? 'Bundle' : i.paints.length ? 'Paint' : i.badges.length ? 'Badge' : 'Item';
+}
+
+/** The minimal item the cart needs from the shop list. */
+export type CartItem = {
+  id: string;
+  name: string;
+  priceCents: number;
+  currency: string;
+  available: boolean;
+  owned: boolean;
+  stockLeft?: number | null;
+  badges?: readonly unknown[];
+  paints?: readonly unknown[];
+};
+
+export type CartLineState = 'ok' | 'owned' | 'sold_out' | 'gone';
+
+/** Why a cart line can't be bought, in a few words. */
+export const CART_REASON: Record<Exclude<CartLineState, 'ok'>, string> = {
+  owned: 'You own this',
+  sold_out: 'Sold out',
+  gone: 'No longer on sale',
+};
+
+/** What the shop's current list says about one item of the cart: buyable, or the reason it isn't. */
+export function cartLineState(item: CartItem | null | undefined): CartLineState {
+  if (!item) return 'gone';
+  if (item.owned) return 'owned';
+  if (item.stockLeft === 0) return 'sold_out';
+  if (!item.available) return 'gone';
+  return 'ok';
+}
+
+export type CartLineView<T extends CartItem = CartItem> = { id: string; item: T | null; state: CartLineState };
+
+/** The cart's ids against the shop's current list, in the order they were added. */
+export function cartLines<T extends CartItem>(ids: readonly string[], items: readonly T[]): CartLineView<T>[] {
+  const by = new Map(items.map((i) => [i.id, i]));
+  return ids.map((id) => ({ id, item: by.get(id) ?? null, state: cartLineState(by.get(id)) }));
+}
+
+/** What would be paid: the buyable lines only, their total, and whether they mix currencies (then there is no total). */
+export function cartSummary(lines: readonly CartLineView[]): { ok: CartLineView[]; count: number; total: number; currency: string; mixed: boolean } {
+  const ok = lines.filter((l) => l.state === 'ok' && l.item);
+  const currencies = [...new Set(ok.map((l) => l.item!.currency.toUpperCase()))];
+  return {
+    ok,
+    count: ok.length,
+    total: ok.reduce((sum, l) => sum + l.item!.priceCents, 0),
+    currency: currencies[0] ?? '',
+    mixed: currencies.length > 1,
+  };
 }

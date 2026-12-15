@@ -26,8 +26,8 @@ use cyex_tv_db::{DbError, accounts, ids, reads};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
 use cyex_tv_shared::model::{
-    Badge, Checkout, CosmeticKind, Order, OrderPage, OrderStatus, Paint, Recipient, ShopItem,
-    ShopItemInput,
+    Badge, Checkout, CosmeticKind, Order, OrderLine, OrderLineStatus, OrderPage, OrderStatus,
+    Paint, Recipient, ShopItem, ShopItemInput,
 };
 use cyex_tv_shared::{permissions, text};
 use serde_json::{Value, json};
@@ -43,10 +43,12 @@ use crate::polar::PolarError;
 use crate::state::AppState;
 use crate::views::time;
 
+mod cart;
 mod polar;
 mod polar_gift;
 mod polar_sub;
 
+pub use cart::{refund_order_line, start_cart_checkout};
 pub use polar::webhook as polar_webhook;
 
 pub const NAME_MAX: usize = 64;
@@ -492,10 +494,22 @@ async fn order_views(
         .flat_map(|r| r.account_id.into_iter().chain(r.recipient_id))
         .collect();
     let summaries = reads::summaries(conn, &people).await.map_err(db_error)?;
+    let carts: Vec<Uuid> = rows.iter().filter(|r| r.is_cart).map(|r| r.id).collect();
+    let mut lines = if carts.is_empty() {
+        HashMap::new()
+    } else {
+        db::lines_of(conn, &carts).await.map_err(db_error)?
+    };
     Ok(rows
         .iter()
         .map(|r| {
             let money = !viewer.recipient_only(r);
+            let lines = lines
+                .remove(&r.id)
+                .unwrap_or_default()
+                .iter()
+                .map(|l| line_view(l, money, staff))
+                .collect();
             Order {
                 id: ids::to_text(r.id),
                 buyer: r.account_id.map(|a| summary(&summaries, a)),
@@ -523,9 +537,40 @@ async fn order_views(
                 refunded_at: opt_time(r.refunded_at),
                 failed_at: opt_time(r.failed_at),
                 refund_rejected_at: opt_time(r.refund_rejected_at).filter(|_| staff),
+                cart: r.is_cart,
+                lines,
             }
         })
         .collect())
+}
+
+/// A line's status as the API shows it: a refund being sent is still granted (or unfulfilled).
+pub fn line_status(line: &db::LineRow) -> OrderLineStatus {
+    match line.status.as_str() {
+        "granted" => OrderLineStatus::Granted,
+        "unfulfilled" => OrderLineStatus::Unfulfilled,
+        "refunded" => OrderLineStatus::Refunded,
+        "refund_requested" if line.unfulfilled_reason.is_some() => OrderLineStatus::Unfulfilled,
+        "refund_requested" => OrderLineStatus::Granted,
+        _ => OrderLineStatus::Pending,
+    }
+}
+
+fn line_view(line: &db::LineRow, money: bool, staff: bool) -> OrderLine {
+    OrderLine {
+        id: ids::to_text(line.id),
+        item_id: ids::to_text(line.item_id),
+        item_name: line.item_name.clone(),
+        amount_cents: if money {
+            u32::try_from(line.amount_cents).unwrap_or(0)
+        } else {
+            0
+        },
+        status: line_status(line),
+        unfulfilled_reason: line.unfulfilled_reason.clone().filter(|_| staff),
+        refund_reason: line.refund_reason.clone().filter(|_| staff),
+        refunded_at: opt_time(line.refunded_at),
+    }
 }
 
 /// An order's status as the API shows it: a refund being sent to Paddle is still paid.
@@ -979,10 +1024,15 @@ pub async fn start_checkout(
         .remove(&locked.id)
         .unwrap_or_default();
     let price_id = sellable(&locked, &bundle, Utc::now(), provider)?;
+    // "All cosmetics" owns the whole catalogue (the same rule as the item's `owned` flag).
+    let everything = cdb::all_cosmetics(&mut tx, recipient_id)
+        .await
+        .map_err(db_error)?
+        .is_some();
     let owned = db::owned_of(&mut tx, recipient_id, &bundle)
         .await
         .map_err(db_error)?;
-    if owned.len() == bundle.len() {
+    if everything || owned.len() == bundle.len() {
         return Err(conflict(
             "already_owned",
             if recipient_id == caller.account_id {
@@ -1063,46 +1113,69 @@ pub async fn start_checkout(
             })
             .map_err(|e| e.to_string()),
         (_, Some(polar)) if provider == PaymentProvider::Polar => {
-            let origin = state.auth.config().site_origin();
-            let success = format!("{origin}/shop?checkout={{CHECKOUT_ID}}");
-            let account = ids::to_text(caller.account_id);
-            match polar
-                .create_checkout(&price_id, &order_text, &account, &origin, &success)
-                .await
-            {
-                // The overlay and the hosted page both need the link.
-                Ok(c) if c.url.is_none() => Err("no usable checkout link".to_owned()),
-                // A product priced in another currency, or below the item's price: its payment
-                // could never match the order, so it isn't handed out.
-                Ok(c)
-                    if c.currency
-                        .as_deref()
-                        .is_some_and(|cur| !cur.eq_ignore_ascii_case(&order.currency))
-                        || c.total_amount
-                            .is_some_and(|t| t < i64::from(order.amount_cents)) =>
-                {
-                    Err(format!(
-                        "polar checkout is {} {}, the order {} {}",
-                        c.total_amount.unwrap_or_default(),
-                        c.currency.as_deref().unwrap_or("?"),
-                        order.amount_cents,
-                        order.currency
-                    ))
-                }
-                Ok(c) => Ok(Transaction {
-                    id: c.id,
-                    url: c.url,
-                    currency: c.currency,
-                }),
-                Err(e) => Err(e.to_string()),
-            }
+            polar_checkout(state, polar, &price_id, &order, caller.account_id).await
         }
         _ => Err("provider not set up".to_owned()),
     };
+    finish_checkout(state, conn, &order, made).await
+}
+
+/// A Polar checkout for `product`, tagged with `order`. A checkout without a usable link, or
+/// priced in another currency or below the order's price, is an error: its payment could never
+/// match the order.
+pub(crate) async fn polar_checkout(
+    state: &AppState,
+    polar: &crate::polar::Polar,
+    product: &str,
+    order: &OrderRow,
+    buyer: Uuid,
+) -> Result<Transaction, String> {
+    let origin = state.auth.config().site_origin();
+    let success = format!("{origin}/shop?checkout={{CHECKOUT_ID}}");
+    let account = ids::to_text(buyer);
+    let order_text = ids::to_text(order.id);
+    match polar
+        .create_checkout(product, &order_text, &account, &origin, &success)
+        .await
+    {
+        // The overlay and the hosted page both need the link.
+        Ok(c) if c.url.is_none() => Err("no usable checkout link".to_owned()),
+        Ok(c)
+            if c.currency
+                .as_deref()
+                .is_some_and(|cur| !cur.eq_ignore_ascii_case(&order.currency))
+                || c.total_amount
+                    .is_some_and(|t| t < i64::from(order.amount_cents)) =>
+        {
+            Err(format!(
+                "polar checkout is {} {}, the order {} {}",
+                c.total_amount.unwrap_or_default(),
+                c.currency.as_deref().unwrap_or("?"),
+                order.amount_cents,
+                order.currency
+            ))
+        }
+        Ok(c) => Ok(Transaction {
+            id: c.id,
+            url: c.url,
+            currency: c.currency,
+        }),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Stores the provider's checkout on `order` (trying twice), or fails the order and says why.
+pub(crate) async fn finish_checkout(
+    state: &AppState,
+    mut conn: sqlx::pool::PoolConnection<sqlx::Postgres>,
+    order: &OrderRow,
+    made: Result<Transaction, String>,
+) -> ApiResult<Checkout> {
+    let order_text = ids::to_text(order.id);
     let transaction = match made {
         Ok(t) => t,
         Err(err) => {
-            checkout_failed(&mut conn, &order, db::failed::PROVIDER_ERROR, None, &err).await?;
+            checkout_failed(&mut conn, order, db::failed::PROVIDER_ERROR, None, &err).await?;
             return Err(provider_error(&err));
         }
     };
@@ -1127,7 +1200,7 @@ pub async fn start_checkout(
             let mut fresh = errors::conn(state).await?;
             checkout_failed(
                 &mut fresh,
-                &order,
+                order,
                 db::failed::TRANSACTION_NOT_SAVED,
                 Some(&transaction.id),
                 &err.to_string(),
@@ -1144,7 +1217,7 @@ pub async fn start_checkout(
 }
 
 /// A checkout the provider made, in the terms both share.
-struct Transaction {
+pub(crate) struct Transaction {
     id: String,
     url: Option<String>,
     currency: Option<String>,
@@ -1348,6 +1421,11 @@ async fn reverse(
     let row = db::mark_refunded(conn, order.id, reason, adjustment_id)
         .await
         .map_err(db_error)?;
+    if order.is_cart {
+        db::mark_lines_refunded(conn, order.id)
+            .await
+            .map_err(db_error)?;
+    }
     record_audit(
         conn,
         actor,
@@ -1522,6 +1600,19 @@ pub async fn refund_order(
                 "Only paid orders can be refunded.",
             ));
         }
+    }
+    // A cart with a line refund under way waits for it (ADR 0073).
+    if order.is_cart
+        && db::order_lines(&mut tx, order.id)
+            .await
+            .map_err(db_error)?
+            .iter()
+            .any(|l| l.status == "refund_requested")
+    {
+        return Err(conflict(
+            "refund_in_progress",
+            "A refund of an item in this order is under way already.",
+        ));
     }
     // Never take the cosmetics back without refunding the payment, through the provider the
     // order was paid through (not the one new checkouts use).
@@ -1869,6 +1960,9 @@ async fn settle(
                 .change(Some(order_json(&order)), Some(after)),
         )
         .await;
+    }
+    if order.is_cart {
+        return cart::settle_cart(conn, order, paid).await;
     }
     // What was sold at checkout; orders from before the snapshot get the item's cosmetics now.
     let sold_bundle = match order.bundle() {
@@ -2339,6 +2433,7 @@ mod tests {
             is_gift: false,
             provider_canceled_at: None,
             cancel_failed_at: None,
+            is_cart: false,
         }
     }
 

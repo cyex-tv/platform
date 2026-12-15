@@ -263,13 +263,20 @@ pub async fn item_bundles(
 pub const HOLD_MINUTES: i64 = 60;
 
 /// Copies taken per item: paid orders (and ones with a refund in flight), and pending ones from
-/// the last hour.
+/// the last hour. A cart order counts once per line that isn't refunded (ADR 0073).
 pub async fn taken(conn: &mut PgConnection, items: &[Uuid]) -> DbResult<HashMap<Uuid, i64>> {
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT item_id, count(*) FROM shop_orders
-         WHERE item_id = ANY($1)
-           AND (status IN ('paid', 'refund_requested')
-                OR (status = 'pending' AND created_at > now() - make_interval(mins => $2::int)))
+        "SELECT item_id, count(*) FROM (
+             SELECT o.item_id FROM shop_orders o
+              WHERE o.item_id = ANY($1) AND NOT o.is_cart
+                AND (o.status IN ('paid', 'refund_requested')
+                     OR (o.status = 'pending' AND o.created_at > now() - make_interval(mins => $2::int)))
+             UNION ALL
+             SELECT l.item_id FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id
+              WHERE l.item_id = ANY($1) AND l.status <> 'refunded'
+                AND (o.status IN ('paid', 'refund_requested')
+                     OR (o.status = 'pending' AND o.created_at > now() - make_interval(mins => $2::int)))
+         ) t
          GROUP BY item_id",
     )
     .bind(items)
@@ -279,11 +286,15 @@ pub async fn taken(conn: &mut PgConnection, items: &[Uuid]) -> DbResult<HashMap<
     Ok(rows.into_iter().collect())
 }
 
-/// Copies of an item sold: paid orders, and ones with a refund in flight.
+/// Copies of an item sold: paid orders, and ones with a refund in flight, and the lines of paid
+/// carts that aren't refunded.
 pub async fn sold(conn: &mut PgConnection, item: Uuid) -> DbResult<i64> {
     Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM shop_orders
-         WHERE item_id = $1 AND status IN ('paid', 'refund_requested')",
+        "SELECT (SELECT count(*) FROM shop_orders
+                  WHERE item_id = $1 AND NOT is_cart AND status IN ('paid', 'refund_requested'))
+              + (SELECT count(*) FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id
+                  WHERE l.item_id = $1 AND l.status <> 'refunded'
+                    AND o.status IN ('paid', 'refund_requested'))",
     )
     .bind(item)
     .fetch_one(conn)
@@ -415,13 +426,74 @@ pub async fn revoke_order(
     conn: &mut PgConnection,
     order: Uuid,
 ) -> DbResult<Vec<(CosmeticKind, Uuid, Uuid)>> {
-    let links: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
+    revoke_links(conn, order, None).await
+}
+
+/// [`revoke_order`] for one line of a cart (ADR 0073): only the cosmetics of `line` that no other
+/// line of the same order still covers (one not refunded), and the order stops covering them.
+pub async fn revoke_line(
+    conn: &mut PgConnection,
+    order: Uuid,
+    line: &LineRow,
+) -> DbResult<Vec<(CosmeticKind, Uuid, Uuid)>> {
+    let others: Vec<(Vec<Uuid>, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT badge_ids, paint_ids FROM shop_order_lines
+          WHERE order_id = $1 AND id <> $2 AND status NOT IN ('refunded', 'refund_requested')",
+    )
+    .bind(order)
+    .bind(line.id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let still: std::collections::HashSet<(CosmeticKind, Uuid)> = others
+        .iter()
+        .flat_map(|(b, p)| {
+            b.iter()
+                .map(|id| (CosmeticKind::Badge, *id))
+                .chain(p.iter().map(|id| (CosmeticKind::Paint, *id)))
+        })
+        .collect();
+    let only: Vec<(CosmeticKind, Uuid)> = line
+        .bundle()
+        .into_iter()
+        .filter(|c| !still.contains(c))
+        .collect();
+    if only.is_empty() {
+        return Ok(Vec::new());
+    }
+    let out = revoke_links(conn, order, Some(&only)).await?;
+    for (kind, cosmetic) in &only {
+        sqlx::query(
+            "DELETE FROM shop_order_entitlements
+              WHERE order_id = $1 AND kind = $2 AND cosmetic_id = $3",
+        )
+        .bind(order)
+        .bind(kind.as_str())
+        .bind(cosmetic)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(out)
+}
+
+/// Takes back what `order` covers: everything, or only the cosmetics in `only`.
+async fn revoke_links(
+    conn: &mut PgConnection,
+    order: Uuid,
+    only: Option<&[(CosmeticKind, Uuid)]>,
+) -> DbResult<Vec<(CosmeticKind, Uuid, Uuid)>> {
+    let mut links: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
         "SELECT account_id, kind, cosmetic_id FROM shop_order_entitlements
           WHERE order_id = $1 ORDER BY kind, cosmetic_id",
     )
     .bind(order)
     .fetch_all(&mut *conn)
     .await?;
+    if let Some(only) = only {
+        links.retain(|(_, kind, cosmetic)| {
+            only.iter()
+                .any(|(k, c)| k.as_str() == kind.as_str() && c == cosmetic)
+        });
+    }
     let mut out = Vec::new();
     for (account, kind, cosmetic) in links {
         let kind = if kind == "badge" {
@@ -589,6 +661,8 @@ pub struct OrderRow {
     pub provider_canceled_at: Option<DateTime<Utc>>,
     /// Cancelling its Paddle transaction failed; a late payment is still taken.
     pub cancel_failed_at: Option<DateTime<Utc>>,
+    /// A cart order (ADR 0073): what it sells is in its lines.
+    pub is_cart: bool,
 }
 
 impl OrderRow {
@@ -665,7 +739,7 @@ const ORDER: &str = "id, account_id, recipient_id, item_id, item_name, status, a
                      paid_currency, provider_adjustment_id, refund_reason, created_at, \
                      updated_at, paid_at, refunded_at, failed_at, checkout_url, failed_reason, \
                      refund_requested_at, refund_rejected_at, badge_ids, paint_ids, is_gift, \
-                     provider_canceled_at, cancel_failed_at";
+                     provider_canceled_at, cancel_failed_at, is_cart";
 
 /// A pending order for `item`, at its current price and with its current cosmetics (`bundle`,
 /// read under the item's lock). `PendingOrder` when the buyer has a pending order for it (for the
@@ -1043,7 +1117,9 @@ pub async fn orders(
     let filter_sql = "($1::uuid IS NULL OR account_id = $1 OR recipient_id = $1)
                       AND ($2::text IS NULL OR status = $2
                            OR ($2 = 'paid' AND status = 'refund_requested'))
-                      AND ($3::uuid IS NULL OR item_id = $3)
+                      AND ($3::uuid IS NULL OR item_id = $3
+                           OR EXISTS (SELECT 1 FROM shop_order_lines l
+                                       WHERE l.order_id = shop_orders.id AND l.item_id = $3))
                       AND ($4::uuid IS NULL OR account_id = $4
                            OR (recipient_id = $4
                                AND status IN ('paid', 'refund_requested', 'refunded')))";
@@ -1093,6 +1169,296 @@ pub async fn top_buyers(
     .bind(limit)
     .fetch_all(conn)
     .await?)
+}
+
+// Cart orders (ADR 0073)
+
+/// The most items one cart order holds.
+pub const CART_MAX: usize = 25;
+
+/// One item of a cart order.
+#[derive(Clone, Debug, PartialEq, Eq, FromRow)]
+pub struct LineRow {
+    pub id: Uuid,
+    pub order_id: Uuid,
+    pub position: i16,
+    pub item_id: Uuid,
+    pub item_name: String,
+    pub amount_cents: i32,
+    pub badge_ids: Vec<Uuid>,
+    pub paint_ids: Vec<Uuid>,
+    /// `pending`, `granted`, `unfulfilled`, `refund_requested` or `refunded`.
+    pub status: String,
+    pub unfulfilled_reason: Option<String>,
+    pub refund_reason: Option<String>,
+    pub refund_requested_at: Option<DateTime<Utc>>,
+    pub refunded_at: Option<DateTime<Utc>>,
+    pub provider_refund_id: Option<String>,
+    pub refund_rejected_at: Option<DateTime<Utc>>,
+}
+
+impl LineRow {
+    /// What the line sells, as snapshotted at checkout.
+    pub fn bundle(&self) -> Vec<(CosmeticKind, Uuid)> {
+        self.badge_ids
+            .iter()
+            .map(|id| (CosmeticKind::Badge, *id))
+            .chain(self.paint_ids.iter().map(|id| (CosmeticKind::Paint, *id)))
+            .collect()
+    }
+}
+
+const LINE: &str = "id, order_id, position, item_id, item_name, amount_cents, badge_ids, paint_ids, \
+                    status, unfulfilled_reason, refund_reason, refund_requested_at, refunded_at, \
+                    provider_refund_id, refund_rejected_at";
+
+/// One item of a cart, read under its lock with its cosmetics.
+#[derive(Clone, Debug)]
+pub struct CartItem<'a> {
+    pub item: &'a ItemRow,
+    pub bundle: &'a Bundle,
+}
+
+/// A pending cart order for `buyer`, for themselves, through Polar: one line per item in the
+/// order given, at each item's current price, with the total as the order's amount. `name` is
+/// the order's summary (`item_name`). `PendingOrder` when the buyer has a pending cart already.
+pub async fn create_cart_order(
+    conn: &mut PgConnection,
+    buyer: Uuid,
+    items: &[CartItem<'_>],
+    currency: &str,
+    name: &str,
+    provider: &str,
+) -> DbResult<OrderRow> {
+    let first = items.first().ok_or(DbError::NotFound)?;
+    let total: i64 = items.iter().map(|c| i64::from(c.item.price_cents)).sum();
+    let total = i32::try_from(total).map_err(|_| DbError::NotFound)?;
+    let order: OrderRow = sqlx::query_as(&format!(
+        "INSERT INTO shop_orders (id, account_id, recipient_id, item_id, item_name, amount_cents,
+                                  currency, is_gift, provider, is_cart)
+         VALUES ($1, $2, $2, $3, $4, $5, $6, false, $7, true)
+         RETURNING {ORDER}"
+    ))
+    .bind(new_id())
+    .bind(buyer)
+    .bind(first.item.id)
+    .bind(name)
+    .bind(total)
+    .bind(currency)
+    .bind(provider)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|err| match err.as_database_error() {
+        Some(db) if db.is_unique_violation() => DbError::PendingOrder,
+        _ => err.into(),
+    })?;
+    for (position, c) in items.iter().enumerate() {
+        let (badges, paints) = split_bundle(c.bundle);
+        sqlx::query(
+            "INSERT INTO shop_order_lines (id, order_id, position, item_id, item_name,
+                                           amount_cents, badge_ids, paint_ids)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(new_id())
+        .bind(order.id)
+        .bind(i16::try_from(position).unwrap_or(i16::MAX))
+        .bind(c.item.id)
+        .bind(&c.item.name)
+        .bind(c.item.price_cents)
+        .bind(&badges)
+        .bind(&paints)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(order)
+}
+
+/// The buyer's pending cart order, locked.
+pub async fn lock_pending_cart(conn: &mut PgConnection, buyer: Uuid) -> DbResult<Option<OrderRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ORDER} FROM shop_orders
+          WHERE account_id = $1 AND is_cart AND status = 'pending' FOR UPDATE"
+    ))
+    .bind(buyer)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The lines of each order, by position.
+pub async fn lines_of(
+    conn: &mut PgConnection,
+    orders: &[Uuid],
+) -> DbResult<HashMap<Uuid, Vec<LineRow>>> {
+    let rows: Vec<LineRow> = sqlx::query_as(&format!(
+        "SELECT {LINE} FROM shop_order_lines WHERE order_id = ANY($1) ORDER BY order_id, position"
+    ))
+    .bind(orders)
+    .fetch_all(conn)
+    .await?;
+    let mut out: HashMap<Uuid, Vec<LineRow>> = HashMap::new();
+    for row in rows {
+        out.entry(row.order_id).or_default().push(row);
+    }
+    Ok(out)
+}
+
+/// The lines of one order, by position.
+pub async fn order_lines(conn: &mut PgConnection, order: Uuid) -> DbResult<Vec<LineRow>> {
+    Ok(lines_of(conn, &[order])
+        .await?
+        .remove(&order)
+        .unwrap_or_default())
+}
+
+/// A line of `order`, locked.
+pub async fn lock_line(
+    conn: &mut PgConnection,
+    order: Uuid,
+    line: Uuid,
+) -> DbResult<Option<LineRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {LINE} FROM shop_order_lines WHERE id = $1 AND order_id = $2 FOR UPDATE"
+    ))
+    .bind(line)
+    .bind(order)
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The one-off Polar product made for a cart's total.
+pub async fn set_cart_product(conn: &mut PgConnection, id: Uuid, product: &str) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_orders SET polar_product_id = $2, updated_at = now() WHERE id = $1 AND is_cart",
+    )
+    .bind(id)
+    .bind(product)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Settles a line at fulfilment: `granted`, or `unfulfilled` with why.
+pub async fn settle_line(
+    conn: &mut PgConnection,
+    line: Uuid,
+    unfulfilled: Option<&str>,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_order_lines
+            SET status = CASE WHEN $2::text IS NULL THEN 'granted' ELSE 'unfulfilled' END,
+                unfulfilled_reason = $2
+          WHERE id = $1 AND status = 'pending'",
+    )
+    .bind(line)
+    .bind(unfulfilled)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A staff refund of a line is under way: Polar is asked next, outside its lock.
+pub async fn mark_line_refund_requested(
+    conn: &mut PgConnection,
+    line: Uuid,
+    reason: &str,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_order_lines
+            SET status = 'refund_requested', refund_requested_at = now(), refund_reason = $2
+          WHERE id = $1",
+    )
+    .bind(line)
+    .bind(reason)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Polar didn't take a requested line refund: the line is as it was (`granted`, or
+/// `unfulfilled` when it has a reason).
+pub async fn cancel_line_refund_request(conn: &mut PgConnection, line: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_order_lines
+            SET status = CASE WHEN unfulfilled_reason IS NULL THEN 'granted' ELSE 'unfulfilled' END,
+                refund_requested_at = NULL, refund_reason = NULL
+          WHERE id = $1 AND status = 'refund_requested'",
+    )
+    .bind(line)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A line was refunded (by staff, through Polar's refund `refund_id` when there is one).
+pub async fn mark_line_refunded(
+    conn: &mut PgConnection,
+    line: Uuid,
+    reason: Option<&str>,
+    refund_id: Option<&str>,
+) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_order_lines
+            SET status = 'refunded', refunded_at = now(),
+                refund_reason = coalesce($2, refund_reason),
+                provider_refund_id = coalesce($3, provider_refund_id)
+          WHERE id = $1",
+    )
+    .bind(line)
+    .bind(reason)
+    .bind(refund_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The whole order was refunded: every line not refunded yet is too.
+pub async fn mark_lines_refunded(conn: &mut PgConnection, order: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_order_lines SET status = 'refunded', refunded_at = now()
+          WHERE order_id = $1 AND status <> 'refunded'",
+    )
+    .bind(order)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Polar reports a line's refund failed or was canceled after its cosmetics were taken back:
+/// flagged for staff. False when no line has that refund.
+pub async fn mark_line_refund_rejected(conn: &mut PgConnection, refund_id: &str) -> DbResult<bool> {
+    let done = sqlx::query(
+        "UPDATE shop_order_lines SET refund_rejected_at = now()
+          WHERE provider_refund_id = $1 AND refund_rejected_at IS NULL",
+    )
+    .bind(refund_id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Cart orders past checkout whose one-off Polar product isn't archived yet, oldest first.
+pub async fn to_archive(conn: &mut PgConnection, limit: i64) -> DbResult<Vec<OrderRow>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {ORDER} FROM shop_orders
+          WHERE is_cart AND polar_product_id IS NOT NULL AND polar_product_archived_at IS NULL
+            AND status <> 'pending'
+          ORDER BY id LIMIT $1"
+    ))
+    .bind(limit)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// The cart's Polar product was archived (or Polar says it can't be).
+pub async fn mark_archived(conn: &mut PgConnection, id: Uuid) -> DbResult<()> {
+    sqlx::query(
+        "UPDATE shop_orders SET polar_product_archived_at = now(), updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 // Paddle events

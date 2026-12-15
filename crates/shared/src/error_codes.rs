@@ -964,6 +964,30 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     ),
     e(
         "Shop",
+        "cart_empty",
+        "The cart is empty.",
+        "A cart checkout with no items.",
+    ),
+    e(
+        "Shop",
+        "cart_too_large",
+        "The cart holds too many items.",
+        "A cart checkout with more than 25 items.",
+    ),
+    e(
+        "Shop",
+        "cart_duplicate",
+        "An item is in the cart more than once.",
+        "A cart checkout that names the same item twice.",
+    ),
+    e(
+        "Shop",
+        "cart_mixed_currency",
+        "The cart mixes currencies.",
+        "A cart checkout with items priced in different currencies.",
+    ),
+    e(
+        "Shop",
         "already_owned",
         "You already own everything in this item or code.",
         "Purchasing or redeeming cosmetics you already own.",

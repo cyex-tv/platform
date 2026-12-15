@@ -9,22 +9,37 @@
 //                                           ↘ stalled (it stopped checking after 15 minutes: Check again)
 //        ↘ failed (an error sentence, or the order was not completed)
 //
+// A cart purchase is the same flow with startCartCheckout and several items; it empties the cart of what it paid for.
+//
 // Polling asks `order(id)` every few seconds until the order is PAID, REFUNDED or FAILED. The order
 // id is kept in sessionStorage while a hosted checkout page (checkoutUrl) has the tab, so coming
 // back to /shop picks the purchase up again.
 import { gql } from '$lib/api';
-import { ORDER, START_CHECKOUT } from '$lib/queries';
+import { ORDER, START_CART_CHECKOUT, START_CHECKOUT } from '$lib/queries';
 import type { OrderFieldsFragment, Platform } from '$lib/gql/graphql';
 import { keyKeeper } from '$lib/idempotency';
 import { notify } from '$lib/tool/notices.svelte';
+import { removeFromCart } from './cart.svelte';
 import { openPaddle, type PaddleEvent } from './paddle';
 import { openPolar, type PolarEvent } from './polar';
 import { safeCheckoutUrl, settled, shopMessage, type OrderStatus } from './shop';
 
 export type Phase = 'idle' | 'starting' | 'paying' | 'confirming' | 'slow' | 'stalled' | 'cancelled' | 'paid' | 'failed';
 export type Recipient = { platform: Platform; login: string } | null;
-/** `to`: who a gift goes to, for the sentence (their login, or their name after a resume). */
-export type Purchase = { itemId: string; itemName: string; gift: Recipient; to: string | null; /** A resumed order carries no recipient, only whether it was a gift. */ resumedGift?: boolean };
+/**
+ * `to`: who a gift goes to, for the sentence (their login, or their name after a resume).
+ * `cart`: the item ids of a cart purchase (for yourself, never a gift); `itemId` is then its first and
+ * `itemName` a summary.
+ */
+export type Purchase = {
+  itemId: string;
+  itemName: string;
+  gift: Recipient;
+  to: string | null;
+  cart?: readonly string[];
+  /** A resumed order carries no recipient, only whether it was a gift. */
+  resumedGift?: boolean;
+};
 
 export const flow = $state<{ phase: Phase; purchase: Purchase | null; order: OrderFieldsFragment | null; error: string | null }>({
   phase: 'idle',
@@ -68,6 +83,8 @@ function finish(order: OrderFieldsFragment) {
   if (order.status === 'PAID') {
     flow.phase = 'paid';
     flow.error = null;
+    // Paid for yourself: what was bought leaves the cart (and only that; a failed or closed checkout leaves it be).
+    if (!order.gift) removeFromCart(...(order.cart && order.lines?.length ? order.lines.map((l) => l.itemId) : [order.itemId]));
     // Finished while the shop page was left (a slow confirmation): say so where they are.
     if (typeof location !== 'undefined' && !location.pathname.startsWith('/shop')) notify(`${order.itemName} has been added to your Cosmetics.`);
   } else {
@@ -118,8 +135,10 @@ export async function buy(purchase: Purchase): Promise<string | null> {
   flow.error = null;
   flow.phase = 'starting';
   try {
-    const idempotencyKey = keys.key(JSON.stringify([purchase.itemId, purchase.gift]));
-    const { startCheckout: co } = await gql(START_CHECKOUT, { itemId: purchase.itemId, recipient: purchase.gift, idempotencyKey });
+    const idempotencyKey = keys.key(JSON.stringify(purchase.cart ? ['cart', [...purchase.cart].sort()] : [purchase.itemId, purchase.gift]));
+    const co = purchase.cart
+      ? (await gql(START_CART_CHECKOUT, { itemIds: [...purchase.cart], idempotencyKey })).startCartCheckout
+      : (await gql(START_CHECKOUT, { itemId: purchase.itemId, recipient: purchase.gift, idempotencyKey })).startCheckout;
     keys.done();
     if (mine !== gen) return null;
     flow.order = co.order;
@@ -208,7 +227,7 @@ export async function buy(purchase: Purchase): Promise<string | null> {
     // The order never started: nothing to show on the page, the dialog says why.
     flow.phase = 'idle';
     flow.purchase = null;
-    return shopMessage(e, !!purchase.gift);
+    return shopMessage(e, !!purchase.gift, !!purchase.cart);
   }
 }
 
@@ -274,7 +293,7 @@ export async function resume(): Promise<void> {
     const { order } = await gql(ORDER, { id });
     if (mine !== gen) return;
     if (!order) return keep(null);
-    flow.purchase = { itemId: order.itemId, itemName: order.itemName, gift: null, to: order.gift ? (order.recipient?.displayName ?? null) : null, resumedGift: order.gift };
+    flow.purchase = { itemId: order.itemId, itemName: order.itemName, gift: null, cart: order.cart ? order.lines.map((l) => l.itemId) : undefined, to: order.gift ? (order.recipient?.displayName ?? null) : null, resumedGift: order.gift };
     flow.order = order;
     since = Date.now();
     if (settled(order.status as OrderStatus)) return finish(order);

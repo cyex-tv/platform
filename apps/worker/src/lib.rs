@@ -114,7 +114,8 @@ pub struct Ctx {
     /// cyex.tv's Paddle account, for cancelling stale checkouts; `None` (or no API key) skips
     /// that.
     pub paddle: Option<Arc<cyex_tv_paddle::Paddle>>,
-    /// cyex.tv's Polar account, for revoking subscriptions (`polar.subscription_revoke`);
+    /// cyex.tv's Polar account, for revoking subscriptions (`polar.subscription_revoke`) and
+    /// archiving cart products;
     /// `None` (or no access token) leaves those jobs waiting.
     pub polar: Option<Arc<cyex_tv_polar::Polar>>,
 }
@@ -560,6 +561,67 @@ pub async fn cancel_stale_checkouts(
     Ok(n)
 }
 
+/// Cart products archived at Polar per clean-up, at most.
+pub const ARCHIVE_BATCH: i64 = 200;
+
+/// Archives at Polar the one-off products of cart orders past checkout (paid, refunded or
+/// failed; ADR 0073), so they can't be bought again. A product Polar refuses to archive (a 4xx
+/// other than 408 and 429: gone, say) is marked done with an audit row
+/// (`shop.cart_product_archive_failed`); anything else is tried again at the next clean-up.
+/// Returns how many were archived.
+pub async fn archive_cart_products(
+    db: &PgPool,
+    polar: &cyex_tv_polar::Polar,
+) -> Result<u64, cyex_tv_db::DbError> {
+    if !polar.checkout_ready() {
+        return Ok(0);
+    }
+    let mut conn = db.acquire().await?;
+    let orders = shop::to_archive(&mut conn, ARCHIVE_BATCH).await?;
+    drop(conn);
+    let mut n = 0;
+    for order in orders {
+        let Some(product) = order.polar_product_id.as_deref() else {
+            continue;
+        };
+        let result = polar.archive_product(product).await;
+        let mut tx = db.begin().await?;
+        match result {
+            Ok(()) => {
+                shop::mark_archived(&mut tx, order.id).await?;
+                n += 1;
+            }
+            Err(cyex_tv_polar::PolarError::Api { status, code })
+                if (400..500).contains(&status) && !matches!(status, 408 | 429) =>
+            {
+                tracing::warn!(%product, status, %code, "polar refused to archive a cart product");
+                shop::mark_archived(&mut tx, order.id).await?;
+                audit::write(
+                    &mut tx,
+                    &audit::NewEntry {
+                        actor: None,
+                        action: "shop.cart_product_archive_failed",
+                        target_kind: "shop_order",
+                        target_id: &ids::to_text(order.id),
+                        before: None,
+                        after: Some(serde_json::json!({
+                            "polar_product_id": product,
+                            "status": status,
+                            "error": code,
+                        })),
+                    },
+                )
+                .await?;
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, %product, "archiving a cart product failed; tried again later");
+            }
+        }
+        tx.commit().await?;
+    }
+    Ok(n)
+}
+
 /// Accounts erased per clean-up, at most. More wait for the next one.
 pub const ERASE_BATCH: i64 = 50;
 
@@ -859,6 +921,13 @@ pub async fn run(
                     match cancel_stale_checkouts(&ctx.db, paddle).await {
                         Ok(n) => tracing::info!(cancelled = n, "old checkouts cancelled at paddle"),
                         Err(err) => tracing::error!(error = %err, "cancelling old checkouts failed"),
+                    }
+                }
+                if let Some(polar) = &ctx.polar {
+                    match archive_cart_products(&ctx.db, polar).await {
+                        Ok(0) => {}
+                        Ok(n) => tracing::info!(archived = n, "cart products archived at polar"),
+                        Err(err) => tracing::error!(error = %err, "archiving cart products failed"),
                     }
                 }
             }

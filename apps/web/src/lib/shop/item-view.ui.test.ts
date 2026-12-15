@@ -10,6 +10,7 @@ import { giftFor } from './gift-item.svelte';
 import ItemStage from './ItemStage.svelte';
 import { looks } from '$lib/cosmetics/store.svelte';
 import { session } from '$lib/tool/session.svelte';
+import { cart, clearCart } from './cart.svelte';
 
 const { buy, gqlMock } = vi.hoisted(() => ({ buy: vi.fn(), gqlMock: vi.fn() }));
 vi.mock('$env/dynamic/public', () => ({ env: {} }));
@@ -87,6 +88,38 @@ describe('the item view', () => {
     const back = `/signin?back=${encodeURIComponent('/shop?item=42')}`;
     expect(screen.getByRole('link', { name: 'Sign in to buy' }).getAttribute('href')).toBe(back);
     expect(screen.getByRole('link', { name: 'Sign in to gift Winter pack' }).getAttribute('href')).toBe(back);
+  });
+});
+
+describe('the cart button', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    clearCart();
+  });
+
+  it('on a card, adds and takes out the item, and stays next to Buy', async () => {
+    render(ItemCard, { item: item(), name: 'lumen_fox', signedIn: true, onopen: vi.fn() });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add Winter pack to cart' }));
+    expect(cart.ids).toEqual(['42']);
+    expect(buy).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Winter pack from cart' }));
+    expect(cart.ids).toEqual([]);
+    expect(screen.getByRole('button', { name: /^Buy Winter pack/ })).toBeTruthy();
+  });
+
+  it('is not on an owned, sold out or unavailable item', () => {
+    for (const over of [{ owned: true }, { stockLeft: 0 }, { available: false }]) {
+      const { unmount } = render(ItemCard, { item: item(over as Partial<ShopItemFieldsFragment>), name: 'lumen_fox', signedIn: true, onopen: vi.fn() });
+      expect(screen.queryByRole('button', { name: /to cart$/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('in the item view, Add to cart turns into In cart', async () => {
+    view();
+    await fireEvent.click(screen.getByRole('button', { name: 'Add Winter pack to cart' }));
+    expect(cart.ids).toEqual(['42']);
+    expect(screen.getByRole('button', { name: 'Remove Winter pack from cart' }).textContent).toContain('In cart');
   });
 });
 
