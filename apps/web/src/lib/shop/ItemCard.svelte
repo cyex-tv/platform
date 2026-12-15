@@ -3,8 +3,8 @@
   // your own name (ItemStage), its name and price, what it is, and under it the two things to do:
   // Buy (straight to the payment window, no detour) and the gift button (who gets it, in a dialog).
   // The stage and the text are one link (/shop?item=<id>) that opens the item in full in the panel
-  // on the right, or the dialog on narrow windows, and in a new tab too. Owned items say so in place
-  // of Buy; signed out, Buy and the gift ask to sign in and come back to the item.
+  // on the right, or the dialog on narrow windows, and in a new tab too. Owned items (bought, granted, from a code, all cosmetics, anything) have one full-width Gift
+  // button in place of Buy and the small gift button. Signed out, Buy and the gift ask to sign in and come back.
   import IconButton from '$lib/components/IconButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import LocalTime from '$lib/components/LocalTime.svelte';
@@ -61,13 +61,15 @@
       <IconButton icon="gift" label="Sign in to gift {label}" href={back} variant="outline" tip="top" />
     {:else}
       {#if item.owned}
-        <span class="own go"><Icon name="check" size={14} stroke={2.6} />Owned</span>
-      {:else if soldOut}
-        <span class="own go">Sold out</span>
+        <button class="btn btn-s go" type="button" disabled={!item.available} aria-label="Gift {label}" onclick={() => openGift(item)}><Icon name="gift" size={14} />Gift</button>
       {:else}
-        <button class="btn btn-s btn-primary go" type="button" disabled={!item.available || starting} aria-label="Buy {label} for {price(item.priceCents, item.currency)}" onclick={quick}>{starting ? 'Starting…' : 'Buy'}</button>
+        {#if soldOut}
+          <span class="own go">Sold out</span>
+        {:else}
+          <button class="btn btn-s btn-primary go" type="button" disabled={!item.available || starting} aria-label="Buy {label} for {price(item.priceCents, item.currency)}" onclick={quick}>{starting ? 'Starting…' : 'Buy'}</button>
+        {/if}
+        <IconButton icon="gift" label="Gift {label}" variant="outline" tip="top" disabled={!item.available} onclick={() => openGift(item)} />
       {/if}
-      <IconButton icon="gift" label="Gift {label}" variant="outline" tip="top" disabled={!item.available} onclick={() => openGift(item)} />
     {/if}
   </div>
 </li>

@@ -27,6 +27,8 @@
 
   let { children } = $props();
 
+  const COUNTS_REFRESH_MS = 60_000;
+
   const admin = $derived(isAdmin(session.me));
 
   // Open tickets for the admin rail's counts; the overview reads them from here too.
@@ -50,14 +52,33 @@
     get failed() {
       return countsFailed;
     },
-    reload: loadCounts,
+    reload: reloadAll,
   });
 
+  // Every number on the rail: the tickets, the shop rows and the seasonal queue. A page calls this
+  // (through adminCounts().reload) after it completes an item, so the rail, the overview and the
+  // headings are right at once, and it runs on its own every minute while the tab is visible and
+  // when the tab comes back, so another staff member's work shows too.
+  function reloadAll() {
+    if (!admin) return;
+    loadCounts();
+    void loadShopCounts();
+    void loadSeasonalCounts();
+  }
   $effect(() => {
-    if (admin) loadShopCounts();
+    if (!admin) return;
+    loadShopCounts().catch(() => {});
+    void loadSeasonalCounts();
   });
   $effect(() => {
-    if (admin) void loadSeasonalCounts();
+    if (!admin) return;
+    const tick = () => document.visibilityState === 'visible' && reloadAll();
+    const timer = setInterval(tick, COUNTS_REFRESH_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
   });
 
   // A field cuts a paste past its limit silently: say so when it happens, on any admin field.

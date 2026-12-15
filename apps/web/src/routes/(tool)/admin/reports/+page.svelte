@@ -26,6 +26,7 @@
   import State from '$lib/components/State.svelte';
   import { all as pickAll, EMPTY, range as pickRange, toggle as pickToggle, type Selection, type Step } from '$lib/components/browse/selection';
   import { ready, src } from '$lib/emote';
+  import { adminCounts } from '$lib/admin/shell/counts';
   import { clean, count, date, dateTime, iso } from '$lib/format';
   import type { ReportQueueQuery } from '$lib/gql/graphql';
   import { DISMISS_REPORTS, REPORT_QUEUE, RESOLVE_REPORT } from '$lib/queries';
@@ -42,6 +43,8 @@
   const PER = 100;
   /** Reports an inspector lists before "Show more". */
   const SHOWN = 5;
+  // The rail and overview counts, asked again after every report that is closed.
+  const shared = adminCounts();
   const L = loader(async ({ fetch }) => (await gql(REPORT_QUEUE, { page: 1, perPage: PER }, fetch)).reportQueue);
   const total = $derived(L.data?.total ?? 0);
   const takedown = can('emotes.takedown');
@@ -99,11 +102,13 @@
         notify(g.reports.length === 1 ? 'Report dismissed.' : `${count(g.reports.length)} reports dismissed.`);
       }
       await L.reload();
+      shared?.reload();
       // The next row takes its place in the inspector.
       if (wasPicked) open(nextKey(groups.map((x) => x.key), at));
     } catch (err) {
       fail(err);
       await L.reload();
+      shared?.reload();
       throw err;
     }
   }
@@ -157,6 +162,7 @@
       throw err;
     } finally {
       await L.reload();
+      shared?.reload();
     }
   }
 

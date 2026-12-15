@@ -18,6 +18,11 @@ export function compact(n: number): string {
   return count(n);
 }
 
+/** A queue count for a badge: `999` as is, then whole thousands: `1000`-`1999` → `1k`, `2400` → `2k`. */
+export function tally(n: number): string {
+  return n >= 1_000 ? `${Math.floor(n / 1_000)}k` : count(n);
+}
+
 /** Bytes as `900 B`, `1,5 KB`, `2,3 MB`. */
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`;

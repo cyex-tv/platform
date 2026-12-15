@@ -41,6 +41,8 @@ type Deps<Q extends Queue> = {
   data: () => Q | null | undefined;
   set: (q: Q) => void;
   reload: () => void;
+  /** A verdict reached the server (or was taken back): the counts around the queue are stale. */
+  changed?: () => void;
   /** Uploads leaving the view: the current one moves on to what follows. */
   leave: (ids: string[]) => void;
   /** A verdict on many: the selection is spent. */
@@ -72,6 +74,7 @@ export function createVerdicts<Q extends Queue>(d: Deps<Q>) {
     try {
       const out = await callVerdict(w, leaving ? keepalive : fetch);
       waiting.delete(key);
+      d.changed?.();
       if (out.failed.length && !leaving) {
         notify(w.es.length === 1 ? `${iso(w.es[0].name)}: ${out.failed[0].message || 'not saved.'}` : batchSummary(out, verdictDone(w.action)), true);
         d.reload();
@@ -100,7 +103,7 @@ export function createVerdicts<Q extends Queue>(d: Deps<Q>) {
     const back = w.es.map((e) => e.id);
     const q = d.data();
     if (q) d.set(toEnd(q as Q & { items: { id: string }[] }, back));
-    if (partsOf(w.action).main) gql(REQUEUE_EMOTES, { ids: back }).catch(() => {});
+    if (partsOf(w.action).main) gql(REQUEUE_EMOTES, { ids: back }).then(() => d.changed?.(), () => {});
     d.restored(back);
     notify(`${w.es.length === 1 ? iso(w.es[0].name) + ' is' : count(w.es.length) + ' uploads are'} back at the end of the queue.`, false);
   }

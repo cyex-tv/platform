@@ -9,7 +9,7 @@
   import type { Snippet } from 'svelte';
   import BottomSheet from '$lib/components/BottomSheet.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import { count as fmt } from '$lib/format';
+  import { count as fmt, tally } from '$lib/format';
   import { arrowNav, type RailGroup } from '$lib/shell/rail';
   import '../admin.css';
 
@@ -30,7 +30,9 @@
   // The rows are one Tab stop (the current row); the arrow keys move between them.
   const stop = $derived(current?.href ?? flat[0]?.href);
   const has = (c: unknown) => c !== undefined && c !== null && c !== '';
-  const shown = (c: number | string | undefined) => (typeof c === 'number' ? fmt(c) : c);
+  const shown = (c: number | string | undefined) => (typeof c === 'number' ? tally(c) : c);
+  // The exact figure for the tooltip and the screen reader when the badge is compacted (1.234 → 1k).
+  const exact = (c: number | string | undefined) => (typeof c === 'number' ? fmt(c) : c);
 
   // Brings the current row into the rail's view when it is outside it (a page opened from a link,
   // or a reload), without moving the page; a row already in view leaves the rail where it was.
@@ -66,7 +68,7 @@
             onclick={() => (closed[g.toggle!.label] = open)}>
             {#if g.toggle.icon}<Icon name={g.toggle.icon} />{/if}
             <span class="lbl">{g.toggle.label}</span>
-            {#if !open && total(g) > 0}<span class="n" aria-hidden="true">{fmt(total(g))}</span><span class="sr-only">, {fmt(total(g))}</span>{/if}
+            {#if !open && total(g) > 0}<span class="n" aria-hidden="true" title={fmt(total(g))}>{tally(total(g))}</span><span class="sr-only">, {fmt(total(g))}</span>{/if}
             <span class="chev" class:up={open}><Icon name="chevron-down" size={14} /></span>
           </button>
         {/if}
@@ -77,7 +79,7 @@
                 <a class="row" href={i.href} aria-current={i.current ? 'page' : undefined} tabindex={i.href === stop ? 0 : -1} onclick={() => onpick?.()}>
                   {#if i.icon}<Icon name={i.icon} />{/if}
                   <span class="lbl">{i.label}</span>
-                  {#if has(i.count)}<span class="n" aria-hidden="true">{shown(i.count)}</span><span class="sr-only">, {shown(i.count)}</span>{/if}
+                  {#if has(i.count)}<span class="n" aria-hidden="true" title={exact(i.count)}>{shown(i.count)}</span><span class="sr-only">, {exact(i.count)}</span>{/if}
                 </a>
               </li>
             {/each}
@@ -103,7 +105,7 @@
   <div class="bar">
     <button class="menu" type="button" aria-haspopup="dialog" aria-expanded={sheet} onclick={() => (sheet = true)}>
       <Icon name="menu" /><span class="k">Admin</span>{#if current}<span class="now">{current.label}</span>{/if}
-      {#if current && has(current.count)}<span class="n">{shown(current.count)}</span>{/if}
+      {#if current && has(current.count)}<span class="n" title={exact(current.count)} aria-label={exact(current.count)}>{shown(current.count)}</span>{/if}
       <span class="chev"><Icon name="chevron-down" size={14} /></span>
     </button>
   </div>

@@ -35,6 +35,7 @@
   import ReviewInspector from '$lib/admin/ReviewInspector.svelte';
   import Bar from '$lib/admin/ui/Bar.svelte';
   import BulkBar from '$lib/admin/BulkBar.svelte';
+  import { adminCounts } from '$lib/admin/shell/counts';
   import { fitSticky } from '$lib/admin/shell/fit';
   import { all as pickAll, EMPTY, range as pickRange, toggle as pickToggle, type Selection, type Step } from '$lib/components/browse/selection';
   import { blockedReason, partsOf, step, withheld, after, type Action, type Approvals, type Mode, type Reviewer } from '$lib/admin/queue';
@@ -64,6 +65,7 @@
   import { BP, from } from '$lib/breakpoints';
   import { quiet } from '$lib/quiet';
 
+  const shared = adminCounts();
   const PER_PAGE = 50;
   // The ready reasons staff keep (reviewReasons); none until they load, and none if that fails.
   let reasons = $state<string[]>([]);
@@ -180,6 +182,7 @@
     data: () => L.data,
     set: (q) => L.set(q),
     reload: () => L.reload(),
+    changed: () => shared?.reload(),
     leave: (ids) => advance(ids),
     onbatch: () => (sel = EMPTY),
     restored: (back) => {
