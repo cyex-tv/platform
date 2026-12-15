@@ -27,13 +27,18 @@ export const SHOP_ITEMS = [
   mkItem(2, { name: 'Sample: Aurora', priceCents: 299, paddlePriceId: 'pri_01mocksample2', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b02', badgeIds: [BADGES[2].id], paintIds: [PAINTS[1].id] }),
   mkItem(3, { name: 'Sample: Ember collector', priceCents: 799, paddlePriceId: 'pri_01mocksample3', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b03', stockLimit: 50, badgeIds: [BADGES[1].id], paintIds: [PAINTS[2].id] }),
   mkItem(4, { name: 'Sample: Coming soon', priceCents: 999, paddlePriceId: 'pri_01mocksample4', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b04', visible: false, activeFrom: S_FUTURE, badgeIds: [BADGES[0].id], paintIds: [PAINTS[2].id] }),
+  // More to buy, for the cart: all EUR, none owned by the signed-in account.
+  mkItem(5, { name: 'Sample: Dusk', priceCents: 349, paddlePriceId: 'pri_01mocksample5', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b05', badgeIds: [], paintIds: [PAINTS[5].id] }),
+  mkItem(6, { name: 'Sample: Mint', priceCents: 349, paddlePriceId: 'pri_01mocksample6', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b06', badgeIds: [], paintIds: [PAINTS[6].id] }),
+  mkItem(7, { name: 'Sample: Rose', priceCents: 449, paddlePriceId: 'pri_01mocksample7', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b07', badgeIds: [], paintIds: [PAINTS[7].id] }),
+  mkItem(8, { name: 'Sample: Mosaic, old', priceCents: 199, paddlePriceId: 'pri_01mocksample8', polarProductId: '3f2b8e1c-5a47-4d0e-9c1b-7a6d2e4f8b08', badgeIds: [], paintIds: [PAINTS[4].id], stockLimit: 3 }),
 ];
 let orderSeq = 0;
 const mkOrder = (buyerId, recipientId, item, status, at, rest = {}) => ({
   id: shopId('01JD8XORD', ++orderSeq), buyerId, recipientId, gift: buyerId !== recipientId, itemId: item.id, itemName: item.name, status,
   amountCents: item.priceCents, currency: item.currency, paidTotalCents: status === 'FAILED' ? null : item.priceCents,
   paidCurrency: status === 'FAILED' ? null : item.currency, provider: PAYMENT_PROVIDER, providerTransactionId: `${PAYMENT_PROVIDER === 'polar' ? 'checkout' : 'txn'}_mock_${orderSeq}`,
-  refundReason: null, createdAt: at, paidAt: status === 'FAILED' ? null : at, refundedAt: null, failedAt: null, refundRejectedAt: null, ...rest });
+  cart: false, lines: [], refundReason: null, createdAt: at, paidAt: status === 'FAILED' ? null : at, refundedAt: null, failedAt: null, refundRejectedAt: null, ...rest });
 export const ORDERS = [
   mkOrder(ME_ID, ME_ID, SHOP_ITEMS[0], 'PAID', '2026-11-14T10:00:00.000Z'),
   mkOrder(ME_ID, ME_ID, SHOP_ITEMS[1], 'REFUNDED', '2026-11-12T09:00:00.000Z', { refundReason: 'Sample refund (mock data)', refundedAt: '2026-11-13T09:00:00.000Z' }),
@@ -44,6 +49,19 @@ export const ORDERS = [
   // A refund already running: the first try answers refund_in_progress, the second goes through.
   mkOrder(OTHERS[2].id, OTHERS[2].id, SHOP_ITEMS[1], 'PAID', '2026-11-16T09:00:00.000Z', { refundBusy: true }),
 ];
+// A cart order: the buyer paid for several items at once. `cart`, the summary name and one line each.
+const mkCartOrder = (buyerId, items, status, at, rest = {}) => {
+  const first = items[0];
+  const o = mkOrder(buyerId, buyerId, first, status, at, rest);
+  const lineStatus = status === 'PAID' ? 'GRANTED' : status === 'REFUNDED' ? 'REFUNDED' : 'PENDING';
+  return Object.assign(o, {
+    cart: true, itemName: items.length > 1 ? `${first.name} + ${items.length - 1} more` : first.name,
+    amountCents: items.reduce((n, i) => n + i.priceCents, 0), paidTotalCents: status === 'FAILED' ? null : items.reduce((n, i) => n + i.priceCents, 0),
+    lines: items.map((i, n) => ({ id: `${o.id}L${n + 1}`, itemId: i.id, itemName: i.name, amountCents: i.priceCents, status: lineStatus,
+      unfulfilledReason: null, refundReason: status === 'REFUNDED' ? o.refundReason : null, refundedAt: status === 'REFUNDED' ? o.refundedAt : null })),
+  });
+};
+ORDERS.push(mkCartOrder(ME_ID, [SHOP_ITEMS[0], SHOP_ITEMS[1], SHOP_ITEMS[2]], 'PAID', '2026-11-17T08:30:00.000Z'));
 const normCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 let codeSeq = 0;
 // One code of a batch: its normalized text (the mock keeps it; the API keeps only a hash), what staff see of it, and whether it is off.
@@ -82,8 +100,9 @@ const IDEMPOTENT = new Map(); // `${account}:${op}:${key}` → { request, answer
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const itemOf = (id) => SHOP_ITEMS.find((i) => i.id === id);
+const itemsOfOrder = (o) => (o.cart ? o.lines.map((l) => itemOf(l.itemId)) : [itemOf(o.itemId)]).filter(Boolean);
 const stockLeftOf = (item) => (item.stockLimit == null ? null
-  : Math.max(0, item.stockLimit - ORDERS.filter((o) => o.itemId === item.id && o.status === 'PAID').length));
+  : Math.max(0, item.stockLimit - ORDERS.filter((o) => (o.cart ? o.lines.some((l) => l.itemId === item.id && l.status !== 'REFUNDED') && o.status === 'PAID' : o.itemId === item.id && o.status === 'PAID')).length));
 const ownsAll = (accountId, badgeIds, paintIds) => {
   const o = C_OWNED[accountId] ?? { BADGE: [], PAINT: [] };
   return badgeIds.length + paintIds.length > 0 && badgeIds.every((id) => o.BADGE.includes(id)) && paintIds.every((id) => o.PAINT.includes(id));
@@ -102,8 +121,10 @@ const orderOut = (o) => ({ ...o, buyer: summaryOf(o.buyerId), recipient: summary
 // As the API: a gift's recipient sees it once paid, without what the buyer paid or the transaction.
 const shownToRecipient = (o) => o.status === 'PAID' || o.status === 'REFUNDED';
 const partyOf = (o) => o.buyerId === ME_ID || (o.recipientId === ME_ID && shownToRecipient(o));
-const partyOut = (o) => (o.buyerId === ME_ID ? orderOut(o)
-  : { ...orderOut(o), amountCents: 0, paidTotalCents: null, paidCurrency: null, providerTransactionId: null });
+// The buyer and a recipient never see staff's reasons (a refund's, or why a line couldn't be given).
+const hideReasons = (o) => ({ ...o, lines: o.lines.map((l) => ({ ...l, unfulfilledReason: null, refundReason: null })) });
+const partyOut = (o) => (o.buyerId === ME_ID ? hideReasons(orderOut(o))
+  : hideReasons({ ...orderOut(o), amountCents: 0, paidTotalCents: null, paidCurrency: null, providerTransactionId: null }));
 const batchCosmetics = (b) => {
   const item = b.itemId ? itemOf(b.itemId) : null;
   return { badgeIds: [...new Set([...(item?.badgeIds ?? []), ...b.badgeIds])], paintIds: [...new Set([...(item?.paintIds ?? []), ...b.paintIds])] };
@@ -141,6 +162,20 @@ function grantAll(accountId, badgeIds, paintIds, source, reason) {
     C_GRANTS.unshift({ accountId, kind, cosmeticId, source, reason, grantedBy: ME_SUMMARY, grantedAt: new Date().toISOString() });
   }
   return { badges: BADGES.filter((b) => fresh.BADGE.includes(b.id)), paints: PAINTS.filter((p) => fresh.PAINT.includes(p.id)) };
+}
+// Takes an item's cosmetics back from an account (a refund).
+function revokeItem(accountId, item) {
+  const owned = C_OWNED[accountId];
+  for (const [kind, key, ids] of [['BADGE', 'badgeId', item?.badgeIds ?? []], ['PAINT', 'paintId', item?.paintIds ?? []]]) {
+    if (!owned) break;
+    owned[kind] = owned[kind].filter((id) => !ids.includes(id));
+    const sel = C_SELECTED[accountId];
+    if (sel && ids.includes(sel[key])) sel[key] = null;
+    for (let i = C_GRANTS.length - 1; i >= 0; i--) {
+      const g = C_GRANTS[i];
+      if (g.accountId === accountId && g.kind === kind && ids.includes(g.cosmeticId)) C_GRANTS.splice(i, 1);
+    }
+  }
 }
 function checkShopItem(input) {
   const name = input?.name;
@@ -207,8 +242,8 @@ export function shopAnswer(q, v, session, admin) {
         const o = ORDERS.find((x) => x.id === v.id);
         if (o && o.status === 'PENDING' && PADDLE_MOCK && Date.now() - Date.parse(o.createdAt) > PADDLE_DELAY) {
           Object.assign(o, { status: 'PAID', paidAt: new Date().toISOString(), paidTotalCents: o.amountCents, paidCurrency: o.currency });
-          const it = itemOf(o.itemId);
-          if (it) grantAll(o.recipientId, it.badgeIds, it.paintIds, 'PURCHASE', `Order ${o.id} (mock data)`);
+          for (const it of itemsOfOrder(o)) grantAll(o.recipientId, it.badgeIds, it.paintIds, 'PURCHASE', `Order ${o.id} (mock data)`);
+          for (const l of o.lines) l.status = 'GRANTED';
         }
         data.order = !o || !session ? null : admin ? orderOut(o) : partyOf(o) ? partyOut(o) : null;
       }
@@ -239,7 +274,7 @@ export function shopAnswer(q, v, session, admin) {
     return { data };
   }
   for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'],
-    ['refundOrder', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
+    ['refundOrder', 'shop.refund'], ['refundOrderLine', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
     ['setRedeemCodeDisabled', 'codes.disable'], ['revealRedeemCodes', 'codes.reveal']]) {
     if (!has(field)) continue;
     const denied = staff(perm);
@@ -275,19 +310,24 @@ export function shopAnswer(q, v, session, admin) {
         o.status = 'REFUNDED';
         o.refundReason = v.reason.trim();
         o.refundedAt = new Date().toISOString();
-        const item = itemOf(o.itemId);
-        const owned = C_OWNED[o.recipientId];
-        for (const [kind, key, ids] of [['BADGE', 'badgeId', item?.badgeIds ?? []], ['PAINT', 'paintId', item?.paintIds ?? []]]) {
-          if (!owned) break;
-          owned[kind] = owned[kind].filter((id) => !ids.includes(id));
-          const sel = C_SELECTED[o.recipientId];
-          if (sel && ids.includes(sel[key])) sel[key] = null;
-          for (let i = C_GRANTS.length - 1; i >= 0; i--) {
-            const g = C_GRANTS[i];
-            if (g.accountId === o.recipientId && g.kind === kind && ids.includes(g.cosmeticId)) C_GRANTS.splice(i, 1);
-          }
-        }
+        // A cart order refunds every line not refunded yet.
+        for (const l of o.lines) if (l.status !== 'REFUNDED') Object.assign(l, { status: 'REFUNDED', refundReason: o.refundReason, refundedAt: o.refundedAt });
+        for (const item of itemsOfOrder(o)) revokeItem(o.recipientId, item);
         return { data: { refundOrder: orderOut(o) } };
+      }
+      case 'refundOrderLine': {
+        const o = ORDERS.find((x) => x.id === v.orderId);
+        const line = o?.lines.find((l) => l.id === v.lineId);
+        if (!o || !line) return err('Not found.', 'not_found');
+        if (typeof v.reason !== 'string' || !v.reason.trim() || v.reason.trim().length > 500) return err('Give a reason of 1 to 500 characters.', 'bad_reason');
+        if (line.status === 'REFUNDED') return err('That item was refunded already.', 'already_refunded');
+        if (o.status !== 'PAID') return err('Only paid orders can be refunded.', 'not_refundable');
+        const now = new Date().toISOString();
+        Object.assign(line, { status: 'REFUNDED', refundReason: v.reason.trim(), refundedAt: now });
+        revokeItem(o.recipientId, itemOf(line.itemId));
+        // The last line refunded makes the order refunded.
+        if (o.lines.every((l) => l.status === 'REFUNDED')) Object.assign(o, { status: 'REFUNDED', refundReason: v.reason.trim(), refundedAt: now });
+        return { data: { refundOrderLine: orderOut(o) } };
       }
       case 'createCodeBatch': {
         const custom = typeof input.code === 'string' && input.code.trim() ? input.code.trim().toUpperCase() : null;
@@ -378,6 +418,11 @@ export function shopAnswer(q, v, session, admin) {
     if (denied) return denied;
     return keyed('startCheckout', [v.itemId, v.recipient ?? null], () => startCheckout(v));
   }
+  if (has('startCartCheckout')) {
+    const denied = signedOut();
+    if (denied) return denied;
+    return keyed('startCartCheckout', [[...(v.itemIds ?? [])].sort()], () => startCartCheckout(v));
+  }
   if (has('redeemCode')) {
     const denied = signedOut();
     if (denied) return denied;
@@ -410,6 +455,34 @@ function startCheckout(v) {
     grantAll(recipient.id, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
     return { data: { startCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, clientToken: null, environment: PAYMENT_PROVIDER === 'paddle' ? 'sandbox' : 'production', provider: PAYMENT_PROVIDER } } };
   }
+}
+
+// The cart's checkout, validated as the API does: empty, too large, duplicates, then each item (the
+// message names it), then one currency. Always Polar; like a single purchase the fake completes at once
+// (checkoutUrl null) unless MOCK_PADDLE is on, when the order waits PADDLE_DELAY ms and `order` completes it.
+function startCartCheckout(v) {
+  const ids = Array.isArray(v.itemIds) ? v.itemIds : [];
+  if (!ids.length) return err('Your cart is empty.', 'cart_empty');
+  if (ids.length > 25) return err('A cart holds up to 25 items.', 'cart_too_large');
+  if (new Set(ids).size !== ids.length) return err('An item is in the cart twice.', 'cart_duplicate');
+  const items = [];
+  for (const id of ids) {
+    const item = itemOf(id);
+    if (!item || item.deleted) return err('Not found.', 'not_found');
+    if (stockLeftOf(item) === 0) return err(`${item.name} just sold out.`, 'sold_out');
+    if (!isAvailable(item)) return err(`${item.name} is not on sale.`, 'item_unavailable');
+    if (ownsAll(ME_ID, item.badgeIds, item.paintIds)) return err(`You already own ${item.name}.`, 'already_owned');
+    items.push(item);
+  }
+  if (new Set(items.map((i) => i.currency)).size > 1) return err('A cart pays in one currency.', 'cart_mixed_currency');
+  const now = new Date().toISOString();
+  const pending = PADDLE_MOCK;
+  const order = mkCartOrder(ME_ID, items, pending ? 'PENDING' : 'PAID', now, pending ? { paidTotalCents: null, paidCurrency: null, paidAt: null } : {});
+  order.provider = 'polar';
+  order.providerTransactionId = `checkout_mock_cart_${order.id.slice(-4)}`;
+  ORDERS.push(order);
+  if (!pending) for (const item of items) grantAll(ME_ID, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
+  return { data: { startCartCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, clientToken: null, environment: 'production', provider: 'polar' } } };
 }
 
 function redeemCode(v) {

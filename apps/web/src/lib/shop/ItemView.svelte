@@ -3,7 +3,7 @@
   // price, what it is, what it holds (each badge and paint by name), and the few facts that matter
   // (stock, how long it's on sale, whether you own it). Under it, pinned so it never scrolls away:
   // Buy for the price, straight to the payment window, and the gift button (the gift dialog: who
-  // gets it, then the payment). Signed out, both ask to sign in and come back to this item.
+  // gets it, then the payment). Under them, Add to cart (In cart · Remove once it is in). Signed out, Buy and Gift ask to sign in and come back to this item; the cart works for guests too.
   // The shop shows it in two places: the right panel on wide windows (variant "panel") and the
   // item dialog on narrow ones (ItemDialog). Starting a purchase calls `onstarted`: both close,
   // because the payment window opens above the page and the shop shows the progress (CheckoutStatus).
@@ -14,6 +14,7 @@
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
   import { canAny } from '$lib/tool/can-any';
   import { notify } from '$lib/tool/notices.svelte';
+  import { CART_FULL_TEXT, cart, toggleCart } from './cart.svelte';
   import { buy } from './checkout.svelte';
   import { openGift } from './gift-item.svelte';
   import ItemStage from './ItemStage.svelte';
@@ -46,6 +47,13 @@
   const cost = $derived(price(item.priceCents, item.currency));
   const label = $derived(clean(item.name));
   const back = $derived(`/signin?back=${encodeURIComponent(`/shop?item=${item.id}`)}`);
+
+  const inCart = $derived(cart.ids.includes(item.id));
+  const carted = $derived(item.available && !item.owned && item.stockLeft !== 0);
+  function pick() {
+    if (toggleCart(item.id) === 'full') problem = CART_FULL_TEXT;
+    else problem = null;
+  }
 
   /** Puts focus on the first thing to do: Buy (or the gift when it's owned), else the heading. */
   export function focusStart() {
@@ -123,6 +131,11 @@
         <IconButton icon="gift" label="Gift {label}" variant="outline" tip="top" disabled={!item.available} onclick={() => openGift(item)} />
       {/if}
     </div>
+    {#if carted}
+      <button class="btn cartbtn" class:on={inCart} type="button" aria-label={inCart ? `Remove ${label} from cart` : `Add ${label} to cart`} onclick={pick}>
+        <Icon name={inCart ? 'check' : 'shopping-bag'} size={16} />{inCart ? 'In cart' : 'Add to cart'}
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -167,5 +180,8 @@
   .go :global(svg) { color: var(--muted); }
   /* The gift button matches Buy's height (the shop's big button). */
   .bar .row :global(.ib) { width: 48px; height: 48px; }
+  .cartbtn { justify-content: center; width: 100%; }
+  .cartbtn :global(svg) { color: var(--muted); }
+  .cartbtn.on :global(svg) { color: var(--accent-text); }
   .problem { font-size: var(--t-small); color: var(--red); }
 </style>

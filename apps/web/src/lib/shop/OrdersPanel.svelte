@@ -1,7 +1,7 @@
 <script lang="ts">
   // Your orders: what you bought and what you were given, newest first, with the state, the amount
   // paid and who a gift came from or went to. It lives in Account (one place). The reason staff
-  // give for a refund is theirs: it is never shown here.
+  // give for a refund is theirs: it is never shown here. A cart order lists its items under it.
   import { gql } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
   import Section from '$lib/components/Section.svelte';
@@ -14,7 +14,7 @@
   import { loader } from '$lib/tool/loader.svelte';
   import { appendUnique, pageToken } from '$lib/tool/paging';
   import LoadGate from '$lib/tool/LoadGate.svelte';
-  import { orderRow, orderStatusText, type OrderStatus } from './shop';
+  import { lineStatusText, orderRow, orderStatusText, price, type LineStatus, type OrderStatus } from './shop';
 
   const PER = 20;
   let more = $state<OrderFieldsFragment[]>([]);
@@ -69,6 +69,17 @@
               </span>
               <span class="amt ui-mono">{row(o).amount}</span>
               <span class="st" class:dim={o.status !== 'PAID'}>{orderStatusText(o.status as OrderStatus)}</span>
+              {#if o.cart && o.lines.length}
+                <ul class="lines" aria-label="In this order">
+                  {#each o.lines as l (l.id)}
+                    <li>
+                      <span class="ln"><bdi>{clean(l.itemName)}</bdi></span>
+                      <span class="la ui-mono">{price(l.amountCents, o.currency)}</span>
+                      <span class="ls">{lineStatusText(l.status as LineStatus)}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -85,7 +96,13 @@
 
 <style>
   .orders { margin: 0; padding: 0; list-style: none; }
-  .orders > li { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .orders > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  /* A cart order's lines, indented under it. */
+  .lines { flex: 0 0 100%; box-sizing: border-box; margin: 4px 0; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--border); display: grid; gap: 4px; }
+  .lines li { display: flex; align-items: baseline; gap: 12px; min-height: 0; padding: 0; border: 0; font-size: var(--t-small); }
+  .ln { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .la { flex: none; font-weight: 600; text-align: right; }
+  .ls { flex: none; min-width: 64px; text-align: right; font-size: var(--t-fine); color: var(--muted); }
   .what { display: grid; gap: 2px; flex: 1; min-width: 0; }
   .what strong { font-size: var(--t-ui); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta { font-size: var(--t-small); color: var(--muted); overflow-wrap: anywhere; }
@@ -94,7 +111,7 @@
   .dim { color: var(--dim); }
   .foot { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
   @media (max-width: 639.98px) {
-    .orders > li { flex-wrap: wrap; row-gap: 4px; }
+    .orders > li { row-gap: 4px; }
     .what { flex-basis: 100%; }
     .amt { margin-right: auto; text-align: left; }
   }

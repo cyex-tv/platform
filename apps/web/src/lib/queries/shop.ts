@@ -72,12 +72,39 @@ export const ORDER_FIELDS = graphql(`
     paidAt
     refundedAt
     failedAt
+    cart
+    lines {
+      id
+      itemId
+      itemName
+      amountCents
+      status
+      unfulfilledReason
+      refundReason
+      refundedAt
+    }
   }
 `);
 
 export const START_CHECKOUT = graphql(`
   mutation StartCheckout($itemId: String!, $recipient: RecipientInput, $idempotencyKey: String) {
     startCheckout(itemId: $itemId, recipient: $recipient, idempotencyKey: $idempotencyKey) {
+      order {
+        ...OrderFields
+      }
+      transactionId
+      checkoutUrl
+      clientToken
+      environment
+      provider
+    }
+  }
+`);
+
+/** Several items in one payment (the cart): the same answer as startCheckout. */
+export const START_CART_CHECKOUT = graphql(`
+  mutation StartCartCheckout($itemIds: [String!]!, $idempotencyKey: String) {
+    startCartCheckout(itemIds: $itemIds, idempotencyKey: $idempotencyKey) {
       order {
         ...OrderFields
       }
@@ -172,6 +199,18 @@ export const ADMIN_ORDERS = graphql(`
 export const REFUND_ORDER = graphql(`
   mutation RefundOrder($id: String!, $reason: String!) {
     refundOrder(id: $id, reason: $reason) {
+      ...OrderFields
+      provider
+      providerTransactionId
+      refundRejectedAt
+    }
+  }
+`);
+
+/** Refunds one line of a cart order (shop.refund). */
+export const REFUND_ORDER_LINE = graphql(`
+  mutation RefundOrderLine($orderId: String!, $lineId: String!, $reason: String!) {
+    refundOrderLine(orderId: $orderId, lineId: $lineId, reason: $reason) {
       ...OrderFields
       provider
       providerTransactionId

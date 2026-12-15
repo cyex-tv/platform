@@ -10,7 +10,8 @@
   // The address holds the state: ?item=<id> is the open item (to share, and to come back to after
   // signing in), ?kind= the filter. Under 1100px there is no panel: the item opens in a dialog and
   // the "how it works" panel follows the grid. Paying happens in the payment provider's window; CheckoutStatus
-  // shows the wait and the result above the grid.
+  // shows the wait and the result above the grid. The Cart button (title row) opens the cart sheet
+  // (CartDialog): items picked with the cart button on a card or in the item view, paid at once.
   import { tick } from 'svelte';
   import { goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
@@ -32,6 +33,8 @@
   import { flow } from '$lib/shop/checkout.svelte';
   import CheckoutStatus from '$lib/shop/CheckoutStatus.svelte';
   import GiftItemDialog from '$lib/shop/GiftItemDialog.svelte';
+  import CartDialog from '$lib/shop/CartDialog.svelte';
+  import { bindCart, cart } from '$lib/shop/cart.svelte';
   import ItemCard from '$lib/shop/ItemCard.svelte';
   import ItemDialog from '$lib/shop/ItemDialog.svelte';
   import ItemView from '$lib/shop/ItemView.svelte';
@@ -60,6 +63,11 @@
   $effect(() => {
     if (me) refresh();
   });
+  // The cart is kept per account on this device; signed out it is the guest's, taken over on sign-in.
+  $effect(() => {
+    if (session.known) bindCart(me?.id ?? null);
+  });
+  let cartDialog = $state<CartDialog>();
   $effect(() => {
     if (flow.phase === 'paid') refresh();
   });
@@ -217,9 +225,12 @@
     <header class="head">
       <div class="hcopy">
         <h1 class="title">Shop</h1>
-        <p class="line">Chat badges and name paints for Twitch and Kick. Buy for yourself or send as a gift.</p>
+        <p class="line">Chat badges and name paints for Twitch and Kick. Buy for yourself, fill a cart, or send as a gift.</p>
       </div>
       <nav class="hlinks" aria-label="Shop">
+        <button class="btn btn-s cartb" type="button" aria-haspopup="dialog" aria-label="Cart, {count(cart.ids.length)} {cart.ids.length === 1 ? 'item' : 'items'}" onclick={() => cartDialog?.open()}>
+          <Icon name="shopping-bag" size={15} />Cart<span class="cnt" class:some={cart.ids.length > 0}>{count(cart.ids.length)}</span>
+        </button>
         <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
         {#if me}<a class="btn btn-s" href="/me/settings/billing"><Icon name="list" size={15} />Your orders</a>{/if}
       </nav>
@@ -300,6 +311,7 @@
 
 <ItemDialog item={wide ? null : open} {name} signedIn={!!me} onclose={closed} />
 <GiftItemDialog meId={me?.id ?? null} />
+<CartDialog bind:this={cartDialog} {items} loaded={!failed} signedIn={!!me} onrefresh={refresh} />
 
 <style>
   p { margin: 0; }
@@ -314,6 +326,10 @@
   .line { max-width: 52ch; font-size: var(--t-ui); line-height: 1.55; color: var(--muted); text-wrap: pretty; }
   .hlinks { display: flex; flex-wrap: wrap; gap: 8px; }
   .hlinks .btn :global(svg) { color: var(--muted); }
+  /* The count sits in a box of its own width (two digits), so it changing never moves the buttons. */
+  .cnt { display: inline-block; min-width: 2ch; padding: 0 4px; border-radius: var(--radius-sm, 3px); text-align: center; font-family: var(--font-mono); font-size: var(--t-fine); font-weight: 600;
+    font-variant-numeric: tabular-nums; color: var(--dim); }
+  .cnt.some { background: var(--accent); color: var(--accent-ink); }
 
   /* The toolbar: one line, a hairline under it, flush with the sheet. */
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 48px; border-top: 1px solid var(--border); }
