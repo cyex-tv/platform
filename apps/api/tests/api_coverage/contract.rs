@@ -132,6 +132,16 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "no payment provider keys in tests; shop_flow covers checkout against stubs",
     ),
     (
+        "StartCartCheckout",
+        "checkout_unavailable",
+        "no payment provider keys in tests; shop_flow covers cart checkout against a Polar stub",
+    ),
+    (
+        "RefundOrderLine",
+        "not_found",
+        "the order here is a one-item order (no lines); shop_flow covers line refunds against a Polar stub",
+    ),
+    (
         "RefundOrder",
         "refund_unavailable",
         "no payment provider keys in tests; shop_flow covers refunds against stubs",
@@ -1246,6 +1256,8 @@ async fn every_site_operation() {
     )
     .await;
     c.op(fs, "StartCheckout", json!({ "itemId": item })).await;
+    c.op(fs, "StartCartCheckout", json!({ "itemIds": [item] }))
+        .await;
     c.op(
         fs,
         "StartCheckout",
@@ -1284,6 +1296,12 @@ async fn every_site_operation() {
         os,
         "OrderTopBuyers",
         json!({ "status": "PAID", "itemId": item, "limit": 5 }),
+    )
+    .await;
+    c.op(
+        os,
+        "RefundOrderLine",
+        json!({ "orderId": order, "lineId": order, "reason": "contract test" }),
     )
     .await;
     c.op(

@@ -2817,6 +2817,8 @@ struct FakePolar {
     db: Mutex<Option<sqlx::PgPool>>,
     /// Per revoke: whether the subscription's row was already committed as revoked.
     revoked_committed: Mutex<Vec<bool>>,
+    /// Products made through the API (a cart's, ADR 0073), with their price.
+    products: Mutex<std::collections::HashMap<String, i64>>,
 }
 
 async fn fake_polar() -> (String, Arc<FakePolar>) {
@@ -2872,9 +2874,14 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
         } else {
             format!("https://buy.polar.sh/polar_c_test{n}")
         };
+        // A checkout of a product made through the API costs that product's price.
+        let total = body["products"][0]
+            .as_str()
+            .and_then(|p| fake.products.lock().unwrap().get(p).copied())
+            .unwrap_or(499);
         let mut checkout = json!({
             "id": format!("checkout_test{n}"), "url": url, "status": "open",
-            "currency": currency, "total_amount": 499,
+            "currency": currency, "total_amount": total,
             "expires_at": (Utc::now() + Duration::days(1)).to_rfc3339()
         });
         // A checkout asked with a trial says so, unless Polar "gives no trial" (trial abuse).
@@ -2895,6 +2902,25 @@ async fn fake_polar() -> (String, Arc<FakePolar>) {
                  h: HeaderMap,
                  axum::Json(b): axum::Json<Value>| async move {
                     answer(&f, &h, "/v1/checkouts/", b).await
+                },
+            ),
+        )
+        .route(
+            "/v1/products/",
+            post(
+                |State(f): State<Arc<FakePolar>>, axum::Json(b): axum::Json<Value>| async move {
+                    let n = f.next.fetch_add(1, Ordering::SeqCst);
+                    let id = format!("c0000000-0000-4000-8000-{n:012}");
+                    let price = b["prices"][0]["price_amount"].as_i64().unwrap_or(0);
+                    f.products.lock().unwrap().insert(id.clone(), price);
+                    f.calls
+                        .lock()
+                        .unwrap()
+                        .push(("/v1/products/".to_owned(), b.clone()));
+                    (
+                        StatusCode::CREATED,
+                        axum::Json(json!({ "id": id, "name": b["name"], "prices": b["prices"] })),
+                    )
                 },
             ),
         )
@@ -6701,5 +6727,434 @@ async fn a_no_renew_code_trial_is_cancelled_even_when_the_code_gave_nothing() {
     assert_eq!(jobs[0]["polar_subscription_id"], "sub_s1");
     assert_eq!(jobs[0]["action"], "cancel");
     assert_eq!(jobs[0]["reason"], "trial_no_renew");
+    w.db.close().await;
+}
+
+// The cart (ADR 0073): several items, one order with a line each, one Polar product for the
+// total.
+
+const CART: &str = "mutation($ids: [String!]!) {
+    startCartCheckout(itemIds: $ids) {
+        transactionId checkoutUrl provider
+        order { id status cart amountCents currency itemName lines { id itemId itemName amountCents status } }
+    }
+}";
+const CART_ORDER: &str = "query($id: String!) {
+    order(id: $id) { id status cart lines { id itemId status amountCents unfulfilledReason refundReason refundedAt } }
+}";
+const REFUND_LINE: &str = "mutation($order: String!, $line: String!) {
+    refundOrderLine(orderId: $order, lineId: $line, reason: \"asked by the buyer\") {
+        id status lines { id status refundReason }
+    }
+}";
+
+/// An `order.paid` payload for a cart's checkout, of the cart's own product.
+fn cart_paid(checkout: &str, order: &str, product: &str, paid_as: &str, total: i64) -> Value {
+    let mut data = polar_order(checkout, order, paid_as, total);
+    data["product_id"] = json!(product);
+    data
+}
+
+impl World {
+    /// Three items on sale (two badges and a paint), each 4,99 EUR.
+    async fn three_items(&self, owner: &User) -> (Vec<Value>, Vec<String>) {
+        let a = self.badge("Gold").await;
+        let b = self.badge("Silver").await;
+        let c = self.paint("Dusk").await;
+        let items = vec![
+            self.item(owner, bundle_input("Gold", &[&a], &[])).await,
+            self.item(owner, bundle_input("Silver", &[&b], &[])).await,
+            self.item(owner, bundle_input("Dusk", &[], &[&c])).await,
+        ];
+        (items, vec![a, b, c])
+    }
+
+    async fn cart(&self, by: &User, items: &[&Value]) -> Value {
+        let ids: Vec<&Value> = items.iter().map(|i| &i["id"]).collect();
+        self.gql(Some(by), CART, json!({ "ids": ids })).await
+    }
+
+    /// The product the last cart checkout made.
+    fn cart_product(&self) -> String {
+        self.polar
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|(p, _)| p == "/v1/checkouts/")
+            .map(|(_, b)| b["products"][0].as_str().unwrap().to_owned())
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_cart_is_one_polar_product_for_its_total_and_paid_once() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1201").await;
+    let (items, _) = w.three_items(&owner).await;
+    let r = w.cart(&buyer, &[&items[0], &items[1], &items[2]]).await;
+    assert!(r["errors"].is_null(), "{r}");
+    let c = &r["data"]["startCartCheckout"];
+    assert_eq!(c["provider"], "polar");
+    let order = c["order"]["id"].as_str().unwrap().to_owned();
+    let txn = c["transactionId"].as_str().unwrap().to_owned();
+    assert_eq!(c["order"]["cart"], true);
+    assert_eq!(c["order"]["amountCents"], 1497);
+    assert_eq!(c["order"]["itemName"], "Gold + 2 more");
+    let lines = c["order"]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0]["itemId"], items[0]["id"]);
+    assert!(
+        lines
+            .iter()
+            .all(|l| l["status"] == "PENDING" && l["amountCents"] == 499)
+    );
+    // One private, one-time product at the total, and a checkout of it tagged with the order.
+    let made = w.polar_calls("/v1/products/").await;
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0]["visibility"], "private");
+    assert!(made[0]["recurring_interval"].is_null());
+    assert_eq!(made[0]["prices"][0]["price_amount"], 1497);
+    assert_eq!(made[0]["prices"][0]["price_currency"], "eur");
+    assert_eq!(made[0]["metadata"]["cyex_tv_order_id"], order.as_str());
+    let product = w.cart_product();
+    let checkouts = w.polar_calls("/v1/checkouts/").await;
+    assert_eq!(checkouts[0]["metadata"]["cyex_tv_order_id"], order.as_str());
+    // The same cart again hands out the same checkout, without a new product.
+    let again = w.cart(&buyer, &[&items[0], &items[1], &items[2]]).await;
+    assert_eq!(
+        again["data"]["startCartCheckout"]["transactionId"],
+        txn.as_str()
+    );
+    assert_eq!(w.polar_calls("/v1/products/").await.len(), 1);
+
+    // Paid less than the total: nothing is given.
+    let short = cart_paid(&txn, &order, &product, "polar_cart_1", 999);
+    assert_eq!(
+        w.polar_hook("cart_m1", "order.paid", short).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "pending");
+    assert_eq!(w.audit_count("shop.order_mismatch").await, 1);
+    // Paid (tax on top): every line is given, once.
+    let paid = cart_paid(&txn, &order, &product, "polar_cart_1", 1781);
+    assert_eq!(
+        w.polar_hook("cart_1", "order.paid", paid.clone()).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "paid");
+    assert_eq!(w.owned(buyer.id).await.len(), 3);
+    // Delivered again, and again under a new event: nothing doubles.
+    assert_eq!(
+        w.polar_hook("cart_1", "order.paid", paid.clone()).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        w.polar_hook("cart_2", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.owned(buyer.id).await.len(), 3);
+    assert_eq!(w.audit_count("shop.order_paid").await, 1);
+    let r = w
+        .gql(Some(&buyer), CART_ORDER, json!({ "id": order }))
+        .await;
+    let o = &r["data"]["order"];
+    assert_eq!(o["status"], "PAID", "{r}");
+    assert!(
+        o["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["status"] == "GRANTED")
+    );
+    // The buyer's own list shows it with its lines.
+    let mine = w
+        .gql(
+            Some(&buyer),
+            "{ myOrders { items { cart lines { itemName } } } }",
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        mine["data"]["myOrders"]["items"][0]["lines"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    // The items' stock counts the lines.
+    let mut conn = w.db.conn().await;
+    let id = ids::from_text(items[1]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(shop::sold(&mut conn, id).await.unwrap(), 1);
+    // Past checkout, its product is due for archiving.
+    assert_eq!(shop::to_archive(&mut conn, 10).await.unwrap().len(), 1);
+    drop(conn);
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_cart_line_refund_takes_back_only_that_line() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1211").await;
+    let staff = w.staff("1212", &["shop.refund", "shop.orders"]).await;
+    let (items, cosmetics) = w.three_items(&owner).await;
+    let r = w.cart(&buyer, &[&items[0], &items[1], &items[2]]).await;
+    let c = &r["data"]["startCartCheckout"];
+    let order = c["order"]["id"].as_str().unwrap().to_owned();
+    let txn = c["transactionId"].as_str().unwrap().to_owned();
+    let first = c["order"]["lines"][0]["id"].as_str().unwrap().to_owned();
+    let product = w.cart_product();
+    let paid = cart_paid(&txn, &order, &product, "polar_cart_2", 1781);
+    assert_eq!(
+        w.polar_hook("cl_1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.owned(buyer.id).await.len(), 3);
+
+    // The buyer can't refund; staff refund one line through Polar, for that line's price.
+    let r = w
+        .gql(
+            Some(&buyer),
+            REFUND_LINE,
+            json!({ "order": order, "line": first }),
+        )
+        .await;
+    assert_eq!(code(&r), "forbidden", "{r}");
+    let r = w
+        .gql(
+            Some(&staff),
+            REFUND_LINE,
+            json!({ "order": order, "line": first }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let o = &r["data"]["refundOrderLine"];
+    assert_eq!(o["status"], "PAID");
+    assert_eq!(o["lines"][0]["status"], "REFUNDED");
+    assert_eq!(o["lines"][0]["refundReason"], "asked by the buyer");
+    assert_eq!(o["lines"][1]["status"], "GRANTED");
+    let refunds = w.polar_calls("/v1/refunds/").await;
+    assert_eq!(refunds.len(), 1);
+    assert_eq!(refunds[0]["order_id"], "polar_cart_2");
+    assert_eq!(refunds[0]["amount"], 499);
+    let mut left = vec![cosmetics[1].clone(), cosmetics[2].clone()];
+    left.sort();
+    assert_eq!(w.owned(buyer.id).await, left);
+    // Again: refused, nothing sent.
+    let r = w
+        .gql(
+            Some(&staff),
+            REFUND_LINE,
+            json!({ "order": order, "line": first }),
+        )
+        .await;
+    assert_eq!(code(&r), "already_refunded", "{r}");
+    assert_eq!(w.polar_calls("/v1/refunds/").await.len(), 1);
+
+    // Polar's partial refund events change nothing more.
+    let partial = json!({ "id": "polar_cart_2", "status": "partially_refunded", "checkout_id": txn,
+        "total_amount": 1781, "refunded_amount": 594 });
+    assert_eq!(
+        w.polar_hook("cl_2", "order.refunded", partial).await,
+        StatusCode::OK
+    );
+    let refund = json!({ "id": "refund_x", "status": "succeeded", "order_id": "polar_cart_2", "amount": 594 });
+    assert_eq!(
+        w.polar_hook("cl_3", "refund.updated", refund).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.owned(buyer.id).await, left);
+    assert_eq!(w.status(&order).await, "paid");
+
+    // The whole order: the rest is refunded, everything taken back.
+    let r = w.gql(Some(&staff), REFUND, json!({ "id": order })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(r["data"]["refundOrder"]["status"], "REFUNDED");
+    assert!(w.owned(buyer.id).await.is_empty());
+    let r = w
+        .gql(Some(&staff), CART_ORDER, json!({ "id": order }))
+        .await;
+    assert!(
+        r["data"]["order"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["status"] == "REFUNDED")
+    );
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_cart_line_that_gives_nothing_is_left_for_staff() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1221").await;
+    let (items, cosmetics) = w.three_items(&owner).await;
+    let r = w.cart(&buyer, &[&items[0], &items[1]]).await;
+    let c = &r["data"]["startCartCheckout"];
+    let order = c["order"]["id"].as_str().unwrap().to_owned();
+    let txn = c["transactionId"].as_str().unwrap().to_owned();
+    let product = w.cart_product();
+    // Between checkout and payment, the buyer got the second item's badge some other way.
+    let mut conn = w.db.conn().await;
+    sqlx::query(
+        "INSERT INTO badge_entitlements (account_id, badge_id, source, reason) VALUES ($1, $2, 'grant', 'test')",
+    )
+    .bind(buyer.id)
+    .bind(ids::from_text(&cosmetics[1]).unwrap())
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let paid = cart_paid(&txn, &order, &product, "polar_cart_3", 1188);
+    assert_eq!(
+        w.polar_hook("cu_1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "paid");
+    let staff = w.staff("1222", &["shop.orders"]).await;
+    let r = w
+        .gql(Some(&staff), CART_ORDER, json!({ "id": order }))
+        .await;
+    let lines = &r["data"]["order"]["lines"];
+    assert_eq!(lines[0]["status"], "GRANTED", "{r}");
+    assert_eq!(lines[1]["status"], "UNFULFILLED");
+    assert_eq!(lines[1]["unfulfilledReason"], "owned_already");
+    assert_eq!(w.audit_count("shop.order_line_unfulfilled").await, 1);
+    // The buyer doesn't see staff reasons.
+    let r = w
+        .gql(Some(&buyer), CART_ORDER, json!({ "id": order }))
+        .await;
+    assert!(r["data"]["order"]["lines"][1]["unfulfilledReason"].is_null());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn carts_refuse_what_cant_be_sold_together() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1231").await;
+    let other = w.user("1232").await;
+    let (items, cosmetics) = w.three_items(&owner).await;
+    // Empty, too many, twice the same.
+    let r = w.gql(Some(&buyer), CART, json!({ "ids": [] })).await;
+    assert_eq!(code(&r), "cart_empty", "{r}");
+    let many: Vec<String> = (0..26).map(|_| ids::to_text(ids::new_id())).collect();
+    let r = w.gql(Some(&buyer), CART, json!({ "ids": many })).await;
+    assert_eq!(code(&r), "cart_too_large", "{r}");
+    let r = w.cart(&buyer, &[&items[0], &items[0]]).await;
+    assert_eq!(code(&r), "cart_duplicate", "{r}");
+    // Another currency.
+    let d = w.badge("Dollar").await;
+    let mut usd = bundle_input("Dollar", &[&d], &[]);
+    usd["currency"] = json!("USD");
+    let usd = w.item(&owner, usd).await;
+    let r = w.cart(&buyer, &[&items[0], &usd]).await;
+    assert_eq!(code(&r), "cart_mixed_currency", "{r}");
+    // Not on sale.
+    let h = w.badge("Hidden").await;
+    let mut hidden = bundle_input("Hidden", &[&h], &[]);
+    hidden["visible"] = json!(false);
+    let hidden = w.item(&owner, hidden).await;
+    let r = w.cart(&buyer, &[&items[0], &hidden]).await;
+    assert_eq!(code(&r), "item_unavailable", "{r}");
+    assert!(
+        r["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Hidden")
+    );
+    // Sold out: the last copy is held by another buyer's checkout.
+    let l = w.badge("Last").await;
+    let mut last = bundle_input("Last", &[&l], &[]);
+    last["stockLimit"] = json!(1);
+    let last = w.item(&owner, last).await;
+    w.checkout(&other, &last, None).await;
+    let r = w.cart(&buyer, &[&items[0], &last]).await;
+    assert_eq!(code(&r), "sold_out", "{r}");
+    assert!(r["errors"][0]["message"].as_str().unwrap().contains("Last"));
+    // Owned already.
+    let mut conn = w.db.conn().await;
+    sqlx::query(
+        "INSERT INTO badge_entitlements (account_id, badge_id, source, reason) VALUES ($1, $2, 'grant', 'test')",
+    )
+    .bind(buyer.id)
+    .bind(ids::from_text(&cosmetics[0]).unwrap())
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
+    let r = w.cart(&buyer, &[&items[0], &items[1]]).await;
+    assert_eq!(code(&r), "already_owned", "{r}");
+    assert!(r["errors"][0]["message"].as_str().unwrap().contains("Gold"));
+    // "All cosmetics" owns everything: no cart, and no one-item checkout either.
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE accounts SET all_cosmetics_at = now() WHERE id = $1")
+        .bind(other.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let r = w.cart(&other, &[&items[1]]).await;
+    assert_eq!(code(&r), "already_owned", "{r}");
+    let r = w
+        .gql(Some(&other), CHECKOUT, json!({ "itemId": items[2]["id"] }))
+        .await;
+    assert_eq!(code(&r), "already_owned", "{r}");
+    // Nothing reached Polar's products, and signed out is refused.
+    assert!(w.polar_calls("/v1/products/").await.is_empty());
+    let r = w.gql(None, CART, json!({ "ids": [items[1]["id"]] })).await;
+    assert_eq!(code(&r), "signed_out", "{r}");
+    w.db.close().await;
+
+    // Carts need Polar as the provider.
+    let Some(w) = World::with(true, false, PaymentProvider::Paddle).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1233").await;
+    let (items, _) = w.three_items(&owner).await;
+    let r = w.cart(&buyer, &[&items[0]]).await;
+    assert_eq!(code(&r), "checkout_unavailable", "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_new_cart_replaces_the_pending_one() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1241").await;
+    let (items, _) = w.three_items(&owner).await;
+    let first = w.cart(&buyer, &[&items[0], &items[1]]).await;
+    let first_order = first["data"]["startCartCheckout"]["order"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let second = w.cart(&buyer, &[&items[0], &items[2]]).await;
+    assert!(second["errors"].is_null(), "{second}");
+    assert_ne!(
+        second["data"]["startCartCheckout"]["order"]["id"]
+            .as_str()
+            .unwrap(),
+        first_order
+    );
+    assert_eq!(w.status(&first_order).await, "failed");
+    assert_eq!(w.polar_calls("/v1/products/").await.len(), 2);
+    // A one-item order of a cart's item is still its own pending order.
+    let (_, single) = w.checkout(&buyer, &items[0], None).await;
+    assert_ne!(single, first_order);
     w.db.close().await;
 }

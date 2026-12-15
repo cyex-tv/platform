@@ -3400,6 +3400,10 @@
           "bad_item",
           "item_unavailable",
           "sold_out",
+          "cart_empty",
+          "cart_too_large",
+          "cart_duplicate",
+          "cart_mixed_currency",
           "already_owned",
           "bad_price",
           "bad_price_id",
@@ -4433,6 +4437,30 @@
             "group": "Shop",
             "meaning": "The item is sold out.",
             "when": "Purchasing an item with no remaining stock."
+          },
+          {
+            "code": "cart_empty",
+            "group": "Shop",
+            "meaning": "The cart is empty.",
+            "when": "A cart checkout with no items."
+          },
+          {
+            "code": "cart_too_large",
+            "group": "Shop",
+            "meaning": "The cart holds too many items.",
+            "when": "A cart checkout with more than 25 items."
+          },
+          {
+            "code": "cart_duplicate",
+            "group": "Shop",
+            "meaning": "An item is in the cart more than once.",
+            "when": "A cart checkout that names the same item twice."
+          },
+          {
+            "code": "cart_mixed_currency",
+            "group": "Shop",
+            "meaning": "The cart mixes currencies.",
+            "when": "A cart checkout with items priced in different currencies."
           },
           {
             "code": "already_owned",

@@ -24,6 +24,7 @@ use crate::state::AppState;
 /// The operations that take a key; each has its own key space.
 pub mod op {
     pub const START_CHECKOUT: &str = "startCheckout";
+    pub const START_CART_CHECKOUT: &str = "startCartCheckout";
     pub const REDEEM_CODE: &str = "redeemCode";
     pub const APPROVE_EMOTE: &str = "approveEmote";
     pub const REVIEW_EMOTES: &str = "reviewEmotes";

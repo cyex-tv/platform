@@ -58,3 +58,7 @@ ADR 0016 sells the shop through cyex.tv's own Paddle account. The owner wants Po
 - **Plans:** a yearly product (`CYEX_TV_POLAR_SUBSCRIPTION_YEARLY_PRODUCT_ID`) beside the monthly one; `polar_subscriptions` keeps each subscription's `plan` and `product_id`. An order of either plan's product, or of the row's own product, is granted (a plan switch in Polar's portal is no longer a `shop.subscription_mismatch`).
 - **Period length** replaces "ending at Polar's `current_period_end` (a month when that is missing or odd)": a period lasts Polar's billing period (1 to 400 days), else 30 or 365 days by plan, and never ends before Polar's period end unless that is more than 400 days away. A renewal queued behind gifted time keeps its full length.
 - **Gifts:** one-time gift products and their checkouts, webhooks and staff refunds are ADR 0053. The webhook looks a checkout up as a gift's first; checkout IDs are unique, so nothing of a subscription or shop order changes. The access token gains `products:read` for prices.
+
+## Amendment 2026/12/15: carts (ADR 0073)
+
+- A cart checkout makes a one-off private Polar product for the cart's total and archives it once the order is past checkout: the access token gains `products:write`. Paying, matching and refunding follow this ADR; a single cart item is refunded by amount.

@@ -147,6 +147,48 @@ pub struct Order {
     /// When Paddle rejected this order's refund after the cosmetics were taken back (RFC 3339):
     /// look at it by hand. Only for holders of `shop.orders`.
     pub refund_rejected_at: Option<String>,
+    /// A cart order (ADR 0073): several items paid at once, listed in `lines`. `itemId` and
+    /// `itemName` are then its first item and a summary.
+    #[serde(default)]
+    pub cart: bool,
+    /// The items of a cart order, in the order they were added; empty for a one-item order.
+    #[serde(default)]
+    pub lines: Vec<OrderLine>,
+}
+
+/// Where one item of a cart order stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum OrderLineStatus {
+    /// The order isn't paid yet (or failed).
+    Pending,
+    /// Paid; its cosmetics were given. Also while a staff refund of it is being sent.
+    Granted,
+    /// Paid, but nothing could be given (its cosmetics are gone, or were owned by then): staff
+    /// refund it.
+    Unfulfilled,
+    /// Refunded; its cosmetics were taken back.
+    Refunded,
+}
+
+/// One item of a cart order, at its price when the checkout started.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct OrderLine {
+    pub id: String,
+    pub item_id: String,
+    /// The item's name when it was bought.
+    pub item_name: String,
+    /// The item's price when the checkout started, in cents (before tax).
+    pub amount_cents: u32,
+    pub status: OrderLineStatus,
+    /// Why it couldn't be given (`item_empty`, `owned_already`, `recipient_gone`). Only for
+    /// holders of `shop.orders`.
+    pub unfulfilled_reason: Option<String>,
+    /// Staff note. Only for holders of `shop.orders`.
+    pub refund_reason: Option<String>,
+    pub refunded_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
