@@ -13,19 +13,23 @@
     heading?: Snippet;
     children?: Snippet;
     actions?: Snippet;
+    /** Its own mark in place of the default icon (a page's own illustration, e.g. the shop's payment states). */
+    mark?: Snippet;
     bare?: boolean;
     /** 1: the title is the page's h1 (a not-found or error page). */
     level?: 1 | 2;
     /** Overrides the role the kind implies (a not-found page is a status, not an alert). */
     role?: 'status' | 'alert' | null;
   };
-  let { kind = 'empty', title, heading, children, actions, bare = false, level = 2, role: own }: Props = $props();
+  let { kind = 'empty', title, heading, children, actions, mark, bare = false, level = 2, role: own }: Props = $props();
   const role = $derived(own !== undefined ? (own ?? undefined) : kind === 'error' ? 'alert' : kind === 'loading' ? 'status' : undefined);
   const tag = $derived(kind === 'loading' ? 'p' : level === 1 ? 'h1' : 'h2');
 </script>
 
 <div class="state" class:bare class:whole={level === 1} {role} aria-busy={kind === 'loading' ? 'true' : undefined}>
-  {#if kind === 'loading'}
+  {#if mark}
+    {@render mark()}
+  {:else if kind === 'loading'}
     <span class="ui-spinner" aria-hidden="true"></span>
   {:else if kind === 'error'}
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5v.01" /></svg>

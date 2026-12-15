@@ -24,7 +24,7 @@ vi.mock('./polar', () => ({
 }));
 
 import { safeCheckoutUrl } from './shop';
-import { buy, checkAgain, dismiss, flow } from './checkout.svelte';
+import { buy, checkAgain, dismiss, flow, resume } from './checkout.svelte';
 
 const order = (status: string) => ({ id: 'o1', status, itemId: 'i', itemName: 'Item', gift: false });
 const started = (extra: object = {}) => ({
@@ -209,5 +209,40 @@ describe('idempotency keys', () => {
     dismiss();
     await buy({ ...purchase, gift: { platform: 'TWITCH', login: 'friend' } }); // another recipient
     expect(keys[3]).not.toBe(keys[2]);
+  });
+});
+describe('a purchase picked up after a reload', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    vi.useFakeTimers();
+    gql.mockReset();
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+    sessionStorage.setItem('cyex-shop-order', 'o1');
+  });
+  afterEach(() => {
+    dismiss();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('stops waiting on an unpaid order within seconds, and never blocks a new checkout', async () => {
+    gql.mockImplementation(async (q: string) => (q === 'START' ? started({ clientToken: null }) : { order: order('PENDING') }));
+    await resume();
+    expect(flow.phase).toBe('confirming');
+    // Nobody is paying in a window here: a new purchase goes ahead instead of "payment in progress".
+    expect(await buy({ itemId: 'j', itemName: 'Other', gift: null, to: null })).toBeNull();
+    dismiss();
+    sessionStorage.setItem('cyex-shop-order', 'o1');
+    await resume();
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(flow.phase).toBe('stalled');
+  });
+
+  it('still reaches paid when the payment lands', async () => {
+    gql.mockImplementation(async () => ({ order: order('PENDING') }));
+    await resume();
+    gql.mockImplementation(async () => ({ order: order('PAID') }));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(flow.phase).toBe('paid');
   });
 });
