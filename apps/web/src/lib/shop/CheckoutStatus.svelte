@@ -111,7 +111,7 @@
     display: grid; padding: 0 16px; background: var(--elevated); border: 1px solid var(--border-strong); border-radius: 3px;
     box-shadow: var(--shadow-pop); animation: status-in .2s var(--ease, ease-out); }
   @keyframes status-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
-  @media (max-width: 520px) { .status { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); } }
+  @media (max-width: 639.98px) { .status { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); } }
   @media (prefers-reduced-motion: reduce) { .status { animation: none; } }
   .label { display: flex; align-items: center; min-height: 40px; margin: 0; font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em;
     text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--border); }
