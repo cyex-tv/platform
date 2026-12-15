@@ -84,11 +84,18 @@
 {/if}
 
 <style>
-  /* Flat, like every section now: an uppercase label, hairlines above and below, no box. */
-  .status { display: grid; margin-bottom: 24px; border-block: 1px solid var(--border); }
+  /* A floating panel over the page (bottom right; full width on phones), so the shop doesn't move
+     when a payment starts, closes or finishes. Below dialogs and the payment window, above the page. */
+  .status { position: fixed; z-index: var(--z-pop); right: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    width: min(400px, calc(100vw - 32px)); max-height: calc(100dvh - 120px); overflow-y: auto; overscroll-behavior: contain;
+    display: grid; padding: 0 16px; background: var(--elevated); border: 1px solid var(--border-strong); border-radius: 3px;
+    box-shadow: var(--shadow-pop); animation: status-in .2s var(--ease, ease-out); }
+  @keyframes status-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+  @media (max-width: 520px) { .status { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); } }
+  @media (prefers-reduced-motion: reduce) { .status { animation: none; } }
   .label { display: flex; align-items: center; min-height: 40px; margin: 0; font-size: var(--t-label, 11px); font-weight: 600; letter-spacing: .06em;
     text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--border); }
-  .status :global(.state.bare) { justify-items: start; text-align: left; padding: 20px 0; }
+  .status :global(.state.bare) { justify-items: start; text-align: left; padding: 14px 0 16px; }
   .lines { margin: 12px 0 0; display: grid; width: min(420px, 100%); border-top: 1px solid var(--border); text-align: left; }
   .lines .ln { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--t-small); }
   .lines .nm { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
