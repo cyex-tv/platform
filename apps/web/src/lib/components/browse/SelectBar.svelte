@@ -79,7 +79,7 @@
   <div class="acts">
     {#if !run && ids.length < Math.min(shown, CAP)}<button class="link" type="button" onclick={onall}>Select all shown</button>{/if}
     {#if ids.length && !run}<button class="link" type="button" onclick={onclear}>Clear</button>{/if}
-    <button class="link" type="button" onclick={onexit} disabled={!!run}>Done</button>
+    <button class="link" type="button" onclick={onexit} disabled={!!run}>Cancel</button>
     {#if !session.me && session.known}
       <a class="btn btn-s btn-primary" href={signin}>Sign in to add</a>
     {:else if session.me && addTarget.sets && !set}

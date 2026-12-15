@@ -5,9 +5,13 @@ const one = [{ platform: 'TWITCH' }];
 const two = [{ platform: 'TWITCH' }, { platform: 'KICK' }];
 
 describe('settings', () => {
-  it('lists Appearance, Profile picture, Notifications, Hidden and Billing (Account and Editors are on the profile), the current one marked', () => {
+  it('has Account as a Settings tab, current on its own address', () => {
+    expect(settingsTabs('/me/settings/account').filter((r) => r.current).map((r) => r.label)).toEqual(['Account']);
+    expect(settingsTabs('').find((r) => r.label === 'Account')?.href).toBe('/me/settings/account');
+  });
+  it('lists Appearance, Profile picture, Account, Notifications, Hidden and Billing (Editors is on the profile), the current one marked', () => {
     const rows = settingsTabs('/me/settings/hidden');
-    expect(rows.map((r) => r.label)).toEqual(['Appearance', 'Profile picture', 'Notifications', 'Hidden', 'Billing']);
+    expect(rows.map((r) => r.label)).toEqual(['Appearance', 'Profile picture', 'Account', 'Notifications', 'Hidden', 'Billing']);
     expect(rows.filter((r) => r.current).map((r) => r.label)).toEqual(['Hidden']);
   });
   it('marks a tab current for itself and its sub-pages, and none for /me/settings (it redirects)', () => {
@@ -15,9 +19,9 @@ describe('settings', () => {
     expect(settingsTabs('/me/settings/billing').filter((r) => r.current).map((r) => r.label)).toEqual(['Billing']);
     expect(settingsTabs('/me/settings/billing/x').filter((r) => r.current).map((r) => r.label)).toEqual(['Billing']);
   });
-  it('sends the old Account and Editors addresses to the profile tabs, the hash kept', () => {
-    expect(movedToProfile('/me/settings/account', 'a1')).toBe('/users/a1/account');
-    expect(movedToProfile('/me/account', 'a1', '#conn-h')).toBe('/users/a1/account#conn-h');
+  it('sends the old Editors address to the profile tab, the hash kept', () => {
+    expect(movedToProfile('/me/settings/account', 'a1')).toBeNull();
+    expect(movedToProfile('/me/account', 'a1', '#conn-h')).toBeNull();
     expect(movedToProfile('/me/editors', 'a1')).toBe('/users/a1/editors');
     expect(movedToProfile('/me/editors/', 'a 1')).toBe('/users/a%201/editors');
     // Notifications is a profile tab too: its filter and pick come along, nothing else does.
@@ -29,7 +33,7 @@ describe('settings', () => {
   it('knows which pages are Settings', () => {
     expect(isSettingsPath('/me/account')).toBe(false);
     expect(isSettingsPath('/me/editors')).toBe(false);
-    expect(isSettingsPath('/me/settings/account')).toBe(false);
+    expect(isSettingsPath('/me/settings/account')).toBe(true);
     expect(isSettingsPath('/me/settings')).toBe(true);
     expect(isSettingsPath('/me/settings/billing')).toBe(true);
     expect(isSettingsPath('/me/sets')).toBe(false);

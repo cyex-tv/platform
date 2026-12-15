@@ -1,17 +1,21 @@
 // Settings (opened from the account menu, like 7TV's): the profile's head and tab row, with the
-// tabs Appearance / Profile picture / Notifications / Hidden / Billing. Account and Editors moved to your profile (owner rule, 2026/11/22: owner-only
-// tabs /account and /editors); their old addresses (/me/settings/account, /me/account,
-// /me/editors) open those tabs (movedToProfile), and so does /me/notifications (/notifications). Pure, so it is tested.
+// tabs Appearance / Profile picture / Account / Notifications / Hidden / Billing. Account is a
+// Settings tab again (owner rule, 2026/12/15; the old /me/account and the profile's /account tab
+// open it). Editors live on your profile (owner rule, 2026/11/22: an owner-only tab /editors); the old
+// /me/editors opens it (movedToProfile), and so does /me/notifications (/notifications). Pure, so it is tested.
 import { markCurrent, type RailItem } from '$lib/shell/rail';
 import { sectionHref } from '$lib/profile/rows';
 
 export const SETTINGS = '/me/settings';
 /** Settings → Profile picture (owner rule 2026/12/04: in Settings, not a tab on the profile). */
 export const PICTURE = `${SETTINGS}/picture`;
+/** Settings → Account: the name you go by, connections, sessions, API token and keys, your data. */
+export const ACCOUNT = `${SETTINGS}/account`;
 
 const ROWS = [
   { href: `${SETTINGS}/appearance`, label: 'Appearance', icon: 'sun' },
   { href: PICTURE, label: 'Profile picture', icon: 'image' },
+  { href: ACCOUNT, label: 'Account', icon: 'user' },
   { href: `${SETTINGS}/notifications`, label: 'Notifications', icon: 'bell' },
   { href: `${SETTINGS}/hidden`, label: 'Hidden', icon: 'eye-off' },
   { href: `${SETTINGS}/billing`, label: 'Billing', icon: 'shopping-bag' },
@@ -20,9 +24,7 @@ const ROWS = [
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
 /** The old addresses of what is now on your profile, and the tab each opens. */
-const MOVED: { base: string; tab: 'account' | 'editors' | 'notifications' }[] = [
-  { base: `${SETTINGS}/account`, tab: 'account' },
-  { base: '/me/account', tab: 'account' },
+const MOVED: { base: string; tab: 'editors' | 'notifications' }[] = [
   { base: '/me/editors', tab: 'editors' },
   { base: '/me/notifications', tab: 'notifications' },
 ];

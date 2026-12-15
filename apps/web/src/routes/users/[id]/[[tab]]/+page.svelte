@@ -104,7 +104,7 @@
   let swapper = $state<SwapSetDialog>();
   const swap = (p?: string) => swapper?.open(p === 'KICK' ? 'KICK' : p === 'TWITCH' ? 'TWITCH' : chan?.platform);
 
-  const TITLE: Record<SectionKey, string> = { overview: 'Overview', uploads: 'Uploaded emotes', standing: 'Upload standing', active: 'Active emotes', sets: 'Emote sets', cosmetics: 'Cosmetics', activity: 'Activity', notifications: 'Notifications', account: 'Account', editors: 'Editors' };
+  const TITLE: Record<SectionKey, string> = { overview: 'Overview', uploads: 'Uploaded emotes', standing: 'Upload standing', active: 'Active emotes', sets: 'Emote sets', cosmetics: 'Cosmetics', activity: 'Activity', notifications: 'Notifications', editors: 'Editors' };
 
   // The section tabs: the profile's public rows, the off-row section you are on, and the owner's own tabs.
   const tabList = $derived(
@@ -286,7 +286,7 @@
         {#key data.id}<Lazy accountId={data.id} {name} seed={data.look} />{/key}
       {:else if Lazy && lazyKey === 'staffEditors'}
         {#key data.id}<Lazy accountId={data.id} name={name} canManage={!!relation.staff?.editors} />{/key}
-      {:else if Lazy && (lazyKey === 'account' || lazyKey === 'editors' || lazyKey === 'notifications')}
+      {:else if Lazy && (lazyKey === 'editors' || lazyKey === 'notifications')}
         <Lazy />
       {:else if Lazy && lazyKey === 'activity'}
         {#key data.id}<Lazy accountId={data.id} name={data.creator.displayName} full={relation.mine || !!session.me?.permissions.includes('users.view')} />{/key}

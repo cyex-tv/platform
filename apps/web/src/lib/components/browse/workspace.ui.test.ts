@@ -254,13 +254,21 @@ describe('the tile menu', () => {
     expect(lastToast()?.text).toBe('Added fernYawn to nora_byte · Hype.');
   });
 
-  it('offers Remove from each other set that holds the emote', async () => {
+  it('has one quick remove row, for the active set only; other sets sit under "Add to…"', async () => {
     const user = userEvent.setup();
     await workspace(2, ['Hype']);
+    // peaPaws is in Main (the active set) and in nora_byte · Hype.
     await fireEvent.contextMenu(tile('peaPaws').querySelector('.tile')!, { clientX: 40, clientY: 40 });
     const menu = await screen.findByRole('menu');
-    await user.click(within(menu).getByRole('menuitem', { name: /Remove from nora_byte · Hype/ }));
-    await waitFor(() => expect(calls).toEqual([{ op: 'remove', setId: 'N0', emoteId: 'E2', name: 'peaPaws' }]));
+    const rows = within(menu).getAllByRole('menuitem').map((i) => i.textContent?.replace(/\s+/g, ' ').trim() ?? '');
+    expect(rows.filter((r) => /^(Add|Remove)\b.* (to|from) /.test(r) && !/Add to…/.test(r))).toHaveLength(1);
+    expect(within(menu).queryByRole('menuitem', { name: /nora_byte · Hype/ })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Hide for me' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Open' })).toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: 'Open in new tab' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Copy link' })).toBeTruthy();
+    await user.click(within(menu).getByRole('menuitem', { name: /Add to…/ }));
+    expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Hype/ })).toBeTruthy();
   });
 
   it('opens "Add to…" with the right arrow and comes back with the left', async () => {

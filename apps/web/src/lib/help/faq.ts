@@ -39,7 +39,7 @@ export const HELP: HelpGroup[] = [
     ['do-i-need-an-account', 'Do I need an account?',
       'No. [Browsing emotes](/search), emote pages, sets, and profiles are public. You only need an account to upload emotes, manage sets, equip cosmetics, or configure your channel.'],
     ['how-do-i-sign-in', 'How do I sign in?',
-      '[Sign in](/signin) with Twitch, Kick or Discord. cyex.tv never sees your password, doesn’t store your email address, and doesn’t keep platform access tokens after sign-in. You can link more than one to the same account under [Account](/me/account).'],
+      '[Sign in](/signin) with Twitch, Kick or Discord. cyex.tv never sees your password, doesn’t store your email address, and doesn’t keep platform access tokens after sign-in. You can link more than one to the same account under [Account](/me/settings/account).'],
     ['discord-sign-in', 'What is Discord sign-in for?',
       'Only for signing in. Discord doesn’t give you a channel, sets or emotes on cyex.tv, and cyex.tv only reads your Discord ID, name and avatar, never your email or servers. Your Discord name stays private: it isn’t shown on your profile or in search, and nobody can find or add you by it.'],
     ['what-does-it-cost', 'Does it cost anything?',
@@ -123,11 +123,11 @@ export const HELP: HelpGroup[] = [
   ]),
   group('account-and-privacy', 'Account and privacy', [
     ['what-we-keep', 'What data does cyex.tv store about me?',
-      'Your Twitch or Kick user ID, username, display name, avatar URL, uploads, sets, channels, and account changes. We never store your password or email address, and the extension never logs your chat messages. Read our [Privacy policy](/privacy) for the full breakdown, or download a copy of your data anytime under [Account](/me/account).'],
+      'Your Twitch or Kick user ID, username, display name, avatar URL, uploads, sets, channels, and account changes. We never store your password or email address, and the extension never logs your chat messages. Read our [Privacy policy](/privacy) for the full breakdown, or download a copy of your data anytime under [Account](/me/settings/account).'],
     ['sign-out-everywhere', 'How do I sign out everywhere?',
-      'Select Sign out in the account menu to end this browser session, or go to [Account](/me/account) → Sign out everywhere to end every active web, app, and token session. You can also link or unlink platforms (keeping at least one) and pick your primary display name there.'],
+      'Select Sign out in the account menu to end this browser session, or go to [Account](/me/settings/account) → Sign out everywhere to end every active web, app, and token session. You can also link or unlink platforms (keeping at least one) and pick your primary display name there.'],
     ['delete-account', 'Can I delete my account?',
-      'Yes. Go to [Account](/me/account), select Delete account, and enter one of your linked logins to confirm. Your account is hidden immediately and permanently erased after 30 days; sign back in within 30 days to restore it. Once erased, your personal data, sets, channels, cosmetics, and notifications are removed. Approved emotes still used in other people’s sets remain active there, credited to “Deleted user”.'],
+      'Yes. Go to [Account](/me/settings/account), select Delete account, and enter one of your linked logins to confirm. Your account is hidden immediately and permanently erased after 30 days; sign back in within 30 days to restore it. Once erased, your personal data, sets, channels, cosmetics, and notifications are removed. Approved emotes still used in other people’s sets remain active there, credited to “Deleted user”.'],
   ]),
   group('moderation', 'Moderation and takedowns', [
     ['report-emote', 'How do I report an emote?',

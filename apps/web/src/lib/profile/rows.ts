@@ -7,10 +7,12 @@
 // Sections that are not for everyone stay openable by address but live off the rail:
 //   - Overview (/overview), the owner's dashboard: the account menu opens it, and it is the
 //     owner's first tab. It links on to Active emotes and Channels.
-//   - Account (/account: display name, connections, sign out everywhere, your data, deleting the
-//     account) and Editors (/editors: your editors and the accounts you edit), owner rule
-//     2026/11/22: they moved here from Settings. Owner-only tabs after the public ones
-//     (ownerTabs); nobody else ever sees them, so the public profile is unchanged.
+//   - Editors (/editors: your editors and the accounts you edit), owner rule 2026/11/22: it moved
+//     here from Settings. An owner-only tab after the public ones (ownerTabs); nobody else sees it,
+//     so the public profile is unchanged.
+//   - Account (display name, connections, sign out everywhere, your data, deleting the account) is
+//     Settings → Account (owner rule 2026/12/15: it is back in Settings, not a tab on the profile).
+//     The old /users/<id>/account and ?s=account addresses open it.
 //   - Profile picture is not a tab here: it is Settings → Profile picture (owner rule 2026/12/04),
 //     so nothing about it is on the profile page. The old ?s=avatar address opens that page.
 //   - Notifications (/notifications: the filters, the list and the picked one in the panel),
@@ -25,10 +27,10 @@
 import type { EditorPermission } from '$lib/gql/graphql';
 import type { RailGroup, RailItem } from '$lib/shell/rail';
 
-export const SECTIONS = ['overview', 'uploads', 'standing', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'account', 'editors'] as const;
+export const SECTIONS = ['overview', 'uploads', 'standing', 'active', 'sets', 'cosmetics', 'activity', 'notifications', 'editors'] as const;
 export type SectionKey = (typeof SECTIONS)[number];
 /** The owner's own tabs, after the public ones (never shown to anyone else). */
-export const OWNER_SECTIONS = ['account', 'editors', 'notifications'] as const satisfies readonly SectionKey[];
+export const OWNER_SECTIONS = ['editors', 'notifications'] as const satisfies readonly SectionKey[];
 /** The sections in the rail, for everyone. */
 export const RAIL_SECTIONS = ['active', 'cosmetics', 'uploads', 'standing', 'sets', 'activity'] as const satisfies readonly SectionKey[];
 /** A profile section, or a /me page that sits in the profile's rail. */
@@ -90,7 +92,7 @@ export const askedTab = (pathname: string): SectionKey | null => {
  * Where a profile address should be instead, or null when it is already right: the old
  * `?s=<tab>` form becomes `/users/<id>/<tab>` (other parameters kept as written; the browser keeps
  * the #hash), the removed Collection tab opens Cosmetics, the removed Profile picture tab opens
- * Settings, and a tab the profile doesn't have falls back to the bare address.
+ * Settings, the old Account tab opens Settings → Account, and a tab the profile doesn't have falls back to the bare address.
  */
 export function canonicalProfile(url: URL): string | null {
   const m = /^(\/users\/[^/]+)(?:\/([^/]+))?\/?$/.exec(url.pathname);
@@ -101,6 +103,7 @@ export function canonicalProfile(url: URL): string | null {
   const rest = parts.filter((p) => p !== old);
   const legacy = old === undefined ? null : decode(old.slice(2).replace(/\+/g, ' '));
   if (!seg && legacy === 'avatar') return '/me/settings/picture';
+  if ((seg !== undefined ? decode(seg) : legacy) === 'account') return '/me/settings/account';
   let tab: string | null = seg === undefined ? null : decode(seg);
   if (tab === null && legacy) tab = legacy === 'collection' ? 'cosmetics' : legacy;
   const target = `${base}${isSection(tab) ? `/${tab}` : ''}${rest.length ? `?${rest.join('&')}` : ''}`;
@@ -144,7 +147,6 @@ export function railKeyForPath(path: string): RailKey {
   if (path === '/me' || path.startsWith('/me/emotes') || path.startsWith('/me/upload')) return 'uploads';
   if (path.startsWith('/me/channels')) return 'channels';
   if (path.startsWith('/me/cosmetics')) return 'cosmetics';
-  if (path.startsWith('/me/account') || path.startsWith('/me/settings/account')) return 'account';
   if (path.startsWith('/me/editors')) return 'editors';
   if (path.startsWith('/me/notifications')) return 'notifications';
   return null;
@@ -161,7 +163,6 @@ const LABEL: Record<SectionKey, string> = {
   cosmetics: 'Cosmetics',
   activity: 'Activity',
   notifications: 'Notifications',
-  account: 'Account',
   editors: 'Editors',
 };
 const NAME: Partial<Record<SectionKey, string>> = {
@@ -179,7 +180,6 @@ const ICON: Record<SectionKey, RailItem['icon']> = {
   cosmetics: 'brush',
   activity: 'activity',
   notifications: 'bell',
-  account: 'user',
   editors: 'users',
 };
 
@@ -211,7 +211,7 @@ export function stripTabs(groups: RailGroup[], extra: RailItem | null): RailItem
   return extra ? [...flat.map((i) => ({ ...i, current: false })), extra] : flat;
 }
 
-/** The owner's tabs (Account, Editors) on their own profile; none for anyone else. Notifications has no tab (the bell opens it) and shows only while you are on it, via stripExtra. */
+/** The owner's tabs (Editors) on their own profile; none for anyone else. Notifications has no tab (the bell opens it) and shows only while you are on it, via stripExtra. */
 export function ownerTabs(accountId: string, r: Relation, current: SectionKey | null): RailItem[] {
   if (!r.mine) return [];
   return OWNER_SECTIONS.filter((k) => k !== 'notifications').map((k) => ({ href: sectionHref(accountId, k), label: LABEL[k], name: NAME[k], icon: ICON[k], current: current === k }));
@@ -225,7 +225,7 @@ export function staffTabs(accountId: string, r: Relation, current: SectionKey | 
 
 /**
  * The profile's tab row, in this order: the owner's Overview, Active emotes, Cosmetics, Uploaded
- * emotes, Upload standing (public), Emote sets, the owner's Account and Editors, then Activity last. Everyone else gets the public rows in that same order.
+ * emotes, Upload standing (public), Emote sets, the owner's Editors, then Activity last. Everyone else gets the public rows in that same order.
  * Exactly one tab is current.
  */
 export function profileTabs(accountId: string, r: Relation, section: SectionKey, path: string, activity: boolean): RailItem[] {

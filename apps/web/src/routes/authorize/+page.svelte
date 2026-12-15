@@ -176,7 +176,7 @@
           </div>
           <p class="fine note">
             This app can’t upload emotes, or change or delete your account. You can revoke access anytime under
-            <a href="/me/account">Your profile → Account → Sign out everywhere</a>.
+            <a href="/me/settings/account">Settings → Account → Sign out everywhere</a>.
           </p>
         {/if}
       </section>

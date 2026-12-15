@@ -11,7 +11,7 @@ const src = (name: string) => readFileSync(new URL(`./sections/${name}`, import.
 const px = (css: string, re: RegExp) => Number(re.exec(css)?.[1] ?? NaN);
 
 describe('the column line on the profile tabs', () => {
-  for (const name of ['EditorsSection.svelte', 'AccountSection.svelte']) {
+  for (const name of ['EditorsSection.svelte']) {
     it(`${name}: has a gutter on both sides of the line`, () => {
       const css = src(name);
       expect(css).not.toMatch(/margin-left:\s*-\d/);
@@ -21,6 +21,14 @@ describe('the column line on the profile tabs', () => {
       expect(left).toBe(right);
     });
   }
+
+  it('Settings → Account: has a gutter on both sides of the line', () => {
+    const css = readFileSync(new URL('../account/AccountSection.svelte', import.meta.url), 'utf8');
+    const right = px(css, /\.col:first-child\s*\{[^}]*padding-right:\s*(\d+)px/);
+    const left = px(css, /\.col \+ \.col\s*\{[^}]*padding-left:\s*(\d+)px[^}]*border-left:/);
+    expect(right).toBeGreaterThanOrEqual(16);
+    expect(left).toBe(right);
+  });
 
   it('Overview: the tiles rule has the same air on each side', () => {
     const css = src('Overview.svelte');

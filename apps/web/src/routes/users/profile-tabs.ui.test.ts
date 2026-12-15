@@ -57,10 +57,10 @@ describe('profile tabs', () => {
   it('the page’s load fetches the section the address asks for: public ones on the server, all in the browser', async () => {
     await preloadFor('activity', true);
     expect(lazySection('activity')).toBeDefined();
-    await preloadFor('account', true);
-    expect(lazySection('account')).toBeUndefined();
-    await preloadFor('account', false);
-    expect(lazySection('account')).toBeDefined();
+    await preloadFor('editors', true);
+    expect(lazySection('editors')).toBeUndefined();
+    await preloadFor('editors', false);
+    expect(lazySection('editors')).toBeDefined();
   });
 
   it('the owner always has an Overview tab, whichever section they are on and wherever they came from', async () => {
