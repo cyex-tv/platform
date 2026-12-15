@@ -25,6 +25,26 @@
   const mine = $derived(lines.some((l) => !l.gift));
 </script>
 
+<!-- The shop's own mark for a payment's state: a bag in a tile, with a small badge for how it stands
+     (a check once paid, a gift ribbon for gifts, a clock while it waits, a dash once closed). -->
+{#snippet seal(state: 'paid' | 'gift' | 'wait' | 'closed')}
+  <span class="seal" data-state={state} aria-hidden="true">
+    <svg class="bag" viewBox="0 0 24 24"><path d="M5.5 8h13l-1 12.5h-11L5.5 8Z" /><path d="M9 10.5V7a3 3 0 0 1 6 0v3.5" /></svg>
+    <span class="badge">
+      <svg viewBox="0 0 16 16">
+        {#if state === 'paid'}<path d="M4.5 8.2 7 10.5l4.5-5" />
+        {:else if state === 'gift'}<path d="M3.5 7h9v5.5h-9zM3 5h10v2H3zM8 5v7.5M8 5C6.8 3 5 3 5 4.2S6.8 5 8 5c1.2 0 3-.6 3-.8S9.2 3 8 5" />
+        {:else if state === 'wait'}<circle cx="8" cy="8" r="4.5" /><path d="M8 5.8V8l1.6 1" />
+        {:else}<path d="M5 8h6" />{/if}
+      </svg>
+    </span>
+  </span>
+{/snippet}
+{#snippet sealPaid()}{@render seal('paid')}{/snippet}
+{#snippet sealGift()}{@render seal('gift')}{/snippet}
+{#snippet sealWait()}{@render seal('wait')}{/snippet}
+{#snippet sealClosed()}{@render seal('closed')}{/snippet}
+
 {#if flow.phase === 'paying'}
   <div class="status"><h2 class="label">Payment</h2><State bare kind="loading" title="Waiting for payment…">
     Complete your payment in the checkout window. This page will update automatically.
@@ -41,7 +61,7 @@
     {#snippet actions()}<button class="btn btn-s" type="button" onclick={dismiss}>Dismiss</button>{/snippet}
   </State></div>
 {:else if flow.phase === 'stalled'}
-  <div class="status"><h2 class="label">Payment</h2><State bare title="Payment not confirmed yet">
+  <div class="status"><h2 class="label">Payment</h2><State bare title="Payment not confirmed yet" mark={sealWait}>
     We haven’t received confirmation yet. If your payment went through, <bdi>{item}</bdi> will appear in {gift ? 'their' : 'your'} Cosmetics and your orders automatically.
     {#snippet actions()}
       <button class="btn btn-s btn-primary" type="button" onclick={checkAgain}>Check again</button>
@@ -49,7 +69,7 @@
     {/snippet}
   </State></div>
 {:else if flow.phase === 'cancelled'}
-  <div class="status"><h2 class="label">Payment</h2><State bare title="Checkout closed">
+  <div class="status"><h2 class="label">Payment</h2><State bare title="Checkout closed" mark={sealClosed}>
     Nothing was charged. You can reopen checkout to finish your purchase.
     {#snippet actions()}
       <button class="btn btn-s btn-primary" type="button" onclick={again}>Reopen checkout</button>
@@ -57,7 +77,7 @@
     {/snippet}
   </State></div>
 {:else if flow.phase === 'paid'}
-  <div class="status"><h2 class="label">Payment</h2><State bare title={gift ? 'Gift sent' : 'Purchase complete'}>
+  <div class="status"><h2 class="label">Payment</h2><State bare title={gift ? 'Gift sent' : 'Purchase complete'} mark={gift || (gifts && !mine) ? sealGift : sealPaid}>
     {#if lines.length}
       {#if gifts && mine}Your items have been added to your Cosmetics, and your gifts sent. They can equip them in Cosmetics.
       {:else if gifts}Your gifts have been sent. They can equip them in Cosmetics.
@@ -102,4 +122,13 @@
   .lines .for { font-size: var(--t-fine); color: var(--muted); }
   .lines .amt { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
   .status :global(.state.bare .actions) { justify-content: flex-start; }
+  .seal { position: relative; display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 2px;
+    background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 3px; }
+  .seal svg { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .seal .bag { width: 22px; height: 22px; stroke: var(--text); stroke-width: 1.6; }
+  .seal .badge { position: absolute; right: -6px; bottom: -6px; display: grid; place-items: center; width: 18px; height: 18px;
+    border-radius: 50%; background: var(--elevated); border: 1px solid var(--border-strong); }
+  .seal .badge svg { width: 12px; height: 12px; stroke: var(--dim); stroke-width: 1.7; }
+  .seal[data-state='paid'] .badge, .seal[data-state='gift'] .badge { border-color: var(--green); }
+  .seal[data-state='paid'] .badge svg, .seal[data-state='gift'] .badge svg { stroke: var(--green); }
 </style>
