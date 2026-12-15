@@ -48,7 +48,7 @@ mod polar;
 mod polar_gift;
 mod polar_sub;
 
-pub use cart::{refund_order_line, start_cart_checkout};
+pub use cart::{cart_gift_check, merged as cart_lines_of, refund_order_line, start_cart_checkout};
 pub use polar::webhook as polar_webhook;
 
 pub const NAME_MAX: usize = 64;
@@ -482,41 +482,59 @@ impl Viewer {
 
 /// Orders as the API shows them. Refund reasons are staff notes: only staff (holders of
 /// `shop.orders`) see them. A gift's recipient doesn't see what the buyer paid: `amountCents` is
-/// 0 and the paid total, its currency and the transaction ID are null.
+/// 0 and the paid total, its currency and the transaction ID are null. The recipient of gift
+/// lines of someone else's cart (ADR 0074) sees the order as a gift to them, with only their
+/// lines.
 async fn order_views(
     conn: &mut PgConnection,
     rows: &[OrderRow],
     viewer: Viewer,
 ) -> ApiResult<Vec<Order>> {
     let staff = viewer.staff();
-    let people: Vec<Uuid> = rows
-        .iter()
-        .flat_map(|r| r.account_id.into_iter().chain(r.recipient_id))
-        .collect();
-    let summaries = reads::summaries(conn, &people).await.map_err(db_error)?;
     let carts: Vec<Uuid> = rows.iter().filter(|r| r.is_cart).map(|r| r.id).collect();
     let mut lines = if carts.is_empty() {
         HashMap::new()
     } else {
         db::lines_of(conn, &carts).await.map_err(db_error)?
     };
+    let people: Vec<Uuid> = rows
+        .iter()
+        .flat_map(|r| r.account_id.into_iter().chain(r.recipient_id))
+        .chain(lines.values().flatten().filter_map(|l| l.recipient_id))
+        .collect();
+    let summaries = reads::summaries(conn, &people).await.map_err(db_error)?;
     Ok(rows
         .iter()
         .map(|r| {
             let money = !viewer.recipient_only(r);
-            let lines = lines
-                .remove(&r.id)
-                .unwrap_or_default()
+            let mut rows = lines.remove(&r.id).unwrap_or_default();
+            // Someone else's cart: only the gifts to the viewer.
+            let mut gifted = None;
+            if let Viewer::Account(me) = viewer
+                && r.is_cart
+                && !money
+            {
+                rows.retain(|l| l.is_gift && l.recipient_id == Some(me));
+                gifted = Some(me);
+            }
+            let (item_id, item_name) = match (gifted, rows.first()) {
+                (Some(_), Some(first)) => {
+                    let names: Vec<&str> = rows.iter().map(|l| l.item_name.as_str()).collect();
+                    (first.item_id, cart::cart_name(&names))
+                }
+                _ => (r.item_id, r.item_name.clone()),
+            };
+            let lines = rows
                 .iter()
-                .map(|l| line_view(l, money, staff))
+                .map(|l| line_view(l, money, staff, &summaries))
                 .collect();
             Order {
                 id: ids::to_text(r.id),
                 buyer: r.account_id.map(|a| summary(&summaries, a)),
-                recipient: r.recipient_id.map(|a| summary(&summaries, a)),
-                gift: r.is_gift,
-                item_id: ids::to_text(r.item_id),
-                item_name: r.item_name.clone(),
+                recipient: gifted.or(r.recipient_id).map(|a| summary(&summaries, a)),
+                gift: r.is_gift || gifted.is_some(),
+                item_id: ids::to_text(item_id),
+                item_name,
                 status: order_status(&r.status),
                 amount_cents: if money {
                     u32::try_from(r.amount_cents).unwrap_or(0)
@@ -556,8 +574,15 @@ pub fn line_status(line: &db::LineRow) -> OrderLineStatus {
     }
 }
 
-fn line_view(line: &db::LineRow, money: bool, staff: bool) -> OrderLine {
+fn line_view(
+    line: &db::LineRow,
+    money: bool,
+    staff: bool,
+    summaries: &HashMap<Uuid, reads::Summary>,
+) -> OrderLine {
     OrderLine {
+        recipient: line.recipient_id.map(|a| summary(summaries, a)),
+        gift: line.is_gift,
         id: ids::to_text(line.id),
         item_id: ids::to_text(line.item_id),
         item_name: line.item_name.clone(),
@@ -1311,8 +1336,16 @@ pub async fn order(state: &AppState, caller: &Caller, id: &str) -> ApiResult<Opt
     let Some(row) = db::get_order(&mut conn, id).await.map_err(db_error)? else {
         return Ok(None);
     };
+    let gifted = row.is_cart
+        && row.shown_to_recipient()
+        && db::order_lines(&mut conn, row.id)
+            .await
+            .map_err(db_error)?
+            .iter()
+            .any(|l| l.is_gift && l.recipient_id == Some(caller.account_id));
     let party = row.account_id == Some(caller.account_id)
-        || (row.recipient_id == Some(caller.account_id) && row.shown_to_recipient());
+        || (row.recipient_id == Some(caller.account_id) && row.shown_to_recipient())
+        || gifted;
     let staff = holds(&mut conn, caller, permissions::SHOP_ORDERS).await?;
     if !party && !staff {
         return Ok(None);
@@ -1406,16 +1439,28 @@ async fn reverse(
     adjustment_id: Option<&str>,
     via: &str,
 ) -> ApiResult<OrderRow> {
-    let recipient = order.recipient_id;
-    let before = match recipient {
-        Some(r) => Some(cdb::selection(conn, r).await.map_err(db_error)?),
-        None => None,
-    };
+    // Everyone the order gave something: its recipient, and a cart's gift recipients (ADR 0074).
+    let mut recipients: Vec<Uuid> = order.recipient_id.into_iter().collect();
+    if order.is_cart {
+        recipients.extend(
+            db::order_lines(conn, order.id)
+                .await
+                .map_err(db_error)?
+                .iter()
+                .filter_map(|l| l.recipient_id),
+        );
+    }
+    recipients.sort();
+    recipients.dedup();
+    let mut before = Vec::with_capacity(recipients.len());
+    for r in &recipients {
+        before.push(cdb::selection(conn, *r).await.map_err(db_error)?);
+    }
     let revoked = db::revoke_order(conn, order.id).await.map_err(db_error)?;
-    if let (Some(r), Some(before)) = (recipient, before) {
-        let after = cdb::selection(conn, r).await.map_err(db_error)?;
+    for (r, before) in recipients.iter().zip(before) {
+        let after = cdb::selection(conn, *r).await.map_err(db_error)?;
         if after != before {
-            crate::cosmetics::publish_selection(conn, r).await?;
+            crate::cosmetics::publish_selection(conn, *r).await?;
         }
     }
     let row = db::mark_refunded(conn, order.id, reason, adjustment_id)

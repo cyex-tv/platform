@@ -430,18 +430,24 @@ pub async fn revoke_order(
 }
 
 /// [`revoke_order`] for one line of a cart (ADR 0073): only the cosmetics of `line` that no other
-/// line of the same order still covers (one not refunded), and the order stops covering them.
+/// line of the same order for the same recipient still covers (one not refunded), taken back from
+/// that line's recipient only (ADR 0074), and the order stops covering them for that recipient.
 pub async fn revoke_line(
     conn: &mut PgConnection,
     order: Uuid,
     line: &LineRow,
 ) -> DbResult<Vec<(CosmeticKind, Uuid, Uuid)>> {
+    let Some(recipient) = line.recipient_id else {
+        return Ok(Vec::new());
+    };
     let others: Vec<(Vec<Uuid>, Vec<Uuid>)> = sqlx::query_as(
         "SELECT badge_ids, paint_ids FROM shop_order_lines
-          WHERE order_id = $1 AND id <> $2 AND status NOT IN ('refunded', 'refund_requested')",
+          WHERE order_id = $1 AND id <> $2 AND recipient_id = $3
+            AND status NOT IN ('refunded', 'refund_requested')",
     )
     .bind(order)
     .bind(line.id)
+    .bind(recipient)
     .fetch_all(&mut *conn)
     .await?;
     let still: std::collections::HashSet<(CosmeticKind, Uuid)> = others
@@ -460,13 +466,14 @@ pub async fn revoke_line(
     if only.is_empty() {
         return Ok(Vec::new());
     }
-    let out = revoke_links(conn, order, Some(&only)).await?;
+    let out = revoke_links(conn, order, Some((recipient, &only))).await?;
     for (kind, cosmetic) in &only {
         sqlx::query(
             "DELETE FROM shop_order_entitlements
-              WHERE order_id = $1 AND kind = $2 AND cosmetic_id = $3",
+              WHERE order_id = $1 AND account_id = $2 AND kind = $3 AND cosmetic_id = $4",
         )
         .bind(order)
+        .bind(recipient)
         .bind(kind.as_str())
         .bind(cosmetic)
         .execute(&mut *conn)
@@ -475,23 +482,25 @@ pub async fn revoke_line(
     Ok(out)
 }
 
-/// Takes back what `order` covers: everything, or only the cosmetics in `only`.
+/// Takes back what `order` covers: everything, or only the cosmetics in `only` of that account.
 async fn revoke_links(
     conn: &mut PgConnection,
     order: Uuid,
-    only: Option<&[(CosmeticKind, Uuid)]>,
+    only: Option<(Uuid, &[(CosmeticKind, Uuid)])>,
 ) -> DbResult<Vec<(CosmeticKind, Uuid, Uuid)>> {
     let mut links: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
         "SELECT account_id, kind, cosmetic_id FROM shop_order_entitlements
-          WHERE order_id = $1 ORDER BY kind, cosmetic_id",
+          WHERE order_id = $1 ORDER BY kind, cosmetic_id, account_id",
     )
     .bind(order)
     .fetch_all(&mut *conn)
     .await?;
-    if let Some(only) = only {
-        links.retain(|(_, kind, cosmetic)| {
-            only.iter()
-                .any(|(k, c)| k.as_str() == kind.as_str() && c == cosmetic)
+    if let Some((account, only)) = only {
+        links.retain(|(a, kind, cosmetic)| {
+            *a == account
+                && only
+                    .iter()
+                    .any(|(k, c)| k.as_str() == kind.as_str() && c == cosmetic)
         });
     }
     let mut out = Vec::new();
@@ -1097,10 +1106,10 @@ pub async fn revert_refund_requests(
 /// Narrows `orders`. Empty fields match everything.
 #[derive(Clone, Debug, Default)]
 pub struct OrderFilter<'a> {
-    /// Orders this account bought or received (staff view).
+    /// Orders this account bought or received, a cart line included (staff view).
     pub account: Option<Uuid>,
     /// Orders as this account may see them: every order it bought, and gifts to it once paid
-    /// (paid, refund in flight, refunded).
+    /// (paid, refund in flight, refunded), a cart with a gift line for it included.
     pub party: Option<Uuid>,
     /// `paid` also matches orders with a refund in flight.
     pub status: Option<&'a str>,
@@ -1114,14 +1123,19 @@ pub async fn orders(
     limit: i64,
     offset: i64,
 ) -> DbResult<(Vec<OrderRow>, i64)> {
-    let filter_sql = "($1::uuid IS NULL OR account_id = $1 OR recipient_id = $1)
+    let filter_sql = "($1::uuid IS NULL OR account_id = $1 OR recipient_id = $1
+                       OR EXISTS (SELECT 1 FROM shop_order_lines l
+                                   WHERE l.order_id = shop_orders.id AND l.recipient_id = $1))
                       AND ($2::text IS NULL OR status = $2
                            OR ($2 = 'paid' AND status = 'refund_requested'))
                       AND ($3::uuid IS NULL OR item_id = $3
                            OR EXISTS (SELECT 1 FROM shop_order_lines l
                                        WHERE l.order_id = shop_orders.id AND l.item_id = $3))
                       AND ($4::uuid IS NULL OR account_id = $4
-                           OR (recipient_id = $4
+                           OR ((recipient_id = $4
+                                OR EXISTS (SELECT 1 FROM shop_order_lines l
+                                            WHERE l.order_id = shop_orders.id
+                                              AND l.recipient_id = $4 AND l.is_gift))
                                AND status IN ('paid', 'refund_requested', 'refunded')))";
     let rows = sqlx::query_as(&format!(
         "SELECT {ORDER} FROM shop_orders WHERE {filter_sql} ORDER BY id DESC LIMIT $5 OFFSET $6"
@@ -1195,6 +1209,11 @@ pub struct LineRow {
     pub refunded_at: Option<DateTime<Utc>>,
     pub provider_refund_id: Option<String>,
     pub refund_rejected_at: Option<DateTime<Utc>>,
+    /// Who gets the line's cosmetics (ADR 0074): the buyer, or the account it is a gift for.
+    /// `None` only if that account's row were deleted.
+    pub recipient_id: Option<Uuid>,
+    /// Bought for another account, as decided at checkout.
+    pub is_gift: bool,
 }
 
 impl LineRow {
@@ -1210,17 +1229,20 @@ impl LineRow {
 
 const LINE: &str = "id, order_id, position, item_id, item_name, amount_cents, badge_ids, paint_ids, \
                     status, unfulfilled_reason, refund_reason, refund_requested_at, refunded_at, \
-                    provider_refund_id, refund_rejected_at";
+                    provider_refund_id, refund_rejected_at, recipient_id, is_gift";
 
 /// One item of a cart, read under its lock with its cosmetics.
 #[derive(Clone, Debug)]
 pub struct CartItem<'a> {
     pub item: &'a ItemRow,
     pub bundle: &'a Bundle,
+    /// Who gets it: the buyer, or the account it is a gift for (ADR 0074).
+    pub recipient: Uuid,
 }
 
-/// A pending cart order for `buyer`, for themselves, through Polar: one line per item in the
-/// order given, at each item's current price, with the total as the order's amount. `name` is
+/// A pending cart order for `buyer`, through Polar: one line per item and recipient in the order
+/// given (a line for another account is a gift), at each item's current price, with the total as
+/// the order's amount. The order itself is the buyer's (`recipient_id` is the buyer). `name` is
 /// the order's summary (`item_name`). `PendingOrder` when the buyer has a pending cart already.
 pub async fn create_cart_order(
     conn: &mut PgConnection,
@@ -1256,8 +1278,9 @@ pub async fn create_cart_order(
         let (badges, paints) = split_bundle(c.bundle);
         sqlx::query(
             "INSERT INTO shop_order_lines (id, order_id, position, item_id, item_name,
-                                           amount_cents, badge_ids, paint_ids)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                                           amount_cents, badge_ids, paint_ids, recipient_id,
+                                           is_gift)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(new_id())
         .bind(order.id)
@@ -1267,6 +1290,8 @@ pub async fn create_cart_order(
         .bind(c.item.price_cents)
         .bind(&badges)
         .bind(&paints)
+        .bind(c.recipient)
+        .bind(c.recipient != buyer)
         .execute(&mut *conn)
         .await?;
     }

@@ -7158,3 +7158,327 @@ async fn a_new_cart_replaces_the_pending_one() {
     assert_ne!(single, first_order);
     w.db.close().await;
 }
+
+// Gifts in the cart (ADR 0074): each line goes to the buyer or to another account.
+
+const GIFT_CART: &str = "mutation($lines: [CartLineInput!]!) {
+    startCartCheckout(lines: $lines) {
+        transactionId
+        order { id status cart amountCents itemName
+                lines { id itemId amountCents status gift recipient { id displayName } } }
+    }
+}";
+const GIFT_ORDER: &str = "query($id: String!) {
+    order(id: $id) { id status gift amountCents itemName recipient { id } buyer { id }
+                     lines { id itemId status gift amountCents recipient { id } } }
+}";
+const GIFT_CHECK: &str = "query($lines: [CartLineInput!]!) {
+    cartGiftCheck(lines: $lines) { itemId recipientId canReceive owned recipient { displayName } }
+}";
+
+/// A cart line: the item, for the buyer (`None`) or as a gift.
+fn line(item: &Value, to: Option<&User>) -> Value {
+    match to {
+        Some(u) => json!({ "itemId": item["id"], "recipientId": u.tid() }),
+        None => json!({ "itemId": item["id"] }),
+    }
+}
+
+impl World {
+    async fn gift_cart(&self, by: &User, lines: &[Value]) -> Value {
+        self.gql(Some(by), GIFT_CART, json!({ "lines": lines }))
+            .await
+    }
+
+    async fn own_badge(&self, account: Uuid, badge: &str) {
+        let mut conn = self.db.conn().await;
+        sqlx::query(
+            "INSERT INTO badge_entitlements (account_id, badge_id, source, reason) VALUES ($1, $2, 'grant', 'test')",
+        )
+        .bind(account)
+        .bind(ids::from_text(badge).unwrap())
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_cart_mixes_your_items_and_gifts_for_two_people() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1251").await;
+    let ann = w.user("1252").await;
+    let bob = w.user("1253").await;
+    let (items, cosmetics) = w.three_items(&owner).await;
+    // Gold for yourself, Gold for Ann and for Bob, Silver for Ann.
+    let r = w
+        .gift_cart(
+            &buyer,
+            &[
+                line(&items[0], None),
+                line(&items[0], Some(&ann)),
+                line(&items[0], Some(&bob)),
+                line(&items[1], Some(&ann)),
+            ],
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    let c = &r["data"]["startCartCheckout"];
+    let order = c["order"]["id"].as_str().unwrap().to_owned();
+    let txn = c["transactionId"].as_str().unwrap().to_owned();
+    assert_eq!(c["order"]["amountCents"], 4 * 499);
+    let lines = c["order"]["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[0]["gift"], false);
+    assert_eq!(
+        lines[0]["recipient"]["id"],
+        w.db.public(buyer.id).await.as_str()
+    );
+    assert_eq!(lines[1]["gift"], true);
+    assert_eq!(
+        lines[1]["recipient"]["id"],
+        w.db.public(ann.id).await.as_str()
+    );
+    assert_eq!(lines[1]["recipient"]["displayName"], "user1252");
+    assert_eq!(
+        lines[2]["recipient"]["id"],
+        w.db.public(bob.id).await.as_str()
+    );
+    // The same cart again is the same checkout; the lines held three copies of Gold.
+    let again = w
+        .gift_cart(
+            &buyer,
+            &[
+                line(&items[0], None),
+                line(&items[0], Some(&ann)),
+                line(&items[0], Some(&bob)),
+                line(&items[1], Some(&ann)),
+            ],
+        )
+        .await;
+    assert_eq!(
+        again["data"]["startCartCheckout"]["transactionId"],
+        txn.as_str()
+    );
+    let mut conn = w.db.conn().await;
+    let gold = ids::from_text(items[0]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(shop::taken(&mut conn, &[gold]).await.unwrap()[&gold], 3);
+    drop(conn);
+
+    // Paid: each line goes to its recipient, once.
+    let product = w.cart_product();
+    let paid = cart_paid(&txn, &order, &product, "polar_gift_cart_1", 4 * 499);
+    assert_eq!(
+        w.polar_hook("gc_1", "order.paid", paid.clone()).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        w.polar_hook("gc_2", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.status(&order).await, "paid");
+    assert_eq!(w.owned(buyer.id).await, vec![cosmetics[0].clone()]);
+    let mut ann_has = vec![cosmetics[0].clone(), cosmetics[1].clone()];
+    ann_has.sort();
+    assert_eq!(w.owned(ann.id).await, ann_has);
+    assert_eq!(w.owned(bob.id).await, vec![cosmetics[0].clone()]);
+    let mut conn = w.db.conn().await;
+    assert_eq!(shop::sold(&mut conn, gold).await.unwrap(), 3);
+    drop(conn);
+    // Told like a one-item gift: "A gift: <item>" for them, "Bought <item>" for the buyer.
+    let notes = w.notes(ann.id).await;
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().all(|(k, p)| k == "cosmetic.granted"
+        && p["reason"].as_str().unwrap().starts_with("A gift: ")
+        && p["order_id"] == order.as_str()));
+    let notes = w.notes(bob.id).await;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].1["reason"], "A gift: Gold");
+    let notes = w.notes(buyer.id).await;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].1["reason"], "Bought Gold");
+
+    // Ann sees a gift to her, with her lines only and no money.
+    let r = w.gql(Some(&ann), GIFT_ORDER, json!({ "id": order })).await;
+    let o = &r["data"]["order"];
+    assert_eq!(o["gift"], true, "{r}");
+    assert_eq!(o["amountCents"], 0);
+    assert_eq!(o["itemName"], "Gold + 1 more");
+    assert_eq!(o["recipient"]["id"], w.db.public(ann.id).await.as_str());
+    assert_eq!(o["buyer"]["id"], w.db.public(buyer.id).await.as_str());
+    let seen = o["lines"].as_array().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(
+        seen.iter()
+            .all(|l| l["amountCents"] == 0 && l["status"] == "GRANTED")
+    );
+    let mine = w
+        .gql(
+            Some(&bob),
+            "{ myOrders { items { id gift lines { itemName } } } }",
+            json!({}),
+        )
+        .await;
+    let list = mine["data"]["myOrders"]["items"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{mine}");
+    assert_eq!(list[0]["gift"], true);
+    assert_eq!(list[0]["lines"].as_array().unwrap().len(), 1);
+    // The buyer and staff see every line with its recipient.
+    let r = w
+        .gql(Some(&buyer), GIFT_ORDER, json!({ "id": order }))
+        .await;
+    assert_eq!(r["data"]["order"]["lines"].as_array().unwrap().len(), 4);
+    assert_eq!(r["data"]["order"]["gift"], false);
+    let staff = w.staff("1254", &["shop.orders"]).await;
+    let r = w
+        .gql(
+            Some(&staff),
+            "query($a: String) { orders(accountId: $a) { total items { id lines { recipient { id } } } } }",
+            json!({ "a": bob.tid() }),
+        )
+        .await;
+    assert_eq!(r["data"]["orders"]["total"], 1, "{r}");
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn a_gift_line_refund_takes_back_from_its_recipient_only() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1261").await;
+    let ann = w.user("1262").await;
+    let staff = w.staff("1263", &["shop.refund", "shop.orders"]).await;
+    let (items, cosmetics) = w.three_items(&owner).await;
+    let r = w
+        .gift_cart(
+            &buyer,
+            &[line(&items[0], None), line(&items[0], Some(&ann))],
+        )
+        .await;
+    let c = &r["data"]["startCartCheckout"];
+    let order = c["order"]["id"].as_str().unwrap().to_owned();
+    let txn = c["transactionId"].as_str().unwrap().to_owned();
+    let gift_line = c["order"]["lines"][1]["id"].as_str().unwrap().to_owned();
+    let product = w.cart_product();
+    let paid = cart_paid(&txn, &order, &product, "polar_gift_cart_2", 998);
+    assert_eq!(
+        w.polar_hook("gr_1", "order.paid", paid).await,
+        StatusCode::OK
+    );
+    assert_eq!(w.owned(ann.id).await, vec![cosmetics[0].clone()]);
+    assert_eq!(w.owned(buyer.id).await, vec![cosmetics[0].clone()]);
+
+    let r = w
+        .gql(
+            Some(&staff),
+            REFUND_LINE,
+            json!({ "order": order, "line": gift_line }),
+        )
+        .await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert_eq!(
+        r["data"]["refundOrderLine"]["lines"][1]["status"],
+        "REFUNDED"
+    );
+    assert_eq!(
+        r["data"]["refundOrderLine"]["lines"][0]["status"],
+        "GRANTED"
+    );
+    assert_eq!(w.polar_calls("/v1/refunds/").await[0]["amount"], 499);
+    // Ann loses it and is told; the buyer keeps the same cosmetic from their own line.
+    assert!(w.owned(ann.id).await.is_empty());
+    assert_eq!(w.owned(buyer.id).await, vec![cosmetics[0].clone()]);
+    assert!(
+        w.notes(ann.id)
+            .await
+            .iter()
+            .any(|(k, p)| k == "cosmetic.revoked" && p["order_id"] == order.as_str())
+    );
+    assert!(
+        !w.notes(buyer.id)
+            .await
+            .iter()
+            .any(|(k, _)| k == "cosmetic.revoked")
+    );
+    // The rest of the order: the buyer's line too.
+    let r = w.gql(Some(&staff), REFUND, json!({ "id": order })).await;
+    assert!(r["errors"].is_null(), "{r}");
+    assert!(w.owned(buyer.id).await.is_empty());
+    w.db.close().await;
+}
+
+#[tokio::test]
+async fn cart_gifts_are_refused_when_they_cant_be_given() {
+    let Some(w) = World::with(false, true, PaymentProvider::Polar).await else {
+        return;
+    };
+    let owner = w.user(OWNER).await;
+    let buyer = w.user("1271").await;
+    let ann = w.user("1272").await;
+    let banned = w.user("1273").await;
+    let (items, cosmetics) = w.three_items(&owner).await;
+    // Not to yourself, not twice to the same person.
+    let r = w.gift_cart(&buyer, &[line(&items[0], Some(&buyer))]).await;
+    assert_eq!(code(&r), "self_gift", "{r}");
+    let r = w
+        .gift_cart(
+            &buyer,
+            &[line(&items[0], Some(&ann)), line(&items[0], Some(&ann))],
+        )
+        .await;
+    assert_eq!(code(&r), "cart_duplicate", "{r}");
+    // Ann owns Gold: its gift to her is refused, naming the item and her.
+    w.own_badge(ann.id, &cosmetics[0]).await;
+    let r = w
+        .gift_cart(
+            &buyer,
+            &[line(&items[0], None), line(&items[0], Some(&ann))],
+        )
+        .await;
+    assert_eq!(code(&r), "already_owned", "{r}");
+    let said = r["errors"][0]["message"].as_str().unwrap();
+    assert!(said.contains("Gold") && said.contains("user1272"), "{said}");
+    // A blocked account can't get a gift, as for a one-item gift.
+    let mut conn = w.db.conn().await;
+    sqlx::query("UPDATE accounts SET blocked_at = now() WHERE id = $1")
+        .bind(banned.id)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let r = w
+        .gift_cart(
+            &buyer,
+            &[line(&items[1], None), line(&items[1], Some(&banned))],
+        )
+        .await;
+    assert_eq!(code(&r), "recipient_not_found", "{r}");
+    assert!(w.polar_calls("/v1/products/").await.is_empty());
+    // The cart sheet's check flags both before checkout; lines for yourself are left out.
+    let r = w
+        .gql(
+            Some(&buyer),
+            GIFT_CHECK,
+            json!({ "lines": [
+                line(&items[0], None),
+                line(&items[0], Some(&ann)),
+                line(&items[1], Some(&ann)),
+                line(&items[1], Some(&banned)),
+            ] }),
+        )
+        .await;
+    let checks = r["data"]["cartGiftCheck"].as_array().unwrap();
+    assert_eq!(checks.len(), 3, "{r}");
+    assert_eq!(checks[0]["owned"], true);
+    assert_eq!(checks[0]["canReceive"], true);
+    assert_eq!(checks[0]["recipient"]["displayName"], "user1272");
+    assert_eq!(checks[1]["owned"], false);
+    assert_eq!(checks[2]["canReceive"], false);
+    assert!(checks[2]["recipient"].is_null());
+    w.db.close().await;
+}

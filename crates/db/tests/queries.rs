@@ -2360,6 +2360,11 @@ async fn every_reference_to_an_account_is_handled_by_erase() {
             "account_id",
             "what an order delivered, kept with the order",
         ),
+        (
+            "shop_order_lines",
+            "recipient_id",
+            "a cart line's recipient, kept with its order like a gift order's (ADR 0074)",
+        ),
         ("code_batches", "created_by", "who made a code batch"),
         ("campaigns", "created_by", "who made a campaign"),
         (

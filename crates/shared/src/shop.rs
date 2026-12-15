@@ -189,6 +189,37 @@ pub struct OrderLine {
     /// Staff note. Only for holders of `shop.orders`.
     pub refund_reason: Option<String>,
     pub refunded_at: Option<String>,
+    /// Who got (or gets) the line's cosmetics (ADR 0074): the buyer, or the account it is a gift
+    /// for. None once that account is gone.
+    #[serde(default)]
+    pub recipient: Option<AccountSummary>,
+    /// A gift for another account (decided at checkout; stays when either account is deleted).
+    #[serde(default)]
+    pub gift: bool,
+}
+
+/// One line of a cart to pay for (ADR 0074): an item, for yourself or as a gift.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "CartLineInput"))]
+pub struct CartLine {
+    pub item_id: String,
+    /// The account it is a gift for (its ID, as the people search gives it); none: for yourself.
+    pub recipient_id: Option<String>,
+}
+
+/// Whether a gift line of a cart can be paid for now (ADR 0074), as `cartGiftCheck` answers it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct CartGiftCheck {
+    pub item_id: String,
+    pub recipient_id: String,
+    /// The recipient as they show now; null when they can't receive gifts.
+    pub recipient: Option<AccountSummary>,
+    /// False for an account that can't receive gifts (gone, deleted or blocked, or yourself).
+    pub can_receive: bool,
+    /// The recipient owns every cosmetic of the item already (or has "all cosmetics").
+    pub owned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

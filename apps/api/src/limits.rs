@@ -65,7 +65,7 @@ pub struct Rates {
     /// `quickSearch`, per account, or per IP when signed out. Typed live, so generous.
     pub quick_search: Rate,
     /// The public reads that fan out into many lookups (`accountActivity`, `emoteActivity`,
-    /// `accountSets`), per account, or per IP when signed out.
+    /// `accountSets`, `cartGiftCheck`), per account, or per IP when signed out.
     pub heavy_reads: Rate,
     /// `deleteAccount`, per account, tries with a wrong confirmation included.
     pub delete_account: Rate,

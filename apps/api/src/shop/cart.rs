@@ -1,4 +1,5 @@
-//! The shop cart (ADR 0073): several items bought for yourself and paid at once.
+//! The shop cart (ADR 0073): several items paid at once, each for yourself or as a gift for
+//! another account (ADR 0074).
 //!
 //! Polar sells one product per checkout, so a cart's checkout makes a one-off private Polar
 //! product priced at the cart's total (in the cart's currency), and a checkout of it tagged with
@@ -6,21 +7,23 @@
 //! (`shop_order_lines`), each at its price and with its cosmetics as they were at checkout.
 //! Polar's `order.paid` gives every line once (the same checks as a one-item order: our checkout,
 //! our product, the order's currency, at least its total); a line that can't give anything is
-//! marked `unfulfilled` for staff to refund. Staff refund a whole cart (`refundOrder`) or one
-//! line (`refundOrderLine`, a Polar refund of that line's price; only its cosmetics are taken
-//! back). The worker archives the one-off product once the order is past checkout.
+//! marked `unfulfilled` for staff to refund. Each line goes to its own recipient: the buyer, or
+//! the account it is a gift for (told like a one-item gift). Staff refund a whole cart
+//! (`refundOrder`) or one line (`refundOrderLine`, a Polar refund of that line's price; only its
+//! cosmetics are taken back, from its recipient only). The worker archives the one-off product
+//! once the order is past checkout.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::http::StatusCode;
 use chrono::Utc;
 use cyex_tv_auth::Caller;
 use cyex_tv_db::cosmetics as cdb;
 use cyex_tv_db::shop::{self as db, CART_MAX, CartItem, ItemRow, LineRow, OrderRow};
-use cyex_tv_db::{DbError, accounts, ids};
+use cyex_tv_db::{DbError, accounts, ids, reads};
 use cyex_tv_shared::config::PaymentProvider;
 use cyex_tv_shared::error::{ApiError, ApiResult};
-use cyex_tv_shared::model::{Checkout, CosmeticKind, Order};
+use cyex_tv_shared::model::{CartGiftCheck, CartLine, Checkout, CosmeticKind, Order};
 use cyex_tv_shared::permissions;
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
@@ -33,12 +36,37 @@ use super::{
     staff_rate_limited,
 };
 use crate::catalog::{db_error, not_found, parse_id, require_any};
+use crate::cosmetics::summary;
 use crate::errors::{self, Audit, bad, conflict, record_audit, sqlx_error};
 use crate::limits::AccountLimit;
 use crate::state::AppState;
 
-/// The item IDs of a cart, checked: 1 to [`CART_MAX`], each once, in the order given.
-pub fn cart_ids(raw: &[String]) -> ApiResult<Vec<Uuid>> {
+/// One line of a cart, checked: the item and who gets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    pub item: Uuid,
+    /// The buyer, or the account it is a gift for.
+    pub recipient: Uuid,
+}
+
+impl Wanted {
+    pub fn gift(self, buyer: Uuid) -> bool {
+        self.recipient != buyer
+    }
+}
+
+fn no_recipient() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "recipient_not_found",
+        "No cyex.tv account can get that gift.",
+    )
+}
+
+/// The lines of a cart, checked: 1 to [`CART_MAX`], in the order given; a line without a
+/// recipient is the buyer's, a gift names another account (never the buyer: `self_gift`); the
+/// same item at most once per recipient.
+pub fn cart_lines(raw: &[CartLine], buyer: Uuid) -> ApiResult<Vec<Wanted>> {
     if raw.is_empty() {
         return Err(bad("cart_empty", "Your cart is empty."));
     }
@@ -50,17 +78,51 @@ pub fn cart_ids(raw: &[String]) -> ApiResult<Vec<Uuid>> {
     }
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(raw.len());
-    for id in raw {
-        let id = parse_id(id.trim())?;
-        if !seen.insert(id) {
+    for line in raw {
+        let item = parse_id(line.item_id.trim())?;
+        let recipient = match line.recipient_id.as_deref().map(str::trim) {
+            None | Some("") => buyer,
+            Some(id) => {
+                let id = ids::from_text(id).ok_or_else(no_recipient)?;
+                if id == buyer {
+                    return Err(bad(
+                        "self_gift",
+                        "You can't gift yourself. Put it in your cart for yourself instead.",
+                    ));
+                }
+                id
+            }
+        };
+        if !seen.insert((item, recipient)) {
             return Err(bad(
                 "cart_duplicate",
-                "An item is in the cart more than once.",
+                "An item is in the cart more than once for the same person.",
             ));
         }
-        out.push(id);
+        out.push(Wanted { item, recipient });
     }
     Ok(out)
+}
+
+/// The old `itemIds` argument as lines for the buyer, then `lines`.
+pub fn merged(item_ids: &[String], lines: &[CartLine]) -> Vec<CartLine> {
+    item_ids
+        .iter()
+        .map(|id| CartLine {
+            item_id: id.clone(),
+            recipient_id: None,
+        })
+        .chain(lines.iter().cloned())
+        .collect()
+}
+
+/// Whether `account` can be given a gift: a live account (not deleted, not blocked), the same
+/// rule as a one-item gift.
+async fn can_receive(conn: &mut PgConnection, account: Uuid) -> ApiResult<bool> {
+    Ok(accounts::get(conn, account)
+        .await
+        .map_err(db_error)?
+        .is_some_and(|a| a.deleted_at.is_none() && a.blocked_at.is_none()))
 }
 
 /// What a cart order is called in lists: its first item, and how many more.
@@ -90,19 +152,21 @@ fn named(code: &'static str, item: &ItemRow, what: &str) -> ApiError {
     conflict(code, &format!("\u{201c}{}\u{201d} {what}", item.name))
 }
 
-/// Whether the buyer's pending cart sells exactly these items, at these prices, with these
-/// cosmetics, through Polar.
-fn same_cart(
-    open: &OrderRow,
-    lines: &[LineRow],
-    items: &[(ItemRow, Vec<(CosmeticKind, Uuid)>)],
-) -> bool {
+/// One line of a cart as read under the item locks: the item, its cosmetics, who gets it.
+pub type Sale = (ItemRow, Vec<(CosmeticKind, Uuid)>, Uuid);
+
+/// Whether the buyer's pending cart sells exactly these items to these recipients, at these
+/// prices, with these cosmetics, through Polar.
+fn same_cart(open: &OrderRow, lines: &[LineRow], items: &[Sale]) -> bool {
     open.provider == PaymentProvider::Polar.as_str()
         && lines.len() == items.len()
-        && lines.iter().zip(items).all(|(line, (item, bundle))| {
+        && lines.iter().zip(items).all(|(line, (item, bundle, to))| {
             let a: HashSet<_> = line.bundle().into_iter().collect();
             let b: HashSet<_> = bundle.iter().copied().collect();
-            line.item_id == item.id && line.amount_cents == item.price_cents && a == b
+            line.item_id == item.id
+                && line.recipient_id == Some(*to)
+                && line.amount_cents == item.price_cents
+                && a == b
         })
 }
 
@@ -111,7 +175,7 @@ fn same_cart(
 pub fn cart_reuse(
     open: &OrderRow,
     lines: &[LineRow],
-    items: &[(ItemRow, Vec<(CosmeticKind, Uuid)>)],
+    items: &[Sale],
     now: chrono::DateTime<Utc>,
 ) -> Reuse {
     let age = now - open.created_at;
@@ -129,31 +193,55 @@ pub fn cart_reuse(
     }
 }
 
-/// Starts paying for a cart of items for the caller (Polar only). Every item is read again under
-/// its lock: on sale, with cosmetics, in stock, not owned (the "all cosmetics" flag owns
-/// everything), adding something no earlier item of the cart gives, all in one currency. Prices
+/// Starts paying for a cart (Polar only): items for the caller and gifts for other accounts.
+/// Every gift's recipient has to be able to get a gift (a live account, as for a one-item gift).
+/// Every item is read again under its lock: on sale, with cosmetics, in stock (each line holds a
+/// copy), all in one currency. Per recipient, nothing they own already (the "all cosmetics" flag
+/// owns everything), and each item adds something no earlier item of the cart gives them. Prices
 /// come from the items, never from the client. Makes a pending cart order with its lines, then a
 /// one-off Polar product for the total and a checkout of it. Asking again for the same cart
 /// within the hold hands out the same checkout; another cart replaces the pending one.
 pub async fn start_cart_checkout(
     state: &AppState,
     caller: &Caller,
-    item_ids: &[String],
+    lines: &[CartLine],
 ) -> ApiResult<Checkout> {
-    let wanted = cart_ids(item_ids)?;
+    let buyer = caller.account_id;
+    let wanted = cart_lines(lines, buyer)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let polar = state.polar.clone().filter(|p| p.checkout_ready());
     let Some(polar) = polar.filter(|_| state.payment_provider == PaymentProvider::Polar) else {
         return Err(checkout_unavailable());
     };
-    let buyer = caller.account_id;
     let mut conn = errors::conn(state).await?;
-    let mut tx = conn.begin().await.map_err(sqlx_error)?;
 
+    // Gift recipients: live accounts, named in the refusals below.
+    let mut people: Vec<Uuid> = wanted
+        .iter()
+        .filter(|w| w.gift(buyer))
+        .map(|w| w.recipient)
+        .collect();
+    people.sort();
+    people.dedup();
+    for to in &people {
+        if !can_receive(&mut conn, *to).await? {
+            return Err(no_recipient());
+        }
+    }
+    let summaries = reads::summaries(&mut conn, &people)
+        .await
+        .map_err(db_error)?;
+    let names: HashMap<Uuid, String> = people
+        .iter()
+        .map(|a| (*a, summary(&summaries, *a).display_name))
+        .collect();
+
+    let mut tx = conn.begin().await.map_err(sqlx_error)?;
     // Locked in ID order, so two carts sharing items can't deadlock.
-    let mut sorted = wanted.clone();
+    let mut sorted: Vec<Uuid> = wanted.iter().map(|w| w.item).collect();
     sorted.sort();
-    let mut locked = std::collections::HashMap::new();
+    sorted.dedup();
+    let mut locked = HashMap::new();
     for id in &sorted {
         let item = db::lock_item(&mut tx, *id)
             .await
@@ -163,12 +251,15 @@ pub async fn start_cart_checkout(
             })?;
         locked.insert(*id, item);
     }
-    let mut bundles = db::item_bundles(&mut tx, &sorted).await.map_err(db_error)?;
+    let bundles = db::item_bundles(&mut tx, &sorted).await.map_err(db_error)?;
     let now = Utc::now();
-    let mut items: Vec<(ItemRow, Vec<(CosmeticKind, Uuid)>)> = Vec::with_capacity(wanted.len());
-    for id in &wanted {
-        let item = locked.remove(id).ok_or_else(ApiError::internal)?;
-        let bundle = bundles.remove(id).unwrap_or_default();
+    let mut items: Vec<Sale> = Vec::with_capacity(wanted.len());
+    for w in &wanted {
+        let item = locked
+            .get(&w.item)
+            .cloned()
+            .ok_or_else(ApiError::internal)?;
+        let bundle = bundles.get(&w.item).cloned().unwrap_or_default();
         if !item.on_sale(now) || bundle.is_empty() {
             return Err(named(
                 "item_unavailable",
@@ -176,45 +267,71 @@ pub async fn start_cart_checkout(
                 "isn't available any more.",
             ));
         }
-        items.push((item, bundle));
+        items.push((item, bundle, w.recipient));
     }
     let currency = items[0].0.currency.clone();
-    if items.iter().any(|(i, _)| i.currency != currency) {
+    if items.iter().any(|(i, _, _)| i.currency != currency) {
         return Err(bad(
             "cart_mixed_currency",
             "Items in another currency can't be paid together. Check them out separately.",
         ));
     }
 
-    // Owned: the same rule as the items' `owned` flag, and each item has to add something the
-    // items before it in the cart don't.
-    if cdb::all_cosmetics(&mut tx, buyer)
-        .await
-        .map_err(db_error)?
-        .is_some()
-    {
-        return Err(conflict(
-            "already_owned",
-            "You already own every cosmetic in the shop.",
-        ));
-    }
-    let mut have: HashSet<(CosmeticKind, Uuid)> = HashSet::new();
-    for (_, bundle) in &items {
-        have.extend(
-            db::owned_of(&mut tx, buyer, bundle)
-                .await
-                .map_err(db_error)?,
-        );
-    }
-    for (item, bundle) in &items {
-        if bundle.iter().all(|c| have.contains(c)) {
-            return Err(named(
-                "already_owned",
-                item,
-                "is yours already. Remove it from your cart.",
-            ));
+    // Owned, per recipient: the same rule as the items' `owned` flag, and each item has to add
+    // something the items before it in the cart don't give that recipient.
+    let mut recipients: Vec<Uuid> = items.iter().map(|(_, _, to)| *to).collect();
+    recipients.sort();
+    recipients.dedup();
+    let mut have: HashMap<Uuid, HashSet<(CosmeticKind, Uuid)>> = HashMap::new();
+    for to in &recipients {
+        if cdb::all_cosmetics(&mut tx, *to)
+            .await
+            .map_err(db_error)?
+            .is_some()
+        {
+            return Err(if *to == buyer {
+                conflict(
+                    "already_owned",
+                    "You already own every cosmetic in the shop.",
+                )
+            } else {
+                conflict(
+                    "already_owned",
+                    &format!(
+                        "{} owns every cosmetic in the shop already. Remove the gifts for them.",
+                        names.get(to).map_or("That account", String::as_str)
+                    ),
+                )
+            });
         }
-        have.extend(bundle.iter().copied());
+        let set = have.entry(*to).or_default();
+        for (_, bundle, _) in items.iter().filter(|(_, _, t)| t == to) {
+            set.extend(db::owned_of(&mut tx, *to, bundle).await.map_err(db_error)?);
+        }
+    }
+    for (item, bundle, to) in &items {
+        let set = have.entry(*to).or_default();
+        if bundle.iter().all(|c| set.contains(c)) {
+            return Err(if *to == buyer {
+                named(
+                    "already_owned",
+                    item,
+                    "is yours already. Remove it from your cart.",
+                )
+            } else {
+                named(
+                    "already_owned",
+                    item,
+                    &format!(
+                        "is already owned by {}. Remove that gift from your cart.",
+                        names
+                            .get(to)
+                            .map_or("the person you're gifting it to", String::as_str)
+                    ),
+                )
+            });
+        }
+        set.extend(bundle.iter().copied());
     }
 
     let mut replaced = false;
@@ -247,33 +364,39 @@ pub async fn start_cart_checkout(
             }
         }
     }
-    // Stock, after the replaced cart let go of what it held.
-    let limited_ids: Vec<Uuid> = items
+    // Stock, after the replaced cart let go of what it held: each line takes a copy.
+    let limited_ids: Vec<Uuid> = sorted
         .iter()
-        .filter(|(i, _)| i.stock_limit.is_some())
-        .map(|(i, _)| i.id)
+        .filter(|id| locked.get(id).is_some_and(|i| i.stock_limit.is_some()))
+        .copied()
         .collect();
     if !limited_ids.is_empty() {
         let taken = db::taken(&mut tx, &limited_ids).await.map_err(db_error)?;
-        for (item, _) in &items {
+        for id in &limited_ids {
+            let item = &locked[id];
+            let here = i64::try_from(wanted.iter().filter(|w| w.item == *id).count()).unwrap_or(0);
             if let Some(limit) = item.stock_limit
-                && taken.get(&item.id).copied().unwrap_or(0) >= i64::from(limit)
+                && taken.get(id).copied().unwrap_or(0) + here > i64::from(limit)
             {
                 return Err(named("sold_out", item, "is sold out."));
             }
         }
     }
-    let names: Vec<&str> = items.iter().map(|(i, _)| i.name.as_str()).collect();
+    let names_of: Vec<&str> = items.iter().map(|(i, _, _)| i.name.as_str()).collect();
     let cart: Vec<CartItem<'_>> = items
         .iter()
-        .map(|(item, bundle)| CartItem { item, bundle })
+        .map(|(item, bundle, to)| CartItem {
+            item,
+            bundle,
+            recipient: *to,
+        })
         .collect();
     let order = db::create_cart_order(
         &mut tx,
         buyer,
         &cart,
         &currency,
-        &cart_name(&names),
+        &cart_name(&names_of),
         PaymentProvider::Polar.as_str(),
     )
     .await
@@ -284,7 +407,11 @@ pub async fn start_cart_checkout(
         Audit::new("shop.cart_started", "shop_order", &ids::to_text(order.id)).change(
             None,
             Some(json!({
-                "items": items.iter().map(|(i, _)| ids::to_text(i.id)).collect::<Vec<_>>(),
+                "items": items.iter().map(|(i, _, _)| ids::to_text(i.id)).collect::<Vec<_>>(),
+                "recipients": items
+                    .iter()
+                    .map(|(_, _, to)| ids::to_text(*to))
+                    .collect::<Vec<_>>(),
                 "amount_cents": order.amount_cents,
                 "currency": order.currency,
                 "replaced": replaced,
@@ -296,7 +423,7 @@ pub async fn start_cart_checkout(
 
     // Polar, without holding any lock: the one-off product for the total, then its checkout.
     let order_text = ids::to_text(order.id);
-    let description = names.join(", ");
+    let description = names_of.join(", ");
     let made = match polar
         .create_cart_product(
             &product_name(order.id),
@@ -320,32 +447,123 @@ pub async fn start_cart_checkout(
     finish_checkout(state, conn, &order, made).await
 }
 
-/// `order.paid` for a cart (found and checked like a one-item order): every line gives what it
-/// sold that still exists and the buyer doesn't own (`granted`), or nothing (`unfulfilled`, with
-/// why, audited `shop.order_line_unfulfilled` for staff to refund). Runs once per order: a paid
-/// order takes no payment again.
+/// Where the gift lines of a cart stand before checkout, for the cart to flag what it can't pay
+/// for: whether each recipient can get a gift (a live account, not the caller) and whether they
+/// own the item already (every cosmetic of it, or "all cosmetics"). Lines for the caller are left
+/// out (the shop list's `owned` says those). At most [`CART_MAX`] lines.
+pub async fn cart_gift_check(
+    state: &AppState,
+    caller: &Caller,
+    lines: &[CartLine],
+) -> ApiResult<Vec<CartGiftCheck>> {
+    if lines.len() > CART_MAX {
+        return Err(bad(
+            "cart_too_large",
+            format!("A cart holds at most {CART_MAX} items."),
+        ));
+    }
+    limited(state, AccountLimit::HeavyReads, caller)?;
+    let mut gifts = Vec::new();
+    for line in lines {
+        let Some(to) = line
+            .recipient_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            continue;
+        };
+        let item = parse_id(line.item_id.trim())?;
+        gifts.push((item, to.to_owned(), ids::from_text(to)));
+    }
+    let mut conn = errors::conn(state).await?;
+    let mut people: Vec<Uuid> = gifts.iter().filter_map(|(_, _, id)| *id).collect();
+    people.sort();
+    people.dedup();
+    let mut live: HashMap<Uuid, (bool, bool)> = HashMap::new();
+    for to in &people {
+        let ok = *to != caller.account_id && can_receive(&mut conn, *to).await?;
+        let all = ok
+            && cdb::all_cosmetics(&mut conn, *to)
+                .await
+                .map_err(db_error)?
+                .is_some();
+        live.insert(*to, (ok, all));
+    }
+    let shown: Vec<Uuid> = people
+        .iter()
+        .filter(|p| live.get(p).is_some_and(|(ok, _)| *ok))
+        .copied()
+        .collect();
+    let summaries = reads::summaries(&mut conn, &shown)
+        .await
+        .map_err(db_error)?;
+    let mut items: Vec<Uuid> = gifts.iter().map(|(i, _, _)| *i).collect();
+    items.sort();
+    items.dedup();
+    let bundles = db::item_bundles(&mut conn, &items)
+        .await
+        .map_err(db_error)?;
+    let mut out = Vec::with_capacity(gifts.len());
+    for (item, raw, id) in gifts {
+        let (ok, all) = id
+            .and_then(|i| live.get(&i).copied())
+            .unwrap_or((false, false));
+        let owned = match id {
+            Some(to) if ok && !all => {
+                let bundle = bundles.get(&item).cloned().unwrap_or_default();
+                !bundle.is_empty()
+                    && db::owned_of(&mut conn, to, &bundle)
+                        .await
+                        .map_err(db_error)?
+                        .len()
+                        == bundle.len()
+            }
+            _ => all,
+        };
+        out.push(CartGiftCheck {
+            item_id: ids::to_text(item),
+            recipient_id: raw,
+            recipient: id.filter(|_| ok).map(|i| summary(&summaries, i)),
+            can_receive: ok,
+            owned,
+        });
+    }
+    Ok(out)
+}
+
+/// `order.paid` for a cart (found and checked like a one-item order): every line gives its
+/// recipient what it sold that still exists and they don't own (`granted`; the recipient is told,
+/// a gift as "A gift: <item>" like a one-item gift), or nothing (`unfulfilled`, with why, audited
+/// `shop.order_line_unfulfilled` for staff to refund). Runs once per order: a paid order takes no
+/// payment again.
 pub(super) async fn settle_cart(
     conn: &mut PgConnection,
     order: OrderRow,
     paid: Paid,
 ) -> ApiResult<()> {
     let lines = db::order_lines(conn, order.id).await.map_err(db_error)?;
-    let recipient = match order.recipient_id {
-        Some(r) => accounts::get(conn, r)
+    // Never to a deleted account; each recipient is read once.
+    let mut people: Vec<Uuid> = lines.iter().filter_map(|l| l.recipient_id).collect();
+    people.sort();
+    people.dedup();
+    let mut live: HashMap<Uuid, bool> = HashMap::new();
+    for to in people {
+        let ok = accounts::get(conn, to)
             .await
             .map_err(db_error)?
-            .filter(|a| a.deleted_at.is_none())
-            .map(|a| a.id),
-        None => None,
-    };
+            .is_some_and(|a| a.deleted_at.is_none());
+        live.insert(to, ok);
+    }
     let reason = format!("Order {}", ids::to_text(order.id));
     let mut outcome = Vec::new();
     let mut unfulfilled = Vec::new();
     for line in lines.iter().filter(|l| l.status == "pending") {
         let bundle = existing(conn, &line.bundle()).await?;
         let mut granted = Vec::new();
+        let recipient = line.recipient_id.filter(|r| live.get(r) == Some(&true));
         let why = match recipient {
-            None if order.recipient_id.is_none() => Some("recipient_gone"),
+            None if line.recipient_id.is_none() => Some("recipient_gone"),
             None => Some("recipient_deleted"),
             Some(_) if bundle.is_empty() => Some("item_empty"),
             Some(r) => {
@@ -372,13 +590,18 @@ pub(super) async fn settle_cart(
                 if granted.is_empty() {
                     Some("owned_already")
                 } else {
+                    let told = if order.account_id == Some(r) {
+                        format!("Bought {}", line.item_name)
+                    } else {
+                        format!("A gift: {}", line.item_name)
+                    };
                     notify_cosmetics(
                         conn,
                         r,
                         "cosmetic.granted",
                         &granted,
                         "purchase",
-                        &format!("Bought {}", line.item_name),
+                        &told,
                         Some(order.id),
                     )
                     .await?;
@@ -395,6 +618,7 @@ pub(super) async fn settle_cart(
         outcome.push(json!({
             "line_id": ids::to_text(line.id),
             "item_id": ids::to_text(line.item_id),
+            "recipient_id": line.recipient_id.map(ids::to_text),
             "unfulfilled": why,
             "granted": granted
                 .iter()
@@ -435,6 +659,7 @@ pub(super) async fn settle_cart(
                 Some(json!({
                     "line_id": ids::to_text(line.id),
                     "item_id": ids::to_text(line.item_id),
+                    "recipient_id": line.recipient_id.map(ids::to_text),
                     "amount_cents": line.amount_cents,
                     "reason": why,
                     "provider_transaction_id": paid.reference,
@@ -444,8 +669,11 @@ pub(super) async fn settle_cart(
         .await?;
     }
     // A payment after its hold ran out is still taken, even when that sells one too many.
-    for line in &lines {
-        if let Some(item) = db::get_item(conn, line.item_id).await.map_err(db_error)?
+    let mut sold_items: Vec<Uuid> = lines.iter().map(|l| l.item_id).collect();
+    sold_items.sort();
+    sold_items.dedup();
+    for item_id in sold_items {
+        if let Some(item) = db::get_item(conn, item_id).await.map_err(db_error)?
             && let Some(limit) = item.stock_limit
         {
             let sold = db::sold(conn, item.id).await.map_err(db_error)?;
@@ -625,7 +853,8 @@ pub async fn refund_order_line(
         .map_err(db_error)?
         .ok_or_else(not_found)?;
     if now_line.status == "refund_requested" && current.status != "refunded" {
-        let recipient = current.recipient_id;
+        // Only the line's recipient loses anything (ADR 0074).
+        let recipient = now_line.recipient_id;
         let before = match recipient {
             Some(r) => Some(cdb::selection(&mut tx, r).await.map_err(db_error)?),
             None => None,
@@ -650,6 +879,7 @@ pub async fn refund_order_line(
                 Some(json!({
                     "line_id": ids::to_text(line.id),
                     "item_id": ids::to_text(line.item_id),
+                    "recipient_id": now_line.recipient_id.map(ids::to_text),
                     "reason": why,
                     "provider_refund_id": refund_id,
                     "revoked": revoked
@@ -709,28 +939,93 @@ pub async fn refund_order_line(
 mod tests {
     use super::*;
 
-    fn ids_of(n: usize) -> Vec<String> {
-        (0..n).map(|_| ids::to_text(ids::new_id())).collect()
+    fn mine(item: &str) -> CartLine {
+        CartLine {
+            item_id: item.to_owned(),
+            recipient_id: None,
+        }
+    }
+
+    fn gift(item: &str, to: Uuid) -> CartLine {
+        CartLine {
+            item_id: item.to_owned(),
+            recipient_id: Some(ids::to_text(to)),
+        }
+    }
+
+    fn lines_of(n: usize) -> Vec<CartLine> {
+        (0..n).map(|_| mine(&ids::to_text(ids::new_id()))).collect()
     }
 
     #[test]
     fn carts_are_checked() {
-        assert_eq!(cart_ids(&[]).unwrap_err().code, "cart_empty");
+        let buyer = ids::new_id();
+        assert_eq!(cart_lines(&[], buyer).unwrap_err().code, "cart_empty");
         assert_eq!(
-            cart_ids(&ids_of(CART_MAX + 1)).unwrap_err().code,
+            cart_lines(&lines_of(CART_MAX + 1), buyer).unwrap_err().code,
             "cart_too_large"
         );
-        assert_eq!(cart_ids(&ids_of(CART_MAX)).unwrap().len(), CART_MAX);
-        let one = ids_of(1).remove(0);
         assert_eq!(
-            cart_ids(&[one.clone(), one.clone()]).unwrap_err().code,
+            cart_lines(&lines_of(CART_MAX), buyer).unwrap().len(),
+            CART_MAX
+        );
+        let one = ids::to_text(ids::new_id());
+        assert_eq!(
+            cart_lines(&[mine(&one), mine(&one)], buyer)
+                .unwrap_err()
+                .code,
             "cart_duplicate"
         );
         // The order given is kept.
-        let two = ids_of(2);
-        let parsed = cart_ids(&two).unwrap();
-        assert_eq!(ids::to_text(parsed[0]), two[0]);
-        assert_eq!(ids::to_text(parsed[1]), two[1]);
+        let two = lines_of(2);
+        let parsed = cart_lines(&two, buyer).unwrap();
+        assert_eq!(ids::to_text(parsed[0].item), two[0].item_id);
+        assert_eq!(ids::to_text(parsed[1].item), two[1].item_id);
+        assert!(
+            parsed
+                .iter()
+                .all(|w| w.recipient == buyer && !w.gift(buyer))
+        );
+    }
+
+    #[test]
+    fn gift_lines_are_checked() {
+        let buyer = ids::new_id();
+        let (a, b) = (ids::new_id(), ids::new_id());
+        let item = ids::to_text(ids::new_id());
+        // The same item for yourself and for two other people: three lines.
+        let parsed = cart_lines(&[mine(&item), gift(&item, a), gift(&item, b)], buyer).unwrap();
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[1].recipient, a);
+        assert!(parsed[1].gift(buyer) && parsed[2].gift(buyer));
+        // Never twice for the same person.
+        assert_eq!(
+            cart_lines(&[gift(&item, a), gift(&item, a)], buyer)
+                .unwrap_err()
+                .code,
+            "cart_duplicate"
+        );
+        // A gift naming the buyer is refused; a blank recipient is the buyer's line.
+        assert_eq!(
+            cart_lines(&[gift(&item, buyer)], buyer).unwrap_err().code,
+            "self_gift"
+        );
+        let blank = CartLine {
+            item_id: item.clone(),
+            recipient_id: Some("  ".to_owned()),
+        };
+        assert_eq!(cart_lines(&[blank], buyer).unwrap()[0].recipient, buyer);
+        let bad = CartLine {
+            item_id: item.clone(),
+            recipient_id: Some("nobody".to_owned()),
+        };
+        assert_eq!(
+            cart_lines(&[bad], buyer).unwrap_err().code,
+            "recipient_not_found"
+        );
+        // The old `itemIds` come first, as the buyer's.
+        let all = merged(std::slice::from_ref(&item), &[gift(&item, a)]);
+        assert_eq!(all, vec![mine(&item), gift(&item, a)]);
     }
 
     #[test]

@@ -977,8 +977,8 @@ pub const ERROR_CODES: &[ErrorCode] = &[
     e(
         "Shop",
         "cart_duplicate",
-        "An item is in the cart more than once.",
-        "A cart checkout that names the same item twice.",
+        "An item is in the cart more than once for the same person.",
+        "A cart checkout that names the same item twice for the same recipient (ADR 0074).",
     ),
     e(
         "Shop",
@@ -1050,7 +1050,7 @@ pub const ERROR_CODES: &[ErrorCode] = &[
         "Shop",
         "self_gift",
         "You can't gift yourself.",
-        "Starting a gift checkout for your own account (400).",
+        "Starting a gift checkout for your own account, or a cart gift line naming yourself (400).",
     ),
     e(
         "Shop",
