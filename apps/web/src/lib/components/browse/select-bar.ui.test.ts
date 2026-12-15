@@ -51,10 +51,10 @@ describe('SelectBar', () => {
     expect(screen.queryByRole('button', { name: 'Select all shown' })).toBeNull();
   });
 
-  it('Done leaves multi-select', async () => {
+  it('Cancel leaves multi-select', async () => {
     const user = userEvent.setup();
     render(SelectBarHarness, { ids: ids(1), shown: 5 });
-    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(calls().exit).toBe(1);
   });
 

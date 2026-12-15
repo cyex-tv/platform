@@ -2,16 +2,15 @@
   // The one cyex menu for emote tiles (right-click, the ⋯ button, the context-menu key), for one
   // emote or for the picked ones (right-click a picked tile in Select mode):
   //   Add to / Remove from the target set; "Add to…", a second page listing every other set you
-  //   can edit (grouped like the rail, a filter past 8 sets, each with how full it is); Remove
-  //   from each other set that holds the emote; Open, Open in new tab, Copy link; Hide for me and
-  //   Hide everything by the creator (signed in, one emote); Select. On a set's page, "Remove from
+  //   can edit (grouped like the rail, a filter past 8 sets, each with how full it is); only the
+  //   target set gets a quick add/remove row; Open in new tab, Copy link; Hide everything by the
+  //   creator (signed in, one emote); Select. On a set's page, "Remove from
   //   this set" when you may take emotes out of it, and "Delete emote" (asked first, in the
   //   confirm bubble) on emotes you may delete (MenuExtras).
   // Placed at the pointer (or under the ⋯), kept 8px inside the window, in the top layer so
   // nothing clips it. ↑ ↓ Home End move; → or Enter opens "Add to…", ← or Escape comes back from
   // it; Escape, a click outside, scrolling or Tab close the menu, and focus goes back to the tile.
   import { tick } from 'svelte';
-  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { copy } from '$lib/clipboard.svelte';
   import { clean, count } from '$lib/format';
@@ -53,8 +52,6 @@
   const inTarget = $derived(set ? ids.filter((id) => set.held.has(id)) : []);
   const notInTarget = $derived(set ? ids.filter((id) => !set.held.has(id)) : ids);
   const others = $derived((store.sets ?? []).filter((s) => s.id !== set?.id));
-  /** The other sets holding the emote (one emote only): each gets a Remove row. */
-  const holders = $derived(one ? others.filter((s) => s.held.has(one.id)) : []);
   const groups = $derived(groupSets(others));
   const filterable = $derived(others.length > FILTER_FROM);
   const shownGroups = $derived(filterGroups(groups, filterable ? query : ''));
@@ -94,22 +91,15 @@
     void store.take(s, which);
   }
 
-  async function hide(creator: boolean) {
+  async function hideCreator() {
     if (!one) return;
-    const id = one.id;
-    const name = clean(one.name);
     const who = creatorId;
     const whoName = creatorName;
     onclose(false);
     const undo = (run: () => Promise<unknown>) => ({ label: 'Undo', run: () => void run().catch((e) => notify(listError(e), true)) });
     try {
-      if (creator) {
-        await personal.hideCreator(who);
-        notify(`Hid all emotes by ${whoName}.`, false, { ms: 6000, action: undo(() => personal.unhideCreator(who)) });
-      } else {
-        await personal.hideEmote(id);
-        notify(`Hid ${name}.`, false, { ms: 6000, action: undo(() => personal.unhideEmote(id)) });
-      }
+      await personal.hideCreator(who);
+      notify(`Hid all emotes by ${whoName}.`, false, { ms: 6000, action: undo(() => personal.unhideCreator(who)) });
     } catch (e) {
       notify(listError(e), true);
     }
@@ -144,13 +134,6 @@
     onclose(true);
     const ok = await copy(text);
     notify(ok ? (one ? 'Emote link copied.' : `${count(ids.length)} links copied.`) : 'Couldn’t copy the link.', !ok);
-  }
-
-  function open() {
-    if (!one) return;
-    const href = `/emotes/${one.id}`;
-    onclose(false);
-    void goto(href);
   }
 
   $effect(() => {
@@ -315,11 +298,6 @@
           <Icon name="folder" size={14} /><span class="lbl">Add to…</span><Icon name="chevron-right" size={14} />
         </button>
       {/if}
-      {#each holders.filter((h) => h.id !== here?.id) as s (s.id)}
-        <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={() => takeOut(s, ids)}>
-          <Icon name="minus" size={14} /><span class="lbl">Remove from <bdi>{setLabel(s)}</bdi></span>
-        </button>
-      {/each}
     {/if}
     {#if here}
       <button role="menuitem" class="ui-menu-item item danger" type="button" tabindex="-1" onclick={removeHere}>
@@ -328,7 +306,6 @@
     {/if}
     <hr />
     {#if one}
-      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={open}><Icon name="arrow-right" size={14} /><span>Open</span></button>
       <a role="menuitem" class="ui-menu-item item" href="/emotes/{one.id}" target="_blank" rel="noopener" tabindex="-1" onclick={() => onclose(false)}>
         <Icon name="open" size={14} /><span>Open in new tab</span>
       </a>
@@ -336,9 +313,8 @@
     <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={copyLinks}><Icon name="link" size={14} /><span>{one ? 'Copy link' : 'Copy links'}</span></button>
     {#if session.me && one}
       <hr />
-      <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => hide(false)}><Icon name="eye-off" size={14} /><span>Hide for me</span></button>
       {#if creatorId && !mine}
-        <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={() => hide(true)}>
+        <button role="menuitem" class="ui-menu-item item" type="button" tabindex="-1" onclick={hideCreator}>
           <Icon name="user-x" size={14} /><span class="lbl">Hide everything by <bdi>{creatorName}</bdi></span>
         </button>
       {/if}
