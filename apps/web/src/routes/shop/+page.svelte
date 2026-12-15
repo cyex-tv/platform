@@ -228,8 +228,8 @@
         <p class="line">Chat badges and name paints for Twitch and Kick. Buy for yourself, fill a cart, or send as a gift.</p>
       </div>
       <nav class="hlinks" aria-label="Shop">
-        <button class="btn btn-s cartb" type="button" aria-haspopup="dialog" aria-label="Cart, {count(cart.ids.length)} {cart.ids.length === 1 ? 'item' : 'items'}" onclick={() => cartDialog?.open()}>
-          <Icon name="shopping-bag" size={15} />Cart<span class="cnt" class:some={cart.ids.length > 0}>{count(cart.ids.length)}</span>
+        <button class="btn btn-s cartb" type="button" aria-haspopup="dialog" aria-label="Cart, {count(cart.lines.length)} {cart.lines.length === 1 ? 'item' : 'items'}" onclick={() => cartDialog?.open()}>
+          <Icon name="shopping-bag" size={15} />Cart<span class="cnt" class:some={cart.lines.length > 0}>{count(cart.lines.length)}</span>
         </button>
         <a class="btn btn-s" href="/redeem"><Icon name="ticket" size={15} />Redeem a code</a>
         {#if me}<a class="btn btn-s" href="/me/settings/billing"><Icon name="list" size={15} />Your orders</a>{/if}

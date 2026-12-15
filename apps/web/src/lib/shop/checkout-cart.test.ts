@@ -27,8 +27,11 @@ vi.mock('./polar', () => ({
 import { addToCart, bindCart, cart, clearCart } from './cart.svelte';
 import { buy, dismiss, flow } from './checkout.svelte';
 
-const lines = ['a', 'b'].map((id) => ({ id: `l-${id}`, itemId: id, itemName: id, amountCents: 300, status: 'PENDING' }));
-const order = (status: string) => ({ id: 'o1', status, cart: true, gift: false, itemId: 'a', itemName: 'a + 1 more', currency: 'EUR', amountCents: 600, lines });
+const me = { id: 'me', displayName: 'Me', avatar: null };
+const pal = { id: 'p1', displayName: 'Pal', login: 'pal', platform: 'TWITCH', avatar: null };
+const lines = ['a', 'b'].map((id) => ({ id: `l-${id}`, itemId: id, itemName: id, amountCents: 300, status: 'PENDING', gift: false, recipient: me }));
+const order = (status: string, with_ = lines) => ({ id: 'o1', status, cart: true, gift: false, buyer: me, recipient: me, itemId: 'a', itemName: 'a + 1 more', currency: 'EUR', amountCents: 600, lines: with_ });
+const mine = (...ids: string[]) => ids.map((itemId) => ({ itemId, recipientId: null }));
 const started = () => ({ startCartCheckout: { order: order('PENDING'), clientToken: null, transactionId: 't', environment: 'production', checkoutUrl: 'https://buy.polar.sh/polar_c_x', provider: 'polar' } });
 
 beforeEach(() => {
@@ -40,7 +43,7 @@ beforeEach(() => {
   vi.stubGlobal('window', { addEventListener: () => {}, location: { assign: vi.fn() } });
   bindCart('acc');
   clearCart();
-  ['a', 'b', 'keep'].forEach(addToCart);
+  ['a', 'b', 'keep'].forEach((id) => addToCart(id));
 });
 afterEach(() => {
   dismiss();
@@ -51,9 +54,9 @@ afterEach(() => {
 describe('a cart purchase', () => {
   it('sends the ids to startCartCheckout, opens Polar, and empties the cart of what was paid when the order is paid', async () => {
     gql.mockImplementation(async (q: string) => (q === 'CART' ? started() : { order: order('PAID') }));
-    const said = await buy({ itemId: 'a', itemName: 'a + 1 more', gift: null, to: null, cart: ['a', 'b'] });
+    const said = await buy({ itemId: 'a', itemName: 'a + 1 more', gift: null, to: null, cart: mine('a', 'b') });
     expect(said).toBeNull();
-    expect(gql).toHaveBeenCalledWith('CART', expect.objectContaining({ itemIds: ['a', 'b'], idempotencyKey: expect.any(String) }));
+    expect(gql).toHaveBeenCalledWith('CART', expect.objectContaining({ lines: [{ itemId: 'a' }, { itemId: 'b' }], idempotencyKey: expect.any(String) }));
     expect(polarOpen).toHaveBeenCalledWith('https://buy.polar.sh/polar_c_x');
     expect(flow.phase).toBe('paying');
     expect(cart.ids).toEqual(['a', 'b', 'keep']); // paying: the cart is untouched
@@ -66,7 +69,7 @@ describe('a cart purchase', () => {
 
   it('keeps the cart when the checkout is closed or the order fails', async () => {
     gql.mockImplementation(async (q: string) => (q === 'CART' ? started() : { order: order('FAILED') }));
-    await buy({ itemId: 'a', itemName: 'x', gift: null, to: null, cart: ['a', 'b'] });
+    await buy({ itemId: 'a', itemName: 'x', gift: null, to: null, cart: mine('a', 'b') });
     polarEvent!({ name: 'close' });
     expect(flow.phase).toBe('cancelled');
     expect(cart.ids).toEqual(['a', 'b', 'keep']);
@@ -77,7 +80,7 @@ describe('a cart purchase', () => {
 
   it('answers the API sentence naming the item, and leaves the cart as it was', async () => {
     gql.mockRejectedValue(new FakeApiError('Gold badge just sold out.', 'sold_out'));
-    const said = await buy({ itemId: 'a', itemName: 'x', gift: null, to: null, cart: ['a', 'b'] });
+    const said = await buy({ itemId: 'a', itemName: 'x', gift: null, to: null, cart: mine('a', 'b') });
     expect(said).toBe('Gold badge just sold out.');
     expect(flow.phase).toBe('idle');
     expect(cart.ids).toEqual(['a', 'b', 'keep']);
@@ -85,9 +88,23 @@ describe('a cart purchase', () => {
 
   it('uses the same idempotency key for the same cart again, whatever its order', async () => {
     gql.mockRejectedValue(new FakeApiError('x', 'timeout'));
-    await buy({ itemId: 'a', itemName: 'x', gift: null, to: null, cart: ['a', 'b'] });
-    await buy({ itemId: 'b', itemName: 'x', gift: null, to: null, cart: ['b', 'a'] });
+    await buy({ itemId: 'a', itemName: 'x', gift: null, to: null, cart: mine('a', 'b') });
+    await buy({ itemId: 'b', itemName: 'x', gift: null, to: null, cart: mine('b', 'a') });
     expect(gql.mock.calls[0][1].idempotencyKey).toBe(gql.mock.calls[1][1].idempotencyKey);
+  });
+
+  it('sends gift lines with their recipient and empties the cart of exactly the lines paid', async () => {
+    addToCart('a', pal);
+    addToCart('keep', pal);
+    const paid = [lines[0], { id: 'l-g', itemId: 'a', itemName: 'a', amountCents: 300, status: 'GRANTED', gift: true, recipient: { id: 'p1', displayName: 'Pal', avatar: null } }];
+    gql.mockImplementation(async (q: string) => (q === 'CART' ? { startCartCheckout: { ...started().startCartCheckout, order: order('PENDING', paid) } } : { order: order('PAID', paid) }));
+    await buy({ itemId: 'a', itemName: 'a + 1 more', gift: null, to: null, cart: [{ itemId: 'a', recipientId: null }, { itemId: 'a', recipientId: 'p1' }] });
+    expect(gql).toHaveBeenCalledWith('CART', expect.objectContaining({ lines: [{ itemId: 'a' }, { itemId: 'a', recipientId: 'p1' }] }));
+    polarEvent!({ name: 'success' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(flow.phase).toBe('paid');
+    // Your own "a" and the gift of "a" for Pal went; "b", "keep" and the gift of "keep" stay.
+    expect(cart.lines.map((l) => `${l.itemId}:${l.to?.id ?? ''}`)).toEqual(['b:', 'keep:', 'keep:p1']);
   });
 
   it('a single purchase still goes to startCheckout and takes just that item out of the cart', async () => {

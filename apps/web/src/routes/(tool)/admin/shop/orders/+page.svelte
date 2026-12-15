@@ -254,13 +254,13 @@
                 {#each o.lines as l (l.id)}
                   <li>
                     <div class="lrow">
-                      <span class="lname"><bdi>{clean(l.itemName)}</bdi></span>
+                      <span class="lname"><bdi>{clean(l.itemName)}</bdi><span class="lfor">{l.gift ? 'Gift for ' : 'For '}{#if l.recipient}<button class="link" type="button" title="Show this account’s orders" onclick={() => byAccount(l.recipient!)}><bdi>{clean(l.recipient.displayName)}</bdi></button>{:else}{gone}{/if}</span></span>
                       <span class="adm-num">{price(l.amountCents, o.currency)}</span>
                     </div>
                     <div class="lrow">
                       <span class="adm-flags"><span class:ok={l.status === 'GRANTED'} class:warn={l.status === 'UNFULFILLED'}>{lineStatusText(l.status as LineStatus, true)}</span></span>
                       {#if canRefund && lineRefundable(o, l)}
-                        <button class="ui-btn danger small" type="button" aria-label="Refund {clean(l.itemName)}" onclick={() => { lineTarget = { order: o, line: l }; refundLine.open(); }}>Refund</button>
+                        <button class="ui-btn danger small" type="button" aria-label="Refund {clean(l.itemName)}{l.gift && l.recipient ? ` for ${clean(l.recipient.displayName)}` : ''}" onclick={() => { lineTarget = { order: o, line: l }; refundLine.open(); }}>Refund</button>
                       {/if}
                     </div>
                     {#if l.unfulfilledReason}<p class="reason"><bdi>{clean(l.unfulfilledReason)}</bdi></p>{/if}
@@ -290,7 +290,7 @@
   </Split>
 
   <ReasonDialog bind:this={refund} title={target ? `Refund ${iso(target.itemName)}` : 'Refund'} hint="Staff only. Hidden from the buyer. 1 to 500 characters." action="Refund" danger max={500} describe={staffMessage} onsubmit={doRefund} />
-  <ReasonDialog bind:this={refundLine} title={lineTarget ? `Refund ${iso(lineTarget.line.itemName)}` : 'Refund'} hint="Staff only. Hidden from the buyer. 1 to 500 characters." action="Refund" danger max={500} describe={staffMessage} onsubmit={doRefundLine} />
+  <ReasonDialog bind:this={refundLine} title={lineTarget ? `Refund ${iso(lineTarget.line.itemName)}${lineTarget.line.gift && lineTarget.line.recipient ? ` for ${iso(lineTarget.line.recipient.displayName)}` : ''}` : 'Refund'} hint="Staff only. Hidden from the buyer. 1 to 500 characters." action="Refund" danger max={500} describe={staffMessage} onsubmit={doRefundLine} />
 </Gate>
 
 <style>
@@ -317,6 +317,7 @@
   .flag :global(svg) { flex: none; margin-top: 2px; color: var(--red); }
   .lines { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--border); }
   .lines li { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .lfor { display: block; font-size: var(--t-fine); font-weight: 400; color: var(--muted); }
   .lrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
   .lname { min-width: 0; font-size: var(--t-small); font-weight: 600; overflow-wrap: anywhere; }
   .reason { margin: 0; font-size: var(--t-small); overflow-wrap: anywhere; }

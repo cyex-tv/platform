@@ -1,20 +1,25 @@
 <script lang="ts">
   // The cart, a sheet from the right edge of the shop (a modal dialog: focus stays inside, Esc and
-  // a click outside close it, focus goes back to the Cart button). It lists what was picked with
-  // each item's price from the shop's current list, flags what can't be bought any more (sold out,
-  // no longer on sale, already yours: left out of the total and of the payment), and pays for the
-  // rest at once through the same Polar window as a single purchase (checkout.svelte.ts). Like the
-  // item dialog it closes when the payment window opens: the page shows the progress.
+  // a click outside close it, focus goes back to the Cart button). It lists what was picked, grouped
+  // by who gets it ("For you", then "Gift for <name>" per person), with each item's price from the
+  // shop's current list; flags what can't be bought (sold out, no longer on sale, already yours, or
+  // for a gift: they own it already or can't receive gifts, as cartGiftCheck says: left out of the
+  // total and of the payment), and pays for the rest at once through the same Polar window as a
+  // single purchase (checkout.svelte.ts). Like the item dialog it closes when the payment window
+  // opens: the page shows the progress.
   import { tick } from 'svelte';
+  import { gql } from '$lib/api';
+  import Avatar from '$lib/components/Avatar.svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import IconButton from '$lib/components/IconButton.svelte';
   import State from '$lib/components/State.svelte';
   import { clean, count } from '$lib/format';
   import type { ShopItemFieldsFragment } from '$lib/gql/graphql';
-  import { cart, clearCart, removeFromCart } from './cart.svelte';
+  import { CART_GIFT_CHECK } from '$lib/queries';
+  import { cart, clearCart, removeLines, type CartTo } from './cart.svelte';
   import { buy } from './checkout.svelte';
   import ItemThumb from './ItemThumb.svelte';
-  import { CART_REASON, cartLines, cartSummary, price } from './shop';
+  import { CART_REASON, cartLines, cartSummary, giftKey, price, type GiftCheck } from './shop';
 
   type Props = {
     /** The shop's current list: prices and availability come from here only. */
@@ -31,8 +36,47 @@
   let busy = $state(false);
   let problem = $state<string | null>(null);
 
-  const lines = $derived(cartLines(cart.ids, items));
+  // What the server said about the gift lines (recipient owns it, can't receive), and their names now.
+  let checks = $state(new Map<string, GiftCheck>());
+  let fresh = $state(new Map<string, { displayName: string; avatar: string | null }>());
+  let asked = '';
+  const gifts = $derived(cart.lines.filter((l) => l.to));
+  $effect(() => {
+    const want = gifts.map((l) => ({ itemId: l.itemId, recipientId: l.to!.id }));
+    const sig = JSON.stringify(want);
+    if (!signedIn || !want.length || sig === asked) return;
+    asked = sig;
+    void gql(CART_GIFT_CHECK, { lines: want })
+      .then((r) => {
+        if (asked !== sig) return;
+        checks = new Map(r.cartGiftCheck.map((c) => [giftKey(c.itemId, c.recipientId), c]));
+        fresh = new Map(r.cartGiftCheck.filter((c) => c.recipient).map((c) => [c.recipientId, { displayName: c.recipient!.displayName, avatar: c.recipient!.avatar ?? null }]));
+      })
+      .catch(() => {
+        // Not checked: the lines count as fine, and the checkout checks again.
+        if (asked === sig) asked = '';
+      });
+  });
+
+  const lines = $derived(cartLines(cart.lines, items, checks));
   const sum = $derived(cartSummary(lines));
+  /** Who each gift line is for, as stored with the line (the name as it is now, once checked). */
+  const people = $derived(new Map(cart.lines.filter((l) => l.to).map((l) => [l.to!.id, { ...l.to!, ...(fresh.get(l.to!.id) ?? {}) } as CartTo])));
+  /** The lines by recipient: yours first, then each person in the order they were first added. */
+  const groups = $derived.by(() => {
+    const out: { to: CartTo | null; lines: typeof lines }[] = [];
+    for (const l of lines) {
+      const to = l.to ? (people.get(l.to) ?? null) : null;
+      let g = out.find((x) => (x.to?.id ?? null) === (l.to ?? null));
+      if (!g) {
+        g = { to, lines: [] };
+        if (to) out.push(g);
+        else out.unshift(g);
+      }
+      g.lines.push(l);
+    }
+    return out;
+  });
   const flagged = $derived(lines.filter((l) => l.state !== 'ok'));
   const back = $derived(`/signin?back=${encodeURIComponent('/shop')}`);
   const canPay = $derived(signedIn && loaded && sum.count > 0 && !sum.mixed && !busy);
@@ -51,9 +95,9 @@
     if (!canPay) return;
     problem = null;
     busy = true;
-    const ids = sum.ok.map((l) => l.id);
+    const paid = sum.ok.map((l) => ({ itemId: l.itemId, recipientId: l.to }));
     const first = clean(sum.ok[0].item?.name);
-    const said = await buy({ itemId: ids[0], itemName: ids.length > 1 ? `${first} + ${count(ids.length - 1)} more` : first, gift: null, to: null, cart: ids });
+    const said = await buy({ itemId: paid[0].itemId, itemName: paid.length > 1 ? `${first} + ${count(paid.length - 1)} more` : first, gift: null, to: null, cart: paid });
     busy = false;
     if (said) {
       problem = said;
@@ -69,12 +113,12 @@
 <Dialog bind:this={dialog} label="Cart" class="cart-sheet" bare {busy}>
   <div class="cart">
     <header class="top">
-      <h2 class="ttl">Cart <span class="n" aria-label="{count(cart.ids.length)} {cart.ids.length === 1 ? 'item' : 'items'}">{count(cart.ids.length)}</span></h2>
+      <h2 class="ttl">Cart <span class="n" aria-label="{count(cart.lines.length)} {cart.lines.length === 1 ? 'item' : 'items'}">{count(cart.lines.length)}</span></h2>
       <IconButton icon="x" label="Close cart" size="s" tip="bottom-end" onclick={() => dialog?.close()} />
     </header>
 
     <div class="scroll">
-      {#if !cart.ids.length}
+      {#if !cart.lines.length}
         <State bare title="Your cart is empty">
           Add badges and paints from the shop, then pay for them all at once.
           {#snippet actions()}<button class="btn btn-s" type="button" onclick={() => dialog?.close()}>Keep shopping</button>{/snippet}
@@ -85,29 +129,37 @@
           {#snippet actions()}<button class="btn btn-s" type="button" onclick={() => void onrefresh()}>Try again</button>{/snippet}
         </State>
       {:else}
-        <ul class="rows" aria-label="Items in your cart">
-          {#each lines as l (l.id)}
-            {@const name = clean(l.item?.name) || 'Unavailable item'}
-            <li class="row" class:off={l.state !== 'ok'}>
-              <ItemThumb badges={l.item?.badges ?? []} paints={l.item?.paints ?? []} size={40} />
-              <span class="what">
-                <span class="nm"><bdi>{name}</bdi></span>
-                {#if l.state !== 'ok'}<span class="why">{CART_REASON[l.state]}. Not included in the total.</span>{/if}
-              </span>
-              <span class="cost">{l.item ? price(l.item.priceCents, l.item.currency) : ''}</span>
-              <IconButton icon="trash" label="Remove {name} from cart" size="s" tip="top" onclick={() => removeFromCart(l.id)} />
-            </li>
-          {/each}
-        </ul>
+        {#each groups as g (g.to?.id ?? 'me')}
+          {@const who = g.to ? clean(g.to.displayName) || g.to.login : ''}
+          <section class="group">
+            <h3 class="for">
+              {#if g.to}<Avatar src={g.to.avatar} name={who} size={20} tone="tool" /><span>Gift for <bdi>{who}</bdi></span>{:else}<span>For you</span>{/if}
+            </h3>
+            <ul class="rows" aria-label={g.to ? `Gift for ${who}` : 'For you'}>
+              {#each g.lines as l (l.id)}
+                {@const name = clean(l.item?.name) || 'Unavailable item'}
+                <li class="row" class:off={l.state !== 'ok'}>
+                  <ItemThumb badges={l.item?.badges ?? []} paints={l.item?.paints ?? []} size={40} />
+                  <span class="what">
+                    <span class="nm"><bdi>{name}</bdi></span>
+                    {#if l.state !== 'ok'}<span class="why">{CART_REASON[l.state]}. Not included in the total.</span>{/if}
+                  </span>
+                  <span class="cost">{l.item ? price(l.item.priceCents, l.item.currency) : ''}</span>
+                  <IconButton icon="trash" label={g.to ? `Remove ${name} for ${who} from cart` : `Remove ${name} from cart`} size="s" tip="top" onclick={() => removeLines(l.id)} />
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/each}
         {#if flagged.length}
-          <button class="btn btn-s drop" type="button" onclick={() => removeFromCart(...flagged.map((l) => l.id))}>
+          <button class="btn btn-s drop" type="button" onclick={() => removeLines(...flagged.map((l) => l.id))}>
             Remove {count(flagged.length)} unavailable {flagged.length === 1 ? 'item' : 'items'}
           </button>
         {/if}
       {/if}
     </div>
 
-    {#if cart.ids.length && loaded}
+    {#if cart.lines.length && loaded}
       <footer class="bar">
         <p class="total"><span>Total</span><strong class="sum">{sum.mixed ? 'Mixed currencies' : sum.count ? price(sum.total, sum.currency) : '–'}</strong></p>
         {#if sum.mixed}
@@ -130,7 +182,7 @@
 </Dialog>
 
 <style>
-  p, h2, ul { margin: 0; }
+  p, h2, h3, ul { margin: 0; }
   :global(.ui-dialog.cart-sheet) {
     position: fixed; inset: 0 0 0 auto; margin: 0; width: min(420px, 100vw); height: 100dvh; max-height: 100dvh; border-radius: 0;
     border-width: 0 0 0 1px; overflow: hidden; scale: 1; translate: 24px 0;
@@ -151,6 +203,9 @@
   .scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 
   .rows { list-style: none; padding: 0; }
+  .for { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 12px 16px 4px; font-size: var(--t-fine); font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+  .for span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .for bdi { color: var(--text); }
   .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--border); }
   .what { display: grid; gap: 2px; min-width: 0; }
   .nm { font-size: var(--t-ui); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }

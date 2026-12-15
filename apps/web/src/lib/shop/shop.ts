@@ -107,7 +107,7 @@ const SHOP: Record<string, string> = {
   checkout_failed: 'Couldn’t start checkout. Nothing was charged. Try again in a moment.',
   cart_empty: 'Your cart is empty. Add an item first.',
   cart_too_large: 'A cart holds up to 25 items. Remove some and try again.',
-  cart_duplicate: 'An item is in your cart twice. Remove the extra one and try again.',
+  cart_duplicate: 'An item is in your cart twice for the same person. Remove the extra one and try again.',
   cart_mixed_currency: 'The items in your cart are priced in different currencies. Check out one currency at a time.',
   unknown_client: 'Couldn’t verify this connection. Reload the page and try again.',
   rate_limited: 'Too many attempts. Wait a moment and try again.',
@@ -115,7 +115,7 @@ const SHOP: Record<string, string> = {
 };
 
 // What the API says about one item of a cart names that item, so a cart shows its sentence as it is.
-const CART_ITEM = new Set(['item_unavailable', 'sold_out', 'already_owned']);
+const CART_ITEM = new Set(['item_unavailable', 'sold_out', 'already_owned', 'recipient_not_found', 'self_gift']);
 
 /** The sentence for an error from startCheckout or startCartCheckout (and the other shop reads). `gift` tunes already_owned; `cart` keeps the API's sentence naming the item. */
 export function shopMessage(err: unknown, gift = false, cart = false): string {
@@ -278,6 +278,12 @@ export function lineStatusText(status: LineStatus, staff = false): string {
     case 'REFUNDED':
       return 'Refunded';
   }
+}
+
+/** Who a cart order's line is for, in a few words: 'For you' (the buyer's own line, or `buyer`'s for staff), 'Gift for <name>'. */
+export function lineFor(l: { gift: boolean; recipient?: { displayName: string } | null }, buyer?: string | null): string {
+  if (!l.gift) return buyer ? `For ${buyer}` : 'For you';
+  return l.recipient ? `Gift for ${l.recipient.displayName}` : 'Gift for a deleted account';
 }
 
 /** Whether polling an order can stop. */
@@ -443,14 +449,23 @@ export type CartItem = {
   paints?: readonly unknown[];
 };
 
-export type CartLineState = 'ok' | 'owned' | 'sold_out' | 'gone';
+export type CartLineState = 'ok' | 'owned' | 'sold_out' | 'gone' | 'theirs' | 'cant_receive';
 
 /** Why a cart line can't be bought, in a few words. */
 export const CART_REASON: Record<Exclude<CartLineState, 'ok'>, string> = {
   owned: 'You own this',
   sold_out: 'Sold out',
   gone: 'No longer on sale',
+  theirs: 'They own this already',
+  cant_receive: 'They can’t receive gifts',
 };
+
+/** One line of the cart as stored: an item id (for yourself), or the item and who a gift is for. */
+export type CartLineInput = string | { itemId: string; to: { id: string } | null };
+/** What cartGiftCheck said about a gift line. */
+export type GiftCheck = { itemId: string; recipientId: string; canReceive: boolean; owned: boolean };
+/** The key of a gift check, as of a cart line: `<item>:<recipient>`. */
+export const giftKey = (itemId: string, recipientId: string) => `${itemId}:${recipientId}`;
 
 /** What the shop's current list says about one item of the cart: buyable, or the reason it isn't. */
 export function cartLineState(item: CartItem | null | undefined): CartLineState {
@@ -461,12 +476,28 @@ export function cartLineState(item: CartItem | null | undefined): CartLineState 
   return 'ok';
 }
 
-export type CartLineView<T extends CartItem = CartItem> = { id: string; item: T | null; state: CartLineState };
+/** `id` is the line's key (the item id for yourself, `<item>:<recipient>` for a gift); `to` the gift's recipient id. */
+export type CartLineView<T extends CartItem = CartItem> = { id: string; itemId: string; to: string | null; item: T | null; state: CartLineState };
 
-/** The cart's ids against the shop's current list, in the order they were added. */
-export function cartLines<T extends CartItem>(ids: readonly string[], items: readonly T[]): CartLineView<T>[] {
+/**
+ * The cart's lines against the shop's current list, in the order they were added. A gift line isn't
+ * about what you own: it is flagged when the recipient owns the item or can't get gifts, as the
+ * latest cartGiftCheck said (`checks`, by giftKey; a line not checked yet counts as fine, the
+ * checkout checks again).
+ */
+export function cartLines<T extends CartItem>(lines: readonly CartLineInput[], items: readonly T[], checks: ReadonlyMap<string, GiftCheck> = new Map()): CartLineView<T>[] {
   const by = new Map(items.map((i) => [i.id, i]));
-  return ids.map((id) => ({ id, item: by.get(id) ?? null, state: cartLineState(by.get(id)) }));
+  return lines.map((raw) => {
+    const itemId = typeof raw === 'string' ? raw : raw.itemId;
+    const to = typeof raw === 'string' ? null : (raw.to?.id ?? null);
+    const item = by.get(itemId) ?? null;
+    if (!to) return { id: itemId, itemId, to, item, state: cartLineState(item) };
+    let state = cartLineState(item ? { ...item, owned: false } : null);
+    const check = checks.get(giftKey(itemId, to));
+    if (state === 'ok' && check && !check.canReceive) state = 'cant_receive';
+    else if (state === 'ok' && check?.owned) state = 'theirs';
+    return { id: giftKey(itemId, to), itemId, to, item, state };
+  });
 }
 
 /** What would be paid: the buyable lines only, their total, and whether they mix currencies (then there is no total). */

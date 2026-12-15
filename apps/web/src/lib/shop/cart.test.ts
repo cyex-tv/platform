@@ -49,7 +49,7 @@ describe('the cart store', () => {
     const { data } = setup();
     const c = await load();
     c.bindCart('a1');
-    ['a', 'b', 'c'].forEach(c.addToCart);
+    ['a', 'b', 'c'].forEach((id) => c.addToCart(id));
     c.removeFromCart('a', 'c', 'nope');
     expect(c.cart.ids).toEqual(['b']);
     c.clearCart();
@@ -82,6 +82,24 @@ describe('the cart store', () => {
     c.bindCart('a2');
     expect(c.cart.ids).toHaveLength(25);
     expect(c.cart.ids[0]).toBe('ok');
+  });
+
+  it('holds gifts: the same item once per person, stored beside the old id-only lines', async () => {
+    const { data } = setup();
+    data.set('cyex-shop-cart:a1', JSON.stringify(['x', { itemId: 'x', to: { id: 'p1', displayName: 'Ann', login: 'ann', platform: 'TWITCH', avatar: null } }, { itemId: 'bad' }, 7]));
+    const c = await load();
+    c.bindCart('a1');
+    expect(c.cart.lines.map(c.lineKey)).toEqual(['x', 'x:p1']);
+    expect(c.cart.ids).toEqual(['x']);
+    const bo = { id: 'p2', displayName: 'Bo', login: 'bo', platform: 'KICK', avatar: null };
+    expect(c.addToCart('x', bo)).toBe('added');
+    expect(c.addToCart('x', bo)).toBe('exists');
+    expect(c.giftInCart('x', 'p2')).toBe(true);
+    // Your own line goes on its own; the gifts stay.
+    expect(c.toggleCart('x')).toBe('removed');
+    expect(c.cart.lines.map(c.lineKey)).toEqual(['x:p1', 'x:p2']);
+    c.removeLines('x:p1');
+    expect(JSON.parse(data.get('cyex-shop-cart:a1')!)).toEqual([{ itemId: 'x', to: bo }]);
   });
 
   it('follows another tab through the storage event', async () => {

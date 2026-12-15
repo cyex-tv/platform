@@ -82,6 +82,12 @@ export const ORDER_FIELDS = graphql(`
       unfulfilledReason
       refundReason
       refundedAt
+      gift
+      recipient {
+        id
+        displayName
+        avatar
+      }
     }
   }
 `);
@@ -101,10 +107,10 @@ export const START_CHECKOUT = graphql(`
   }
 `);
 
-/** Several items in one payment (the cart): the same answer as startCheckout. */
+/** Several items in one payment (the cart), each for yourself or a gift (`recipientId`): the same answer as startCheckout. */
 export const START_CART_CHECKOUT = graphql(`
-  mutation StartCartCheckout($itemIds: [String!]!, $idempotencyKey: String) {
-    startCartCheckout(itemIds: $itemIds, idempotencyKey: $idempotencyKey) {
+  mutation StartCartCheckout($lines: [CartLineInput!]!, $idempotencyKey: String) {
+    startCartCheckout(lines: $lines, idempotencyKey: $idempotencyKey) {
       order {
         ...OrderFields
       }
@@ -113,6 +119,23 @@ export const START_CART_CHECKOUT = graphql(`
       clientToken
       environment
       provider
+    }
+  }
+`);
+
+/** Whether each gift line of the cart can be paid for: the recipient can get gifts, and doesn't own the item yet. */
+export const CART_GIFT_CHECK = graphql(`
+  query CartGiftCheck($lines: [CartLineInput!]!) {
+    cartGiftCheck(lines: $lines) {
+      itemId
+      recipientId
+      canReceive
+      owned
+      recipient {
+        id
+        displayName
+        avatar
+      }
     }
   }
 `);

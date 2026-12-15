@@ -276,6 +276,13 @@ export type CampaignTrigger =
   /** Only the trigger rules that name this campaign by id (ADR 0060). */
   | 'RULES';
 
+/** One line of a cart to pay for (ADR 0074): an item, for yourself or as a gift. */
+export type CartLineInput = {
+  itemId: string;
+  /** The account it is a gift for (its ID, as the people search gives it); none: for yourself. */
+  recipientId?: string | null | undefined;
+};
+
 /** Who you are on a channel you can manage, highest first. */
 export type ChannelRole =
   /** You are an editor of the channel's account. */
@@ -3407,7 +3414,7 @@ export type ShopItemQueryVariables = Exact<{
 
 export type ShopItemQuery = { shopItem: { id: string, name: string, description: string, priceCents: number, currency: string, paddlePriceId: string | null, polarProductId: string | null, activeFrom: string | null, activeTo: string | null, stockLimit: number | null, stockLeft: number | null, visible: boolean, sortOrder: number, available: boolean, owned: boolean, deleted: boolean, badges: Array<{ id: string, name: string, tooltip: string, requiresSubscription: boolean, createdAt: string, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } }>, paints: Array<{ id: string, name: string, kind: PaintKind, requiresSubscription: boolean, createdAt: string, angle: number, repeat: boolean, shape: PaintShape, color: string | null, stops: Array<{ at: number, color: string }>, shadows: Array<{ x: number, y: number, radius: number, color: string }>, image: { id: string, kind: CosmeticKind, host: string, animated: boolean, ready: boolean, width: number, height: number, files: Array<{ name: string, width: number, height: number, isStatic: boolean }> } | null }> } | null };
 
-export type OrderFieldsFragment = { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> };
+export type OrderFieldsFragment = { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> };
 
 export type StartCheckoutMutationVariables = Exact<{
   itemId: string;
@@ -3416,22 +3423,29 @@ export type StartCheckoutMutationVariables = Exact<{
 }>;
 
 
-export type StartCheckoutMutation = { startCheckout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, provider: string, order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> } } };
+export type StartCheckoutMutation = { startCheckout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, provider: string, order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> } } };
 
 export type StartCartCheckoutMutationVariables = Exact<{
-  itemIds: Array<string> | string;
+  lines: Array<CartLineInput> | CartLineInput;
   idempotencyKey?: string | null | undefined;
 }>;
 
 
-export type StartCartCheckoutMutation = { startCartCheckout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, provider: string, order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> } } };
+export type StartCartCheckoutMutation = { startCartCheckout: { transactionId: string, checkoutUrl: string | null, clientToken: string | null, environment: string, provider: string, order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> } } };
+
+export type CartGiftCheckQueryVariables = Exact<{
+  lines: Array<CartLineInput> | CartLineInput;
+}>;
+
+
+export type CartGiftCheckQuery = { cartGiftCheck: Array<{ itemId: string, recipientId: string, canReceive: boolean, owned: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> };
 
 export type OrderQueryVariables = Exact<{
   id: string;
 }>;
 
 
-export type OrderQuery = { order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> } | null };
+export type OrderQuery = { order: { id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> } | null };
 
 export type MyOrdersQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -3439,7 +3453,7 @@ export type MyOrdersQueryVariables = Exact<{
 }>;
 
 
-export type MyOrdersQuery = { myOrders: { total: number, items: Array<{ id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> }> } };
+export type MyOrdersQuery = { myOrders: { total: number, items: Array<{ id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> }> } };
 
 export type RedeemCodeMutationVariables = Exact<{
   code: string;
@@ -3480,7 +3494,7 @@ export type AdminOrdersQueryVariables = Exact<{
 }>;
 
 
-export type AdminOrdersQuery = { orders: { total: number, items: Array<{ provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> }> } };
+export type AdminOrdersQuery = { orders: { total: number, items: Array<{ provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> }> } };
 
 export type RefundOrderMutationVariables = Exact<{
   id: string;
@@ -3488,7 +3502,7 @@ export type RefundOrderMutationVariables = Exact<{
 }>;
 
 
-export type RefundOrderMutation = { refundOrder: { provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> } };
+export type RefundOrderMutation = { refundOrder: { provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> } };
 
 export type RefundOrderLineMutationVariables = Exact<{
   orderId: string;
@@ -3497,7 +3511,7 @@ export type RefundOrderLineMutationVariables = Exact<{
 }>;
 
 
-export type RefundOrderLineMutation = { refundOrderLine: { provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null }> } };
+export type RefundOrderLineMutation = { refundOrderLine: { provider: string, providerTransactionId: string | null, refundRejectedAt: string | null, id: string, gift: boolean, itemId: string, itemName: string, status: OrderStatus, amountCents: number, currency: string, paidTotalCents: number | null, paidCurrency: string | null, refundReason: string | null, createdAt: string, paidAt: string | null, refundedAt: string | null, failedAt: string | null, cart: boolean, buyer: { id: string, displayName: string, avatar: string | null } | null, recipient: { id: string, displayName: string, avatar: string | null } | null, lines: Array<{ id: string, itemId: string, itemName: string, amountCents: number, status: OrderLineStatus, unfulfilledReason: string | null, refundReason: string | null, refundedAt: string | null, gift: boolean, recipient: { id: string, displayName: string, avatar: string | null } | null }> } };
 
 export type CodeBatchFieldsFragment = { id: string, name: string, prefix: string, itemId: string | null, itemName: string | null, badgeIds: Array<string>, paintIds: Array<string>, eventIds: Array<string>, codeCount: number, usesPerCode: number, redemptions: number, expiresAt: string | null, disabledAt: string | null, createdAt: string, custom: boolean, customCode: string | null, codeLength: number, maxUses: number | null, perAccountLimit: number | null, startsAt: string | null, note: string, subscriptionDays: number | null, requiresCheckout: boolean, skipCheckout: boolean, autoRenew: boolean, checkoutPriceId: string | null, pending: number, disabledCodes: number, status: CodeBatchStatus, createdBy: { id: string, displayName: string } | null };
 
@@ -5128,6 +5142,12 @@ export const OrderFieldsFragmentDoc = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }
     `, {"fragmentName":"OrderFields"}) as unknown as TypedDocumentString<OrderFieldsFragment, unknown>;
@@ -12616,11 +12636,17 @@ export const StartCheckoutDocument = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }`) as unknown as TypedDocumentString<StartCheckoutMutation, StartCheckoutMutationVariables>;
 export const StartCartCheckoutDocument = new TypedDocumentString(`
-    mutation StartCartCheckout($itemIds: [String!]!, $idempotencyKey: String) {
-  startCartCheckout(itemIds: $itemIds, idempotencyKey: $idempotencyKey) {
+    mutation StartCartCheckout($lines: [CartLineInput!]!, $idempotencyKey: String) {
+  startCartCheckout(lines: $lines, idempotencyKey: $idempotencyKey) {
     order {
       ...OrderFields
     }
@@ -12666,8 +12692,29 @@ export const StartCartCheckoutDocument = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }`) as unknown as TypedDocumentString<StartCartCheckoutMutation, StartCartCheckoutMutationVariables>;
+export const CartGiftCheckDocument = new TypedDocumentString(`
+    query CartGiftCheck($lines: [CartLineInput!]!) {
+  cartGiftCheck(lines: $lines) {
+    itemId
+    recipientId
+    canReceive
+    owned
+    recipient {
+      id
+      displayName
+      avatar
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<CartGiftCheckQuery, CartGiftCheckQueryVariables>;
 export const OrderDocument = new TypedDocumentString(`
     query Order($id: String!) {
   order(id: $id) {
@@ -12709,6 +12756,12 @@ export const OrderDocument = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }`) as unknown as TypedDocumentString<OrderQuery, OrderQueryVariables>;
 export const MyOrdersDocument = new TypedDocumentString(`
@@ -12755,6 +12808,12 @@ export const MyOrdersDocument = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }`) as unknown as TypedDocumentString<MyOrdersQuery, MyOrdersQueryVariables>;
 export const RedeemCodeDocument = new TypedDocumentString(`
@@ -13044,6 +13103,12 @@ export const AdminOrdersDocument = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }`) as unknown as TypedDocumentString<AdminOrdersQuery, AdminOrdersQueryVariables>;
 export const RefundOrderDocument = new TypedDocumentString(`
@@ -13090,6 +13155,12 @@ export const RefundOrderDocument = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }`) as unknown as TypedDocumentString<RefundOrderMutation, RefundOrderMutationVariables>;
 export const RefundOrderLineDocument = new TypedDocumentString(`
@@ -13136,6 +13207,12 @@ export const RefundOrderLineDocument = new TypedDocumentString(`
     unfulfilledReason
     refundReason
     refundedAt
+    gift
+    recipient {
+      id
+      displayName
+      avatar
+    }
   }
 }`) as unknown as TypedDocumentString<RefundOrderLineMutation, RefundOrderLineMutationVariables>;
 export const CodeBatchesDocument = new TypedDocumentString(`
