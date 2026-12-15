@@ -2,13 +2,15 @@
   // Gift one shop item: the item with its price, who gets it (RecipientPicker: the people search,
   // as for gifting a subscription), then Polar's checkout. Opened by any gift button on the shop
   // (giftFor); it closes when the payment window opens, which a modal would hide, and the shop page
-  // shows the progress (CheckoutStatus). Closing with someone picked or typed asks first.
+  // shows the progress (CheckoutStatus). "Add to cart" instead puts the gift for that person in the
+  // cart (ADR 0074), to pay for with the rest of it. Closing with someone picked or typed asks first.
   import { tick } from 'svelte';
   import Dialog from '$lib/components/Dialog.svelte';
   import { clean } from '$lib/format';
   import type { Platform } from '$lib/gql/graphql';
   import { notify } from '$lib/tool/notices.svelte';
   import RecipientPicker, { type Picked } from '$lib/subscription/RecipientPicker.svelte';
+  import { CART_FULL_TEXT, addToCart } from './cart.svelte';
   import { buy } from './checkout.svelte';
   import { closeGift, giftFor } from './gift-item.svelte';
   import ItemThumb from './ItemThumb.svelte';
@@ -39,6 +41,27 @@
   $effect(() => {
     if (to) problem = null;
   });
+
+  /** Puts the gift for the picked person in the cart, and closes. */
+  function carry() {
+    if (!item || busy) return;
+    problem = null;
+    if (!to) {
+      problem = 'Pick who gets the gift.';
+      dialog?.element().querySelector<HTMLElement>('[role="combobox"]')?.focus();
+      return;
+    }
+    const said = addToCart(item.id, { ...to });
+    if (said === 'full') problem = CART_FULL_TEXT;
+    else if (said === 'exists') problem = `It’s in your cart for ${clean(to.displayName)} already.`;
+    else {
+      const what = `${clean(item.name)} for ${clean(to.displayName)} is in your cart.`;
+      to = null;
+      query = '';
+      dialog?.close();
+      notify(what);
+    }
+  }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -71,6 +94,7 @@
   {/if}
   {#snippet footer()}
     <button class="ui-btn secondary" type="button" disabled={busy} onclick={() => dialog?.close()}>Cancel</button>
+    <button class="ui-btn secondary" type="button" disabled={busy || !item?.available} onclick={carry}>Add to cart</button>
     <button class="ui-btn primary" type="submit" disabled={busy || !item?.available}>{busy ? 'Starting…' : item ? `Give for ${price(item.priceCents, item.currency)}` : 'Give'}</button>
   {/snippet}
 </Dialog>

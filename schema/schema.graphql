@@ -1421,6 +1421,37 @@ enum CampaignTrigger {
 	RULES
 }
 
+"""
+Whether a gift line of a cart can be paid for now (ADR 0074), as `cartGiftCheck` answers it.
+"""
+type CartGiftCheck {
+	itemId: String!
+	recipientId: String!
+	"""
+	The recipient as they show now; null when they can't receive gifts.
+	"""
+	recipient: AccountSummary
+	"""
+	False for an account that can't receive gifts (gone, deleted or blocked, or yourself).
+	"""
+	canReceive: Boolean!
+	"""
+	The recipient owns every cosmetic of the item already (or has "all cosmetics").
+	"""
+	owned: Boolean!
+}
+
+"""
+One line of a cart to pay for (ADR 0074): an item, for yourself or as a gift.
+"""
+input CartLineInput {
+	itemId: String!
+	"""
+	The account it is a gift for (its ID, as the people search gives it); none: for yourself.
+	"""
+	recipientId: String
+}
+
 type Channel {
 	platform: Platform!
 	"""
@@ -4354,17 +4385,22 @@ type Mutation {
 	"""
 	startCheckout(itemId: String!, recipient: RecipientInput, idempotencyKey: String): Checkout!
 	"""
-	Start paying for a cart: up to 25 different items, for yourself, in one currency, paid at
-	once through Polar (ADR 0073). Prices come from the items. Answers the checkout to open,
-	like `startCheckout`; the order (with `cart` and `lines`) turns `PAID` once Polar
-	confirms. Asking again for the same cart within the hour hands out the same checkout;
-	another cart replaces the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate`,
-	`cart_mixed_currency`; `item_unavailable`, `sold_out` and `already_owned` name the item;
-	`checkout_unavailable` without Polar.
+	Start paying for a cart: up to 25 lines in one currency, paid at once through Polar (ADR
+	0073). Each line in `lines` is an item for yourself, or a gift with `recipientId` (ADR
+	0074); the same item may be in it once per person. `itemIds` (deprecated, the first form)
+	are lines for yourself, put before `lines`. Prices come from the items. Answers the
+	checkout to open, like `startCheckout`; the order (with `cart` and `lines`, each with its
+	recipient) turns `PAID` once Polar confirms, and each line goes to its recipient. Asking
+	again for the same cart within the hour hands out the same checkout; another cart replaces
+	the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate` (an item twice for one
+	person), `cart_mixed_currency`; `self_gift` for a gift naming yourself;
+	`recipient_not_found` when a recipient can't get a gift; `item_unavailable`, `sold_out`
+	and `already_owned` (by you or by the recipient) name the item; `checkout_unavailable`
+	without Polar.
 	
-	`idempotencyKey`: as for `startCheckout`, for the same list of items.
+	`idempotencyKey`: as for `startCheckout`, for the same lines.
 	"""
-	startCartCheckout(itemIds: [String!]!, idempotencyKey: String): Checkout!
+	startCartCheckout(itemIds: [String!]! = [] @deprecated(reason: "Use `lines`; an item ID here is a line for yourself."), lines: [CartLineInput!]! = [], idempotencyKey: String): Checkout!
 	"""
 	Refund one item of a paid cart order (ADR 0073): asks Polar to refund that item's price
 	(its tax share comes with it) and takes back only its cosmetics (those no other item of the
@@ -5390,6 +5426,15 @@ type OrderLine {
 	"""
 	refundReason: String
 	refundedAt: String
+	"""
+	Who got (or gets) the line's cosmetics (ADR 0074): the buyer, or the account it is a gift
+	for. None once that account is gone.
+	"""
+	recipient: AccountSummary
+	"""
+	A gift for another account (decided at checkout; stays when either account is deleted).
+	"""
+	gift: Boolean!
 }
 
 """
@@ -6379,9 +6424,16 @@ type Query {
 	myOrders(page: Int, perPage: Int): OrderPage!
 	"""
 	One order, for its buyer, its recipient (once paid, without what the buyer paid), or
-	`shop.orders`. Poll it after `startCheckout` until it is `PAID`.
+	`shop.orders`. Poll it after `startCheckout` until it is `PAID`. The recipient of gifts in
+	someone else's cart sees it as a gift to them, with only their lines.
 	"""
 	order(id: String!): Order
+	"""
+	Where the gift lines of a cart stand before checkout (ADR 0074): for each line with a
+	`recipientId`, in the order given, whether that account can get a gift and whether it owns
+	the item already. Lines for yourself are left out. At most 25 lines (`cart_too_large`).
+	"""
+	cartGiftCheck(lines: [CartLineInput!]!): [CartGiftCheck!]!
 	"""
 	Every order, newest first; narrow by status, account (bought or received) and item.
 	Needs `shop.orders`, or `billing.view` narrowed to one account. `perPage` is 1 to 100, default

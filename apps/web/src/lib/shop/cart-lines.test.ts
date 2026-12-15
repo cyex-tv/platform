@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '$lib/api';
-import { cartLineState, cartLines, cartSummary, shopMessage, type CartItem } from './shop';
+import { cartLineState, cartLines, cartSummary, giftKey, shopMessage, type CartItem } from './shop';
 
 const item = (id: string, over: Partial<CartItem> = {}): CartItem => ({ id, name: id, priceCents: 500, currency: 'EUR', available: true, owned: false, stockLeft: null, ...over });
 
@@ -18,6 +18,17 @@ describe('cart lines against the shop list', () => {
   it('keeps the cart order and finds each item by id', () => {
     const l = cartLines(['b', 'gone', 'a'], [item('a'), item('b', { owned: true })]);
     expect(l.map((x) => [x.id, x.state])).toEqual([['b', 'owned'], ['gone', 'gone'], ['a', 'ok']]);
+  });
+
+  it('judges a gift line by its recipient, not by what you own', () => {
+    const to = (id: string) => ({ id });
+    const checks = new Map([
+      [giftKey('a', 'p1'), { itemId: 'a', recipientId: 'p1', canReceive: true, owned: true }],
+      [giftKey('b', 'p2'), { itemId: 'b', recipientId: 'p2', canReceive: false, owned: false }],
+    ]);
+    const l = cartLines([{ itemId: 'a', to: to('p1') }, { itemId: 'b', to: to('p2') }, { itemId: 'b', to: to('p3') }, { itemId: 's', to: to('p3') }], [item('a'), item('b', { owned: true }), item('s', { stockLeft: 0 })], checks);
+    expect(l.map((x) => [x.id, x.state])).toEqual([['a:p1', 'theirs'], ['b:p2', 'cant_receive'], ['b:p3', 'ok'], ['s:p3', 'sold_out']]);
+    expect(l[2]).toMatchObject({ itemId: 'b', to: 'p3' });
   });
 
   it('totals only the buyable lines, and notices mixed currencies', () => {

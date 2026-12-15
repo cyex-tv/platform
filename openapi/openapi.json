@@ -4453,8 +4453,8 @@
           {
             "code": "cart_duplicate",
             "group": "Shop",
-            "meaning": "An item is in the cart more than once.",
-            "when": "A cart checkout that names the same item twice."
+            "meaning": "An item is in the cart more than once for the same person.",
+            "when": "A cart checkout that names the same item twice for the same recipient (ADR 0074)."
           },
           {
             "code": "cart_mixed_currency",
@@ -4526,7 +4526,7 @@
             "code": "self_gift",
             "group": "Shop",
             "meaning": "You can't gift yourself.",
-            "when": "Starting a gift checkout for your own account (400)."
+            "when": "Starting a gift checkout for your own account, or a cart gift line naming yourself (400)."
           },
           {
             "code": "gift_limit_reached",

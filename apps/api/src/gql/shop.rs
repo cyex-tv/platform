@@ -2,9 +2,10 @@
 
 use async_graphql::{Context, Object, Result};
 use cyex_tv_shared::model::{
-    Checkout, CodeBatch, CodeBatchInput, CodeBatchPage, CodeRedemptionPage, CreatedCodeBatch,
-    Order, OrderPage, OrderStatus, Recipient, RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult,
-    RevealedCodePage, ShopItem, ShopItemInput, SubscriptionBilling, SubscriptionCheckout,
+    CartGiftCheck, CartLine, Checkout, CodeBatch, CodeBatchInput, CodeBatchPage,
+    CodeRedemptionPage, CreatedCodeBatch, Order, OrderPage, OrderStatus, Recipient,
+    RedeemCodeEntry, RedeemCodeEntryPage, RedeemResult, RevealedCodePage, ShopItem, ShopItemInput,
+    SubscriptionBilling, SubscriptionCheckout,
 };
 use cyex_tv_shared::model::{GiftKind, ReceivedGift, SentGift, SubscriptionPlan};
 
@@ -47,10 +48,25 @@ impl ShopQuery {
     }
 
     /// One order, for its buyer, its recipient (once paid, without what the buyer paid), or
-    /// `shop.orders`. Poll it after `startCheckout` until it is `PAID`.
+    /// `shop.orders`. Poll it after `startCheckout` until it is `PAID`. The recipient of gifts in
+    /// someone else's cart sees it as a gift to them, with only their lines.
     async fn order(&self, ctx: &Context<'_>, id: String) -> Result<Option<Order>> {
         let caller = caller(ctx)?;
         shop::order(state(ctx), caller, &id)
+            .await
+            .map_err(api_error)
+    }
+
+    /// Where the gift lines of a cart stand before checkout (ADR 0074): for each line with a
+    /// `recipientId`, in the order given, whether that account can get a gift and whether it owns
+    /// the item already. Lines for yourself are left out. At most 25 lines (`cart_too_large`).
+    async fn cart_gift_check(
+        &self,
+        ctx: &Context<'_>,
+        lines: Vec<CartLine>,
+    ) -> Result<Vec<CartGiftCheck>> {
+        let caller = caller(ctx)?;
+        shop::cart_gift_check(state(ctx), caller, &lines)
             .await
             .map_err(api_error)
     }
@@ -248,32 +264,50 @@ impl ShopMutation {
         .map_err(api_error)
     }
 
-    /// Start paying for a cart: up to 25 different items, for yourself, in one currency, paid at
-    /// once through Polar (ADR 0073). Prices come from the items. Answers the checkout to open,
-    /// like `startCheckout`; the order (with `cart` and `lines`) turns `PAID` once Polar
-    /// confirms. Asking again for the same cart within the hour hands out the same checkout;
-    /// another cart replaces the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate`,
-    /// `cart_mixed_currency`; `item_unavailable`, `sold_out` and `already_owned` name the item;
-    /// `checkout_unavailable` without Polar.
+    /// Start paying for a cart: up to 25 lines in one currency, paid at once through Polar (ADR
+    /// 0073). Each line in `lines` is an item for yourself, or a gift with `recipientId` (ADR
+    /// 0074); the same item may be in it once per person. `itemIds` (deprecated, the first form)
+    /// are lines for yourself, put before `lines`. Prices come from the items. Answers the
+    /// checkout to open, like `startCheckout`; the order (with `cart` and `lines`, each with its
+    /// recipient) turns `PAID` once Polar confirms, and each line goes to its recipient. Asking
+    /// again for the same cart within the hour hands out the same checkout; another cart replaces
+    /// the pending one. `cart_empty`, `cart_too_large`, `cart_duplicate` (an item twice for one
+    /// person), `cart_mixed_currency`; `self_gift` for a gift naming yourself;
+    /// `recipient_not_found` when a recipient can't get a gift; `item_unavailable`, `sold_out`
+    /// and `already_owned` (by you or by the recipient) name the item; `checkout_unavailable`
+    /// without Polar.
     ///
-    /// `idempotencyKey`: as for `startCheckout`, for the same list of items.
+    /// `idempotencyKey`: as for `startCheckout`, for the same lines.
     async fn start_cart_checkout(
         &self,
         ctx: &Context<'_>,
+        #[graphql(
+            deprecation = "Use `lines`; an item ID here is a line for yourself.",
+            default
+        )]
         item_ids: Vec<String>,
+        #[graphql(default)] lines: Vec<CartLine>,
         idempotency_key: Option<String>,
     ) -> Result<Checkout> {
         let caller = caller(ctx)?;
         let state = state(ctx);
-        let trimmed: Vec<&str> = item_ids.iter().map(|s| s.trim()).collect();
-        let request = serde_json::json!({ "itemIds": trimmed });
+        let lines = shop::cart_lines_of(&item_ids, &lines);
+        let request = serde_json::json!({
+            "lines": lines
+                .iter()
+                .map(|l| serde_json::json!({
+                    "itemId": l.item_id.trim(),
+                    "recipientId": l.recipient_id.as_deref().map(str::trim).filter(|r| !r.is_empty()),
+                }))
+                .collect::<Vec<_>>(),
+        });
         idempotency::once(
             state,
             caller,
             idempotency::op::START_CART_CHECKOUT,
             idempotency_key.as_deref(),
             request,
-            || shop::start_cart_checkout(state, caller, &item_ids),
+            || shop::start_cart_checkout(state, caller, &lines),
         )
         .await
         .map_err(api_error)

@@ -14,7 +14,7 @@
   import { loader } from '$lib/tool/loader.svelte';
   import { appendUnique, pageToken } from '$lib/tool/paging';
   import LoadGate from '$lib/tool/LoadGate.svelte';
-  import { lineStatusText, orderRow, orderStatusText, price, type LineStatus, type OrderStatus } from './shop';
+  import { lineFor, lineStatusText, orderRow, orderStatusText, price, type LineStatus, type OrderStatus } from './shop';
 
   const PER = 20;
   let more = $state<OrderFieldsFragment[]>([]);
@@ -73,8 +73,9 @@
                 <ul class="lines" aria-label="In this order">
                   {#each o.lines as l (l.id)}
                     <li>
-                      <span class="ln"><bdi>{clean(l.itemName)}</bdi></span>
-                      <span class="la ui-mono">{price(l.amountCents, o.currency)}</span>
+                      <span class="ln"><bdi>{clean(l.itemName)}</bdi>{#if !row(o).received && o.lines.some((x) => x.gift)}<span class="lf">{' · '}<bdi>{clean(lineFor(l))}</bdi></span>{/if}</span>
+                      <!-- A gift's recipient sees no prices, as for a one-item gift. -->
+                      {#if !row(o).received}<span class="la ui-mono">{price(l.amountCents, o.currency)}</span>{/if}
                       <span class="ls">{lineStatusText(l.status as LineStatus)}</span>
                     </li>
                   {/each}
@@ -101,6 +102,7 @@
   .lines { flex: 0 0 100%; box-sizing: border-box; margin: 4px 0; padding: 0 0 0 12px; list-style: none; border-left: 1px solid var(--border); display: grid; gap: 4px; }
   .lines li { display: flex; align-items: baseline; gap: 12px; min-height: 0; padding: 0; border: 0; font-size: var(--t-small); }
   .ln { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .lf { color: var(--muted); }
   .la { flex: none; font-weight: 600; text-align: right; }
   .ls { flex: none; min-width: 64px; text-align: right; font-size: var(--t-fine); color: var(--muted); }
   .what { display: grid; gap: 2px; flex: 1; min-width: 0; }

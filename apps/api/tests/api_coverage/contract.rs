@@ -1256,8 +1256,19 @@ async fn every_site_operation() {
     )
     .await;
     c.op(fs, "StartCheckout", json!({ "itemId": item })).await;
-    c.op(fs, "StartCartCheckout", json!({ "itemIds": [item] }))
+    // A cart with a line for the buyer and a gift for t (ADR 0074), as the cart sheet sends it.
+    let gift_lines = json!([{ "itemId": item }, { "itemId": item, "recipientId": t.tid() }]);
+    c.op(fs, "StartCartCheckout", json!({ "lines": gift_lines }))
         .await;
+    let data = c
+        .op(fs, "CartGiftCheck", json!({ "lines": gift_lines }))
+        .await;
+    c.check(
+        data["cartGiftCheck"].as_array().map(Vec::len) == Some(1)
+            && data["cartGiftCheck"][0]["canReceive"] == true
+            && data["cartGiftCheck"][0]["owned"] == false,
+        format!("CartGiftCheck: one gift line, t can get it: {data}"),
+    );
     c.op(
         fs,
         "StartCheckout",

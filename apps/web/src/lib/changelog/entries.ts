@@ -22,6 +22,7 @@ export const ENTRIES: Entry[] = [
       'Pick as many items as you like with the cart button on a card or an item, then pay for all of them at once from the Cart button at the top of the shop. Buy still pays for one item straight away.',
       'The cart is kept on this device for your account, up to 25 items in one currency. Items that sold out, are no longer on sale or that you already own are marked and left out of the total.',
       'Your orders list the items of a cart order under it.',
+      'The cart can hold gifts for other people too: in the gift dialog, pick who gets it and choose Add to cart. The same item can go to several people, and the cart shows who each one is for. Gifts they already own, or for someone who can’t receive gifts, are marked and left out.',
     ],
   },
   {

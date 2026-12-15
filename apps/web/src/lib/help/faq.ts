@@ -119,7 +119,7 @@ export const HELP: HelpGroup[] = [
     ['who-sees-cosmetics', 'Who can see which cosmetics I own?',
       'Only you. Other people see the badge and paint you currently have equipped, never your full collection.'],
     ['shop-cart', 'How does the shop cart work?',
-      'Use the cart button on an item to collect it, then open Cart at the top of the [shop](/shop) and pay for everything at once. A cart is for you (gifts are bought one item at a time), holds up to 25 items in one currency, and is kept on this device for your account. Items that sold out, are no longer on sale or that you already own are marked and left out of the total. Tax is added at checkout where it applies.'],
+      'Collect items with the cart button, then open Cart at the top of the [shop](/shop) and pay for all at once. To add a gift, pick who gets it in the gift dialog and choose Add to cart; an item can be in it for you and for each person. Up to 25 items in one currency, kept on this device for your account. Anything sold out, no longer on sale or already owned (by you, or by the person you gift it to) is marked and left out of the total.'],
     ['shop-payments-refunds', 'How do payments and refunds work?',
       'Checkout, invoices, and taxes are handled by Polar as Merchant of Record (earlier orders went through Paddle); card details never reach cyex.tv. Cosmetics arrive as soon as the payment is confirmed. Refunds follow the provider’s buyer terms and applicable consumer law; if an order is fully refunded or charged back, the cosmetics it gave are taken back, unless you also got them another way. See our [Terms of service](/terms#shop) for details.'],
   ]),

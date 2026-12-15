@@ -49,19 +49,28 @@ export const ORDERS = [
   // A refund already running: the first try answers refund_in_progress, the second goes through.
   mkOrder(OTHERS[2].id, OTHERS[2].id, SHOP_ITEMS[1], 'PAID', '2026-11-16T09:00:00.000Z', { refundBusy: true }),
 ];
-// A cart order: the buyer paid for several items at once. `cart`, the summary name and one line each.
-const mkCartOrder = (buyerId, items, status, at, rest = {}) => {
+// A cart order: the buyer paid for several items at once, each for themselves or as a gift (ADR 0074).
+// `entries` are items (for the buyer) or { item, to } (a gift for account `to`). `cart`, the summary
+// name and one line each, with its recipient.
+const mkCartOrder = (buyerId, entries, status, at, rest = {}) => {
+  const lined = entries.map((e) => (e.item ? e : { item: e, to: buyerId }));
+  const items = lined.map((e) => e.item);
   const first = items[0];
   const o = mkOrder(buyerId, buyerId, first, status, at, rest);
   const lineStatus = status === 'PAID' ? 'GRANTED' : status === 'REFUNDED' ? 'REFUNDED' : 'PENDING';
   return Object.assign(o, {
     cart: true, itemName: items.length > 1 ? `${first.name} + ${items.length - 1} more` : first.name,
     amountCents: items.reduce((n, i) => n + i.priceCents, 0), paidTotalCents: status === 'FAILED' ? null : items.reduce((n, i) => n + i.priceCents, 0),
-    lines: items.map((i, n) => ({ id: `${o.id}L${n + 1}`, itemId: i.id, itemName: i.name, amountCents: i.priceCents, status: lineStatus,
-      unfulfilledReason: null, refundReason: status === 'REFUNDED' ? o.refundReason : null, refundedAt: status === 'REFUNDED' ? o.refundedAt : null })),
+    lines: lined.map(({ item: i, to }, n) => ({ id: `${o.id}L${n + 1}`, itemId: i.id, itemName: i.name, amountCents: i.priceCents, status: lineStatus,
+      unfulfilledReason: null, refundReason: status === 'REFUNDED' ? o.refundReason : null, refundedAt: status === 'REFUNDED' ? o.refundedAt : null,
+      recipientId: to, gift: to !== buyerId })),
   });
 };
 ORDERS.push(mkCartOrder(ME_ID, [SHOP_ITEMS[0], SHOP_ITEMS[1], SHOP_ITEMS[2]], 'PAID', '2026-11-17T08:30:00.000Z'));
+// Another buyer's cart with gifts: one for me (I see only my line), one for someone else.
+ORDERS.push(mkCartOrder(OTHERS[2].id, [SHOP_ITEMS[4], { item: SHOP_ITEMS[1], to: ME_ID }, { item: SHOP_ITEMS[1], to: OTHERS[3].id }], 'PAID', '2026-11-18T08:30:00.000Z'));
+// Accounts that can't receive gifts (as a blocked account can't): for the cart's "can't receive" flag.
+const NO_GIFTS = new Set([OWNERS[10].id]);
 const normCode = (c) => String(c ?? '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 let codeSeq = 0;
 // One code of a batch: its normalized text (the mock keeps it; the API keeps only a hash), what staff see of it, and whether it is off.
@@ -101,8 +110,10 @@ const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const itemOf = (id) => SHOP_ITEMS.find((i) => i.id === id);
 const itemsOfOrder = (o) => (o.cart ? o.lines.map((l) => itemOf(l.itemId)) : [itemOf(o.itemId)]).filter(Boolean);
+// Who gets each thing an order sells: [recipient, item] per line (a cart), or the order's recipient.
+const givenBy = (o) => (o.cart ? o.lines.map((l) => [l.recipientId ?? o.recipientId, itemOf(l.itemId)]) : [[o.recipientId, itemOf(o.itemId)]]).filter(([, i]) => i);
 const stockLeftOf = (item) => (item.stockLimit == null ? null
-  : Math.max(0, item.stockLimit - ORDERS.filter((o) => (o.cart ? o.lines.some((l) => l.itemId === item.id && l.status !== 'REFUNDED') && o.status === 'PAID' : o.itemId === item.id && o.status === 'PAID')).length));
+  : Math.max(0, item.stockLimit - ORDERS.filter((o) => o.status === 'PAID').reduce((n, o) => n + (o.cart ? o.lines.filter((l) => l.itemId === item.id && l.status !== 'REFUNDED').length : o.itemId === item.id ? 1 : 0), 0)));
 const ownsAll = (accountId, badgeIds, paintIds) => {
   const o = C_OWNED[accountId] ?? { BADGE: [], PAINT: [] };
   return badgeIds.length + paintIds.length > 0 && badgeIds.every((id) => o.BADGE.includes(id)) && paintIds.every((id) => o.PAINT.includes(id));
@@ -117,14 +128,25 @@ const shopItemOut = (item, session) => ({
   stockLeft: stockLeftOf(item), available: isAvailable(item), owned: Boolean(session) && ownsAll(ME_ID, item.badgeIds, item.paintIds),
 });
 const summaryOf = (id) => (id ? publicAccount(id) ?? { id, displayName: '', avatar: null } : null);
-const orderOut = (o) => ({ ...o, buyer: summaryOf(o.buyerId), recipient: summaryOf(o.recipientId) });
-// As the API: a gift's recipient sees it once paid, without what the buyer paid or the transaction.
+const lineOut = (o, l) => ({ ...l, recipient: summaryOf(l.recipientId ?? o.recipientId), gift: Boolean(l.gift) });
+const orderOut = (o) => ({ ...o, buyer: summaryOf(o.buyerId), recipient: summaryOf(o.recipientId), lines: o.lines.map((l) => lineOut(o, l)) });
+// As the API: a gift's recipient sees it once paid, without what the buyer paid or the transaction;
+// a gift line's recipient sees the cart as a gift to them, with only their lines.
 const shownToRecipient = (o) => o.status === 'PAID' || o.status === 'REFUNDED';
-const partyOf = (o) => o.buyerId === ME_ID || (o.recipientId === ME_ID && shownToRecipient(o));
+const giftedTo = (o, id) => o.cart && o.lines.some((l) => l.gift && l.recipientId === id);
+const partyOf = (o) => o.buyerId === ME_ID || ((o.recipientId === ME_ID || giftedTo(o, ME_ID)) && shownToRecipient(o));
 // The buyer and a recipient never see staff's reasons (a refund's, or why a line couldn't be given).
 const hideReasons = (o) => ({ ...o, lines: o.lines.map((l) => ({ ...l, unfulfilledReason: null, refundReason: null })) });
-const partyOut = (o) => (o.buyerId === ME_ID ? hideReasons(orderOut(o))
-  : hideReasons({ ...orderOut(o), amountCents: 0, paidTotalCents: null, paidCurrency: null, providerTransactionId: null }));
+const partyOut = (o) => {
+  if (o.buyerId === ME_ID) return hideReasons(orderOut(o));
+  const out = { ...orderOut(o), amountCents: 0, paidTotalCents: null, paidCurrency: null, providerTransactionId: null };
+  if (o.cart) {
+    const mine = out.lines.filter((l) => l.gift && l.recipient?.id === ME_ID).map((l) => ({ ...l, amountCents: 0 }));
+    Object.assign(out, { lines: mine, gift: true, recipient: ME_SUMMARY, itemId: mine[0]?.itemId ?? out.itemId,
+      itemName: mine.length > 1 ? `${mine[0].itemName} + ${mine.length - 1} more` : mine[0]?.itemName ?? out.itemName });
+  }
+  return hideReasons(out);
+};
 const batchCosmetics = (b) => {
   const item = b.itemId ? itemOf(b.itemId) : null;
   return { badgeIds: [...new Set([...(item?.badgeIds ?? []), ...b.badgeIds])], paintIds: [...new Set([...(item?.paintIds ?? []), ...b.paintIds])] };
@@ -216,7 +238,7 @@ export function shopAnswer(q, v, session, admin) {
     return subAnswer(q, v, session, has, signedOut);
   }
   if (!mutation) {
-    const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'orders', 'codeBatches', 'codeBatch', 'redeemCodes', 'codeRedemptions'].filter(has);
+    const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'cartGiftCheck', 'orders', 'codeBatches', 'codeBatch', 'redeemCodes', 'codeRedemptions'].filter(has);
     if (!fields.length) return null;
     const data = {};
     for (const f of fields) {
@@ -242,16 +264,27 @@ export function shopAnswer(q, v, session, admin) {
         const o = ORDERS.find((x) => x.id === v.id);
         if (o && o.status === 'PENDING' && PADDLE_MOCK && Date.now() - Date.parse(o.createdAt) > PADDLE_DELAY) {
           Object.assign(o, { status: 'PAID', paidAt: new Date().toISOString(), paidTotalCents: o.amountCents, paidCurrency: o.currency });
-          for (const it of itemsOfOrder(o)) grantAll(o.recipientId, it.badgeIds, it.paintIds, 'PURCHASE', `Order ${o.id} (mock data)`);
+          for (const [to, it] of givenBy(o)) grantAll(to, it.badgeIds, it.paintIds, 'PURCHASE', `Order ${o.id} (mock data)`);
           for (const l of o.lines) l.status = 'GRANTED';
         }
         data.order = !o || !session ? null : admin ? orderOut(o) : partyOf(o) ? partyOut(o) : null;
+      }
+      if (f === 'cartGiftCheck') {
+        const denied = signedOut();
+        if (denied) return denied;
+        const lines = Array.isArray(v.lines) ? v.lines : [];
+        if (lines.length > 25) return err('A cart holds at most 25 items.', 'cart_too_large');
+        data.cartGiftCheck = lines.filter((l) => l.recipientId).map((l) => {
+          const who = l.recipientId === ME_ID || NO_GIFTS.has(l.recipientId) ? null : publicAccount(l.recipientId);
+          const item = itemOf(l.itemId);
+          return { itemId: l.itemId, recipientId: l.recipientId, recipient: who, canReceive: Boolean(who), owned: Boolean(who && item && ownsAll(who.id, item.badgeIds, item.paintIds)) };
+        });
       }
       if (f === 'orders') {
         const denied = staff('shop.orders');
         if (denied) return denied;
         const rows = ORDERS.filter((o) => (!v.status || o.status === v.status) && (!v.itemId || o.itemId === v.itemId)
-          && (!v.accountId || o.buyerId === v.accountId || o.recipientId === v.accountId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          && (!v.accountId || o.buyerId === v.accountId || o.recipientId === v.accountId || o.lines.some((l) => l.recipientId === v.accountId))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         data.orders = pageOf(rows, v, orderOut);
       }
       if (f === 'codeBatches') {
@@ -312,7 +345,7 @@ export function shopAnswer(q, v, session, admin) {
         o.refundedAt = new Date().toISOString();
         // A cart order refunds every line not refunded yet.
         for (const l of o.lines) if (l.status !== 'REFUNDED') Object.assign(l, { status: 'REFUNDED', refundReason: o.refundReason, refundedAt: o.refundedAt });
-        for (const item of itemsOfOrder(o)) revokeItem(o.recipientId, item);
+        for (const [to, item] of givenBy(o)) revokeItem(to, item);
         return { data: { refundOrder: orderOut(o) } };
       }
       case 'refundOrderLine': {
@@ -324,7 +357,8 @@ export function shopAnswer(q, v, session, admin) {
         if (o.status !== 'PAID') return err('Only paid orders can be refunded.', 'not_refundable');
         const now = new Date().toISOString();
         Object.assign(line, { status: 'REFUNDED', refundReason: v.reason.trim(), refundedAt: now });
-        revokeItem(o.recipientId, itemOf(line.itemId));
+        // Only the line's recipient loses it (ADR 0074).
+        revokeItem(line.recipientId ?? o.recipientId, itemOf(line.itemId));
         // The last line refunded makes the order refunded.
         if (o.lines.every((l) => l.status === 'REFUNDED')) Object.assign(o, { status: 'REFUNDED', refundReason: v.reason.trim(), refundedAt: now });
         return { data: { refundOrderLine: orderOut(o) } };
@@ -421,7 +455,8 @@ export function shopAnswer(q, v, session, admin) {
   if (has('startCartCheckout')) {
     const denied = signedOut();
     if (denied) return denied;
-    return keyed('startCartCheckout', [[...(v.itemIds ?? [])].sort()], () => startCartCheckout(v));
+    const lines = cartLinesOf(v);
+    return keyed('startCartCheckout', [lines.map((l) => `${l.itemId}:${l.recipientId ?? ''}`).sort()], () => startCartCheckout(lines));
   }
   if (has('redeemCode')) {
     const denied = signedOut();
@@ -457,31 +492,44 @@ function startCheckout(v) {
   }
 }
 
-// The cart's checkout, validated as the API does: empty, too large, duplicates, then each item (the
-// message names it), then one currency. Always Polar; like a single purchase the fake completes at once
-// (checkoutUrl null) unless MOCK_PADDLE is on, when the order waits PADDLE_DELAY ms and `order` completes it.
-function startCartCheckout(v) {
-  const ids = Array.isArray(v.itemIds) ? v.itemIds : [];
-  if (!ids.length) return err('Your cart is empty.', 'cart_empty');
-  if (ids.length > 25) return err('A cart holds up to 25 items.', 'cart_too_large');
-  if (new Set(ids).size !== ids.length) return err('An item is in the cart twice.', 'cart_duplicate');
-  const items = [];
-  for (const id of ids) {
-    const item = itemOf(id);
+// The lines asked for: the old `itemIds` (for yourself) first, then `lines`.
+const cartLinesOf = (v) => [
+  ...(Array.isArray(v.itemIds) ? v.itemIds : []).map((itemId) => ({ itemId, recipientId: null })),
+  ...(Array.isArray(v.lines) ? v.lines : []).map((l) => ({ itemId: l.itemId, recipientId: l.recipientId || null })),
+];
+
+// The cart's checkout, validated as the API does: empty, too large, a gift to yourself, duplicates (an
+// item twice for one person), each recipient (can they get a gift), then each item (the message names
+// it, and the recipient for a gift), then one currency. Always Polar; like a single purchase the fake
+// completes at once (checkoutUrl null) unless MOCK_PADDLE is on, when the order waits PADDLE_DELAY ms
+// and `order` completes it.
+function startCartCheckout(lines) {
+  if (!lines.length) return err('Your cart is empty.', 'cart_empty');
+  if (lines.length > 25) return err('A cart holds up to 25 items.', 'cart_too_large');
+  if (lines.some((l) => l.recipientId === ME_ID)) return err('You can\'t gift yourself. Put it in your cart for yourself instead.', 'self_gift');
+  const keys = lines.map((l) => `${l.itemId}:${l.recipientId ?? ''}`);
+  if (new Set(keys).size !== keys.length) return err('An item is in the cart more than once for the same person.', 'cart_duplicate');
+  const entries = [];
+  for (const l of lines) {
+    const to = l.recipientId ? (NO_GIFTS.has(l.recipientId) ? null : publicAccount(l.recipientId)) : ME_SUMMARY;
+    if (!to) return err('No cyex.tv account can get that gift.', 'recipient_not_found');
+    const item = itemOf(l.itemId);
     if (!item || item.deleted) return err('Not found.', 'not_found');
-    if (stockLeftOf(item) === 0) return err(`${item.name} just sold out.`, 'sold_out');
+    const left = stockLeftOf(item);
+    if (left !== null && left < lines.filter((x) => x.itemId === item.id).length) return err(`${item.name} just sold out.`, 'sold_out');
     if (!isAvailable(item)) return err(`${item.name} is not on sale.`, 'item_unavailable');
-    if (ownsAll(ME_ID, item.badgeIds, item.paintIds)) return err(`You already own ${item.name}.`, 'already_owned');
-    items.push(item);
+    if (ownsAll(to.id, item.badgeIds, item.paintIds)) return err(to.id === ME_ID ? `You already own ${item.name}.` : `“${item.name}” is already owned by ${to.displayName}. Remove that gift from your cart.`, 'already_owned');
+    entries.push({ item, to: to.id });
   }
+  const items = entries.map((e) => e.item);
   if (new Set(items.map((i) => i.currency)).size > 1) return err('A cart pays in one currency.', 'cart_mixed_currency');
   const now = new Date().toISOString();
   const pending = PADDLE_MOCK;
-  const order = mkCartOrder(ME_ID, items, pending ? 'PENDING' : 'PAID', now, pending ? { paidTotalCents: null, paidCurrency: null, paidAt: null } : {});
+  const order = mkCartOrder(ME_ID, entries, pending ? 'PENDING' : 'PAID', now, pending ? { paidTotalCents: null, paidCurrency: null, paidAt: null } : {});
   order.provider = 'polar';
   order.providerTransactionId = `checkout_mock_cart_${order.id.slice(-4)}`;
   ORDERS.push(order);
-  if (!pending) for (const item of items) grantAll(ME_ID, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
+  if (!pending) for (const [to, item] of givenBy(order)) grantAll(to, item.badgeIds, item.paintIds, 'PURCHASE', `Order ${order.id} (mock data)`);
   return { data: { startCartCheckout: { order: orderOut(order), transactionId: order.providerTransactionId, checkoutUrl: null, clientToken: null, environment: 'production', provider: 'polar' } } };
 }
 
