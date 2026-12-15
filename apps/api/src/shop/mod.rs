@@ -386,7 +386,13 @@ async fn item_views(
     let taken = db::taken(conn, &item_ids).await.map_err(db_error)?;
     let cosmetics = Cosmetics::load(state, conn, bundles.values().flatten()).await?;
     let mut owned: HashSet<(CosmeticKind, Uuid)> = HashSet::new();
+    // "All cosmetics" owns the whole catalogue, so every item with something in it is owned.
+    let mut everything = false;
     if let Some(account) = viewer {
+        everything = cdb::all_cosmetics(conn, account)
+            .await
+            .map_err(db_error)?
+            .is_some();
         for kind in [CosmeticKind::Badge, CosmeticKind::Paint] {
             for id in cdb::owned_rows(conn, kind, account)
                 .await
@@ -418,7 +424,7 @@ async fn item_views(
                 available: row.on_sale(now) && !bundle.is_empty() && stock_left != Some(0),
                 owned: viewer.is_some()
                     && !bundle.is_empty()
-                    && bundle.iter().all(|c| owned.contains(c)),
+                    && (everything || bundle.iter().all(|c| owned.contains(c))),
                 badges,
                 paints,
                 active_from: opt_time(row.active_from),

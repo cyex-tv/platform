@@ -780,6 +780,24 @@ async fn the_webhook_fulfils_once_and_only_when_signed() {
     // Owning everything: can't buy again, only gift.
     let item_view = w.gql(Some(&buyer), ITEMS, json!({})).await;
     assert_eq!(item_view["data"]["shopItems"][0]["owned"], true);
+    // "All cosmetics" owns the whole catalogue without a single row: the item shows as owned.
+    let fan = w.user("34").await;
+    assert_eq!(
+        w.gql(Some(&fan), ITEMS, json!({})).await["data"]["shopItems"][0]["owned"],
+        false
+    );
+    {
+        let mut conn = w.db.conn().await;
+        sqlx::query("UPDATE accounts SET all_cosmetics_at = now() WHERE id = $1")
+            .bind(fan.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        w.gql(Some(&fan), ITEMS, json!({})).await["data"]["shopItems"][0]["owned"],
+        true
+    );
     let r = w
         .gql(Some(&buyer), CHECKOUT, json!({ "itemId": item_id }))
         .await;

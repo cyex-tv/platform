@@ -5,7 +5,7 @@
   // part asks only for what your roles allow and fails on its own. The sections themselves are in
   // the rail, so the page does not list them again.
   import { gql } from '$lib/api';
-  import { clean, clock, count, date, dateTime } from '$lib/format';
+  import { clean, clock, count, date, dateTime, tally } from '$lib/format';
   import Icon from '$lib/components/Icon.svelte';
   import type { AdminOrdersQuery, AuditQuery, ReportQueueQuery, ReviewQueueQuery } from '$lib/gql/graphql';
   import { ADMIN_ORDERS, AUDIT, REPORT_QUEUE, REVIEW_QUEUE, START_AVIF_BACKFILL } from '$lib/queries';
@@ -127,14 +127,14 @@
         {#if review}
           <li><a class="fig" href="/admin/review">
             <span class="adm-label"><Icon name="inbox" size={14} />Review</span>
-            <span class="num" class:some={waiting > 0}>{#if loaded}{count(waiting)}{:else if countsFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
+            <span class="num" class:some={waiting > 0} title={loaded ? count(waiting) : undefined}>{#if loaded}{tally(waiting)}{:else if countsFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
             <span class="sub">{waiting ? 'waiting for a verdict' : 'nothing waiting'}</span>
           </a></li>
         {/if}
         {#if reports}
           <li><a class="fig" href="/admin/reports">
             <span class="adm-label"><Icon name="flag" size={14} />Reports</span>
-            <span class="num" class:some={open > 0}>{#if loaded}{count(open)}{:else if countsFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
+            <span class="num" class:some={open > 0} title={loaded ? count(open) : undefined}>{#if loaded}{tally(open)}{:else if countsFailed}–{:else}<span class="ph ui-skeleton"></span>{/if}</span>
             <span class="sub">{open ? 'open, oldest first' : 'none open'}</span>
           </a></li>
         {/if}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addedAgo, clean, clock, date, dateTime, dateTimeSeconds, fromLocalInput, iso, isoParts, pad, toLocalInput } from './format';
+import { addedAgo, clean, clock, date, dateTime, dateTimeSeconds, fromLocalInput, iso, isoParts, pad, tally, toLocalInput } from './format';
 
 describe('clean', () => {
   it('removes bidi embeddings, overrides and isolates', () => {
@@ -94,5 +94,21 @@ describe('addedAgo', () => {
   it('gives the date after 60 days, and nothing for a bad time', () => {
     expect(addedAgo(at(2026, 10, 9), now)).toBe('Added 2026/10/09');
     expect(addedAgo('nope', now)).toBe('');
+  });
+});
+
+describe('tally', () => {
+  it('shows counts under a thousand in full', () => {
+    expect(tally(0)).toBe('0');
+    expect(tally(7)).toBe('7');
+    expect(tally(999)).toBe('999');
+  });
+
+  it('floors to whole thousands', () => {
+    expect(tally(1000)).toBe('1k');
+    expect(tally(1999)).toBe('1k');
+    expect(tally(2000)).toBe('2k');
+    expect(tally(2999)).toBe('2k');
+    expect(tally(12_345)).toBe('12k');
   });
 });

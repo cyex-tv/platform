@@ -112,10 +112,25 @@ describe('the item card', () => {
     expect(giftFor.item?.id).toBe('42');
   });
 
-  it('an owned item reads Owned in place of Buy; a sold-out one Sold out', () => {
+  it('an owned item has one full-width Gift button in place of Buy and the small gift button', async () => {
     card({ item: item({ owned: true }) });
-    expect(screen.getByText('Owned')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Buy/ })).toBeNull();
+    const gifts = screen.getAllByRole('button', { name: 'Gift Winter pack' });
+    expect(gifts).toHaveLength(1);
+    expect(gifts[0].textContent).toContain('Gift');
+    await fireEvent.click(gifts[0]);
+    expect(giftFor.item?.id).toBe('42');
+  });
+
+  it('a sold-out item says so', () => {
+    card({ item: item({ stockLeft: 0, available: false }) });
+    expect(screen.getByText('Sold out')).toBeTruthy();
+  });
+
+  it('signed out keeps Buy and the small gift link', () => {
+    card({ signedIn: false });
+    expect(screen.getByRole('link', { name: 'Sign in to buy Winter pack' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in to gift Winter pack' })).toBeTruthy();
   });
 });
 
