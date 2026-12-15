@@ -1,4 +1,4 @@
-// Your profile → Account (moved from Settings, owner rule 2026/11/22): the name, connections,
+// Settings → Account (back in Settings from the profile, owner rule 2026/12/15): the name, connections,
 // ONE session action (Sign out everywhere: every browser and app, this one too) and no list of
 // sessions to revoke one by one (the API keeps mySessions/revokeSession; the site doesn't use them).
 import { render, screen, waitFor } from '@testing-library/svelte';
@@ -18,7 +18,7 @@ vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>
 vi.mock('$lib/account/console-token', async (orig) => ({ ...(await orig<typeof import('$lib/account/console-token')>()), makeToken }));
 
 import { session } from '$lib/tool/session.svelte';
-import AccountSection from './sections/AccountSection.svelte';
+import AccountSection from './AccountSection.svelte';
 
 const me = {
   id: 'A1',
@@ -33,7 +33,7 @@ afterEach(() => {
   session.me = null;
 });
 
-describe('the Account tab', () => {
+describe('Settings → Account', () => {
   it('has one session action, Sign out everywhere, and no sessions list', () => {
     session.me = me as unknown as typeof session.me;
     render(AccountSection);

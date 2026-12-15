@@ -717,6 +717,29 @@ async fn discord_links_and_unlinks_by_the_same_rules() {
         .collect();
     assert_eq!(platforms, ["TWITCH", "DISCORD"]);
 
+    // The public profile lists every connection, Discord's with its login and name only.
+    let me_id = h.me(&s).await["data"]["me"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let profile = h
+        .gql(
+            &format!(
+                r#"{{ accountProfile(accountId: "{me_id}") {{ identities {{ platform login displayName }} }} }}"#
+            ),
+            None,
+        )
+        .await;
+    let shown = profile["data"]["accountProfile"]["identities"]
+        .as_array()
+        .unwrap();
+    let platforms: Vec<&str> = shown
+        .iter()
+        .map(|i| i["platform"].as_str().unwrap())
+        .collect();
+    assert_eq!(platforms, ["TWITCH", "DISCORD"], "{profile}");
+    assert!(!profile.to_string().contains("platformUserId"));
+
     // Discord adds no channel; one Discord per account; someone else's Discord is refused.
     let channels = h.gql("{ myChannels { platform } }", Some(&s)).await;
     assert_eq!(

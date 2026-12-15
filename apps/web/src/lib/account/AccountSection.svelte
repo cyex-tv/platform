@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Your profile → Account (/account, owner only; it was Settings → Account until 2026/11/22):
+  // Settings → Account (/me/settings/account; it was a tab on your profile from 2026/11/22 to 2026/12/15):
   // the name you go by (with more than one connection, pick which login is your name and picture
   // on cyex.tv; every login still finds you), your connections (Disconnect while more than one is
   // linked; the last one always stays, and the API refuses it too), Sign out everywhere (the one
@@ -13,14 +13,13 @@
   import DataPanel from '$lib/account/DataPanel.svelte';
   import DeveloperKeysPanel from '$lib/account/DeveloperKeysPanel.svelte';
   import DeleteAccount from '$lib/account/DeleteAccount.svelte';
-  import { canChooseName, canDisconnect } from '$lib/account/settings';
+  import { ACCOUNT, canChooseName, canDisconnect } from '$lib/account/settings';
   import Avatar from '$lib/components/Avatar.svelte';
   import Row from '$lib/components/Row.svelte';
   import Section from '$lib/components/Section.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import type { Platform } from '$lib/gql/graphql';
   import { forgetProfile } from '$lib/profile/data.svelte';
-  import { sectionHref } from '$lib/profile/rows';
   import { SET_DISPLAY_PLATFORM, SIGN_OUT_EVERYWHERE, UNLINK } from '$lib/queries';
   import { leftSession } from '$lib/shell/signout';
   import { forgetLooks } from '$lib/cosmetics/store.svelte';
@@ -100,7 +99,7 @@
   }
 </script>
 
-<PageHead title="Account" line="The name you go by, the platforms you sign in with, and your data. Only you see this tab." />
+<PageHead title="Account" line="The name you go by, the platforms you sign in with, and your data. Only you see this." />
 
 <div class="cq"><div class="cols">
   <div class="col">
@@ -129,7 +128,7 @@
         </Row>
       {:else}
         <Row label={p.name} hint="Not connected" icon={p.slug} dim>
-          <a class="ui-btn secondary" href={linkUrl(p.slug, sectionHref(me.id, 'account'))}>Connect {p.name}</a>
+          <a class="ui-btn secondary" href={linkUrl(p.slug, ACCOUNT)}>Connect {p.name}</a>
         </Row>
       {/if}
     {/each}

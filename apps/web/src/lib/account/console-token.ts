@@ -3,7 +3,7 @@
 // `cyextv.token()`: it asks the API for a new personal Bearer token (a console token) and hands
 // it back, so `copy(await cyextv.token())` puts it on the clipboard. Nothing here keeps it: not
 // in localStorage, sessionStorage, a cookie or a variable. Making one signs the last one out.
-// Your profile → Account shows the live token's expiry and makes a new one to show (ADR 0029).
+// Settings → Account shows the live token's expiry and makes a new one to show (ADR 0029).
 import { ApiError, apiUrl } from '$lib/api';
 import { serverMessage, unreachableMessage } from '$lib/components/problem';
 import { clock, date } from '$lib/format';

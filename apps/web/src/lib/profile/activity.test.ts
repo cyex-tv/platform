@@ -60,7 +60,7 @@ describe('profile rows', () => {
     expect(profileRail('a1', 'uploads', true).flatMap((g) => g.items).some((r) => r.label === 'Collection')).toBe(false);
   });
   it('lets the owner open every section, activity only when the API has it', () => {
-    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'account', 'editors', 'notifications']);
+    expect(sectionsFor(mine, false)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'editors', 'notifications']);
     expect(sectionsFor(mine, true)).toContain('activity');
   });
   it('gives the owner alone Overview (private, never in the rail), and nobody Favourites', () => {
@@ -112,8 +112,7 @@ describe('profile rows', () => {
     expect(railKeyForPath('/me/emotes/x')).toBe('uploads');
     expect(railKeyForPath('/me/upload')).toBe('uploads');
     expect(railKeyForPath('/me/cosmetics')).toBe('cosmetics');
-    expect(railKeyForPath('/me/account')).toBe('account');
-    expect(railKeyForPath('/me/settings/account')).toBe('account');
+    expect(railKeyForPath('/me/settings/account')).toBeNull();
     expect(railKeyForPath('/me/editors')).toBe('editors');
   });
   it('marks one current row; an owner-only section marks none', () => {
@@ -128,7 +127,7 @@ describe('the phone strip on pages without a rail row', () => {
     expect(stripExtra('/me/upload')?.label).toBe('Upload');
     // Notifications is a profile tab now (/me/notifications redirects there).
     expect(stripExtra('/me/notifications')).toBeNull();
-    // Account and Editors are profile tabs now (their old /me addresses redirect there).
+    // Account is a Settings tab and Editors a profile tab (their old /me addresses redirect).
     expect(stripExtra('/me/account')).toBeNull();
     expect(stripExtra('/me/editors')).toBeNull();
     expect(stripExtra('/me/channels')?.label).toBe('Channels');
@@ -147,38 +146,37 @@ describe('the phone strip on pages without a rail row', () => {
   });
 });
 
-describe('the owner-only Notifications, Account and Editors tabs', () => {
+describe('the owner-only Notifications and Editors tabs', () => {
   const visitors: Relation[] = [NOBODY, editor, profiler, { mine: false, perms: new Set(['EDITORS', 'EMOTES', 'SETS', 'PROFILE', 'CHANNELS']) }];
-  it('opens Notifications, Account and Editors for the owner only', () => {
-    expect(sectionsFor(mine, true)).toEqual(expect.arrayContaining(['notifications', 'account', 'editors']));
+  it('opens Notifications and Editors for the owner only', () => {
+    expect(sectionsFor(mine, true)).toEqual(expect.arrayContaining(['notifications', 'editors']));
     expect(sectionFrom('notifications', sectionsFor(mine, true))).toBe('notifications');
     for (const r of visitors) {
       expect(sectionsFor(r, true)).not.toContain('notifications');
       expect(sectionFrom('notifications', sectionsFor(r, true))).toBe('active');
-      expect(sectionsFor(r, true)).not.toContain('account');
       expect(sectionsFor(r, true)).not.toContain('editors');
       // Asked for by address, someone else gets the public default.
+      // The old Account tab is not a profile section any more (its address redirects to Settings).
       expect(sectionFrom('account', sectionsFor(r, true))).toBe('active');
       expect(sectionFrom('editors', sectionsFor(r, true))).toBe('active');
     }
-    expect(sectionFrom('account', sectionsFor(mine, true))).toBe('account');
+    expect(sectionFrom('account', sectionsFor(mine, true))).toBe('overview');
     expect(sectionFrom('editors', sectionsFor(mine, true))).toBe('editors');
   });
   it('puts the owner tabs between Emote sets and Activity for the owner, and nothing for anyone else', () => {
     const own = profileTabs('a1', mine, 'uploads', '/users/a1', true);
-    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Activity']);
+    expect(own.map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
     expect(own.find((t) => t.label === 'Notifications')).toBeUndefined();
-    expect(own.find((t) => t.label === 'Account')?.href).toBe('/users/a1/account');
+    expect(own.find((t) => t.label === 'Account')).toBeUndefined();
     expect(own.find((t) => t.label === 'Editors')?.href).toBe('/users/a1/editors');
     const pub = profileTabs('a1', NOBODY, 'uploads', '/users/a1', true);
     expect(pub.map((t) => t.label)).toEqual(['Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Activity']);
     // The public rows are the same for every viewer.
     for (const r of visitors) expect(profileTabs('a1', r, 'uploads', '/users/a1', true)).toEqual(pub);
-    for (const r of visitors) expect(ownerTabs('a1', r, 'account')).toEqual([]);
+    for (const r of visitors) expect(ownerTabs('a1', r, 'editors')).toEqual([]);
   });
   it('marks exactly one tab current', () => {
     const cur = (s: Parameters<typeof profileTabs>[2]) => profileTabs('a1', mine, s, '/users/a1', true).filter((t) => t.current).map((t) => t.label);
-    expect(cur('account')).toEqual(['Account']);
     expect(cur('editors')).toEqual(['Editors']);
     expect(cur('notifications')).toEqual(['Notifications']);
     // Notifications has no tab of its own; it appears (current) only while you are on it.
@@ -188,9 +186,9 @@ describe('the owner-only Notifications, Account and Editors tabs', () => {
     // Overview leads the owner's row on every section, not only when opened from the account menu.
     for (const k of ['uploads', 'sets', 'cosmetics', 'activity', 'overview', 'notifications'] as const)
       expect(profileTabs('a1', mine, k, '/users/a1', true)[0]).toMatchObject({ label: 'Overview', href: '/users/a1/overview', icon: 'gauge' });
-    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Activity']);
+    expect(profileTabs('a1', mine, 'overview', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
     // The off-row sections still show while you are on them, after Emote sets.
-    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Account', 'Editors', 'Activity']);
+    expect(profileTabs('a1', mine, 'active', '/users/a1', true).map((t) => t.label)).toEqual(['Overview', 'Active', 'Cosmetics', 'Uploads', 'Standing', 'Sets', 'Editors', 'Activity']);
   });
 });
 
@@ -204,8 +202,8 @@ describe('staff on someone else\'s profile', () => {
     expect(sectionsFor(viewer, true)).toEqual(['overview', 'active', 'cosmetics', 'uploads', 'standing', 'sets', 'editors', 'activity']);
     expect(sectionsFor(manager, true)).toEqual(sectionsFor(viewer, true));
     expect(sectionsFor(managerOnly, true)).toEqual(['active', 'cosmetics', 'uploads', 'standing', 'sets', 'editors', 'activity']);
-    // Never the owner's Account or Notifications.
-    expect(sectionsFor(manager, true)).not.toContain('account');
+    // Never the owner's Notifications.
+    expect(sectionsFor(manager, true)).not.toContain('notifications');
     expect(sectionsFor(manager, true)).not.toContain('notifications');
   });
   it('shows the tabs in the owner order, and the public view is unchanged', () => {
@@ -259,6 +257,10 @@ describe('profile tab addresses', () => {
     expect(to('/users/a1?page=2&s=activity&from=2026-11-01')).toBe('/users/a1/activity?page=2&from=2026-11-01');
     expect(to('/users/a%201?s=collection')).toBe('/users/a%201/cosmetics');
     expect(to('/users/a1?s=avatar')).toBe('/me/settings/picture');
+    // The old Account tab is Settings → Account now.
+    expect(to('/users/a1/account')).toBe('/me/settings/account');
+    expect(to('/users/a1/account?x=1')).toBe('/me/settings/account');
+    expect(to('/users/a1?s=account')).toBe('/me/settings/account');
   });
   it('sends an unknown tab to the default, in the path or in ?s=', () => {
     expect(to('/users/a1/nope')).toBe('/users/a1');

@@ -25,7 +25,7 @@ Account and sign-in: When you sign in with Twitch or Kick, we store your numeric
 
 Content and activity: We store emotes you upload (including private original files used only for moderation and transcoding), your emote sets, linked channels, editor permissions, reports you submit, your private “Hide for me” lists, notifications, webhooks, and public profile activity entries. With each upload we also store the country it came from, as Cloudflare reports it (a two-letter code, never your IP address); only our staff see it, to review uploads.
 
-Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/account). Your IP address is used in memory for rate limits and lockouts and isn’t stored in our database. Our CDN’s access logs record it for a short time (rotated automatically), and Cloudflare handles it as our network provider. We don’t sell it or use it for profiling.
+Sessions and security: When you’re signed in, we store a SHA-256 hash of your session token (never the raw token), your browser or app user-agent label, and session timestamps so you can review and revoke sessions under [Account](/me/settings/account). Your IP address is used in memory for rate limits and lockouts and isn’t stored in our database. Our CDN’s access logs record it for a short time (rotated automatically), and Cloudflare handles it as our network provider. We don’t sell it or use it for profiling.
 
 Visitor count: To know how many people visit the website each day, we count each browser once per day from a one-way hash of its IP address and browser label, mixed with a random value that is deleted at the end of the day. No cookie is set, and only the daily total is kept.
 
@@ -63,16 +63,16 @@ Public by design: Your profile, public emote sets, active channel sets, public u
     sec(
       'retention',
       'Retention, account deletion, and holds',
-      `You can download a JSON export of your account data at any time while signed in under [Account](/me/account).
+      `You can download a JSON export of your account data at any time while signed in under [Account](/me/settings/account).
 
-You can delete your account yourself under [Account](/me/account) by confirming one of your linked logins. Your account is hidden immediately, your sessions end right away, and permanent erasure runs after a 30-day undo window. If you change your mind, sign back in within 30 days to restore it. Database backups are made nightly and kept for 14 days, so erased data leaves them after that.
+You can delete your account yourself under [Account](/me/settings/account) by confirming one of your linked logins. Your account is hidden immediately, your sessions end right away, and permanent erasure runs after a 30-day undo window. If you change your mind, sign back in within 30 days to restore it. Database backups are made nightly and kept for 14 days, so erased data leaves them after that.
 
 After permanent erasure, your personal profile, linked identities, sets, channels, cosmetics, staff notes, and notifications are deleted, along with your emotes and their files that nobody else uses. A narrow set of records stays on purpose: approved emotes still used in other people’s sets remain active there attributed to “Deleted user” (with your uploader link removed); shop order and code redemption records stay for billing and accounting; audit log entries keep structural metadata while personal free-text notes and reasons are scrubbed; hashes of taken-down images stay on our blocklist to prevent re-uploads; and when a Twitch or Kick login leaves a restricted or blocked account, we keep only its platform user ID and the restriction dates (no name or reason) so the restriction applies again if that login comes back. Restricted or blocked accounts can’t be deleted.`,
     ),
     sec(
       'rights',
       'Your rights and contact',
-      `cyex.tv is operated from Switzerland under the Swiss Federal Act on Data Protection (FADP), and respects applicable rights under the EU GDPR and UK GDPR. Depending on where you live, you may have the right to access, export, correct, or delete your personal data, or object to certain processing. Most of these are self-service under [Account](/me/account). Your name and picture come from Twitch or Kick and update each time you sign in.
+      `cyex.tv is operated from Switzerland under the Swiss Federal Act on Data Protection (FADP), and respects applicable rights under the EU GDPR and UK GDPR. Depending on where you live, you may have the right to access, export, correct, or delete your personal data, or object to certain processing. Most of these are self-service under [Account](/me/settings/account). Your name and picture come from Twitch or Kick and update each time you sign in.
 
 For a privacy request or a question about this policy, email privacy@cyex.tv. To report personal information uploaded without consent, email abuse@cyex.tv. If you email us, we use your email address only to respond to your request. You also have the right to lodge a complaint with the Swiss Federal Data Protection and Information Commissioner (FDPIC) or your local data protection authority.`,
     ),
@@ -136,7 +136,7 @@ For a privacy request or a question about this policy, email privacy@cyex.tv. To
         </section>
       {/each}
 
-      <p class="docs-end">Manage your data and sessions under <a href="/me/account">Account</a>. Privacy questions: <a href="mailto:privacy@cyex.tv">privacy@cyex.tv</a>. Personal-image takedowns: <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>.</p>
+      <p class="docs-end">Manage your data and sessions under <a href="/me/settings/account">Account</a>. Privacy questions: <a href="mailto:privacy@cyex.tv">privacy@cyex.tv</a>. Personal-image takedowns: <a href="mailto:abuse@cyex.tv">abuse@cyex.tv</a>.</p>
     </div>
 
     <aside class="dp-panel" aria-label="Privacy summary">
@@ -158,7 +158,7 @@ For a privacy request or a question about this policy, email privacy@cyex.tv. To
       <section class="dp-sec" aria-labelledby="pp-more">
         <h2 class="dp-label" id="pp-more">Related</h2>
         <ul class="dp-rows">
-          <li><a class="dp-row" href="/me/account"><span>Export or delete data</span>{@render chev()}</a></li>
+          <li><a class="dp-row" href="/me/settings/account"><span>Export or delete data</span>{@render chev()}</a></li>
           <li><a class="dp-row" href="/terms"><span>Terms of service</span>{@render chev()}</a></li>
           <li><a class="dp-row" href="/guidelines"><span>Emote guidelines</span>{@render chev()}</a></li>
           <li><a class="dp-row" href="/help"><span>Help</span>{@render chev()}</a></li>

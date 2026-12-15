@@ -27,7 +27,6 @@
   </PanelBlock>
   <PanelBlock title="Related">
     <LinkRows label="Related" items={[
-      { href: sectionHref(me.id, 'account'), label: 'Account', hint: 'Name, connections, and sessions', icon: 'user' },
       { href: sectionHref(me.id, 'editors'), label: 'Editors', hint: 'People who can manage your account', icon: 'users' },
       ...links,
     ]} />

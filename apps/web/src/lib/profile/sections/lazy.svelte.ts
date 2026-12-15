@@ -12,7 +12,6 @@ const loaders = {
   sets: () => import('./SetCards.svelte'),
   picker: () => import('./CosmeticsPicker.svelte'),
   shown: () => import('./ShownCosmetics.svelte'),
-  account: () => import('./AccountSection.svelte'),
   editors: () => import('./EditorsSection.svelte'),
   staffEditors: () => import('./StaffEditors.svelte'),
   notifications: () => import('./NotificationsSection.svelte'),
@@ -64,7 +63,6 @@ export function lazyKeyFor(section: SectionKey, view: { mine: boolean; canProfil
     // The picker for whoever may change what the account shows: the owner, editors with PROFILE,
     // and staff with cosmetics.grant; everyone else sees what it owns.
     case 'cosmetics': return view.canProfile || view.grant ? 'picker' : 'shown';
-    case 'account': return view.mine && view.signedIn ? 'account' : fallback(view);
     case 'editors': return view.mine ? 'editors' : view.staff ? 'staffEditors' : fallback(view);
     case 'notifications': return view.mine ? 'notifications' : fallback(view);
     case 'activity': return 'activity';
@@ -78,7 +76,7 @@ function fallback(view: { mine: boolean; manage: boolean }): LazyKey | null {
 
 const CANDIDATES: Record<string, LazyKey[]> = {
   overview: ['overview'], standing: ['standing'], active: ['active'], sets: ['sets'], cosmetics: ['shown', 'picker'],
-  account: ['account'], editors: ['editors', 'staffEditors'], notifications: ['notifications', 'notificationsPanel'], activity: ['activity'],
+  editors: ['editors', 'staffEditors'], notifications: ['notifications', 'notificationsPanel'], activity: ['activity'],
 };
 const PUBLIC = new Set(['sets', 'cosmetics', 'activity']);
 

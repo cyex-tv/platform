@@ -15,6 +15,15 @@ export type Entry = {
 
 export const ENTRIES: Entry[] = [
   {
+    id: '2026-12-15-account-in-settings',
+    date: '2026-12-15',
+    title: 'Account moves back to settings, all connections show on profiles',
+    items: [
+      'Your account page (display name, connections, sign out everywhere, API token, developer keys, your data) is now a tab in Settings. Old links to it still work.',
+      'A profile’s Connections list now shows every linked connection, Discord too. Discord shows its name only, with no link.',
+    ],
+  },
+  {
     id: '2026-12-14-visitor-count',
     date: '2026-12-14',
     title: 'Privacy policy: daily visitor count',
