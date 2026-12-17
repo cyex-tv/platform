@@ -34,6 +34,14 @@ export const ENTRIES: Entry[] = [
     ],
   },
   {
+    id: '2026-12-17-popup-fit',
+    date: '2026-12-17',
+    title: 'Pop-ups fit a smaller window',
+    items: [
+      'A pop-up that is open while you turn your phone or make the window narrower now shrinks with it, so its close button stays in reach.',
+    ],
+  },
+  {
     id: '2026-12-17-editor-permissions',
     date: '2026-12-17',
     title: 'Clearer editor permissions',
