@@ -210,7 +210,6 @@ function checkShopItem(input) {
   const polar = input.polarProductId ?? '';
   if (paddle && !/^pri_[a-z0-9]{1,64}$/.test(paddle)) return ['Use a Paddle price ID like pri_01abc.', 'bad_price_id'];
   if (polar && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(polar)) return ['Use a Polar product ID: a lowercase UUID.', 'bad_polar_product_id'];
-  if (!paddle && !polar) return ['Add a Polar product ID or a Paddle price ID.', 'bad_price_id'];
   if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100000) return ['The price is 0 to 100000 cents.', 'bad_price'];
   return null;
 }
@@ -221,6 +220,32 @@ const shopItemFrom = (id, input, before) => ({
   sortOrder: input.sortOrder ?? 0, updatedAt: new Date().toISOString(),
 });
 // The renewing subscription, its plans and gifts live in ./subscription.mjs.
+
+// Pause and the shop banner (ADR 0075): one row, as the real shop_settings. Paused refuses new
+// checkouts (shop_paused); the banner shows while on and inside its times. Its version goes up
+// when the text, link or tone change, so a closed banner shows again.
+const SHOP_SETTINGS = { paused: false, pausedAt: null, banner: null, version: 0, updatedAt: null, updatedBy: null };
+const bannerLive = (b, now = Date.now()) => Boolean(b && b.enabled && (!b.startsAt || Date.parse(b.startsAt) <= now) && (!b.endsAt || now < Date.parse(b.endsAt)));
+const bannerOut = () => (SHOP_SETTINGS.banner ? { ...SHOP_SETTINGS.banner, version: SHOP_SETTINGS.version } : null);
+const shopStatusOut = () => ({ paused: SHOP_SETTINGS.paused, banner: bannerLive(SHOP_SETTINGS.banner) ? bannerOut() : null });
+const shopSettingsOut = () => ({ paused: SHOP_SETTINGS.paused, pausedAt: SHOP_SETTINGS.pausedAt, banner: bannerOut(), bannerLive: bannerLive(SHOP_SETTINGS.banner),
+  updatedAt: SHOP_SETTINGS.updatedAt, updatedBy: SHOP_SETTINGS.updatedBy });
+const SAFE_LINK = /^(https:\/\/[^\s]+|\/[^\s/][^\s]*|\/)$/;
+function setShopBanner(input) {
+  if (!input) { SHOP_SETTINGS.banner = null; return null; }
+  const text = String(input.text ?? '').trim();
+  if (!text || [...text].length > 200 || /[\r\n]/.test(text)) return ['Banners are one line of 1 to 200 characters.', 'bad_text'];
+  const linkUrl = (input.linkUrl ?? '').trim() || null;
+  if (linkUrl && !SAFE_LINK.test(linkUrl)) return ['Use an https:// link or a cyex.tv path like /shop.', 'bad_link'];
+  const now = Date.now();
+  if (input.endsAt && (Date.parse(input.endsAt) <= now || (input.startsAt && Date.parse(input.endsAt) <= Date.parse(input.startsAt)))) return ['The end must be in the future and after the start.', 'bad_time'];
+  const tone = input.tone ?? 'INFO';
+  const before = SHOP_SETTINGS.banner;
+  if (!before || before.text !== text || before.linkUrl !== linkUrl || before.tone !== tone) SHOP_SETTINGS.version += 1;
+  SHOP_SETTINGS.banner = { text, linkUrl, tone, enabled: input.enabled ?? true, startsAt: input.startsAt ?? null, endsAt: input.endsAt ?? null };
+  return null;
+}
+const pausedErr = () => err('The shop is paused for now, so nothing can be bought. Subscriptions aren’t affected.', 'shop_paused');
 
 const pageOf = (rows, v, map) => {
   const per = Math.min(100, Math.max(1, v.perPage ?? 50));
@@ -238,6 +263,12 @@ export function shopAnswer(q, v, session, admin) {
     return subAnswer(q, v, session, has, signedOut);
   }
   if (!mutation) {
+    if (has('shopStatus') && !has('shopSettings')) return { data: { shopStatus: shopStatusOut() } };
+    if (has('shopSettings')) {
+      const denied = staff('shop.manage');
+      if (denied) return denied;
+      return { data: { shopSettings: shopSettingsOut() } };
+    }
     const fields = ['shopItems', 'shopItem', 'myOrders', 'order', 'cartGiftCheck', 'orders', 'codeBatches', 'codeBatch', 'redeemCodes', 'codeRedemptions'].filter(has);
     if (!fields.length) return null;
     const data = {};
@@ -305,6 +336,25 @@ export function shopAnswer(q, v, session, admin) {
       }
     }
     return { data };
+  }
+  for (const field of ['setShopPaused', 'setShopBanner']) {
+    if (!has(field)) continue;
+    const denied = staff('shop.manage');
+    if (denied) return denied;
+    if (field === 'setShopPaused') {
+      if (Boolean(v.paused) !== SHOP_SETTINGS.paused) {
+        SHOP_SETTINGS.paused = Boolean(v.paused);
+        SHOP_SETTINGS.pausedAt = SHOP_SETTINGS.paused ? new Date().toISOString() : null;
+        SHOP_SETTINGS.updatedAt = new Date().toISOString();
+        SHOP_SETTINGS.updatedBy = ME_SUMMARY;
+      }
+    } else {
+      const bad = setShopBanner(v.input ?? null);
+      if (bad) return err(...bad);
+      SHOP_SETTINGS.updatedAt = new Date().toISOString();
+      SHOP_SETTINGS.updatedBy = ME_SUMMARY;
+    }
+    return { data: { [field]: shopSettingsOut() } };
   }
   for (const [field, perm] of [['createShopItem', 'shop.items_edit'], ['updateShopItem', 'shop.items_edit'], ['deleteShopItem', 'shop.items_delete'],
     ['refundOrder', 'shop.refund'], ['refundOrderLine', 'shop.refund'], ['createCodeBatch', 'codes.create'], ['disableCodeBatch', 'codes.disable'], ['enableCodeBatch', 'codes.disable'],
@@ -450,11 +500,13 @@ export function shopAnswer(q, v, session, admin) {
   if (has('startCheckout')) {
     const denied = signedOut();
     if (denied) return denied;
+    if (SHOP_SETTINGS.paused) return pausedErr();
     return keyed('startCheckout', [v.itemId, v.recipient ?? null], () => startCheckout(v));
   }
   if (has('startCartCheckout')) {
     const denied = signedOut();
     if (denied) return denied;
+    if (SHOP_SETTINGS.paused) return pausedErr();
     const lines = cartLinesOf(v);
     return keyed('startCartCheckout', [lines.map((l) => `${l.itemId}:${l.recipientId ?? ''}`).sort()], () => startCartCheckout(lines));
   }
