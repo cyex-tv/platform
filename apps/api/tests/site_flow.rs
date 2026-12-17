@@ -382,9 +382,10 @@ async fn announcement_types_banner_popup_and_inbox() {
         .as_str()
         .unwrap()
         .to_owned();
+    let plain_uuid = ids::from_text(&plain).expect("a public id");
     assert_eq!(
         w.count(&format!(
-            "SELECT count(*) FROM announcements WHERE id = '{plain}' AND types = ARRAY['banner']"
+            "SELECT count(*) FROM announcements WHERE id = '{plain_uuid}' AND types = ARRAY['banner']"
         ))
         .await,
         1
