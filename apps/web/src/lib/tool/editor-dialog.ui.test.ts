@@ -147,13 +147,54 @@ describe('the permissions', () => {
     expect(box('Create and manage sets').checked).toBe(true);
   });
 
-  it('never says channel settings come with sets, and gives each box its line as a tooltip', () => {
+  it('never says channel settings come with sets, and describes each box by its line and its tooltip', () => {
     openDialog({}, { permissions: ['SETS'] });
     expect(document.body.textContent).not.toMatch(/Comes with managing sets/);
     const sets = box('Create and manage sets');
-    const tip = document.getElementById(sets.getAttribute('aria-describedby')!)!;
+    const [line, tip] = sets.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!);
+    expect(line.textContent).toMatch(/resize/);
     expect(tip.getAttribute('role')).toBe('tooltip');
-    expect(tip.textContent).toMatch(/resize/);
+    expect(tip.textContent).toMatch(/active set/);
+  });
+
+  it('no longer says billing waits for subscriptions', () => {
+    openDialog();
+    expect(document.body.textContent).not.toMatch(/once subscriptions launch/);
+    expect(box('Manage payment methods').disabled).toBe(false);
+    expect(box('Manage subscription').disabled).toBe(false);
+  });
+
+  it('shows a tooltip on hover or tap of the help mark, at once on keyboard focus, and Esc puts it away first', async () => {
+    openDialog();
+    const row = () => box('Manage editors').closest('.perm')!;
+    const help = row().querySelector<HTMLButtonElement>('.help')!;
+    // Out of the tab order and hidden from screen readers: the box itself is described by the tip.
+    expect(help.tabIndex).toBe(-1);
+    expect(help.getAttribute('aria-hidden')).toBe('true');
+    await fireEvent.pointerEnter(help);
+    expect(row().classList.contains('tip-up')).toBe(true);
+    expect(row().classList.contains('tip-now')).toBe(false);
+    await fireEvent.pointerLeave(help);
+    expect(row().classList.contains('tip-up')).toBe(false);
+    await fireEvent.click(help);
+    expect(row().classList.contains('tip-now')).toBe(true);
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    row().dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(true);
+    await tick();
+    expect(row().classList.contains('tip-up')).toBe(false);
+    expect(document.querySelector('dialog')!.hasAttribute('open')).toBe(true);
+  });
+
+  it('counts what is ticked in the footer', async () => {
+    openDialog({}, { permissions: ['EMOTES', 'SETS'] });
+    const summary = () => document.querySelector('footer .summary')!.textContent!.replace(/\s+/g, ' ').trim();
+    await tick();
+    expect(summary()).toBe('2 of 9 permissions');
+    await fireEvent.click(box('Manage editors'));
+    expect(summary()).toBe('3 of 9 permissions');
+    await fireEvent.click(screen.getByRole('checkbox', { name: /^Admin/ }));
+    expect(summary()).toBe('9 of 9 permissions');
   });
 });
 

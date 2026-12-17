@@ -34,26 +34,30 @@ import {
 const perms = (...p: EditorPermission[]) => p;
 
 describe('account editor permissions', () => {
-  it('groups every permission once, each with a short line', () => {
+  it('groups every permission once, each with a short line, a detail and an icon', () => {
     expect(GROUPS.map((g) => g.label)).toEqual(['Emote sets', 'Emotes', 'Profile', 'Channels', 'Billing and subscription', 'Editors']);
     const keys = PERMISSIONS.map((p) => p.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toHaveLength(9); // EMOTE_TRANSFER is retired
-    for (const p of PERMISSIONS) expect(p.line.length).toBeLessThan(80);
-    // The ones nothing checks yet say so in their group.
-    for (const g of GROUPS) if (g.items.some((p) => p.reserved)) expect(g.note).toBeTruthy();
+    for (const g of GROUPS) expect(g.icon).toBeTruthy();
+    for (const p of PERMISSIONS) {
+      expect(p.line.length).toBeLessThan(70);
+      expect(p.detail.length).toBeGreaterThan(20);
+      expect(p.detail.length).toBeLessThan(160);
+    }
   });
 
-  it('checks the emote permissions now: no "saved now" note, and they need every set', () => {
+  it('checks every permission now: no "saved now" notes, and the emote ones need every set', () => {
+    const all = JSON.stringify(GROUPS);
+    expect(all).not.toMatch(/subscriptions launch|saved now/i);
     const emotes = GROUPS.find((g) => g.label === 'Emotes')!;
-    expect(emotes.note).toBeUndefined();
     expect(emotes.needsAllSets).toBe(true);
     expect(emotes.items.map((p) => p.key)).toEqual(['EMOTE_UPLOAD', 'EMOTE_MANAGE']);
-    expect(emotes.items.some((p) => p.reserved)).toBe(false);
-    // Billing still waits for its feature.
+    // Billing says what the API gates: the portal needs both, starting one needs both.
     const billing = GROUPS.find((g) => g.label === 'Billing and subscription')!;
-    expect(billing.note).toBeTruthy();
-    expect(billing.items.every((p) => p.reserved)).toBe(true);
+    expect(billing.items.map((p) => p.key)).toEqual(['BILLING_PAYMENT', 'BILLING_SUBSCRIPTION']);
+    expect(billing.items[0].detail).toMatch(/needs Manage subscription too/);
+    expect(billing.items[1].detail).toMatch(/also needs Manage payment methods/);
   });
 
   it('names permissions in order, channel settings on their own', () => {
