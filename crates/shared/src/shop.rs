@@ -19,7 +19,9 @@ pub struct ShopItem {
     pub currency: String,
     /// The Paddle price (`pri_…`). Only for holders of `shop.manage`; null for everyone else.
     pub paddle_price_id: Option<String>,
-    /// The Polar product (a UUID). Only for holders of `shop.manage`; null for everyone else.
+    /// The Polar product it is sold as (a UUID), set on items from before ADR 0075. Only for
+    /// holders of `shop.manage`; null for everyone else. Null: each checkout makes a one-off
+    /// Polar product of its own.
     pub polar_product_id: Option<String>,
     pub badges: Vec<Badge>,
     pub paints: Vec<Paint>,
@@ -60,7 +62,8 @@ pub struct ShopItemInput {
     pub currency: Option<String>,
     /// The Paddle price (`pri_…`). Without one, Paddle checkout says it isn't available.
     pub paddle_price_id: Option<String>,
-    /// The Polar product (a UUID). Without one, Polar checkout says it isn't available.
+    /// Optional, for items from before ADR 0075: the Polar product (a UUID) to sell it as.
+    /// Without one (the normal case), each Polar checkout makes a one-off product of its own.
     pub polar_product_id: Option<String>,
     /// 1 to 10 cosmetics in all.
     #[serde(default)]
@@ -247,6 +250,99 @@ pub struct Checkout {
     pub environment: String,
     /// `paddle` or `polar`: who takes this payment.
     pub provider: String,
+}
+
+/// How the shop banner looks (ADR 0075).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::Enum))]
+#[serde(rename_all = "lowercase")]
+pub enum ShopBannerTone {
+    Neutral,
+    Info,
+    Warning,
+}
+
+impl ShopBannerTone {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::Info => "info",
+            Self::Warning => "warning",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "neutral" => Self::Neutral,
+            "warning" => Self::Warning,
+            _ => Self::Info,
+        }
+    }
+}
+
+/// The banner staff put at the top of the shop page (ADR 0075).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ShopBanner {
+    /// One line, 1 to 200 characters. Plain text.
+    pub text: String,
+    /// An `https://` address or a path on cyex.tv (`/shop`).
+    pub link_url: Option<String>,
+    pub tone: ShopBannerTone,
+    /// Goes up whenever the text, link or tone changes: a banner dismissed at an older version
+    /// shows again.
+    pub version: u32,
+    /// Switched on by staff (it still shows only between `startsAt` and `endsAt`).
+    pub enabled: bool,
+    /// RFC 3339; none: already.
+    pub starts_at: Option<String>,
+    /// RFC 3339; none: no end.
+    pub ends_at: Option<String>,
+}
+
+/// Where the shop stands, for everyone (`shopStatus`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ShopStatus {
+    /// Staff paused the shop: no new checkouts (one item or cart; `shop_paused`). The items are
+    /// still listed; subscriptions and codes aren't affected.
+    pub paused: bool,
+    /// The banner to show at the top of the shop now, or null (none, off, or outside its times).
+    pub banner: Option<ShopBanner>,
+}
+
+/// The shop's settings, for staff with `shop.manage` (`shopSettings`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
+pub struct ShopSettings {
+    pub paused: bool,
+    /// Since when it is paused (RFC 3339).
+    pub paused_at: Option<String>,
+    /// The banner as saved (shown or not); null when there is none.
+    pub banner: Option<ShopBanner>,
+    /// The banner shows on the shop page right now.
+    pub banner_live: bool,
+    pub updated_at: Option<String>,
+    pub updated_by: Option<AccountSummary>,
+}
+
+/// The shop banner, as staff write it (`setShopBanner`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "graphql", derive(async_graphql::InputObject))]
+#[cfg_attr(feature = "graphql", graphql(name = "ShopBannerInput"))]
+pub struct ShopBannerInput {
+    /// One line, 1 to 200 characters.
+    pub text: String,
+    /// An `https://` address or a path on cyex.tv; empty for none.
+    pub link_url: Option<String>,
+    /// Default `INFO`.
+    pub tone: Option<ShopBannerTone>,
+    /// Default true.
+    pub enabled: Option<bool>,
+    /// RFC 3339.
+    pub starts_at: Option<String>,
+    /// RFC 3339, in the future and after `startsAt`.
+    pub ends_at: Option<String>,
 }
 
 /// What `startSubscriptionCheckout` gives: open `checkoutUrl` in Polar's overlay (or as a page).

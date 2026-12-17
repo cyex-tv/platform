@@ -47,9 +47,14 @@ mod cart;
 mod polar;
 mod polar_gift;
 mod polar_sub;
+mod settings;
 
 pub use cart::{cart_gift_check, merged as cart_lines_of, refund_order_line, start_cart_checkout};
 pub use polar::webhook as polar_webhook;
+pub use settings::{
+    set_banner as set_shop_banner, set_paused as set_shop_paused, settings as shop_settings,
+    status as shop_status,
+};
 
 pub const NAME_MAX: usize = 64;
 pub const DESCRIPTION_MAX: usize = 500;
@@ -861,26 +866,25 @@ fn item_unavailable() -> ApiError {
 }
 
 /// Whether the item, as read under its lock, can be bought at `now`: on sale, with cosmetics,
-/// and with a price at `provider` (a Paddle price, or a Polar product). Gives that ID.
+/// and, through Paddle, with a Paddle price. Gives what to sell it as: the Paddle price, or the
+/// item's own Polar product when it has one (items from before ADR 0075). `None` through Polar:
+/// the checkout makes a one-off product for the order.
 pub fn sellable(
     item: &ItemRow,
     bundle: &[(CosmeticKind, Uuid)],
     now: DateTime<Utc>,
     provider: PaymentProvider,
-) -> ApiResult<String> {
+) -> ApiResult<Option<String>> {
     if !item.on_sale(now) || bundle.is_empty() {
         return Err(item_unavailable());
     }
-    sale_id(item, provider)
-        .map(str::to_owned)
-        .ok_or_else(checkout_unavailable)
-}
-
-/// The item's Paddle price or Polar product, whichever `provider` sells it as.
-fn sale_id(item: &ItemRow, provider: PaymentProvider) -> Option<&str> {
     match provider {
-        PaymentProvider::Paddle => item.paddle_price_id.as_deref(),
-        PaymentProvider::Polar => item.polar_product_id.as_deref(),
+        PaymentProvider::Paddle => item
+            .paddle_price_id
+            .clone()
+            .map(Some)
+            .ok_or_else(checkout_unavailable),
+        PaymentProvider::Polar => Ok(item.polar_product_id.clone()),
     }
 }
 
@@ -923,9 +927,11 @@ pub fn reuse_of(
         };
     }
     // An order made through the other provider is replaced, so the buyer gets the chosen one.
+    // A one-off Polar product (ADR 0075) stays right while the item still has none of its own.
     let same_price = open.provider == provider.as_str()
         && match provider {
             PaymentProvider::Paddle => open.paddle_price_id == item.paddle_price_id,
+            PaymentProvider::Polar if open.polar_product_one_off => item.polar_product_id.is_none(),
             PaymentProvider::Polar => open.polar_product_id == item.polar_product_id,
         }
         && open.amount_cents == item.price_cents
@@ -1001,10 +1007,11 @@ async fn checkout_failed(
     .await
 }
 
-/// Starts buying an item, for the caller or as a gift. Makes a pending order and a Paddle
-/// transaction; the website opens Paddle's checkout for it. The order is paid only when Paddle's
+/// Starts buying an item, for the caller or as a gift. Makes a pending order and the provider's
+/// checkout (through Polar, for an item without a Polar product of its own, a one-off product for
+/// the order first; ADR 0075); the website opens it. The order is paid only when the provider's
 /// webhook says so. A buyer has at most one pending order per item and recipient: asking again
-/// within the hold hands out the same transaction.
+/// within the hold hands out the same checkout. Refused (`shop_paused`) while the shop is paused.
 pub async fn start_checkout(
     state: &AppState,
     caller: &Caller,
@@ -1014,6 +1021,7 @@ pub async fn start_checkout(
     let item_id = parse_id(item_id)?;
     limited(state, AccountLimit::Checkout, caller)?;
     let mut conn = errors::conn(state).await?;
+    settings::ensure_open(&mut conn).await?;
     let item = db::get_item(&mut conn, item_id)
         .await
         .map_err(db_error)?
@@ -1028,7 +1036,7 @@ pub async fn start_checkout(
         PaymentProvider::Paddle => paddle.is_some(),
         PaymentProvider::Polar => polar.is_some(),
     };
-    if !ready || sale_id(&item, provider).is_none() {
+    if !ready || (provider == PaymentProvider::Paddle && item.paddle_price_id.is_none()) {
         return Err(checkout_unavailable());
     }
     let recipient_id = match recipient {
@@ -1129,7 +1137,7 @@ pub async fn start_checkout(
     let order_text = ids::to_text(order.id);
     let made = match (&paddle, &polar) {
         (Some(paddle), _) if provider == PaymentProvider::Paddle => paddle
-            .create_transaction(&price_id, &order_text)
+            .create_transaction(price_id.as_deref().unwrap_or_default(), &order_text)
             .await
             .map(|t| Transaction {
                 id: t.id,
@@ -1138,11 +1146,62 @@ pub async fn start_checkout(
             })
             .map_err(|e| e.to_string()),
         (_, Some(polar)) if provider == PaymentProvider::Polar => {
-            polar_checkout(state, polar, &price_id, &order, caller.account_id).await
+            let product = match price_id {
+                Some(product) => Ok(product),
+                None => one_off_product(&mut conn, polar, &order, &order.item_name).await,
+            };
+            match product {
+                Ok(product) => {
+                    let mut with_product = order.clone();
+                    with_product.polar_product_id = Some(product.clone());
+                    polar_checkout(state, polar, &product, &with_product, caller.account_id).await
+                }
+                Err(e) => Err(e),
+            }
         }
         _ => Err("provider not set up".to_owned()),
     };
     finish_checkout(state, conn, &order, made).await
+}
+
+/// What a one-off Polar product is called: our order, shortly.
+pub(crate) fn product_name(order: Uuid) -> String {
+    let text = ids::to_text(order);
+    let short: String = text
+        .chars()
+        .rev()
+        .take(8)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("cyex.tv order {short}")
+}
+
+/// Makes the one-off private Polar product `order` is paid as (ADR 0073, 0075): priced at the
+/// order's amount in its currency, described as `description`, tagged with the order, and stored
+/// on it, so the webhook checks the payment against it and the worker archives it once the order
+/// is past checkout.
+pub(crate) async fn one_off_product(
+    conn: &mut PgConnection,
+    polar: &crate::polar::Polar,
+    order: &OrderRow,
+    description: &str,
+) -> Result<String, String> {
+    let product = polar
+        .create_cart_product(
+            &product_name(order.id),
+            description,
+            i64::from(order.amount_cents),
+            &order.currency,
+            &ids::to_text(order.id),
+        )
+        .await
+        .map_err(|e| format!("polar product: {e}"))?;
+    db::set_one_off_product(conn, order.id, &product)
+        .await
+        .map_err(|e| format!("saving the polar product: {e}"))?;
+    Ok(product)
 }
 
 /// A Polar checkout for `product`, tagged with `order`. A checkout without a usable link, or
@@ -2479,6 +2538,7 @@ mod tests {
             provider_canceled_at: None,
             cancel_failed_at: None,
             is_cart: false,
+            polar_product_one_off: false,
         }
     }
 
@@ -2516,7 +2576,7 @@ mod tests {
         let bundle = [(CosmeticKind::Badge, ids::new_id())];
         assert_eq!(
             sellable(&item_row(), &bundle, now, PaymentProvider::Paddle).unwrap(),
-            "pri_good"
+            Some("pri_good".to_owned())
         );
         // Hidden, deleted, out of its window, emptied or without a price after the first read.
         let mut hidden = item_row();
@@ -2562,7 +2622,7 @@ mod tests {
         repriced.paddle_price_id = Some("pri_new".into());
         assert_eq!(
             sellable(&repriced, &bundle, now, PaymentProvider::Paddle).unwrap(),
-            "pri_new"
+            Some("pri_new".to_owned())
         );
     }
 
@@ -2613,15 +2673,27 @@ mod tests {
         let item = item_row();
         assert_eq!(
             sellable(&item, &bundle, now, PaymentProvider::Polar).unwrap(),
-            PRODUCT
+            Some(PRODUCT.to_owned())
         );
+        // Without a product of its own the order gets a one-off product (ADR 0075).
         let mut paddle_only = item_row();
         paddle_only.polar_product_id = None;
         assert_eq!(
-            sellable(&paddle_only, &bundle, now, PaymentProvider::Polar)
-                .unwrap_err()
-                .code,
-            "checkout_unavailable"
+            sellable(&paddle_only, &bundle, now, PaymentProvider::Polar).unwrap(),
+            None
+        );
+        let mut one_off = order_row();
+        one_off.provider = "polar".into();
+        one_off.polar_product_id = Some("c0000000-0000-4000-8000-000000000001".into());
+        one_off.polar_product_one_off = true;
+        assert_eq!(
+            reuse_of(&one_off, &paddle_only, &SOLD, now, PaymentProvider::Polar),
+            Reuse::Again
+        );
+        // An item given a product of its own since: a new checkout.
+        assert_eq!(
+            reuse_of(&one_off, &item, &SOLD, now, PaymentProvider::Polar),
+            Reuse::Replace
         );
         // A checkout made through Paddle is replaced once Polar is the chosen provider, and the
         // other way round.

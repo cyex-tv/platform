@@ -463,6 +463,7 @@ mod tests {
             provider_canceled_at: None,
             cancel_failed_at: None,
             is_cart: false,
+            polar_product_one_off: false,
         }
     }
 
